@@ -21,6 +21,7 @@ mod desktop;
 mod e2ee;
 mod ext;
 mod factory;
+pub mod http;
 mod map;
 mod permalink;
 mod provider;

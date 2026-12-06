@@ -17,7 +17,7 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use parla_protocol as p;
-use reqwest::Method;
+use crate::http::Method;
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 use tokio::sync::mpsc;

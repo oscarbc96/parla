@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use domain::ProviderError;
 use parla_protocol as p;
-use reqwest::Method;
+use crate::http::Method;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -126,7 +126,7 @@ pub fn normalise_address(address: &str) -> Result<String, ProviderError> {
 /// `GET {address}/.well-known/parla`, checked for a protocol version this
 /// client speaks.
 pub async fn discover(
-    http: &reqwest::Client,
+    http: &crate::http::Client,
     address: &str,
 ) -> Result<p::Discovery, ProviderError> {
     let base = normalise_address(address)?;
@@ -238,7 +238,7 @@ pub fn socket_host(base: &str) -> Option<String> {
 /// An authorised client for one workspace.
 #[derive(Clone)]
 pub struct Api {
-    http: reqwest::Client,
+    http: crate::http::Client,
     api_url: String,
     creds: Arc<Credentials>,
     pub workspace: String,
@@ -250,7 +250,7 @@ impl Api {
     /// An API client that waits on tokio's timer (the desktop runtime).
     #[cfg(feature = "desktop")]
     pub fn new(
-        http: reqwest::Client,
+        http: crate::http::Client,
         api_url: &str,
         creds: Arc<Credentials>,
         workspace: String,
@@ -265,7 +265,7 @@ impl Api {
     }
 
     pub fn with_runtime(
-        http: reqwest::Client,
+        http: crate::http::Client,
         api_url: &str,
         creds: Arc<Credentials>,
         workspace: String,
@@ -287,7 +287,7 @@ impl Api {
         method: Method,
         path: &str,
         body: Option<&serde_json::Value>,
-    ) -> Result<reqwest::Response, ProviderError> {
+    ) -> Result<crate::http::Response, ProviderError> {
         self.send_status(method, path, body)
             .await
             .map_err(|(e, _)| e)
@@ -300,7 +300,7 @@ impl Api {
         method: Method,
         path: &str,
         body: Option<&serde_json::Value>,
-    ) -> Result<reqwest::Response, (ProviderError, Option<u16>)> {
+    ) -> Result<crate::http::Response, (ProviderError, Option<u16>)> {
         let net = |e| (net(e), None);
         let mut retried = false;
         let mut renewed = false;
@@ -318,11 +318,7 @@ impl Api {
             if status.is_success() {
                 return Ok(resp);
             }
-            let retry_after = resp
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
+            let retry_after = resp.header("retry-after");
             let bytes = resp.bytes().await.map_err(net)?;
             let (err, retry) = map_error(status.as_u16(), retry_after.as_deref(), &bytes);
             if status.as_u16() == 401 && !renewed && is_expired(&bytes) {
@@ -350,7 +346,7 @@ impl Api {
         method: Method,
         path: &str,
         b: Option<&impl Serialize>,
-    ) -> Result<reqwest::Response, (ProviderError, Option<u16>)> {
+    ) -> Result<crate::http::Response, (ProviderError, Option<u16>)> {
         let body = match b {
             Some(b) => Some(Self::body(b).map_err(|e| (e, None))?),
             None => None,
@@ -439,7 +435,7 @@ impl Api {
 
     /// `GET` of a file URL of this server. Any other host is refused: the
     /// bearer token never leaves the server it belongs to.
-    pub async fn get_own(&self, url: &str) -> Result<reqwest::Response, ProviderError> {
+    pub async fn get_own(&self, url: &str) -> Result<crate::http::Response, ProviderError> {
         let path = self
             .own_path(url)
             .ok_or_else(|| ProviderError::NotAllowed("the address is not on this server".into()))?;
@@ -472,7 +468,7 @@ impl Api {
     }
 }
 
-pub(crate) async fn decode<T: DeserializeOwned>(r: reqwest::Response) -> Result<T, ProviderError> {
+pub(crate) async fn decode<T: DeserializeOwned>(r: crate::http::Response) -> Result<T, ProviderError> {
     r.json()
         .await
         .map_err(|e| ProviderError::Other(format!("unreadable response: {e}")))

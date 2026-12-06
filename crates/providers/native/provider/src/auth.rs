@@ -157,8 +157,8 @@ fn secure_endpoint(url: &str) -> bool {
 }
 
 /// Reads the issuer's metadata and checks it names itself and speaks `S256`.
-pub async fn issuer(http: &reqwest::Client, d: &p::Discovery) -> Result<Issuer, ProviderError> {
-    let net = |e: reqwest::Error| ProviderError::Network(e.to_string());
+pub async fn issuer(http: &crate::http::Client, d: &p::Discovery) -> Result<Issuer, ProviderError> {
+    let net = |e: crate::http::Error| ProviderError::Network(e.to_string());
     let primary = metadata_url(&d.auth.issuer)
         .ok_or_else(|| ProviderError::Other("the sign-in address is not valid".into()))?;
     let mut resp = http.get(&primary).send().await.map_err(net)?;
@@ -228,6 +228,11 @@ pub struct Begin {
 }
 
 impl Begin {
+    /// The OAuth client this sign-in runs as.
+    pub fn client_id(&self) -> &str {
+        &self.issuer.client_id
+    }
+
     /// The issuer's revocation endpoint, when it offers one.
     pub fn revocation_endpoint(&self) -> Option<&str> {
         self.issuer.revocation_endpoint.as_deref()
@@ -356,7 +361,15 @@ pub async fn start_redirect_sign_in(
     let http = crate::factory::http_client()?;
     let d = crate::api::discover(&http, address).await?;
     let mut issuer = issuer(&http, &d).await?;
-    issuer.client_id = client_id.to_owned();
+    // The browser client the server names (`auth.web_client_id`); `client_id`
+    // is the fallback for a server that does not advertise it yet.
+    issuer.client_id = d
+        .auth
+        .web_client_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .unwrap_or(client_id)
+        .to_owned();
     begin_with(&issuer, redirect_uri, scope)
 }
 
@@ -389,7 +402,7 @@ impl Begin {
 }
 
 async fn token_call(
-    http: &reqwest::Client,
+    http: &crate::http::Client,
     endpoint: &str,
     form: &[(&str, &str)],
 ) -> Result<Tokens, ProviderError> {
@@ -422,7 +435,7 @@ async fn token_call(
 /// stops being able to renew. The server answers 200 whether or not the token
 /// was known.
 pub async fn revoke(
-    http: &reqwest::Client,
+    http: &crate::http::Client,
     revocation_endpoint: &str,
     client_id: &str,
     refresh_token: &str,
@@ -452,7 +465,7 @@ pub async fn revoke(
 
 /// Redeems the code the browser brought back.
 pub async fn exchange(
-    http: &reqwest::Client,
+    http: &crate::http::Client,
     b: &Begin,
     code: &str,
     device_name: &str,
@@ -462,7 +475,7 @@ pub async fn exchange(
 
 /// [`exchange`] for a device of another kind (`web`).
 pub async fn exchange_as(
-    http: &reqwest::Client,
+    http: &crate::http::Client,
     b: &Begin,
     code: &str,
     device_name: &str,
@@ -489,7 +502,7 @@ pub async fn exchange_as(
 /// How to renew an access token.
 #[derive(Clone)]
 pub struct Refresher {
-    pub http: reqwest::Client,
+    pub http: crate::http::Client,
     pub token_endpoint: String,
     pub client_id: String,
 }
@@ -831,7 +844,7 @@ mod tests {
             revocation_endpoint: None,
         };
         let b = begin_with(&issuer, "http://127.0.0.1:9/app/callback/", WEB_SCOPE).unwrap();
-        let t = exchange_as(&reqwest::Client::new(), &b, "code", "Parla Web", "web")
+        let t = exchange_as(&crate::http::Client::new(), &b, "code", "Parla Web", "web")
             .await
             .unwrap();
         assert_eq!(t.access.len(), 32);
@@ -851,7 +864,7 @@ mod tests {
             .expect(1)
             .mount(&s)
             .await;
-        let http = reqwest::Client::new();
+        let http = crate::http::Client::new();
         revoke(
             &http,
             &format!("{}/revoke", s.uri()),
@@ -914,7 +927,7 @@ mod tests {
                     user_id: None,
                 },
                 Some(Refresher {
-                    http: reqwest::Client::new(),
+                    http: crate::http::Client::new(),
                     token_endpoint: format!("{}/token", s.uri()),
                     client_id: "c".into(),
                 }),

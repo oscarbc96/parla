@@ -196,6 +196,7 @@ impl WebSignIn {
             address: pending.address,
             user_id: who.user_id,
             revocation_endpoint: pending.begin.revocation_endpoint().map(str::to_owned),
+            client_id: Some(pending.begin.client_id().to_owned()),
         };
         if self.accounts.upsert(row).is_err() {
             let _ = self.secrets.delete(&who.workspace).await;
@@ -217,14 +218,17 @@ impl WebSignIn {
             .list()
             .into_iter()
             .find(|a| a.workspace == ws.id.0);
-        if let Some(endpoint) = row.and_then(|a| a.revocation_endpoint) {
+        if let Some((endpoint, client)) = row.and_then(|a| {
+            let client = a.client_id.unwrap_or_else(|| CLIENT_ID.to_owned());
+            a.revocation_endpoint.map(|e| (e, client))
+        }) {
             let refresh = match self.secrets.load(ws).await {
                 Ok(Some(bytes)) => native::decode_tokens(&bytes).ok().and_then(|(_, r)| r),
                 _ => None,
             };
             if let Some(r) = refresh
                 && let Err(e) =
-                    auth::revoke(&reqwest::Client::new(), &endpoint, CLIENT_ID, &r).await
+                    auth::revoke(&native::http::Client::new(), &endpoint, &client, &r).await
             {
                 log::warn!("native web: the sign-out was not revoked at the server: {e:?}");
             }

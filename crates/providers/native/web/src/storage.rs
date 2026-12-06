@@ -138,6 +138,10 @@ pub struct WebAccount {
     /// refresh token (absent when the issuer offers none).
     #[serde(default)]
     pub revocation_endpoint: Option<String>,
+    /// The OAuth client the tokens were issued to (the server's
+    /// `auth.web_client_id`), for the revocation; absent: `parla-web`.
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]

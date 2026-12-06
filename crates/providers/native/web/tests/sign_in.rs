@@ -21,7 +21,17 @@ impl Navigator for Nav {
 }
 
 async fn server() -> MockServer {
+    server_with(None).await
+}
+
+/// A server whose discovery names the browser client (`auth.web_client_id`), or not.
+async fn server_with(web_client_id: Option<&str>) -> MockServer {
     let s = MockServer::start().await;
+    let client = web_client_id.unwrap_or("parla-web").to_owned();
+    let mut auth = json!({"issuer": s.uri(), "client_id": "parla-desktop"});
+    if let Some(id) = web_client_id {
+        auth["web_client_id"] = json!(id);
+    }
     let uri = s.uri();
     Mock::given(method("GET"))
         .and(path("/.well-known/parla"))
@@ -30,7 +40,7 @@ async fn server() -> MockServer {
             "server": {"name": "s", "version": "0"},
             "organisation": {"id": "o", "name": "O"},
             "api_url": uri, "events_url": uri.replace("http", "ws"),
-            "auth": {"issuer": uri, "client_id": "parla-desktop"}
+            "auth": auth
         })))
         .mount(&s)
         .await;
@@ -48,7 +58,7 @@ async fn server() -> MockServer {
     Mock::given(method("POST"))
         .and(path("/oauth/token"))
         .and(body_string_contains("code=the-code"))
-        .and(body_string_contains("client_id=parla-web"))
+        .and(body_string_contains(format!("client_id={client}")))
         .and(body_string_contains("device_kind=web"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "access_token": "a".repeat(32), "token_type": "Bearer", "expires_in": 3600,
@@ -138,6 +148,36 @@ async fn a_redirect_sign_in_keeps_the_account_and_the_tokens() {
     assert_eq!(
         refresh.as_deref().map(String::as_str),
         Some("r".repeat(32).as_str())
+    );
+}
+
+#[tokio::test]
+async fn the_browser_client_is_the_one_the_server_names() {
+    let s = server_with(Some("custom-web")).await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri()).await.unwrap();
+    let url = url::Url::parse(&nav.0.lock().unwrap()[0]).unwrap();
+    let pairs: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(pairs["client_id"], "custom-web");
+    // The code is redeemed as that client, and signing out revokes as it.
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={}&iss={}",
+        pairs["state"],
+        s.uri()
+    );
+    let back = flow(kv, nav);
+    let c = back.complete(&answer).await.unwrap();
+    assert_eq!(back.accounts()[0].client_id.as_deref(), Some("custom-web"));
+    back.sign_out_account(&c.key).await.unwrap();
+    let reqs = s.received_requests().await.unwrap();
+    let revoke = reqs.iter().find(|r| r.url.path() == "/oauth/revoke").unwrap();
+    assert!(
+        String::from_utf8_lossy(&revoke.body).contains("client_id=custom-web"),
+        "revoked as the named client"
     );
 }
 
