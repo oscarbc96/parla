@@ -11,6 +11,8 @@ mod callback;
 mod config;
 mod root;
 mod route;
+mod session;
+mod shell;
 mod sign_in;
 
 #[cfg(target_arch = "wasm32")]
@@ -21,6 +23,8 @@ pub use callback::{Callback, is_callback_path};
 pub use config::{BootConfig, BootError, Mode};
 pub use root::WebRoot;
 pub use route::Route;
+pub use session::WebSession;
+pub use shell::{Shell, ShellEvent};
 
 /// The `web` message catalog, for `i18n::gpui::add_catalog`.
 pub fn catalog() -> &'static i18n::Catalog {

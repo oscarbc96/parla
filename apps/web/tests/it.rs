@@ -4,4 +4,6 @@ mod address;
 mod boot_config;
 mod callback;
 mod route;
+mod session;
+mod shell;
 mod view;

@@ -323,3 +323,83 @@ async fn signing_out_clears_the_tab_even_when_the_server_cannot_be_reached() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn a_kept_account_starts_a_provider_without_signing_in_again() {
+    let s = server().await;
+    // Only the renewed access token is let in: the tab kept the refresh token only.
+    let gate = |ok: serde_json::Value, also: Option<char>| {
+        let good = format!("Bearer {}", "b".repeat(32));
+        let other = also.map(|c| format!("Bearer {}", c.to_string().repeat(32)));
+        move |r: &wiremock::Request| {
+            let granted = r.headers.get("authorization").is_some_and(|v| {
+                v.to_str()
+                    .is_ok_and(|v| v == good || Some(v) == other.as_deref())
+            });
+            if granted {
+                ResponseTemplate::new(200).set_body_json(ok.clone())
+            } else {
+                ResponseTemplate::new(401)
+                    .set_body_json(json!({"error": {"code": "token_expired", "message": "x"}}))
+            }
+        }
+    };
+    Mock::given(method("GET"))
+        .and(path("/v1/session"))
+        .respond_with(gate(json!({
+            "user": {"id": "u1", "handle": "ana"}, "device_id": "d1",
+            "workspaces": [{"id": "w1", "name": "Acme"}]
+        }), Some('a')))
+        .with_priority(1)
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path_regex(r"/bootstrap$"))
+        .respond_with(gate(json!({
+            "self": "u1", "workspace": {"id": "w1", "name": "Acme"},
+            "conversations": [], "members": [], "epoch": "e", "seq": 0
+        }), None))
+        .mount(&s)
+        .await;
+    // A renewed access token for the refresh the restore has to do.
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "b".repeat(32), "token_type": "Bearer", "expires_in": 3600,
+            "refresh_token": "s".repeat(32)
+        })))
+        .mount(&s)
+        .await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+    let state = url::Url::parse(&nav.0.lock().unwrap()[0])
+        .unwrap()
+        .query_pairs()
+        .find(|(n, _)| n == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={state}&iss={}",
+        s.uri()
+    );
+    let c = flow(kv.clone(), nav.clone()).complete(&answer).await.unwrap();
+
+    // A reload: a new value over the same storage.
+    let again = flow(kv.clone(), nav);
+    let transport = native::Transport::desktop(tokio::runtime::Handle::current());
+    let p = again.start(&c.key, transport).await.unwrap();
+    assert_eq!(domain::ChatProvider::workspace(&*p), &c.key);
+    // The rotated refresh token was saved back to the tab.
+    let stored = native_web::WebSecrets::new(kv).load(&c.key).await.unwrap().unwrap();
+    let (_, refresh) = native::decode_tokens(&stored).unwrap();
+    assert_eq!(
+        refresh.as_deref().map(String::as_str),
+        Some("s".repeat(32).as_str())
+    );
+}

@@ -269,3 +269,14 @@ async fn fetch_inner(req: HttpRequest) -> Result<HttpResponse, RequestError> {
         body,
     })
 }
+
+/// Leaves the page for the server's sign-in pages (`location.assign`).
+pub struct BrowserNavigator;
+
+impl crate::sign_in::Navigator for BrowserNavigator {
+    fn go(&self, url: &str) {
+        if let Some(w) = web_sys::window() {
+            let _ = w.location().assign(url);
+        }
+    }
+}

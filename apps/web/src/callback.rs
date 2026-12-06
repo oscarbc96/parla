@@ -28,6 +28,38 @@ pub enum Callback {
 }
 
 impl Callback {
+    /// The address the browser was sent to: `origin` and the callback path
+    /// with this answer as the query (what `native_web` completes a sign-in with).
+    pub fn to_url(&self, origin: &str) -> String {
+        let mut q = form_urlencoded::Serializer::new(String::new());
+        match self {
+            Self::Code {
+                code,
+                state,
+                issuer,
+            } => {
+                q.append_pair("code", code).append_pair("state", state);
+                if let Some(i) = issuer {
+                    q.append_pair("iss", i);
+                }
+            }
+            Self::Denied {
+                error,
+                description,
+                state,
+            } => {
+                q.append_pair("error", error);
+                if let Some(d) = description {
+                    q.append_pair("error_description", d);
+                }
+                if let Some(s) = state {
+                    q.append_pair("state", s);
+                }
+            }
+        }
+        format!("{}{CALLBACK_PATH}?{}", origin.trim_end_matches('/'), q.finish())
+    }
+
     /// The answer in `query` (with or without the leading `?`); `None` when it
     /// is not an authorization answer (a code needs its `state`).
     pub fn parse(query: &str) -> Option<Self> {

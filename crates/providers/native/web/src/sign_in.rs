@@ -238,6 +238,42 @@ impl WebSignIn {
         self.secrets.delete(ws).await
     }
 
+    /// Starts the provider of a kept account (a reload, or the end of a sign-in):
+    /// the tokens come from the tab, and a renewed pair is saved back to it.
+    pub async fn start(
+        &self,
+        ws: &WorkspaceKey,
+        transport: native::Transport,
+    ) -> Result<Arc<native::NativeProvider>, ProviderError> {
+        let row = self
+            .accounts
+            .list()
+            .into_iter()
+            .find(|a| a.workspace == ws.id.0)
+            .ok_or_else(|| ProviderError::Other("unknown workspace".into()))?;
+        let bytes = self
+            .secrets
+            .load(ws)
+            .await
+            .map_err(ProviderError::Other)?
+            // Nothing kept: the person has to sign in again.
+            .ok_or(ProviderError::SessionExpired)?;
+        let (access, refresh) = native::decode_tokens(&bytes).map_err(ProviderError::Other)?;
+        let mut account = native::NativeAccount::with_token(ws.clone(), row.address, access.as_str());
+        account.refresh_token = refresh.map(|r| r.to_string());
+        account.client_id = Some(row.client_id.unwrap_or_else(|| CLIENT_ID.to_owned()));
+        let (secrets, key) = (self.secrets.clone(), ws.clone());
+        account.on_tokens_async = Some(Arc::new(move |t: native::auth::Tokens| {
+            let (secrets, key) = (secrets.clone(), key.clone());
+            Box::pin(native::send::sendable(async move {
+                secrets.save(&key, &native::encode_tokens(&t)).await
+            }))
+        }));
+        native::NativeFactory::with_transport(transport, vec![account])
+            .start_native(ws)
+            .await
+    }
+
     /// The accounts kept in this tab.
     pub fn accounts(&self) -> Vec<WebAccount> {
         self.accounts.list()

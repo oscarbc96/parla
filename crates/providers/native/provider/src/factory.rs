@@ -42,6 +42,10 @@ pub struct NativeAccount {
     /// Keeps this device's call identity key (the app's secret store);
     /// without it a new key is made for each run.
     pub call_keys: Option<Arc<dyn SecretStore>>,
+    /// The OAuth client the tokens were issued to, when it is not the
+    /// server's desktop client (the browser's `parla-web`): a refresh must
+    /// name the same one.
+    pub client_id: Option<String>,
 }
 
 impl NativeAccount {
@@ -59,6 +63,7 @@ impl NativeAccount {
             on_tokens: None,
             on_tokens_async: None,
             call_keys: None,
+            client_id: None,
         }
     }
 }
@@ -241,7 +246,7 @@ async fn connect(
             Some(Refresher {
                 http: http.clone(),
                 token_endpoint: issuer.token_endpoint,
-                client_id: issuer.client_id,
+                client_id: account.client_id.clone().unwrap_or(issuer.client_id),
             })
         }
         None => None,

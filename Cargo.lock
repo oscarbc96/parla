@@ -7997,12 +7997,17 @@ name = "parla_web"
 version = "0.0.7"
 dependencies = [
  "components",
+ "domain",
  "futures",
+ "getrandom 0.4.3",
  "gpui-fast",
  "gpui-fast-platform",
  "i18n",
+ "jiff",
  "js-sys",
  "log",
+ "native",
+ "native_web",
  "percent-encoding",
  "settings",
  "themes",

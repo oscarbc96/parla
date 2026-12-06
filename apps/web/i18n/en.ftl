@@ -1,4 +1,3 @@
-
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
@@ -8,3 +7,5 @@ server-address-help = The address of your Parla Server, for example chat.example
 address-empty = Type the address of your Parla Server.
 address-invalid = That is not a valid server address.
 address-insecure = Use an https address. Plain http only works on this computer.
+sign-out = Sign out
+pick-a-conversation = Pick a conversation from the list.

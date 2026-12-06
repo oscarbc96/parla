@@ -29,7 +29,7 @@ mod realtime;
 mod richtext;
 mod runtime;
 mod secrets;
-mod send;
+pub mod send;
 #[cfg(feature = "desktop")]
 pub mod sign_in;
 mod webinar;

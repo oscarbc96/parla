@@ -54,3 +54,17 @@ fn a_code_without_a_state_is_not_a_callback() {
     assert_eq!(Callback::parse("state=abc"), None);
     assert_eq!(Callback::parse(""), None);
 }
+
+#[test]
+fn the_answer_is_the_address_the_server_sent_the_browser_to() {
+    let answer = Callback::parse("?code=abc&state=xyz&iss=https%3A%2F%2Fchat.example.com").unwrap();
+    assert_eq!(
+        answer.to_url("https://chat.example.com/"),
+        "https://chat.example.com/app/callback/?code=abc&state=xyz&iss=https%3A%2F%2Fchat.example.com"
+    );
+    let denied = Callback::parse("error=access_denied&error_description=No+thanks&state=s1").unwrap();
+    assert_eq!(
+        denied.to_url("https://h"),
+        "https://h/app/callback/?error=access_denied&error_description=No+thanks&state=s1"
+    );
+}
