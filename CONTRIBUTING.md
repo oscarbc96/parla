@@ -109,6 +109,17 @@ the synthetic fixture and saves a PNG of its window under `target/shots/`
 (macOS; see `.agents/skills/app-screenshot/SKILL.md`). Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
+## Browser app (preview)
+
+`apps/web` is the browser app (GPUI on wasm32), served by Parla Server at
+`/app/`. `mise run web:build` builds the content-hashed dist in
+`apps/web/dist` (gitignored; needs the `wasm32-unknown-unknown` target, and
+`wasm-bindgen` and `binaryen` come from mise). `mise run web:serve` builds it
+and runs Parla Server with `--features web-client` on `127.0.0.1:8085`; open
+http://127.0.0.1:8085/app/. Re-run it after a change: the server embeds the dist
+when it compiles. `mise run web:check` checks the shared crates for wasm32.
+The shell has no provider wiring yet.
+
 ## Translations
 
 Parla speaks English (the source), Spanish and Catalan, in the app and on the

@@ -1,0 +1,75 @@
+/* The loader shell. The theme variables come from docs/design/tokens.css, which
+   the build puts in front of this file; boot.js sets data-theme from the browser. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg-app);
+  color: var(--text);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#boot {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--bg-app);
+}
+
+#boot-text {
+  margin: 0;
+  max-width: 480px;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+#boot-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: boot-spin 0.9s linear infinite;
+}
+
+/* The spinner lives only while the loader does: no animation after the app draws. */
+#boot[data-state="failed"] #boot-spinner,
+#boot[data-state="unsupported"] #boot-spinner {
+  display: none;
+}
+
+#boot[data-state="failed"] #boot-text,
+#boot[data-state="unsupported"] #boot-text {
+  color: var(--text);
+}
+
+.boot-note {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  text-align: center;
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #boot-spinner {
+    animation: none;
+  }
+}
+
+@keyframes boot-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+canvas {
+  display: block;
+}

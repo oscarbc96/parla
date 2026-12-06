@@ -1,0 +1,32 @@
+---
+title: Web app (preview)
+description: Run Parla in the browser, served by your Parla Server at /app/. A preview: the shell opens, sign-in is not wired yet.
+---
+
+The web app is Parla in a browser tab. It uses the same screens, themes and
+translations as the desktop app, drawn on a canvas with WebGPU (or WebGL2 when
+WebGPU is missing). It is a **preview**: the app shell opens and shows the
+welcome and provider screens, but signing in to a workspace is not available
+yet.
+
+## Open it
+
+Parla Server built with the `web-client` feature serves the app at `/app/`, for
+example `https://chat.example.org/app/`. The browser keeps your place in the
+address after `#`, as in `/app/#/w/<workspace>/c/<conversation>`, so links and
+the back button work. Light or dark follows the browser.
+
+If the browser has neither WebGPU nor WebGL2, the page says so instead of
+loading.
+
+## Try it locally
+
+From a clone of the repository:
+
+```sh
+mise run web:serve
+```
+
+This builds the app into `apps/web/dist` and starts Parla Server with test
+accounts on `127.0.0.1:8085`. Open `http://127.0.0.1:8085/app/`. Set
+`PARLA_SERVER_ADDR` to use another port.

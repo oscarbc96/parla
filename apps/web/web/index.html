@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="parla-mode" content="@MODE@" />
+    <meta name="parla-fonts" content="@FONTS@" />
+    <meta name="parla-js" content="/app/assets/@JS@" />
+    <meta name="parla-wasm" content="/app/assets/@WASM@" />
+    <title>Parla</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/app/assets/@CSS@" />
+    <link rel="modulepreload" href="/app/assets/@JS@" />
+    <link rel="preload" href="/app/assets/@WASM@" as="fetch" type="application/wasm" crossorigin />
+    <script type="module" src="/app/assets/@BOOT@"></script>
+  </head>
+  <body>
+    <div id="boot" role="status" aria-live="polite">
+      <div id="boot-spinner" aria-hidden="true"></div>
+      <p id="boot-text">Loading Parla</p>
+    </div>
+    <noscript>
+      <p class="boot-note">Parla needs JavaScript and WebAssembly to run in the browser.</p>
+    </noscript>
+  </body>
+</html>
