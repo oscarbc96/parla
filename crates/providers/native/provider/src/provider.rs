@@ -267,7 +267,11 @@ impl NativeProvider {
         let body = serde_json::json!({ "public_key": crate::e2ee::b64(&public) });
         match self
             .api
-            .send_json(crate::http::Method::PUT, p::paths::CALL_IDENTITY, Some(&body))
+            .send_json(
+                crate::http::Method::PUT,
+                p::paths::CALL_IDENTITY,
+                Some(&body),
+            )
             .await
         {
             Ok(_) => {}

@@ -174,7 +174,10 @@ async fn the_browser_client_is_the_one_the_server_names() {
     assert_eq!(back.accounts()[0].client_id.as_deref(), Some("custom-web"));
     back.sign_out_account(&c.key).await.unwrap();
     let reqs = s.received_requests().await.unwrap();
-    let revoke = reqs.iter().find(|r| r.url.path() == "/oauth/revoke").unwrap();
+    let revoke = reqs
+        .iter()
+        .find(|r| r.url.path() == "/oauth/revoke")
+        .unwrap();
     assert!(
         String::from_utf8_lossy(&revoke.body).contains("client_id=custom-web"),
         "revoked as the named client"
@@ -346,19 +349,25 @@ async fn a_kept_account_starts_a_provider_without_signing_in_again() {
     };
     Mock::given(method("GET"))
         .and(path("/v1/session"))
-        .respond_with(gate(json!({
-            "user": {"id": "u1", "handle": "ana"}, "device_id": "d1",
-            "workspaces": [{"id": "w1", "name": "Acme"}]
-        }), Some('a')))
+        .respond_with(gate(
+            json!({
+                "user": {"id": "u1", "handle": "ana"}, "device_id": "d1",
+                "workspaces": [{"id": "w1", "name": "Acme"}]
+            }),
+            Some('a'),
+        ))
         .with_priority(1)
         .mount(&s)
         .await;
     Mock::given(method("GET"))
         .and(wiremock::matchers::path_regex(r"/bootstrap$"))
-        .respond_with(gate(json!({
-            "self": "u1", "workspace": {"id": "w1", "name": "Acme"},
-            "conversations": [], "members": [], "epoch": "e", "seq": 0
-        }), None))
+        .respond_with(gate(
+            json!({
+                "self": "u1", "workspace": {"id": "w1", "name": "Acme"},
+                "conversations": [], "members": [], "epoch": "e", "seq": 0
+            }),
+            None,
+        ))
         .mount(&s)
         .await;
     // A renewed access token for the refresh the restore has to do.
@@ -388,7 +397,10 @@ async fn a_kept_account_starts_a_provider_without_signing_in_again() {
         "https://chat.example.org/app/callback/?code=the-code&state={state}&iss={}",
         s.uri()
     );
-    let c = flow(kv.clone(), nav.clone()).complete(&answer).await.unwrap();
+    let c = flow(kv.clone(), nav.clone())
+        .complete(&answer)
+        .await
+        .unwrap();
 
     // A reload: a new value over the same storage.
     let again = flow(kv.clone(), nav);
@@ -396,7 +408,11 @@ async fn a_kept_account_starts_a_provider_without_signing_in_again() {
     let p = again.start(&c.key, transport).await.unwrap();
     assert_eq!(domain::ChatProvider::workspace(&*p), &c.key);
     // The rotated refresh token was saved back to the tab.
-    let stored = native_web::WebSecrets::new(kv).load(&c.key).await.unwrap().unwrap();
+    let stored = native_web::WebSecrets::new(kv)
+        .load(&c.key)
+        .await
+        .unwrap()
+        .unwrap();
     let (_, refresh) = native::decode_tokens(&stored).unwrap();
     assert_eq!(
         refresh.as_deref().map(String::as_str),

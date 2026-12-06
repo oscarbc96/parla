@@ -285,7 +285,8 @@ impl WebSession {
     where
         F: FnOnce(
                 Arc<dyn ChatProvider>,
-            ) -> futures::future::BoxFuture<'static, Result<(), domain::ProviderError>>
+            )
+                -> futures::future::BoxFuture<'static, Result<(), domain::ProviderError>>
             + 'static,
     {
         let fut = f(self.provider.clone());

@@ -1,9 +1,15 @@
 provider-description = Tu Parla Server, en el navegador
 sign-in = Iniciar sesión
 sign-in-to = Iniciar sesión en { $server }
-sign-in-soon = Iniciar sesión desde el navegador aún no está disponible. Llegará en la próxima actualización.
 server-address = Dirección del servidor
 server-address-help = La dirección de tu Parla Server, por ejemplo chat.example.com.
 address-empty = Escribe la dirección de tu Parla Server.
 address-invalid = Esa no es una dirección de servidor válida.
 address-insecure = Usa una dirección https. El http simple solo funciona en este ordenador.
+sign-out = Cerrar sesión
+pick-a-conversation = Elige una conversación de la lista.
+starting = Iniciando...
+sign-in-denied = El servidor no te ha dejado entrar. Inicia sesión de nuevo para reintentar.
+sign-in-failed = No se completó el inicio de sesión. Inicia sesión de nuevo para reintentar.
+session-ended = Tu sesión ha terminado. Inicia sesión de nuevo para continuar.
+start-failed = Parla no pudo conectar con el servidor. Inicia sesión de nuevo para reintentar.

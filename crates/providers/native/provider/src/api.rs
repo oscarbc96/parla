@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::http::Method;
 use domain::ProviderError;
 use parla_protocol as p;
-use crate::http::Method;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -468,7 +468,9 @@ impl Api {
     }
 }
 
-pub(crate) async fn decode<T: DeserializeOwned>(r: crate::http::Response) -> Result<T, ProviderError> {
+pub(crate) async fn decode<T: DeserializeOwned>(
+    r: crate::http::Response,
+) -> Result<T, ProviderError> {
     r.json()
         .await
         .map_err(|e| ProviderError::Other(format!("unreadable response: {e}")))

@@ -2,25 +2,87 @@
 //! step and the sign-in screen from `components`) with the web sign-in behind it.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
+use components::controls::{ButtonKind, button};
 use components::onboarding::{Onboarding, ProviderCard};
 use components::sign_in::{Capability, SignInScreen};
-use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*};
+use domain::{ChatProvider, ProviderError};
+use gpui::{
+    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Task, Window, div,
+    prelude::*,
+};
+use i18n::LocalizedText;
+use settings::WorkspaceKey;
 use themes::ActiveTheme;
 
 use crate::config::BootConfig;
 use crate::route::Route;
+use crate::session::WebSession;
+use crate::shell::{Shell, ShellEvent};
 use crate::sign_in::WebSignIn;
+
+/// Starts the provider of a workspace kept in the tab (the browser wires the
+/// real one; the tests a fake).
+pub type Starter =
+    Rc<dyn Fn(WorkspaceKey, &mut App) -> Task<Result<Arc<dyn ChatProvider>, ProviderError>>>;
+
+/// How the page was reached, decided at boot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Resume {
+    /// Nothing kept: the sign-in screen.
+    SignIn,
+    /// A workspace kept in the tab (a reload).
+    Kept(WorkspaceKey),
+    /// Back from the server's sign-in pages: the page's address with the answer.
+    Callback(String),
+    /// The server's answer was a refusal.
+    Denied,
+}
+
+/// What the root tells the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RootEvent {
+    /// The address bar should show this route.
+    Navigated(Route),
+}
+
+enum Phase {
+    SignIn,
+    Starting,
+    Shell(Entity<Shell>),
+    /// A sentence (a `web` message id) and a way back to the sign-in screen.
+    Notice(&'static str),
+}
 
 pub struct WebRoot {
     onboarding: Entity<Onboarding>,
     sign_in: Rc<WebSignIn>,
+    flow: native_web::WebSignIn,
+    starter: Starter,
+    phase: Phase,
     route: Route,
+    /// The workspace of the shell, for signing out.
+    workspace: Option<WorkspaceKey>,
+    _task: Option<Task<()>>,
+}
+
+impl EventEmitter<RootEvent> for WebRoot {}
+
+fn say(cx: &App, id: &str) -> String {
+    i18n::gpui::localizer(cx)
+        .text(&LocalizedText::new("web", id))
+        .into_owned()
 }
 
 impl WebRoot {
-    pub fn new(config: BootConfig, cx: &mut Context<Self>) -> Self {
-        let sign_in = WebSignIn::new(&config);
+    pub fn new(
+        config: BootConfig,
+        flow: native_web::WebSignIn,
+        starter: Starter,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let sign_in = WebSignIn::new(&config, flow.clone());
         let screen = cx.new(|cx| SignInScreen::new(sign_in.clone(), cx));
         let provider = ProviderCard {
             name: components::sign_in::SignIn::provider_name(&*sign_in),
@@ -31,7 +93,12 @@ impl WebRoot {
         Self {
             onboarding,
             sign_in,
+            flow,
+            starter,
+            phase: Phase::SignIn,
             route: Route::Home,
+            workspace: None,
+            _task: None,
         }
     }
 
@@ -57,12 +124,124 @@ impl WebRoot {
         &self.route
     }
 
+    /// The signed-in window, once there is one.
+    pub fn shell(&self) -> Option<&Entity<Shell>> {
+        match &self.phase {
+            Phase::Shell(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The id of the sentence shown instead of the app, if any.
+    pub fn notice(&self) -> Option<&'static str> {
+        match self.phase {
+            Phase::Notice(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Whether the app is signing in or starting the provider.
+    pub fn is_starting(&self) -> bool {
+        matches!(self.phase, Phase::Starting)
+    }
+
     /// Follows the address bar.
     pub fn set_route(&mut self, route: Route, cx: &mut Context<Self>) {
         if self.route != route {
             self.route = route;
+            if let Phase::Shell(shell) = &self.phase {
+                let route = self.route.clone();
+                shell.update(cx, |s, cx| s.set_route(&route, cx));
+            }
             cx.notify();
         }
+    }
+
+    /// Carries on from how the page was reached.
+    pub fn resume(&mut self, how: Resume, cx: &mut Context<Self>) {
+        match how {
+            Resume::SignIn => {}
+            Resume::Denied => self.phase = Phase::Notice("sign-in-denied"),
+            Resume::Kept(ws) => self.start(ws, cx),
+            Resume::Callback(url) => {
+                self.phase = Phase::Starting;
+                let flow = self.flow.clone();
+                self._task = Some(cx.spawn(async move |this, cx| {
+                    let done = flow.complete(&url).await;
+                    this.update(cx, |this, cx| match done {
+                        Ok(c) => this.start(c.key, cx),
+                        Err(e) => {
+                            log::warn!("sign-in did not finish: {e:?}");
+                            this.phase = Phase::Notice("sign-in-failed");
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                }));
+            }
+        }
+        cx.notify();
+    }
+
+    fn start(&mut self, ws: WorkspaceKey, cx: &mut Context<Self>) {
+        self.phase = Phase::Starting;
+        let started = (self.starter)(ws.clone(), cx);
+        self._task = Some(cx.spawn(async move |this, cx| {
+            let result = started.await;
+            this.update(cx, |this, cx| match result {
+                Ok(provider) => this.show(ws, provider, cx),
+                Err(e) => {
+                    log::warn!("could not start the session: {e}");
+                    this.phase = Phase::Notice(match e {
+                        ProviderError::SessionExpired => "session-ended",
+                        _ => "start-failed",
+                    });
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    fn show(&mut self, ws: WorkspaceKey, provider: Arc<dyn ChatProvider>, cx: &mut Context<Self>) {
+        let id = ws.id.0.to_string();
+        let session = cx.new(|cx| WebSession::start(provider, cx));
+        let shell = cx.new(|cx| Shell::new(session, id, cx));
+        cx.subscribe(&shell, |this, _, ev: &ShellEvent, cx| match ev {
+            ShellEvent::Navigated(route) => {
+                this.route = route.clone();
+                cx.emit(RootEvent::Navigated(route.clone()));
+            }
+            ShellEvent::SignOut => this.sign_out(cx),
+        })
+        .detach();
+        self.workspace = Some(ws);
+        self.phase = Phase::Shell(shell.clone());
+        let route = self.route.clone();
+        shell.update(cx, |s, cx| s.set_route(&route, cx));
+        cx.notify();
+    }
+
+    fn sign_out(&mut self, cx: &mut Context<Self>) {
+        let Some(ws) = self.workspace.take() else {
+            return;
+        };
+        let flow = self.flow.clone();
+        self.phase = Phase::Starting;
+        self.route = Route::Home;
+        cx.emit(RootEvent::Navigated(Route::Home));
+        self._task = Some(cx.spawn(async move |this, cx| {
+            if let Err(e) = flow.sign_out_account(&ws).await {
+                log::warn!("sign-out: {e}");
+            }
+            this.update(cx, |this, cx| {
+                this.phase = Phase::SignIn;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 }
 
@@ -70,12 +249,41 @@ impl Render for WebRoot {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = *cx.theme().colors();
         let (family, size) = components::live_settings::ui_font(cx);
-        div()
+        let frame = div()
             .size_full()
             .font_family(family)
             .text_size(size)
             .bg(colors.background)
-            .text_color(colors.text)
-            .child(self.onboarding.clone())
+            .text_color(colors.text);
+        let centered = |text: String| {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .gap(themes::metrics::SPACE_5)
+                .items_center()
+                .justify_center()
+                .child(text)
+        };
+        match &self.phase {
+            Phase::SignIn => frame.child(self.onboarding.clone()),
+            Phase::Shell(shell) => frame.child(shell.clone()),
+            Phase::Starting => frame.child(centered(say(cx, "starting"))),
+            Phase::Notice(id) => frame.child(
+                centered(say(cx, id)).child(
+                    button(
+                        "back-to-sign-in",
+                        say(cx, "sign-in"),
+                        ButtonKind::Primary,
+                        true,
+                        &colors,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.phase = Phase::SignIn;
+                        cx.notify();
+                    })),
+                ),
+            ),
+        }
     }
 }

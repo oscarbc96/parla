@@ -57,7 +57,11 @@ impl Callback {
                 }
             }
         }
-        format!("{}{CALLBACK_PATH}?{}", origin.trim_end_matches('/'), q.finish())
+        format!(
+            "{}{CALLBACK_PATH}?{}",
+            origin.trim_end_matches('/'),
+            q.finish()
+        )
     }
 
     /// The answer in `query` (with or without the leading `?`); `None` when it

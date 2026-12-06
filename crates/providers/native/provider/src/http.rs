@@ -161,16 +161,18 @@ pub struct RequestBuilder(Builder);
 impl RequestBuilder {
     pub fn header(self, name: impl AsRef<str>, value: impl AsRef<str>) -> Self {
         match self.0 {
-            Builder::Reqwest(r) => RequestBuilder(Builder::Reqwest(
-                r.header(name.as_ref(), value.as_ref()),
-            )),
+            Builder::Reqwest(r) => {
+                RequestBuilder(Builder::Reqwest(r.header(name.as_ref(), value.as_ref())))
+            }
             Builder::Fetch {
                 fetch,
                 mut req,
                 error,
             } => {
-                req.headers
-                    .push((name.as_ref().to_ascii_lowercase(), value.as_ref().to_owned()));
+                req.headers.push((
+                    name.as_ref().to_ascii_lowercase(),
+                    value.as_ref().to_owned(),
+                ));
                 RequestBuilder(Builder::Fetch { fetch, req, error })
             }
         }
@@ -391,7 +393,10 @@ mod tests {
     async fn a_buffered_body_is_one_chunk() {
         let (_, c) = fake(200, "hello");
         let mut r = c.get("https://x/f").send().await.unwrap();
-        assert_eq!(r.chunk().await.unwrap().as_deref(), Some(b"hello".as_slice()));
+        assert_eq!(
+            r.chunk().await.unwrap().as_deref(),
+            Some(b"hello".as_slice())
+        );
         assert_eq!(r.chunk().await.unwrap(), None);
     }
 

@@ -280,3 +280,34 @@ impl crate::sign_in::Navigator for BrowserNavigator {
         }
     }
 }
+
+/// The provider's HTTP seam over [`fetch`] (`redirect: "error"`).
+pub struct WebFetch;
+
+impl native::http::Fetch for WebFetch {
+    fn fetch(
+        &self,
+        req: native::http::FetchRequest,
+    ) -> BoxFuture<'static, Result<native::http::FetchResponse, String>> {
+        Box::pin(async move {
+            let answer = fetch(HttpRequest {
+                method: req.method,
+                url: req.url,
+                headers: req.headers,
+                body: req.body,
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(native::http::FetchResponse {
+                status: answer.status,
+                headers: answer.headers,
+                body: answer.body,
+            })
+        })
+    }
+}
+
+/// Makes the provider's calls (discovery, API, tokens) go through [`WebFetch`].
+pub fn install_fetch() {
+    native::http::install_fetch(Arc::new(WebFetch));
+}

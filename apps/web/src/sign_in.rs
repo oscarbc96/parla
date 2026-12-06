@@ -1,6 +1,6 @@
-//! The sign-in the web shell offers to the shared sign-in screen. The provider
-//! wiring (the redirect sign-in of `native_web`) arrives with the next change;
-//! until then signing in says so instead of pretending.
+//! The sign-in the web shell offers to the shared sign-in screen: the redirect
+//! sign-in of `native_web`, with the server fixed to the page (embedded) or
+//! typed (the site copy).
 
 use std::rc::Rc;
 
@@ -35,13 +35,15 @@ pub struct WebSignIn {
     /// The server origin, when known (embedded) or typed.
     server: Option<String>,
     asks_for_server: bool,
+    flow: native_web::WebSignIn,
 }
 
 impl WebSignIn {
-    pub fn new(config: &BootConfig) -> Rc<Self> {
+    pub fn new(config: &BootConfig, flow: native_web::WebSignIn) -> Rc<Self> {
         Rc::new(Self {
             server: config.server.clone(),
             asks_for_server: config.mode == Mode::Site,
+            flow,
         })
     }
 
@@ -116,20 +118,26 @@ impl SignIn for WebSignIn {
         values: Vec<(String, String)>,
         _progress: UnboundedSender<RefreshStep>,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Task<Result<SignInResult, SignInError>> {
-        let outcome = if option == OPTION_SERVER {
+        let address = if option == OPTION_SERVER {
             match Self::check_server(&values) {
-                Ok(_) => LocalizedText::new("web", "sign-in-soon"),
-                Err(e) => address_error(e),
+                Ok(a) => a,
+                Err(e) => return Task::ready(Err(SignInError::Failed(address_error(e).into()))),
             }
         } else {
-            LocalizedText::new("web", "sign-in-soon")
+            self.server.clone().unwrap_or_default()
         };
-        Task::ready(Err(SignInError::Failed(outcome.into())))
+        let flow = self.flow.clone();
+        // Leaves the page; it finishes only when the sign-in could not start.
+        cx.spawn(async move |_| match flow.begin(&address).await {
+            Ok(()) => std::future::pending().await,
+            Err(e) => Err(SignInError::Failed(e.text())),
+        })
     }
 
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
+        let (flow, ws) = (self.flow.clone(), ws.clone());
+        cx.spawn(async move |_| flow.sign_out_account(&ws).await)
     }
 }

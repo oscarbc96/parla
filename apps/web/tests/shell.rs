@@ -38,7 +38,13 @@ fn nothing_is_open_until_the_address_names_a_conversation(cx: &mut TestAppContex
 fn the_address_opens_a_conversation(cx: &mut TestAppContext) {
     let (shell, cx, _) = shell(cx);
     shell.update(cx, |s, cx| {
-        s.set_route(&Route::Conversation { ws: "w1".into(), conv: "c1".into() }, cx)
+        s.set_route(
+            &Route::Conversation {
+                ws: "w1".into(),
+                conv: "c1".into(),
+            },
+            cx,
+        )
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, _| assert_eq!(s.conversation(), Some(&cid("c1"))));
@@ -48,7 +54,13 @@ fn the_address_opens_a_conversation(cx: &mut TestAppContext) {
 fn another_workspace_in_the_address_is_ignored(cx: &mut TestAppContext) {
     let (shell, cx, _) = shell(cx);
     shell.update(cx, |s, cx| {
-        s.set_route(&Route::Conversation { ws: "other".into(), conv: "c1".into() }, cx)
+        s.set_route(
+            &Route::Conversation {
+                ws: "other".into(),
+                conv: "c1".into(),
+            },
+            cx,
+        )
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, _| assert!(s.conversation().is_none()));
@@ -60,14 +72,19 @@ fn picking_a_conversation_moves_the_address(cx: &mut TestAppContext) {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
     cx.update(|_, cx| {
-        cx.subscribe(&shell, move |_, ev: &ShellEvent, _| log.lock().unwrap().push(ev.clone()))
-            .detach();
+        cx.subscribe(&shell, move |_, ev: &ShellEvent, _| {
+            log.lock().unwrap().push(ev.clone())
+        })
+        .detach();
     });
     let session = shell.read_with(cx, |s, _| s.session().clone());
     session.update(cx, |s, cx| s.open(cid("c1"), cx));
     cx.run_until_parked();
     assert_eq!(
         *seen.lock().unwrap(),
-        [ShellEvent::Navigated(Route::Conversation { ws: "w1".into(), conv: "c1".into() })]
+        [ShellEvent::Navigated(Route::Conversation {
+            ws: "w1".into(),
+            conv: "c1".into()
+        })]
     );
 }

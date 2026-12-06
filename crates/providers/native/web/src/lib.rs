@@ -41,4 +41,7 @@ pub use storage::{KeyValue, MemoryKeyValue, WebAccount, WebAccounts, WebSecrets}
 pub use time::timer_ms;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub use browser::{BrowserNavigator, SessionStorage, WebEventSocket, WebRuntime, fetch, transport};
+pub use browser::{
+    BrowserNavigator, SessionStorage, WebEventSocket, WebFetch, WebRuntime, fetch, install_fetch,
+    transport,
+};

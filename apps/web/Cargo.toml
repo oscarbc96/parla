@@ -30,11 +30,12 @@ percent-encoding = "2"
 domain = { path = "../../crates/core/domain" }
 getrandom = "0.4"
 jiff.workspace = true
+native = { path = "../../crates/providers/native/provider", default-features = false }
+native_web = { path = "../../crates/providers/native/web" }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 domain = { path = "../../crates/core/domain", features = ["test-support"] }
-native_web = { path = "../../crates/providers/native/web" }
 native = { path = "../../crates/providers/native/provider", features = ["desktop"] }
 
 # The browser side. Exact pins that match the root lockfile and the wasm-bindgen CLI

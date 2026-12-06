@@ -259,7 +259,8 @@ impl WebSignIn {
             // Nothing kept: the person has to sign in again.
             .ok_or(ProviderError::SessionExpired)?;
         let (access, refresh) = native::decode_tokens(&bytes).map_err(ProviderError::Other)?;
-        let mut account = native::NativeAccount::with_token(ws.clone(), row.address, access.as_str());
+        let mut account =
+            native::NativeAccount::with_token(ws.clone(), row.address, access.as_str());
         account.refresh_token = refresh.map(|r| r.to_string());
         account.client_id = Some(row.client_id.unwrap_or_else(|| CLIENT_ID.to_owned()));
         let (secrets, key) = (self.secrets.clone(), ws.clone());

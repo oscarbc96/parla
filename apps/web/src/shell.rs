@@ -93,16 +93,18 @@ impl Shell {
         let composer = cx.new(|cx| Composer::new(session.clone(), c.clone(), cx));
         let mut subs = Vec::new();
         let (s, followed) = (session.clone(), timeline.clone());
-        subs.push(cx.subscribe(&composer, move |_, composer, ev: &ComposerEvent, cx| {
-            if let ComposerEvent::Submit { body } = ev {
-                let c = composer.read(cx).conversation().clone();
-                s.update(cx, |s, cx| {
-                    let text = s.encode(body);
-                    s.send(c, text, cx)
-                });
-                followed.update(cx, |t, cx| t.follow_latest(cx));
-            }
-        }));
+        subs.push(
+            cx.subscribe(&composer, move |_, composer, ev: &ComposerEvent, cx| {
+                if let ComposerEvent::Submit { body } = ev {
+                    let c = composer.read(cx).conversation().clone();
+                    s.update(cx, |s, cx| {
+                        let text = s.encode(body);
+                        s.send(c, text, cx)
+                    });
+                    followed.update(cx, |t, cx| t.follow_latest(cx));
+                }
+            }),
+        );
         // Threads and delete confirmation arrive with their panels.
         subs.push(cx.subscribe(&timeline, |_, _, _: &TimelineEvent, _| {}));
         self.pane = Some(Pane {

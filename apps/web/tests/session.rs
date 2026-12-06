@@ -24,7 +24,13 @@ fn provider() -> Arc<FakeProvider> {
     p.add_member(member("u2", "Ben"));
     p.add_conversation(conv("c1", "general"));
     p.add_conversation(conv("c2", "random"));
-    p.add_messages(&cid("c1"), vec![msg("c1", "1.000001", "hello"), msg("c1", "2.000001", "world")]);
+    p.add_messages(
+        &cid("c1"),
+        vec![
+            msg("c1", "1.000001", "hello"),
+            msg("c1", "2.000001", "world"),
+        ],
+    );
     Arc::new(p)
 }
 
@@ -71,7 +77,10 @@ fn the_channel_list_comes_from_the_bootstrap(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_a_conversation_loads_its_history(cx: &mut TestAppContext) {
     let s = session(cx, &provider());
-    assert!(texts(&s, cx, "c1").is_empty(), "not loaded before it is opened");
+    assert!(
+        texts(&s, cx, "c1").is_empty(),
+        "not loaded before it is opened"
+    );
     s.update(cx, |s, cx| s.open(cid("c1"), cx));
     cx.run_until_parked();
     assert_eq!(texts(&s, cx, "c1"), ["hello", "world"]);
@@ -91,7 +100,10 @@ fn a_sent_message_goes_to_the_provider_and_shows(cx: &mut TestAppContext) {
             .iter()
             .any(|c| matches!(c, Call::Send { text, .. } if text == "hi there"))
     );
-    assert_eq!(texts(&s, cx, "c1").last().map(String::as_str), Some("hi there"));
+    assert_eq!(
+        texts(&s, cx, "c1").last().map(String::as_str),
+        Some("hi there")
+    );
 }
 
 #[gpui::test]
@@ -108,12 +120,19 @@ fn a_live_message_appears_in_the_open_conversation(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_history_page_is_reported_and_can_be_retried(cx: &mut TestAppContext) {
     let p = provider();
-    p.fail_next(domain::test_support::Op::History, domain::ProviderError::Network("x".into()));
+    p.fail_next(
+        domain::test_support::Op::History,
+        domain::ProviderError::Network("x".into()),
+    );
     let s = session(cx, &p);
     s.update(cx, |s, cx| s.open(cid("c1"), cx));
     cx.run_until_parked();
-    s.read_with(cx, |s, _| assert!(components::TimelineSource::history_failed(s, &cid("c1"))));
-    s.update(cx, |s, cx| components::TimelineSource::retry_history(s, cid("c1"), cx));
+    s.read_with(cx, |s, _| {
+        assert!(components::TimelineSource::history_failed(s, &cid("c1")))
+    });
+    s.update(cx, |s, cx| {
+        components::TimelineSource::retry_history(s, cid("c1"), cx)
+    });
     cx.run_until_parked();
     assert_eq!(texts(&s, cx, "c1"), ["hello", "world"]);
 }
