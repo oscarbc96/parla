@@ -111,3 +111,8 @@ fn real_workspace_is_complete() {
     let errs = check_workspace(&root);
     assert!(errs.is_empty(), "{}", errs.join("\n"));
 }
+
+#[test]
+fn a_localized_text_counts_as_a_use() {
+    assert_eq!(case("localized-text"), Vec::<String>::new());
+}

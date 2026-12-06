@@ -6,6 +6,7 @@ resolver = "3"
 # `crates/providers/<codename>/*` (one directory per provider).
 members = [
   "apps/desktop",
+  "apps/web",
   "crates/core/*",
   "crates/desktop/*",
   "crates/plugins/*",
@@ -141,6 +142,16 @@ debug = false
 lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
+
+# The browser app (apps/web): size over speed, one codegen unit, fat LTO.
+[profile.web-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+# wasm-bindgen needs the target_features section; it drops debug sections itself.
+strip = false
 
 # Mobile libraries are cross-compiled per ABI; thin LTO and a few codegen units
 # keep the four Android slices (and the iOS slices) quick while shipping

@@ -72,6 +72,24 @@ pub fn system_appearance(cx: &App) -> WindowAppearance {
         .map_or_else(|| cx.window_appearance(), |a| a.0)
 }
 
+/// The OS appearance is now `appearance`: records it and, with the theme mode
+/// System in `settings`, re-applies the theme and redraws. A repeat (every
+/// window reports once when it opens) is a no-op. Shared by the desktop app and
+/// the browser shell, which each own their settings.
+pub fn follow_appearance(cx: &mut App, appearance: WindowAppearance, settings: &Settings) {
+    let is_dark =
+        |a: WindowAppearance| matches!(a, WindowAppearance::Dark | WindowAppearance::VibrantDark);
+    if is_dark(system_appearance(cx)) == is_dark(appearance) {
+        return;
+    }
+    set_system_appearance(cx, appearance);
+    // A fixed light or dark mode ignores the OS; System re-resolves the theme.
+    if settings.theme.mode == ThemeMode::System {
+        let _ = apply(cx, settings);
+        cx.refresh_windows();
+    }
+}
+
 /// Which theme slots the user set in `settings.json` (`theme.light`,
 /// `theme.dark`). A set slot is the user's choice and is never swapped for
 /// high contrast, even when it names Parla Light or Parla Dark.

@@ -184,6 +184,27 @@ jobs:
       - name: Check for wasm32
         run: mise run web:check
 
+  # The dist of the browser app builds (wasm32 release, wasm-bindgen, hashed
+  # assets that pass the server's name rules).
+  web-build:
+    name: web-build
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: web-build
+      - name: Build the browser app
+        run: mise run web:build
+
   # Visual and end-to-end tests: Metal on macOS, wgpu on Mesa's software
   # Vulkan (lavapipe) on Linux and Windows (the setup action installs it).
   # Each OS compares with its own baselines.
@@ -284,7 +305,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, lint, deps, test, ui, site]
+    needs: [changes, lint, deps, test, ui, site, web-check, web-build]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
