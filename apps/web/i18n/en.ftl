@@ -1,4 +1,4 @@
-# unused-ok: provider-description sign-in sign-in-to sign-in-soon server-address server-address-help address-empty address-invalid address-insecure 
+# unused-ok: provider-description sign-in sign-in-to sign-in-soon server-address server-address-help address-empty address-invalid address-insecure
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
