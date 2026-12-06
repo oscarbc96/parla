@@ -39,6 +39,24 @@ impl FromRequestParts<Arc<AppState>> for OrgOnly {
     }
 }
 
+/// A request that may or may not carry an `Authorization` header: without
+/// one, `None` (the event socket then takes its token in a first frame). A
+/// header that is there is checked as for [`Authed`].
+pub struct MaybeAuthed(pub Option<Authed>);
+
+impl FromRequestParts<Arc<AppState>> for MaybeAuthed {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, st: &Arc<AppState>) -> ApiResult<Self> {
+        if parts.headers.contains_key(header::AUTHORIZATION) {
+            Authed::from_request_parts(parts, st)
+                .await
+                .map(|a| Self(Some(a)))
+        } else {
+            Ok(Self(None))
+        }
+    }
+}
+
 /// An authenticated request: organisation and principal.
 pub struct Authed {
     pub org: Org,
@@ -155,6 +173,21 @@ impl FromRequestParts<Arc<AppState>> for Authed {
             .map(|(_, t)| t.trim())
             .filter(|t| !t.is_empty())
             .ok_or_else(|| ApiError::unauthenticated("A bearer token is required."))?;
+        Self::from_token(st, org, token, &parts.method, parts.uri.path()).await
+    }
+}
+
+impl Authed {
+    /// Authenticates `token` for a call of `method` on `path`: the checks of
+    /// a bearer request, for a caller (the event socket's first frame) that
+    /// got the token another way.
+    pub async fn from_token(
+        st: &Arc<AppState>,
+        org: Org,
+        token: &str,
+        method: &axum::http::Method,
+        path: &str,
+    ) -> ApiResult<Self> {
         match st.tokens.validate(&org.org_id, token).await {
             Ok(principal) => {
                 let uid = principal.user_id.clone();
@@ -218,7 +251,7 @@ impl FromRequestParts<Arc<AppState>> for Authed {
                         }
                     });
                 }
-                if state.must_enrol && !open_while_enrolling(parts.uri.path()) {
+                if state.must_enrol && !open_while_enrolling(path) {
                     return Err(ApiError::new(
                         ErrorCode::Forbidden,
                         "Your organisation requires a second factor. Set one up first.",
@@ -228,11 +261,8 @@ impl FromRequestParts<Arc<AppState>> for Authed {
                 if principal
                     .device_id
                     .starts_with(crate::store::app_grants::ID_PREFIX)
-                    && let Err(need) = crate::auth::user_token::check(
-                        &parts.method,
-                        parts.uri.path(),
-                        &principal.scope,
-                    )
+                    && let Err(need) =
+                        crate::auth::user_token::check(method, path, &principal.scope)
                 {
                     return Err(ApiError::new(
                         ErrorCode::Forbidden,
@@ -241,7 +271,7 @@ impl FromRequestParts<Arc<AppState>> for Authed {
                     .with_detail(serde_json::json!({ "scope": need })));
                 }
                 if principal.device_id.starts_with(crate::auth::pat::ID_PREFIX) {
-                    let need = crate::auth::pat::required(&parts.method, parts.uri.path());
+                    let need = crate::auth::pat::required(method, path);
                     if !crate::auth::scopes::allows(&principal.scope, need) {
                         let name = need.name();
                         return Err(ApiError::new(

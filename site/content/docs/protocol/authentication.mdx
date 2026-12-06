@@ -40,12 +40,37 @@ RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 The server MUST accept any loopback port for the registered client
 (RFC 8252 [§7.3](/parla/docs/protocol/workspace/)) and MUST reject non-loopback redirect URIs for it.
 
+### 5.1.1 Browser client (`parla-web`) [#browser-client]
+
+A browser signs in with the same flow as a native client, as the public
+client `auth.web_client_id` (default `parla-web`): authorisation code with
+PKCE `S256`, `state`, and `iss` on the redirect, codes single-use and valid
+for 60 seconds. It differs in four ways.
+
+- **Redirects.** The redirect URI is `https` and matches exactly one of: the
+  server's own `{public_url}/app/callback/` (when the server serves the
+  client), or an entry of the operator's `auth.web_redirect_uris` list. No
+  port is variable, no wildcard, no fragment. In development only
+  (`dev_tokens: true`) the own callback may be `http`, and
+  `http://127.0.0.1:{port}/app/callback/` is accepted for any port.
+- **Device.** The token request's `device_kind` is `web` whatever the client
+  sends, and the scope defaults to `chat`. A web grant never carries more
+  than `chat`.
+- **Refresh.** A web refresh token is only valid for the web client and a
+  native one only for the native client, rotating as in [§5.2](/parla/docs/protocol/authentication/#tokens). Its lifetime is
+  the operator's `auth.web_refresh_token_ttl_seconds` (default: the native
+  refresh lifetime); an organisation session lifetime still caps it.
+- **Event socket.** The browser cannot set `Authorization` on a WebSocket, so
+  it authenticates by a first frame ([§10.1](/parla/docs/protocol/realtime/#connection)).
+
 ## 5.2 Tokens [#tokens]
 
 - Tokens are opaque to the client. Servers are free to use random strings or
   signed tokens.
 - The access token is sent as `Authorization: Bearer ...` on every HTTP
-  request and on the WebSocket upgrade request. It is never put in a URL.
+  request and on the WebSocket upgrade request, or, where the client cannot
+  set headers (a browser), in the first frame of the event socket
+  ([§10.1](/parla/docs/protocol/realtime/#connection)). It is never put in a URL.
 - Refresh: `grant_type=refresh_token`. Refresh tokens rotate on every use;
   reuse of an old one revokes the device (RFC 9700).
 - The issuer's `revocation_endpoint` (RFC 7009) signs the device out.

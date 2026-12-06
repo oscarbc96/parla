@@ -668,6 +668,7 @@ impl AppState {
     /// the operator switched off.
     pub fn capabilities(&self) -> Vec<String> {
         let mut caps = crate::services::policy::capabilities();
+        caps.push(parla_protocol::caps::EVENTS_AUTH_FRAME.to_owned());
         if self.previews.enabled() {
             caps.push(parla_protocol::caps::LINK_PREVIEWS.to_owned());
         }

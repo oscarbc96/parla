@@ -30,11 +30,13 @@ Sense autenticació. La resposta HA DE ser emmagatzemable a la memòria cau
   },
   "api_url": "https://chat.example.org/api",
   "events_url": "wss://chat.example.org/api",
-  "web_url": "https://chat.example.org",
+  "web_url": "https://chat.example.org/app/",
+  "web": { "version": "0.1.2" },
   "permalink": "https://chat.example.org/m/{uuid}",
   "auth": {
     "issuer": "https://chat.example.org",
     "client_id": "parla-desktop",
+    "web_client_id": "parla-web",
     "methods": ["password", "passkey"],
     "dev_tokens": false
   },
@@ -64,7 +66,15 @@ Sense autenticació. La resposta HA DE ser emmagatzemable a la memòria cau
 - `web_url` i `permalink` permeten al client construir i reconèixer enllaços de
   missatges. `{uuid}` és el `uuid` del missatge ([§8.2](/parla/ca/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
   en resol un a `{ workspace, conversation, ts, thread_root }`. Tots dos camps
-  són opcionals; un servidor sense pàgines web els omet.
+  són opcionals; un servidor sense pàgines web els omet. Un servidor que
+  serveix el client de navegador ([§5.1.1](/parla/ca/docs/protocol/authentication/#browser-client)) posa a `web_url` la seva adreça
+  (`{public_url}/app/`) i pot afegir `web: { "version" }`, la versió d'aquest
+  client (només diagnòstic).
+- `auth.web_client_id` anomena el client públic que fa servir un navegador
+  ([§5.1.1](/parla/ca/docs/protocol/authentication/#browser-client)). Hi és tant si aquest servidor serveix el client de
+  navegador com si no, perquè un client allotjat en un altre lloc pugui iniciar
+  la sessió; només falta en servidors que no admeten l'inici de sessió des del
+  navegador.
 - `auth.methods` és informatiu, només per al text de la pantalla d'inici de
   sessió (per exemple «Inicia la sessió amb el compte de la teva empresa» quan
   conté `sso`). El client NO HA DE canviar el seu flux per això. Valors

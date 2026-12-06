@@ -23,6 +23,9 @@ pub const BOOKMARKS: &str = "bookmarks";
 pub const SAVED: &str = "saved";
 pub const SCHEDULED_SEND: &str = "scheduled_send";
 pub const REMINDERS: &str = "reminders";
+/// The event socket takes a first frame `{ "type": "auth", "token": ... }`
+/// when the upgrade carries no `Authorization` header (browsers, 10).
+pub const EVENTS_AUTH_FRAME: &str = "events_auth_frame";
 pub const CALLS: &str = "calls";
 /// The join answer of a call carries relay transports and limits (8.6.6).
 pub const CALLS_RELAY: &str = "calls_relay";
@@ -245,4 +248,5 @@ pub const ALL: &[&str] = &[
     LIST_NOTIFICATIONS,
     WORKFLOW_APP_STEPS,
     NAMED_SCOPES,
+    EVENTS_AUTH_FRAME,
 ];

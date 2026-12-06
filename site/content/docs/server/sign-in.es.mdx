@@ -57,11 +57,24 @@ cliente abre en el navegador con un enlace de un solo uso.
 
 ## Sesiones y tokens
 
-| Clave                            | Valor predeterminado | Significado                                                                                      |
-| -------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------ |
-| `auth.access_token_ttl_seconds`  | `3600`               | Duración de un token de acceso.                                                                  |
-| `auth.refresh_token_ttl_seconds` | `7776000`            | Duración de un token de renovación (noventa días). Cada uso lo rota.                             |
-| `auth.anon_sessions_per_address` | `50`                 | Sesiones de la página de inicio de sesión que puede tener una dirección antes de iniciar sesión. |
+| Clave                                | Valor predeterminado | Significado                                                                                                                                                                 |
+| ------------------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.access_token_ttl_seconds`      | `3600`               | Duración de un token de acceso.                                                                                                                                             |
+| `auth.refresh_token_ttl_seconds`     | `7776000`            | Duración de un token de renovación (noventa días). Cada uso lo rota.                                                                                                        |
+| `auth.web_refresh_token_ttl_seconds` | `7776000`            | Duración del token de renovación de un cliente de navegador (noventa días). Cada uso lo rota.                                                                               |
+| `auth.web_redirect_uris`             | `[]`                 | Direcciones de redirección `https` adicionales que puede usar el cliente de navegador, comparadas exactamente. El `/app/callback/` propio del servidor no necesita entrada. |
+| `auth.anon_sessions_per_address`     | `50`                 | Sesiones de la página de inicio de sesión que puede tener una dirección antes de iniciar sesión.                                                                            |
+
+El cliente de navegador inicia sesión como su propio cliente público
+(`parla-web`), con las mismas páginas de inicio de sesión, PKCE y códigos de un
+solo uso. Su dirección de redirección debe ser `https` y coincidir exactamente
+con el `<public_url>/app/callback/` del propio servidor (cuando sirve el
+cliente) o con una entrada de `auth.web_redirect_uris`. Solo un servidor de
+desarrollo (con tokens de desarrollo) acepta además direcciones `http` de
+loopback. Un navegador recibe solo el ámbito `chat` y sus tokens de renovación
+están separados de los del escritorio. Su socket de eventos inicia sesión con
+una primera trama en lugar de una cabecera, y el servidor cuenta por dirección
+los handshakes sin cabecera.
 
 Una aplicación de escritorio renueva su token de acceso con el token de
 renovación. Restablecer una contraseña o un segundo factor, desactivar una

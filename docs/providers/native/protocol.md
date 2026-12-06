@@ -84,11 +84,13 @@ of at least 300) and looks like:
   "organisation": { "id": "org_01JD...", "name": "Example Org", "icon_url": null },
   "api_url": "https://chat.example.org/api",
   "events_url": "wss://chat.example.org/api",
-  "web_url": "https://chat.example.org",
+  "web_url": "https://chat.example.org/app/",
+  "web": { "version": "0.1.2" },
   "permalink": "https://chat.example.org/m/{uuid}",
   "auth": {
     "issuer": "https://chat.example.org",
     "client_id": "parla-desktop",
+    "web_client_id": "parla-web",
     "methods": ["password", "passkey"],
     "dev_tokens": false
   },
@@ -118,7 +120,14 @@ of at least 300) and looks like:
 - `web_url` and `permalink` let the client build and recognise message
   links. `{uuid}` is the message's `uuid` (§8.2). `GET /v1/permalinks/{uuid}`
   resolves one to `{ workspace, conversation, ts, thread_root }`. Both
-  fields are optional; a server with no web pages omits them.
+  fields are optional; a server with no web pages omits them. A server that
+  serves the browser client (§5.1.1) sets `web_url` to its address
+  (`{public_url}/app/`) and may add `web: { "version" }`, the build of that
+  client (diagnostics only).
+- `auth.web_client_id` names the public client a browser uses (§5.1.1). It is
+  present whether or not this server serves the browser client, so a client
+  hosted elsewhere can sign in; it is absent only on servers that do not
+  support browser sign-in.
 - `auth.methods` is informational, for the sign-in screen's wording only
   (for example "Sign in with your company account" when it contains `sso`).
   The client MUST NOT change its flow because of it. Known values:
@@ -182,12 +191,37 @@ RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
 The server MUST accept any loopback port for the registered client
 (RFC 8252 §7.3) and MUST reject non-loopback redirect URIs for it.
 
+#### 5.1.1 Browser client (`parla-web`)
+
+A browser signs in with the same flow as a native client, as the public
+client `auth.web_client_id` (default `parla-web`): authorisation code with
+PKCE `S256`, `state`, and `iss` on the redirect, codes single-use and valid
+for 60 seconds. It differs in four ways.
+
+- **Redirects.** The redirect URI is `https` and matches exactly one of: the
+  server's own `{public_url}/app/callback/` (when the server serves the
+  client), or an entry of the operator's `auth.web_redirect_uris` list. No
+  port is variable, no wildcard, no fragment. In development only
+  (`dev_tokens: true`) the own callback may be `http`, and
+  `http://127.0.0.1:{port}/app/callback/` is accepted for any port.
+- **Device.** The token request's `device_kind` is `web` whatever the client
+  sends, and the scope defaults to `chat`. A web grant never carries more
+  than `chat`.
+- **Refresh.** A web refresh token is only valid for the web client and a
+  native one only for the native client, rotating as in §5.2. Its lifetime is
+  the operator's `auth.web_refresh_token_ttl_seconds` (default: the native
+  refresh lifetime); an organisation session lifetime still caps it.
+- **Event socket.** The browser cannot set `Authorization` on a WebSocket, so
+  it authenticates by a first frame (§10.1).
+
 ### 5.2 Tokens
 
 - Tokens are opaque to the client. Servers are free to use random strings or
   signed tokens.
 - The access token is sent as `Authorization: Bearer ...` on every HTTP
-  request and on the WebSocket upgrade request. It is never put in a URL.
+  request and on the WebSocket upgrade request, or, where the client cannot
+  set headers (a browser), in the first frame of the event socket (§10.1).
+  It is never put in a URL.
 - Refresh: `grant_type=refresh_token`. Refresh tokens rotate on every use;
   reuse of an old one revokes the device (RFC 9700).
 - The issuer's `revocation_endpoint` (RFC 7009) signs the device out.
@@ -4902,6 +4936,22 @@ Authorization: Bearer ...
 Upgrade: websocket
 ```
 
+A client that cannot set headers (a browser) omits `Authorization` and sends
+the token as its first frame, when the server lists the capability
+`events_auth_frame`:
+
+```json
+{ "type": "auth", "token": "..." }
+```
+
+The frame MUST arrive within 10 seconds, be text, at most 4096 bytes, and the
+token the same access token as the header would carry. Until then the server
+sends nothing. A missing, late or malformed frame closes the socket with
+`1008`; an expired token with `4001`; a revoked or otherwise unacceptable one,
+or a user outside the workspace, with `4003`. After a valid frame the socket
+behaves exactly as one opened with the header. A token in the URL is never
+read. A server MAY rate-limit handshakes without a header per client address.
+
 One socket per workspace, one log per workspace. Text frames, one JSON
 object each. The WebSocket
 upgrade runs over HTTP/1.1. `permessage-deflate` SHOULD be offered.
@@ -5385,7 +5435,7 @@ Core registry, version 1: `threads`, `thread_inbox`, `edit`, `delete`,
 `workspace_deletion` (§11, Several workspaces), `invite_resend` (§6, Invites)
 `more_app_events` (§9.9.6), `app_message_blocks` (§9.9.8, §5.5.2) and
 `app_view_actions` (§9.12), `list_notifications` (§9.40.5a, §9.60.1) and
-`workflow_app_steps` (§9.11a).
+`workflow_app_steps` (§9.11a) and `events_auth_frame` (§10.1).
 
 New core capabilities are added to this document. A capability containing a
 dot belongs to an extension (§13).

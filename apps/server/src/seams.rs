@@ -547,6 +547,7 @@ pub const RESERVED_ROOTS: &[&str] = &[
     "signin",
     "setup",
     "invite",
+    "app",
     "reset",
     "signup",
     "healthz",

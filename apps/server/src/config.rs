@@ -57,6 +57,12 @@ pub struct Config {
     /// The call guest join page (S 8.6.7): the bundle embedded with the
     /// `guest-page` feature by default. `None` turns guest links off.
     pub guest_page: Option<std::sync::Arc<crate::guest_page::GuestPage>>,
+    /// The browser client served at `/app/`: the bundle embedded with the
+    /// `web-client` feature by default. `None` serves no client.
+    pub web_client: Option<std::sync::Arc<crate::web_client::WebClient>>,
+    /// How long an event socket without an `Authorization` header has to send
+    /// its `auth` frame.
+    pub events_auth_wait: std::time::Duration,
     /// The push relay (9.60.3); `None` switches push off.
     pub push: Option<crate::push::PushConfig>,
     /// Outgoing mail over SMTP; `None` sends nothing.
@@ -155,6 +161,8 @@ impl Config {
             media: None,
             relay: None,
             guest_page: crate::guest_page::GuestPage::embedded(),
+            web_client: crate::web_client::WebClient::embedded(),
+            events_auth_wait: std::time::Duration::from_secs(10),
             push: None,
             mail: None,
             inbound_mail: None,

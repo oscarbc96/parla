@@ -401,7 +401,9 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &str) -> 
     if f.client_id.as_deref().is_some_and(|c| c.starts_with("ic_")) {
         return integration_grant(st, org, f).await;
     }
-    if f.client_id.as_deref() != Some(st.auth.cfg.client_id.as_str()) {
+    let cfg = &st.auth.cfg;
+    let web = f.client_id.as_deref() == Some(cfg.web_client_id.as_str());
+    if !web && f.client_id.as_deref() != Some(cfg.client_id.as_str()) {
         return oauth_error(400, "invalid_client", "Unknown client.");
     }
     let (Some(code), Some(verifier)) = (f.code.as_deref(), f.code_verifier.as_deref()) else {
@@ -434,7 +436,12 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &str) -> 
             return oauth_error(400, "invalid_grant", "The code is invalid or has expired.");
         }
     };
-    if row.client != st.auth.cfg.client_id
+    let client = if web {
+        &cfg.web_client_id
+    } else {
+        &cfg.client_id
+    };
+    if row.client != *client
         || f.redirect_uri.as_deref() != Some(row.redirect.as_str())
         || !pkce_matches(verifier, &row.challenge)
     {
@@ -456,9 +463,17 @@ async fn code_grant(st: &Arc<AppState>, org: &Org, f: TokenForm, addr: &str) -> 
         &user,
         &row.scope,
         &clean(f.device_name, "Unnamed device", 80),
-        &clean(f.device_kind, "desktop", 32),
+        // Only the browser client makes web devices, and it makes nothing else.
+        &if web {
+            "web".to_owned()
+        } else {
+            Some(clean(f.device_kind, "desktop", 32))
+                .filter(|k| k != "web")
+                .unwrap_or_else(|| "desktop".to_owned())
+        },
         Some(&hash),
         (addr, &row.method),
+        web,
     )
     .await
 }
@@ -473,6 +488,7 @@ async fn issue(
     device_kind: &str,
     code_hash: Option<&str>,
     (addr, method): (&str, &str),
+    web: bool,
 ) -> Response {
     let (access, refresh) = (random_token(32), random_token(32));
     let now = st.auth.now_us();
@@ -487,7 +503,11 @@ async fn issue(
         .await
         .ok()
         .flatten()
-        .unwrap_or(cfg.refresh_ttl_s);
+        .unwrap_or(if web {
+            cfg.web_refresh_ttl_s
+        } else {
+            cfg.refresh_ttl_s
+        });
     let (aexp, rexp) = (now + cfg.access_ttl_s * SEC, now + refresh_ttl * SEC);
     let dev = st
         .read(org, move |s| {
@@ -517,7 +537,8 @@ async fn issue(
 }
 
 async fn refresh_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response {
-    if f.client_id.as_deref() != Some(st.auth.cfg.client_id.as_str()) {
+    let web = f.client_id.as_deref() == Some(st.auth.cfg.web_client_id.as_str());
+    if !web && f.client_id.as_deref() != Some(st.auth.cfg.client_id.as_str()) {
         return oauth_error(400, "invalid_client", "Unknown client.");
     }
     let Some(old) = f.refresh_token.as_deref() else {
@@ -532,7 +553,11 @@ async fn refresh_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response 
         .await
         .ok()
         .flatten();
-    let refresh_ttl = lifetime.unwrap_or(cfg.refresh_ttl_s);
+    let refresh_ttl = lifetime.unwrap_or(if web {
+        cfg.web_refresh_ttl_s
+    } else {
+        cfg.refresh_ttl_s
+    });
     let (aexp, rexp) = (now + cfg.access_ttl_s * SEC, now + refresh_ttl * SEC);
     let out = st
         .read(org, move |s| {
@@ -545,6 +570,7 @@ async fn refresh_grant(st: &Arc<AppState>, org: &Org, f: TokenForm) -> Response 
                     refresh_expires: rexp,
                 },
                 lifetime.map(|l| l * SEC),
+                web,
             )
         })
         .await;

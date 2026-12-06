@@ -82,6 +82,9 @@ pub(super) struct Authz {
     /// The user scopes asked for (a user-token grant; `scope` is empty then).
     #[serde(default)]
     pub(super) user_scopes: String,
+    /// The request is the browser client's (`parla-web`): chat scope only.
+    #[serde(default)]
+    pub(super) web: bool,
 }
 
 fn cookie_of(h: &HeaderMap) -> Option<String> {
@@ -479,15 +482,24 @@ pub async fn authorize(
         }
         _ => None,
     };
+    // The browser client: its own redirect rules, chat scope only.
+    let web = integration.is_none() && q.client_id.as_deref() == Some(cfg.web_client_id.as_str());
     // Without a trusted client and redirect there is nobody to send the user back to.
     let (Some(uri), true) = (
         q.redirect_uri.as_deref(),
-        integration.is_some() || q.client_id.as_deref() == Some(cfg.client_id.as_str()),
+        integration.is_some() || web || q.client_id.as_deref() == Some(cfg.client_id.as_str()),
     ) else {
         return respond(StatusCode::BAD_REQUEST, ui::authorize_error(), None);
     };
     let uri_ok = match &integration {
         Some(c) => c.redirect_uris.iter().any(|r| r == uri),
+        None if web => crate::auth::oauth::web_redirect_allowed(
+            cfg,
+            &st.public_url(&org.org_id),
+            crate::web_client::available(&st).is_some(),
+            !st.config.dev_tokens.is_empty(),
+            uri,
+        ),
         None => redirect_allowed(cfg, uri),
     };
     if !uri_ok {
@@ -568,6 +580,7 @@ pub async fn authorize(
         scope,
         client: integration.as_ref().map(|c| c.id.clone()),
         user_scopes,
+        web,
     };
     let authz_json = serde_json::to_string(&authz).expect("serialisable");
     let fl = flags(&st, &org).await;
@@ -661,13 +674,14 @@ async fn continue_page(
 /// replaces the stored request, so a stale form no longer matches it.
 fn authz_digest(a: &Authz) -> String {
     sha256_hex(&format!(
-        "{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}",
         a.client.as_deref().unwrap_or(""),
         a.redirect_uri,
         a.scope,
         a.state,
         a.challenge,
-        a.user_scopes
+        a.user_scopes,
+        a.web
     ))
 }
 
@@ -1031,7 +1045,8 @@ pub async fn continue_post(
             let scope = if authz.client.is_some() {
                 authz.scope.clone()
             } else {
-                grant_scope(&authz.scope, may).unwrap_or_else(|()| "chat".into())
+                // A browser never holds the admin scope.
+                grant_scope(&authz.scope, may && !authz.web).unwrap_or_else(|()| "chat".into())
             };
             let code = random_token(32);
             let cfg = &st.auth.cfg;
@@ -1041,10 +1056,13 @@ pub async fn continue_post(
                 user.clone(),
                 authz.clone(),
                 scope,
-                authz
-                    .client
-                    .clone()
-                    .unwrap_or_else(|| cfg.client_id.clone()),
+                authz.client.clone().unwrap_or_else(|| {
+                    if authz.web {
+                        cfg.web_client_id.clone()
+                    } else {
+                        cfg.client_id.clone()
+                    }
+                }),
             );
             let method = sess.s.extra.clone().unwrap_or_default();
             let put = st

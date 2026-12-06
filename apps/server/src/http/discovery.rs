@@ -8,7 +8,7 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use parla_protocol::{
     AuthInfo, Bootstrap, Discovery, OrganisationInfo, ProtocolVersions, ServerInfo, Session,
-    SessionUser, SessionWorkspace,
+    SessionUser, SessionWorkspace, WebInfo,
 };
 
 use super::error::{ApiError, ApiResult};
@@ -36,6 +36,7 @@ pub async fn discovery(
     if crate::auth::passkey::allowed_for_url(&url) && !auth.methods.iter().any(|m| m == "passkey") {
         auth.methods.push("passkey".to_owned());
     }
+    let web = crate::web_client::available(&st);
     let d = Discovery {
         protocol: ProtocolVersions {
             versions: vec![1],
@@ -52,11 +53,15 @@ pub async fn discovery(
         },
         api_url: url.clone(),
         events_url: crate::config::events_url_of(&url),
-        web_url: None,
+        web_url: web.map(|_| format!("{url}/app/")),
+        web: web.map(|c| WebInfo {
+            version: c.version().map(str::to_owned),
+        }),
         permalink: Some(format!("{url}/m/{{uuid}}")),
         auth: AuthInfo {
             issuer: url,
             client_id: "parla-desktop".into(),
+            web_client_id: Some(st.auth.cfg.web_client_id.clone()),
             methods: auth.methods,
             dev_tokens: auth.dev_tokens,
         },

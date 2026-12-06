@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::http::Uri;
 use axum::response::Response;
 use parla_protocol::{ClientFrame, ServerFrame};
 use parla_server_ext::OrgContext;
@@ -17,7 +18,8 @@ use tokio::time::Instant;
 
 use super::discovery::workspace_role;
 use super::error::ApiResult;
-use super::extract::{Authed, P, Q};
+use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q};
+use super::pages::ClientAddr;
 use crate::realtime::{Registration, WsKey};
 use crate::state::AppState;
 use crate::store::{Resume, Storage, blocking, sql};
@@ -30,18 +32,66 @@ pub struct EventsParams {
     connection: Option<String>,
 }
 
+/// Event socket handshakes one address may make without a header in ten
+/// minutes (the guest socket's numbers).
+const HANDSHAKE_BURST: u32 = 30;
+const HANDSHAKE_PER_S: f64 = 0.05;
+/// The largest first frame: a token in a small JSON object.
+const MAX_AUTH_FRAME: usize = 4 * 1024;
+
+/// What the first frame of a socket without a header says.
+#[derive(Deserialize)]
+struct AuthFrame {
+    #[serde(rename = "type")]
+    kind: String,
+    token: String,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn events(
     State(st): State<Arc<AppState>>,
-    auth: Authed,
+    OrgOnly(org): OrgOnly,
+    MaybeAuthed(auth): MaybeAuthed,
+    ClientAddr(addr): ClientAddr,
+    uri: Uri,
     P(w): P<String>,
     Q(q): Q<EventsParams>,
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<Response> {
-    workspace_role(&st, &auth, &w).await?;
+    let upgrade = super::small_buffers(upgrade.max_message_size(64 * 1024));
+    match auth {
+        Some(auth) => {
+            let (org, who) = who_of(&st, auth, &w).await?;
+            Ok(upgrade.on_upgrade(move |socket| run(st, org, w, who, q, socket)))
+        }
+        // A browser cannot set the header: the token comes in the first
+        // frame, never in the URL. Handshakes are limited per address.
+        None => {
+            super::call_guests::take(
+                &st,
+                "events-handshake",
+                &format!("{}\u{0}{addr}", org.org_id),
+                HANDSHAKE_BURST,
+                HANDSHAKE_PER_S,
+            )?;
+            let path = uri.path().to_owned();
+            Ok(upgrade.on_upgrade(move |socket| framed(st, org, path, w, q, socket)))
+        }
+    }
+}
+
+/// Who a request is, as far as the socket needs: membership checked, the
+/// token's scope and the guest's end date read.
+async fn who_of(
+    st: &Arc<AppState>,
+    auth: Authed,
+    w: &str,
+) -> ApiResult<(OrgContext<dyn Storage>, Who)> {
+    workspace_role(st, &auth, w).await?;
     let Authed { org, principal } = auth;
     // A guest's membership may end on a date: the socket ends with it.
     let member_expires_us = {
-        let (ws, u) = (w.clone(), principal.user_id.clone());
+        let (ws, u) = (w.to_owned(), principal.user_id.clone());
         blocking(&org.storage, move |s| {
             crate::store::sql(s).member_expiry(&ws, &u)
         })
@@ -59,8 +109,51 @@ pub async fn events(
         expires_us: principal.expires_us,
         scope,
     };
-    Ok(super::small_buffers(upgrade.max_message_size(64 * 1024))
-        .on_upgrade(move |socket| run(st, org, w, who, q, socket)))
+    Ok((org, who))
+}
+
+/// A socket opened without a header: waits for `{ "type": "auth", "token" }`
+/// (closing `1008` when it does not come in time or is not that), signs it in
+/// as a request with the header would be (`4001` for an expired token, `4003`
+/// for any other refusal), then serves it.
+async fn framed(
+    st: Arc<AppState>,
+    org: OrgContext<dyn Storage>,
+    path: String,
+    w: String,
+    q: EventsParams,
+    mut socket: WebSocket,
+) {
+    let first = tokio::time::timeout(st.config.events_auth_wait, socket.recv()).await;
+    let token = match first {
+        Ok(Some(Ok(Message::Text(t)))) if t.len() <= MAX_AUTH_FRAME => {
+            serde_json::from_str::<AuthFrame>(t.as_str())
+                .ok()
+                .filter(|f| f.kind == "auth" && !f.token.is_empty())
+                .map(|f| f.token)
+        }
+        _ => None,
+    };
+    let Some(token) = token else {
+        let _ = socket.send(close(1008)).await;
+        return;
+    };
+    let authed = Authed::from_token(&st, org, &token, &axum::http::Method::GET, &path).await;
+    let who = match authed {
+        Ok(a) => who_of(&st, a, &w).await,
+        Err(e) => Err(e),
+    };
+    match who {
+        Ok((org, who)) => run(st, org, w, who, q, socket).await,
+        Err(e) => {
+            let code = if e.body.error.code == parla_protocol::ErrorCode::TokenExpired {
+                4001
+            } else {
+                4003
+            };
+            let _ = socket.send(close(code)).await;
+        }
+    }
 }
 
 fn text(frame: &ServerFrame) -> Message {

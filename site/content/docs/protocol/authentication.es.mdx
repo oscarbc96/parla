@@ -40,12 +40,38 @@ RFC 7636 con `S256`, redirección de loopback RFC 8252, práctica según RFC 970
 El servidor DEBE aceptar cualquier puerto de loopback para el cliente registrado
 (RFC 8252 [§7.3](/parla/es/docs/protocol/workspace/)) y DEBE rechazar las URI de redirección que no sean de loopback para él.
 
+### 5.1.1 Cliente de navegador (`parla-web`) [#browser-client]
+
+Un navegador inicia sesión con el mismo flujo que un cliente nativo, como el
+cliente público `auth.web_client_id` (por defecto `parla-web`): código de
+autorización con PKCE `S256`, `state` e `iss` en la redirección, códigos de un
+solo uso y válidos 60 segundos. Se diferencia en cuatro puntos.
+
+- **Redirecciones.** La URI de redirección es `https` y coincide exactamente
+  con una de estas: el propio `{public_url}/app/callback/` del servidor (cuando
+  sirve el cliente) o una entrada de la lista `auth.web_redirect_uris` del
+  operador. Sin puerto variable, sin comodines, sin fragmento. Solo en
+  desarrollo (`dev_tokens: true`) el callback propio puede ser `http` y se
+  acepta `http://127.0.0.1:{puerto}/app/callback/` con cualquier puerto.
+- **Dispositivo.** El `device_kind` de la petición de token es `web` diga lo
+  que diga el cliente, y el ámbito por defecto es `chat`. Una concesión web
+  nunca lleva más que `chat`.
+- **Renovación.** Un token de renovación web solo vale para el cliente web y
+  uno nativo solo para el nativo, con rotación como en [§5.2](/parla/es/docs/protocol/authentication/#tokens). Su
+  duración es `auth.web_refresh_token_ttl_seconds` del operador (por defecto,
+  la de renovación nativa); la duración de sesión de la organización sigue
+  acotándola.
+- **Socket de eventos.** El navegador no puede poner `Authorization` en un
+  WebSocket, así que se autentica con una primera trama ([§10.1](/parla/es/docs/protocol/realtime/#connection)).
+
 ## 5.2 Tokens [#tokens]
 
 - Los tokens son opacos para el cliente. Los servidores son libres de usar cadenas
   aleatorias o tokens firmados.
 - El token de acceso se envía como `Authorization: Bearer ...` en cada petición
-  HTTP y en la petición de actualización de WebSocket. Nunca se pone en una URL.
+  HTTP y en la petición de actualización de WebSocket, o, donde el cliente no
+  puede poner cabeceras (un navegador), en la primera trama del socket de
+  eventos ([§10.1](/parla/es/docs/protocol/realtime/#connection)). Nunca se pone en una URL.
 - Renovación: `grant_type=refresh_token`. Los tokens de actualización rotan en cada uso;
   la reutilización de uno antiguo revoca el dispositivo (RFC 9700).
 - El `revocation_endpoint` del emisor (RFC 7009) cierra la sesión del dispositivo.
