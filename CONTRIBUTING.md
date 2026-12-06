@@ -337,6 +337,11 @@ to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
 `web-v*` tag (the `release-web` environment admits only `web-v*`): it builds with
 `mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`),
 and publishes it with its SBOM, `SHA256SUMS` and attestations, never as latest.
+The stamp only lets release-please see the change: a release is still cut only for
+a releasable commit type (`feat`, `fix`, `perf`), so a `chore(deps)` or `refactor`
+touching an input releases nothing by itself. A Renovate cargo bump the wasm build
+uses leaves the stamp stale: run `mise run web:stamp` on that PR. The first web
+release PR must merge only after the PR that adds `release-web.yml`.
 
 macOS does not trust a self-signed or ad hoc signature: users approve the first
 open. On macOS 15 or later that means opening Parla once, then System Settings >

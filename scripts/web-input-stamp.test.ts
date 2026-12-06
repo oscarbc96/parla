@@ -6,9 +6,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { extraPaths, graphFromMetadata, inputDirs, lockEntries, stamp, STAMP } from "./web-input-stamp";
+import { buildConfig, extraPaths, graphFromMetadata, inputDirs, lockEntries, stamp, STAMP } from "./web-input-stamp";
 
 const root = join(import.meta.dir, "..");
+// The first `cargo metadata` on a cold CI machine downloads every crate.
+const COLD = 600_000;
 
 const pkg = (name: string, dir: string | null, version = "1.0.0") => ({
   id: `${name} ${version}`,
@@ -57,14 +59,14 @@ describe("web input stamp", () => {
     expect(dirs.some((d) => d.startsWith("apps/"))).toBe(false);
     expect(dirs).not.toContain("crates/core/store_sqlite");
     expect(dirs.some((d) => d.startsWith("crates/server"))).toBe(false);
-  });
+  }, COLD);
   test("every asset the input crates include is covered by an extra path", () => {
     const covered = extraPaths(root);
     const out = Bun.spawnSync(["git", "-C", root, "grep", "-hoE", "\\.\\./(\\.\\./)+(assets|i18n|docs)/[A-Za-z0-9_./-]+", "--", ...inputDirs(root).map((d) => `${d}/src`)]);
     const refs = [...new Set(out.stdout.toString().split("\n").filter(Boolean))].map((r) => r.replace(/^(\.\.\/)+/, ""));
     expect(refs.length).toBeGreaterThan(0);
     for (const r of refs) expect(covered.some((c) => r === c || r.startsWith(`${c}/`))).toBe(true);
-  });
+  }, COLD);
   test("extra paths cover the build script, tokens, fonts and locales, not dist or target", () => {
     const paths = extraPaths(root);
     for (const p of ["scripts/web/build.sh", "docs/design/tokens.css", "assets/fonts", "i18n/locales.toml"]) {
@@ -76,9 +78,22 @@ describe("web input stamp", () => {
     const lock = `[[package]]\nname="g"\nversion="0.1.0"\nsource="git+https://x/y?rev=1#abc"\n`;
     expect(lockEntries(lock, ["g 0.1.0"])).toEqual(["g 0.1.0 git+https://x/y?rev=1#abc"]);
   });
+  test("Windows manifest paths still give repo-relative forward-slash directories", () => {
+    const w = { ...meta, workspace_root: "C:\\r", packages: meta.packages.map((p) => ({ ...p, manifest_path: p.manifest_path.replace("/r/", "C:\\r\\").replace(/\//g, "\\") })) };
+    expect(graphFromMetadata(w as any).dirs).toEqual(["crates/lib"]);
+  });
+  test("the build config covers profiles, shared dependencies and the toolchain pins, not the workspace version", () => {
+    const c = JSON.parse(buildConfig(root));
+    expect(c.profile["web-release"]).toBeDefined();
+    expect(Object.keys(c.deps).length).toBeGreaterThan(0);
+    expect(c.rust).toBeTruthy();
+    expect(Object.keys(c.task).some((k) => k.includes("wasm-bindgen"))).toBe(true);
+    expect(Object.keys(c.task).some((k) => k.includes("binaryen"))).toBe(true);
+    expect(JSON.stringify(c)).not.toContain('"version":"' + (Bun.TOML.parse(readFileSync(join(root, "Cargo.toml"), "utf8")) as any).workspace.package.version + '","');
+  });
   test("the committed stamp is current (run scripts/web-input-stamp.ts to refresh)", async () => {
     const have = Bun.file(join(root, STAMP));
     expect(have.size).toBeGreaterThan(0);
     expect(await have.text()).toBe(`${stamp(root)}\n`);
-  });
+  }, COLD);
 });

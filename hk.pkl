@@ -78,7 +78,7 @@ local steps_all = new Mapping<String, Step> {
   // metadata (scripts/web-input-stamp.ts). The glob is the build's reach; the check
   // decides what is stale.
   ["web_stamp"] {
-    glob = List("apps/web/**", "crates/**", "assets/**", "i18n/locales.toml", "Cargo.toml", "Cargo.lock", "docs/design/tokens.css", "scripts/web/**", "scripts/web-input-stamp.ts")
+    glob = List("apps/web/**", "crates/**", "assets/**", "i18n/locales.toml", "Cargo.toml", "Cargo.lock", "docs/design/tokens.css", "scripts/web/**", "scripts/web-input-stamp.ts", "scripts/server-input-stamp.ts", "mise.toml")
     check = "mise run web:stamp-check"
     fix = "mise run web:stamp"
     stage = List("apps/web/inputs.sha256")

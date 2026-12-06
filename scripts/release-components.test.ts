@@ -669,9 +669,15 @@ describe("web release", () => {
     const wf = Bun.YAML.parse(text) as any;
     expect(wf.permissions).toEqual({});
     expect(Object.keys(wf.on).sort()).toEqual(["pull_request", "workflow_dispatch"]);
-    for (const p of [".github/workflows/release-web.yml", "scripts/web/**", "apps/web/**"]) {
-      expect(wf.on.pull_request.paths).toContain(p);
-    }
+    // Only the release files: ci.yml's web-build already builds the wasm on every crate PR.
+    expect(wf.on.pull_request.paths).toEqual([
+      ".github/workflows/release-web.yml",
+      "scripts/web/release.sh",
+      "mise-tasks/release/version-check",
+      "mise-tasks/release/sums",
+      "apps/web/version.txt",
+      "apps/web/CHANGELOG.md",
+    ]);
     const build = wf.jobs.build;
     expect(build.environment).toBeUndefined();
     expect(build.permissions).toEqual({ contents: "read" });
@@ -757,6 +763,8 @@ describe("web release", () => {
     ]);
     const verbose = Bun.spawnSync(["tar", "-tvzf", join(a, tgz)]).stdout.toString();
     expect(verbose).toMatch(/1980/);
+    expect(verbose).toMatch(/-rw-r--r--/);
+    expect(verbose).toMatch(/drwxr-xr-x/);
     // No dist is an error.
     const none = Bun.spawnSync(["sh", join(root, "scripts/web/release.sh")], { cwd: root, env: { ...process.env, PARLA_WEB_DIST: join(dir, "nope") }, stdout: "pipe", stderr: "pipe" });
     expect(none.exitCode).not.toBe(0);

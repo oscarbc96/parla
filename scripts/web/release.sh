@@ -11,7 +11,7 @@
 #
 # <version> is apps/web/version.txt (PARLA_WEB_RELEASE_VERSION overrides it).
 # The archive is reproducible: files sorted by name, mtime fixed at 1980-01-01,
-# owner 0, no gzip name or time. PARLA_WEB_RELEASE_OUT changes the output
+# owner 0, modes 755 (folders) and 644 (files), no gzip name or time. PARLA_WEB_RELEASE_OUT changes the output
 # directory; PARLA_WEB_SKIP_SBOM=1 skips the SBOM (the tests do).
 set -eu
 
@@ -37,7 +37,9 @@ mkdir -p "$work/$base" "$out"
 cp -R "$dist/." "$work/$base/"
 cp LICENSE "$work/$base/LICENSE"
 
-# One fixed mtime for every file and folder.
+# Fixed modes (the umask differs between machines) and one fixed mtime for every file and folder.
+find "$work/$base" -type d -exec chmod 755 {} +
+find "$work/$base" -type f -exec chmod 644 {} +
 find "$work/$base" -exec touch -t 198001010000 {} +
 (
   cd "$work"

@@ -7,7 +7,7 @@
 # build provenance and SBOM attestations; the draft release is published,
 # never as latest (only the client's releases are latest: the in-app updater
 # asks for it).
-# On pull requests that touch its release inputs and on branch dispatches it
+# On pull requests that touch its release files and on branch dispatches it
 # only builds: no environment, no secrets, no release upload. The shared
 # crates the app compiles are built on every pull request by ci.yml
 # (web-build); a change to them releases the app through
@@ -19,10 +19,11 @@ on:
   pull_request:
     paths:
       - .github/workflows/release-web.yml
-      - scripts/web/**
+      - scripts/web/release.sh
       - mise-tasks/release/version-check
       - mise-tasks/release/sums
-      - apps/web/**
+      - apps/web/version.txt
+      - apps/web/CHANGELOG.md
 
 permissions: {}
 

@@ -36,5 +36,15 @@ The browser app (`apps/web`) is released on its own too.
   and the `web_stamp` hook step) hashes every input of the wasm build outside
   `apps/web`: the crates `cargo metadata` lists for `parla_web` on
   `wasm32-unknown-unknown`, their locked third-party crates, the assets,
-  tokens and build script. A change to one releases the web app.
+  tokens, the build script, the root manifest's profiles and shared dependency
+  declarations, and the mise toolchain pins. The stamp only makes release-please
+  see a change under `apps/web`; it still cuts a release only for a releasable
+  commit type (`feat`, `fix`, `perf`), so a `chore(deps)` or `refactor` touching
+  an input changes the stamp and releases nothing on its own. A Renovate cargo
+  bump of a dependency the wasm build uses leaves the stamp stale: run
+  `mise run web:stamp` on that PR (CI's lint fails until then). release-please
+  has no `additional-paths` option at the pinned version (v5.0.0), hence the stamp.
+- Order: the first web release PR (`release web 0.0.1`, #343) must merge only
+  after the PR that adds `release-web.yml`, or the tag lands on a commit without
+  the workflow.
 - The `release-web` GitHub environment admits only `web-v*` tags.

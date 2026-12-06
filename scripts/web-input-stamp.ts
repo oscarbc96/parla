@@ -15,13 +15,14 @@
  * (normal and build dependencies of parla_web, transitively; the dev
  * dependencies of the host tests are no input). Third-party crates enter as
  * their locked name, version and checksum, never the whole Cargo.lock, whose
- * workspace versions a desktop release bumps. Beyond crates, EXTRA lists what
+ * workspace versions a desktop release bumps. The root manifest's profiles, patches and
+ * shared dependency declarations and the mise toolchain pins are hashed as data. Beyond crates, EXTRA lists what
  * the build reads (the include_str!/include_bytes! assets of those crates, kept
  * honest by scripts/web-input-stamp.test.ts). Never apps/web/dist or target.
  * Tested by scripts/web-input-stamp.test.ts.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { hashFiles, tracked } from "./server-input-stamp";
 
 const ROOT = join(import.meta.dir, "..");
@@ -33,6 +34,7 @@ const TARGET = "wasm32-unknown-unknown";
 /** What the build reads outside the crates, repo-relative (a directory or a file). */
 const EXTRA = [
   "scripts/web/build.sh",
+  "scripts/web/release.sh",
   "scripts/web/base-path.sh",
   "scripts/web/check-budget.ts",
   "docs/design/tokens.css",
@@ -77,8 +79,9 @@ export function graphFromMetadata(m: Meta): { dirs: string[]; external: string[]
   for (const id of seen) {
     const p = byId.get(id)!;
     if (p.source === null) {
-      const dir = relative(m.workspace_root, p.manifest_path.replace(/\/Cargo\.toml$/, ""));
-      dirs.push(dir);
+      // Forward slashes on every OS (Windows paths use backslashes).
+      const norm = (x: string) => x.replace(/\\/g, "/");
+      dirs.push(norm(relative(norm(m.workspace_root), dirname(norm(p.manifest_path)))));
     } else {
       external.push(`${p.name} ${p.version}`);
     }
@@ -86,7 +89,17 @@ export function graphFromMetadata(m: Meta): { dirs: string[]; external: string[]
   return { dirs: dirs.sort(), external: external.sort() };
 }
 
+// One `cargo metadata` per process and root: on a cold machine it downloads every crate.
+const cache = new Map<string, Meta>();
 function metadata(root: string): Meta {
+  const hit = cache.get(root);
+  if (hit) return hit;
+  const m = runMetadata(root);
+  cache.set(root, m);
+  return m;
+}
+
+function runMetadata(root: string): Meta {
   const r = Bun.spawnSync(
     ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET],
     { cwd: root, maxBuffer: 1 << 28 },
@@ -105,10 +118,22 @@ export function lockEntries(lock: string, external: string[]): string[] {
     .sort();
 }
 
-/** The root manifest's build-affecting tables (profiles, patches), never its versions. */
-function profiles(root: string): string {
+/**
+ * The root manifest's build-affecting tables (profiles, patches, the shared
+ * dependency declarations and their features), never the workspace version, and
+ * the toolchain mise installs for the build (rust, wasm-bindgen, binaryen).
+ */
+export function buildConfig(root: string): string {
   const m = Bun.TOML.parse(readFileSync(join(root, "Cargo.toml"), "utf8")) as any;
-  return JSON.stringify({ profile: m.profile ?? {}, patch: m.patch ?? {} });
+  const mise = Bun.TOML.parse(readFileSync(join(root, "mise.toml"), "utf8")) as any;
+  const task = mise.tasks?.["web:build"]?.tools ?? {};
+  return JSON.stringify({
+    profile: m.profile ?? {},
+    patch: m.patch ?? {},
+    deps: m.workspace?.dependencies ?? {},
+    rust: mise.tools?.rust ?? null,
+    task,
+  });
 }
 
 /** Input crate directories, repo-relative. */
@@ -119,10 +144,15 @@ export function inputDirs(root = ROOT): string[] {
 /** sha256 over the crates' files, the extra files, the locked third-party crates and the profiles. */
 export function stamp(root = ROOT): string {
   const g = graphFromMetadata(metadata(root));
-  const h = hashFiles(root, tracked(root, [...g.dirs, ...extraPaths(root)]));
+  const files = tracked(root, [...g.dirs, ...extraPaths(root)]);
+  // A crate directory with no tracked file means the paths are wrong, not that nothing changed.
+  for (const d of [...g.dirs, ...extraPaths(root)]) {
+    if (!files.some((f) => f === d || f.startsWith(`${d}/`))) throw new Error(`no tracked file under input ${d}`);
+  }
+  const h = hashFiles(root, files);
   const lock = readFileSync(join(root, "Cargo.lock"), "utf8");
   h.update(`lock\0${lockEntries(lock, g.external).join("\n")}\n`);
-  h.update(`profiles\0${profiles(root)}\n`);
+  h.update(`config\0${buildConfig(root)}\n`);
   return h.digest("hex");
 }
 
