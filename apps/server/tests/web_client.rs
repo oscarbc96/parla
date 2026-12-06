@@ -680,7 +680,10 @@ async fn assets_are_hashed_and_immutable() {
 async fn truetype_fonts_are_served_for_the_canvas_text() {
     let font = WebClient::from_files(vec![
         ("index.html".to_owned(), b"<html></html>".to_vec()),
-        ("assets/Inter-Regular-0123456789abcdef.ttf".to_owned(), b"font".to_vec()),
+        (
+            "assets/Inter-Regular-0123456789abcdef.ttf".to_owned(),
+            b"font".to_vec(),
+        ),
     ])
     .unwrap();
     let srv = start_with(|c| c.web_client = Some(Arc::new(font))).await;

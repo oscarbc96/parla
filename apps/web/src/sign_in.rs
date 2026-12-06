@@ -104,9 +104,7 @@ impl SignIn for WebSignIn {
         } else {
             vec![SignInOption {
                 id: OPTION_REDIRECT.into(),
-                label: text("sign-in-to")
-                    .with("server", self.host())
-                    .into(),
+                label: text("sign-in-to").with("server", self.host()).into(),
                 fields: Vec::new(),
                 help: None,
                 copy: None,
