@@ -1,0 +1,114 @@
+# The call guest join page (server spec 8.6.7, 8.6.10): a WebAssembly bundle
+# built on the upstream browser library `videocall-client`. Its own workspace,
+# so the server's default build never needs the wasm toolchain; built by
+# `mise run server:guest-page` into `dist/`, which the server embeds behind its
+# `guest-page` feature. On the host only the pure logic compiles (the state
+# machine, the strings, the support check and the frame encryption glue), for
+# `cargo test`.
+#
+# `videocall-client` is patched (design doc docs/specs/2026-11-27-call-e2ee-design.md,
+# section 8.2): the build task unpacks the published 6.0.1 crate (checked by
+# its crates.io checksum and against the upstream commit of its tag) into
+# `.upstream/videocall-client` and applies `patches/*.patch`. Run
+# `mise run server:guest-page-prepare` once in a fresh checkout before any
+# cargo command here.
+[workspace]
+resolver = "3"
+exclude = [".upstream"]
+
+[package]
+name = "parla_guest_page"
+version = "0.0.0"
+edition = "2024"
+license = "Elastic-2.0"
+publish = false
+description = "Parla server call guest join page (browser bundle)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+parla_protocol = { path = "../../../crates/core/protocol" }
+# Frame encryption (SFrame keys, metadata, replay window, epoch store); the same crate as
+# the desktop client's, so the two cannot drift.
+parla_call_crypto = { path = "../../../crates/core/call_crypto" }
+# The wire types the relay pins; on the host too, for the frame encryption glue and its tests.
+videocall-types = "=8.0.0"
+# Base64url of the guest socket's MLS frames; already in the tree through RustCrypto.
+base64ct = { version = "1.8", features = ["alloc"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+protobuf = "=3.7.2"
+
+# `tests/vectors.rs` in the browser (the version that goes with wasm-bindgen 0.2.130).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+
+# The browser side. Versions are exact: `videocall-client` 6.0.1 is the
+# release on `videocall-types` 8.0.0, the wire format the server's relay pins
+# (`=8.0.0`), with `videocall-transport` 0.2.4 on the same types.
+# `wasm-bindgen` and its family match the upstream lockfile of that release
+# (tag videocall-client-v6.0.1), whose workers the build task compiles too,
+# and the build task installs the `wasm-bindgen` CLI of this exact version.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+videocall-client = { version = "=6.0.1", default-features = false }
+videocall-transport = "=0.2.4"
+# The receive-side speaking level arrives on its event bus.
+videocall-diagnostics = "=0.1.4"
+async-broadcast = "0.7"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.107"
+console_error_panic_hook = "0.1.7"
+log = "0.4"
+web-sys = { version = "=0.3.107", features = [
+  "console",
+  "AnalyserNode",
+  "AudioContext",
+  "AudioNode",
+  "BaseAudioContext",
+  "CloseEvent",
+  "Document",
+  "DomTokenList",
+  "Element",
+  "Event",
+  "EventTarget",
+  "Headers",
+  "HtmlButtonElement",
+  "HtmlCanvasElement",
+  "HtmlElement",
+  "HtmlInputElement",
+  "HtmlTextAreaElement",
+  "HtmlVideoElement",
+  "Location",
+  "MediaDevices",
+  "MediaStream",
+  "MediaStreamAudioSourceNode",
+  "MediaStreamConstraints",
+  "MediaStreamTrack",
+  "MessageEvent",
+  "Navigator",
+  "Node",
+  "Performance",
+  "RequestCredentials",
+  "RequestInit",
+  "RequestMode",
+  "Response",
+  "WebSocket",
+  "Window",
+  "Worker",
+  "WorkerOptions",
+] }
+
+# The published crate with our patch series (see the top of this file).
+[patch.crates-io]
+videocall-client = { path = ".upstream/videocall-client" }
+
+[profile.release]
+opt-level = "s"
+codegen-units = 16
+lto = false
+# wasm-bindgen needs the target_features section; it drops debug sections itself.
+strip = false

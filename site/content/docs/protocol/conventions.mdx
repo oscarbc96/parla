@@ -1,0 +1,146 @@
+---
+title: "Conventions"
+description: "Requests, identifiers, time, languages, errors, idempotency, pagination and rate limits."
+---
+
+## 6.1 Requests and responses [#requests-and-responses]
+
+JSON, UTF-8. Requests with a body send `Content-Type: application/json`.
+Field names are `snake_case`. In responses, absent and `null` mean the
+same. In `PATCH` bodies, an absent field is left unchanged and `null` clears
+it. All integers on the wire fit in 53 bits, so any JSON parser reads them
+exactly. Servers
+SHOULD support HTTP/2 and gzip or zstd response compression.
+
+## 6.2 Identifiers [#identifiers]
+
+Ids are opaque strings of at most 64 ASCII characters from
+`[A-Za-z0-9_-]`, unique within an organisation. Clients MUST NOT parse them.
+(The reference server uses a type prefix and a UUIDv7.)
+
+## 6.3 Time and message identity [#time-and-message-identity]
+
+- `ts` is an integer: **microseconds since the Unix epoch**, assigned by the
+  server when the message is committed.
+- Within one conversation `ts` is unique, and for messages posted through
+  this protocol it is strictly increasing in commit order: the server
+  assigns `ts = max(now, last_ts + 1)` while holding the workspace's write
+  lock ([§10.2](/parla/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` is the identity of a message and the
+  only way to address one. A thread is addressed by the `ts` of its root.
+- Microseconds are used so that imported history keeps its original
+  timestamps and so the value maps without loss onto the client's ordered
+  timestamp key. Import writes old `ts` values directly, before the
+  conversation is live or strictly older than its first live message, and
+  nudges a colliding `ts` forward by one microsecond.
+- Every other time (`created`, `edited`, `expires`) is also integer
+  microseconds.
+
+## 6.4a Languages of the server's pages and mail (`server_languages`) [#languages-of-the-servers-pages-and-mail]
+
+The pages the server renders itself (sign-in, second step, invite, password
+reset, sign-up, enrolment, passkeys, the consent pages, the unsubscribe page)
+and every email it sends come in English (`en`), Spanish (`es`) and Catalan
+(`ca`), from one small catalog in the server, not the client's.
+
+- **Pages.** The language of a request is the best match of `Accept-Language`
+  (q-values honoured, `q=0` and unknown tags skipped, region ignored: `es-MX`
+  is `es`; at most 512 bytes and 24 entries are read, anything else is
+  ignored), else the organisation default language, else English. The page has
+  `<html lang>` and a `Content-Language` header; HTML escaping is unchanged.
+- **Default language.** `default_language` (`en`, `es`, `ca` or `null`) is an
+  organisation setting in `GET`/`PATCH /v1/admin/org`, changed by organisation
+  owners (`400` for another value). It is also carried by export and import.
+- **Mail.** An email uses the recipient's own `language` when the server knows
+  it, else the default, else English; the language of the request that
+  triggered the mail does not matter (a password reset asked for in Catalan by
+  someone whose language is Spanish is sent in Spanish).
+- **Member language.** `PATCH /v1/me/profile` takes `language` (`en`, `es`,
+  `ca` or `null` to clear; `400` otherwise) and the member's own profile
+  (`GET /members/{self}/profile`) returns it; other people never see it. A
+  web sign-in that completes with an `Accept-Language` the server has sets it
+  when the member has none; it is never overwritten that way. Imported
+  accounts keep their `locale`, which is the same field.
+- A decision where the mainstream chat product could go either way: the
+  language of the member beats the language of the browser for mail, and the
+  organisation default beats the browser's language only when the browser asks
+  for nothing the server has.
+
+## 6.4 Errors [#errors]
+
+Any non-2xx response has this body:
+
+```json
+{
+  "error": {
+    "code": "not_member",
+    "message": "You are not in this conversation.",
+    "detail": {}
+  }
+}
+```
+
+`code` is stable and machine-readable; `message` is for people, in the
+language of `Accept-Language` when the server has it. Core codes:
+
+| HTTP | Code                                                | Meaning                                                             |
+| ---- | --------------------------------------------------- | ------------------------------------------------------------------- |
+| 400  | `invalid_request`                                   | Malformed or failed validation; `detail.field` names it             |
+| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/parla/docs/protocol/authentication/#failure)                |
+| 403  | `forbidden`                                         | Role or policy forbids it; `detail.policy` MAY name the policy      |
+| 403  | `not_member`                                        | Not in the conversation or workspace                                |
+| 404  | `not_found`                                         | Also returned instead of 403 when existence is itself private       |
+| 409  | `conflict`                                          | State changed underneath (for example already archived, name taken) |
+| 409  | `idempotency_mismatch`                              | The key was already used with a different body                      |
+| 410  | `gone`                                              | The resource was deleted or expired by retention                    |
+| 413  | `too_large`                                         | Over a value in `limits`                                            |
+| 422  | `unsupported`                                       | The server lacks the capability for this call                       |
+| 429  | `rate_limited`                                      | With `Retry-After` in seconds                                       |
+| 5xx  | `server_error`, `unavailable`                       | Retry with backoff                                                  |
+
+Extensions use their own codes prefixed with their name ([§13](/parla/docs/protocol/extensions/)).
+
+## 6.5 Idempotency [#idempotency]
+
+Every request that creates something takes a client-generated
+`idempotency_key` (a UUID). Repeating a request with the same key by the
+same user within `limits.idempotency_s` MUST return the original result and
+MUST NOT create a second resource or a second event; the same key with a
+different body is `409 idempotency_mismatch`. For messages the field is
+called `client_msg_id` and is echoed in the message so the client can match
+its pending copy. A client whose outbox holds a message for longer than the
+window MUST first look for its `client_msg_id` in recent history before
+sending again.
+
+## 6.6 Pagination [#pagination]
+
+List endpoints take `limit` and an opaque `cursor`, and return
+`{ "items": [...], "next_cursor": "..." | null }`. Message history is the
+exception: it pages by `ts` ([§8.1](/parla/docs/protocol/conversations-and-messages/#history)) because the client fills gaps by time.
+
+## 6.7 Rate limits [#rate-limits]
+
+Servers MAY limit by token. A limited request gets `429 rate_limited` and
+`Retry-After`. Servers MAY also send the `RateLimit` and `RateLimit-Policy`
+header fields of the current IETF draft; clients only rely on `Retry-After`. Limits are the operator's choice; a self-hosted server
+MAY have none.
+
+**Classes and tiers.** The reference server charges every request to a token
+bucket per credential and per address, in one of six classes: `read` (other
+`GET`s), `write` (other calls), `upload` (everything under `/files` that
+changes anything), `search`, `auth` (the sign-in and OAuth endpoints, which
+answer in the RFC 6749 format: `{ "error": "rate_limited",
+"error_description" }`) and `webhook` (posts to an incoming webhook, limited
+per webhook). The limit of an address is a multiple of the limit of a token
+because many people can share one address. Each class has a burst size and a
+refill rate in the server's configuration, which has defaults generous
+enough for ordinary use. A bucket refills continuously, worked out from the
+clock when the next request arrives; the server keeps a bounded number of
+buckets and forgets idle ones first.
+
+A limited request is `429 rate_limited` with `Retry-After` (whole seconds,
+at least 1) and `detail { retry_after_s, class }`. The client waits that long
+before retrying the same request.
+
+Frames a client sends on the event socket are limited per socket. A socket
+over its limit is closed with the WebSocket code `1008` (policy violation),
+not `4008`; reconnecting with `after` loses nothing.

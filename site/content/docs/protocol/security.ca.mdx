@@ -1,0 +1,90 @@
+---
+title: "Allotjament i seguretat"
+description: "Què garanteix el protocol per al desplegament i les seves consideracions de seguretat."
+---
+
+## 14. Notes d'allotjament [#hosting-notes]
+
+Coses que el protocol garanteix perquè funcionin tots dos estils de desplegament.
+
+**Autoallotjat**
+
+- Funciona en un sol origen amb un prefix de camí, darrere de qualsevol proxy
+  invers que passi les actualitzacions de WebSocket. No cal cap DNS ni
+  certificat comodí.
+- Funciona amb una autoritat de certificació privada: el client utilitza el
+  magatzem de confiança del sistema operatiu.
+- Funciona sense accés a internet de sortida. Les previsualitzacions d'enllaços
+  i les invitacions per correu són funcions opcionals que es degraden, no
+  requisits.
+- http només s'accepta per a loopback, així que l'avaluació local no necessita
+  certificat.
+- L'emmagatzematge de fitxers en disc no necessita cap segon servei: les URL de
+  pujada i de descàrrega apunten a l'API.
+
+**Trasllat i alleugeriment de càrrega**
+
+- `api_url`, `events_url`, els punts finals d'OAuth, les URL de pujada, les
+  redireccions de fitxers i les URL d'unió a trucades poden ser cadascun en
+  amfitrions diferents, de manera que l'operador pot separar identitat, API,
+  sòcols i emmagatzematge, o traslladar el servidor a una adreça nova canviant
+  el seu document de descobriment. Els clients tornen a llegir el descobriment
+  en arrencar, en una resposta `421`, amb el codi de tancament `4010`, i després
+  de fallades de connexió repetides, amb el retrocés de reconnexió com a límit.
+- `429` amb `Retry-After`, `4008` i `4010` permeten a l'operador alleugerir la
+  càrrega o reiniciar el procés sense que el client ho tracti com un error.
+
+## 15. Consideracions de seguretat [#security-considerations]
+
+- TLS 1.2 o superior a tot arreu excepte a loopback. El client no ofereix cap
+  botó de «confia en aquest certificat igualment».
+- El testimoni de portador només s'envia a l'origen de `api_url` i
+  `events_url`, mai en una URL ni a través d'una redirecció. El client rebutja
+  un `events_url` que no sigui `wss` (loopback pot utilitzar `ws`), i un
+  descobriment posterior (després d'un tancament `4010` o d'una interrupció
+  llarga) només el pot moure a l'amfitrió i el port de l'adreça del servidor o
+  a l'amfitrió i el port que el primer descobriment va indicar. «Loopback» vol
+  dir el nom exacte `localhost` o una adreça que s'analitzi com una adreça IP
+  en un rang de loopback (`127.0.0.0/8`, `::1`); un nom que només comenci per
+  `127.` no és loopback.
+- Nota del client sobre l'emmagatzematge de testimonis: el proveïdor lliura els
+  testimonis renovats a un destí subministrat per l'aplicació. Una fallada del
+  destí només es registra: els testimonis en memòria continuen en ús i
+  `tokens_unsaved()` del proveïdor passa a `true` (res més ho diu a
+  l'aplicació, i cap esdeveniment del nucli ho transporta). L'aplicació HA DE
+  llegir `tokens_unsaved()` quan registra el proveïdor i després d'una
+  renovació, i demanar a la persona que iniciï la sessió de nou en la propera
+  arrencada si els testimonis no es van desar.
+- OAuth: PKCE `S256`, `state` i la comprovació `iss` són obligatoris. Els punts
+  finals provenen de les metadades del mateix emissor, cosa que evita la
+  confusió entre servidors que comparteixen el `client_id` públic. L'oient de
+  loopback s'enllaça només a `127.0.0.1`, ignora qualsevol cosa que no sigui un
+  `/callback` amb el `state` correcte, i es tanca després o després d'un temps
+  d'espera.
+- Les previsualitzacions d'enllaços fan que el servidor obtingui URL triades
+  pels usuaris. L'obtenidor HA DE rebutjar adreces privades, de loopback i
+  d'enllaç local (incloent-hi després de redireccions i de la resolució DNS)
+  tret que l'operador permeti amfitrions amb nom, i HA DE limitar la mida i el
+  temps.
+  Concretament: només `http` i `https`; ports 80 i 443 tret que l'operador en
+  permeti més; cap credencial a la URL; resoldre el nom ell mateix i
+  connectar-se a l'adreça verificada (sense una segona resolució); rebutjar
+  adreces de loopback, privades, d'enllaç local, compartides (100.64.0.0/10),
+  de multidifusió, no especificades, reservades, de documentació i úniques
+  locals, formes IPv6 que incrustin una adreça IPv4, i les adreces del mateix
+  servidor; tornar-ho a comprovar a cada redirecció (com a màxim 3); no enviar
+  cap galeta ni cap cos de petició, amb un agent d'usuari que nomeni el producte
+  i "link preview"; limitar el temps de tota l'obtenció, la mida de la resposta
+  i el tipus de contingut (HTML per a pàgines, PNG, JPEG, GIF o WebP per a
+  imatges).
+- El servidor autoritza cada petició i cada esdeveniment lliurat; amagar un
+  control al client no és mai l'aplicació de la norma.
+- `404 not_found` en lloc de `403` quan l'existència és privada (identificadors
+  de canals privats, fitxers d'altres usuaris).
+- El contingut del servidor són dades: el client NO HA DE executar ni carregar
+  contingut remot de camps de missatge que no siguin les URL d'imatge i de
+  fitxer sota `api_url`, i les imatges de previsualització d'enllaços a través
+  del proxy del servidor (`card.image_url` és sempre una URL del servidor).
+- El text enriquit no té HTML enlloc.
+- El xifratge d'extrem a extrem no és a la versió 1. Està reservat com a
+  extensió `dev.parla.e2ee`, que portarà els seus propis camps ([§13](/parla/ca/docs/protocol/extensions/)).

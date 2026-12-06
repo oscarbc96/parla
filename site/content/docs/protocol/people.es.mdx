@@ -1,0 +1,212 @@
+---
+title: "Personas"
+description: "Miembros, perfiles, grupos de usuarios, presencia, estado y preferencias."
+---
+
+| Llamada                                              | Notas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `GET /members?ids=a,b,c`                             | Hasta 100 ids (capacidad `member_lookup`); una página de miembros ([§6.6](/parla/es/docs/protocol/conventions/#pagination))                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `GET /members?query=&role=&group=&cursor=&limit=`    | Búsqueda de directorio. `query` coincide con el handle, el nombre visible, el nombre real, el cargo y los valores de los campos de perfil personalizados que define el espacio de trabajo que busca (prefijos de palabra, sin distinguir mayúsculas; un valor de un campo que define otro espacio de trabajo, o de un campo ya eliminado, nunca coincide); `role` (`owner`, `admin`, `member` o `guest`, `400` en caso contrario) y `group` (un id de grupo de usuarios) filtran el resultado y se combinan con `query`. Capacidad `people_filters`                           |
+| `GET /members/{u}/profile`                           | El miembro más `title`, `pronouns`, `pronunciation`, `email`, `phone`, `fields`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `PATCH /v1/me/profile`                               | Propios `display_name`, `real_name`, `avatar_file` (un id de archivo), `title`, `pronouns`, `pronunciation` (capacidad `name_pronunciation`), `language` ([§6.4a](/parla/es/docs/protocol/conventions/#languages-of-the-servers-pages-and-mail)), `tz`, `phone`; `fields` necesita `workspace` (el espacio de trabajo al que pertenecen los valores; el llamante debe ser miembro, `403`; ausente con `fields` es `400`); un espacio de trabajo puede bloquear los nombres ([§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)) |
+| `GET /v1/me/preferences`, `PATCH /v1/me/preferences` | Las preferencias generales sincronizadas del usuario (capacidad `user_preferences`): `{ preferences: { ... } }`                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `PUT /v1/me/status`                                  | `{ emoji, text, expires }` o `null` (capacidad `status`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `PUT /v1/me/presence`                                | `{ "setting": "auto"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | "away" }`(capacidad`presence`) |
+| `GET /v1/me/dnd`, `PUT /v1/me/dnd`                   | Pausa y horario (capacidad `dnd`). Forma: `{ enabled, next_start, next_end, snooze_until, schedule, allow_notify_anyway, vips }`, donde `schedule` y `vips` (solo el estado propio) son `{ start, end, days }` en la zona horaria del usuario y una lista de ids de usuario                                                                                                                                                                                                                                                                                                   |
+| `GET /dnd?users=a,b,c`                               | El estado de no molestar de otros usuarios como un objeto indexado por id de usuario, con la misma forma, hasta 100 ids                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `GET /user-groups`, `GET /user-groups/{id}`          | Capacidad `user_groups`. Forma `{ id, handle, name, member_ids, description?, default_conversation_ids?, disabled? }` (capacidad `user_group_defaults` para los tres últimos); `POST`, `PATCH` y `DELETE` para administradores                                                                                                                                                                                                                                                                                                                                                |
+
+La presencia de otros usuarios se envía por push, no se consulta: el cliente
+se suscribe por el socket ([§10.4](/parla/es/docs/protocol/realtime/#client-frames)).
+
+Reglas de personas.
+
+- **Búsqueda.** `GET /members?ids=` acepta como máximo 100 ids (`400` por
+  encima) y devuelve los miembros del espacio de trabajo que hay entre ellos,
+  incluidos los desactivados con `deleted: true`; los ids desconocidos se
+  omiten. Sin `ids`, `GET /members` busca: `query` coincide, sin distinguir
+  mayúsculas, con el inicio del handle, del nombre visible o del nombre real,
+  o de cualquier palabra de los dos; una consulta vacía lista a todos. Los
+  resultados se ordenan por nombre visible, las personas desactivadas no se
+  listan y `limit` (50 por defecto, como máximo 200) y `cursor` los paginan.
+- **Por correo electrónico.** `GET /members?email=` devuelve el único miembro
+  cuya dirección es igual a `email` (sin distinguir mayúsculas, exacta; una
+  página de como máximo uno) y necesita un token con `users_email_read`
+  (`403 forbidden`, `detail.scope`, exista o no la dirección; la búsqueda se
+  ejecuta igual en ambos casos, así que ni la respuesta ni su tiempo lo
+  revelan). La propia sesión de una persona puede usarlo con la misma regla de
+  visibilidad que los correos del perfil: con el ajuste `hide_member_email`
+  activado, solo los administradores encuentran personas por correo y todos
+  los demás reciben una página vacía. La búsqueda de directorio `query` también
+  coincide con el inicio de una dirección de correo, pero solo para un
+  llamante que pueda encontrar personas por correo de esta forma: una sesión
+  según la regla anterior, un token con `users_email_read`; para cualquier
+  otro, el correo se ignora (sin error, sin coincidencia).
+- **Teléfono.** `phone` son de 3 a 32 caracteres de dígitos, espacios y
+  `+-().` (validación laxa, sin normalizar; `null` o `""` lo borran, de lo
+  contrario `400`). Aparece en `GET /members/{u}/profile` solo para el propio
+  miembro y para los administradores, salvo que el ajuste del espacio de
+  trabajo `show_phone` sea `true` (`false` por defecto), en cuyo caso para
+  todos los miembros.
+- **Perfil.** `PATCH /v1/me/profile` devuelve el perfil del llamante y envía
+  `member_updated` a cada espacio de trabajo en el que está el llamante cuando
+  cambió una columna de la cuenta (`handle`, nombres, `title`, `pronouns`,
+  `pronunciation`, `phone`, `tz`, `avatar_file`); una petición que solo cambió
+  `fields` lo envía únicamente al espacio de trabajo indicado, y solo cuando
+  cambió un valor almacenado. Los `fields` devueltos son los valores del
+  espacio de trabajo indicado (ninguno sin `workspace`). `handle` (también
+  aceptado) es de 1 a 32 caracteres de `a-z`, `0-9`, `.`, `_` y `-`, empieza
+  por una letra o un dígito y es único en la organización (`409`).
+  `display_name`, `real_name` y `title` tienen como máximo 100 caracteres,
+  `pronouns` 40, `pronunciation` (cómo se dice el nombre, texto plano,
+  capacidad `name_pronunciation`) 100, y `tz` es un nombre de zona horaria
+  IANA. `null` borra `real_name`, `title`, `pronouns`, `pronunciation` y `tz`.
+  `avatar_file` debe ser uno de los archivos subidos por el llamante.
+- **Preferencias sincronizadas.** `GET /v1/me/preferences` responde
+  `{ preferences }`, el pequeño objeto JSON propio del usuario, compartido por
+  todos sus dispositivos y espacios de trabajo (capacidad `user_preferences`).
+  `PATCH /v1/me/preferences` acepta un objeto de cambios (`null` elimina una
+  clave) y responde el resultado completo; las claves son de 1 a 48 caracteres
+  de `a-z`, `0-9`, `_`, `.` y `-`. Hay dos claves definidas: `skin_tone` (un
+  número entero de 0 a 5, donde 0 significa ninguna) y `frequent_emoji` (una
+  lista de como máximo 42 emoji, en sintaxis de reacción). Cualquier otra clave
+  es propia del cliente y puede contener cualquier valor JSON (los clientes
+  prefijan las suyas, por ejemplo `x_sidebar_width`). El documento admite como
+  máximo 64 claves y 16 KiB serializados (`413 too_large`, no se guarda nada);
+  un valor no válido es `400`. Un cambio que altera el documento envía
+  `preferences_changed` con el objeto `preferences` completo a los sockets del
+  propio usuario en cada espacio de trabajo; parchear lo que ya está no envía
+  nada. Las preferencias viajan en el archivo (registros `users`,
+  `preferences`).
+- **Los valores de campos personalizados pertenecen a un solo espacio de
+  trabajo.** Un valor se guarda por espacio de trabajo, miembro e id de campo.
+  `PATCH /v1/me/profile` con `fields` indica el espacio de trabajo en
+  `workspace` (obligatorio con `fields`: `400` sin él; `403` cuando el llamante
+  no es miembro de él, se envíe o no `fields`: un espacio de trabajo indicado
+  siempre se comprueba) y escribe los valores solo para ese espacio de trabajo,
+  comprobados contra su propia definición (un valor `person` debe ser un
+  miembro activo y no bot de él al que el escritor pueda elegir: un invitado
+  solo puede indicar personas con las que comparte una conversación allí; un
+  valor devuelto sin cambios no se vuelve a comprobar, así que una persona que
+  se ha desactivado desde entonces no bloquea el guardado de los demás campos);
+  toda la petición se rechaza cuando lo hace cualquier valor, así que nada se
+  guarda a medias. Otro espacio de trabajo que define el mismo id no muestra
+  ningún valor hasta que el miembro establece uno allí. Un miembro eliminado de
+  un espacio de trabajo pierde sus valores allí, y una importación de archivo
+  guarda valores solo para los campos que define su espacio de trabajo.
+  Eliminar un campo de `profile_fields` de un espacio de trabajo borra sus
+  valores en ese espacio de trabajo, así que volver a definir el id empieza
+  vacío. Las lecturas de perfil, la búsqueda de directorio y el archivo
+  (registros `users`, `workspace_fields`) siguen la misma regla.
+- **Campos personalizados.** Un espacio de trabajo define campos de perfil en
+  sus ajustes (`GET /settings` para los miembros, `PATCH /settings` con
+  `profile_fields` `[ { id, label } ]` para propietarios y administradores;
+  como máximo 20, ids `a-z0-9_` de hasta 32). Un campo también puede llevar
+  `type` (capacidad `profile_field_types`): `text` (por defecto, se omite en la
+  red), `date` (`YYYY-MM-DD`, una fecha real del calendario), `link` (una URL
+  http o https sin espacios), `choice` (el valor es una de `options`, de 1 a 20
+  cadenas distintas de como máximo 60 caracteres, que solo se dan para este
+  tipo) o `person` (el id de un miembro del espacio de trabajo); `hint` (como
+  máximo 200 caracteres) y `order` (de 0 a 10000; los campos se listan por
+  `order` y luego según se definieron). Cualquier otra cosa es `400`. `fields`
+  en `PATCH /v1/me/profile` asigna ids de campo a cadenas de como máximo 500
+  caracteres que deben ser válidas para el tipo del campo (`400` en caso
+  contrario), `null` elimina un valor; un id no definido es `400`. Los valores
+  ya guardados no se revalidan cuando cambia una definición. El perfil lista
+  los valores de los campos que el espacio de trabajo sigue definiendo.
+- **Direcciones de correo electrónico.** `email` en `GET /members/{u}/profile`
+  se muestra a todos los miembros salvo que el ajuste del espacio de trabajo
+  `hide_member_email` sea `true` (`false` por defecto); en ese caso solo lo ven
+  el miembro y los administradores.
+- **Estado.** `PUT /v1/me/status` acepta `{ emoji, text, expires }` (`text`
+  como máximo 100 caracteres, `expires` una hora futura o ausente) o `null`, y
+  responde `204`. Establecer el valor que ya tiene no envía nada. En `expires`
+  el servidor borra el estado y envía `member_updated`.
+- **Presencia.** Un usuario está activo mientras tiene un socket de eventos en
+  algún espacio de trabajo, su ajuste es `auto` y no está inactivo. Pasa a
+  estar inactivo (y se informa como ausente) diez minutos después del último
+  frame `active` ([§10.4](/parla/es/docs/protocol/realtime/#client-frames)) de
+  cualquiera de sus dispositivos de sesión, o diez minutos después de abrirse
+  un socket cuando ningún dispositivo informó nunca; el siguiente frame
+  `active` que se escribe lo informa como activo de nuevo. Una tarea por
+  persona, movida por cada frame `active` que se escribe, hace esto (sin
+  temporizador por socket, sin sondeo). `PUT /v1/me/presence` con `away` lo
+  informa como ausente de inmediato, y `auto` lo restaura. Cuando se cierra el
+  último socket, el servidor informa como ausente solo después de 30 s, y un
+  socket que se abre en ese tiempo lo cancela. `presence_subscribe`
+  ([§10.4](/parla/es/docs/protocol/realtime/#client-frames)) se responde con el
+  estado actual de cada persona listada; solo los suscriptores reciben
+  cambios.
+- **No molestar.** `PUT /v1/me/dnd` acepta `snooze_until` (una hora futura) y
+  `schedule` `{ start, end, days }`; ausente deja un campo como está, `null` lo
+  borra. `start` y `end` son `HH:MM` en la zona horaria del usuario (UTC si no
+  se establece), `end` igual o anterior a `start` significa el día siguiente, y
+  `days` lista los días de la semana (`mon` a `sun`) en los que empieza una
+  ventana. `enabled` es verdadero mientras hay una pausa o una ventana activa,
+  así que se calcula en el momento de la llamada; `next_end` es cuándo termina
+  el periodo de silencio actual (o, cuando está desactivado, cuándo se cierra
+  la siguiente ventana) y `next_start` cuándo se abre la siguiente ventana. Los
+  cambios de horario de verano mueven las horas de reloj, no la regla.
+  `dnd_changed` va al espacio de trabajo cuando cambian los ajustes, sin el
+  horario salvo para el usuario. `GET /dnd?users=` acepta de 1 a 100 ids
+  (`400` en caso contrario).
+- **Abrirse paso.** `PUT /v1/me/dnd` también acepta `vips` (capacidad
+  `dnd_vips`), una lista que sustituye a los VIP del usuario (como máximo 50
+  miembros del espacio de trabajo, nunca el propio usuario; ids desconocidos
+  `400`). Mientras el usuario está en no molestar, el mensaje directo o la
+  mención personal de un VIP (una mención `user`, no de grupo ni difusión)
+  sigue enviando push; silenciar una conversación o el nivel `none` sigue
+  ganando. `allow_notify_anyway` (verdadero por defecto, visible para otros en
+  `GET /dnd`) permite al remitente de un mensaje directo abrirlo paso una vez:
+  `POST /conversations/{c}/messages/{ts}/notify-anyway` (capacidad
+  `notify_anyway`, `204`) por el autor de un mensaje en una conversación
+  directa, mientras la otra persona está en no molestar. Es `403` para
+  cualquier otro, en otras conversaciones o cuando la persona no lo permite,
+  `409` cuando el mensaje ya se notificó de todos modos, la persona no está en
+  no molestar, el remitente ya lo usó para esta persona durante esta ventana de
+  no molestar, o el mensaje se envió antes de que empezara el no molestar
+  actual de la persona (el inicio de una pausa es el momento en que se
+  estableció, el de una ventana programada su hora de inicio; una pausa
+  establecida antes de que el servidor registrara inicios cuenta desde la
+  última hora). Solo se envía el push; `vips` y el horario nunca llegan a otras
+  personas.
+- **Grupos de usuarios.** `GET /user-groups` y `GET /user-groups/{id}` están
+  abiertos a los miembros. `POST` (`handle`, `name`, `member_ids`), `PATCH` (un
+  `member_ids` dado sustituye al conjunto), `DELETE`, `POST .../members`
+  (`user_ids`) y `DELETE .../members/{u}` son para propietarios y
+  administradores. Un handle sigue las reglas del handle del perfil, es único
+  en el espacio de trabajo y no es `here`, `channel` ni `everyone` (`409`
+  cuando ya está ocupado). Cada cambio envía `user_groups_changed`; las
+  menciones de un grupo se resuelven a sus miembros en el momento de la
+  publicación. Un grupo también tiene `description` (como máximo 500
+  caracteres), `default_conversation_ids` (canales y canales privados, como
+  máximo 20, sustituidos como un todo; `400` para una conversación desconocida
+  o directa) y `disabled`. Quien se une al grupo (creado con él,
+  `POST .../members` o un `PATCH` cuyos `member_ids` lo añaden) se añade a sus
+  conversaciones por defecto en las que aún no está, salvo que estén
+  archivadas; los invitados se omiten, a los miembros y las aplicaciones de la
+  conversación se les avisa como en cualquier unión, y quienes dejan el grupo
+  conservan los canales. Establecer conversaciones por defecto no añade a los
+  miembros existentes. Un canal privado puede ser por defecto solo para alguien
+  que está en él y tiene la política `invite` (`404` en caso contrario, `403`
+  por la política), se necesita lo mismo para añadir personas a un grupo que
+  tiene valores por defecto privados, y añadir personas a un grupo que está en
+  una lista de permitidos para publicar necesita un gestor de ese canal o un
+  administrador (`403`). `default_conversation_ids` solo lista los canales que
+  el visor puede leer. Un canal por defecto debe pertenecer al espacio de
+  trabajo del grupo (una importación de archivo descarta uno que no lo haga).
+  Un grupo desactivado conserva sus miembros y ajustes, pero una publicación
+  que lo menciona es `400`, no da derecho a publicar y no une a nadie a sus
+  conversaciones por defecto; activarlo lo restaura, y necesita el mismo
+  derecho que añadir a sus miembros (un gestor de los canales que lo listan, o
+  un administrador, y la regla de `invite` para los valores por defecto
+  privados). El rol de administrador cuenta para estas comprobaciones solo en
+  un token con el ámbito `admin`. Eliminar un canal lo quita de las listas.
+- **Desactivación.** `PATCH /admin/members/{u}` con `{ "deactivated": true }`
+  (propietarios y administradores; a un propietario solo lo puede desactivar un
+  propietario; nunca a ti mismo, para lo que se usa `POST /v1/me/deactivate`,
+  [§5.8](/parla/es/docs/protocol/authentication/#sessions-and-account-security))
+  hace que el usuario no pueda iniciar sesión: sus tokens responden
+  `401 token_revoked`, sus sockets se cierran con `4003`, aparece como
+  `deleted: true` y sale de la presencia. `false` lo reactiva. Ambos envían
+  `member_updated` a cada espacio de trabajo en el que está el usuario.

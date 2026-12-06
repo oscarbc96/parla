@@ -1,0 +1,149 @@
+---
+title: "Borradores, barra lateral y uso compartido"
+description: "Borradores que siguen al usuario, secciones de la barra lateral y mensajes compartidos."
+---
+
+## 9.6 Borradores [#drafts]
+
+Capacidad `drafts`. Un borrador es texto sin enviar que un usuario está
+redactando, guardado en el servidor para que todos los dispositivos del usuario
+lo muestren. Hay como máximo uno por usuario, conversación y raíz de hilo (si
+`thread_root` está ausente, la conversación misma). Un borrador es privado para
+su autor.
+
+- Borrador: `{ id, conversation, thread_root?, content?, text, files: [ids],
+revision, updated }`. `id` es estable para ese destino.
+- `PUT /conversations/{c}/draft` con `{ thread_root?, content?, text?,
+files?, revision? }` guarda el borrador y lo devuelve (`200`). `revision` es
+  la revisión desde la que el cliente editó (ausente cuando cree que no hay
+  borrador). Si el borrador guardado tiene otra revisión, o no hay ninguno y el
+  cliente envió una, la respuesta es `409 conflict` con `detail.draft` que
+  contiene el borrador actual (o `null`); el cliente fusiona y reintenta con esa
+  revisión. En caso contrario, la nueva `revision` es la anterior más uno. La
+  conversación debe ser una de la que el usuario sea miembro.
+- `GET /conversations/{c}/draft?thread_root=` devuelve un borrador (`404` si
+  no hay ninguno). `DELETE` del mismo es `204`, idempotente.
+- `GET /drafts?limit=&cursor=` pagina los borradores del usuario, los
+  actualizados más recientemente primero (50 por defecto, como máximo 200).
+- Límites: `text` como máximo `limits.message_bytes`, como máximo
+  `limits.files_per_message` ids de archivo (archivos que el usuario subió y aún
+  no ha adjuntado), como máximo 200 borradores por usuario y espacio de trabajo
+  (`413 too_large` para uno nuevo que supere eso).
+- Publicar con `draft_id` (un campo opcional del cuerpo de la publicación,
+  [§8.3](/parla/es/docs/protocol/conversations-and-messages/#writing)) que
+  nombra el borrador del usuario para ese mismo destino elimina el borrador en
+  la transacción de la publicación. Un `draft_id` que no nombra ningún
+  borrador, o uno de otro destino, se ignora.
+- `draft_changed` (`conversation`, `thread_root`, `draft` o `null` cuando se
+  elimina) va solo a los sockets del autor. El socket cuya petición hizo el
+  cambio también lo recibe y lo reconoce por `revision`, salvo que el cliente
+  haya nombrado su conexión: a un socket abierto con `?connection=<id>` (de 1 a
+  64 caracteres de `A-Z a-z 0-9 - _ .`) no se le envían los eventos
+  `draft_changed` causados por una petición de borrador que lleva el mismo id
+  en la cabecera opcional `X-Parla-Connection`. Un id mal formado se ignora (se
+  avisa a todos). A los demás sockets del usuario siempre se les avisa.
+- Los borradores se eliminan cuando el usuario sale o es expulsado de la
+  conversación, y cuando esta se elimina.
+
+## 9.7 Barra lateral [#sidebar]
+
+Capacidades `stars`, `sections`. Todo esto es por usuario y por espacio de
+trabajo, se devuelve en `prefs` del arranque y se anuncia solo a ese usuario.
+
+- **Estrellas** (`stars`). `PUT /conversations/{c}/star` y `DELETE` del mismo:
+  `204`, idempotente, solo miembros, como máximo 500. Evento
+  `stars_changed { starred: [conversation ids] }` (la lista completa, la
+  estrella más antigua primero). `prefs.starred` del arranque.
+- **Secciones** (`sections`). Una sección es `{ id, name, emoji?, conversations:
+[ids in order], collapsed, position }`. `name` tiene de 1 a 40 caracteres,
+  `emoji` como máximo 64 bytes, como máximo 50 secciones de como máximo 500
+  conversaciones cada una. Una conversación está en como máximo una sección;
+  añadirla a otra la mueve. Solo se pueden añadir conversaciones de las que el
+  usuario es miembro (`400`).
+  - `GET /sections` devuelve `{ items: [Section] }` en orden.
+  - `POST /sections` con `{ name, emoji?, conversations? }`: `201`, la sección.
+  - `PATCH /sections/{id}` con cualquiera de `name`, `emoji` (`null` lo borra),
+    `collapsed`, `conversations` (la lista nueva completa): la sección.
+  - `DELETE /sections/{id}`: `204`. Sus conversaciones vuelven a la lista por
+    defecto.
+  - `PUT /sections/order` con `{ ids: [...] }`, una permutación de todos los ids
+    de sección: `204`; cualquier otra cosa es `400`.
+  - Evento `sections_changed { sections: [Section] }` (todas, en orden).
+    `prefs.sections` del arranque.
+  - Salir o ser expulsado de una conversación, o su eliminación, la quita de las
+    estrellas y secciones del usuario (con los eventos de arriba).
+- **Preferencias de la barra lateral.** `PUT /prefs/sidebar` con
+  `{ sort?, only_unreads? }` (`sort` es `alphabetical`, `recent` o `priority`)
+  devuelve las preferencias. Evento `sidebar_prefs_changed { sidebar }`.
+  `prefs.sidebar` del arranque. El servidor las guarda; cómo ordena el cliente
+  su lista es cosa suya.
+
+## 9.8 Uso compartido [#sharing]
+
+- **Reenvío** (capacidad `forward`). Una publicación puede llevar `forwarded: {
+conversation, ts }` que nombra otro mensaje. Quien publica debe poder leer el
+  origen (`404 not_found` en caso contrario, y para un origen eliminado o que no
+  sea un mensaje de usuario o webhook). La publicación puede no tener texto
+  propio. No se guarda ninguna instantánea: un mensaje con `forwarded` resuelve
+  la referencia para **cada espectador, cuando se lee** (historial, eventos,
+  resultados de búsqueda): `forwarded: { conversation, ts, state, message? }`,
+  donde `state` es `ok` (con `message`, el origen tal como lo ve ese espectador,
+  este a su vez sin `forwarded`), `no_access` (el espectador no puede leer el
+  origen; el sustituto lleva un `conversation` vacío y `ts` 0, sin contenido y
+  sin archivo) o `deleted` (el origen ya no está). Los archivos se muestran solo
+  dentro de un origen `ok`, así que reenviar nunca comparte un archivo con
+  alguien que no pudiera verlo ya. Un reenvío de un reenvío apunta al mensaje
+  original.
+- **Enlaces permanentes** (capacidad `permalinks`). El `uuid` de un mensaje
+  ([§8.2](/parla/es/docs/protocol/conversations-and-messages/#message-object))
+  es su id de enlace permanente; la plantilla `permalink` del descubrimiento es
+  `{public_url}/m/{uuid}`. `GET /v1/permalinks/{uuid}` responde `{ workspace, conversation, ts,
+thread_root }` para un espectador que puede leer el mensaje,
+  `404` en caso contrario (también para un mensaje eliminado). `GET /m/{uuid}`
+  no necesita iniciar sesión y no revela nada: redirige (`302`) a
+  `parla://m/{uuid}?origin={public_url}`.
+- **Palabras clave** (capacidad `keywords`). `PUT /prefs/keywords` con `{ keywords:
+[...] }` (como máximo 50, cada una de 1 a 50 caracteres; se
+  descartan las vacías y los duplicados sin distinguir mayúsculas) devuelve
+  `{ keywords }`; `prefs.keywords` del arranque; evento `keywords_changed { keywords }`. Un mensaje cuyo texto contiene una palabra clave como palabra
+  completa (sin distinguir mayúsculas; una palabra termina en un carácter que
+  no es letra ni dígito; una palabra clave de varias palabras coincide con esa
+  frase) cuenta como mención para ese usuario: los mismos contadores y
+  `mentions_changed` que cualquier mención. No en una conversación que el
+  usuario ha silenciado, no para sus propios mensajes, no para quien no es
+  miembro. El servidor comprueba como máximo 500 miembros de una conversación
+  que tienen palabras clave por mensaje; más allá de eso, se detiene.
+- **Notificaciones por correo** (capacidad `email_notifications`, presente solo
+  cuando el servidor puede enviar correo). `PUT /prefs/email` con `{ mode, delay_s? }` donde `mode` es `off` (por defecto), `mentions` (menciones y
+  palabras clave) o `all_direct` (también todos los mensajes de conversaciones
+  directas y de grupo); `delay_s` de 60 a 86400, por defecto 900.
+  `prefs.email_notifications` del arranque, evento `email_prefs_changed`.
+  Después de un mensaje que genera notificación, el servidor espera `delay_s` y
+  luego envía un correo por usuario que lista, por conversación, cuántas
+  menciones y mensajes directos siguen sin leer, y solo nombres; el texto del
+  mensaje se añade solo cuando el ajuste del espacio de trabajo
+  `email_include_text` es true (false por defecto). No se envía nada cuando el
+  usuario lo ha leído todo o tiene un socket activo (está activo) en ese
+  momento, o ha silenciado la conversación. Un correo cubre una ventana
+  completa. No molestar (una pausa o un horario) no retiene un resumen: es
+  correo diferido, no una interrupción. Lo que detiene una notificación es lo
+  que la desactiva: una conversación silenciada, un nivel de conversación
+  `none` y un modo que no la pide (`off`, o `mentions` para un mensaje directo
+  normal); todo esto se comprueba cuando se encola la notificación y otra vez
+  cuando se construye el resumen, así que un cambio hecho durante la ventana
+  cuenta. Con `all_direct`, un mensaje de uno de los VIP del usuario
+  ([§9.1](/parla/es/docs/protocol/people/)) cuenta como notificación directa
+  incluso en un canal. Una mención del usuario en un documento, y un comentario
+  en un documento que sigue ([§9.10](/parla/es/docs/protocol/documents/)), se
+  listan como una línea con el nombre del documento (una mención, o una
+  notificación directa para un comentario, con las mismas reglas de modo). Un
+  elemento de lista que concierne al usuario
+  ([§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists))
+  se lista como una línea con el nombre de la lista, contando como mención para
+  `list_comment_mention` y como notificación directa para `list_assigned`,
+  `list_due` y `list_row_changed`, con las mismas reglas de modo; se omite una
+  vez leído el elemento, cuando la lista ya no se puede leer, o cuando la
+  conversación de la lista está silenciada o en el nivel `none`. Cada correo
+  enlaza a `{public_url}/v1/unsubscribe/{token}`: `GET` muestra una página con
+  un botón, `POST` pone el modo en `off`. El token no desactiva nada más.
+- `can.forward` y `can.keywords` no son políticas; las capacidades bastan.

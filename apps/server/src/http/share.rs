@@ -1,0 +1,159 @@
+//! Permalinks and their public pages: `/v1/permalinks/{uuid}`,
+//! `/m/{uuid}` and the unsubscribe link of notification emails.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::State;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::get;
+use parla_protocol::{PermalinkTarget, encode_component};
+
+use super::error::{ApiError, ApiResult};
+use super::extract::{Authed, OrgOnly, P};
+use crate::lang::{Lang, text};
+use crate::state::AppState;
+use crate::store::sql;
+
+fn id_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub async fn permalink(
+    State(st): State<Arc<AppState>>,
+    auth: Authed,
+    P(uuid): P<String>,
+) -> ApiResult<Json<PermalinkTarget>> {
+    if !id_ok(&uuid) {
+        return Err(ApiError::not_found("message"));
+    }
+    let u = auth.user().to_owned();
+    Ok(Json(
+        st.read(&auth.org, move |s| sql(s).permalink_target(&u, &uuid))
+            .await?,
+    ))
+}
+
+/// `GET /m/{uuid}`: needs no sign-in and says nothing about the message; it
+/// hands the link to the app.
+pub async fn open(
+    State(st): State<Arc<AppState>>,
+    OrgOnly(org): OrgOnly,
+    P(uuid): P<String>,
+) -> ApiResult<Response> {
+    hand_over(&st, &org.org_id, "m", &uuid)
+}
+
+/// `GET /d/{uuid}`: the same for a document.
+pub async fn open_document(
+    State(st): State<Arc<AppState>>,
+    OrgOnly(org): OrgOnly,
+    P(uuid): P<String>,
+) -> ApiResult<Response> {
+    hand_over(&st, &org.org_id, "d", &uuid)
+}
+
+/// `GET /l/{uuid}`: the same for a list.
+pub async fn open_list(
+    State(st): State<Arc<AppState>>,
+    OrgOnly(org): OrgOnly,
+    P(uuid): P<String>,
+) -> ApiResult<Response> {
+    hand_over(&st, &org.org_id, "l", &uuid)
+}
+
+fn hand_over(st: &AppState, org: &str, kind: &str, uuid: &str) -> ApiResult<Response> {
+    if !id_ok(uuid) {
+        return Err(ApiError::not_found("page"));
+    }
+    let to = format!(
+        "parla://{kind}/{uuid}?origin={}",
+        encode_component(&st.public_url(org))
+    );
+    let mut r = StatusCode::FOUND.into_response();
+    r.headers_mut().insert(
+        header::LOCATION,
+        HeaderValue::from_str(&to).map_err(|_| ApiError::not_found("page"))?,
+    );
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(r)
+}
+
+fn page(l: Lang, inner: &str) -> Response {
+    let mut r = Html(format!(
+        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+<meta name=\"robots\" content=\"noindex\"><title>{}</title></head><body>{inner}</body></html>",
+        l.code(),
+        esc(text(l, "p.unsub.title"))
+    ))
+    .into_response();
+    r.headers_mut()
+        .insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(l.code()));
+    r
+}
+
+fn esc(s: &str) -> String {
+    super::pages_ui::esc(s)
+}
+
+/// A link in an email is fetched by mail scanners: `GET` only shows a button.
+pub async fn unsubscribe_page(
+    State(st): State<Arc<AppState>>,
+    OrgOnly(org): OrgOnly,
+    headers: HeaderMap,
+    P(token): P<String>,
+) -> ApiResult<Response> {
+    if !id_ok(&token) {
+        return Err(ApiError::not_found("page"));
+    }
+    let l = crate::lang::for_request(&st, &org, &headers).await;
+    Ok(page(
+        l,
+        &format!(
+            "<h1>{}</h1><form method=\"post\"><button type=\"submit\">{}</button></form>",
+            esc(text(l, "p.unsub.ask")),
+            esc(text(l, "p.unsub.button"))
+        ),
+    ))
+}
+
+pub async fn unsubscribe(
+    State(st): State<Arc<AppState>>,
+    OrgOnly(org): OrgOnly,
+    headers: HeaderMap,
+    P(token): P<String>,
+) -> ApiResult<Response> {
+    if !id_ok(&token) {
+        return Err(ApiError::not_found("subscription"));
+    }
+    st.commit(&org, move |s| sql(s).unsubscribe_email(&token))
+        .await?;
+    let l = crate::lang::for_request(&st, &org, &headers).await;
+    Ok(page(
+        l,
+        &format!(
+            "<h1>{}</h1><p>{}</p>",
+            esc(text(l, "p.unsub.done.title")),
+            esc(text(l, "p.unsub.done.text"))
+        ),
+    ))
+}
+
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/v1/permalinks/{uuid}", get(permalink))
+        .route("/m/{uuid}", get(open))
+        .route("/d/{uuid}", get(open_document))
+        .route("/l/{uuid}", get(open_list))
+        .route(
+            "/v1/unsubscribe/{token}",
+            get(unsubscribe_page).post(unsubscribe),
+        )
+}

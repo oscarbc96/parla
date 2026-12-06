@@ -612,6 +612,7 @@ fn live_huddle(c: &str, who: &[&str], mins: u64) -> domain::Huddle {
         started: (NOW_SECS - mins * 60) as i64,
         created_by: who.first().map(|u| uid(u)),
         is_dm: false,
+        webinar: None,
     }
 }
 

@@ -1,0 +1,71 @@
+---
+title: Monitoring
+description: Health and readiness checks, Prometheus metrics, logs and request ids.
+---
+
+## Health and readiness
+
+| Path           | Answer                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /healthz` | `200` while the process is up.                                                                                     |
+| `GET /readyz`  | `200` when the database answers and migrations are at this binary's level; `503` while draining or when not ready. |
+
+Point a load balancer at `/readyz`, and a process supervisor or liveness probe
+at `/healthz`.
+
+## Metrics
+
+`/metrics` serves Prometheus text. It is off unless you set one of these:
+
+- `metrics.token` alone: `/metrics` is served on the main listener and needs
+  `Authorization: Bearer <token>`.
+- `metrics.listen`: a second listener on that address serves `/metrics`,
+  `/healthz` and `/readyz` (it requires the token only if one is set), and the
+  main listener answers `404` for `/metrics`. Bind it to a private interface.
+
+```toml
+[metrics]
+listen = "127.0.0.1:9185"
+```
+
+Series:
+
+| Series                                             | Meaning                                                               |
+| -------------------------------------------------- | --------------------------------------------------------------------- |
+| `parla_http_requests_total{route,status}`          | Requests by route template and status.                                |
+| `parla_http_request_duration_seconds`              | Request duration histogram by route template.                         |
+| `parla_open_sockets`                               | Connected event sockets.                                              |
+| `parla_events_appended_total`                      | Events written to the log.                                            |
+| `parla_fanout_queue_depth`                         | Frames queued for sockets.                                            |
+| `parla_slow_consumer_cuts_total`                   | Sockets closed because the client was too slow.                       |
+| `parla_db_busy_total`                              | Database operations that failed because the database stayed busy.     |
+| `parla_blob_bytes`                                 | Bytes of stored files.                                                |
+| `parla_jobs_pending`                               | Background jobs waiting to run.                                       |
+| `parla_job_runs_total`, `parla_job_failures_total` | Background job runs and failures.                                     |
+| `parla_auth_failures_total`                        | Failed authentication and sign-in events.                             |
+| `parla_security_events_total{event}`               | Sign-in security events by kind.                                      |
+| `parla_link_previews_attached_total`               | Link preview cards attached.                                          |
+| `parla_link_preview_queue_dropped_total`           | Messages whose link previews were skipped because the queue was full. |
+| `parla_draining`                                   | `1` while the server drains.                                          |
+
+Labels are route templates, status codes and event kinds only; no ids.
+
+## Logs
+
+Logs go to standard error. `log.format = "text"` (default) writes readable
+lines; `log.format = "json"` writes one object per line with `ts`, `level`,
+`msg` and fields. `log.level` is `error`, `warn`, `info` (default) or `debug`.
+
+- A request line has the method, the route template, the status, the duration
+  and the request id. Request lines are `info`; health and metrics requests are
+  `debug`.
+- Sign-in security events go to the same stream with `msg` set to `security`
+  and the kind in the field `event`.
+- Logs never contain message text, file names, tokens, email addresses or query
+  strings.
+
+## Request ids
+
+Every response carries an `X-Request-Id` header with the id that is also in its
+log line, so a user's report can be matched to the line. Let the reverse proxy
+pass the header through unchanged.

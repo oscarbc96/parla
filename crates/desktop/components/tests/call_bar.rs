@@ -913,6 +913,7 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
                 started: 0,
                 created_by: None,
                 is_dm: false,
+                webinar: None,
             },
         );
     }

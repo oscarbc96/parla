@@ -1,0 +1,91 @@
+---
+title: Sign-in
+description: Passwords, second factors, passkeys, sessions and tokens, and the scopes of bots and apps.
+---
+
+People sign in on the server's own pages, in a browser. The Parla desktop app
+opens those pages and receives a token; it never sees a password or a code.
+
+## Passwords and second factors
+
+`auth.password_login` (default `true`) offers sign-in with a handle or email
+address and a password. People can add an authenticator app (with recovery
+codes) or a passkey as a second factor.
+
+Failed attempts are throttled per address; behind a reverse proxy, set
+`server.trusted_proxies` so the throttle sees the real client address (see
+[Deployment](/parla/docs/server/deployment/#trusted-proxies)). The throttle's
+state is kept in the database, so a restart does not reset a lock-out. If it
+cannot be written (a full disk, a read-only database), sign-in answers `503`
+rather than letting the attempt through.
+
+Recovering an account from the command line, with the server stopped:
+
+```sh
+parla-server admin reset-password ada --password-file ./pw   # new password, all access ends
+parla-server admin reset-second-factor ada                    # removes the factors, all access ends
+parla-server admin deactivate ada                             # in every workspace (--undo reverses it)
+```
+
+This is also the only way to recover an organisation owner: nobody else can
+reset an owner's password or second factor from the app.
+
+With mail configured (see [Email](/parla/docs/server/email/)), the server also
+sends password reset links, sign-up verification codes and invitations.
+
+## Passkeys
+
+Passkeys (WebAuthn) are offered only when `server.public_url` is `https` or a
+loopback address (`127.0.0.1`, `localhost`, `[::1]`), because browsers allow
+them only in a secure context. A passkey is bound to the host of the public
+URL: if the host changes, existing passkeys stop working and people add new
+ones.
+
+The server always asks the authenticator to verify the user, so a passkey is a
+complete sign-in on its own and also satisfies a second-factor requirement.
+It accepts ES256 keys, which every mainstream authenticator supports, and does
+not verify the make of the authenticator (`none` attestation). A person may
+hold up to 20 passkeys. They are added, renamed and removed on the server's
+passkey page, which a client opens in the browser with a one-time link.
+
+## Sessions and tokens
+
+| Key                              | Default   | Meaning                                                         |
+| -------------------------------- | --------- | --------------------------------------------------------------- |
+| `auth.access_token_ttl_seconds`  | `3600`    | Lifetime of an access token.                                    |
+| `auth.refresh_token_ttl_seconds` | `7776000` | Lifetime of a refresh token (ninety days). Each use rotates it. |
+| `auth.anon_sessions_per_address` | `50`      | Sign-in page sessions one address may hold before signing in.   |
+
+A desktop app renews its access token with the refresh token. Resetting a
+password or second factor, deactivating an account and removing someone from
+their last workspace end their sessions, devices and tokens at once.
+
+Successful sign-ins are recorded per member (time, address, device name,
+method; at most 200 per member) and trimmed after 90 days. They are not
+exported in archives.
+
+## Scopes of bot tokens and apps
+
+Bot tokens, app clients and personal access tokens carry named scopes such as
+`history_read`, `chat_write` or `users_email_read`. A request outside a
+token's scopes is answered `403` and names the missing scope. Any other
+name is refused (`400`).
+
+There is no server setting for scopes; workspace admins manage them:
+
+- Scopes can be taken away from a bot or an app at once; adding scopes needs a
+  new token or a new install.
+- Apps can act for a member with a user token. The workspace setting
+  `app_user_tokens` is `members` (default: any member may grant one),
+  `approved` (approved apps only) or `off`. Admins list and revoke grants.
+- Deleting an app, deactivating a member or removing them from the workspace
+  ends their grants at once.
+
+Changes to bots, apps, tokens and grants are written to the workspace's
+integration log (at most 1000 entries, trimmed after 90 days).
+
+## Development tokens
+
+`auth.dev_tokens` (`handle=token,handle=token`) seeds a demo organisation on
+an empty data directory and accepts those tokens as they are. It is for trying
+the server only; `doctor` warns when it is set.

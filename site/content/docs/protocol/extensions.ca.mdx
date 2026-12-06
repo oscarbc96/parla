@@ -1,0 +1,37 @@
+---
+title: "Extensions"
+description: "Punts finals, esdeveniments, polítiques i errors amb espai de noms afegits sense canviar el protocol."
+---
+
+Una extensió afegeix punts finals, esdeveniments, polítiques, capacitats o codis
+d'error sense canviar aquest document. És com les funcions desenvolupades fora
+del servidor de referència arriben als clients.
+
+- **Nom.** Estil DNS invers, propietat de qui controla el domini, per exemple
+  `com.example.wiki`. Els noms sense punt estan reservats per al nucli.
+- **Descobriment.** Es llista a `extensions` com a `{ name, version, url }`.
+  `url` és la base dels punts finals HTTP de l'extensió i POT ser en un altre
+  amfitrió. Convencionalment és `{api_url}/v1/ext/{name}`.
+- **Esdeveniments.** Els tipus porten el nom com a prefix:
+  `{"seq": 9, "type": "com.example.wiki/page_updated", ...}`. Els tipus
+  desconeguts s'ignoren (R5), així que una extensió es pot publicar abans que
+  cap client la conegui.
+- **Polítiques, capacitats i camps addicionals** dels objectes del nucli porten
+  el prefix de la mateixa manera (`com.example.wiki/can_edit`, `dev.parla.e2ee`,
+  un camp de missatge `dev.parla.e2ee/enc`). Els clients del nucli els ignoren.
+- **Errors.** Fan servir `{name}/{code}`.
+- **Autenticació.** Els punts finals de l'extensió a l'origen de l'API accepten
+  el mateix testimoni de portador. Una extensió en un altre origen HA DE fer
+  servir el seu propi testimoni, obtingut d'un punt final a l'origen de l'API;
+  el client no envia mai el testimoni del xat enlloc més.
+- **Què NO HA DE fer una extensió:** canviar el significat d'un camp, un punt
+  final o un esdeveniment del nucli; exigir que un client del nucli l'entengui
+  per llegir o enviar missatges ordinaris; o fer que una capacitat del nucli en
+  depengui. Un client que no coneix cap extensió sempre és un client de xat
+  complet.
+
+El servidor de referència exposa juntes corresponents: motors d'inici de sessió
+(invisibles per al protocol, R2), proveïdors de polítiques
+([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)), observadors
+d'esdeveniments, ganxos de missatge (que apareixen com a errors ordinaris i
+`message_deleted`) i encaminadors d'extensions (aquesta secció).

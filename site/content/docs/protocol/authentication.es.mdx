@@ -1,0 +1,460 @@
+---
+title: "Autenticación"
+description: "OAuth con PKCE en el navegador del sistema, tokens, ámbitos, sesiones y otras credenciales."
+---
+
+## 5.1 Flujo [#flow]
+
+OAuth 2 código de autorización con PKCE para un cliente nativo público (RFC 6749,
+RFC 7636 con `S256`, redirección de loopback RFC 8252, práctica según RFC 9700).
+
+0. El cliente obtiene los metadatos del emisor (RFC 8414). Si el host del emisor
+   difiere de la dirección del servidor que escribió el usuario, la pantalla de
+   inicio de sesión muestra ese host antes de que se abra el navegador.
+1. El cliente escucha en `http://127.0.0.1:{random port}/callback` y abre
+   el navegador del sistema en el `authorization_endpoint` del emisor con `response_type=code`,
+   `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
+   `state` y `scope`.
+2. El usuario inicia sesión en las páginas del servidor, por el método que el
+   servidor ofrezca (R2). El protocolo no describe esas páginas.
+3. El navegador redirige a la dirección de loopback con `code`, `state`
+   e `iss` (RFC 9207). El cliente DEBE comprobar que `iss` es igual a
+   `auth.issuer` y que `state` coincide, y DEBE ignorar cualquier otra petición
+   al listener (otras rutas, un `state` incorrecto) sin terminar el flujo.
+4. El cliente envía una petición POST al `token_endpoint` del emisor (`grant_type=authorization_code`,
+   `code`, `code_verifier`, `redirect_uri`, `client_id`, más `device_name`
+   y `device_kind`) y recibe:
+
+```json
+{
+  "access_token": "...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "...",
+  "scope": "chat",
+  "device_id": "dev_01JD...",
+  "user_id": "u_01JD..."
+}
+```
+
+El servidor DEBE aceptar cualquier puerto de loopback para el cliente registrado
+(RFC 8252 [§7.3](/parla/es/docs/protocol/workspace/)) y DEBE rechazar las URI de redirección que no sean de loopback para él.
+
+## 5.2 Tokens [#tokens]
+
+- Los tokens son opacos para el cliente. Los servidores son libres de usar cadenas
+  aleatorias o tokens firmados.
+- El token de acceso se envía como `Authorization: Bearer ...` en cada petición
+  HTTP y en la petición de actualización de WebSocket. Nunca se pone en una URL.
+- Renovación: `grant_type=refresh_token`. Los tokens de actualización rotan en cada uso;
+  la reutilización de uno antiguo revoca el dispositivo (RFC 9700).
+- El `revocation_endpoint` del emisor (RFC 7009) cierra la sesión del dispositivo.
+- Cuando un dispositivo, un usuario o una membresía se revoca por cualquier medio
+  (cierre de sesión, un administrador, un sistema de aprovisionamiento), el servidor
+  DEBE rechazar sus tokens de acceso de inmediato y cerrar sus sockets de eventos abiertos
+  con `4003`. Por lo tanto, los tokens de acceso se comprueban contra el estado del servidor,
+  o son de vida suficientemente corta como para que el operador acepte la brecha;
+  el servidor de referencia los comprueba.
+- Los endpoints de OAuth siguen RFC 6749 para sus propios formatos de petición y error
+  (`{"error": "invalid_grant", "error_description": ...}`); [§6.4](/parla/es/docs/protocol/conventions/#errors)
+  no se les aplica. Un inicio de sesión que el servidor rechaza por motivos de política
+  (por ejemplo, "use el inicio de sesión de su empresa") es un `invalid_grant` o
+  `access_denied` con una descripción que el cliente muestra.
+- Un token pertenece a un usuario en una organización y cubre todos los
+  espacios de trabajo a los que el usuario pertenece allí.
+
+## 5.3 Ámbitos [#scopes]
+
+| Ámbito             | Concede                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `chat`             | Todo lo que un miembro puede hacer en el cliente                                                                   |
+| `admin`            | Endpoints de administración ([§11](/parla/es/docs/protocol/administration/)), aún limitados por el rol del usuario |
+| `read`             | Solo lectura: lo que `chat` puede leer, sin cambios (`chat` lo incluye)                                            |
+| ámbitos con nombre | Tokens de bot y clientes de integración ([§5.3.1](/parla/es/docs/protocol/authentication/#named-scopes))           |
+
+El cliente de escritorio solicita `chat admin`; el servidor concede lo que permite
+el rol del usuario y devuelve el ámbito concedido.
+
+### 5.3.1 Ámbitos con nombre (capacidad `named_scopes`) [#named-scopes]
+
+Los tokens de bot, los clientes de integración y los tokens de acceso personal llevan
+ámbitos con nombre de grano fino. El servidor los almacena y los devuelve por nombre;
+cada ruta a la que un token puede llegar comprueba exactamente uno de ellos (o ninguno,
+para la identidad y el estado del propio llamante), desde una única tabla en el servidor.
+Una llamada fuera de los ámbitos del token es `403 forbidden` con `detail.scope` nombrando
+el ámbito que falta y el mensaje `This token lacks the `\<scope>` scope.`; `admin` cubre todos los ámbitos.
+
+| Ámbito                                | Permite                                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `history_read`                        | Mensajes e hilos de las conversaciones en las que está el bot, y buscarlos                                                                                   |
+| `channels_read`                       | La lista de conversaciones y los metadatos de conversación, miembros, marcadores, llamadas, flujos de trabajo                                                |
+| `channels_manage`                     | Crear, renombrar, archivar, establecer el tema, añadir y quitar miembros, marcadores, donde lo permitan los derechos del bot                                 |
+| `chat_write`                          | Publicar, editar y borrar sus propios mensajes, mensajes efímeros, encuestas, envíos programados, llamadas, actuar sobre su propia cuenta y bots             |
+| `reactions_read`, `reactions_write`   | Ver reacciones; añadir y quitar las propias                                                                                                                  |
+| `pins_read`, `pins_write`             | Ver elementos fijados; fijar y dejar de fijar                                                                                                                |
+| `users_read`                          | El directorio de miembros y los perfiles, sin direcciones de correo                                                                                          |
+| `users_email_read`                    | Direcciones de correo en las cargas de perfil (necesita `users_read` para leer perfiles)                                                                     |
+| `usergroups_read`, `usergroups_write` | Ver grupos de usuarios; crearlos y cambiarlos a ellos y a sus miembros                                                                                       |
+| `files_read`, `files_write`           | Ver y descargar archivos y documentos; subir, cambiar y borrar archivos                                                                                      |
+| `documents_write`                     | Crear y cambiar documentos y fragmentos                                                                                                                      |
+| `emoji_write`                         | Añadir y quitar emoji personalizado                                                                                                                          |
+| `profile_write`                       | Cambiar el propio perfil del llamante, estado, presencia, preferencias y ajustes de la cuenta                                                                |
+| `reminders_write`                     | Recordatorios                                                                                                                                                |
+| `emoji_read`                          | La lista de emoji personalizado                                                                                                                              |
+| `dnd_read`                            | Estado de no molestar de los miembros                                                                                                                        |
+| `commands`                            | Registrar y quitar comandos y atajos, responder mediante identificadores de respuesta                                                                        |
+| `subscriptions`                       | Gestionar suscripciones a eventos (y cada evento necesita su ámbito de lectura, [§9.9.6](/parla/es/docs/protocol/automation/#more-events-for-subscriptions)) |
+| `views_write`                         | Abrir formularios y vistas, establecer el inicio de la app                                                                                                   |
+| `workflow_steps`                      | Registrar pasos de flujo de trabajo, completar o fallar ejecuciones, gestionar flujos de trabajo                                                             |
+| `lists_read`, `lists_write`           | Ver listas y filas; cambiarlas                                                                                                                               |
+
+**Nombres.** Un token o un cliente se crea con los nombres de esta tabla y,
+donde se permite, `admin`, que además trae todos los ámbitos `*_read` excepto
+`users_email_read`. Cualquier otro nombre, incluidos los ámbitos de inicio de sesión `chat` y
+`read` de [§5.3](/parla/es/docs/protocol/authentication/#scopes), es `400`. Cada tipo de evento se suscribe con su propio ámbito
+(`file_shared` necesita `files_write`, `link_shared` necesita `chat_write`).
+
+**Correos.** `email` aparece en las cargas de perfil a un token solo con
+`users_email_read` (la propia sesión de un miembro siempre ve lo que permite el ajuste del espacio de trabajo
+`hide_member_email`).
+
+**Restricción.** `PATCH /bots/{id}` con `scopes` y `PATCH
+/integrations/clients/{id}` con `{ scopes }` conservan solo los ámbitos nombrados: cada
+token vivo del bot (de las instalaciones del cliente) pierde los demás de
+inmediato, un token que se queda sin ninguno se revoca, y una instalación conserva lo que
+queda. Nombrar un ámbito que el bot o el cliente no tiene es `400`; añadir ámbitos
+requiere la aprobación de instalación (un token nuevo por un propietario, o una instalación nueva). Una
+suscripción cuyo bot ya no tiene el ámbito de lectura de un evento deja de
+recibirlo. Un token que sigue vivo con menos ámbitos ve cerrar sus sockets de eventos
+abiertos con `4010` (se reconecta, y la ruta del socket comprueba
+`history_read` de nuevo); el cierre de un token revocado es con `4003`.
+
+**Emisión.** Un token (un token personal con `chat_write`, o el de un bot) nunca
+emite un token de bot con un ámbito que él mismo no tiene: `403` con
+`detail.scope` nombrando el primero que falta (`admin` cubre todos los ámbitos pero
+nunca se da a un token de bot). La sesión de una persona emite cualquier ámbito.
+
+**Lo que oye el socket de eventos de un token.** La ruta del socket necesita `history_read`;
+después, a un token personal o de bot se le envían, en vivo y cuando reanuda, solo los
+eventos duraderos que cubren sus ámbitos: mensajes, hilos, marcadores de lectura, eventos guardados,
+programados y de recordatorio, actividad y plantillas necesitan `history_read`;
+`reaction_changed` `reactions_read`; conversaciones, grupos, marcadores, llamadas,
+comandos y flujos de trabajo `channels_read`; `member_updated` `users_read`;
+`dnd_changed` `dnd_read`; `emoji_changed` `emoji_read`; `user_groups_changed`
+`usergroups_read`; `pins_changed` `pins_read`; eventos de archivos y documentos
+`files_read`; eventos de listas `lists_read`. El propio estado del miembro (borradores, destacados,
+secciones, ajustes de barra lateral y notificaciones, preferencias, timbres de llamada, solicitudes de invitación)
+llega a todos los tokens. Las tramas efímeras (escritura, presencia, estado de llamada)
+no se filtran.
+
+Los tokens de usuario de app (`parla_ut_`, [§9.13a](/parla/es/docs/protocol/apps/#apps-acting-for-a-member)) tienen su propio conjunto de ámbitos.
+Instalar una app en varios espacios de trabajo de la organización no se hace por
+ahora.
+
+## 5.4 Sesión [#session]
+
+`GET /v1/session` devuelve quién es el token y adónde puede ir. Es la
+primera llamada tras iniciar sesión y tras cada arranque.
+
+```json
+{
+  "user": { "id": "u_01JD...", "handle": "ada", "display_name": "Ada" },
+  "device_id": "dev_01JD...",
+  "scope": "chat admin",
+  "workspaces": [
+    {
+      "id": "w_01JD...",
+      "name": "Engineering",
+      "icon_url": null,
+      "role": "member"
+    }
+  ]
+}
+```
+
+El cliente crea una entrada de espacio de trabajo por cada elemento. `GET /v1/devices` lista
+los dispositivos del usuario como `{ id, name, kind, created, last_seen, current }`; `DELETE /v1/devices/{id}` cierra una sesión.
+
+## 5.5 Otras credenciales [#other-credentials]
+
+- **Los tokens de acceso personal** los crea un usuario en los ajustes, llevan un
+  ámbito y una caducidad opcional, y se usan como tokens de portador. No pueden
+  abrir los endpoints de OAuth. El ámbito es `read` o `chat`; `admin` solo si el
+  creador es administrador y la política `allow_admin_tokens` lo permite.
+- **Tokens de desarrollo** (`dev_tokens: true`): tokens de portador estáticos
+  configurados en el servidor, para pruebas y trabajo local. El cliente ofrece un
+  campo "pegar un token" solo cuando el descubrimiento lo indica.
+- **Los webhooks de entrada** publican un mensaje en una conversación:
+  `POST {webhook_url}` con `text` o `content`. El mensaje tiene
+  `kind: "webhook"`, el nombre y el icono del propio webhook, y nunca un usuario como
+  autor. Las menciones `broadcast` se descartan salvo que el webhook se creara
+  con permiso para usarlas. La URL es un secreto; los servidores DEBERÍAN aceptar también
+  el secreto en una cabecera para que no quede en los registros del proxy, y DEBEN permitir
+  a un administrador rotarlo.
+
+### 5.5.1 Tokens de acceso personal [#personal-access-tokens]
+
+- **Ámbitos.** Un token de acceso personal lleva uno o más ámbitos con nombre
+  ([§5.3.1](/parla/es/docs/protocol/authentication/#named-scopes)) y puede llevar `admin` (las llamadas de administración de [§11](/parla/es/docs/protocol/administration/), y
+  todo lo demás; trae todos los ámbitos `*_read` excepto
+  `users_email_read`). Un nombre desconocido es `400`. Una llamada fuera de los ámbitos del token es
+  `403 forbidden` con `detail.scope` nombrando el ámbito que necesitaba.
+- **Llamadas.** `POST /v1/me/tokens` toma `{ name, scopes, expires_in_s? }`
+  (nombre de 1 a 100 caracteres, una vida de 60 s a 366 días) y devuelve
+  `201` con `{ id, name, prefix, scopes, created, expires, last_used,
+token }`. `token` (`parla_pat_` y 43 caracteres aleatorios) se muestra una vez y
+  se almacena solo como hash; `prefix` son sus 13 primeros caracteres, que no es
+  secreto. `GET /v1/me/tokens` lista `{ items }` sin el secreto;
+  `DELETE /v1/me/tokens/{id}` revoca (`204`; el token de otro usuario es
+  `404`) y cierra los sockets abiertos del token con `4003`. Un token no puede
+  crear ni revocar tokens. Como máximo 50 tokens vivos por usuario (`409`). Mientras la
+  organización establece `session_lifetime_hours` ([§11](/parla/es/docs/protocol/administration/)), un token necesita un
+  `expires_in_s` no mayor que esa vida (`400` en caso contrario) y la
+  contraseña del llamante en `password` (o, para una cuenta sin contraseña, un
+  `code` de segundo factor; `403` si es incorrecto). Una cuenta sin ninguno de los dos (inicia sesión
+  con una llave de acceso o un código enviado por correo) se demuestra con un inicio de sesión, por cualquier método,
+  o una confirmación de contraseña en los últimos diez minutos; de lo contrario `403`, para que
+  una sesión cerca de su fin no pueda dejar un token que sobreviva al límite. Los tokens de bot y
+  de integración los crean administradores en sus propias rutas y no se ven
+  afectados.
+- **Tokens de administrador.** `admin` necesita un creador que sea propietario o administrador de algún
+  espacio de trabajo (`403`, `detail.scope` `admin`) y el ajuste de organización
+  `allow_admin_tokens`, desactivado por defecto (`403`, `detail.policy`
+  `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (propietarios de la organización,
+  ámbito `admin`) leen y cambian `{ allow_admin_tokens, members_create_workspaces, email_code_sign_in }`. Un token es tan fuerte como su usuario: el token de administrador de un administrador
+  degradado deja de funcionar para las llamadas de administración.
+- **Caducidad y revocación** responden `401 token_expired` y `401
+token_revoked`, también cuando el propietario está desactivado. `last_used` se
+  registra como máximo una vez por hora, así que es exacto a la hora.
+
+### 5.5.1a Llaves de acceso [#passkeys]
+
+Los servidores que ofrecen `passkey` en `auth.methods` (solo en un contexto seguro)
+admiten credenciales WebAuthn del usuario que ha iniciado sesión. Todos los campos binarios son
+base64url sin relleno. No disponible para tokens de acceso personal.
+
+- `POST /v1/me/passkeys/options` devuelve `{ challenge, public_key }`, las
+  opciones para `navigator.credentials.create` (`public_key.challenge` es igual a
+  `challenge`). El desafío es de un solo uso, vive unos dos minutos y está
+  vinculado al dispositivo del token llamante.
+- `POST /v1/me/passkeys` toma `{ id, client_data_json,
+attestation_object, name? }` y responde `201` con `{ id, name, created,
+last_used, user_verified }`. Solo se aceptan atestación `none` y ES256;
+  el servidor comprueba el desafío, el origen y el id de la parte de confianza y exige la
+  verificación del usuario. `401` por una ceremonia fallida, `409` cuando el id de la credencial ya está
+  registrado, `413` `too_large` al superar las 20 llaves de acceso por usuario.
+- `GET /v1/me/passkeys` lista `{ items }`; `PATCH /v1/me/passkeys/{id}` con
+  `{ name }` renombra; `DELETE /v1/me/passkeys/{id}` elimina (`204`, `404`
+  para la de otro usuario, `409` cuando es la última forma de iniciar sesión).
+- `POST /v1/me/passkeys/link` devuelve `{ url, expires_in_s }`: un enlace de un solo uso
+  (válido 2 minutos) a una página del navegador que gestiona las llaves de acceso.
+- Registrar una llave de acceso (`POST /v1/me/passkeys/options`, `POST
+/v1/me/passkeys`) y emitir el enlace necesitan un inicio de sesión reciente: el dispositivo
+  inició sesión, o `POST /v1/me/reauth` con `{ password }` tuvo éxito, en los
+  últimos 10 minutos; de lo contrario `403 forbidden`. `reauth` responde `204`, `403`
+  por una contraseña incorrecta (cuenta como intento fallido), y se rechaza para
+  tokens de acceso personal. Cuando el servidor puede enviar correo, se avisa al propietario por correo
+  cada vez que se añade una llave de acceso. Cuando la tabla de ceremonias pendientes está llena de
+  vivas, las nuevas opciones son `503 unavailable` (no se desaloja ninguna ceremonia pendiente).
+- El inicio de sesión con una llave de acceso ocurre en las páginas del navegador del servidor, no en la
+  API (`POST /webauthn/options`, `POST /webauthn/assert`); una aserción de llave de acceso
+  con verificación del usuario es un inicio de sesión completo y satisface un segundo factor.
+  A una cuenta que tiene algún segundo factor, un autenticador confirmado o una
+  llave de acceso, se le pide un segundo paso tras su contraseña o un código enviado por correo
+  (el autenticador o el código de recuperación, o una llave de acceso); una contraseña sola nunca
+  da una sesión a esa cuenta.
+
+### 5.5.2 Administración de webhooks [#webhook-administration]
+
+- `POST /v1/workspaces/{w}/webhooks` toma `{ conversation, name,
+avatar_file?, can_broadcast? }` y devuelve `201` con `{ id,
+conversation, name, avatar_url, can_broadcast, created_by, created,
+last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) se muestra una vez,
+  al crear y al rotar. `GET` lista `{ items }` sin ella (un administrador
+  ve todos los webhooks del espacio de trabajo, un miembro los suyos); `PATCH
+.../{id}` renombra; `DELETE .../{id}` revoca (`204`); `POST
+.../{id}/rotate` emite un secreto nuevo y la URL antigua deja de funcionar de inmediato.
+- Crear necesita `policies.can.create_webhooks` (los administradores por defecto;
+  `403`, `detail.policy` `create_webhooks`) y una conversación que el creador
+  pueda ver (`404` en caso contrario; un canal, no una conversación directa o de grupo,
+  `400`; una archivada, `409`). Solo un administrador puede establecer `can_broadcast`.
+  `avatar_file` es uno de los archivos subidos por el creador.
+- **Publicación.** `POST {api_url}/v1/hooks/{id}/{secret}`, o `POST
+{api_url}/v1/hooks/{id}` con el secreto en `Authorization: Bearer` o
+  `X-Parla-Webhook-Secret`, con `{ text }` o `{ content }` (texto enriquecido). No
+  interviene ningún token de usuario. Un secreto desconocido, incorrecto o revocado es `404
+not_found` (los casos no se distinguen); un cuerpo por encima del límite del servidor
+  (64 KiB por defecto) es `413 too_large`; una conversación archivada es `409
+conflict`; un webhook por encima de su propio límite de frecuencia es `429` ([§6.7](/parla/es/docs/protocol/conventions/#rate-limits)). El resultado
+  es `201` con `{ conversation, ts, uuid }`. Sin `can_broadcast`, un
+  `broadcast` en línea se publica como texto plano `@channel` y no menciona
+  a nadie. Un webhook publica como su creador: un canal cuya regla de publicación es
+  `admins`, `managers` o `list` lo rechaza (`403`, `detail.policy` `post`)
+  a menos que su creador pueda publicar allí. El cuerpo también puede llevar `thread_root`
+  (el `ts` de un mensaje de la misma conversación; el `ts` de una respuesta nombra la raíz de su
+  hilo; uno desconocido es `404` y no se publica nada), lo que convierte
+  la publicación en una respuesta de ese hilo, y el nombre y el icono de esta publicación
+  (`display_name`, `icon_emoji`, [§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps)). Ambos necesitan `app_message_blocks`.
+  La publicación de un webhook es de una app: también puede llevar `metadata { event_type,
+payload }` con las reglas, el almacenamiento y la visibilidad de [§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps) (8 KiB, `400`
+  en caso contrario), y una publicación con metadatos genera `message_metadata_posted`.
+
+## 5.6 Fallo [#failure]
+
+`401` con el código de error `token_expired` significa renovar y reintentar una vez.
+`401` con `token_revoked` o una renovación fallida significa que la sesión ha terminado:
+el cliente descarta los tokens y muestra el inicio de sesión para ese servidor.
+
+## 5.7 Reglas del emisor [#issuer-rules]
+
+Donde RFC 6749, RFC 7636, RFC 8252, RFC 9207 y RFC 9700 dejan una opción,
+el emisor se comporta así. Un servidor PUEDE ser más estricto, nunca más laxo.
+
+- **Metadatos** (RFC 8414). Con un emisor que tiene una ruta (`https://h/parla`)
+  los metadatos están en `https://h/.well-known/oauth-authorization-server/parla`
+  (el segmento well-known va entre el host y la ruta); un servidor también PUEDE
+  responder en `{issuer}/.well-known/oauth-authorization-server`. Nombra
+  `authorization_endpoint`, `token_endpoint`, `revocation_endpoint`,
+  `response_types_supported: ["code"]`,
+  `grant_types_supported: ["authorization_code", "refresh_token"]`,
+  `code_challenge_methods_supported: ["S256"]`,
+  `token_endpoint_auth_methods_supported: ["none"]` y
+  `authorization_response_iss_parameter_supported: true`.
+- **URI de redirección.** Para el cliente de escritorio: `http://127.0.0.1:{port}/{path}`
+  con cualquier puerto y cualquier ruta (sin userinfo, sin fragmento), o una URI de uso privado
+  que el servidor haya registrado, comparada exactamente. `localhost`, otros
+  hosts, `https` y todo lo demás se rechaza. Cuando el cliente o la
+  URI de redirección no son aceptables, el servidor muestra una página de error y nunca
+  redirige (RFC 6749 4.1.2.1). Cualquier otro error (falta `state`,
+  falta el desafío o no es `S256`, ámbito desconocido, un `response_type` distinto
+  de `code`) es una redirección a la URI de redirección (válida) con `error`,
+  `error_description`, `state` cuando está presente, e `iss`.
+- **Los códigos** son de un solo uso, válidos 60 segundos, vinculados al cliente, a la
+  URI de redirección y al desafío, y se consumen con el primer intento de canje
+  aunque falle. Un segundo canje revoca el dispositivo que creó el
+  primero y cierra sus sockets.
+- **Endpoint de token.** El cuerpo de la petición es
+  `application/x-www-form-urlencoded`. Las respuestas llevan
+  `Cache-Control: no-store` y `Pragma: no-cache`. `device_name` y
+  `device_kind` son indicaciones opcionales, almacenadas para la lista de dispositivos. El
+  `scope` concedido es el solicitado reducido a lo que permite el rol del usuario.
+  Los fallos son `invalid_request`, `invalid_client` (`client_id` desconocido),
+  `invalid_grant` (código o token de actualización incorrecto, gastado, caducado o que no coincide,
+  verificador incorrecto) y `unsupported_grant_type`. Demasiados fallos desde una
+  dirección responden `429 rate_limited` con `Retry-After`.
+- **Tokens.** Los tokens de acceso son opacos y viven una hora; los tokens de actualización
+  son opacos y rotan en cada uso. Presentar un token de actualización que ya se
+  rotó revoca el dispositivo (toda la familia) y cierra sus
+  sockets. Una renovación correcta invalida el token de acceso anterior.
+- **Revocación** (RFC 7009) responde `200` para cualquier token, conocido o no, y
+  revoca el dispositivo al que pertenece el token, sea cual sea el tipo de token.
+- **Sesión del navegador.** Las páginas de inicio de sesión del servidor mantienen su propia cookie
+  (`HttpOnly`, `SameSite=Lax`, `Secure` salvo para un origen `http` de loopback,
+  con ámbito en la ruta del emisor). No es una credencial de API y se reemplaza
+  cuando cambia el usuario que ha iniciado sesión. Cada envío de formulario lleva un token
+  antifalsificación vinculado a esa sesión. Las páginas envían `Content-Security-Policy` con
+  `default-src 'none'` y `frame-ancestors 'none'`, `Referrer-Policy:
+no-referrer`, y no contienen scripts ni recursos de terceros.
+- **Limitación.** Los inicios de sesión fallidos se ralentizan por cuenta y por dirección
+  con retroceso exponencial, respondiendo `429` y `Retry-After`. Una cuenta
+  desconocida es indistinguible de una contraseña incorrecta en cuerpo, estado y
+  tiempo.
+- **Sockets.** Revocar un dispositivo cierra sus sockets con `4003`. Un socket
+  abierto con un token de acceso se cierra con `4001` cuando ese token caduca,
+  sin que el cliente tenga que enviar nada.
+
+## 5.8 Sesiones y seguridad de la cuenta [#sessions-and-account-security]
+
+Todas estas llamadas necesitan un token de portador; los tokens de solo `read` no pueden cambiar nada.
+
+| Llamada                                      | Notas                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me/sessions`                        | `{ "items": [{ id, name, kind, created, last_used, current }] }`; `last_used` se redondea hacia abajo a cinco minutos. `GET /v1/devices` es la misma lista con `last_seen` ([§5.4](/parla/es/docs/protocol/authentication/#session))                                                                                       |
+| `DELETE /v1/me/sessions/{id}`                | Cierra una sesión (`204`) y termina los inicios de sesión del usuario en el navegador; la sesión de otro usuario es `404`. Necesita un ámbito de escritura. `DELETE /v1/devices/{id}` es la misma llamada                                                                                                                  |
+| `DELETE /v1/me/sessions[?keep_current=true]` | Cierra la sesión del usuario en todas partes (`204`): termina cada sesión, inicio de sesión en el navegador y token de acceso personal, y sus sockets se cierran con `4003`. Necesita un ámbito de escritura                                                                                                               |
+| `POST /v1/me/password`                       | `{ current_password, new_password }` (`204`); el mínimo es 10 caracteres, las contraseñas muy comunes se rechazan (`400`, `detail.field`), una contraseña actual incorrecta es `403`, y se cierran las demás sesiones, inicios de sesión en el navegador y tokens de acceso personales (sus sockets se cierran con `4003`) |
+| `POST /v1/me/email`                          | `{ email, password?, code? }` pide cambiar la propia dirección del llamante (`204`, [§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                                      |
+| `GET /v1/me/totp`                            | `{ enabled, recovery_codes_left }`                                                                                                                                                                                                                                                                                         |
+| `POST /v1/me/totp`                           | `{ password }` inicia la inscripción: `{ secret, otpauth_uri }` (RFC 6238: SHA-1, seis dígitos, 30 s)                                                                                                                                                                                                                      |
+| `POST /v1/me/totp/confirm`                   | `{ code }` lo activa y devuelve `{ recovery_codes }` (diez, mostrados una vez). Un código se acepta dentro de un paso a cada lado y un paso se acepta una vez                                                                                                                                                              |
+| `DELETE /v1/me/totp`                         | `{ password, code }` (un código o un código de recuperación) lo desactiva                                                                                                                                                                                                                                                  |
+
+Las invitaciones pertenecen a las llamadas de administración de [§11](/parla/es/docs/protocol/administration/), bajo un espacio de trabajo:
+`POST /v1/workspaces/{w}/admin/invites` toma `{ role?: member | admin |
+guest, email?, expires_in_s?, max_uses?, conversations?: [ids],
+guest_kind?: multi | single, message?, guest_expires? }` y devuelve `201` con la
+invitación y, una vez, su `url` (`{issuer}/invite/{token}`) y `emailed`;
+`GET` lista las invitaciones vivas (`{ items }`, sin URL); `DELETE .../{id}` revoca
+una (`204`). Necesitan el ámbito `admin` y el rol `owner` o `admin`. Una
+invitación con dirección es de un solo uso por defecto y fija la dirección de la
+cuenta; un enlace sin dirección permite 100 usos. Las invitaciones caducadas, revocadas y agotadas
+responden `410` en su página.
+
+**Reenviar una invitación (`invite_resend`).** `POST /v1/admin/invites/{id}/resend`
+(sin cuerpo; los mismos derechos que crear esa invitación) reemplaza el token de la invitación
+por uno nuevo de un solo uso, reinicia su caducidad y devuelve `200`
+con la invitación como en el momento de crearla: `{ id, workspace, email, role, expires,
+max_uses, uses, created, conversations, guest_kind, url, emailed }` (la nueva
+`url` se muestra una vez; una invitación con dirección se envía por correo de nuevo cuando el
+servidor envía correo; la invitación conserva la vida con la que se creó, medida una vez
+y mantenida (los reenvíos repetidos nunca la alargan), y un miembro
+al que la política `invite_workspace` solo le permite reenviar sus propias invitaciones, `403`
+en caso contrario). El enlace antiguo deja de funcionar de inmediato. `409 conflict` para una
+invitación revocada, una agotada o una caducada (una invitación caducada
+nunca se reaviva, ni siquiera por un administrador), `404` para un id desconocido, `403` para un
+llamante que no puede invitar con ese rol, y `429 rate_limited` (con
+`Retry-After`) cuando la invitación se reenvió hace menos de 60 segundos.
+
+**Invitaciones que nombran conversaciones, y tipos de invitado.** `conversations` es una
+lista de como máximo 20 ids de canal o canal privado (`400` por encima de eso o para una
+conversación directa; los ids repetidos se fusionan). El invitador debe poder
+añadir personas a cada una: ser miembro de ella (un administrador también puede nombrar un canal público
+en el que no está; un canal privado que el invitador no puede ver es `404`), el
+permiso `invite` ([§11](/parla/es/docs/protocol/administration/)) para un canal privado (`403` con `detail.policy`),
+y no estar archivada (`409`). Aceptar añade al nuevo miembro a esas
+conversaciones, además de los canales por defecto; para una invitación de **invitado** que
+nombra conversaciones, el invitado se une solo a esas y no a las predeterminadas. Un invitado
+tiene un `guest_kind`: `multi` (el predeterminado: cualquier conversación a la que un miembro añada al
+invitado) o `single` (exactamente una conversación; la invitación debe nombrar exactamente
+una, `400` en caso contrario, y `guest_kind` es `400` en cualquier otro rol). Un
+invitado de una sola conversación se rechaza (`403`) en cada ruta que lo añadiría
+a otra conversación (añadir miembros, crear una conversación con él, una
+conversación directa) hasta que un administrador lo convierta con `PATCH
+/admin/members/{u} { guest_kind: "multi" }`; convertir un invitado a `single`
+requiere que esté en como máximo una conversación (`409` en caso contrario) y conserva esa
+una. Un cambio de rol restablece el tipo a `multi`. `guest_expires` funciona como para
+cualquier invitado. Las invitaciones listan `conversations` y, para los invitados, `guest_kind`;
+`GET /admin/members` muestra `guest_kind` para los invitados. Una invitación lleva los mismos
+límites cuando la acepta una persona que ha iniciado sesión (`POST /v1/invites/accept`) que cuando
+lo hace una cuenta nueva: el tipo de invitado, las conversaciones nombradas y ningún canal
+por defecto para un invitado de conversaciones nombradas. Cada conversación nombrada se
+comprueba de nuevo al aceptar contra lo que el creador puede hacer entonces (seguir siendo
+miembro de un canal privado y tener la política `invite`, el canal no
+archivado ni convertido en directo); la que falla se omite, y una invitación `single`
+sin ninguna restante es `410`.
+
+**Desactivar tu propia cuenta.** `POST /v1/me/deactivate` con `{ password,
+code? }` (la contraseña de nuevo, y un código o código de recuperación cuando la cuenta tiene
+un autenticador; un valor incorrecto es `403`; un token de acceso personal es `403`)
+desactiva al llamante (`204`) con los efectos de [§9.1](/parla/es/docs/protocol/people/): las sesiones, los inicios de sesión en el navegador
+y los tokens terminan y los sockets se cierran con `4003`. Es `409` para el
+último propietario o el propietario principal de un espacio de trabajo y para el último propietario de la organización:
+transfiere la propiedad primero. Un administrador puede reactivar la cuenta.
+
+Un servidor sin usuarios ofrece la configuración del primer propietario en `{issuer}/setup`: un
+token de configuración de un solo uso (impreso en el registro del servidor, o configurado) abre un
+formulario que crea el primer espacio de trabajo y su propietario, una vez. El registro abierto
+(`{issuer}/signup`) existe solo cuando la organización lo habilita, puede estar
+limitado a dominios de correo, y verifica la dirección con un código enviado por correo
+cuando el servidor puede enviar correo. El **inicio de sesión con código por correo** (`{issuer}/signin/code`,
+método `email_code` en `auth.methods`) existe solo cuando el servidor puede enviar
+correo y el ajuste de organización `email_code_sign_in` es `true` (predeterminado `false`; lo establecen los propietarios de la organización con `PATCH /v1/admin/org`, no por espacio de trabajo) y el inicio de sesión integrado está en uso (el inicio de sesión con contraseña está activo y ningún otro autenticador lo reemplaza): la página pide una dirección, envía por correo un código de seis dígitos que vive 10
+minutos y funciona una vez, e inicia sesión a quien lo introduzca. El código se almacena
+solo como hash; se permiten como máximo cinco entradas incorrectas por código, y las peticiones
+se limitan por dirección y por cliente como los códigos de registro. La página
+responde lo mismo para una dirección que no tiene cuenta (no se envía ningún correo), así que
+no revela quién tiene una. Una cuenta con un segundo factor ([§5.8](/parla/es/docs/protocol/authentication/#sessions-and-account-security)) todavía tiene que
+superarlo. `auth.methods` lista `email_code` solo cuando el método está
+disponible; el servidor puede añadir otros valores para métodos que aporta una extensión. El restablecimiento de contraseña mediante enlace enviado por correo
+(`{issuer}/reset`) existe solo cuando el servidor puede enviar correo; un restablecimiento
+cierra la sesión del usuario en todas partes, incluidos los tokens de acceso personal.

@@ -75,6 +75,7 @@ store_sqlite.path = "../../crates/core/store_sqlite"
 tokio.workspace = true
 tokio-util = "0.7"
 slack.path = "../../crates/providers/slack/provider"
+native.path = "../../crates/providers/native/provider"
 slack_auth.path = "../../crates/providers/slack/auth"
 slack_redact.path = "../../crates/providers/slack/redact_rules"
 redact.path = "../../crates/core/redact"

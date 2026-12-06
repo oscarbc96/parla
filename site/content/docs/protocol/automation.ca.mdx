@@ -1,0 +1,485 @@
+---
+title: "Automatització"
+description: "Bots, ordres amb barra, subscripcions a esdeveniments, missatges interactius, respostes automàtiques i desplegament d'enllaços."
+---
+
+Capacitats `bots`, `commands`, `event_subscriptions`, `interactive`,
+`auto_replies`. Cadascuna és independent: un servidor en pot oferir algunes. Les
+rutes són sota `/v1/workspaces/{w}`. Tot això és genèric: res d'aquí no nomena
+cap producte extern, i un bot és un membre corrent que un programa controla en
+lloc d'una persona.
+
+## 9.9.1 Bots (`bots`) [#bots]
+
+- **Bot.** `{ id, handle, display_name, description, avatar_url?, owner,
+created, deactivated }`. El bot també és un membre ([§7.1](/parla/ca/docs/protocol/workspace/#objects)) amb `is_bot`
+  cert, així que cada lloc que mostra persones el mostra. `handle` segueix les
+  regles del handle d'usuari; `description` fa com a màxim 300 caràcters;
+  `avatar_file` és l'id d'una imatge pujada que posseeix el creador.
+- **Creació.** `POST /bots` amb `{ handle, display_name, description?,
+avatar_file? }` retorna `201` amb el bot. Els propietaris i administradors de
+  l'espai de treball poden crear bots; un membre corrent pot quan el permís de
+  l'espai de treball `create_bots` ([§11](/parla/ca/docs/protocol/administration/)) és `members` (per defecte `admins`; `403 forbidden`,
+  `detail.policy` `create_bots` altrament; també a `policies.can`). Els convidats i els bots no
+  poden. Un handle ja pres és `409 conflict`. Com a màxim 100 bots actius per espai de treball
+  (`413 too_large`).
+- **Lectura i canvis.** `GET /bots` pagina els bots que gestiona el sol·licitant
+  (`{ items, next_cursor }`; els administradors els veuen tots, un membre veu els que
+  posseeix); `GET /bots/{id}`; `PATCH /bots/{id}` amb `display_name`,
+  `description`, `avatar_file` (`null` l'esborra). El propietari i els administradors de
+  l'espai de treball gestionen un bot; qualsevol altre rep `404`. `DELETE /bots/{id}` l'elimina
+  (`204`): es revoquen els seus testimonis i es tanquen els seus sòcols amb `4003`,
+  s'eliminen les seves ordres i subscripcions, surt de cada conversa,
+  i el membre passa a desactivat (`member_updated`). Els seus missatges antics
+  conserven el seu nom.
+- **Testimonis.** Un bot s'autentica amb els seus propis testimonis, que són
+  testimonis d'accés personal ([§5.5.1](/parla/ca/docs/protocol/authentication/#personal-access-tokens)) propietat del bot: `POST /bots/{id}/tokens` amb `{
+name, scopes?, expires_in_s? }` (sense `scopes`: tots els àmbits amb nom de
+  [§5.3.1](/parla/ca/docs/protocol/authentication/#named-scopes) excepte `users_email_read`, `files_write`, `usergroups_write`,
+  `commands` i `subscriptions`) retorna `201`
+  amb el testimoni, mostrat una vegada i desat només com a hash. `GET
+/bots/{id}/tokens` els llista sense secrets, `DELETE
+/bots/{id}/tokens/{token_id}` el revoca (`204`, els sòcols oberts es tanquen amb
+  `4003`), i `POST /bots/{id}/tokens/{token_id}/rotate` emet un testimoni nou
+  amb el mateix nom i àmbits i revoca l'antic de seguida. Un testimoni de bot
+  no porta mai `admin` (`400`). Com a màxim 10 testimonis actius per bot. Només el
+  **propietari** del bot emet o renova testimonis (un administrador que no és el propietari rep `403`):
+  altrament un administrador podria llegir converses privades a través del bot. Els administradors
+  poden llistar i revocar testimonis, desactivar o eliminar el bot, o prendre'l.
+- **El propietari marxa.** Quan el propietari d'un bot es desactiva o s'elimina de
+  l'espai de treball, es revoquen els testimonis del bot, es desactiven les seves subscripcions, es
+  tanquen els seus sòcols (`4003`) i el membre bot passa a desactivat (`deactivated:
+true`). Un administrador pot fer `POST /bots/{id}/takeover` (`200`, el bot): l'administrador
+  passa a ser el propietari, el bot torna a estar actiu i surt de les converses privades i
+  directes en què l'administrador no és. Els seus testimonis antics continuen revocats; el
+  propietari nou en crea de nous.
+- **Què és un bot.** Publica, edita i elimina els seus propis missatges, reacciona,
+  puja fitxers i fa servir les altres crides que els seus àmbits permeten, en converses
+  de què és membre. A diferència d'una persona, llegeix **només les converses de què és
+  membre**: un canal públic al qual no s'ha unit és `404` per a ell, igual que els
+  resultats de cerca d'allà. No pot iniciar la sessió de manera interactiva (no existeix cap contrasenya,
+  codi ni clau d'accés per a ell, i els noms d'inici de sessió per a bots es refusen),
+  no se li pot donar el rol `admin` o `owner` (`400`), no pot crear bots,
+  webhooks ni testimonis a través de `/me`, i no compta mai com a destinatari de
+  les mencions `@channel`, `@here` i `@everyone`: no rep cap recompte de mencions
+  per part d'elles (un `user` en línia que l'anomena encara compta). Una persona afegeix un bot a una
+  conversa amb les crides normals de membre ([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)); un bot es pot unir
+  ell mateix a un canal públic.
+- **Àmbits.** Els àmbits amb nom de [§5.3.1](/parla/ca/docs/protocol/authentication/#named-scopes); si s'ometen, un testimoni rep el conjunt
+  per defecte de més amunt (Testimonis). `commands` (registrar i eliminar ordres, respondre
+  invocacions a través d'un handle de resposta) i `subscriptions` (gestionar
+  subscripcions a esdeveniments) no són mai al conjunt per defecte; es demanen pel nom, i
+  `admin` els cobreix. Una crida fora dels
+  àmbits del testimoni és `403` amb `detail.scope`. Els límits de freqüència ([§6.7](/parla/ca/docs/protocol/conventions/#rate-limits)) s'apliquen per
+  principal, així que cada bot té el seu propi còmput.
+
+## 9.9.2 Ordres amb barra (`commands`) [#slash-commands]
+
+- **Registre.** `POST /commands` amb `{ name, description, usage?, bot? }`
+  retorna `201` amb `{ name, description, usage, builtin: false, bot,
+created }`. Un testimoni de bot registra per a ell mateix; un propietari o administrador nomena el
+  `bot`. `name` fa d'1 a 32 caràcters de `a-z`, `0-9`, `_` i `-`, comença
+  amb una lletra o un dígit, es plega a minúscules i és únic a l'espai de
+  treball (`409 conflict`; un nom integrat sempre és `409`). `description`
+  fa d'1 a 200 caràcters, `usage` com a màxim 100 (per exemple `<when> <text>`).
+  Com a màxim 50 ordres per bot. `DELETE /commands/{name}` (`204`) és per al
+  bot que la posseeix i per als administradors. Registrar o eliminar envia
+  `commands_changed` a l'espai de treball.
+- **Llistat.** `GET /commands` retorna `{ items }` de `{ name, description,
+usage, builtin, bot? }`, amb les integrades incloses, ordenades per nom, per a
+  l'autocompletat del client. El client les torna a demanar quan arriba `commands_changed`.
+- **Invocació.** `POST /commands/{name}/invoke` amb `{ conversation,
+thread_ts?, text }` (`text` és el que segueix el nom de l'ordre, com a màxim
+  `limits.message_bytes`). El sol·licitant ha de ser membre de la conversa i
+  tenir permís per publicar-hi. Una ordre desconeguda és `404 not_found` amb
+  `detail.command` i un missatge que la nomena.
+- **Ordres integrades** les executa el servidor per al sol·licitant, amb els
+  permisos del mateix sol·licitant, i responen `200 { "ok": true, "reply"?: string }`
+  on `reply`, quan hi és, és text només per al sol·licitant (no es desa, no
+  s'envia a ningú més): `me` (publica el text en cursiva), `shrug` (publica el
+  text seguit de l'emoticona d'encongir-se d'espatlles), `topic` (defineix el tema), `invite`
+  (afegeix els `@handle`s nomenats), `leave`, `remind` (`in <n> minutes|hours|days
+  <text>`, defineix un recordatori), `mute` (`off` treu el silenci), `dnd` (`<minutes>` o
+
+`off`), `status` (`<text>` o `clear`), `away` (commuta l'absència manual),
+`archive`, `rename` (`<name>`), `who` (respon amb els membres), `join`
+(`#channel`, uneix un canal públic pel nom; `400` quan cap no té el nom,
+altrament les regles de `POST .../join`), `remove` (`@handle`, les regles de
+`DELETE .../members/{u}`: un gestor o un administrador) i `msg` (`@handle <text>`, obre la conversa directa i publica-hi el text com a
+sol·licitant, amb la política de publicació i els ganxos). Una
+integrada amb la regla incomplerta respon `400` amb l'ús; una integrada per a la qual
+el sol·licitant no té el dret respon `403` com ho faria la crida subjacent.
+
+- **Ordres d'un bot.** El servidor crea una invocació i lliura
+  `command_invoked` al bot ([§9.9.3](/parla/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions)): `{ invocation, command, text,
+conversation, thread_ts?, user, response, deadline }`. `response` és un
+  handle de resposta de curta durada (una cadena no endevinable) i `deadline` el moment
+  en què caduca, 30 minuts després de la crida. La crida respon `202 { invocation,
+deadline }`. Quan el bot no té ni un sòcol connectat ni una
+  subscripció activa per a `command_invoked`, la crida és `503 unavailable` i
+  no es lliura res.
+- **Resposta.** `POST /responses/{handle}` amb `{ mode, text?, content? }`,
+  autenticat com el bot a qui es va emetre el handle (qualsevol altre sol·licitant és
+  `404`), àmbit `commands`. `mode` és `ephemeral` (només ho veu l'usuari que invoca:
+  l'esdeveniment efímer `ephemeral_message`, que no es desa mai, no es reprodueix ni és
+  cercable), `in_channel` (un missatge normal del bot a la
+  conversa o el fil de la invocació) o `update` (només handles d'interacció,
+  [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages)). `in_channel` funciona on és la persona que va invocar
+  l'ordre, fins i tot quan el bot no és membre de la conversa (la presència de l'invocador és
+  l'autoritat; el bot no passa a ser membre): es refusa (`403` o
+  `404` com per a l'invocador) un cop l'invocador ha perdut l'accés a la
+  conversa. El mateix val per al handle d'un clic. Un handle funciona fins al seu
+  `deadline` (30 minuts) i per a un màxim de 5 respostes (`410 gone` després).
+  `text` o `content` és obligatori i obeeix els límits de missatge.
+  L'esdeveniment efímer és `{ type: "ephemeral_message", conversation,
+thread_ts?, bot, text, content? }`.
+
+## 9.9.3 Lliurament als bots i subscripcions a esdeveniments (`event_subscriptions`) [#delivery-to-bots-and-event-subscriptions]
+
+Un bot s'assabenta del que passa de dues maneres, que pot combinar.
+
+1. **El seu propi sòcol.** El bot obre el sòcol d'esdeveniments normal ([§10](/parla/ca/docs/protocol/realtime/)) amb el seu
+   testimoni. Rep els esdeveniments duradors de les converses de què és membre
+   (com qualsevol membre), i els esdeveniments efímers `command_invoked` i
+   `interaction` adreçats a ell. Els esdeveniments efímers no tenen `seq`, no es
+   reprodueixen després d'una reconnexió i caduquen amb el seu handle.
+2. **Subscripcions.** El servidor fa POST de JSON signat a una URL que el bot ha registrat.
+   - `POST /subscriptions` amb `{ url, events, include_bots?, bot? }` (àmbit
+     `subscriptions`; un administrador nomena `bot` i n'ha de ser el propietari). Els missatges
+     (i les reaccions) escrits per altres bots i per webhooks es lliuren només
+     quan `include_bots` és cert; les accions del mateix bot mai, així que dos bots
+     no poden entrar en bucle l'un amb l'altre per defecte. `events` és un conjunt no buit
+     de `message_posted`, `message_updated`, `message_deleted`,
+     `reaction_changed`, `command_invoked`, `interaction` i els esdeveniments de
+     [§9.9.6](/parla/ca/docs/protocol/automation/#more-events-for-subscriptions); els quatre primers es
+     lliuren només per a converses de què el bot és membre, i mai per
+     les accions del mateix bot. Com a màxim 5 subscripcions per bot. `url` és una
+     URL absoluta `http` o `https` de com a màxim 2048 caràcters sense
+     credencials.
+   - **Regles d'adreça.** Cada connexió passa per l'obtenidor protegit de
+     [§15](/parla/ca/docs/protocol/security/#security-considerations): els noms els resol el servidor, es refusen les adreces privades, de bucle local, d'enllaç local i
+     les del mateix servidor (els lliuraments tenen la seva pròpia
+     llista de permesos, buida per defecte, separada de la de les previsualitzacions d'enllaços),
+     només s'usa `https`, no se segueix mai cap redirecció (una resposta `3xx` és un falliment),
+     s'apliquen temps d'espera de connexió i total i el cos de la resposta es llegeix fins a 64 KiB.
+     Una adreça refusada és `400 invalid_request` en el registre (`detail.field`
+     `url`) i un falliment en el lliurament.
+   - **Verificació.** Abans de respondre `201`, el servidor fa POST de `{ "type":
+"url_verification", "challenge": "<random>" }` a la URL, signat com
+     s'explica més avall. El receptor HA DE respondre `200` amb un cos JSON `{ "challenge":
+"<the same>" }` en 5 segons, o el registre és `400`
+     (`detail.field` `url`, un missatge genèric que no diu per què) i
+     no es desa res. L'èxit retorna la
+     subscripció `{ id, bot, url, events, state: "active", failures, dropped,
+created, secret }`; `secret` (`whsec_` i 43 caràcters aleatoris) es mostra
+     només ara i en la rotació.
+   - **Gestió.** `GET /subscriptions` (les del mateix bot, o totes per als administradors),
+     `PATCH /subscriptions/{id}` amb `events`, `url` (verificada de nou) o
+     `enabled: true` (reactiva una subscripció desactivada, reinicia `failures`) o
+     `enabled: false` (la desactiva i buida la seva cua; ho pot fer qualsevol administrador de l'espai de treball
+     o el mateix bot, mentre que editar o activar queda per al propietari
+     del bot i el bot),
+     `DELETE /subscriptions/{id}` (`204`) i `POST /subscriptions/{id}/rotate`
+     (secret nou, l'antic queda invàlid de seguida). `state` és `active` o `disabled`.
+   - **Lliurament.** Una petició per esdeveniment: `POST` amb `Content-Type:
+application/json` i el cos `{ "id": "<delivery id>", "type":
+"<event type>", "workspace": "<id>", "time": <micros>, "data": {...} }`.
+     `data` és l'esdeveniment exactament com el bot el rebria en un sòcol
+     (la trama duradora amb el seu `seq`, o la trama efímera), construït per al
+     bot com a observador en el moment del lliurament. Capçaleres:
+     `X-Parla-Delivery` (l'id, el mateix a cada reintent), `X-Parla-Event` (el
+     tipus), `X-Parla-Timestamp` (segons sencers des de l'època, quan es va fer aquest intent)
+     i `X-Parla-Signature: v1=<hex>`, el HMAC-SHA256 en hexadecimals minúscules
+     amb el secret de la subscripció sobre el text `v1:{timestamp}:{body}`. Un
+     receptor el recalcula sobre el cos cru, compara en temps constant i
+     refusa una marca de temps a més de 300 segons del seu rellotge (la finestra
+     de repetició); també POT recordar els ids de lliurament.
+   - **Reintents.** Una resposta `2xx` és èxit. Qualsevol altra cosa (un altre estat, un
+     temps d'espera, una adreça refusada) és un falliment: el lliurament es reintenta als 5 s,
+     10 s, 20 s i 40 s després de l'intent anterior (cinc intents) a través del
+     planificador de feines del servidor, i després es descarta. L'ordre entre lliuraments no està
+     garantit; `data.seq` ordena els esdeveniments duradors.
+   - **Límits i desactivació.** Cada subscripció encua com a màxim 100
+     esdeveniments no lliurats; els posteriors es descarten i es compten a `dropped`.
+     Després de 10 intents fallits consecutius la subscripció passa a `disabled`,
+     la seva cua s'buida i el propietari del bot rep l'esdeveniment durador
+     `subscription_disabled { subscription, bot, reason }` (`reason` és un
+     codi curt com ara `unreachable`, `timeout`, `status_500`, `address`).
+     Un intent de lliurament que té èxit reinicia el recompte.
+
+## 9.9.4 Missatges interactius (`interactive`) [#interactive-messages]
+
+- **Blocs.** El text enriquit ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)) guanya el bloc `actions`: `{ "type":
+"actions", "elements": [Element] }`, on un element és un `button` `{ id,
+label, value?, style?, confirm? }` (`style` `primary` o `danger`) o un
+  `select` `{ id, placeholder?, options: [{ value, label }], confirm? }`
+  (elecció única), o un dels tipus de «Més controls» d'aquí sota. `id` fa d'1 a
+  64 caràcters de lletres, dígits, `_`, `-` i
+  `.`, únic dins del missatge; `label`, `placeholder` i les etiquetes d'opció com a
+  màxim 75 caràcters; `value` i els valors d'opció com a màxim 200; `confirm` (text
+  que el client pregunta abans d'enviar el clic) com a màxim 200; com a màxim 25 elements
+  en un missatge i 100 opcions per select. Una violació és `400`. Un `type`
+  desconegut és `400` amb un missatge que el nomena i llista els tipus vàlids; el
+  missatge no es desa (capacitat `interactive_elements`).
+- **Més controls (`interactive_elements`).** Cada control també accepta
+  `confirm` i, on mostra una indicació, `placeholder`. Els camps desconeguts són
+  `400`. Les llistes d'opcions són `[{ value, label, description? }]` amb valors
+  únics dins del control i `description` com a màxim 75 caràcters.
+  - `multi_select`: `{ options (1 to 100), max_selected? (1 to 100, default
+100), initial? (a list of offered values) }`.
+  - `checkboxes`: `{ options (1 to 10), initial? }`; `radio_buttons`: `{
+options (1 to 10), initial? (one offered value) }`; `overflow` (el menú «més»):
+    `{ options }` amb 2 a 5 opcions.
+  - `person_picker`: `{ multiple?, max_selected?, initial? }`, un membre de l'espai de treball o (amb
+    `multiple`) diversos; `conversation_picker`: el
+    mateix, més `include?`, una llista no buida de tipus de conversa (`channel`,
+    `private`, `direct`, `group`) a què es limita l'elecció. `max_selected`
+    només va amb `multiple`; `initial` és un id, o una llista amb `multiple`.
+  - `date_picker`: `{ initial? }` com a `YYYY-MM-DD`; `time_picker`: `{ initial?
+}` com a `HH:MM` (24 hores).
+    Decisions on el producte calla: els límits d'opcions segueixen el que permet el
+    producte de xat d'equip habitual (un menú de desbordament té 2 a 5 opcions,
+    els botons d'opció i les caselles com a màxim 10); una data no té zona horària i una hora
+    no té data, el client les mostra amb la configuració de cada persona.
+- **Qui els pot publicar.** Només els bots i els webhooks entrants ([§5.5.2](/parla/ca/docs/protocol/authentication/#webhook-administration)) poden publicar un
+  missatge amb un bloc `actions`, o editar-ne un per afegir-l'hi. Per a qualsevol altre és `403
+forbidden`. Un bot només pot editar els seus propis missatges. Un missatge amb accions
+  també porta un `text` pla, que mostren els clients que no renderitzen controls.
+- **Clic.** `POST /conversations/{c}/messages/{ts}/actions/{action_id}`
+  amb `{ value?, values? }`. El sol·licitant ha de poder llegir el missatge (`404`
+  altrament, indistingible d'un missatge o una acció que no existeix). Un botó
+  fa servir el seu propi `value`; un select necessita un `value` igual a una de les seves opcions
+  (`400`). Els controls nous es comproven contra la seva definició (`400`
+  `invalid_request`, no es lliura res): `multi_select`, `checkboxes` i
+  un selector amb `multiple` prenen `values` (una llista de valors distints, possiblement
+  buida per esborrar; com a màxim `max_selected`, 10 per a les caselles) i mai
+  `value`; qualsevol altre tipus pren `value` i mai `values`. Cada valor ha de
+  ser una opció oferta pel control (`multi_select`, `checkboxes`,
+  `radio_buttons`, `overflow`), una data o una hora en el format d'abans, un
+  membre actiu de l'espai de treball (`person_picker`), o una conversa que el
+  sol·licitant pot llegir i que `include` permet (`conversation_picker`; una que el
+  sol·licitant no pot veure es refusa igual que una que no existeix).
+  Els clics es limiten a 10 en una ràfega i 1 per segon sostingut
+  per usuari (`429`). La crida respon `202 { interaction }` un cop lliurada.
+  El clic va al bot que va escriure el missatge com a `interaction`:
+  `{ interaction, user, conversation, message: { ts, thread_root? },
+action: { id, kind, value, values? }, response, deadline }` (`kind` és el
+  `type` del control; `values` s'omple per als tipus d'elecció múltiple i llavors
+  `value` és buit); `response` és un handle
+  com a [§9.9.2](/parla/ca/docs/protocol/automation/#slash-commands), vàlid 30 minuts i per a un màxim de 5 respostes. Un missatge d'un
+  webhook no té cap bot per respondre: `422 unsupported`. Un bot sense sòcol i
+  sense subscripció per a `interaction` és `503 unavailable`.
+- **Resposta.** A través de `POST /responses/{handle}`: `ephemeral` (a l'usuari
+  que ha clicat), `in_channel` (un missatge nou del bot) o `update`, que
+  substitueix el contingut del missatge clicat (encara ha de ser un missatge del mateix bot;
+  `message_updated`, `edited` definit).
+
+## 9.9.5 Respostes automàtiques (`auto_replies`) [#automatic-replies]
+
+- **Regles.** Un administrador de l'espai de treball defineix fins a 100 regles `{ id, phrase, reply,
+created_by, created }`. `phrase` fa d'1 a 100 caràcters, no distingeix
+  majúscules i minúscules i és únic; `reply` és text pla d'1 a 2000 caràcters.
+  `GET /auto-replies` (membres), `POST /auto-replies` (`201`), `PATCH
+/auto-replies/{id}` i `DELETE /auto-replies/{id}` (`204`), els tres
+  canvis només per a administradors (`403`). Una regla 101 és `413 too_large`. Una resposta és
+  una publicació corrent de l'assistent integrat, només en canals i canals privats
+  (l'assistent s'uneix a la conversa; les converses directes
+  no reben respostes automàtiques), i passa per la mateixa comprovació de política, ganxos de missatge,
+  mencions, notificacions i cerca que qualsevol altra publicació. Les respostes dels bots
+  (`mode` `in_channel` i `update`) i les integrades `/me` i `/shrug`
+  segueixen el mateix circuit.
+- **Coincidència.** Quan una persona publica un missatge (una resposta inclosa), el servidor
+  compara el seu text pla amb les regles en ordre de creació. Una regla coincideix
+  quan la seva frase hi apareix com a frase sencera: els caràcters abans i després
+  no són lletres ni dígits, ignorant les majúscules i minúscules. Respon la primera regla que coincideix;
+  un missatge rep com a màxim una resposta. Els missatges de bots, webhooks, el
+  mateix assistent integrat i els missatges de sistema no desencadenen mai una resposta, ni
+  tampoc les edicions.
+- **La resposta** es publica a la mateixa conversa, com a resposta de fil al
+  missatge que l'ha desencadenat, per l'assistent integrat, un membre bot de l'espai de
+  treball (`handle` `assistant`) que el servidor crea al primer ús. No és
+  membre de la conversa i no cal que ho sigui.
+
+## 9.9.6 Més esdeveniments per a les subscripcions (`event_subscriptions`) [#more-events-for-subscriptions]
+
+A més dels esdeveniments de [§9.9.3](/parla/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions), una subscripció pot demanar els esdeveniments de més avall.
+Cadascun es lliura com a `{ id, type, workspace, time, data }` amb `data.type`
+el tipus d'esdeveniment; `data` només conté ids i noms curts (la resta es llegeix
+per l'API). Subscriure-s'hi requereix l'àmbit de lectura de la segona columna ([§5.3.1](/parla/ca/docs/protocol/authentication/#named-scopes);
+`admin` cobreix tots els àmbits), o si no `403 forbidden` amb `detail.scope`; els
+esdeveniments de [§9.9.3](/parla/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions) necessiten `history_read` (`message_posted`, `message_updated`,
+`message_deleted`) i `reactions_read` (`reaction_changed`), els esdeveniments d'ordres
+`commands`. `file_shared` necessita `files_write` i `link_shared`
+`chat_write`.
+Una subscripció el bot de la qual després queda restringit per sota d'aquell àmbit
+deixa de rebre aquests esdeveniments. Els esdeveniments del cicle de vida de la mateixa aplicació
+(`app_uninstalled`, `tokens_revoked`, `home_opened`) només necessiten `subscriptions`.
+
+| Esdeveniment                                       | Àmbit           | `data` a més de `type`                                                                                                                                                                  |
+| -------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `member_joined`, `member_left`                     | channels_read   | `conversation`, `user` (`by` quan s'afegeix). `member_left` també segueix l'eliminació d'una persona de l'espai de treball, una vegada per cada conversa seva que l'aplicació pot veure |
+| `conversation_created`                             | channels_read   | `conversation`, `name`, `kind`, `creator`                                                                                                                                               |
+| `conversation_renamed`                             | channels_read   | `conversation`, `name`, `previous_name`, `by`                                                                                                                                           |
+| `conversation_archived`, `conversation_unarchived` | channels_read   | `conversation`, `by`                                                                                                                                                                    |
+| `file_shared`                                      | files_write     | `conversation`, `ts`, `user`, `thread_root`, `files` (ids); `edited: true` quan una edició va afegir el fitxer (un bloc d'imatge)                                                       |
+| `pin_added`, `pin_removed`                         | pins_read       | `conversation`, `ts`, `user`                                                                                                                                                            |
+| `app_mentioned`                                    | history_read    | `conversation`, `ts`, `user`, `thread_root`, `text`                                                                                                                                     |
+| `emoji_changed`                                    | emoji_read      | cap                                                                                                                                                                                     |
+| `user_profile_changed`                             | users_read      | `user` (perfil, estat i desactivació)                                                                                                                                                   |
+| `user_joined`                                      | users_read      | `user` (una persona s'ha unit a l'espai de treball; no els bots)                                                                                                                        |
+| `user_group_changed`                               | usergroups_read | `group`, `change` (`created`, `updated`, amb canvis de membres, o `deleted`)                                                                                                            |
+| `conversation_topic_changed`                       | channels_read   | `conversation`, `field` (`topic` o `purpose`), `by`; només quan el valor ha canviat                                                                                                     |
+| `user_status_changed`                              | users_read      | `user` (estat definit, esborrat o caducat; l'esdeveniment de perfil segueix com abans)                                                                                                  |
+| `conversation_deleted`                             | channels_read   | `conversation`, `kind`, `by` (s'informa abans que la conversa desaparegui)                                                                                                              |
+| `home_opened`                                      | subscriptions   | `user` (algú ha obert la vista d'inici de l'aplicació)                                                                                                                                  |
+| `app_uninstalled`                                  | subscriptions   | `app` (l'id del bot; lliurat només a aquella aplicació)                                                                                                                                 |
+| `tokens_revoked`                                   | subscriptions   | `tokens` (ids; lliurat només a aquella aplicació)                                                                                                                                       |
+| `link_shared`                                      | chat_write      | `conversation`, `message_ts`, `user`, `links` ([§9.9.7](/parla/ca/docs/protocol/automation/#link-unfurling)); `edited: true` quan una edició va afegir l'enllaç                         |
+
+Un esdeveniment arriba a una subscripció només quan l'usuari bot de l'aplicació podria veure allò
+de què tracta. El que passa dins d'una conversa (membres i els seus canvis,
+fixats, fitxers, mencions, enllaços) es lliura només quan el bot és membre d'aquella
+conversa, així que res d'una conversa privada no arriba a una aplicació que no
+hi és. La creació, el nom i l'estat d'arxiu d'un canal públic són fets
+que veu cada membre de l'espai de treball, així que es lliuren tant si el bot és
+membre com si no (un canal privat només quan el bot hi és). Els esdeveniments de tot l'espai de treball
+(`emoji_changed`, `user_profile_changed`, `user_joined`, `user_group_changed`,
+`user_status_changed`) van a cada subscripció. El tema i l'eliminació d'una
+conversa segueixen la regla del seu nom: un canal públic s'informa a cada
+subscripció, qualsevol altra conversa només quan el bot hi és
+(capacitat `more_app_events`). `include_bots` s'aplica a `file_shared`, `app_mentioned` i
+`link_shared` com amb els missatges, i una publicació del mateix bot no els desencadena mai.
+`app_mentioned` necessita una menció estructurada del bot (el text pla no s'analitza mai);
+`file_shared` s'emet per una publicació que porta fitxers i per
+una edició que afegeix un fitxer, `link_shared` per una publicació amb un enllaç i per una edició que
+n'afegeix un (només el que l'edició ha afegit, amb les mateixes comprovacions de visibilitat). Cada
+missatge recorda, en un registre acotat, els enllaços i fitxers que ja ha
+anunciat o portat, així que una edició que treu un enllaç i el torna a posar
+no anuncia res de nou.
+`app_uninstalled` és l'últim lliurament d'una integració desinstal·lada: la seva
+subscripció es queda fins que s'envia o s'esgoten els seus intents, i llavors desapareix. Tots
+els lliuraments fan servir la cua, els reintents, la signatura i els pressupostos de [§9.9.3](/parla/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
+
+## 9.9.7 Desplegament d'enllaços (`bots`) [#link-unfurling]
+
+Una aplicació demana de desplegar enllaços en dominis que un administrador ha aprovat.
+
+- `PUT /bots/{id}/link-domains` amb `{ domains }` substitueix els dominis de l'aplicació
+  (el mateix bot, el seu propietari o un administrador; com a màxim 10, o si no `413`). Un domini és
+  un nom de host pla en minúscules de dues o més etiquetes (`docs.example.com`; sense
+  comodí, port, esquema ni adreça, o si no `400`). Una llista escrita per un administrador
+  queda `approved` de seguida; qualsevol altra espera com a `pending` fins que un administrador fa
+  `POST /bots/{id}/link-domains/{domain}/approve` (`403` per a qualsevol altre).
+  `GET /bots/{id}/link-domains` els llista amb el seu `state`, i
+  `GET /link-domains` (administradors) llista tot l'espai de treball. Un domini coincideix amb el
+  host mateix i els seus subdominis.
+- Quan es publica un missatge on l'aplicació és membre i un dels seus cinc primers
+  enllaços és en un domini aprovat, a una subscripció per a `link_shared`
+  (àmbit `write`) se li envia `{ conversation, message_ts, user, links: [{ url,
+domain }] }` (com a màxim cinc).
+- `POST /conversations/{c}/messages/{ts}/unfurl` amb `{ links: [{ url, title?,
+text?, image_url?, image_file? }] }` (1 a 5; àmbit `write`; sotmès a límit de freqüència)
+  adjunta una targeta de previsualització a cada enllaç nomenat d'aquell missatge. Només ho pot fer un bot que
+  sigui membre de la conversa; cada `url` ha de ser un dels cinc primers enllaços del
+  missatge i en un domini aprovat de l'aplicació (`403`
+  altrament). Els camps són text pla i res més: `title` fins a 120
+  caràcters, `text` fins a 500, amb almenys un dels dos; no es llegeix cap HTML ni marcatge
+  i el `site` de la targeta és el nom de l'aplicació. Una imatge es nomena per
+  `image_url` (obtinguda pel servidor a través de l'obtenidor protegit de [§15](/parla/ca/docs/protocol/security/#security-considerations) sota
+  les regles de previsualització d'enllaços i la llista de permesos) o per `image_file` (una imatge que l'aplicació
+  ha pujat, PNG, JPEG, GIF o WebP fins a la mida d'imatge de previsualització); l'una o l'altra la
+  desa el servidor i la serveix des del seu propi origen com les imatges de previsualització.
+  La targeta substitueix la que havia fet el servidor per a aquell enllaç, una obtenció posterior del servidor
+  no la torna a portar, i s'elimina amb l'enllaç quan el missatge
+  s'edita. L'autor del missatge i els administradors eliminen targetes com per a qualsevol previsualització
+  ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)); un cop eliminada, l'aplicació no pot tornar a posar una targeta (`409 conflict`), i
+  la targeta d'una altra aplicació no se substitueix (`409`). Els observadors reben `message_updated`.
+
+## 9.9.8 Missatges d'aplicacions (`app_message_blocks`) [#messages-of-apps]
+
+Què pot posar un bot o un webhook entrant ([§5.5.2](/parla/ca/docs/protocol/authentication/#webhook-administration)) en un missatge més enllà del text.
+Tot això és només per a aplicacions: una persona rep `403 forbidden`, i les mateixes
+regles valen per a una publicació de bot, una publicació de webhook, una edició que un bot fa del seu propi
+missatge i el pas `send_message` d'un flux de treball ([§9.11](/parla/ca/docs/protocol/workflows/#workflows)).
+
+- **Nom i icona d'un missatge.** El cos de la publicació (`POST .../messages`, o una
+  publicació de webhook) pot portar `display_name` (d'1 a 100 caràcters sense caràcters
+  de control, com el nom visible d'un perfil) i `icon_emoji` (una emoticona Unicode,
+  o `:name:` d'una emoticona personalitzada de l'espai de treball; qualsevol altra cosa és `400`). El
+  missatge desat conserva el bot o webhook real com a autor (`author`, o
+  `webhook`), així que les mencions, els permisos i les auditories no canvien. La
+  representació del missatge porta `app_override: { app: true, display_name?, icon_emoji? }`: `app`
+  és sempre `true`, i un client ha de mostrar un missatge així com a vingut d'una aplicació
+  (per exemple amb una insígnia d'aplicació), sigui quin sigui el nom que porti. Un espai de treball ho pot
+  prohibir amb el paràmetre `app_name_override` (per defecte cert; [§11](/parla/ca/docs/protocol/administration/)): mentre
+  és fals, una publicació que nomena qualsevol dels dos camps és `403`, `detail.policy`
+  `app_name_override`. Un missatge sense cap dels dos no té `app_override`. Un
+  `display_name` no pot ser igual (plegant majúscules i espais) al nom visible o
+  real d'un membre actiu de l'espai de treball (excepte el mateix bot de l'aplicació),
+  ni ser `admin`, `owner`, `administrator`, `system` o `parla` (`400`).
+- **`section`.** `{ type: "section", text?, fields?, accessory? }` amb
+  `text` d'1 a 3000 caràcters, `fields` d'1 a 10 de `{ text }` (d'1 a 200
+  caràcters) i almenys un dels dos. `accessory` és un element: una
+  imatge per adreça (més avall) o un control de [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages) (un botó, un select...)
+  amb un `id` únic dins del missatge; un clic sobre ell es lliura
+  exactament com un clic sobre un control d'un bloc `actions`.
+- **`context`.** `{ type: "context", elements }` amb 1 a 10 elements, cadascun
+  `{ type: "text", text }` (d'1 a 300 caràcters) o una imatge per adreça.
+- **Imatge per adreça.** `{ type: "image", url, alt? }` (també com a accessori
+  de secció i com a element de context): `url` és una adreça `http` o `https`
+  de com a màxim 2000 caràcters sense credencials, `alt` com a màxim 200. Una imatge
+  que nomena un fitxer (`file`) és el bloc existent de [§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text). El servidor no
+  obté mai l'adreça quan es publica el missatge. Un client demana la `n`-èsima
+  imatge d'un missatge (comptant blocs d'imatge, accessoris de secció i imatges de context
+  en ordre de document, des de 0) amb `GET
+/conversations/{c}/messages/{ts}/images/{n}`; només ho poden fer les persones que poden llegir el
+  missatge, el servidor obté l'adreça llavors, a través de l'obtenidor
+  protegit de les previsualitzacions d'enllaços (les mateixes regles d'adreça, límit de mida i tipus: PNG,
+  JPEG, GIF i WebP) i envia la imatge amb `nosniff` i una política de seguretat de contingut
+  `sandbox`. Una imatge obtinguda es guarda breument en memòria (com a
+  màxim 32 imatges i 16 MB, durant la vida de la memòria cau de previsualitzacions d'enllaços), indexada per
+  adreça, així que una petició repetida no torna a demanar res al host remot. Una adreça
+  que no es pot obtenir, o que no és una imatge així, és `404`. El límit és de 20 peticions en una ràfega i 5 per segon per
+  persona (`429`).
+- **Límits.** Com a màxim 20 blocs `section`, `context` i d'imatge per adreça i
+  10 imatges per adreça en un missatge, i com a màxim 25 controls juntament amb els
+  blocs `actions`. Els camps desconeguts i els tipus de bloc desconeguts són `400`; els
+  `blocks` d'un pas de flux de treball (com a màxim 20 blocs de visualització: sense controls, només una
+  imatge com a accessori) segueixen les mateixes regles i es comproven quan es desa el flux de treball.
+  La cerca i les notificacions usen el text de les seccions i els contextos.
+- **Text formatat.** El `text` d'una `section`, d'un camp de secció i d'un element
+  de text de `context` és una cadena plana com abans, o una llista d'inlínies
+  ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text): `text` amb estils, `link`, `user`, `conversation`, `user_group`,
+  `broadcast`, `emoji`, `date`, `line_break`) comprovades com el text d'un
+  missatge (com a màxim 100 inlínies; enllaços `http`, `https` o `mailto`; la forma
+  plana obeeix el límit de caràcters de l'element; les inlínies desconegudes són `400`).
+  Les mencions en aquest text compten com les mencions en un paràgraf: les persones, els grups i
+  les difusions `@here`, `@channel` i `@everyone` notifiquen sota les regles de
+  [§8.8](/parla/ca/docs/protocol/conversations-and-messages/) i la política `use_broadcast`, inclòs el paràmetre de canal
+  `broadcast` (`403` quan l'aplicació no pot usar-les allà).
+- **Metadades.** El cos de la publicació d'una aplicació (`POST .../messages`) o d'un
+  webhook entrant ([§5.5.2](/parla/ca/docs/protocol/authentication/#webhook-administration)) pot portar `metadata: { event_type, payload }`:
+  `event_type` fa d'1 a 64 caràcters de
+  `a-z`, `0-9`, `_`, `.` i `-`, `payload` un objecte JSON de com a màxim 8 KiB
+  (`400` altrament; `403` per a una persona). Es desa amb el missatge. La
+  representació del missatge porta `metadata` només per a un sol·licitant que és una aplicació (un testimoni
+  de bot, i per tant amb un àmbit d'historial): a la resposta de la publicació, al `GET` del
+  missatge, a l'historial, als fils i al `message` dels esdeveniments lliurats
+  a les seves subscripcions. El client d'una persona no rep mai aquest camp, tant si el missatge l'ha escrit un bot
+  com un webhook. L'esdeveniment de subscripció `message_metadata_posted` (àmbit `history_read`, regles de [§9.9.6](/parla/ca/docs/protocol/automation/#more-events-for-subscriptions):
+  el bot de l'aplicació ha de ser a la conversa, els missatges escrits per bots necessiten
+  `include_bots`) es lliura quan es publica un missatge amb metadades:
+  `{ type, conversation, ts, user, thread_root, event_type, payload }`.
+
+## 9.9.9 Missatges efímers d'una aplicació (`bots`) [#ephemeral-messages-from-an-app]
+
+`POST /conversations/{c}/ephemeral` amb `{ user, text | content,
+thread_root? }` (àmbit `commands`) mostra un missatge a una persona sense cap
+ordre ni clic a què respondre. El sol·licitant ha de ser un bot que sigui membre de la
+conversa i `user` també n'ha de ser membre (`404` altrament, així que no revela
+res d'una conversa que la persona no pot veure). Les regles de contingut són les
+de qualsevol missatge de bot. Els sòcols de la persona reben l'esdeveniment efímer
+`ephemeral_message { conversation, thread_root, bot, text, content }`; no es desa
+mai, no va mai al registre d'esdeveniments i no es reprodueix mai. Límits de freqüència: 30
+peticions per aplicació en una ràfega (després una per segon) i, per a les peticions que es mostrarien,
+5 per aplicació i persona (després una cada cinc segons): `429`.

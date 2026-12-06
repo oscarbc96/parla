@@ -1,0 +1,150 @@
+---
+title: "Workspace"
+description: "Conversation and member objects, and the bootstrap call that loads a workspace."
+---
+
+All paths below are under `{api_url}/v1/workspaces/{workspace_id}` unless
+they start with `/v1`.
+
+## 7.1 Objects [#objects]
+
+```json
+// Conversation
+{
+  "id": "c_01JD...",
+  "kind": "channel",
+  "name": "general",
+  "topic": "",
+  "purpose": "",
+  "is_member": true,
+  "is_archived": false,
+  "is_open": true,
+  "is_muted": false,
+  "peer": null,
+  "member_ids": [],
+  "member_count": 42,
+  "notify_level": "default",
+  "policies": null,
+  "group_id": null,
+  "created": 1763640000000000,
+  "last_read": 1763640100000000,
+  "latest": 1763640200000000,
+  "unread": true,
+  "mentions": 1
+}
+```
+
+`kind` is `channel`, `private`, `direct` or `group`. `peer` is the other
+user of a `direct`. `member_ids` is filled for `group` only. `group_id`
+places the conversation in a conversation group (a folder or team, [§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations));
+`null` means top level. `policies`, when present, overrides keys of the
+workspace's policies ([§7.2](/parla/docs/protocol/workspace/#bootstrap)) for this conversation only, for example a
+different `retention_days` or `can.upload` (a key present in the override's
+`can`, true or false, replaces the workspace value; an absent key inherits); the client applies the same
+rules with the overridden values. `notify_level` is `default`, `all`, `mentions` or
+`none`. The last four fields are the signed-in user's read state: `latest`
+is the newest top-level or broadcast message, `unread` is
+`latest > last_read`, and thread replies that were not broadcast move
+neither (they count in the thread's own unread state, [§8.4](/parla/docs/protocol/conversations-and-messages/#threads)). `mentions` is
+the number of messages since `last_read` that mention the user ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text)),
+thread replies included, and is tracked whatever the user's mute and
+`notify_level` settings are: those only tell the client what to show.
+`is_general` (omitted when false) marks the workspace-wide default channel,
+the only place an `everyone` mention works ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text)).
+
+Directory data (members, their status and do-not-disturb) belongs to the
+organisation; conversations, including direct ones, belong to one
+workspace. An organisation-level change is written to the event log of
+every workspace the affected user is in.
+
+```json
+// Member
+{
+  "id": "u_01JD...",
+  "handle": "ada",
+  "display_name": "Ada",
+  "real_name": "Ada Lovelace",
+  "avatar_url": null,
+  "is_bot": false,
+  "deleted": false,
+  "role": "member",
+  "status": { "emoji": ":palm_tree:", "text": "Away", "expires": null },
+  "tz": "Europe/Madrid",
+  "in_call": false
+}
+```
+
+`role` is `owner`, `admin`, `member` or `guest`, or a custom role name; the
+client treats unknown roles as `member` for display and relies on policies
+and server errors for permissions.
+
+**Roles.** Every workspace has exactly one _primary owner_, who may be
+transferred ([§11](/parla/docs/protocol/administration/)), any number of other owners, admins, members and guests.
+There is one kind of guest. Owners and admins are administrators
+(`can.manage_workspace`); only owners promote and demote admins, only the
+primary owner makes or removes owners, admins manage members and guests,
+nobody can demote, deactivate or remove the primary owner, and the last owner
+cannot leave. A guest sees only the conversations they were added to and may
+have an expiry date ([§11](/parla/docs/protocol/administration/)).
+
+**Workspaces are separate.** A workspace a person is not in does not exist
+for them: every call under it answers `404 not_found`, not `403`. An id from
+one workspace never resolves in another, and events never cross.
+
+## 7.2 Bootstrap [#bootstrap]
+
+`GET /bootstrap` returns everything needed to paint the workspace:
+
+```json
+{
+  "self": "u_01JD...",
+  "workspace": { "id": "w_01JD...", "name": "Engineering", "icon_url": null },
+  "conversations": [ ... ],
+  "members": [ ... ],
+  "groups": [ { "id": "g_01JD...", "name": "Platform", "position": 0 } ],
+  "capabilities": ["threads", "edit", "delete", "typing", "presence", "search"],
+  "policies": {
+    "can": {
+      "create_channel": true, "create_private": true, "invite": false,
+      "delete_any": false, "upload": true, "use_broadcast": true,
+      "manage_workspace": false
+    },
+    "edit_window_s": null,
+    "delete_own": true,
+    "retention_days": null,
+    "history_days": null,
+    "external_links": "allow"
+  },
+  "prefs": { "dnd": { "enabled": false, "next_start": null, "next_end": null, "snooze_until": null, "schedule": null } },
+  "epoch": "e_01JD...",
+  "seq": 48213
+}
+```
+
+- `conversations` holds every conversation the user is in, plus open direct
+  and group conversations. Public channels the user has not joined are
+  listed by `GET /conversations?filter=joinable`.
+- `members` MAY be partial on large workspaces (the people the user is
+  likely to see first). The rest are fetched by id ([§9.1](/parla/docs/protocol/people/)) when the server
+  has the `member_lookup` capability; without it, `members` is complete.
+- `capabilities` is the effective set for this user and workspace.
+- `policies` tells the client what to offer. `can` holds booleans already
+  resolved **for this user**, so the client needs no knowledge of roles,
+  custom or otherwise; the other keys are values (`null` means "no limit").
+  The client hides or disables what a policy forbids; the server enforces it
+  regardless. **Policies are the seam for organisation rules**: a server
+  with retention, data-loss or link-handling rules reports them here and the
+  client needs no knowledge of where they come from. Unknown keys are
+  ignored.
+- `history_days`, when set, is how far back the server lets this user read.
+  History calls return nothing older and report `has_more: false`; the
+  client shows that older messages are not available and does not treat it
+  as a gap. Cached messages older than the window are hidden, not deleted.
+- `retention_days`, when set, is also a duty: the client MUST delete cached
+  messages and files older than that, and MUST delete cached content on
+  `message_deleted` and `file_deleted`.
+- `epoch` names the event log this `seq` belongs to ([§10.2](/parla/docs/protocol/realtime/#the-log)).
+- `seq` is the event-log position this snapshot reflects ([§10.2](/parla/docs/protocol/realtime/#the-log)): the
+  snapshot contains the effect of every event up to `seq` and of none after
+  it. The client opens the event socket with `after={seq}` and misses
+  nothing.

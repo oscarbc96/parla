@@ -1,0 +1,107 @@
+---
+title: Emmagatzematge
+description: PostgreSQL en lloc de SQLite, emmagatzematge d'objectes per als fitxers i xifratge en repòs.
+---
+
+Per defecte, el servidor guarda la base de dades en un fitxer SQLite i els
+fitxers pujats al directori de dades. Tots dos es poden moure: la base de dades
+a PostgreSQL, i els fitxers a un magatzem d'objectes compatible amb S3.
+
+## PostgreSQL
+
+```toml
+[storage]
+backend = "postgres"
+postgres_url_file = "/etc/parla/postgres-url"
+postgres_pool = 8
+postgres_tls = "require"
+```
+
+`storage.backend = "postgres"` guarda la base de dades a PostgreSQL 15 o més
+nou. Totes les funcions hi funcionen, i la cerca de text complet fa servir la
+cerca de text pròpia de PostgreSQL. `storage.postgres_url` és la cadena de
+connexió (`postgresql://user:password@host:5432/dbname`); llegeix-la d'un fitxer
+amb `postgres_url_file`. `postgres_tls = "require"` verifica el certificat de la
+base de dades contra les arrels del sistema; `disable` és només per a una xarxa
+de confiança.
+
+- `parla-server migrate` i `parla-server doctor` també funcionen amb
+  PostgreSQL; l'esquema es migra quan s'inicia `serve`, tret que passis
+  `--no-migrate`.
+- Fes còpies de seguretat i restaura la base de dades amb les eines pròpies de
+  PostgreSQL (`pg_dump` i `pg_restore`, o còpies de seguretat físiques).
+  `parla-server backup` i `restore` només gestionen SQLite i es neguen a
+  funcionar amb emmagatzematge PostgreSQL.
+- `parla-server export` i `import` funcionen amb tots dos, així que permeten
+  moure una organització de SQLite a PostgreSQL o al revés; consulta
+  [Importació i exportació](/parla/ca/docs/server/import-export/).
+- Executa un sol procés de servidor sobre una base de dades: no s'admeten dos
+  processos sobre una base de dades.
+
+## Emmagatzematge d'objectes per als fitxers
+
+```toml
+[blobs]
+backend = "s3"
+s3_endpoint = "https://objects.example.org"
+s3_region = "us-east-1"
+s3_bucket = "parla"
+s3_prefix = "parla/"
+s3_access_key_file = "/etc/parla/s3-access-key"
+s3_secret_key_file = "/etc/parla/s3-secret-key"
+```
+
+`blobs.backend = "s3"` guarda el contingut dels fitxers en qualsevol magatzem
+d'objectes compatible amb S3. El bucket ha d'existir. `s3_path_style` (per
+defecte `true`) adreça el bucket com a `endpoint/bucket/key`; defineix-lo a
+`false` per a `bucket.endpoint/key`. `s3_sse` demana al magatzem que també
+xifri. Els fitxers grans i els arxius d'exportació es pugen en parts de
+`s3_part_size_mib` MiB. Executa `parla-server doctor` per comprovar que el
+bucket respon i que s'accepten les credencials. El xifratge en repòs s'aplica a
+sobre de qualsevol dels dos sistemes, amb les mateixes claus.
+
+## Xifratge en repòs
+
+Desactivat tret que es defineixi `encryption.master_key` (`doctor` diu quin és
+el cas). Amb una clau, el servidor xifra els fitxers pujats, segella els
+secrets que ha de tornar a llegir (com ara els secrets de les aplicacions
+d'autenticació i els secrets de signatura de les subscripcions a
+esdeveniments) i afegeix un pebre als hash de les contrasenyes. El servidor no
+xifra la base de dades en si (el text dels missatges, els noms, l'índex de
+cerca, inclòs el text extret dels fitxers): per a això, posa-la en un volum
+xifrat.
+
+1. Crea una clau i guarda-la fora del directori de dades, amb una còpia en un
+   altre lloc. Sense la clau, els fitxers no es poden llegir.
+
+   ```sh
+   head -c 32 /dev/urandom | base64 > /etc/parla/master.key
+   chmod 600 /etc/parla/master.key
+   ```
+
+2. Defineix `encryption.master_key_file = "/etc/parla/master.key"` (o
+   `PARLA_SERVER_ENCRYPTION_MASTER_KEY_FILE`).
+3. Per a les dades escrites abans que existís la clau: atura el servidor i
+   executa `parla-server admin rotate-key`. Segella els secrets en text pla,
+   xifra els fitxers antics i compacta la base de dades perquè el text pla
+   antic desaparegui del fitxer. Fins aleshores, tots dos tipus es llegeixen
+   tal com són (`doctor` mostra la barreja), i els hash de les contrasenyes
+   s'actualitzen un a un al següent inici de sessió.
+
+Fes la còpia de seguretat de la clau a part de les còpies de seguretat de les
+dades: una còpia de seguretat conté els fitxers xifrats i les claus de dades
+embolcallades, i no serveix de res sense la clau. Una clau incorrecta o que
+falta atura el servidor en iniciar-se amb un error que indica el paràmetre i
+que no imprimeix mai la clau.
+
+### Rotació de la clau mestra
+
+1. Posa la clau nova a `encryption.master_key` i l'antiga a
+   `encryption.previous_master_keys`.
+2. Atura el servidor i executa `parla-server admin rotate-key`. Torna a
+   embolcallar les claus de dades amb la clau nova i no reescriu cap fitxer.
+3. Treu la clau antiga de la configuració.
+
+`rotate-key --new-data-key` també comença una nova generació de claus de dades:
+els fitxers i secrets nous la fan servir, i els antics es continuen llegint amb
+la seva.

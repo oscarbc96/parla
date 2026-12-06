@@ -1,0 +1,151 @@
+---
+title: "Publicar por correo electrónico y registros de acceso"
+description: "Publicar en una conversación por correo electrónico, registros de inicio de sesión y el registro de integración."
+---
+
+## 9.61 Publicar por correo electrónico (`email_posting`) [#posting-by-email]
+
+Capacidad `email_posting`, anunciada solo cuando el operador configuró la
+entrega de correo (`inbound_mail.domain` y `inbound_mail.secret`). Sin ella,
+todas las rutas siguientes responden `422 unsupported`. Las rutas están bajo
+`/v1/workspaces/{w}` excepto la entrega.
+
+**Ajuste del espacio de trabajo.** `GET`/`PATCH /settings` (administradores)
+llevan `email_posting`: `off`, `admins` o `members` (por defecto `members`).
+Decide quién puede crear una dirección; con `off`, el correo a direcciones
+existentes se descarta y las direcciones se conservan. La regla de publicación
+del canal ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)) se aplica al propietario de
+una dirección igual que a cualquier publicación: se rechaza una dirección
+(`403`, `detail.policy` `post`) donde la persona no puede publicar, y el correo
+a una que ya no puede se descarta y la dirección se desactiva.
+
+**Direcciones de reenvío.**
+
+- `POST /email-addresses` toma `{ conversation, allow_bulk? }` y devuelve
+  `201` con `{ id, conversation, created_by, allow_bulk, disabled, created,
+last_used, address }`. `address` (`{random}@{inbound domain}`, una parte local
+  aleatoria de 160 bits en minúsculas) se muestra una sola vez, aquí. El
+  servidor conserva solo su SHA-256. Quien llama debe ser miembro de la
+  conversación y poder publicar en ella, y el ajuste debe permitírselo: `403`
+  con `detail.policy` `email_posting` (ajuste, o un invitado) o `post` (un canal
+  en el que solo publican los administradores), `404` para una conversación que
+  no puede ver, `409` para una conversación archivada o cuando ya tiene una
+  dirección activa para la conversación (una por conversación y creador;
+  revócala primero). Una persona tiene como máximo 50 direcciones activas y
+  puede crear diez de golpe, luego diez por hora (`429
+rate_limited`).
+- `GET /email-addresses?conversation=` lista `{ items }` sin la dirección: un
+  administrador ve todas las direcciones activas del espacio de trabajo, un
+  miembro las suyas. `disabled` es `true` después de que el creador haya perdido
+  el derecho a publicar (más abajo); una dirección desactivada permanece hasta
+  que se revoca.
+- `DELETE /email-addresses/{id}` revoca (`204`): el creador o un
+  administrador; cualquier otro, y un id revocado o desconocido, recibe `404`.
+  Una dirección revocada deja de funcionar de inmediato y su hueco queda libre
+  otra vez; el servidor borra su registro y los Message-ID que recordaba.
+
+**Entrega.** El servidor no escucha SMTP. El sistema de correo del operador
+publica cada mensaje que acepta para el dominio de entrada en `POST
+{api_url}/v1/inbound/mail`, con el mensaje RFC 5322 en bruto
+(`message/rfc822`) como cuerpo, con estas cabeceras:
+
+- `X-Parla-Inbound-Secret`: el secreto compartido configurado (comparado en
+  tiempo constante). Un secreto ausente o incorrecto, y un servidor sin un
+  secreto configurado, responden `401`.
+- `X-Parla-Envelope-To`: el destinatario o destinatarios de sobre para los que
+  el relé aceptó el correo, separados por comas, opcionalmente entre corchetes
+  angulares (puede repetirse). Es obligatorio: sin él (o sin ninguna dirección
+  en él) la respuesta es `400`. Las cabeceras `To` y `Cc` nunca se usan para
+  encontrar una dirección, ya que las escribe el remitente y un correo copiado
+  a varios destinatarios de sobre se repetiría en cada uno. Solo cuentan las
+  direcciones del dominio de entrada; se miran como máximo 20; un correo a dos
+  direcciones se publica a través de ambas.
+
+La respuesta nunca depende de la dirección. Un mensaje dentro del límite de
+tamaño (`inbound_mail.max_message_bytes`, 10 MiB por defecto; `413 too_large`
+por encima) que se analiza correctamente recibe `202` con
+`{ "status": "accepted" }` tanto si se publicó como si se descartó: dirección
+desconocida, revocada o desactivada, dominio incorrecto, límite de frecuencia,
+duplicado, protección de bucles, creador que ya no está autorizado, veto de un
+hook. Un cuerpo que no es un mensaje en absoluto, o una entrega sin la cabecera
+de sobre, es `400`. Un fallo de almacenamiento o interno no es una decisión de
+política y no se oculta: responde `503` con `Retry-After`, y el relé DEBE
+conservar el correo y reintentar. Con varios destinatarios, una entrega fallida
+hace que toda la entrega sea `503`; el reintento es seguro, porque una
+dirección que ya publicó el correo reconoce su `Message-ID` y descarta la
+repetición. Un relé DEBERÍA reintentar ante un `5xx` o un fallo de conexión y
+ante nada más.
+
+**Qué se publica.** Un mensaje de `kind: "system"` (sin `author`) en la
+conversación de la dirección, un evento `message_posted` duradero como el de
+cualquier mensaje. Su contenido es el asunto (en negrita), una línea
+`Email from {address}, posted on behalf
+of {creator}` (en cursiva), un
+separador y el cuerpo: `text/plain`, o si no la parte `text/html` reducida a
+texto. Solo se crean elementos en línea `text` y `line_break`: nada de un correo
+se convierte en mención, difusión, enlace o marcado, y el HTML nunca se
+conserva. `{address}` es solo la dirección de la cabecera `From`: su nombre
+visible no está autenticado y podría imitar a otro remitente, así que no se
+muestra. Un cuerpo que supera el límite de mensaje, o de más de 1000 líneas, se
+corta (en una línea donde pueda) antes de renderizar nada, dejando espacio para
+las notas que le siguen, y el texto completo se adjunta como un archivo `.txt`.
+Los adjuntos y las imágenes en línea se convierten en archivos subidos por el
+creador mediante las reglas de subida habituales (detección de tipo,
+`limits.file_bytes`, la cuota del espacio de trabajo, `limits.files_per_message`,
+la política `upload`); un archivo rechazado, vacío o que supera el recuento no
+se adjunta y un último párrafo lo nombra (`Files not attached: ...`). El
+mensaje se publica en cualquier caso. Los archivos subidos para un correo que
+luego se descarta (veto de un hook, un duplicado, creador que ya no está
+autorizado, un error) se borran de nuevo.
+
+**Seguridad.** En el momento de la entrega, el creador DEBE seguir siendo
+miembro del espacio de trabajo (no invitado, no desactivado) y miembro de la
+conversación, y la conversación no DEBE restringir la publicación a
+administradores cuando él no lo es: de lo contrario, el correo se descarta y la
+dirección se desactiva. Cuando el ajuste ya no permite al creador, o la
+conversación está archivada, el correo se descarta y la dirección se conserva.
+Se descarta el correo con `Auto-Submitted` distinto de `no`, con una ruta de
+retorno nula, procedente de la propia dirección de envío del servidor, o con
+`Precedence` `bulk`, `list` o `junk` (salvo que la dirección se creara con
+`allow_bulk`). Se descarta un `Message-ID` ya publicado a través de la misma
+dirección en los últimos siete días. Cada dirección tiene su propio límite de
+frecuencia (`rate_limits.inbound_mail_burst` y `_per_minute`); el correo que lo
+supera se descarta. Los hooks de mensaje ven el texto plano final del mensaje
+(asunto, línea del remitente, cuerpo y notas) como en cualquier publicación y
+PUEDEN vetarlo o reescribirlo; una reescritura se publica como párrafos planos.
+
+## 9.62 Registros de inicio de sesión y el registro de integración (`access_logs`) [#sign-in-records-and-the-integration-log]
+
+Ninguno contiene contenido de mensajes, ninguno se llama registro de auditoría
+y ninguno tiene exportación: no forman parte de una exportación de la
+organización, así que ninguna dirección sale del servidor a través de ellos.
+
+- **Registros de inicio de sesión.** Cada inicio de sesión que se completa (el
+  intercambio de código de
+  [§5.1](/parla/es/docs/protocol/authentication/#flow), sea cual sea el método) escribe `{ id, at, address, device, method,
+outcome }`: la dirección del cliente, el nombre del dispositivo que dio la
+  aplicación, el `method` (`password`, `password+second_factor`, `email_code`, `email_code+second_factor`,
+  `passkey`, `link`) y `outcome` (`success`; los intentos fallidos no se
+  registran, el limitador de frecuencia y el registro de seguridad se encargan
+  de ellos). Se conservan como máximo 200 por miembro (los más antiguos se van
+  primero) y la tarea de mantenimiento borra los de más de 90 días (sin un nuevo
+  temporizador).
+- `GET /v1/me/sign-ins?limit=&cursor=` lista los propios de quien llama, los
+  más recientes primero (`limit` de 1 a 100, por defecto 30; `400` en caso
+  contrario); `GET
+/workspaces/{w}/members/{u}/sign-ins` hace lo mismo para otro miembro,
+  permitido al propio miembro, a los propietarios de la organización y a un
+  administrador de `w` que tenga más rango que el miembro en todos los espacios
+  de trabajo en los que este esté (la regla de cuenta de [§11](/parla/es/docs/protocol/administration/)); `403`
+  en caso contrario, `404` para alguien que no está en `w`. Un token de usuario
+  ([§9.13a](/parla/es/docs/protocol/apps/#apps-acting-for-a-member)) no puede leer
+  ninguno de los dos, y un token personal o de bot lee los de otro miembro solo
+  con el ámbito `admin`.
+- **Registro de integración.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
+  (administradores del espacio de trabajo, ámbito `admin`) lista `{ id, at, actor, kind, target: {
+kind, id, name } }` con los más recientes primero. `kind` es `bot_created`, `bot_removed`,
+  `bot_token_rotated`, `app_created`, `app_removed`, `app_secret_rotated`,
+  `app_installed`, `app_uninstalled`, `app_approved`, `app_unapproved`,
+  `user_token_granted` o `user_token_revoked`; un `kind` desconocido es `400`. Se
+  conservan las 1000 entradas más recientes por espacio de trabajo, y ninguna
+  de más de 90 días.

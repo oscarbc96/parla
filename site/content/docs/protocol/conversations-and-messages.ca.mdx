@@ -1,0 +1,406 @@
+---
+title: "Converses i missatges"
+description: "Historial, l'objecte de missatge, escriptura, fils, estat de lectura, gestió de converses i text enriquit."
+---
+
+## 8.1 Historial [#history]
+
+`GET /conversations/{c}/messages?before={ts}&after={ts}&limit={n}`
+
+- Retorna `{ "messages": [...], "has_more": true }`, **del més recent al més antic**,
+  estrictament entre `after` i `before` (tots dos opcionals). `limit` val 50 per defecte
+  i està limitat per `limits.history_page`.
+- Vista de primer nivell: les respostes de fil no s'inclouen llevat que s'hagin
+  difós a la conversa.
+- `GET /conversations/{c}/messages/{ts}` retorna un missatge.
+- La forma `around` de més avall retorna una estructura diferent:
+  `{ messages, has_more_before, has_more_after }`.
+- `GET /conversations/{c}/messages?around={ts}&limit={n}` retorna fins a
+  `limit` missatges centrats en `ts`, amb `has_more_before` i
+  `has_more_after`. Serveix per saltar a un missatge.
+
+## 8.2 Objecte de missatge [#message-object]
+
+```json
+{
+  "conversation": "c_01JD...",
+  "ts": 1763640200000000,
+  "uuid": "m_01JD...",
+  "author": "u_01JD...",
+  "content": {
+    "blocks": [
+      { "type": "paragraph", "inlines": [{ "type": "text", "text": "hello" }] }
+    ]
+  },
+  "text": "hello",
+  "thread_root": null,
+  "broadcast": false,
+  "reply_count": 0,
+  "latest_reply": null,
+  "reply_users": [],
+  "edited": null,
+  "client_msg_id": "6f1c...",
+  "reactions": [
+    { "emoji": ":+1:", "users": ["u_01JD..."], "count": 1, "me": false }
+  ],
+  "files": [],
+  "pinned": false,
+  "saved": false,
+  "kind": "user"
+}
+```
+
+Un missatge que reenvia un altre missatge té `forwarded` ([§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)), resolt segons qui el consulta.
+
+- `content` és text enriquit ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)). `text` és la forma de text pla
+  produïda pel servidor, sempre present, que s'usa per a la cerca, les notificacions i els clients que
+  no renderitzen un tipus de bloc.
+- `files` conté objectes File complets ([§9.2](/parla/ca/docs/protocol/files-and-search/#files)); una petició de publicació els anomena per id.
+- `uuid` és un id estable per als enllaços permanents i les referències externes. Una làpida
+  POT ometre'l. No s'usa mai per
+  adreçar un missatge.
+- `author` és `null` per als missatges de sistema; `kind` és `user`, `system` (entrades,
+  canvis de nom, canvis de tema; `content` els descriu) o `webhook`.
+- Un missatge `webhook` no té `author` i té en canvi `webhook: { id, name,
+icon_url? }`, el nom i la icona del webhook (es conserven després que el webhook
+  es revoqui).
+- `reactions[].users` POT estar truncat; `count` i `me` (si l'usuari que ha
+  iniciat la sessió ha reaccionat) són autoritatius.
+- Un missatge eliminat que encara té respostes es retorna com una làpida:
+  `kind: "deleted"`, sense `content`, amb `text` buit.
+
+## 8.3 Escriptura [#writing]
+
+| Crida                                                       | Cos                                                                                                                                                                                                                                        | Resultat                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /conversations/{c}/messages`                          | `content` o `text`, `thread_root`, `broadcast`, `files` (ids), `client_msg_id`, `forwarded` ([§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)), `draft_id` ([§9.6](/parla/ca/docs/protocol/drafts-sidebar-sharing/#drafts)) | `201` amb el missatge                                                                                                                                                                                                                                                                                   |
+| `PATCH /conversations/{c}/messages/{ts}`                    | `content` o `text`                                                                                                                                                                                                                         | el missatge; `403 forbidden` fora de `edit_window_s` o quan no se n'és l'autor                                                                                                                                                                                                                          |
+| `DELETE /conversations/{c}/messages/{ts}`                   | -                                                                                                                                                                                                                                          | `204`; els autors poden fer-ho quan `delete_own` és cert; els altres, quan `can.delete_any` ho és                                                                                                                                                                                                       |
+| `PUT /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                          | `204`, idempotent. `{emoji}` és el nom amb els dos punts (`:+1:`) o la seqüència Unicode, codificada en percentatge                                                                                                                                                                                     |
+| `DELETE /conversations/{c}/messages/{ts}/reactions/{emoji}` | -                                                                                                                                                                                                                                          | `204`, idempotent                                                                                                                                                                                                                                                                                       |
+| `GET /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                          | `200` `{ items: [{ user, at }], next_cursor }`, la reacció més antiga primer (`limit` per defecte 50, com a màxim 200, `cursor` opac). Requereix accés de lectura a la conversa i un missatge viu (`404` en cas contrari); un emoji que ningú ha usat dona una llista buida. Capacitat `reaction_users` |
+
+Regles de les reaccions. Un nom és `:name:` amb `name` d'1 a 64 caràcters de
+`[a-z0-9_+-]`; altrament, `{emoji}` ha de ser una seqüència d'emoji Unicode
+(pictogrames, banderes, keycaps, joiners, selectors de variació, tons de pell i
+etiquetes; les lletres, els dígits i la puntuació simples no són emoji). Qualsevol altra cosa és
+`400 invalid_request` amb `detail.field` `emoji`. Reaccionar requereix ser membre
+de la conversa (`403 not_member` en un canal públic, `404` en un de
+privat) i un missatge que existeixi i no estigui eliminat (`404`). Un missatge
+admet com a màxim `limits.reactions_per_message` emoji diferents (50 per defecte):
+un emoji nou que superi aquest límit és `413 too_large`, mentre que afegir una reacció amb un emoji que ja és al
+missatge sempre està permès. Afegir una reacció que ja s'ha fet, o treure'n
+una que no s'ha fet, no canvia res i no envia cap esdeveniment. Les reaccions s'eliminen amb
+el seu missatge. En un Message, `reactions` llista les entrades en l'ordre en què
+s'ha usat cada emoji per primera vegada; `users` conté les 20 primeres persones que hi han reaccionat, per ordre (la resta, per la ruta de més amunt), mentre que
+`count` i `me` (calculats per a qui el consulta, de manera que dos sòcols poden rebre
+trames diferents per al mateix esdeveniment) són exactes. `reaction_changed` porta
+l'entrada sencera en el moment del lliurament, amb `count` 0 i sense usuaris quan se'n va l'última
+reacció.
+| `POST /conversations/{c}/typing` | `thread_root` | `204`; com a màxim un senyal per usuari i conversa cada 3 s: les crides addicionals es responen `204` i es descarten sense senyal; el remitent no rep mai el seu propi |
+
+Un client que només envia `text` obté un sol paràgraf. El servidor valida
+`content`, omple `text`, resol les mencions i retorna la forma desada. Qui
+publica rep el seu propi missatge tant com a resposta HTTP com com a esdeveniment;
+`client_msg_id` li permet deduplicar-lo.
+
+## 8.4 Fils [#threads]
+
+- `GET /conversations/{c}/threads/{root_ts}?after={ts}&limit={n}` retorna
+  `{ messages, has_more }` amb les respostes **de la més antiga a la més recent**, l'arrel primer
+  quan `after` no hi és.
+- Respondre és `POST .../messages` amb `thread_root`. `broadcast: true` també
+  mostra la resposta a la conversa.
+- `GET /threads?cursor=` llista els fils que l'usuari segueix, amb l'activitat més recent
+  primer, com a elements `{ conversation, root, unread_count, last_read }` on
+  `root` és el missatge arrel (capacitat `thread_inbox`). L'esdeveniment
+  `thread_inbox_changed` indica al client que la llista s'ha mogut.
+- `PUT /conversations/{c}/threads/{root_ts}/follow` i `DELETE` del mateix:
+  `204`, idempotent.
+
+Regles dels fils.
+
+- `thread_root` pot nomenar qualsevol missatge del fil; una resposta a una resposta
+  s'adjunta a l'arrel del fil. L'arrel ha d'existir a la mateixa
+  conversa (`404` en cas contrari); una arrel eliminada que encara té respostes
+  (una làpida) accepta més respostes. `broadcast` requereix `thread_root`.
+- `reply_count`, `latest_reply` i `reply_users` de l'arrel canvien a la
+  transacció de la resposta i s'anuncien amb `thread_updated` a la
+  conversa. `reply_users` conté fins a cinc autors diferents de respostes,
+  ordenats del més recent al més antic. Eliminar una resposta els actualitza de la
+  mateixa manera; eliminar l'última resposta d'una arrel convertida en làpida elimina l'arrel.
+- Un usuari segueix un fil quan n'ha escrit l'arrel, hi ha respost, se'l nomena
+  en una resposta amb una menció `user` o `user_group` (les difusions no fan seguir),
+  o crida `PUT .../follow`. `DELETE .../follow` ho atura: les respostes posteriors
+  d'altres no el recuperen; tornar a respondre o tornar a ser nomenat, sí.
+  Seguir comença al dia; l'autor de l'arrel i els nomenats comencen
+  amb la resposta nova com a no llegida; qui respon i ja estava al dia continua al dia.
+- `POST .../threads/{root_ts}/read` mou el marcador de l'usuari en aquell fil
+  (també cap enrere, limitat al missatge més recent de la conversa) i envia
+  `thread_read_marker` als sòcols de l'usuari. No fa seguir el fil.
+- `GET /threads?limit=&cursor=` llista els fils seguits que tenen com a
+  mínim una resposta, en converses on l'usuari és, amb la resposta més recent primer
+  (20 per defecte, com a màxim 100, `next_cursor` és opac).
+  `unread_count` és el nombre de respostes d'altres persones després de `last_read`.
+  `thread_inbox_changed` va a cada seguidor d'un fil les respostes del qual
+  canvien, i a un usuari que segueix o deixa de seguir.
+
+## 8.5 Estat de lectura [#read-state]
+
+- `POST /conversations/{c}/read` amb `{ "ts": ... }` mou el marcador de lectura
+  (pot moure's cap enrere: "marcar com a no llegit"). Un `ts` posterior al missatge més recent que
+  ha tingut la conversa es limita a aquest, de manera que un marcador no cobreix mai missatges
+  encara no publicats. La publicació de l'usuari mateix avança el seu marcador només quan
+  estava al dia. `read_marker` va a tots els sòcols de l'usuari i porta
+  `unread` i `mentions` en el moment del lliurament; el marcador també recalcula
+  `mentions` (missatges que mencionen l'usuari després del nou marcador).
+- `POST /conversations/{c}/threads/{root_ts}/read` amb `{ "ts": ... }`.
+- `POST /read-all` (capacitat `read_all`, cos buit) marca com a llegit tot el que
+  l'usuari té a l'espai de treball en una sola transacció: cada conversa
+  que no s'havia llegit o tenia mencions passa al seu missatge més recent, i cada
+  fil seguit amb respostes passa a la seva última resposta. Respon
+  `{ conversations, threads }`, els nombres que han canviat (si no queda res per
+  fer és `0, 0` i no envia res). Els esdeveniments són un `read_marker` per
+  conversa que ha canviat (el mateix esdeveniment i la mateixa càrrega útil que una lectura individual) i
+  un sol `thread_inbox_changed` que ho resumeix quan s'ha mogut algun fil, només als
+  sòcols de l'usuari. Les mencions es tornen a comptar i el feed `activity` no es
+  toca.
+- `GET /counts` retorna `[{ conversation, latest, last_read, unread, mentions }]`
+  per a cada conversa de l'usuari. Es crida després d'un `reset` ([§10.3](/parla/ca/docs/protocol/realtime/#reset)),
+  no amb un temporitzador.
+
+## 8.6 Gestió de converses [#managing-conversations]
+
+| Crida                                                                    | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /conversations?filter=joinable&query=&cursor=`                      | Explorar canals públics                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `POST /conversations`                                                    | `kind`, `name`, `topic`, `member_ids`, `group_id`, `idempotency_key`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `POST /conversations/direct`                                             | `{ "user_ids": [...] }` obre o retorna la conversa directa o de grup (capacitat `open_direct`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `GET /conversations/{c}`                                                 | Una conversa tal com la veu qui la crida; `404` quan no és visible                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `PATCH /conversations/{c}`                                               | `name`, `topic`, `purpose`, `is_archived`, `group_id`, `kind`, `retention_days`, `posting`, `posting_users`, `posting_groups`, `thread_replies`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `POST /conversations/{c}/join`, `/leave`                                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `GET /conversations/{c}/members?cursor=`                                 | Ids dels membres                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `POST /conversations/{c}/members`, `DELETE .../members/{u}`              | Convidar (`{ "user_ids": [...] }`), eliminar                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `PATCH /conversations/{c}/members/{u}`                                   | `{ "role": "manager" \| "member" }`: nomena o destitueix un gestor de conversa; retorna la Conversation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `PUT /conversations/{c}/prefs`                                           | Els `is_muted`, `is_open`, `notify_level`, `push_level` i `ignore_channel_mentions` de l'usuari (capacitats `notify_prefs`, `notify_prefs_split`). Els camps absents es deixen com són. Retorna `200` Conversation; `prefs_changed` (tots els valors actuals) va als sòcols de l'usuari quan ha canviat alguna cosa. Un nivell fora de `default`, `all`, `mentions` o `none` és `400`. `push_level` és el nivell que s'aplica a les notificacions push dels telèfons; `default` segueix `notify_level`. Amb `ignore_channel_mentions` cert, l'usuari no rep notificacions per `@channel`, `@here` o `@everyone` a la conversa (sense recompte de mencions, insígnia, element d'activitat ni push); una menció que el nomena a ell o a un dels seus grups encara compta. La Conversation mostra `push_level` i `ignore_channel_mentions` només quan difereixen de `default` i de fals; les mencions ja registrades es mantenen |
+| `GET /groups`, `POST /groups`, `PATCH /groups/{g}`, `DELETE /groups/{g}` | Grups de converses (capacitat `groups`); els cossos prenen `name` i `position`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+Regles de les converses.
+
+- **Directes i de grup.** `POST /conversations/direct` pren els ids de les altres
+  persones; s'hi afegeix qui la crida. Una altra persona retorna la conversa `direct`
+  de la parella; de dues a vuit, una conversa `group` exactament d'aquell
+  conjunt (l'ordre dels ids no importa), creada en el primer ús. Cap altra
+  persona (o només l'id propi de qui la crida) és una conversa amb un mateix, una
+  `direct` el `peer` de la qual és qui la crida. Més de vuit altres persones, o algú que
+  no és a l'espai de treball, és `400`. Una conversa `group` no té cap nom desat:
+  `name` són els noms visibles dels altres participants (el nom d'usuari quan és buit),
+  ordenats i units amb `, `, construïts per a qui la consulta.
+- **Obertes i tancades.** `is_open` és per usuari: tancar una conversa directa o de grup
+  (`PUT .../prefs`) l'amaga de `conversations` i de l'arrencada.
+  Tornar-la a obrir amb `POST /conversations/direct`, o qualsevol missatge nou que hi arribi,
+  la reobre per als usuaris als quals s'havia tancat, i cadascun d'ells rep
+  `conversation_updated`.
+- **Noms de canal** són lletres minúscules, dígits, `-` i `_`, d'1 a 80
+  caràcters; l'entrada en majúscules es converteix a minúscules, qualsevol altra cosa és `400`. Un nom
+  és únic a l'espai de treball entre els canals públics i privats, en qualsevol
+  combinació de majúscules i minúscules (`409 conflict`). Canviar el nom requereix un gestor del canal o un administrador;
+  els noms antics no redirigeixen.
+- **Tema i propòsit** (2000 caràcters com a màxim, `413 too_large` per sobre) els pot
+  canviar qualsevol membre. Arxivar, desarxivar, canviar el nom, convertir,
+  `posting` i la seva llista permesa, `thread_replies`, `group_id`, `retention_days`
+  i eliminar membres requereixen un gestor de conversa o un propietari o
+  administrador de l'espai de treball (`403 forbidden`); `is_default`, fer públic un canal privat i
+  eliminar requereixen un propietari o administrador; fer públic un canal privat també requereix
+  que l'administrador sigui membre d'aquell canal (`403 forbidden` en cas contrari), de manera que un
+  administrador de fora no pot llegir un historial privat publicant-lo.
+- **Arxiu.** Una conversa arxivada és només de lectura: publicar-hi és
+  `409 conflict`, unir-s'hi és `409 conflict` i surt de la llista de canals als quals es pot unir;
+  l'historial, la cerca i els membres continuen sent llegibles i la conversa es queda a la
+  llista dels membres amb `is_archived: true` (el client la treu de la
+  barra lateral). Un `PATCH` amb el valor que ja té no canvia res i no envia
+  res; altres canvis en un canal arxivat són `409` fins que es desarxiva.
+- **Conversió.** `PATCH {"kind": "private"}` converteix un canal públic en privat;
+  els qui no són membres perden l'accés i els membres el conserven. `PATCH {"kind": "channel"}` en un
+  canal privat el fa públic: només un propietari o administrador de l'espai de treball (`403`
+  per a un gestor, que no pot exposar un historial privat; l'administrador no cal que sigui
+  membre), els membres es queden, tot l'historial esdevé llegible i obert a l'espai de treball
+  (excepte els convidats) i un missatge de sistema ho registra. No
+  esdevé un canal per defecte. Una conversa `group` o directa no es converteix mai
+  en un canal públic (`403` o `400`).
+- **Gestors.** Cada membre d'un canal té un rol de conversa, `member` o
+  `manager`; el creador d'un canal (o del grup del qual es va convertir)
+  n'és el primer gestor. `PATCH /conversations/{c}/members/{u}` amb
+  `{"role": "manager"}` nomena i `{"role": "member"}` destitueix; requereix
+  un gestor o un propietari o administrador (`403`), l'objectiu ha de ser membre
+  (`404`), un convidat no pot ser gestor i un canal en té com a màxim 50 (`400`).
+  L'últim gestor no es pot destituir (`409`), i un gestor no pot destituir ni
+  eliminar un membre d'un rang superior a l'espai de treball (`403`). Un membre que esdevé
+  convidat deixa de ser gestor a tot l'espai de treball.
+  L'objecte Conversation llista `manager_ids`, i el canvi envia
+  `conversation_updated` (a l'espai de treball si el canal és públic; si no, als
+  membres). Els gestors poden fer tot el que els donen els punts anteriors; els propietaris
+  i administradors ho conserven tot. La configuració de l'espai de treball `manage_channels`
+  (`managers`, el valor per defecte, o `admins`) decideix si els gestors poden actuar:
+  amb `admins`, només els propietaris i administradors canvien el nom, arxiven, canvien les regles de publicació,
+  eliminen membres i nomenen gestors. El tema i el propòsit continuen oberts a
+  tots els membres.
+- **Conversió d'un grup.** `PATCH {"kind": "private", "name": "..."}` en una
+  conversa `group` la converteix en un canal privat: `name` és obligatori
+  (regles de noms de canal de més amunt; si falta o no és vàlid és `400`, si ja és pres
+  `409`), els membres i l'historial es conserven, es manté la regla d'un sol sentit (un
+  canal no esdevé mai un grup) i ho pot fer qualsevol membre del grup. Cada
+  membre rep `conversation_updated`; un missatge de sistema ho registra.
+  La conversió requereix la política `create_private` i ser-ne membre: només converteix un membre
+  (un administrador que no és membre no converteix ni canvia el nom d'un grup). Els membres
+  afegits després de la conversió veuen tot l'historial, inclòs el que es va dir
+  abans (un llindar d'historial per membre tocaria tots els camins de lectura i no es
+  manté); els clients haurien d'avisar-ne quan es converteix un grup.
+- **Retenció.** `PATCH {"retention_days": n}` estableix quant de temps es conserven
+  els missatges d'aquesta conversa (d'1 a 36500; `null` vol dir el valor per defecte de l'espai de treball). Requereix
+  el permís `set_conversation_retention` ([§11](/parla/ca/docs/protocol/administration/); `admins` per
+  defecte, `403` amb `detail.policy` `set_conversation_retention`
+  en cas contrari, i a `policies.can`). `conversation_updated` porta el valor
+  a `policies.retention_days` de la conversa; la purga ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules)) ja
+  el respecta.
+- **Eliminació.** `DELETE /conversations/{c}` (propietari o administrador, `204`) elimina la
+  conversa i els seus missatges; cada membre (en un canal públic, cada
+  membre de l'espai de treball) rep `conversation_removed`.
+- **Canals generals i per defecte.** El canal `is_general` no es pot deixar,
+  arxivar, fer privat ni eliminar, ni se'n pot treure cap membre (`403`). Els nous
+  membres de l'espai de treball s'uneixen automàticament als canals amb `is_default`
+  (el general sempre). `PATCH {"is_default": true}` és per als canals públics.
+- **Permís de publicació.** `PATCH {"posting": mode}` amb `everyone`
+  (per defecte), `admins` (un canal d'anuncis), `managers` o `list`. Els propietaris
+  i administradors sempre poden publicar; amb `managers`, també els gestors de la conversa;
+  amb `list`, també els gestors i les persones de `posting_users` i els
+  membres dels grups d'usuaris de `posting_groups` (arrays d'ids, substituïts
+  del tot, com a màxim 100 entrades en total, ids desconeguts `400`; es conserven
+  mentre el mode és un altre). `thread_replies: true` deixa les respostes
+  en fils obertes a tots els membres sigui quin sigui el mode, excepte una resposta enviada també al
+  canal (`broadcast`), que és una publicació al canal. Els membres d'un grup d'usuaris desactivat
+  no obtenen cap dret de publicació d'aquest grup. Una conversa restringida
+  porta una substitució de `policies` `{ "can": { "post": <bool> } }`
+  per a qui la consulta (més `reply` quan `thread_replies` està actiu) i un objecte `posting`
+  `{ mode, users?, groups?, thread_replies? }`; que hi publiquin altres
+  (respostes incloses, llevat de `thread_replies`) és `403 forbidden` amb
+  `detail.policy` `post`. Sortir d'un grup d'usuaris treu el seu dret de publicació al canal
+  immediatament. La política de l'espai de treball `can.post` és certa.
+- **Exploració.** `GET /conversations?filter=joinable&query=&archived=&sort=&order=&cursor=&limit=`
+  llista els canals públics als quals l'usuari no s'ha unit (50 per defecte, com a màxim 200);
+  `query` és una subcadena del nom, el tema o el propòsit que no distingeix entre majúscules i minúscules.
+  `archived` és `exclude` (per defecte: només els no arxivats), `include` o `only`
+  (els canals arxivats mostren `is_archived`; no s'hi pot unir). `sort` és
+  `name` (per defecte, ascendent), `members` (nombre de membres) o `created`; `members`
+  i `created` llisten els més grans i els més nous primer. `order` (`asc` o `desc`)
+  inverteix el valor per defecte. Els empats es resolen per id, i el cursor manté l'ordre. Amb
+  `sort=members` els recomptes poden canviar entre dues pàgines, de manera que un canal pot
+  aparèixer llavors en dues pàgines o saltar-se; els altres ordres són estables mentre
+  els canals van i vénen. Qualsevol altre valor és `400`, i
+  les tres opcions requereixen `filter=joinable` (`400` en cas contrari). Capacitat
+  `channel_browser_options`. `GET .../members?cursor=&limit=` pagina els ids de membres en
+  ordre d'unió (100 per defecte, com a màxim 500). Els cursors són opacs.
+- **Convidar i eliminar.** Qualsevol membre pot convidar a un canal públic; per a un
+  de privat cal `policies.can.invite` (`403`, `detail.policy`
+  `invite`). Els convidats no conviden mai. Eliminar una altra persona requereix un gestor o un
+  propietari o administrador (vegeu Gestors), i un propietari o administrador que no és al
+  canal pot eliminar-ne els membres, tant d'un canal públic com d'un de privat, quan el
+  testimoni té l'àmbit `admin` (com per als altres canvis que hi fa un administrador;
+  les converses directes i de grup continuen sent privades per als seus membres); qualsevol pot
+  sortir.
+- **Convidats.** Un usuari amb el rol `guest` només veu les converses a les quals se l'ha
+  afegit: els canals públics on no és: no són llegibles, no permeten unir-s'hi i
+  no es poden explorar (`403` en explorar i unir-s'hi, `404` en llegir), i la seva creació
+  i els seus canvis no s'envien al convidat. Els convidats no poden crear canals.
+- **Grups de converses.** `GET /groups` (membres) retorna una pàgina; `POST`,
+  `PATCH` i `DELETE` són per a propietaris i administradors. Eliminar un grup mou les seves
+  converses al nivell superior (`conversation_updated` per a cadascuna, i després
+  `group_removed`). Crear-ne o canviar-ne un envia `group_updated`.
+- **Missatges de sistema.** Unir-s'hi, sortir-ne, ser afegit o eliminat, canviar el nom,
+  canvis de tema i propòsit, arxivar, desarxivar i convertir (a privat
+  o a públic) publiquen un
+  missatge amb `kind: "system"` i sense `author` a la conversa. El seu
+  `content` és un sol paràgraf els inlines del qual són inlines `user` per a les persones
+  implicades i inlines `text` per a les paraules, de manera que un client pot renderitzar els noms
+  des de la seva memòria cau de membres; `text` és la mateixa frase en anglès simple. L'usuari
+  que fa l'acció es queda al dia: un missatge de sistema sobre la seva pròpia acció no és
+  mai no llegit per a ell.
+
+## 8.7 Text enriquit [#rich-text]
+
+`content` és `{ "blocks": [Block] }`.
+
+| Bloc `type` | Camps                                                                                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `paragraph` | `inlines`                                                                                                                                |
+| `heading`   | `inlines`, `level` (d'1 a 3)                                                                                                             |
+| `quote`     | `blocks`                                                                                                                                 |
+| `code`      | `text`, `language`                                                                                                                       |
+| `list`      | `style` (`bullet` o `ordered`), `start`, `items` (cada un `{ inlines, indent }`; la imbricació és per `indent`, com al model del client) |
+| `divider`   | -                                                                                                                                        |
+| `image`     | `file` (id de fitxer), `alt`, `width`, `height`                                                                                          |
+| `table`     | `rows` (files de cel·les, cada cel·la una llista d'inlines), `header` (booleà: la primera fila és una capçalera)                         |
+| `card`      | `title`, `url`, `description`, `image_url`, `site` (previsualitzacions d'enllaços, definides pel servidor)                               |
+| `call`      | `call_id`, `kind` (targetes de trucada, definides pel servidor)                                                                          |
+| `checklist` | `items` (cada un `{ inlines, checked, indent }`; documents, [§9.10](/parla/ca/docs/protocol/documents/))                                 |
+| `actions`   | `elements` (botons i menús; només bots i webhooks, [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages))                   |
+
+| Inline `type`  | Camps                                                         |
+| -------------- | ------------------------------------------------------------- |
+| `text`         | `text`, `style` (`bold`, `italic`, `strike`, `code` booleans) |
+| `link`         | `url`, `inlines`                                              |
+| `user`         | `id`                                                          |
+| `conversation` | `id`                                                          |
+| `user_group`   | `id`                                                          |
+| `broadcast`    | `scope` (`here`, `channel`, `everyone`)                       |
+| `emoji`        | `name` (`:name:`), o `unicode`                                |
+| `date`         | `ts`, `format`                                                |
+| `line_break`   | -                                                             |
+
+Regles de les mencions. Un missatge menciona les persones que nomenen els seus inlines `user`, els
+membres dels inlines `user_group` que conté i, per a un inline `broadcast`:
+`channel`, tots els membres de la conversa; `here`, els membres que estan
+actius quan es confirma el missatge: un sòcol d'esdeveniments viu, no inactiu (deu
+minuts sense cap trama `active`, [§9.1](/parla/ca/docs/protocol/people/) Presència) i no absent per la seva pròpia
+configuració (una edició que manté `here` manté qui va arribar i no hi afegeix
+persones que s'han activat des de llavors); la presència no canvia `channel` ni
+`everyone`; `everyone`, tots els
+membres de la conversa, i només a la conversa marcada `is_general`
+(`400` en qualsevol altra). L'autor no compta mai. Només es notifica els membres: una
+menció no afegeix ningú a una conversa. Qualsevol inline de difusió requereix
+`policies.can.use_broadcast` (`403 forbidden`, `detail.policy`
+`use_broadcast`), també a les edicions. El servidor desa els destinataris i
+manté el `mentions` de cada membre igual al nombre de missatges que el mencionen
+després del seu marcador de lectura, de manera que segueix les publicacions, les edicions que afegeixen o treuen una
+menció, les eliminacions i els marcadors de lectura; `mentions_changed` va només a l'usuari
+el recompte del qual ha canviat, amb el `ts` del missatge que l'ha causat. Una resposta de fil
+compta com qualsevol missatge i, per a les mencions `user` i `user_group`, també
+fa que l'usuari sigui seguidor ([§8.4](/parla/ca/docs/protocol/conversations-and-messages/#threads)).
+
+**Previsualitzacions d'enllaços** (capacitat `link_previews`). Després que es publiqui o s'editi un missatge amb enllaços,
+el servidor POT obtenir fins a uns quants dels seus enllaços `http`/`https`
+(tres per defecte) i adjuntar un bloc `card` per enllaç al final del
+`content` del missatge, i llavors envia `message_updated`. Les targetes no formen mai part del que
+envia un client; una edició les substitueix. `card.image_url` és sempre una URL del
+servidor (`GET {api_url}/v1/workspaces/{w}/previews/{sha256}`, testimoni de portador,
+`nosniff`, només PNG, JPEG, GIF o WebP), mai una adreça de tercers, de manera que un
+client no contacta mai amb el lloc enllaçat. Un enllaç a un missatge de la mateixa
+organització (forma `{permalink}` `{api_url}/m/{uuid}`) no s'obté: la targeta
+es construeix quan es llegeix el missatge, per a aquell lector, i només quan el lector
+pot llegir l'objectiu (el títol és l'autor, la `description` un extracte, el `site` la
+conversa com a `#name`); els lectors que no poden veure l'objectiu no reben cap targeta. L'autor o un administrador de l'espai de treball elimina les targetes amb `DELETE
+/v1/workspaces/{w}/conversations/{c}/messages/{ts}/previews` (totes les targetes) o
+`...?url=<link>` (una); respon `204`, envia `message_updated`, i una edició
+no recupera una targeta eliminada. Un administrador activa o desactiva les previsualitzacions d'un
+espai de treball amb `GET`/`PUT /v1/workspaces/{w}/admin/link-previews`
+(`{ "enabled": bool }`). Un servidor que no obté enllaços, o que té l'operador amb les previsualitzacions
+desactivades, omet la capacitat. Les regles d'obtenció són a [§15](/parla/ca/docs/protocol/security/#security-considerations).
+
+Regles: un renderitzador que es troba amb un tipus de bloc o d'inline desconegut HA DE mostrar
+el `text` d'aquell missatge en lloc de descartar-ne el contingut. Un servidor HA DE
+rebutjar els blocs `card` i `call` dels clients, HA DE rebutjar les imatges que
+no siguin fitxers pujats i HA DE rebutjar els valors de `link.url` l'esquema dels quals no sigui
+`http`, `https` o `mailto`. Les mencions són els inlines `user`,
+`user_group` i `broadcast`; el servidor en deriva les notificacions i de res
+més (no analitza el `@` del text). Els controls interactius són el bloc `actions` de [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages); `checklist` és per als documents ([§9.10](/parla/ca/docs/protocol/documents/)).
+Un servidor HA DE rebutjar també els blocs `actions` de qualsevol que no sigui un bot o un webhook.

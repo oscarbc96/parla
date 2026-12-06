@@ -1,0 +1,157 @@
+---
+title: "Espai de treball"
+description: "Els objectes de conversa i de membre, i la crida d'arrencada que carrega un espai de treball."
+---
+
+Tots els camins d'aquí sota pengen de `{api_url}/v1/workspaces/{workspace_id}`
+tret que comencin per `/v1`.
+
+## 7.1 Objectes [#objects]
+
+```json
+// Conversation
+{
+  "id": "c_01JD...",
+  "kind": "channel",
+  "name": "general",
+  "topic": "",
+  "purpose": "",
+  "is_member": true,
+  "is_archived": false,
+  "is_open": true,
+  "is_muted": false,
+  "peer": null,
+  "member_ids": [],
+  "member_count": 42,
+  "notify_level": "default",
+  "policies": null,
+  "group_id": null,
+  "created": 1763640000000000,
+  "last_read": 1763640100000000,
+  "latest": 1763640200000000,
+  "unread": true,
+  "mentions": 1
+}
+```
+
+`kind` és `channel`, `private`, `direct` o `group`. `peer` és l'altre usuari
+d'un `direct`. `member_ids` només s'omple per a `group`. `group_id` situa la
+conversa en un grup de converses (una carpeta o un equip, [§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations));
+`null` vol dir primer nivell. `policies`, quan hi és, substitueix claus de les
+polítiques de l'espai de treball ([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)) només per a aquesta conversa, per exemple un
+`retention_days` diferent o un `can.upload` diferent (una clau present al `can` de la
+substitució, true o false, reemplaça el valor de l'espai de treball; una clau
+absent s'hereta); el client aplica les mateixes regles amb els valors
+substituïts. `notify_level` és `default`, `all`, `mentions` o `none`. Els
+quatre darrers camps són l'estat de lectura de l'usuari que ha iniciat la
+sessió: `latest` és el missatge de primer nivell o difós més nou, `unread` és
+`latest > last_read`, i les respostes de fil que no s'han difós no mouen cap
+dels dos (compten a l'estat de lectura propi del fil, [§8.4](/parla/ca/docs/protocol/conversations-and-messages/#threads)). `mentions` és
+el nombre de missatges des de `last_read` que mencionen l'usuari ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)),
+respostes de fil incloses, i es fa el seguiment sigui quina sigui la
+configuració de silenci i de `notify_level` de l'usuari: aquestes només diuen
+al client què ha de mostrar. `is_general` (omès quan és false) marca el canal
+predeterminat de tot l'espai de treball, l'únic lloc on funciona una menció
+`everyone` ([§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text)).
+
+Les dades del directori (els membres, el seu estat i el de no molestar)
+pertanyen a l'organització; les converses, incloent-hi les directes, pertanyen
+a un sol espai de treball. Un canvi a nivell d'organització s'escriu al
+registre d'esdeveniments de cada espai de treball on és l'usuari afectat.
+
+```json
+// Member
+{
+  "id": "u_01JD...",
+  "handle": "ada",
+  "display_name": "Ada",
+  "real_name": "Ada Lovelace",
+  "avatar_url": null,
+  "is_bot": false,
+  "deleted": false,
+  "role": "member",
+  "status": { "emoji": ":palm_tree:", "text": "Away", "expires": null },
+  "tz": "Europe/Madrid",
+  "in_call": false
+}
+```
+
+`role` és `owner`, `admin`, `member` o `guest`, o un nom de rol personalitzat;
+el client tracta els rols desconeguts com a `member` per a la visualització i
+es refia de les polítiques i dels errors del servidor per als permisos.
+
+**Rols.** Cada espai de treball té exactament un _propietari principal_, que es
+pot transferir ([§11](/parla/ca/docs/protocol/administration/)), qualsevol nombre d'altres propietaris, administradors, membres i convidats.
+Hi ha un sol tipus de convidat. Els propietaris i els administradors són
+administradors (`can.manage_workspace`); només els propietaris promouen i
+degraden administradors, només el propietari principal crea o elimina
+propietaris, els administradors gestionen membres i convidats, ningú no pot
+degradar, desactivar ni eliminar el propietari principal, i l'últim propietari
+no pot marxar. Un convidat només veu les converses on se l'ha afegit i pot
+tenir una data de caducitat ([§11](/parla/ca/docs/protocol/administration/)).
+
+**Els espais de treball són separats.** Un espai de treball on una persona no
+és no existeix per a ella: tota crida sota seu respon `404 not_found`, no
+`403`. Un id d'un espai de treball no es resol mai en un altre, i els
+esdeveniments no es creuen mai.
+
+## 7.2 Arrencada [#bootstrap]
+
+`GET /bootstrap` retorna tot el que cal per pintar l'espai de treball:
+
+```json
+{
+  "self": "u_01JD...",
+  "workspace": { "id": "w_01JD...", "name": "Engineering", "icon_url": null },
+  "conversations": [ ... ],
+  "members": [ ... ],
+  "groups": [ { "id": "g_01JD...", "name": "Platform", "position": 0 } ],
+  "capabilities": ["threads", "edit", "delete", "typing", "presence", "search"],
+  "policies": {
+    "can": {
+      "create_channel": true, "create_private": true, "invite": false,
+      "delete_any": false, "upload": true, "use_broadcast": true,
+      "manage_workspace": false
+    },
+    "edit_window_s": null,
+    "delete_own": true,
+    "retention_days": null,
+    "history_days": null,
+    "external_links": "allow"
+  },
+  "prefs": { "dnd": { "enabled": false, "next_start": null, "next_end": null, "snooze_until": null, "schedule": null } },
+  "epoch": "e_01JD...",
+  "seq": 48213
+}
+```
+
+- `conversations` conté totes les converses on és l'usuari, més les converses
+  directes i de grup obertes. Els canals públics on l'usuari no s'ha unit es
+  llisten amb `GET /conversations?filter=joinable`.
+- `members` POT ser parcial en espais de treball grans (les persones que
+  l'usuari probablement veurà primer). La resta es demanen per id ([§9.1](/parla/ca/docs/protocol/people/)) quan el servidor
+  té la capacitat `member_lookup`; sense aquesta, `members` és complet.
+- `capabilities` és el conjunt efectiu per a aquest usuari i aquest espai de
+  treball.
+- `policies` diu al client què ha d'oferir. `can` conté booleans ja resolts
+  **per a aquest usuari**, de manera que el client no necessita cap coneixement
+  de rols, personalitzats o no; les altres claus són valors (`null` vol dir
+  «sense límit»). El client amaga o desactiva allò que una política prohibeix;
+  el servidor ho aplica igualment. **Les polítiques són la costura de les
+  regles de l'organització**: un servidor amb regles de retenció, de pèrdua de
+  dades o de tractament d'enllaços les informa aquí i el client no necessita
+  cap coneixement d'on venen. Les claus desconegudes s'ignoren.
+- `history_days`, quan està definit, és fins a on enrere el servidor deixa
+  llegir aquest usuari. Les crides d'historial no retornen res més antic i
+  informen `has_more: false`; el client mostra que els missatges més antics no
+  estan disponibles i no ho tracta com un buit. Els missatges en memòria cau
+  més antics que la finestra s'amaguen, no s'eliminen.
+- `retention_days`, quan està definit, també és un deure: el client HA
+  D'ELIMINAR els missatges i fitxers en memòria cau més antics que això, i HA
+  D'ELIMINAR el contingut en memòria cau en `message_deleted` i `file_deleted`.
+- `epoch` anomena el registre d'esdeveniments al qual pertany aquest `seq`
+  ([§10.2](/parla/ca/docs/protocol/realtime/#the-log)).
+- `seq` és la posició del registre d'esdeveniments que reflecteix aquesta
+  instantània ([§10.2](/parla/ca/docs/protocol/realtime/#the-log)): la instantània
+  conté l'efecte de tots els esdeveniments fins a `seq` i de cap de posterior.
+  El client obre el sòcol d'esdeveniments amb `after={seq}` i no es perd res.

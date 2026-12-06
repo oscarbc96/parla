@@ -1,0 +1,464 @@
+---
+title: "Autenticació"
+description: "OAuth amb PKCE al navegador del sistema, testimonis, àmbits, sessions i altres credencials."
+---
+
+## 5.1 Flux [#flow]
+
+Codi d'autorització OAuth 2 amb PKCE per a un client natiu públic (RFC 6749,
+RFC 7636 amb `S256`, redirecció de bucle local RFC 8252, pràctica segons RFC 9700).
+
+0. El client obté les metadades de l'emissor (RFC 8414). Si l'amfitrió de
+   l'emissor difereix de l'adreça del servidor que l'usuari ha escrit, la
+   pantalla d'inici de sessió mostra aquest amfitrió abans que s'obri el navegador.
+1. El client escolta a `http://127.0.0.1:{random port}/callback` i obre
+   el navegador del sistema a l'`authorization_endpoint` de l'emissor amb `response_type=code`,
+   `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
+   `state` i `scope`.
+2. L'usuari inicia la sessió a les pàgines del servidor, pel mètode que
+   ofereixi el servidor (R2). El protocol no descriu aquestes pàgines.
+3. El navegador és redirigit a l'adreça de bucle local amb `code`, `state`
+   i `iss` (RFC 9207). El client HA DE comprovar que `iss` és igual a
+   `auth.issuer` i que `state` coincideix, i HA DE IGNORAR qualsevol altra petició
+   a l'escoltador (altres camins, un `state` incorrecte) sense acabar el flux.
+4. El client fa una petició POST a l'`token_endpoint` de l'emissor (`grant_type=authorization_code`,
+   `code`, `code_verifier`, `redirect_uri`, `client_id`, més `device_name`
+   i `device_kind`) i rep:
+
+```json
+{
+  "access_token": "...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "...",
+  "scope": "chat",
+  "device_id": "dev_01JD...",
+  "user_id": "u_01JD..."
+}
+```
+
+El servidor HA D'ACCEPTAR qualsevol port de bucle local per al client registrat
+(RFC 8252 [§7.3](/parla/ca/docs/protocol/workspace/)) i HA DE REBUTJAR les URI de redirecció que no siguin de bucle local per a aquest client.
+
+## 5.2 Testimonis [#tokens]
+
+- Els testimonis són opacs per al client. Els servidors són lliures de fer servir
+  cadenes aleatòries o testimonis signats.
+- El testimoni d'accés s'envia com a `Authorization: Bearer ...` a cada petició
+  HTTP i a la petició d'actualització del WebSocket. Mai no es posa en una URL.
+- Renovació: `grant_type=refresh_token`. Els testimonis de renovació roten a
+  cada ús; la reutilització d'un d'antic revoca el dispositiu (RFC 9700).
+- El `revocation_endpoint` de l'emissor (RFC 7009) tanca la sessió del dispositiu.
+- Quan un dispositiu, un usuari o una pertinença es revoca per qualsevol mitjà
+  (tancament de sessió, un administrador, un sistema d'aprovisionament), el
+  servidor HA DE REBUTJAR els seus testimonis d'accés de seguida i HA DE TANCAR
+  els seus sòcols d'esdeveniments oberts amb `4003`. Per tant, els testimonis
+  d'accés es comproven contra l'estat del servidor, o tenen una vida prou curta
+  perquè l'operador accepti el desfasament; el servidor de referència els comprova.
+- Els endpoints OAuth segueixen la RFC 6749 per als seus propis formats de
+  petició i error (`{"error": "invalid_grant", "error_description": ...}`); [§6.4](/parla/ca/docs/protocol/conventions/#errors)
+  no s'hi aplica. Un inici de sessió que el servidor refusa per motius de política
+  (per exemple, «useu l'inici de sessió de la vostra empresa») és un `invalid_grant` o
+  `access_denied` amb una descripció que el client mostra.
+- Un testimoni pertany a un usuari en una organització i cobreix tots els
+  espais de treball als quals pertany l'usuari allà.
+
+## 5.3 Àmbits [#scopes]
+
+| Àmbit          | Atorga                                                                                                          |
+| -------------- | --------------------------------------------------------------------------------------------------------------- |
+| `chat`         | Tot el que un membre pot fer al client                                                                          |
+| `admin`        | Endpoints d'administració ([§11](/parla/ca/docs/protocol/administration/)), encara limitats pel rol de l'usuari |
+| `read`         | Només lectura: el que `chat` pot llegir, sense canvis (`chat` l'inclou)                                         |
+| àmbits amb nom | Testimonis de bot i clients d'integració ([§5.3.1](/parla/ca/docs/protocol/authentication/#named-scopes))       |
+
+El client d'escriptori demana `chat admin`; el servidor atorga el que permet el
+rol de l'usuari i retorna l'àmbit atorgat.
+
+### 5.3.1 Àmbits amb nom (capacitat `named_scopes`) [#named-scopes]
+
+Els testimonis de bot, els clients d'integració i els testimonis d'accés personal
+porten àmbits amb nom de gra fi. El servidor els desa i els retorna pel nom; cada
+ruta a la qual pot arribar un testimoni comprova exactament un d'ells (o cap, per a
+la identitat i l'estat del propi sol·licitant), a partir d'una sola taula del
+servidor. Una crida fora dels àmbits del testimoni és `403 forbidden` amb
+`detail.scope` indicant l'àmbit que falta i el missatge
+`This token lacks the `\<scope>` scope.`; `admin` cobreix tots els àmbits.
+
+| Àmbit                                 | Permet                                                                                                                                                                       |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `history_read`                        | Missatges i fils de les converses on és el bot, i cercar-los                                                                                                                 |
+| `channels_read`                       | La llista de converses i les metadades de conversa, membres, marcadors, trucades, fluxos de treball                                                                          |
+| `channels_manage`                     | Crear, reanomenar, arxivar, definir el tema, afegir i treure membres, marcadors, allà on ho permeten els drets del bot                                                       |
+| `chat_write`                          | Publicar, editar i suprimir els seus propis missatges, missatges efímers, enquestes, enviaments programats, trucades, actuar en nom del seu propi compte i de bots           |
+| `reactions_read`, `reactions_write`   | Veure reaccions; afegir i treure les seves                                                                                                                                   |
+| `pins_read`, `pins_write`             | Veure els elements fixats; fixar i desfixar                                                                                                                                  |
+| `users_read`                          | El directori de membres i els perfils, sense adreces de correu electrònic                                                                                                    |
+| `users_email_read`                    | Adreces de correu electrònic en les càrregues de perfil (necessita `users_read` per llegir perfils)                                                                          |
+| `usergroups_read`, `usergroups_write` | Veure grups d'usuaris; crear-los i canviar-los, i els seus membres                                                                                                           |
+| `files_read`, `files_write`           | Veure i baixar fitxers i documents; pujar, canviar i suprimir fitxers                                                                                                        |
+| `documents_write`                     | Crear i canviar documents i fragments                                                                                                                                        |
+| `emoji_write`                         | Afegir i treure emoji personalitzat                                                                                                                                          |
+| `profile_write`                       | Canviar el perfil, l'estat, la presència, les preferències i la configuració del compte del propi sol·licitant                                                               |
+| `reminders_write`                     | Recordatoris                                                                                                                                                                 |
+| `emoji_read`                          | La llista d'emoji personalitzat                                                                                                                                              |
+| `dnd_read`                            | L'estat de no molestar dels membres                                                                                                                                          |
+| `commands`                            | Registrar i treure ordres i dreceres, respondre mitjançant handles de resposta                                                                                               |
+| `subscriptions`                       | Gestionar subscripcions d'esdeveniments (i cada esdeveniment necessita el seu àmbit de lectura, [§9.9.6](/parla/ca/docs/protocol/automation/#more-events-for-subscriptions)) |
+| `views_write`                         | Obrir formularis i vistes, definir la pàgina d'inici de l'aplicació                                                                                                          |
+| `workflow_steps`                      | Registrar passos de flux de treball, completar o fer fallar execucions, gestionar fluxos de treball                                                                          |
+| `lists_read`, `lists_write`           | Veure llistes i files; canviar-les                                                                                                                                           |
+
+**Noms.** Un testimoni o un client es crea amb els noms d'aquesta taula i, on
+es permet, `admin`, que a més comporta tots els àmbits `*_read` excepte
+`users_email_read`. Qualsevol altre nom, inclosos els àmbits d'inici de sessió `chat` i
+`read` de [§5.3](/parla/ca/docs/protocol/authentication/#scopes), és `400`. Cada tipus d'esdeveniment se subscriu amb el seu propi àmbit
+(`file_shared` necessita `files_write`, `link_shared` necessita `chat_write`).
+
+**Correus electrònics.** `email` apareix a les càrregues de perfil per a un
+testimoni només amb `users_email_read` (la sessió d'un membre sempre veu el que
+permet la configuració de l'espai de treball `hide_member_email`).
+
+**Estrenyiment.** `PATCH /bots/{id}` amb `scopes` i `PATCH
+/integrations/clients/{id}` amb `{ scopes }` conserven només els àmbits esmentats:
+cada testimoni viu del bot (de les instal·lacions del client) perd els altres de
+seguida, un testimoni que es queda sense cap es revoca, i una instal·lació
+conserva el que queda. Anomenar un àmbit que el bot o el client no té és `400`;
+afegir àmbits requereix l'aprovació de la instal·lació (un testimoni nou per part
+d'un propietari, o una instal·lació nova). Una subscripció el bot de la qual ja no
+té l'àmbit de lectura d'un esdeveniment deixa de rebre'l. Un testimoni que
+continua viu amb menys àmbits té els seus sòcols d'esdeveniments oberts tancats
+amb `4010` (es reconnecta, i la ruta del sòcol torna a comprovar
+`history_read`); el d'un testimoni revocat es tanca amb `4003`.
+
+**Encunyació.** Un testimoni (un testimoni personal amb `chat_write`, o el d'un
+bot) mai no encunya un testimoni de bot amb un àmbit que ell mateix no té: `403`
+amb `detail.scope` indicant el primer que falta (`admin` cobreix tots els àmbits
+però mai no es dóna a un testimoni de bot). La sessió d'una persona encunya
+qualsevol àmbit.
+
+**Què sent el sòcol d'esdeveniments d'un testimoni.** La ruta del sòcol necessita
+`history_read`; després, a un testimoni personal o de bot se li envien, en directe
+i quan reprèn, només els esdeveniments duradors que cobreixen els seus àmbits:
+missatges, fils, marcadors de lectura, esdeveniments desats, programats i de
+recordatori, activitat i plantilles necessiten `history_read`;
+`reaction_changed` `reactions_read`; converses, grups, marcadors, trucades,
+ordres i fluxos de treball `channels_read`; `member_updated` `users_read`;
+`dnd_changed` `dnd_read`; `emoji_changed` `emoji_read`; `user_groups_changed`
+`usergroups_read`; `pins_changed` `pins_read`; els esdeveniments de fitxers i
+documents `files_read`; els esdeveniments de llistes `lists_read`. L'estat del
+propi membre (esborranys, destacats, seccions, configuració de la barra lateral i
+de notificacions, preferències, trucades entrants, sol·licituds d'invitació)
+arriba a tots els testimonis. Els marcs efímers (escriptura,
+presència, estat de trucada) no es filtren.
+
+Els testimonis d'usuari d'aplicació (`parla_ut_`, [§9.13a](/parla/ca/docs/protocol/apps/#apps-acting-for-a-member)) tenen el seu propi conjunt d'àmbits.
+Instal·lar una aplicació en diversos espais de treball de l'organització no es fa
+per ara.
+
+## 5.4 Sessió [#session]
+
+`GET /v1/session` retorna qui és el testimoni i on pot anar. És la
+primera crida després de l'inici de sessió i després de cada arrencada.
+
+```json
+{
+  "user": { "id": "u_01JD...", "handle": "ada", "display_name": "Ada" },
+  "device_id": "dev_01JD...",
+  "scope": "chat admin",
+  "workspaces": [
+    {
+      "id": "w_01JD...",
+      "name": "Engineering",
+      "icon_url": null,
+      "role": "member"
+    }
+  ]
+}
+```
+
+El client crea una entrada d'espai de treball per element. `GET /v1/devices` llista
+els dispositius de l'usuari com a `{ id, name, kind, created, last_seen, current }`; `DELETE /v1/devices/{id}` en tanca la sessió d'un dispositiu.
+
+## 5.5 Altres credencials [#other-credentials]
+
+- **Testimonis d'accés personal** els crea un usuari a la configuració, porten un
+  àmbit i una caducitat opcional, i s'utilitzen com a testimonis de portador. No poden
+  obrir els endpoints OAuth. L'àmbit és `read` o `chat`; `admin` només si el
+  creador és administrador i la política `allow_admin_tokens` ho permet.
+- **Testimonis de desenvolupament** (`dev_tokens: true`): testimonis de portador
+  estàtics configurats al servidor, per a proves i treball local. El client ofereix un
+  camp «enganxa un testimoni» només quan el descobriment ho indica.
+- **Webhooks entrants** publiquen un missatge en una conversa:
+  `POST {webhook_url}` amb `text` o `content`. El missatge té
+  `kind: "webhook"`, el nom i la icona del propi webhook, i mai no té un usuari com a
+  autor. Les mencions `broadcast` es descarten tret que el webhook s'hagi creat
+  amb permís per fer-les servir. L'URL és un secret; els servidors HAURIEN D'ACCEPTAR també
+  el secret en una capçalera perquè quedi fora dels registres del proxy, i HAN DE deixar
+  que un administrador el roti.
+
+### 5.5.1 Testimonis d'accés personal [#personal-access-tokens]
+
+- **Àmbits.** Un testimoni d'accés personal porta un o més àmbits amb nom
+  ([§5.3.1](/parla/ca/docs/protocol/authentication/#named-scopes)) i pot portar `admin` (les crides d'administració de [§11](/parla/ca/docs/protocol/administration/), i
+  tota la resta; comporta tots els àmbits `*_read` excepte
+  `users_email_read`). Un nom desconegut és `400`. Una crida fora dels àmbits del testimoni és
+  `403 forbidden` amb `detail.scope` indicant l'àmbit que calia.
+- **Crides.** `POST /v1/me/tokens` pren `{ name, scopes, expires_in_s? }`
+  (nom d'1 a 100 caràcters, una vida de 60 s a 366 dies) i retorna
+  `201` amb `{ id, name, prefix, scopes, created, expires, last_used,
+token }`. `token` (`parla_pat_` i 43 caràcters aleatoris) es mostra un cop i
+  es desa només com a hash; `prefix` són els seus primers 13 caràcters, que no és
+  secret. `GET /v1/me/tokens` llista `{ items }` sense el secret;
+  `DELETE /v1/me/tokens/{id}` revoca (`204`; el testimoni d'un altre usuari és
+  `404`) i tanca els sòcols oberts del testimoni amb `4003`. Un testimoni no pot
+  crear ni revocar testimonis. Com a màxim 50 testimonis vius per usuari (`409`). Mentre
+  l'organització defineixi `session_lifetime_hours` ([§11](/parla/ca/docs/protocol/administration/)), un testimoni necessita un
+  `expires_in_s` no més llarg que aquesta vida (`400` altrament) i la
+  contrasenya del sol·licitant a `password` (o, per a un compte sense contrasenya, un
+  `code` de segon factor; `403` si és incorrecte). Un compte sense cap de les dues (inicia la sessió
+  amb una clau d'accés o un codi enviat per correu) es demostra amb un inici de sessió, per qualsevol mètode,
+  o amb una confirmació de contrasenya en els darrers deu minuts; si no, `403`, de manera
+  que una sessió a punt d'acabar no pugui deixar un testimoni que sobrevisqui al límit. Els testimonis de bot i
+  d'integració els creen els administradors a les seves pròpies rutes i no s'hi veuen
+  afectats.
+- **Testimonis d'administrador.** `admin` necessita un creador que sigui propietari o administrador d'algun
+  espai de treball (`403`, `detail.scope` `admin`) i la configuració de l'organització
+  `allow_admin_tokens`, desactivada per defecte (`403`, `detail.policy`
+  `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (propietaris de l'organització,
+  àmbit `admin`) llegeixen i canvien `{ allow_admin_tokens, members_create_workspaces, email_code_sign_in }`. Un testimoni és tan fort com el seu usuari: el
+  testimoni d'administrador d'un administrador degradat deixa de funcionar per a les crides d'administració.
+- **Caducitat i revocació** responen `401 token_expired` i `401
+token_revoked`, també quan el propietari està desactivat. `last_used` es
+  registra com a màxim un cop per hora, així que és exacte fins a l'hora.
+
+### 5.5.1a Claus d'accés [#passkeys]
+
+Els servidors que ofereixen `passkey` a `auth.methods` (només en un context segur)
+admeten credencials WebAuthn de l'usuari que ha iniciat la sessió. Tots els camps binaris són
+base64url sense farciment. No disponible per als testimonis d'accés personal.
+
+- `POST /v1/me/passkeys/options` retorna `{ challenge, public_key }`, les
+  opcions per a `navigator.credentials.create` (`public_key.challenge` és igual a
+  `challenge`). El desafiament és d'un sol ús, viu uns dos minuts i està
+  lligat al dispositiu del testimoni que fa la crida.
+- `POST /v1/me/passkeys` pren `{ id, client_data_json,
+attestation_object, name? }` i respon `201` amb `{ id, name, created,
+last_used, user_verified }`. Només s'accepten l'atestació `none` i ES256;
+  el servidor comprova el desafiament, l'origen i l'identificador de part de confiança i exigeix
+  verificació de l'usuari. `401` per a una cerimònia fallida, `409` quan l'identificador de credencial
+  ja està registrat, `413` `too_large` més enllà de 20 claus d'accés per usuari.
+- `GET /v1/me/passkeys` llista `{ items }`; `PATCH /v1/me/passkeys/{id}` amb
+  `{ name }` reanomena; `DELETE /v1/me/passkeys/{id}` elimina (`204`, `404`
+  per a la d'un altre usuari, `409` quan és l'única manera d'iniciar la sessió).
+- `POST /v1/me/passkeys/link` retorna `{ url, expires_in_s }`: un enllaç
+  d'un sol ús (vàlid 2 minuts) a una pàgina del navegador que gestiona les claus d'accés.
+- Registrar una clau d'accés (`POST /v1/me/passkeys/options`, `POST
+/v1/me/passkeys`) i encunyar l'enllaç necessiten un inici de sessió recent: el dispositiu
+  va iniciar la sessió, o `POST /v1/me/reauth` amb `{ password }` va reeixir, en els
+  darrers 10 minuts; si no, `403 forbidden`. `reauth` respon `204`, `403`
+  per a una contrasenya incorrecta (compta com a intent fallit), i es refusa per als
+  testimonis d'accés personal. Quan el servidor pot enviar correu, s'envia un correu al propietari
+  sempre que s'afegeix una clau d'accés. Quan la taula de cerimònies pendents és plena de
+  cerimònies vives, les opcions noves són `503 unavailable` (no s'expulsa cap cerimònia pendent).
+- L'inici de sessió amb una clau d'accés passa a les pàgines del navegador del servidor, no a
+  l'API (`POST /webauthn/options`, `POST /webauthn/assert`); una asserció de clau d'accés
+  amb verificació de l'usuari és un inici de sessió complet i satisfà un segon factor.
+  A un compte que té qualsevol segon factor, un autenticador confirmat o una
+  clau d'accés, se li demana un segon pas després de la contrasenya o d'un codi enviat per correu
+  (l'autenticador o el codi de recuperació, o una clau d'accés); una contrasenya sola mai no
+  dóna una sessió a aquest compte.
+
+### 5.5.2 Administració de webhooks [#webhook-administration]
+
+- `POST /v1/workspaces/{w}/webhooks` pren `{ conversation, name,
+avatar_file?, can_broadcast? }` i retorna `201` amb `{ id,
+conversation, name, avatar_url, can_broadcast, created_by, created,
+last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) es mostra un cop,
+  en crear-lo i en rotar-lo. `GET` llista `{ items }` sense l'URL (un administrador
+  veu tots els webhooks de l'espai de treball, un membre els seus); `PATCH
+.../{id}` reanomena; `DELETE .../{id}` revoca (`204`); `POST
+.../{id}/rotate` emet un secret nou i l'URL antic deixa de funcionar de seguida.
+- Crear-ne necessita `policies.can.create_webhooks` (els administradors per defecte;
+  `403`, `detail.policy` `create_webhooks`) i una conversa que el creador
+  pugui veure (`404` altrament; un canal, no una conversa directa o de grup,
+  `400`; una conversa arxivada, `409`). Només un administrador pot definir `can_broadcast`.
+  `avatar_file` és un dels fitxers pujats pel creador.
+- **Publicació.** `POST {api_url}/v1/hooks/{id}/{secret}`, o `POST
+{api_url}/v1/hooks/{id}` amb el secret a `Authorization: Bearer` o
+  `X-Parla-Webhook-Secret`, amb `{ text }` o `{ content }` (text enriquit). No
+  hi intervé cap testimoni d'usuari. Un secret desconegut, incorrecte o revocat és `404
+not_found` (els casos no es distingeixen); un cos que supera el límit del servidor
+  (64 KiB per defecte) és `413 too_large`; una conversa arxivada és `409
+conflict`; un webhook per sobre del seu propi límit de freqüència és `429` ([§6.7](/parla/ca/docs/protocol/conventions/#rate-limits)). El resultat
+  és `201` amb `{ conversation, ts, uuid }`. Sense `can_broadcast`, un
+  `broadcast` en línia es publica com a text pla `@channel` i no menciona
+  ningú. Un webhook publica com a creador seu: un canal la regla de publicació del qual és
+  `admins`, `managers` o `list` el refusa (`403`, `detail.policy` `post`)
+  tret que el seu creador hi pugui publicar. El cos també pot portar `thread_root`
+  (el `ts` d'un missatge de la mateixa conversa; el `ts` d'una resposta indica l'arrel
+  del seu fil; un de desconegut és `404` i no es publica res), cosa que converteix
+  la publicació en una resposta en aquest fil, i el nom i la icona d'aquesta publicació
+  (`display_name`, `icon_emoji`, [§9.9.8](/parla/ca/docs/protocol/automation/#messages-of-apps)). Tots dos necessiten `app_message_blocks`.
+  Una publicació de webhook és d'una aplicació: també pot portar `metadata { event_type,
+payload }` amb les regles, l'emmagatzematge i la visibilitat de [§9.9.8](/parla/ca/docs/protocol/automation/#messages-of-apps) (8 KiB, `400`
+  altrament), i una publicació amb metadades emet `message_metadata_posted`.
+
+## 5.6 Fallada [#failure]
+
+`401` amb el codi d'error `token_expired` significa renovar i tornar-ho a provar un cop.
+`401` amb `token_revoked` o una renovació fallida significa que la sessió s'ha acabat:
+el client descarta els testimonis i mostra l'inici de sessió per a aquell servidor.
+
+## 5.7 Regles de l'emissor [#issuer-rules]
+
+On RFC 6749, RFC 7636, RFC 8252, RFC 9207 i RFC 9700 deixen una tria,
+l'emissor es comporta així. Un servidor POT ser més estricte, mai més lax.
+
+- **Metadades** (RFC 8414). Amb un emissor que té un camí (`https://h/parla`)
+  les metadades són a `https://h/.well-known/oauth-authorization-server/parla`
+  (el segment well-known va entre l'amfitrió i el camí); un servidor també POT
+  respondre a `{issuer}/.well-known/oauth-authorization-server`. Anomena
+  `authorization_endpoint`, `token_endpoint`, `revocation_endpoint`,
+  `response_types_supported: ["code"]`,
+  `grant_types_supported: ["authorization_code", "refresh_token"]`,
+  `code_challenge_methods_supported: ["S256"]`,
+  `token_endpoint_auth_methods_supported: ["none"]` i
+  `authorization_response_iss_parameter_supported: true`.
+- **URI de redirecció.** Per al client d'escriptori: `http://127.0.0.1:{port}/{path}`
+  amb qualsevol port i qualsevol camí (sense userinfo, sense fragment), o una URI d'ús privat
+  que el servidor hagi registrat, comparada exactament. `localhost`, altres
+  amfitrions, `https` i tota la resta es refusen. Quan el client o la
+  URI de redirecció no són acceptables, el servidor mostra una pàgina d'error i mai no
+  redirigeix (RFC 6749 4.1.2.1). Qualsevol altre error (`state` absent,
+  desafiament absent o que no sigui `S256`, àmbit desconegut, un `response_type` diferent
+  de `code`) és una redirecció a la URI de redirecció (vàlida) amb `error`,
+  `error_description`, `state` quan hi és, i `iss`.
+- **Codis** són d'un sol ús, vàlids durant 60 segons, lligats al client, a la
+  URI de redirecció i al desafiament, i es consumeixen amb el primer intent de bescanvi
+  encara que falli. Un segon bescanvi revoca el dispositiu que el
+  primer va crear i en tanca els sòcols.
+- **Endpoint de testimonis.** El cos de la petició és
+  `application/x-www-form-urlencoded`. Les respostes porten
+  `Cache-Control: no-store` i `Pragma: no-cache`. `device_name` i
+  `device_kind` són indicacions opcionals, desades per a la llista de dispositius. L'`scope` atorgat
+  és el sol·licitat reduït al que permet el rol de l'usuari.
+  Les fallades són `invalid_request`, `invalid_client` (`client_id` desconegut),
+  `invalid_grant` (codi o testimoni de renovació incorrecte, consumit, caducat o que no coincideix;
+  verificador incorrecte) i `unsupported_grant_type`. Masses fallades des d'una
+  adreça responen `429 rate_limited` amb `Retry-After`.
+- **Testimonis.** Els testimonis d'accés són opacs i viuen una hora; els testimonis de renovació
+  són opacs i roten a cada ús. Presentar un testimoni de renovació que ja s'havia
+  rotat revoca el dispositiu (tota la família) i en tanca els
+  sòcols. Una renovació correcta invalida el testimoni d'accés anterior.
+- **Revocació** (RFC 7009) respon `200` per a qualsevol testimoni, conegut o no, i
+  revoca el dispositiu al qual pertany el testimoni, sigui quin sigui el tipus de testimoni.
+- **Sessió del navegador.** Les pàgines d'inici de sessió del servidor mantenen la seva pròpia cookie
+  (`HttpOnly`, `SameSite=Lax`, `Secure` excepte per a un origen `http` de bucle local,
+  amb abast al camí de l'emissor). No és una credencial de l'API i se substitueix
+  quan canvia l'usuari que ha iniciat la sessió. Cada enviament de formulari porta un testimoni
+  anti-falsificació lligat a aquesta sessió. Les pàgines envien `Content-Security-Policy` amb
+  `default-src 'none'` i `frame-ancestors 'none'`, `Referrer-Policy:
+no-referrer`, i no contenen cap script ni cap recurs de tercers.
+- **Limitació de ritme.** Els inicis de sessió fallits s'alenteixen per compte i per adreça
+  amb retrocés exponencial, responent `429` i `Retry-After`. Un compte
+  desconegut és indistingible d'una contrasenya incorrecta en el cos, l'estat i el
+  temps de resposta.
+- **Sòcols.** Revocar un dispositiu tanca els seus sòcols amb `4003`. Un sòcol
+  obert amb un testimoni d'accés es tanca amb `4001` quan aquest testimoni caduca,
+  sense que el client hagi d'enviar res.
+
+## 5.8 Sessions i seguretat del compte [#sessions-and-account-security]
+
+Totes aquestes crides necessiten un testimoni de portador; els testimonis de només `read` no poden canviar res.
+
+| Crida                                        | Notes                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me/sessions`                        | `{ "items": [{ id, name, kind, created, last_used, current }] }`; `last_used` s'arrodoneix cap avall a cinc minuts. `GET /v1/devices` és la mateixa llista amb `last_seen` ([§5.4](/parla/ca/docs/protocol/authentication/#session))                                                                                               |
+| `DELETE /v1/me/sessions/{id}`                | Tanca una sessió (`204`) i acaba els inicis de sessió del navegador de l'usuari; la sessió d'un altre usuari és `404`. Necessita un àmbit d'escriptura. `DELETE /v1/devices/{id}` és la mateixa crida                                                                                                                              |
+| `DELETE /v1/me/sessions[?keep_current=true]` | Tanca la sessió de l'usuari a tot arreu (`204`): cada sessió, inici de sessió del navegador i testimoni d'accés personal s'acaben, i els seus sòcols es tanquen amb `4003`. Necessita un àmbit d'escriptura                                                                                                                        |
+| `POST /v1/me/password`                       | `{ current_password, new_password }` (`204`); el mínim és de 10 caràcters, les contrasenyes molt habituals es refusen (`400`, `detail.field`), una contrasenya actual incorrecta és `403`, i es tanquen qualsevol altra sessió, inici de sessió del navegador i testimoni d'accés personal (els seus sòcols es tanquen amb `4003`) |
+| `POST /v1/me/email`                          | `{ email, password?, code? }` demana canviar l'adreça del propi sol·licitant (`204`, [§9.60.7](/parla/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                                             |
+| `GET /v1/me/totp`                            | `{ enabled, recovery_codes_left }`                                                                                                                                                                                                                                                                                                 |
+| `POST /v1/me/totp`                           | `{ password }` inicia l'alta: `{ secret, otpauth_uri }` (RFC 6238: SHA-1, sis dígits, 30 s)                                                                                                                                                                                                                                        |
+| `POST /v1/me/totp/confirm`                   | `{ code }` l'activa i retorna `{ recovery_codes }` (deu, mostrats un cop). Un codi s'accepta dins d'un pas a cada costat i un pas s'accepta una vegada                                                                                                                                                                             |
+| `DELETE /v1/me/totp`                         | `{ password, code }` (un codi o un codi de recuperació) el desactiva                                                                                                                                                                                                                                                               |
+
+Les invitacions pertanyen a les crides d'administració de [§11](/parla/ca/docs/protocol/administration/), sota un espai de treball:
+`POST /v1/workspaces/{w}/admin/invites` pren `{ role?: member | admin |
+guest, email?, expires_in_s?, max_uses?, conversations?: [ids],
+guest_kind?: multi | single, message?, guest_expires? }` i retorna `201` amb la
+invitació i, un cop, el seu `url` (`{issuer}/invite/{token}`) i `emailed`;
+`GET` llista les invitacions vives (`{ items }`, sense urls); `DELETE .../{id}` en revoca
+una (`204`). Necessiten l'àmbit `admin` i el rol `owner` o `admin`. Una
+invitació amb una adreça és d'un sol ús per defecte i fixa l'adreça del compte;
+un enllaç sense adreça permet 100 usos. Les invitacions caducades, revocades i esgotades
+responen `410` a la seva pàgina.
+
+**Reenviar una invitació (`invite_resend`).** `POST /v1/admin/invites/{id}/resend`
+(sense cos; els mateixos drets que crear aquella invitació) substitueix el testimoni de la invitació
+per un de nou d'un sol ús, torna a iniciar la seva caducitat i retorna `200`
+amb la invitació com en crear-la: `{ id, workspace, email, role, expires,
+max_uses, uses, created, conversations, guest_kind, url, emailed }` (el nou
+`url` es mostra un cop; una invitació amb una adreça es torna a enviar per correu quan el
+servidor envia correu; la invitació conserva la vida amb què es va fer, mesurada una vegada
+i mantinguda (els reenviaments repetits mai no l'allarguen), i un membre a qui
+la política `invite_workspace` permet convidar només reenvia les seves pròpies invitacions; `403`
+altrament). L'enllaç antic deixa de funcionar de seguida. `409 conflict` per a una
+invitació revocada, esgotada o caducada (una invitació caducada
+mai no es reviu, ni tan sols per un administrador), `404` per a un id desconegut, `403` per a un
+sol·licitant que no pot convidar amb aquell rol, i `429 rate_limited` (amb
+`Retry-After`) quan la invitació es va reenviar fa menys de 60 segons.
+
+**Invitacions que anomenen converses, i tipus de convidat.** `conversations` és una
+llista d'un màxim de 20 identificadors de canal o canal privat (`400` més enllà d'això o per a una
+conversa directa; els identificadors repetits es fusionen). L'invitant ha de poder
+afegir-hi persones: ser-ne membre (un administrador també pot anomenar un canal públic
+on no és; un canal privat que l'invitant no pot veure és `404`), el
+permís `invite` ([§11](/parla/ca/docs/protocol/administration/)) per a un canal privat (`403` amb `detail.policy`),
+i que no estigui arxivat (`409`). Acceptar afegeix el nou membre a aquestes
+converses, a més dels canals per defecte; per a una invitació de **convidat** que
+anomena converses, el convidat només s'uneix a aquestes i no a les per defecte. Un convidat
+té un `guest_kind`: `multi` (el per defecte: qualsevol conversa a la qual un membre afegeix
+el convidat) o `single` (exactament una conversa; la invitació n'ha d'anomenar exactament
+una, `400` altrament, i `guest_kind` és `400` en qualsevol altre rol). Un
+convidat d'una sola conversa es refusa (`403`) a tots els camins que l'afegirien
+a una altra conversa (afegir membres, crear una conversa amb ell, una
+conversa directa) fins que un administrador el converteixi amb `PATCH
+/admin/members/{u} { guest_kind: "multi" }`; convertir un convidat a `single`
+necessita que el convidat sigui en com a màxim una conversa (`409` altrament) i conserva aquella. Un canvi de rol reinicia el tipus a `multi`. `guest_expires` funciona com per a
+cada convidat. Les invitacions llisten `conversations` i, per als convidats, `guest_kind`;
+`GET /admin/members` mostra `guest_kind` per als convidats. Una invitació comporta els mateixos
+límits quan l'accepta una persona que ha iniciat la sessió (`POST /v1/invites/accept`) que quan
+ho fa un compte nou: el tipus de convidat, les converses anomenades i cap canal
+per defecte per a un convidat de converses anomenades. Cada conversa anomenada es
+torna a comprovar en l'acceptació contra el que el creador pot fer llavors (encara
+membre d'un canal privat i amb la política `invite`, el canal no
+arxivat ni convertit en directe); una que falla s'omet, i una invitació `single`
+sense cap que quedi és `410`.
+
+**Desactivar el teu propi compte.** `POST /v1/me/deactivate` amb `{ password,
+code? }` (la contrasenya una altra vegada, i un codi o codi de recuperació quan el compte té
+un autenticador; un valor incorrecte és `403`; un testimoni d'accés personal és `403`)
+desactiva el sol·licitant (`204`) amb els efectes de [§9.1](/parla/ca/docs/protocol/people/): sessions, inicis de sessió del navegador
+i testimonis s'acaben i els sòcols es tanquen amb `4003`. És `409` per al
+darrer propietari o propietari principal d'un espai de treball i per al darrer propietari de l'organització:
+transfereix la propietat primer. Un administrador pot reactivar el compte.
+
+Un servidor sense usuaris ofereix la configuració del primer propietari a `{issuer}/setup`: un
+testimoni de configuració d'un sol ús (imprès al registre del servidor, o configurat) obre un
+formulari que crea el primer espai de treball i el seu propietari, una vegada. El registre obert
+(`{issuer}/signup`) només existeix quan l'organització l'habilita, pot estar
+limitat a dominis de correu, i verifica l'adreça amb un codi enviat per correu
+quan el servidor pot enviar correu. **Inici de sessió amb codi per correu** (`{issuer}/signin/code`,
+mètode `email_code` a `auth.methods`) només existeix quan el servidor pot enviar
+correu i la configuració d'organització `email_code_sign_in` és `true` (per defecte `false`; la defineixen els propietaris de l'organització amb `PATCH /v1/admin/org`, no per espai de treball) i s'utilitza l'inici de sessió integrat (l'inici de sessió amb contrasenya està activat i cap altre autenticador el substitueix): la pàgina demana una adreça, envia per correu un codi de sis dígits que viu 10
+minuts i funciona una vegada, i inicia la sessió de qui l'introdueix. El codi es desa
+només com a hash; s'accepten com a màxim cinc entrades incorrectes per codi, i les peticions
+es limiten per adreça i per client com els codis de registre. La pàgina
+respon el mateix per a una adreça que no té compte (no s'envia cap correu), així que
+no revela qui en té. Un compte amb un segon factor ([§5.8](/parla/ca/docs/protocol/authentication/#sessions-and-account-security)) encara ha
+de passar-lo. `auth.methods` llista `email_code` només quan el mètode està
+disponible; el servidor pot afegir altres valors per a mètodes que proporciona una extensió. El restabliment de contrasenya per enllaç enviat per correu
+(`{issuer}/reset`) només existeix quan el servidor pot enviar correu; un restabliment
+tanca la sessió de l'usuari a tot arreu, testimonis d'accés personal inclosos.

@@ -1,0 +1,288 @@
+---
+title: "Administration"
+description: "The admin surface in the core protocol: members, invites, channels, exports and workspaces."
+---
+
+A small admin surface is part of the core protocol so a self-hosted team can
+be run from the client. All calls need scope `admin` and a sufficient role.
+
+| Call                                                                                                    | Notes                                                                                                     |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `GET`/`PATCH /settings`                                                                                 | Workspace name, icon, and the writable policies of [§7.2](/parla/docs/protocol/workspace/#bootstrap)      |
+| `GET /admin/members?cursor=`, `PATCH /admin/members/{u}`                                                | Role, deactivate, reactivate                                                                              |
+| `GET`/`POST /admin/invites`, `DELETE /admin/invites/{id}`                                               | Invite links and email invites                                                                            |
+| `POST /admin/members/{u}/sign-out`, `POST /admin/members/{u}/force-password-reset`                      | Sign-in controls (below)                                                                                  |
+| `GET /admin/members.csv`                                                                                | The member list as CSV                                                                                    |
+| `GET /admin/conversations`                                                                              | Every channel of the workspace ([§11](/parla/docs/protocol/administration/), Channel list)                |
+| `POST /workspaces/{w}/exports`, `GET .../exports`, `GET .../exports/{id}`, `POST .../exports/{id}/link` | The workspace's public data as an archive ([§11](/parla/docs/protocol/administration/), Workspace export) |
+| `GET /v1/admin/workspaces`, `POST /v1/admin/workspaces`                                                 | Organisation owners                                                                                       |
+
+Paths are under `/v1/workspaces/{w}` unless they start with `/v1`. Every
+change is one transaction that also appends its events.
+
+**Roles and ownership.** `PATCH /admin/members/{u}` takes any of `{ role:
+owner | admin | member | guest, guest_expires: time | null, deactivated }`
+and returns the member. The rules are those of [§7.1](/parla/docs/protocol/workspace/#objects): `403` when the actor's
+role does not allow the change (including any change to the primary owner),
+`400` for an unknown role, `404` for a non-member. A role change sends
+`member_updated` to the workspace and `policies_changed` (the person's own,
+refreshed policies) to that person. `POST /admin/transfer-ownership` with `{
+user_id }` (primary owner only; the target must be an active member who is
+not a guest) makes the target an owner and the primary owner; the previous
+primary owner stays an owner. `POST /leave` leaves the workspace (`204`); the
+last owner and the primary owner get `409` until ownership is transferred.
+
+**Members.** `GET /admin/members?role=&status=&query=&limit=&cursor=` lists
+`{ items, next_cursor }` in join order (limit 50, at most 200), each `{ id,
+handle, display_name, email, role, status, joined, guest_expires,
+primary_owner }`; `status` is `active` or `deactivated`, `query` matches the
+handle, display name or email. `DELETE /admin/members/{u}` removes someone
+from the workspace (`204`): they leave its conversations and groups, their
+sockets on it close with `4003`, the others get `member_updated` with
+`deleted: true` and `conversation_updated` for each conversation they were
+in. Removing yourself is `400` (use `/leave`); an admin cannot remove an
+admin or an owner; only the primary owner removes an owner. Deactivation
+([§9.1](/parla/docs/protocol/people/)) is organisation-wide; removal is per workspace. A guest whose
+`guest_expires` has passed is no longer a member from that moment (calls
+answer `404`); the membership is removed, with its events, at the guest's own
+next authenticated request (`401 token_revoked` when it was their last
+workspace), or by the next administration call.
+
+**Second factor reset and people in no workspace.**
+`POST /admin/members/{u}/reset-second-factor` (`204`, scope `admin`, under the
+account rule above) removes the member's authenticator, recovery codes and
+passkeys and ends their sessions, devices and tokens in one write, mails them, and logs
+`second_factor_reset`. Removing someone from their last workspace (by an admin, by leaving, or
+because a guest expired) ends their sessions, devices, tokens and push
+registrations in the same write and closes their sockets. The account stays
+active, keeps its password and may sign in again (it then sees no workspace);
+deactivate it to block sign-in.
+Organisation owners act on accounts without naming a workspace:
+`GET /v1/admin/accounts?in_no_workspace=true&limit=&cursor=` lists the people
+in no workspace (`{items: [{id, handle, display_name, email, deactivated}],
+next_cursor}`, at most 200 per page), and
+`POST /v1/admin/accounts/{u}/sign-out`, `/deactivate`, `/reactivate` and
+`/reset-second-factor` (`204`) act as the workspace routes do. They need scope
+`admin` and an organisation owner (`403` otherwise), `404` for an unknown
+account or a bot, `403` for deactivating oneself or the primary owner of a
+workspace.
+
+**Sign-in controls.** `POST /admin/members/{u}/sign-out` (`204`) ends every
+browser sign-in, device session and personal access token of the member,
+closes their sockets (`4003`) and leaves the account active: they sign in
+again as usual. `POST /admin/members/{u}/force-password-reset` (`204`) marks
+the account: at its next sign-in, once the password (and a second factor, if
+any) is right, the person is taken to the password reset form instead of
+getting a session, and the mark ends when a new password is set. Both need
+scope `admin` and the role `owner` or `admin`, and an admin cannot act on a
+member of a higher rank (`403`; an owner or an admin acts on peers, an admin
+never on an owner), `404` for a non-member. What an action reaches decides who may do it
+(`403` otherwise; the `admin` scope and the role `owner` or `admin` are always
+needed):
+
+| Action                                                  | Reaches        | Who may                                                                                                                                        |
+| ------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Change someone's role here                              | this workspace | an admin or owner of this workspace who outranks the target here; admins change only members and guests, only the primary owner changes owners |
+| Remove someone from here                                | this workspace | the same ranks here; only the primary owner removes an owner                                                                                   |
+| Guest expiry and guest kind                             | this workspace | the same ranks here                                                                                                                            |
+| Change someone's address                                | the account    | an organisation owner, or an admin of this workspace who outranks the target in every workspace the target is in                               |
+| Force a password reset                                  | the account    | the same as an address change                                                                                                                  |
+| Sign someone out everywhere                             | the account    | the same as an address change                                                                                                                  |
+| Deactivate or reactivate the account                    | the account    | the same as an address change (never the primary owner of a workspace)                                                                         |
+| Edit the account profile (name, title, pronouns, phone) | the account    | the same as an address change                                                                                                                  |
+| Reset someone's second factor                           | the account    | the same as an address change                                                                                                                  |
+
+"Outranks" is a strictly higher rank; equals never act on each other's
+account (two owners, or two admins: an owner cannot change the address of,
+reset or deactivate another owner). A workspace where the actor is not a member
+never covers the target: if the target is in one, only an organisation owner
+may change the account. The primary owner of any workspace is out of reach of
+every account action except an organisation owner's, whichever workspace the
+action is taken from. Being the primary owner of a workspace adds no power over
+accounts. An organisation owner acts on anyone except another organisation
+owner: an organisation owner's account is recovered with the command line only
+(both route families answer `403`). Nobody removes an organisation owner
+from their last workspace (`403`); roles inside a workspace stay editable.
+Workspace-scoped actions never depend on
+ranks elsewhere. Forcing a
+reset also ends the member's sessions, devices and tokens and closes their
+sockets, and a passkey sign-in leads to the reset form like a password one.
+An account whose only way in is a passkey (no password) is not locked out: the
+reset form lets the person choose a first password, which ends the mark, and
+the passkey keeps working. Two organisation settings, written
+by organisation owners with `PATCH /v1/admin/org`: `require_two_factor`
+(default false) makes every member without a second factor (a confirmed
+authenticator or a passkey) wait at an enrolment step: after sign-in their
+token works only for `GET /v1/session`, `/v1/me/totp`, `/v1/me/passkeys`,
+`/v1/me/reauth`, `/v1/me/password`, `/v1/me/sessions`, `/v1/devices` and the
+organisation settings, and every other call is `403` with `detail.policy`
+`require_two_factor`; bots are not held. Turning it on also closes the open
+sockets of members without a second factor (`4003`). Turning it on is `409` unless the
+owner doing it has a second factor already, nobody may turn off their last
+factor while it is on (`409`), and an owner who is held can still turn the
+setting off. `session_lifetime_hours` (`null`, or 1 to 2160; `400` otherwise)
+sets how long a browser sign-in lasts and how long a device session's refresh
+token lives, replacing the server's configured values for sign-ins and
+refreshes made afterwards; `null` restores them. With it set, a device
+session ends that long after the sign-in however often it refreshes.
+
+**Member list as CSV.** `GET /admin/members.csv?role=&status=&query=` (scope
+`admin`, an owner or admin) streams the member list a page at a time as
+`text/csv` with the columns `id, handle, display_name, email, role, status,
+joined, guest_expires, guest_kind` (CRLF line ends, cells with a comma, quote
+or line break quoted). A cell that starts with `=`, `+`, `-`, `@`, a tab or a
+carriage return is prefixed with `'` so a spreadsheet does not run it as a
+formula. The `email` column is there because the caller is an admin.
+
+**Channel list.** `GET /admin/conversations?query=&kind=&archived=&sort=&order=&cursor=&limit=`
+(capability `admin_channels`; scope `admin`, role `owner` or `admin`, `403`
+otherwise) lists every channel of the workspace, public, private and archived,
+whether or not the caller is in it. Items are `{ id, name, kind (channel or
+private), topic, archived, is_general, member_count, creator, created,
+last_activity, is_member }`; `last_activity` is the time of the newest message
+and absent for an empty channel. `query` is a case-insensitive substring of the
+name or topic; `kind` is `all` (default), `public` or `private`; `archived` is
+`include` (default), `exclude` or `only`; `sort` is `name` (default,
+ascending), `members`, `created` or `activity` (the last three newest or
+largest first), reversed by `order=asc|desc`; anything else is `400`. Paging
+is as in the channel browser ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)), default 50, at most 200 (with
+`sort=members` a page may repeat or skip a channel when counts change between
+pages). Direct and group
+conversations are never listed. Listing a private channel shows its name,
+numbers and members, never its messages: an admin who is not a member still
+gets `404` for its history, files and search. Through the existing routes and
+with the admin scope, an admin who is not in a public or private channel may
+rename it, archive and unarchive it, delete it, read its member list
+(`GET .../members`), add people (`POST .../members`, for a private channel the
+`invite` permission applies; only a member of a private channel adds anyone
+to it, whatever their role: an administrator outside it gets `403`, because
+they could otherwise read its history through a bot or a second account) and remove people (`DELETE .../members/{u}`, never
+someone of higher rank and never from the general channel); each leaves the
+usual system message in the channel.
+
+**Export routes.** Exports are jobs. `POST /v1/admin/exports` (organisation
+owners, scope `admin`) starts an export of the whole organisation or of one
+`workspace`; `POST /v1/me/export` starts one of the caller's own data (a token needs
+`history_read`, and `files_read` unless the body says `no_files`; its link call
+the same; the route's `profile_write` alone is not enough);
+`POST /workspaces/{w}/exports` starts the **workspace export** for an owner or
+admin of that workspace (scope `admin`; `403` otherwise). Bodies take
+`no_files` and `since` (microseconds or an RFC 3339 time); a workspace export
+ignores any `workspace` in the body. All answer `202` with `{ id, state:
+"queued", scope }`. `GET` on the collection (the caller's own, newest first,
+50 at most) and on `.../{id}` give `{ id, scope, state (queued, running, done or
+failed), created, finished, size, error }`, and `POST .../{id}/link` on a
+finished export answers `{ url, expires_at, single_use }`: the URL (under
+`/v1/exports/download/`) needs no sign-in, works once for ten minutes and
+serves the tar archive of `server/docs/archive-format.md`. Only one export of
+a person runs at a time (`409`). Daily limits per person and kind: 10 for the
+organisation, 1 for the member's own data, 3 per workspace for workspace
+exports (`429`, `detail.retry_after_s`). The workspace export holds the
+workspace's **public data only**: its members and groups, public channels with
+their messages, reactions, pins, bookmarks, files and attached documents and
+lists, custom emoji and the workspace settings. It never holds private channels,
+direct or group conversations, their files, or the organisation settings;
+`manifest.scope.public_only` is `true`. It carries no member's synced
+preferences or VIP list, only the custom fields the workspace defines, no
+per-member conversation state (`conversation_members` records hold the
+conversation, the user, `joined` and `role`, without read position, muting or
+notification levels), no
+conversation id of a private channel (a guest's bound conversation, a user
+group's default channels, the source of a forwarded message) and no file or
+document of a private conversation. The full export of private
+conversations stays with the organisation owner.
+
+**Overview.** `GET /admin/overview` returns `{ members, deactivated, guests,
+conversations, archived_conversations, messages, pending_invites, storage }`
+(counts only; `storage` is as `GET /storage`).
+
+**Settings.** `GET /settings` (any member) and `PATCH /settings` (an
+administrator, scope `admin`) work on one object; absent fields stay,
+`null` clears the clearable ones, and a patch that fails changes nothing:
+
+| Field                                                                                              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `icon_file` (an uploaded file of the admin, or `null`), `description`                      | Sent as `workspace_updated` (`description` is only in settings); `icon_url` is read-only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `profile_fields`                                                                                   | Custom profile fields ([§9.1](/parla/docs/protocol/people/))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `default_channels`                                                                                 | Public channels new members join (the general channel always is one)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `allowed_email_domains`, `open_signup`                                                             | Sign-up of the organisation: the domains that may sign up, and whether sign-up is open                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `permissions`                                                                                      | Per policy, who may: `members`, `admins` or `owners` (a guest never may). Keys: `create_channel`, `create_private`, `invite` (to private channels), `invite_workspace`, `archive`, `manage_user_groups`, `add_emoji`, `create_webhooks`, `create_bots`, `create_workflows` ([§9.11](/parla/docs/protocol/workflows/#workflows)), `install_integrations` ([§9.13](/parla/docs/protocol/apps/#installable-integrations)), `use_broadcast`, `pin`, `set_conversation_retention` ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)). Defaults: `admins` for `invite_workspace`, `manage_user_groups`, `create_webhooks`, `create_bots`, `create_workflows` and `install_integrations`, `members` for the rest except `set_conversation_retention`, which is `admins` |
+| `edit_own`, `delete_own`                                                                           | May authors edit and delete their own messages (default true); an administrator may delete any                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `edit_window_minutes`                                                                              | `null` or 1 to 525600; the policy `edit_window_s` is this in seconds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `retention_days`                                                                                   | Default retention (`null` or 1 to 36500), the policy of the same name                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `retention_public_days`, `retention_private_days`, `retention_direct_days`, `retention_files_days` | Retention by conversation type (public channels, private channels, direct and group conversations) and for files carried by messages (`null` or 1 to 36500; `null` falls back to `retention_days`). A conversation's own retention ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)) still wins: a file is deleted only when every message that carries it is older than its conversation's period (own `retention_days`, else `retention_files_days`), counted from when the message was posted, and the files of a pinned message are kept. An expired file is deleted and its message stays, showing the file as deleted                                                                                                                                     |
+| `message_seen_enabled`                                                                             | Whether message activity ([§9.60.6](/parla/docs/protocol/activity-and-settings/#message-activity)) is available (default true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `app_name_override`                                                                                | Whether bots and webhooks may give one message a name and an icon of its own ([§9.9.8](/parla/docs/protocol/automation/#messages-of-apps); default true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `display_name_guidelines`                                                                          | A flag clients show next to the display name field                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `default_tz`                                                                                       | IANA time zone for people who set none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `join_leave_messages`                                                                              | Whether joins and leaves post a system message (default true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `show_phone`                                                                                       | Whether every member sees profile phone numbers ([§9.1](/parla/docs/protocol/people/); default false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `hide_member_email`                                                                                | Whether member email addresses are shown only to the member and to admins ([§9.1](/parla/docs/protocol/people/); default false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `manage_channels`                                                                                  | Who may manage channels beyond admins: `managers` (default, conversation managers) or `admins` ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `suggested_statuses`                                                                               | Up to 20 `{ emoji, text, expires_in_minutes? }` (text 1 to 100 characters, expiry 1 to 525600) a client offers as one-click statuses; read by every member with `GET /settings`, written by admins                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `push_payload`                                                                                     | `full`, `sender_and_conversation` (default) or `minimal` ([§9.60.3](/parla/docs/protocol/activity-and-settings/#push))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `email_include_text`                                                                               | Whether notification emails ([§9.8](/parla/docs/protocol/drafts-sidebar-sharing/#sharing)) include message text (default false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `calls_enabled`                                                                                    | Whether calls may be started and joined in the workspace ([§9.5](/parla/docs/protocol/calls/); default true); turning it off ends the running calls                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `call_guest_links`                                                                                 | Who may create call guest links ([§9.5.2](/parla/docs/protocol/calls/#guests-from-a-link)): `off`, `admins` or `members` (default `members`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `call_guest_screen`                                                                                | Whether an admitted call guest may share a screen ([§9.5.2](/parla/docs/protocol/calls/#guests-from-a-link); default true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `call_webinars`                                                                                    | Who may start a webinar ([§9.5.5](/parla/docs/protocol/calls/#webinars)): `off`, `admins`, `managers` or `members` (default `managers`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `display_real_names`                                                                               | Whether clients show members' full names instead of display names (default false); a flag for clients, the server does not rewrite names                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `members_edit_names`, `members_edit_email`                                                         | Whether plain members and guests may change their display and real names, and their email address (default true; owners and admins are exempt; [§9.60.7](/parla/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `file_content_search`                                                                              | Whether the server reads the text of uploaded files for file search ([§9.2.2](/parla/docs/protocol/files-and-search/#reading-and-previewing-files), [§9.3.2](/parla/docs/protocol/files-and-search/#file-content-search); default true). Turning it off deletes the text read so far                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+Each `policies.can` key of [§7.2](/parla/docs/protocol/workspace/#bootstrap) is the person's role compared with the level
+of its permission (plus the fixed `post`, `upload`, `delete_any`,
+`manage_workspace` and `edit_own`). A change to a rule sends `policies_changed`
+to every member, carrying that member's policies. Every route enforces its
+policy: `403 forbidden` with `detail.policy` naming the key (`edit_own` and
+`delete_own` for messages). A policy a server sets for other reasons is
+unaffected.
+
+**Several workspaces.** `GET /v1/admin/workspaces` lists `{ items: [{ id,
+name, icon_url, members, created, deleted_at, purge_at }] }` (organisation
+owners; the last two are `null` unless the workspace waits for its purge, see
+below). `POST
+/v1/admin/workspaces` with `{ name }` creates a workspace (`201`, `{ id,
+name, icon_url, role: "owner" }`) whose first owner and primary owner is the
+caller, with a general channel; organisation owners may always, other
+non-guests only when the organisation setting `members_create_workspaces` is
+on (`403`, `detail.policy` `create_workspace`). `POST /v1/invites/accept`
+with `{ token }` (the token of an invite link) lets a signed-in person join
+the invite's workspace with the invite's role (`200`, as above); `404` for
+an unknown token, `410` for an expired, revoked or used-up one, `403` for an
+invite made for another address, `409` when already a member. A person's
+workspaces are in `GET /v1/session`.
+
+**Deleting a workspace (`workspace_deletion`).** `DELETE
+/v1/admin/workspaces/{w}` with `{ password?, code? }` (the proof of identity
+of the other sensitive calls: the password, else a code of the authenticator
+or a recent sign-in) deletes a workspace. Who: an organisation owner or the
+workspace's primary owner (`403` for a member without that right, `404` for
+someone who is not in it), scope `admin`. The organisation's last workspace is
+`409`, a workspace already deleted `404`. The answer is `200` `{ id,
+deleted_at, purge_at }` (`purge_at` is seven days later). At once: every
+route of the workspace answers `404` (its members, bots, tokens, webhooks,
+inbound mail addresses and links included), its sockets close with 4003, its
+running calls end like any ended call (the `call_ended` event and the call
+message, and every media session closes), it
+is gone from `GET /v1/session` and from search and exports, jobs that belong
+to it (scheduled posts, reminders, notifications, workflow runs, file text
+extraction, lists and workflow waits) wait and go with it at the purge, and the
+people whose last workspace it was lose their sessions and tokens as after a
+removal (bots keep their tokens; the workspace refuses them). `GET
+/v1/admin/workspaces` still lists it, with `deleted_at` and `purge_at`. `POST
+/v1/admin/workspaces/{w}/restore` (the same right, no proof needed) brings it
+back until `purge_at`: `200` with its list row, `404` when it is not deleted
+or already purged, `410` once the period is over and the purge has not yet
+run, `403` without the right (the primary owner is read from the members kept
+aside, so the person who deleted it can restore it). Nobody joins a deleted
+workspace: an invite to it, a link or an address one, is `410 gone` until the
+restore, and adding a member is refused; a restore keeps a row that already
+exists. Members come back with their roles; those who
+lost their sessions sign in again. After `purge_at` a job removes every row
+of the workspace and the blobs only it held (bytes that another workspace's
+files also hold stay). The command line has `admin delete-workspace <id>` and
+`admin restore-workspace <id>` (no proof needed; server stopped).
+
+Anything beyond this is not in the core protocol. A server that offers more
+administration does so through extensions ([§13](/parla/docs/protocol/extensions/)) or its own web pages.

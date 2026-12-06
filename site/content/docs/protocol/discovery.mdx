@@ -1,0 +1,81 @@
+---
+title: "Discovery"
+description: "The one address a user types, and the document that names every other URL."
+---
+
+The user types a server address, for example `chat.example.org` or
+`https://intranet.example.org/parla`. The client normalises it to an https
+origin plus optional path prefix (http is accepted only for loopback
+addresses) and requests:
+
+```http
+GET {address}/.well-known/parla
+Accept: application/json
+```
+
+This is Parla's discovery path. With a path prefix it is not a registered
+well-known URI in the sense of RFC 8615; it is simply a fixed suffix.
+
+No authentication. The response MUST be cacheable (`Cache-Control: max-age`
+of at least 300) and looks like:
+
+```json
+{
+  "protocol": { "versions": [1], "preferred": 1 },
+  "server": { "name": "Parla Server", "version": "0.3.0" },
+  "organisation": {
+    "id": "org_01JD...",
+    "name": "Example Org",
+    "icon_url": null
+  },
+  "api_url": "https://chat.example.org/api",
+  "events_url": "wss://chat.example.org/api",
+  "web_url": "https://chat.example.org",
+  "permalink": "https://chat.example.org/m/{uuid}",
+  "auth": {
+    "issuer": "https://chat.example.org",
+    "client_id": "parla-desktop",
+    "methods": ["password", "passkey"],
+    "dev_tokens": false
+  },
+  "capabilities": ["threads", "edit", "delete", "typing", "presence", "search"],
+  "limits": {
+    "message_bytes": 40000,
+    "file_bytes": 1073741824,
+    "files_per_message": 10,
+    "history_page": 200,
+    "event_log": 100000,
+    "idempotency_s": 604800,
+    "keepalive_s": 60,
+    "reactions_per_message": 50
+  },
+  "extensions": []
+}
+```
+
+- `organisation` identifies the organisation this address serves. The
+  client stores the address, never an id of its own making.
+- `auth.issuer` is the authorisation server. The client fetches its
+  metadata from the issuer itself (RFC 8414) and takes the authorisation,
+  token and revocation endpoints from there, never from this document, so a
+  server cannot pair someone else's sign-in page with its own token
+  endpoint ([§5.1](/parla/docs/protocol/authentication/#flow)).
+- `web_url` and `permalink` let the client build and recognise message
+  links. `{uuid}` is the message's `uuid` ([§8.2](/parla/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
+  resolves one to `{ workspace, conversation, ts, thread_root }`. Both
+  fields are optional; a server with no web pages omits them.
+- `auth.methods` is informational, for the sign-in screen's wording only
+  (for example "Sign in with your company account" when it contains `sso`).
+  The client MUST NOT change its flow because of it. Known values:
+  `password`, `passkey`, `sso`, `token`. Unknown values are shown generically.
+- `auth.dev_tokens: true` means the server accepts static bearer tokens for
+  development ([§5.5](/parla/docs/protocol/authentication/#other-credentials)). Production servers MUST send `false`.
+- `capabilities` here are server-wide. Bootstrap returns the effective set
+  for the signed-in user and workspace ([§7.2](/parla/docs/protocol/workspace/#bootstrap)), which may be smaller.
+- `server.version` is for diagnostics. The client MUST NOT infer behaviour
+  from it.
+- `extensions` is a list of `{ "name": "...", "version": 1, "url": "..." }`
+  ([§13](/parla/docs/protocol/extensions/)).
+
+If the address serves no discovery document, the sign-in screen says so and
+offers nothing else. There is no fallback guess.

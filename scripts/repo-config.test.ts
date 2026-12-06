@@ -335,9 +335,10 @@ describe("ci matrices", () => {
   });
 
   // The packages whose source or Cargo.toml matches `code`.
+  // The server crates (crates/server) are a separate workspace, never built by the root CI.
   const packagesWith = (code: RegExp) => {
     const { execSync } = require("node:child_process") as typeof import("node:child_process");
-    const files = execSync(`git ls-files 'crates/**/*.rs' 'crates/**/Cargo.toml' 'apps/desktop/**/*.rs' 'apps/desktop/Cargo.toml'`, { cwd: root, encoding: "utf8" })
+    const files = execSync(`git ls-files 'crates/**/*.rs' 'crates/**/Cargo.toml' 'apps/desktop/**/*.rs' 'apps/desktop/Cargo.toml' ':!crates/server'`, { cwd: root, encoding: "utf8" })
       .split("\n")
       .filter(Boolean)
       .filter((f) => code.test(read(f)));

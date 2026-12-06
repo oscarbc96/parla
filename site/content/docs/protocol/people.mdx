@@ -1,0 +1,187 @@
+---
+title: "People"
+description: "Members, profiles, user groups, presence, status and preferences."
+---
+
+| Call                                                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `GET /members?ids=a,b,c`                             | Up to 100 ids (capability `member_lookup`); a page of members ([§6.6](/parla/docs/protocol/conventions/#pagination))                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `GET /members?query=&role=&group=&cursor=&limit=`    | Directory search. `query` matches handle, display name, real name, title and the values of the custom profile fields the searching workspace defines (word prefixes, case-insensitive; a value of a field another workspace defines, or of a field since deleted, never matches); `role` (`owner`, `admin`, `member` or `guest`, `400` otherwise) and `group` (a user group id) filter the result and combine with `query`. Capability `people_filters`                                                                |
+| `GET /members/{u}/profile`                           | Member plus `title`, `pronouns`, `pronunciation`, `email`, `phone`, `fields`                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `PATCH /v1/me/profile`                               | Own `display_name`, `real_name`, `avatar_file` (a file id), `title`, `pronouns`, `pronunciation` (capability `name_pronunciation`), `language` ([§6.4a](/parla/docs/protocol/conventions/#languages-of-the-servers-pages-and-mail)), `tz`, `phone`; `fields` needs `workspace` (the workspace the values belong to; the caller must be a member, `403`; absent with `fields` is `400`); a workspace may lock the names ([§9.60.7](/parla/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)) |
+| `GET /v1/me/preferences`, `PATCH /v1/me/preferences` | The user's synced general preferences (capability `user_preferences`): `{ preferences: { ... } }`                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `PUT /v1/me/status`                                  | `{ emoji, text, expires }` or `null` (capability `status`)                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `PUT /v1/me/presence`                                | `{ "setting": "auto"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | "away" }`(capability`presence`) |
+| `GET /v1/me/dnd`, `PUT /v1/me/dnd`                   | Snooze and schedule (capability `dnd`). Shape: `{ enabled, next_start, next_end, snooze_until, schedule, allow_notify_anyway, vips }`, where `schedule` and `vips` (own state only) are `{ start, end, days }` in the user's time zone and a list of user ids                                                                                                                                                                                                                                                          |
+| `GET /dnd?users=a,b,c`                               | Other users' do-not-disturb state as an object keyed by user id, same shape, up to 100 ids                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `GET /user-groups`, `GET /user-groups/{id}`          | Capability `user_groups`. Shape `{ id, handle, name, member_ids, description?, default_conversation_ids?, disabled? }` (capability `user_group_defaults` for the last three); `POST`, `PATCH` and `DELETE` for admins                                                                                                                                                                                                                                                                                                  |
+
+Presence of other users is pushed, not fetched: the client subscribes over
+the socket ([§10.4](/parla/docs/protocol/realtime/#client-frames)).
+
+People rules.
+
+- **Lookup.** `GET /members?ids=` takes at most 100 ids (`400` above) and
+  returns the workspace members among them, deactivated ones included with
+  `deleted: true`; unknown ids are left out. Without `ids`, `GET /members`
+  searches: `query` matches, case-insensitively, the start of the handle, of
+  the display name or real name, or of any word of the two; an empty query
+  lists everyone. Results are ordered by display name, deactivated people are
+  not listed, and `limit` (default 50, at most 200) and `cursor` page them.
+- **By email.** `GET /members?email=` returns the one member whose address
+  equals `email` (case-insensitive, exact; a page of at most one) and needs a
+  token with `users_email_read` (`403 forbidden`, `detail.scope`, whether or
+  not the address exists; the lookup runs the same either way, so neither the
+  answer nor its time tells). A person's own session may use it by the same
+  visibility rule as profile emails: with the setting `hide_member_email` on,
+  only admins find people by email and everyone else gets an empty page. The
+  directory search `query` also matches the start of an email address, but
+  only for a caller who may find people by email in this way: a session by the
+  rule above, a token with `users_email_read`; for anyone else email is
+  ignored (no error, no match).
+- **Phone.** `phone` is 3 to 32 characters of digits, spaces and `+-().`
+  (loosely validated, not normalised; `null` or `""` clears it, otherwise
+  `400`). It appears in `GET /members/{u}/profile` only to the member
+  themselves and to admins, unless the workspace setting `show_phone` is
+  `true` (default `false`), then to every member.
+- **Profile.** `PATCH /v1/me/profile` returns the caller's profile and sends
+  `member_updated` to every workspace the caller is in when an account
+  column changed (`handle`, names, `title`, `pronouns`, `pronunciation`,
+  `phone`, `tz`, `avatar_file`); a request that changed only `fields` sends it
+  to the named workspace alone, and only when a stored value changed. The
+  returned `fields` are the named workspace's values (none without
+  `workspace`). `handle` (also
+  accepted) is 1 to 32 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting
+  with a letter or digit, unique in the organisation (`409`). `display_name`,
+  `real_name`, `title` are at most 100 characters, `pronouns` 40, `pronunciation` (how to say the name, plain text, capability `name_pronunciation`) 100, `tz` an
+  IANA time zone name. `null` clears `real_name`, `title`, `pronouns`, `pronunciation` and
+  `tz`. `avatar_file` must be one of the caller's uploaded files.
+- **Synced preferences.** `GET /v1/me/preferences` answers `{ preferences }`,
+  the user's own small JSON object, shared by all their devices and
+  workspaces (capability `user_preferences`). `PATCH /v1/me/preferences` takes
+  an object of changes (`null` removes a key) and answers the whole result;
+  keys are 1 to 48 characters of `a-z`, `0-9`, `_`, `.` and `-`. Two keys are
+  defined: `skin_tone` (a whole number 0 to 5, 0 meaning none) and
+  `frequent_emoji` (a list of at most 42 emoji, in reaction syntax). Every
+  other key is the client's own and may hold any JSON value (clients prefix
+  theirs, for example `x_sidebar_width`). The document holds at most 64 keys and
+  16 KiB serialized (`413 too_large`, nothing is stored); an invalid value is
+  `400`. A change that alters the document sends `preferences_changed` with the
+  whole `preferences` object to the user's own sockets in every workspace;
+  patching what is already there sends nothing. Preferences travel in the
+  archive (`users` records, `preferences`).
+- **Custom field values belong to one workspace.** A value is stored per
+  workspace, member and field id. `PATCH /v1/me/profile` with `fields` names
+  the workspace in `workspace` (required with `fields`: `400` without it;
+  `403` when the caller is not a member of it, whether or not `fields` is sent: a
+  named workspace is always checked) and writes the values for that
+  workspace only, checked against its own definition (a `person` value must
+  be an active, non-bot member of it whom the writer may pick: a guest
+  can name only people they share a conversation with there; a value sent back
+  unchanged is not checked again, so a person who has since been deactivated
+  does not block saving the other fields); the whole request is refused when any value is, so
+  nothing is saved partly. Another workspace that defines the same id shows
+  no value until the member sets one there. A member removed from a workspace
+  loses their values there, and an archive import stores values only for
+  fields their workspace defines. Removing a field from
+  a workspace's `profile_fields` deletes its values in that workspace, so
+  defining the id again starts empty. Profile reads, directory search and the
+  archive (`users` records, `workspace_fields`) follow the same rule.
+- **Custom fields.** A workspace defines profile fields in its settings
+  (`GET /settings` for members, `PATCH /settings` with `profile_fields`
+  `[ { id, label } ]` for owners and admins; at most 20, ids `a-z0-9_` up to
+  32). A field may also carry `type` (capability `profile_field_types`):
+  `text` (default, omitted on the wire), `date` (`YYYY-MM-DD`, a real
+  calendar date), `link` (an http or https URL without whitespace),
+  `choice` (the value is one of `options`, 1 to 20 distinct strings of at
+  most 60 characters, given only for this type) or `person` (the id of a
+  workspace member); `hint` (at most 200 characters), and `order` (0 to
+  10000; fields are listed by `order`, then as defined). Anything else is
+  `400`. `fields` in `PATCH /v1/me/profile` maps field ids to strings of at
+  most 500 characters that must be valid for the field's type (`400`
+  otherwise), `null` removes a value; an undefined id is `400`. Values
+  already stored are not revalidated when a definition changes. The profile
+  lists the values of fields the workspace still defines.
+- **Email addresses.** `email` in `GET /members/{u}/profile` is shown to
+  every member unless the workspace setting `hide_member_email` is `true`
+  (default `false`); then only the member and admins see it.
+- **Status.** `PUT /v1/me/status` takes `{ emoji, text, expires }` (`text`
+  at most 100 characters, `expires` a future time or absent) or `null`, and
+  answers `204`. Setting the value it already has sends nothing. At `expires`
+  the server clears the status and sends `member_updated`.
+- **Presence.** A user is active while they have an event socket in any
+  workspace, their setting is `auto` and they are not idle. They become idle
+  (and are reported away) ten minutes after the last `active` frame ([§10.4](/parla/docs/protocol/realtime/#client-frames)) of
+  any of their session devices, or ten minutes after a socket opened when no
+  device ever reported; the next `active` frame that is written reports them
+  active again. One job per person, moved by each `active` frame that is
+  written, does this (no timer per socket, no polling).
+  `PUT /v1/me/presence` with `away`
+  reports them away at once, and `auto` restores it. When the last socket
+  closes the server reports away only after 30 s, and a socket that opens in
+  that time cancels it. `presence_subscribe` ([§10.4](/parla/docs/protocol/realtime/#client-frames)) is answered with the
+  current state of each listed person; only subscribers get changes.
+- **Do not disturb.** `PUT /v1/me/dnd` takes `snooze_until` (a future time)
+  and `schedule` `{ start, end, days }`; absent leaves a field, `null` clears
+  it. `start` and `end` are `HH:MM` in the user's time zone (UTC when unset),
+  `end` at or before `start` means the next day, and `days` lists the weekdays
+  (`mon` to `sun`) on which a window starts. `enabled` is true while a snooze
+  or a window is on, so it is worked out at the time of the call; `next_end` is
+  when the current quiet period ends (or, when off, when the next window
+  closes) and `next_start` when the next window opens. Daylight saving
+  changes move the wall-clock times, not the rule. `dnd_changed` goes to the
+  workspace when the settings change, without the schedule except to the
+  user. `GET /dnd?users=` takes 1 to 100 ids (`400` otherwise).
+- **Breaking through.** `PUT /v1/me/dnd` also takes `vips` (capability
+  `dnd_vips`), a list that replaces the user's VIPs (at most 50 workspace
+  members, never the user; unknown ids `400`). While the user is in
+  do-not-disturb, a VIP's direct message or personal mention (a `user`
+  mention, not a group or broadcast) still sends push; muting a conversation
+  or the `none` level still wins. `allow_notify_anyway` (default true, visible to
+  others in `GET /dnd`) lets the sender of a direct message push it through
+  once: `POST /conversations/{c}/messages/{ts}/notify-anyway` (capability
+  `notify_anyway`, `204`) by the author of a message in a direct conversation,
+  while the other person is in do-not-disturb. It is `403` for anyone else, in
+  other conversations, or when the person disallows it, `409` when the message
+  was already notified anyway, the person is not in do-not-disturb, the
+  sender already used it for this person during this do-not-disturb window,
+  or the message was sent before the person's current do-not-disturb began
+  (the start of a snooze is the moment it was set, that of a scheduled window
+  its start time; a snooze set before the server recorded starts counts from
+  the last hour). Only
+  the push is sent; `vips` and the schedule never reach other people.
+- **User groups.** `GET /user-groups` and `GET /user-groups/{id}` are open to
+  members. `POST` (`handle`, `name`, `member_ids`), `PATCH` (a given
+  `member_ids` replaces the set), `DELETE`, `POST .../members` (`user_ids`)
+  and `DELETE .../members/{u}` are for owners and admins. A handle follows the
+  profile handle rules, is unique in the workspace and is not `here`,
+  `channel` or `everyone` (`409` when taken). Every change sends
+  `user_groups_changed`; mentions of a group resolve to its members at the
+  time of the post. A group also has a `description` (at most 500
+  characters), `default_conversation_ids` (channels and private channels, at
+  most 20, replaced as a whole; `400` for an unknown or direct conversation)
+  and `disabled`. Whoever joins the group (created with it, `POST .../members`,
+  or a `PATCH` whose `member_ids` adds them) is added to its default
+  conversations they are not in yet, unless archived; guests are skipped, the
+  conversation's members and apps are told as for any join, and people who
+  leave the group keep the channels. Setting default conversations does not
+  add existing members. A private channel may be a default only for someone
+  who is in it and holds the `invite` policy (`404` otherwise, `403` for the
+  policy), the same is needed to add people to a group that has private
+  defaults, and adding people to a group that is on a posting allow list needs
+  a manager of that channel or an admin (`403`). `default_conversation_ids`
+  only lists channels the viewer can read. A default channel must belong to the
+  group's workspace (an archive import drops one that does not). A disabled
+  group keeps its members and settings but a post that mentions it is `400`,
+  it gives no posting right and joins nobody to its default conversations;
+  enabling restores it, and needs the same right as adding its members (a
+  manager of the channels that list it, or an admin, and the `invite` rule for
+  private defaults). The admin role counts for these checks only on a token
+  with the `admin` scope. Deleting a channel drops it from the lists.
+- **Deactivation.** `PATCH /admin/members/{u}` with `{ "deactivated": true }`
+  (owners and admins; an owner only by an owner; never yourself, who use
+  `POST /v1/me/deactivate`, [§5.8](/parla/docs/protocol/authentication/#sessions-and-account-security)) makes the
+  user unable to sign in: their tokens answer `401 token_revoked`, their
+  sockets close with `4003`, they show as `deleted: true` and drop out of
+  presence. `false` reactivates. Both send `member_updated` to every
+  workspace the user is in.

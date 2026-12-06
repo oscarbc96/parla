@@ -6,6 +6,7 @@ shell-retry = Reintentar
 shell-start-failed = No se ha podido iniciar el espacio de trabajo.
 shell-load-failed = No se ha podido cargar el espacio de trabajo: { $reason }
 shell-unknown-provider = Esta cuenta pertenece a un proveedor desconocido ({ $provider }).
+shell-unknown-sign-in-option = Esta opción de inicio de sesión no está disponible.
 shell-bootstrap-timeout = el servidor no ha respondido a tiempo
 shell-remove-title = ¿Quitar { $name } de Parla?
 shell-remove-detail = Cierra tu sesión en este espacio de trabajo solo en este dispositivo. No se borra nada del servidor.

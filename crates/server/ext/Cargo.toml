@@ -1,0 +1,16 @@
+[package]
+name = "parla_server_ext"
+workspace = "../../../apps/server"
+version.workspace = true
+edition.workspace = true
+license = "Elastic-2.0"
+publish = false
+description = "Extension seams of the Parla server (traits other crates implement)"
+
+[dependencies]
+parla_protocol.workspace = true
+axum.workspace = true
+futures-util.workspace = true
+thiserror = "2"
+tokio = { workspace = true, features = ["sync", "fs", "io-util"] }
+zeroize = "1"

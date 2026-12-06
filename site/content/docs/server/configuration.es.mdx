@@ -1,0 +1,226 @@
+---
+title: Configuración
+description: El archivo de configuración, las variables de entorno y cada clave con su valor por defecto.
+---
+
+`parla-server` lee un archivo TOML y el entorno. Precedencia, de mayor a
+menor: variable de entorno, valor del archivo, valor por defecto.
+
+## El archivo
+
+- El archivo es `--config <ruta>`, si no `PARLA_SERVER_CONFIG`, si no
+  `./parla-server.toml` cuando existe. Una ruta que indicas y no existe es un
+  error.
+- `parla-server init` escribe el archivo con cada clave descrita y comentada
+  con su valor por defecto. `parla-server config check` analiza el archivo y el
+  entorno e informa de los problemas; `parla-server doctor` hace la misma
+  comprobación primero.
+- Las secciones y claves desconocidas son errores que indican la línea
+  (`parla-server.toml: line 7: unknown key server.listn`), igual que los tipos
+  incorrectos y las claves repetidas.
+- Las rutas relativas del archivo son relativas al archivo. Una ruta relativa
+  en una variable de entorno es relativa al directorio de trabajo.
+- Las listas son arrays de TOML, o separadas por comas en el entorno
+  (`PARLA_SERVER_PREVIEWS_ALLOW_PORTS=8080,8443`). Los booleanos en el entorno
+  aceptan `true`/`false`, `1`/`0`, `yes`/`no` y `on`/`off`.
+
+```toml
+[server]
+listen = "127.0.0.1:8085"
+public_url = "https://chat.example.org"
+data_dir = "/var/lib/parla"
+
+[encryption]
+master_key_file = "/etc/parla/master.key"
+```
+
+## Secretos desde archivos
+
+Una clave secreta `x` también se puede dar como `x_file = "/ruta"` en el
+archivo, o como `<VARIABLE>_FILE=/ruta` en el entorno: la primera línea de ese
+archivo, sin espacios alrededor, es el valor. Dar a la vez el valor y el
+archivo es un error. Deja esos archivos con modo 0600. Las claves secretas son
+`auth.setup_token`, `auth.dev_tokens`, `metrics.token`, `inbound_mail.secret`, `encryption.master_key`, `media.key`, `push.relay_key`, `mail.password`, `blobs.s3_access_key`, `blobs.s3_secret_key`, `storage.postgres_url`.
+
+Por ejemplo `encryption.master_key_file` o
+`PARLA_SERVER_ENCRYPTION_MASTER_KEY_FILE`.
+
+## Claves
+
+### `[server]`
+
+| Clave                    | Variable de entorno            | Tipo   | Por defecto      | Significado                                                                                                                                                                        |
+| ------------------------ | ------------------------------ | ------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.listen`          | `PARLA_SERVER_ADDR`            | texto  | `127.0.0.1:8085` | Dirección y puerto en los que escucha.                                                                                                                                             |
+| `server.public_url`      | `PARLA_SERVER_PUBLIC_URL`      | texto  | ninguno          | La URL que usan los clientes, con un prefijo de ruta opcional (`https://chat.example.org/parla`). Por defecto: `http://<listen>`.                                                  |
+| `server.data_dir`        | `PARLA_SERVER_DATA_DIR`        | texto  | `parla-data`     | Directorio con la base de datos, los archivos y el bloqueo del proceso. Relativo al archivo de configuración.                                                                      |
+| `server.org_name`        | `PARLA_SERVER_ORG_NAME`        | texto  | `Parla`          | Nombre de la organización que se crea en un directorio de datos vacío.                                                                                                             |
+| `server.drain_seconds`   | `PARLA_SERVER_DRAIN_SECONDS`   | entero | `20`             | Cuánto espera el apagado a las peticiones en curso tras cerrar los sockets de eventos.                                                                                             |
+| `server.trusted_proxies` | `PARLA_SERVER_TRUSTED_PROXIES` | lista  | `[]`             | Proxies inversos (rangos CIDR) cuya cabecera `X-Forwarded-For` se cree para limitar los intentos de inicio de sesión y las peticiones por dirección. Vacío: se ignora la cabecera. |
+
+### `[auth]`
+
+| Clave                            | Variable de entorno                           | Tipo       | Por defecto | Significado                                                                                                                                                                         |
+| -------------------------------- | --------------------------------------------- | ---------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.setup_token`               | `PARLA_SERVER_SETUP_TOKEN`                    | secreto    | ninguno     | Token de la página de configuración del primer propietario. Por defecto: uno aleatorio, impreso al arrancar.                                                                        |
+| `auth.dev_tokens`                | `PARLA_SERVER_DEV_TOKENS`                     | secreto    | ninguno     | Tokens de desarrollo como `handle=token,handle=token`. Crea una organización de demostración en un directorio de datos vacío. Nunca en producción; `doctor` avisa si está puesto.   |
+| `auth.password_login`            | `PARLA_SERVER_AUTH_PASSWORD_LOGIN`            | true/false | `true`      | Ofrecer el inicio de sesión con un identificador o correo y una contraseña.                                                                                                         |
+| `auth.access_token_ttl_seconds`  | `PARLA_SERVER_AUTH_ACCESS_TOKEN_TTL_SECONDS`  | entero     | `3600`      | Vida de un token de acceso, en segundos.                                                                                                                                            |
+| `auth.refresh_token_ttl_seconds` | `PARLA_SERVER_AUTH_REFRESH_TOKEN_TTL_SECONDS` | entero     | `7776000`   | Vida de un token de renovación, en segundos (noventa días). Cada uso lo rota.                                                                                                       |
+| `auth.anon_sessions_per_address` | `PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS` | entero     | `50`        | Sesiones anónimas de la página de inicio de sesión que puede tener una dirección; se descartan primero las más antiguas. `0` quita el límite por dirección (el global se mantiene). |
+
+### `[files]`
+
+| Clave                      | Variable de entorno                     | Tipo   | Por defecto | Significado                                                                      |
+| -------------------------- | --------------------------------------- | ------ | ----------- | -------------------------------------------------------------------------------- |
+| `files.quota_bytes`        | `PARLA_SERVER_FILE_QUOTA_BYTES`         | entero | ninguno     | Bytes de archivos que puede tener un espacio de trabajo. Por defecto: sin cuota. |
+| `files.upload_ttl_seconds` | `PARLA_SERVER_FILES_UPLOAD_TTL_SECONDS` | entero | `900`       | Vida de un enlace de subida, en segundos.                                        |
+
+### `[previews]`
+
+| Clave                         | Variable de entorno                        | Tipo       | Por defecto | Significado                                                                                                                                |
+| ----------------------------- | ------------------------------------------ | ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `previews.enabled`            | `PARLA_SERVER_PREVIEWS_ENABLED`            | true/false | `true`      | Obtener vistas previas de enlaces. Desactivado: no se descarga nada y los clientes saben que no se ofrecen.                                |
+| `previews.max_links`          | `PARLA_SERVER_PREVIEWS_MAX_LINKS`          | entero     | `3`         | Enlaces de un mensaje que reciben tarjeta.                                                                                                 |
+| `previews.workers`            | `PARLA_SERVER_PREVIEWS_WORKERS`            | entero     | `2`         | Trabajadores de descarga (un número fijo).                                                                                                 |
+| `previews.queue`              | `PARLA_SERVER_PREVIEWS_QUEUE`              | entero     | `256`       | Mensajes esperando a un trabajador; los demás se omiten.                                                                                   |
+| `previews.cache_entries`      | `PARLA_SERVER_PREVIEWS_CACHE_ENTRIES`      | entero     | `512`       | Resultados de vistas previas en caché (por URL).                                                                                           |
+| `previews.cache_ttl_seconds`  | `PARLA_SERVER_PREVIEWS_CACHE_TTL_SECONDS`  | entero     | `3600`      | Cuánto se usa un resultado en caché, en segundos.                                                                                          |
+| `previews.image_keep`         | `PARLA_SERVER_PREVIEWS_IMAGE_KEEP`         | entero     | `2000`      | Imágenes de vistas previas que se guardan en el almacén de archivos.                                                                       |
+| `previews.allow_hosts`        | `PARLA_SERVER_PREVIEWS_ALLOW_HOSTS`        | lista      | `[]`        | Hosts (nombres o direcciones) exentos de las reglas de direcciones privadas, para vistas previas de sitios internos. Úsalo con moderación. |
+| `previews.allow_ports`        | `PARLA_SERVER_PREVIEWS_ALLOW_PORTS`        | lista      | `[]`        | Puertos permitidos además de 80 y 443.                                                                                                     |
+| `previews.connect_timeout_ms` | `PARLA_SERVER_PREVIEWS_CONNECT_TIMEOUT_MS` | entero     | `5000`      | Tiempo máximo de conexión de una descarga, en milisegundos.                                                                                |
+| `previews.total_timeout_ms`   | `PARLA_SERVER_PREVIEWS_TOTAL_TIMEOUT_MS`   | entero     | `10000`     | Tiempo total de una descarga, con redirecciones, en milisegundos.                                                                          |
+| `previews.max_html_bytes`     | `PARLA_SERVER_PREVIEWS_MAX_HTML_BYTES`     | entero     | `524288`    | Como mucho se lee esta cantidad de una página.                                                                                             |
+| `previews.max_image_bytes`    | `PARLA_SERVER_PREVIEWS_MAX_IMAGE_BYTES`    | entero     | `2097152`   | Imagen de vista previa más grande que se acepta.                                                                                           |
+
+### `[log]`
+
+| Clave        | Variable de entorno       | Tipo  | Por defecto | Significado                                                       |
+| ------------ | ------------------------- | ----- | ----------- | ----------------------------------------------------------------- |
+| `log.format` | `PARLA_SERVER_LOG_FORMAT` | texto | `text`      | `text` o `json`; los registros van a la salida de error estándar. |
+| `log.level`  | `PARLA_SERVER_LOG_LEVEL`  | texto | `info`      | `error`, `warn`, `info` o `debug`.                                |
+
+### `[metrics]`
+
+| Clave            | Variable de entorno           | Tipo    | Por defecto | Significado                                                                                                |
+| ---------------- | ----------------------------- | ------- | ----------- | ---------------------------------------------------------------------------------------------------------- |
+| `metrics.listen` | `PARLA_SERVER_METRICS_LISTEN` | texto   | ninguno     | Sirve `/metrics`, `/healthz` y `/readyz` en esta dirección aparte. Sin ella y sin token no hay `/metrics`. |
+| `metrics.token`  | `PARLA_SERVER_METRICS_TOKEN`  | secreto | ninguno     | Token bearer de `/metrics`. Sin escucha aparte, activa `/metrics` en la escucha principal.                 |
+
+### `[webhooks]`
+
+| Clave                     | Variable de entorno                    | Tipo   | Por defecto | Significado                                                |
+| ------------------------- | -------------------------------------- | ------ | ----------- | ---------------------------------------------------------- |
+| `webhooks.max_body_bytes` | `PARLA_SERVER_WEBHOOKS_MAX_BODY_BYTES` | entero | `65536`     | Cuerpo más grande de una publicación por webhook entrante. |
+
+### `[rate_limits]`
+
+| Clave                                 | Variable de entorno                                | Tipo       | Por defecto | Significado                                                                                                                 |
+| ------------------------------------- | -------------------------------------------------- | ---------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `rate_limits.enabled`                 | `PARLA_SERVER_RATE_LIMITS_ENABLED`                 | true/false | `true`      | Limitación de peticiones de la API. Déjala activada; desactívala solo detrás de un proxy que limite por ti.                 |
+| `rate_limits.address_factor`          | `PARLA_SERVER_RATE_LIMITS_ADDRESS_FACTOR`          | entero     | `10`        | El cubo de una dirección es este múltiplo del de un token (mucha gente puede compartir dirección).                          |
+| `rate_limits.cap`                     | `PARLA_SERVER_RATE_LIMITS_CAP`                     | entero     | `50000`     | Cubos que se guardan en memoria; se van primero los inactivos más antiguos.                                                 |
+| `rate_limits.read_burst`              | `PARLA_SERVER_RATE_LIMITS_READ_BURST`              | entero     | `1000`      | Ráfaga de peticiones de lectura (el tamaño del cubo).                                                                       |
+| `rate_limits.read_per_second`         | `PARLA_SERVER_RATE_LIMITS_READ_PER_SECOND`         | entero     | `200`       | Recarga de peticiones de lectura, por segundo.                                                                              |
+| `rate_limits.write_burst`             | `PARLA_SERVER_RATE_LIMITS_WRITE_BURST`             | entero     | `600`       | Ráfaga de peticiones de escritura.                                                                                          |
+| `rate_limits.write_per_second`        | `PARLA_SERVER_RATE_LIMITS_WRITE_PER_SECOND`        | entero     | `100`       | Recarga de peticiones de escritura, por segundo.                                                                            |
+| `rate_limits.upload_burst`            | `PARLA_SERVER_RATE_LIMITS_UPLOAD_BURST`            | entero     | `300`       | Ráfaga de subidas.                                                                                                          |
+| `rate_limits.upload_per_second`       | `PARLA_SERVER_RATE_LIMITS_UPLOAD_PER_SECOND`       | entero     | `50`        | Recarga de subidas, por segundo.                                                                                            |
+| `rate_limits.search_burst`            | `PARLA_SERVER_RATE_LIMITS_SEARCH_BURST`            | entero     | `300`       | Ráfaga de búsquedas.                                                                                                        |
+| `rate_limits.search_per_second`       | `PARLA_SERVER_RATE_LIMITS_SEARCH_PER_SECOND`       | entero     | `50`        | Recarga de búsquedas, por segundo.                                                                                          |
+| `rate_limits.auth_burst`              | `PARLA_SERVER_RATE_LIMITS_AUTH_BURST`              | entero     | `300`       | Ráfaga de peticiones de inicio de sesión y de tokens.                                                                       |
+| `rate_limits.auth_per_second`         | `PARLA_SERVER_RATE_LIMITS_AUTH_PER_SECOND`         | entero     | `30`        | Recarga de peticiones de inicio de sesión y de tokens, por segundo.                                                         |
+| `rate_limits.webhook_burst`           | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_BURST`           | entero     | `120`       | Ráfaga de publicaciones en un webhook entrante.                                                                             |
+| `rate_limits.webhook_per_second`      | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_PER_SECOND`      | entero     | `20`        | Recarga de publicaciones en un webhook entrante, por segundo.                                                               |
+| `rate_limits.socket_burst`            | `PARLA_SERVER_RATE_LIMITS_SOCKET_BURST`            | entero     | `200`       | Ráfaga de tramas que un cliente envía por un socket de eventos.                                                             |
+| `rate_limits.socket_per_second`       | `PARLA_SERVER_RATE_LIMITS_SOCKET_PER_SECOND`       | entero     | `50`        | Recarga de tramas que un cliente envía por un socket de eventos, por segundo.                                               |
+| `rate_limits.inbound_mail_burst`      | `PARLA_SERVER_RATE_LIMITS_INBOUND_MAIL_BURST`      | entero     | `20`        | Ráfaga de mensajes publicados por correo a través de una dirección de reenvío. El correo por encima del límite se descarta. |
+| `rate_limits.inbound_mail_per_minute` | `PARLA_SERVER_RATE_LIMITS_INBOUND_MAIL_PER_MINUTE` | entero     | `6`         | Recarga de mensajes publicados por correo a través de una dirección de reenvío, por minuto.                                 |
+
+### `[encryption]`
+
+| Clave                             | Variable de entorno                            | Tipo    | Por defecto | Significado                                                                                                                                                                                                           |
+| --------------------------------- | ---------------------------------------------- | ------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `encryption.master_key`           | `PARLA_SERVER_ENCRYPTION_MASTER_KEY`           | secreto | ninguno     | Clave maestra (32 bytes aleatorios, base64) que activa el cifrado en reposo. Guárdala fuera del directorio de datos y haz una copia aparte; sin ella los datos no se pueden leer. Por defecto: sin cifrado en reposo. |
+| `encryption.previous_master_keys` | `PARLA_SERVER_ENCRYPTION_PREVIOUS_MASTER_KEYS` | lista   | `[]`        | Claves maestras anteriores, necesarias hasta que `parla-server admin rotate-key` vuelva a envolver las claves de datos.                                                                                               |
+
+### `[media]`
+
+| Clave                           | Variable de entorno                          | Tipo       | Por defecto | Significado                                                                                                                                                                                                     |
+| ------------------------------- | -------------------------------------------- | ---------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `media.url`                     | `PARLA_SERVER_MEDIA_URL`                     | texto      | ninguno     | Dirección de un servidor de medios externo para las llamadas, por ejemplo `wss://media.example.org`. Ponerla (con `media.key`) activa las llamadas; los medios nunca pasan por este servidor.                   |
+| `media.key`                     | `PARLA_SERVER_MEDIA_KEY`                     | secreto    | ninguno     | Secreto compartido (al menos 32 caracteres) que firma los tokens de sala de corta vida que comprueba el servidor de medios externo.                                                                             |
+| `media.token_ttl_seconds`       | `PARLA_SERVER_MEDIA_TOKEN_TTL_SECONDS`       | entero     | `300`       | Vida de un token para unirse a una llamada, en segundos (1 a 300).                                                                                                                                              |
+| `media.relay`                   | `PARLA_SERVER_MEDIA_RELAY`                   | true/false | `false`     | Activa las llamadas con el relé de medios propio del servidor (WebSocket en la escucha principal, WebTransport si se configura). No se puede combinar con `media.url`.                                          |
+| `media.max_people`              | `PARLA_SERVER_MEDIA_MAX_PEOPLE`              | entero     | `50`        | Personas en una llamada (relé). Como mucho 100.                                                                                                                                                                 |
+| `media.webinar_attendees`       | `PARLA_SERVER_MEDIA_WEBINAR_ATTENDEES`       | entero     | `500`       | Asistentes de un seminario web, miembros e invitados juntos (relé). Como mucho 900; el escenario cuenta para `media.max_people`.                                                                                |
+| `media.max_video_senders`       | `PARLA_SERVER_MEDIA_MAX_VIDEO_SENDERS`       | entero     | `9`         | Cámaras encendidas a la vez en una llamada (relé). Como mucho 16.                                                                                                                                               |
+| `media.max_screen_shares`       | `PARLA_SERVER_MEDIA_MAX_SCREEN_SHARES`       | entero     | `2`         | Pantallas compartidas a la vez en una llamada (relé). Como mucho 4.                                                                                                                                             |
+| `media.max_sessions_per_person` | `PARLA_SERVER_MEDIA_MAX_SESSIONS_PER_PERSON` | entero     | `3`         | Conexiones de medios que una persona puede tener en una llamada, una por dispositivo (relé). De 1 a 3.                                                                                                          |
+| `media.max_bitrate_kbps`        | `PARLA_SERVER_MEDIA_MAX_BITRATE_KBPS`        | entero     | `2500`      | Lo máximo que puede enviar un emisor, audio, vídeo y pantalla juntos, en kbit/s (relé). Como mucho 8000; el exceso se descarta.                                                                                 |
+| `media.call_bitrate_kbps`       | `PARLA_SERVER_MEDIA_CALL_BITRATE_KBPS`       | entero     | ninguno     | Límite para todos los emisores de una llamada juntos, en kbit/s (relé). Se descarta el vídeo antes que el audio. Por defecto: sin límite.                                                                       |
+| `media.org_bitrate_kbps`        | `PARLA_SERVER_MEDIA_ORG_BITRATE_KBPS`        | entero     | ninguno     | Límite para todas las llamadas de la organización juntas, en kbit/s (relé). Por defecto: sin límite.                                                                                                            |
+| `media.max_packet_bytes`        | `PARLA_SERVER_MEDIA_MAX_PACKET_BYTES`        | entero     | `1048576`   | Paquete de medios más grande (relé); uno mayor cierra la conexión. De 1024 a 4194304.                                                                                                                           |
+| `media.webtransport_listen`     | `PARLA_SERVER_MEDIA_WEBTRANSPORT_LISTEN`     | texto      | ninguno     | Dirección UDP para WebTransport sobre QUIC, por ejemplo `0.0.0.0:4433` (relé). Necesita `media.tls_cert_file` y `media.tls_key_file`. Por defecto: WebTransport desactivado y las llamadas usan solo WebSocket. |
+| `media.webtransport_url`        | `PARLA_SERVER_MEDIA_WEBTRANSPORT_URL`        | texto      | ninguno     | Dirección pública de la escucha WebTransport, por ejemplo `https://calls.example.org:4433`. Por defecto: el host de la URL pública y el puerto de `media.webtransport_listen`.                                  |
+| `media.tls_cert_file`           | `PARLA_SERVER_MEDIA_TLS_CERT_FILE`           | texto      | ninguno     | Cadena de certificados PEM que muestra la escucha WebTransport; los navegadores necesitan una de confianza. Se vuelve a leer cuando cambia el archivo.                                                          |
+| `media.tls_key_file`            | `PARLA_SERVER_MEDIA_TLS_KEY_FILE`            | texto      | ninguno     | Clave privada PEM de `media.tls_cert_file`. Que solo la pueda leer el servidor.                                                                                                                                 |
+
+### `[push]`
+
+| Clave            | Variable de entorno           | Tipo    | Por defecto | Significado                                                                                                                                                                                                                   |
+| ---------------- | ----------------------------- | ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `push.relay_url` | `PARLA_SERVER_PUSH_RELAY_URL` | texto   | ninguno     | Dirección HTTPS del relé de notificaciones push al que el servidor envía las notificaciones firmadas. Ponerla (con `push.relay_key`) activa las notificaciones push; el relé habla con los servicios push de cada plataforma. |
+| `push.relay_key` | `PARLA_SERVER_PUSH_RELAY_KEY` | secreto | ninguno     | Secreto compartido que firma cada petición al relé push (cabecera `X-Parla-Signature`).                                                                                                                                       |
+
+### `[mail]`
+
+| Clave                         | Variable de entorno                        | Tipo    | Por defecto | Significado                                                                                                                                                               |
+| ----------------------------- | ------------------------------------------ | ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mail.host`                   | `PARLA_SERVER_MAIL_HOST`                   | texto   | ninguno     | Servidor SMTP que envía invitaciones, códigos de verificación, restablecimientos de contraseña, resúmenes de actividad y enlaces de exportación. Por defecto: sin correo. |
+| `mail.port`                   | `PARLA_SERVER_MAIL_PORT`                   | entero  | ninguno     | Puerto SMTP. Por defecto: 587 para `starttls`, 465 para `tls`, 25 para `none`.                                                                                            |
+| `mail.encryption`             | `PARLA_SERVER_MAIL_ENCRYPTION`             | texto   | `starttls`  | Seguridad de la conexión: `starttls`, `tls` o `none` (`none` solo para un relé local de confianza sin credenciales).                                                      |
+| `mail.username`               | `PARLA_SERVER_MAIL_USERNAME`               | texto   | ninguno     | Usuario SMTP (AUTH PLAIN). Necesita `mail.password`.                                                                                                                      |
+| `mail.password`               | `PARLA_SERVER_MAIL_PASSWORD`               | secreto | ninguno     | Contraseña SMTP.                                                                                                                                                          |
+| `mail.from`                   | `PARLA_SERVER_MAIL_FROM`                   | texto   | ninguno     | Dirección del remitente, `dirección` o `Nombre <dirección>`. Obligatoria con `mail.host`.                                                                                 |
+| `mail.reply_to`               | `PARLA_SERVER_MAIL_REPLY_TO`               | texto   | ninguno     | Dirección Reply-To. Por defecto: ninguna.                                                                                                                                 |
+| `mail.per_recipient_per_hour` | `PARLA_SERVER_MAIL_PER_RECIPIENT_PER_HOUR` | entero  | `10`        | Mensajes que puede recibir una dirección por hora; los siguientes se rechazan.                                                                                            |
+
+### `[inbound_mail]`
+
+| Clave                            | Variable de entorno                           | Tipo    | Por defecto | Significado                                                                                                                                                                                                 |
+| -------------------------------- | --------------------------------------------- | ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inbound_mail.domain`            | `PARLA_SERVER_INBOUND_MAIL_DOMAIN`            | texto   | ninguno     | Dominio de las direcciones de reenvío que la gente crea para publicar en una conversación por correo, por ejemplo `mail.example.org`. Ponerlo (con `inbound_mail.secret`) activa la publicación por correo. |
+| `inbound_mail.secret`            | `PARLA_SERVER_INBOUND_MAIL_SECRET`            | secreto | ninguno     | Secreto compartido que el sistema de correo envía en la cabecera `X-Parla-Inbound-Secret` de cada entrega. Al menos 32 caracteres.                                                                          |
+| `inbound_mail.max_message_bytes` | `PARLA_SERVER_INBOUND_MAIL_MAX_MESSAGE_BYTES` | entero  | `10485760`  | Mensaje en bruto más grande que acepta la entrega (por encima se responde `413`).                                                                                                                           |
+
+### `[blobs]`
+
+| Clave                    | Variable de entorno                   | Tipo       | Por defecto | Significado                                                                                                                                                                                           |
+| ------------------------ | ------------------------------------- | ---------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blobs.backend`          | `PARLA_SERVER_BLOBS_BACKEND`          | texto      | `disk`      | Dónde se guarda el contenido de los archivos: `disk` (un directorio dentro del directorio de datos) o `s3` (cualquier almacén de objetos compatible con S3). El cifrado en reposo se aplica en ambos. |
+| `blobs.s3_endpoint`      | `PARLA_SERVER_BLOBS_S3_ENDPOINT`      | texto      | ninguno     | Dirección del almacén de objetos, por ejemplo `https://objects.example.org` o `http://127.0.0.1:9000`. Obligatoria con `blobs.backend = "s3"`.                                                        |
+| `blobs.s3_region`        | `PARLA_SERVER_BLOBS_S3_REGION`        | texto      | `us-east-1` | Región para la que se firman las peticiones.                                                                                                                                                          |
+| `blobs.s3_bucket`        | `PARLA_SERVER_BLOBS_S3_BUCKET`        | texto      | ninguno     | Bucket que guarda los archivos. Obligatorio con `s3`; debe existir.                                                                                                                                   |
+| `blobs.s3_prefix`        | `PARLA_SERVER_BLOBS_S3_PREFIX`        | texto      | ninguno     | Prefijo de cada nombre de objeto, acabado en `/` (por ejemplo `parla/`). Permite que varios servidores compartan un bucket.                                                                           |
+| `blobs.s3_access_key`    | `PARLA_SERVER_BLOBS_S3_ACCESS_KEY`    | secreto    | ninguno     | Identificador de la clave de acceso de la cuenta del almacén.                                                                                                                                         |
+| `blobs.s3_secret_key`    | `PARLA_SERVER_BLOBS_S3_SECRET_KEY`    | secreto    | ninguno     | Clave secreta de acceso de la cuenta del almacén.                                                                                                                                                     |
+| `blobs.s3_path_style`    | `PARLA_SERVER_BLOBS_S3_PATH_STYLE`    | true/false | `true`      | Direcciona el bucket como `endpoint/bucket/key` (`true`) o como `bucket.endpoint/key` (`false`).                                                                                                      |
+| `blobs.s3_sse`           | `PARLA_SERVER_BLOBS_S3_SSE`           | texto      | ninguno     | Valor de la cabecera de cifrado en el servidor que se envía con cada escritura (por ejemplo `AES256`), si el almacén también debe cifrar. Por defecto: ninguno.                                       |
+| `blobs.s3_part_size_mib` | `PARLA_SERVER_BLOBS_S3_PART_SIZE_MIB` | entero     | `8`         | Tamaño en MiB de las partes de una subida multiparte (5 a 512); también es la memoria que ocupa una subida.                                                                                           |
+
+### `[storage]`
+
+| Clave                   | Variable de entorno                  | Tipo    | Por defecto | Significado                                                                                                             |
+| ----------------------- | ------------------------------------ | ------- | ----------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `storage.backend`       | `PARLA_SERVER_STORAGE_BACKEND`       | texto   | `sqlite`    | `sqlite` (el archivo de base de datos en el directorio de datos) o `postgres` (una base de datos PostgreSQL).           |
+| `storage.postgres_url`  | `PARLA_SERVER_STORAGE_POSTGRES_URL`  | secreto | ninguno     | Cadena de conexión, `postgresql://usuario:contraseña@host:5432/base`. Obligatoria con `postgres`.                       |
+| `storage.postgres_pool` | `PARLA_SERVER_STORAGE_POSTGRES_POOL` | entero  | `8`         | Máximo de conexiones que el servidor abre a la base de datos (1 a 256).                                                 |
+| `storage.postgres_tls`  | `PARLA_SERVER_STORAGE_POSTGRES_TLS`  | texto   | `require`   | `require` (TLS, verificado con las raíces del sistema) o `disable` (conexión sin cifrar, solo en una red de confianza). |
+
+Algunas cosas no tienen clave de configuración: el idioma de las páginas y del
+correo del servidor es el idioma por defecto de la organización y el de cada
+miembro, y los ajustes de los espacios de trabajo (llamadas, vistas previas de
+enlaces, publicación por correo, tokens de usuario de apps y otros) los
+cambian sus administradores, no este archivo.

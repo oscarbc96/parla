@@ -1,0 +1,170 @@
+---
+title: "Listas que el usuario guarda"
+description: "Elementos guardados, fijados, marcadores, destacados, recordatorios, mensajes programados y palabras clave."
+---
+
+| Función                | Capacidad        | Llamadas                                                                                                          |
+| ---------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Fijados                | `pins`           | `GET /conversations/{c}/pins`, `PUT`/`DELETE /conversations/{c}/pins/{ts}`                                        |
+| Marcadores             | `bookmarks`      | `GET`/`POST /conversations/{c}/bookmarks`, `PATCH`/`DELETE .../{id}`                                              |
+| Guardados para después | `saved`          | `GET /saved`, `PUT`/`DELETE /saved/{c}/{ts}`                                                                      |
+| Mensajes programados   | `scheduled_send` | `GET`/`POST /scheduled`, `PATCH`/`DELETE /scheduled/{id}`, `POST /scheduled/{id}/send`                            |
+| Recordatorios          | `reminders`      | `GET`/`POST /reminders`, `POST /reminders/{id}/complete`, `POST /reminders/{id}/snooze`, `DELETE /reminders/{id}` |
+| Emoji personalizado    | `custom_emoji`   | `GET /emoji`, `POST /emoji`, `DELETE /emoji/{name}`                                                               |
+
+Formas (las listas usan [§6.6](/parla/es/docs/protocol/conventions/#pagination); las llamadas de creación llevan `idempotency_key`):
+
+- Fijado: `{ message, pinned_by, pinned_at }`.
+- Marcador: `{ id, title, url, emoji, position }`; la creación y el parche llevan
+  `title`, `url`, `emoji`, `position`.
+- Elemento guardado: `{ message, saved_at, due, state }` con `state` `open`,
+  `done` o `archived`; `PUT` lleva `{ due, state }`.
+- Programado: `{ id, conversation, thread_root, content, text, post_at, failed, failure }`;
+  la creación lleva el cuerpo de `POST .../messages` más `conversation` y
+  `post_at`.
+- Recordatorio: `{ id, text, at, recurrence, creator, user, complete, message }`
+  (`complete` es un booleano);
+  la creación lleva `{ text, at, recurrence, user, message }` donde `at` es un
+  `ts` (el cliente resuelve «mañana a las 9» por sí mismo), `recurrence` es `null`,
+  `daily`, `weekdays`, `weekly`, `monthly` o `yearly`, y `message` es un
+  `{ conversation, ts }` opcional.
+- Emoji: `{ name, url, alias_for, creator }`; la creación lleva
+  `{ name, file }` o `{ name, alias_for }`.
+
+## 9.4.1 Reglas de las listas guardadas [#kept-list-rules]
+
+Donde la tabla anterior no dice nada, los servidores se comportan así.
+
+- **Fijados.** `PUT` y `DELETE /conversations/{c}/pins/{ts}` responden `204`,
+  necesitan pertenencia (`403 not_member` en un canal público, `404` en uno
+  privado) y `policies.can.pin` (`403`, `detail.policy` `pin`; los invitados no
+  la tienen), y son idempotentes: fijar lo que ya está fijado, o desfijar lo que
+  no lo está, no cambia nada ni envía nada. Solo se pueden fijar mensajes de
+  usuario y de webhook (`400` en otro caso); un mensaje ausente o eliminado es
+  `404`. Una conversación admite como máximo 100 fijados (`413 too_large`).
+  Fijar publica un mensaje de sistema («X ha fijado un mensaje en esta
+  conversación.»); desfijar no publica ninguno. Ambos envían `message_updated`
+  (el mensaje completo, con `pinned` cambiado) y `pins_changed` a la
+  conversación. `GET .../pins` está abierto a cualquiera que pueda leer la
+  conversación y lista los fijados del más nuevo al más antiguo (`limit` por
+  defecto 50, como máximo 200, `cursor` opaco). Eliminar un mensaje fijado quita
+  su fijado y envía `pins_changed`. `Message.pinned` es verdadero para cada
+  observador de un mensaje fijado; `Message.saved` es el del propio observador.
+- **Marcadores.** Los miembros añaden, editan, reordenan y quitan marcadores
+  (`201` al crear, `404` para un id desconocido); los lectores los listan.
+  `title` tiene de 1 a 100 caracteres, `url` es una dirección `http`, `https` o
+  `mailto` de como máximo 2000 caracteres sin espacios, y `emoji` es un emoji al
+  estilo de las reacciones. Las posiciones son densas desde 0: un marcador nuevo
+  va al final salvo que `position` indique otra cosa, y un `PATCH` con `position`
+  lo mueve (esa es la reordenación). Una conversación admite como máximo 100
+  (`413`). Cada cambio envía `bookmarks_changed` a la conversación.
+- **Vencimiento de los guardados.** Un elemento guardado con `due` y estado
+  `open` llega a su vencimiento una vez: los sockets del propietario reciben
+  `saved_due` (`{ conversation, ts,
+due }`, duradero, solo para ese usuario) y se añade un elemento de actividad de tipo `reminder`
+  ([§9.60.1](/parla/es/docs/protocol/activity-and-settings/#activity)). Completar el elemento, eliminarlo o cambiar o
+  borrar `due` cancela el aviso pendiente; un `due` nuevo arma otro. Un `due` en
+  el pasado se dispara de inmediato.
+- **Guardados para después.** Cualquiera que pueda leer un mensaje puede
+  guardarlo; `PUT` crea o actualiza el elemento y responde `200` con el elemento
+  guardado (`state` `open` para uno nuevo; `due` y `state` ausentes conservan sus
+  valores, `due: null` borra la hora; un `state` desconocido es `400`). `DELETE`
+  responde `204` y es idempotente. Un usuario guarda como máximo 1000 elementos
+  (`413`). `GET /saved` acepta `state`, `limit` (por defecto 50, como máximo 200)
+  y `cursor`, lista primero los guardados más recientes y deja fuera los
+  elementos cuyo mensaje ya no existe o cuya conversación el usuario ya no puede
+  leer. `saved_changed` va solo a los sockets del propio usuario; eliminar un
+  mensaje quita el elemento de todos y avisa a cada propietario. `has=pin` e
+  `is=saved` de la búsqueda siguen estas listas.
+- **Emoji personalizado.** Un `name` tiene de 1 a 64 caracteres de `a-z`, `0-9`,
+  `_`, `+` y `-`, escrito sin dos puntos en `/emoji` y con ellos en las
+  reacciones y en los `emoji` en línea (`:name:`). `POST /emoji` responde `201` y
+  envía `emoji_changed` al espacio de trabajo; los invitados no pueden añadir
+  emoji. `file` es una de las subidas completadas del propio llamador: PNG, GIF,
+  JPEG o WebP, como máximo 256 KiB y 512 por 512 píxeles (`413` si se supera,
+  `400` para otro tipo); un archivo sirve para un emoji. `alias_for` nombra un
+  emoji personalizado existente; un alias de un alias apunta al original. Un
+  nombre ocupado es `409`. `url` es la URL de contenido de la imagen bajo
+  `api_url` (un alias tiene la de su destino); cada miembro del espacio de
+  trabajo puede descargarla. `DELETE /emoji/{name}` (`204`) es para el creador o
+  un administrador, quita los alias del emoji y elimina su imagen. `GET /emoji`
+  lista por nombre (`limit` por defecto 50, como máximo 200, `cursor`). Una
+  reacción puede usar cualquier nombre de la sintaxis de reacciones, esté
+  definido o no; los clientes muestran un nombre no definido como texto. Los
+  avatares se sirven igual: `Member.avatar_url` es la URL de contenido de
+  `avatar_file` con `?w=64`, y cada miembro del espacio de trabajo puede
+  obtenerla.
+- **Mensajes programados.** `post_at` está como mínimo a 5 segundos y como
+  máximo a 120 días de ahora (`400`, `detail.field` `post_at`); el cuerpo es el
+  de una publicación (texto, contenido, `thread_root`, `broadcast`, archivos), y
+  un usuario guarda como máximo 100 (`413`). Solo el autor los lista, edita
+  (`PATCH` con `text`, `content` o `post_at`), elimina (`204`) o envía uno ahora
+  (`POST .../scheduled/{id}/send`, `201` con el mensaje publicado); los demás
+  reciben `404`. La entrega es una publicación normal del autor en `post_at`. Si
+  no se puede hacer (la conversación se archivó, el autor la abandonó o
+  abandonó el espacio de trabajo, la cuenta se desactivó), el elemento se queda
+  en la lista con `failed: true` y `failure` en palabras, y `scheduled_changed`
+  avisa al autor; no se reintenta hasta que el autor lo edite (un `post_at`
+  nuevo lo rearma) o lo elimine. Cada cambio, y cada entrega, envía
+  `scheduled_changed` solo al autor.
+- **Recordatorios.** `text` tiene de 1 a 1000 caracteres y `at` es una hora
+  futura. `message` debe poder ser leído por el llamador. Un recordatorio es
+  para el llamador salvo que nombre a otra persona (capacidad
+  `reminders_for_others`): `user` (otro miembro del espacio de trabajo, `404`
+  para cualquier otro) o `conversation` (un canal en el que está el llamador;
+  `user` y `conversation` juntos son `400`). Los invitados solo pueden
+  recordarse a sí mismos (`403`). Un recordatorio de canal es solo para un canal
+  público o privado (una conversación directa o de grupo es `400`) y necesita
+  derechos de publicación allí (`403`, `detail.policy` `post`; `409` para un
+  canal archivado; `404` para un canal privado en el que no está el llamador).
+  El `message` de un recordatorio para otra persona debe poder ser leído por esa
+  persona, y el `message` de un recordatorio de canal debe estar en ese canal
+  (`404` en otro caso). Un usuario guarda como máximo 500 recordatorios abiertos
+  (`413`) y pone como máximo 100 abiertos para otras personas o canales
+  (`413`); crearlos también tiene límite de frecuencia por quien los pone
+  (`429`). Un recordatorio lleva `creator` (quien lo pone) y `user` (el
+  destinatario); un recordatorio de canal lleva `conversation` y tiene a quien
+  lo pone como `user`. El servidor lo dispara en `at`: un recordatorio personal
+  o para otra persona envía a los sockets del destinatario `reminder_due` (el
+  recordatorio completo, y la notificación del cliente) y `reminders_changed`;
+  un recordatorio de canal publica en su lugar un mensaje de sistema
+  «Recordatorio de @setter: text» en el canal (no se publica nada si quien lo
+  puso salió del canal, el canal está archivado o ya no se permite publicar) y
+  después queda completo. Un recordatorio puesto para otra persona, o para un
+  canal, vive solo mientras quien lo puso es miembro activo del espacio de
+  trabajo: si se dispara después de que quien lo puso fuera desactivado o
+  expulsado, se descarta sin llegar a nadie. Eliminar un canal elimina los
+  recordatorios puestos para él, incluidos los recurrentes. El destinatario lo
+  lista en `GET /reminders`, lo completa (`POST .../complete`, `200`,
+  idempotente), lo pospone o lo descarta (`DELETE`, `204`). Quien lo puso lista
+  lo que puso para otros con `GET
+/reminders?set=by_me` y puede eliminarlo (`DELETE`, `204`); no puede completarlo
+  ni posponerlo (`404`), y ambas partes reciben `reminders_changed`. Un
+  recordatorio puntual sigue listado, sin completar, hasta que se completa o se
+  elimina. `POST .../snooze` con `{ "at": ts }` lo mueve a una hora posterior y
+  lo reabre. Un recordatorio recurrente pasa a su siguiente ocurrencia cuando se
+  dispara (nunca más de un disparo por hora, por mucho tiempo que haya estado
+  caído el servidor), en la misma hora de reloj en la `tz` del destinatario (UTC
+  si no se indica), de modo que un cambio de horario de verano mueve el instante,
+  no la hora; `weekdays` salta el sábado y el domingo y `monthly` se ajusta al
+  último día de un mes corto. Completar un recordatorio recurrente termina la
+  serie. Un recordatorio cuyo destinatario salió del espacio de trabajo se
+  descarta cuando se dispara.
+- **Retención.** Una política del espacio de trabajo `retention_days` y el
+  `policies.retention_days` propio de una conversación (que sustituye el valor
+  del espacio de trabajo para esa conversación; si falta, se hereda) hacen que
+  el servidor elimine los mensajes más antiguos que eso, con sus archivos,
+  fijados, elementos guardados, reacciones y registros de menciones. Un mensaje
+  raíz de hilo que aún tiene respuestas más nuevas se queda como lápida. El
+  servidor anuncia una purga con un `conversation_updated` por cada conversación
+  afectada y ningún `message_deleted` ni `file_deleted` por mensaje; los clientes
+  aplican la misma retención a sus propias cachés ([§7.2](/parla/es/docs/protocol/workspace/#bootstrap)), así que no
+  necesitan un evento por mensaje.
+- **Conversaciones archivadas** también son de solo lectura para estas listas:
+  editar, eliminar (salvo por quien tiene `can.delete_any`), reaccionar, fijar,
+  desfijar y los cambios de marcadores son `409 conflict`; la lectura y la
+  búsqueda funcionan.
+- **Invitados** ven en `GET /members`, en las búsquedas de miembros, en los
+  perfiles de miembros y en los `members` del arranque solo a las personas que
+  comparten una conversación con ellos (y a sí mismos); los demás no se listan y
+  un perfil es `404`.

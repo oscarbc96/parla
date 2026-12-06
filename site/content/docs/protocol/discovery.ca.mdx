@@ -1,0 +1,86 @@
+---
+title: "Descobriment"
+description: "L'única adreça que un usuari escriu, i el document que anomena tota la resta d'URL."
+---
+
+L'usuari escriu una adreça de servidor, per exemple `chat.example.org` o
+`https://intranet.example.org/parla`. El client la normalitza a un origen https
+més un prefix de camí opcional (http només s'accepta per a adreces de bucle
+local) i demana:
+
+```http
+GET {address}/.well-known/parla
+Accept: application/json
+```
+
+Aquest és el camí de descobriment de Parla. Amb un prefix de camí no és un URI
+well-known registrat en el sentit de la RFC 8615; és simplement un sufix fix.
+
+Sense autenticació. La resposta HA DE ser emmagatzemable a la memòria cau
+(`Cache-Control: max-age` d'almenys 300) i té aquest aspecte:
+
+```json
+{
+  "protocol": { "versions": [1], "preferred": 1 },
+  "server": { "name": "Parla Server", "version": "0.3.0" },
+  "organisation": {
+    "id": "org_01JD...",
+    "name": "Example Org",
+    "icon_url": null
+  },
+  "api_url": "https://chat.example.org/api",
+  "events_url": "wss://chat.example.org/api",
+  "web_url": "https://chat.example.org",
+  "permalink": "https://chat.example.org/m/{uuid}",
+  "auth": {
+    "issuer": "https://chat.example.org",
+    "client_id": "parla-desktop",
+    "methods": ["password", "passkey"],
+    "dev_tokens": false
+  },
+  "capabilities": ["threads", "edit", "delete", "typing", "presence", "search"],
+  "limits": {
+    "message_bytes": 40000,
+    "file_bytes": 1073741824,
+    "files_per_message": 10,
+    "history_page": 200,
+    "event_log": 100000,
+    "idempotency_s": 604800,
+    "keepalive_s": 60,
+    "reactions_per_message": 50
+  },
+  "extensions": []
+}
+```
+
+- `organisation` identifica l'organització a què serveix aquesta adreça. El
+  client desa l'adreça, mai un identificador inventat per ell.
+- `auth.issuer` és el servidor d'autorització. El client n'obté les metadades
+  del mateix emissor (RFC 8414) i pren d'allà els punts de terminal
+  d'autorització, de testimoni i de revocació, mai d'aquest document, de manera
+  que un servidor no pot aparellar la pàgina d'inici de sessió d'un altre amb el
+  seu propi punt de terminal de testimonis
+  ([§5.1](/parla/ca/docs/protocol/authentication/#flow)).
+- `web_url` i `permalink` permeten al client construir i reconèixer enllaços de
+  missatges. `{uuid}` és el `uuid` del missatge ([§8.2](/parla/ca/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
+  en resol un a `{ workspace, conversation, ts, thread_root }`. Tots dos camps
+  són opcionals; un servidor sense pàgines web els omet.
+- `auth.methods` és informatiu, només per al text de la pantalla d'inici de
+  sessió (per exemple «Inicia la sessió amb el compte de la teva empresa» quan
+  conté `sso`). El client NO HA DE canviar el seu flux per això. Valors
+  coneguts: `password`, `passkey`, `sso`, `token`. Els valors desconeguts es
+  mostren d'una manera genèrica.
+- `auth.dev_tokens: true` vol dir que el servidor accepta testimonis de
+  portador estàtics per al desenvolupament
+  ([§5.5](/parla/ca/docs/protocol/authentication/#other-credentials)). Un
+  servidor de producció HA DE enviar `false`.
+- `capabilities` aquí són per a tot el servidor. L'arrencada retorna el conjunt
+  efectiu per a l'usuari que ha iniciat la sessió i l'espai de treball
+  ([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)), que pot ser més petit.
+- `server.version` és per a diagnòstics. El client NO HA DE deduir-ne
+  comportament.
+- `extensions` és una llista de `{ "name": "...", "version": 1, "url": "..." }`
+  ([§13](/parla/ca/docs/protocol/extensions/)).
+
+Si l'adreça no serveix cap document de descobriment, la pantalla d'inici de
+sessió ho diu i no ofereix res més. No hi ha cap suposició alternativa.

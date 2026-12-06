@@ -67,6 +67,11 @@ fn default_settings_name_no_provider() {
             })
             .unwrap_or_default();
         for d in dirs {
+            // Parla's own server provider is codenamed with a plain word
+            // (`join_with: native` is the in-process call surface).
+            if d == "native" {
+                continue;
+            }
             assert!(!lower.contains(&d), "settings text names provider {d}");
         }
     }

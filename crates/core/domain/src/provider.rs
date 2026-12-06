@@ -8,7 +8,7 @@ use settings::{ProviderId, WorkspaceKey};
 use url::Url;
 
 use crate::accounts::AccountInfo;
-use crate::call_surface::{CallSurface, NativeCallJoin};
+use crate::call_surface::{CallMedia, CallMediaAnswer, CallSurface, NativeCallJoin, RelayCallJoin};
 use crate::caps::Capabilities;
 use crate::compose::{ContentEncoder, PlainEncoder};
 use crate::content::{ContentParser, ExtCodec};
@@ -269,6 +269,11 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn watch_presence(&self, _users: &[UserId]) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The person is using the app (a key press or mouse move, or the window
+    /// came to the front). Providers that report presence turn it into one
+    /// cheap, rate-limited signal; the default does nothing. Called often, so
+    /// it must not block or allocate.
+    fn user_active(&self) {}
     /// Opens (or creates) the one-to-one direct message with `user` and returns
     /// it. Needs `Capabilities::open_direct`.
     fn open_direct(&self, _user: &UserId) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
@@ -513,6 +518,150 @@ pub trait ChatProvider: Send + Sync + 'static {
         &self,
         _c: &ConversationId,
     ) -> BoxFuture<'_, Result<NativeCallJoin, ProviderError>> {
+        unsupported()
+    }
+    /// What a native client needs to join the call for `c` through a media
+    /// relay; starts the call when none runs. Each answer carries fresh
+    /// tickets, so a reconnect calls it again (default: unsupported).
+    fn relay_call_join(
+        &self,
+        _c: &ConversationId,
+    ) -> BoxFuture<'_, Result<RelayCallJoin, ProviderError>> {
+        unsupported()
+    }
+    /// Turns this person's camera or screen on or off in the relay call
+    /// `call` of `c` (the `call_id` of its [`RelayCallJoin`]). Turning one
+    /// on is asked before any video is sent: the call takes a limited
+    /// number, and `Full` says it has them (default: unsupported).
+    fn set_call_media(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _media: CallMedia,
+        _on: bool,
+    ) -> BoxFuture<'_, Result<CallMediaAnswer, ProviderError>> {
+        unsupported()
+    }
+    /// Starts a webinar in `c` (`Capabilities::call_webinars`): the starter
+    /// joins as its host, through the relay, as
+    /// [`relay_call_join`](ChatProvider::relay_call_join) (default:
+    /// unsupported).
+    fn start_webinar(
+        &self,
+        _c: &ConversationId,
+        _w: &crate::WebinarStart,
+    ) -> BoxFuture<'_, Result<RelayCallJoin, ProviderError>> {
+        unsupported()
+    }
+    /// Sets `user`'s role in the webinar `call` of `c` (`user` is a user id
+    /// or `guest:<id>`). A host sets any; a panelist only their own to
+    /// attendee (default: unsupported).
+    fn set_call_role(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _user: &str,
+        _role: crate::CallRole,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// One page of the webinar's attendees, from `cursor` (hosts and
+    /// panelists; default: unsupported).
+    fn call_attendees(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _cursor: Option<&str>,
+    ) -> BoxFuture<'_, Result<crate::CallAttendeePage, ProviderError>> {
+        unsupported()
+    }
+    /// Raises or lowers this person's hand in `call` (default: unsupported).
+    fn set_call_hand(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _up: bool,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Sends a short-lived reaction in `call` (in a webinar an attendee's
+    /// is summed with the audience's; default: unsupported).
+    fn send_call_reaction(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _emoji: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Asks a question in the webinar `call` (default: unsupported).
+    fn post_call_question(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _text: &str,
+        _anonymous: bool,
+    ) -> BoxFuture<'_, Result<crate::CallQuestion, ProviderError>> {
+        unsupported()
+    }
+    /// The webinar's questions as this person may see them, sorted
+    /// (default: unsupported).
+    fn call_questions(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+    ) -> BoxFuture<'_, Result<Vec<crate::CallQuestion>, ProviderError>> {
+        unsupported()
+    }
+    /// Votes for a question (`on`) or takes the vote back (default:
+    /// unsupported).
+    fn vote_call_question(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _question: &str,
+        _on: bool,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Marks a question answered or dismissed, or opens it again (hosts and
+    /// panelists; default: unsupported).
+    fn set_call_question_state(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _question: &str,
+        _state: crate::CallQuestionState,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Deletes a question (its author while open, or a host; default:
+    /// unsupported).
+    fn delete_call_question(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _question: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Removes `user` (a user id or `guest:<id>`) from the call (hosts of a
+    /// webinar; default: unsupported).
+    fn remove_call_participant(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+        _user: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// A new guest link of the call (a webinar's hosts): its address
+    /// (default: unsupported).
+    fn call_guest_link(
+        &self,
+        _c: &ConversationId,
+        _call: &str,
+    ) -> BoxFuture<'_, Result<String, ProviderError>> {
         unsupported()
     }
     /// Tells the provider we left the huddle for `c` (default: nothing to do).

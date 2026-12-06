@@ -1,0 +1,131 @@
+---
+title: Instal·lació i primer inici
+description: Compila parla-server, crea la configuració i el primer propietari, i la referència de la línia d'ordres.
+---
+
+Encara no s'han publicat versions del servidor. Compila'l des del codi font.
+Des de la primera, cada versió del servidor (etiqueta `server-vX.Y.Z`, notes a
+`server/CHANGELOG.md`) porta binaris per a Linux x86_64 i aarch64 amb la pàgina
+d'entrada inclosa, els seus SBOM, `SHA256SUMS` i atestacions de compilació.
+
+## Compilar des del codi font
+
+El servidor és al directori `server/` del repositori, com a espai de treball
+de cargo propi. Amb [mise](https://mise.jdx.dev) instal·lat (proporciona la
+cadena d'eines de Rust):
+
+```sh
+git clone https://github.com/oscarbc96/parla.git
+cd parla/server
+cargo build --release -p parla_server
+```
+
+El binari és `server/target/release/parla-server`. Copia'l allà on guardis els
+programes, per exemple `/usr/local/bin/parla-server`.
+
+Els enllaços de convidat de les trucades necessiten la pàgina d'entrada
+integrada al binari; consulta
+[Trucades](/parla/ca/docs/server/calls/#enllaços-de-convidat-i-la-pàgina-dentrada).
+
+Per provar el servidor sense cap preparació, `mise run server:run` l'inicia a
+`127.0.0.1:8085` amb una organització de demostració i els testimonis de
+desenvolupament `alice=tok1` i `bob=tok2` (dades a `server/target/dev-data`).
+No facis servir mai testimonis de desenvolupament en producció.
+
+## Primer inici
+
+```sh
+parla-server init --public-url https://chat.example.org
+parla-server doctor
+parla-server admin create-owner --handle ada --email ada@example.org --password-file ./pw
+parla-server serve
+```
+
+- `init` escriu `parla-server.toml` (mode 0600) amb cada clau descrita i
+  comentada amb el seu valor per defecte, i crea el directori de dades (mode
+  0700). `--listen`, `--public-url` i `--data-dir` defineixen aquestes claus;
+  `--force` sobreescriu un fitxer existent.
+- `doctor` comprova la configuració, els permisos dels directoris, la base de
+  dades, el magatzem de blobs, el rellotge i l'URL pública. Corregeix el que
+  indiqui abans de servir.
+- `admin create-owner` crea el primer propietari i, en una base de dades buida,
+  el primer espai de treball (`--workspace`, per defecte `Main`). La
+  contrasenya surt de la primera línia de `--password-file` o de l'entrada
+  estàndard amb `--password-stdin`. Cal que el servidor estigui aturat.
+
+També et pots saltar `create-owner`: inicia el servidor i obre `/setup` a l'URL
+pública amb el testimoni de configuració que s'imprimeix al registre. Un
+testimoni de configuració generat és vàlid durant 24 hores; un servidor que
+s'inicia sense propietari i sense testimoni vàlid n'imprimeix un de nou.
+Defineix `auth.setup_token` per triar tu mateix el testimoni (aleshores no
+caduca).
+
+Després inicia la sessió des de l'aplicació d'escriptori amb l'URL pública
+(consulta la [visió general](/parla/ca/docs/server/)) i convida gent amb un
+enllaç d'invitació, per exemple un de `parla-server admin create-invite`.
+
+## Línia d'ordres
+
+```text
+parla-server [--config PATH] <command>
+
+init [--force] [--listen A] [--public-url U] [--data-dir D]
+serve [--no-migrate]
+migrate [--check]
+backup PATH [--blobs copy|list|skip]
+restore PATH [--force]
+export PATH [--workspace ID] [--since TIME] [--no-files]
+import PATH [--format parla-archive|channel-json] [--dry-run] [--map-users FILE]
+            [--keep-roles] [--approve-link-domains] [--source LABEL]
+admin <command>
+doctor
+config check
+version
+```
+
+| Ordre               | Què fa                                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `init`              | Escriu un `parla-server.toml` comentat i crea el directori de dades.                                                                                                                                                                              |
+| `serve`             | Executa el servidor; també és el que s'executa sense cap ordre. Les migracions s'executen en iniciar-se, tret que hi hagi `--no-migrate`, que es nega a iniciar-se mentre hi hagi migracions pendents. `SIGTERM` i `SIGINT` el buiden i l'aturen. |
+| `migrate`           | Aplica les migracions pendents. `--check` només informa.                                                                                                                                                                                          |
+| `backup`, `restore` | Fan una instantània del directori de dades i el restauren; consulta [Còpies de seguretat i actualitzacions](/parla/ca/docs/server/backup/).                                                                                                       |
+| `export`, `import`  | Arxius portables i la importació channel-json; consulta [Importació i exportació](/parla/ca/docs/server/import-export/).                                                                                                                          |
+| `doctor`            | Comprova la configuració, els permisos, la integritat de la base de dades, les migracions, el xifratge en repòs, el magatzem de blobs, els paràmetres de correu, el rellotge i l'URL pública.                                                     |
+| `config check`      | Analitza el fitxer i l'entorn i informa dels problemes.                                                                                                                                                                                           |
+| `version`           | Imprimeix les versions del servidor, del protocol i de l'esquema.                                                                                                                                                                                 |
+
+Les ordres `admin` treballen directament sobre el directori de dades. Atura
+primer el servidor: agafen el bloqueig del directori de dades i es neguen a
+funcionar mentre un servidor el té (`test-mail` és l'excepció; només envia
+correu).
+
+| Ordre                                     | Què fa                                                                                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin create-owner --handle H --email E` | Crea un propietari (i, en una base de dades buida, el primer espai de treball). Opcions `--name`, `--workspace`, `--password-file`, `--password-stdin`.                             |
+| `admin reset-password LOGIN`              | Defineix una contrasenya nova (`--password-file` o `--password-stdin`) i tanca la sessió del compte a tot arreu.                                                                    |
+| `admin reset-second-factor LOGIN`         | Treu l'autenticador, els codis de recuperació i les claus d'accés, i tanca la sessió del compte a tot arreu.                                                                        |
+| `admin deactivate LOGIN [--undo]`         | Desactiva (o reactiva) el compte a tots els espais de treball. No es pot desactivar l'últim propietari actiu de l'organització.                                                     |
+| `admin list-users`                        | Llista els usuaris: identificador, nom d'usuari, rol, estat, correu electrònic.                                                                                                     |
+| `admin create-invite`                     | Imprimeix un enllaç d'invitació. Opcions `--workspace` (per defecte el primer), `--role` (per defecte `member`), `--email`, `--days` (per defecte 7), `--max-uses` (per defecte 1). |
+| `admin delete-workspace ID`               | Elimina un espai de treball: es rebutja de seguida i es purga al cap de set dies. Mai l'últim espai de treball.                                                                     |
+| `admin restore-workspace ID`              | Recupera un espai de treball eliminat dins d'aquests set dies.                                                                                                                      |
+| `admin rotate-key [--new-data-key]`       | Xifratge en repòs; consulta [Emmagatzematge](/parla/ca/docs/server/storage/#xifratge-en-repòs).                                                                                     |
+| `admin test-mail ADDRESS`                 | Envia ara un missatge a través del servidor de correu configurat i imprimeix l'error si falla.                                                                                      |
+
+`LOGIN` és un nom d'usuari o una adreça de correu electrònic. Les ordres de
+compte tanquen les sessions de navegador, els dispositius i els testimonis del
+compte en la mateixa escriptura que el canvi. També són la manera de recuperar
+un propietari de l'organització que ha perdut la contrasenya o el segon factor.
+
+## Codis de sortida
+
+| Codi | Significat                                                                              |
+| ---- | --------------------------------------------------------------------------------------- |
+| `0`  | Èxit.                                                                                   |
+| `1`  | Error (per exemple, `doctor` ha trobat un problema o ha fallat una còpia de seguretat). |
+| `2`  | Error d'ús o de configuració.                                                           |
+| `4`  | `migrate --check`: hi ha migracions pendents.                                           |
+
+`migrate --check` surt amb `0` quan la base de dades està al dia, amb `4` quan
+hi ha migracions pendents i amb `1` quan la base de dades és més nova que el
+binari.

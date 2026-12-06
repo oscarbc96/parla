@@ -1,0 +1,209 @@
+---
+title: "Persones"
+description: "Membres, perfils, grups d'usuaris, presència, estat i preferències."
+---
+
+| Crida                                                | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `GET /members?ids=a,b,c`                             | Fins a 100 ids (capacitat `member_lookup`); una pàgina de membres ([§6.6](/parla/ca/docs/protocol/conventions/#pagination))                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `GET /members?query=&role=&group=&cursor=&limit=`    | Cerca al directori. `query` coincideix amb el handle, el nom visible, el nom real, el càrrec i els valors dels camps de perfil personalitzats que defineix l'espai de treball que fa la cerca (prefixos de paraula, sense distingir majúscules i minúscules; el valor d'un camp que defineix un altre espai de treball, o d'un camp eliminat des de llavors, no coincideix mai); `role` (`owner`, `admin`, `member` o `guest`, `400` altrament) i `group` (un id de grup d'usuaris) filtren el resultat i es combinen amb `query`. Capacitat `people_filters`             |
+| `GET /members/{u}/profile`                           | El membre i, a més, `title`, `pronouns`, `pronunciation`, `email`, `phone`, `fields`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `PATCH /v1/me/profile`                               | Els propis `display_name`, `real_name`, `avatar_file` (un id de fitxer), `title`, `pronouns`, `pronunciation` (capacitat `name_pronunciation`), `language` ([§6.4a](/parla/ca/docs/protocol/conventions/#languages-of-the-servers-pages-and-mail)), `tz`, `phone`; `fields` necessita `workspace` (l'espai de treball al qual pertanyen els valors; qui fa la crida HA DE ser membre, `403`; absent amb `fields` és `400`); un espai de treball pot bloquejar els noms ([§9.60.7](/parla/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)) |
+| `GET /v1/me/preferences`, `PATCH /v1/me/preferences` | Les preferències generals sincronitzades de l'usuari (capacitat `user_preferences`): `{ preferences: { ... } }`                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `PUT /v1/me/status`                                  | `{ emoji, text, expires }` o `null` (capacitat `status`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `PUT /v1/me/presence`                                | `{ "setting": "auto"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | "away" }`(capacitat`presence`) |
+| `GET /v1/me/dnd`, `PUT /v1/me/dnd`                   | Silenci temporal i programació (capacitat `dnd`). Forma: `{ enabled, next_start, next_end, snooze_until, schedule, allow_notify_anyway, vips }`, on `schedule` i `vips` (només l'estat propi) són `{ start, end, days }` a la zona horària de l'usuari i una llista d'ids d'usuari                                                                                                                                                                                                                                                                                        |
+| `GET /dnd?users=a,b,c`                               | L'estat de no molestar d'altres usuaris com un objecte indexat per id d'usuari, amb la mateixa forma, fins a 100 ids                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `GET /user-groups`, `GET /user-groups/{id}`          | Capacitat `user_groups`. Forma `{ id, handle, name, member_ids, description?, default_conversation_ids?, disabled? }` (capacitat `user_group_defaults` per als tres darrers); `POST`, `PATCH` i `DELETE` per als administradors                                                                                                                                                                                                                                                                                                                                           |
+
+La presència d'altres usuaris s'empeny, no es consulta: el client se subscriu
+pel sòcol ([§10.4](/parla/ca/docs/protocol/realtime/#client-frames)).
+
+Regles sobre persones.
+
+- **Consulta.** `GET /members?ids=` accepta com a màxim 100 ids (`400` si n'hi ha
+  més) i retorna els membres de l'espai de treball que hi ha entre ells,
+  incloent-hi els desactivats amb `deleted: true`; els ids desconeguts
+  s'ometen. Sense `ids`, `GET /members` cerca: `query` coincideix, sense
+  distingir majúscules i minúscules, amb l'inici del handle, del nom visible o
+  del nom real, o de qualsevol paraula dels dos; una consulta buida els llista
+  tots. Els resultats s'ordenen pel nom visible, les persones desactivades no
+  es llisten, i `limit` (per defecte 50, com a màxim 200) i `cursor` els
+  paginen.
+- **Per correu electrònic.** `GET /members?email=` retorna l'únic membre
+  l'adreça del qual coincideix amb `email` (sense distingir majúscules i
+  minúscules, exacta; una pàgina d'un màxim d'un) i necessita un testimoni amb
+  `users_email_read` (`403 forbidden`, `detail.scope`, tant si l'adreça
+  existeix com si no; la consulta s'executa igual en tots dos casos, de manera
+  que ni la resposta ni el seu temps ho revelen). La sessió pròpia d'una
+  persona el pot fer servir amb la mateixa regla de visibilitat que els
+  correus del perfil: amb el paràmetre `hide_member_email` activat, només els
+  administradors troben persones pel correu i tota la resta obté una pàgina
+  buida. La `query` de la cerca al directori també coincideix amb l'inici d'una
+  adreça de correu, però només per a qui pot trobar persones pel correu
+  d'aquesta manera: una sessió per la regla anterior, un testimoni amb
+  `users_email_read`; per a qualsevol altre, el correu s'ignora (cap error,
+  cap coincidència).
+- **Telèfon.** `phone` té de 3 a 32 caràcters de dígits, espais i `+-().`
+  (validació laxa, sense normalitzar; `null` o `""` l'esborren, altrament
+  `400`). Apareix a `GET /members/{u}/profile` només per al mateix membre i per
+  als administradors, tret que el paràmetre `show_phone` de l'espai de treball
+  sigui `true` (per defecte `false`), i llavors per a tots els membres.
+- **Perfil.** `PATCH /v1/me/profile` retorna el perfil de qui fa la crida i
+  envia `member_updated` a cada espai de treball on és quan ha canviat una
+  columna del compte (`handle`, noms, `title`, `pronouns`, `pronunciation`,
+  `phone`, `tz`, `avatar_file`); una petició que només ha canviat `fields`
+  l'envia només a l'espai de treball indicat, i només quan ha canviat un valor
+  desat. Els `fields` retornats són els valors de l'espai de treball indicat
+  (cap sense `workspace`). `handle` (també acceptat) té d'1 a 32 caràcters de
+  `a-z`, `0-9`, `.`, `_` i `-`, comença per una lletra o un dígit i és únic a
+  l'organització (`409`). `display_name`, `real_name` i `title` tenen com a
+  màxim 100 caràcters, `pronouns` 40, `pronunciation` (com es diu el nom, text
+  pla, capacitat `name_pronunciation`) 100, i `tz` és un nom de zona horària
+  IANA. `null` esborra `real_name`, `title`, `pronouns`, `pronunciation` i
+  `tz`. `avatar_file` HA DE ser un dels fitxers pujats per qui fa la crida.
+- **Preferències sincronitzades.** `GET /v1/me/preferences` respon
+  `{ preferences }`, el petit objecte JSON propi de l'usuari, compartit per
+  tots els seus dispositius i espais de treball (capacitat `user_preferences`).
+  `PATCH /v1/me/preferences` accepta un objecte de canvis (`null` elimina una
+  clau) i respon el resultat sencer; les claus tenen d'1 a 48 caràcters de
+  `a-z`, `0-9`, `_`, `.` i `-`. Hi ha dues claus definides: `skin_tone` (un
+  nombre enter de 0 a 5, 0 vol dir cap) i `frequent_emoji` (una llista de com a
+  màxim 42 emoji, en sintaxi de reacció). Qualsevol altra clau és del client i
+  pot contenir qualsevol valor JSON (els clients posen un prefix a les seves,
+  per exemple `x_sidebar_width`). El document conté com a màxim 64 claus i
+  16 KiB serialitzat (`413 too_large`, no es desa res); un valor no vàlid és
+  `400`. Un canvi que altera el document envia `preferences_changed` amb
+  l'objecte `preferences` sencer als sòcols propis de l'usuari a cada espai de
+  treball; si s'actualitza el que ja hi és, no s'envia res. Les preferències
+  viatgen a l'arxiu (registres `users`, `preferences`).
+- **Els valors dels camps personalitzats pertanyen a un sol espai de treball.**
+  Un valor es desa per espai de treball, membre i id de camp.
+  `PATCH /v1/me/profile` amb `fields` indica l'espai de treball a `workspace`
+  (obligatori amb `fields`: `400` sense; `403` quan qui fa la crida no n'és
+  membre, tant si s'envia `fields` com si no: un espai de treball indicat
+  sempre es comprova) i escriu els valors només per a aquell espai de treball,
+  comprovats contra la seva pròpia definició (un valor `person` HA DE ser un
+  membre actiu i no bot d'aquell espai que qui escriu pugui triar: un convidat
+  només pot indicar persones amb qui comparteix una conversa allà; un valor
+  enviat sense canvis no es torna a comprovar, de manera que una persona que
+  des de llavors ha estat desactivada no bloqueja desar els altres camps);
+  tota la petició es rebutja si n'hi ha cap valor així, de manera que no es
+  desa res a mitges. Un altre espai de treball que defineix el mateix id no
+  mostra cap valor fins que el membre n'hi defineix un. Un membre tret d'un
+  espai de treball hi perd els seus valors, i una importació d'arxiu desa
+  valors només per als camps que el seu espai de treball defineix. Treure un
+  camp de `profile_fields` d'un espai de treball n'esborra els valors en aquell
+  espai, de manera que definir l'id una altra vegada comença buit. Les
+  lectures del perfil, la cerca al directori i l'arxiu (registres `users`,
+  `workspace_fields`) segueixen la mateixa regla.
+- **Camps personalitzats.** Un espai de treball defineix camps de perfil a la
+  seva configuració (`GET /settings` per als membres, `PATCH /settings` amb
+  `profile_fields` `[ { id, label } ]` per als propietaris i administradors;
+  com a màxim 20, ids `a-z0-9_` de fins a 32). Un camp també pot portar `type`
+  (capacitat `profile_field_types`): `text` (per defecte, s'omet al fil),
+  `date` (`YYYY-MM-DD`, una data real del calendari), `link` (una URL http o
+  https sense espais en blanc), `choice` (el valor és un de `options`, d'1 a 20
+  cadenes diferents de com a màxim 60 caràcters, donades només per a aquest
+  tipus) o `person` (l'id d'un membre de l'espai de treball); `hint` (com a
+  màxim 200 caràcters) i `order` (de 0 a 10000; els camps es llisten per
+  `order` i després per ordre de definició). Qualsevol altra cosa és `400`.
+  `fields` a `PATCH /v1/me/profile` assigna ids de camp a cadenes de com a
+  màxim 500 caràcters que HAN DE ser vàlides per al tipus del camp (`400`
+  altrament); `null` elimina un valor; un id no definit és `400`. Els valors ja
+  desats no es revaliden quan canvia una definició. El perfil llista els valors
+  dels camps que l'espai de treball encara defineix.
+- **Adreces de correu.** `email` a `GET /members/{u}/profile` es mostra a tots
+  els membres tret que el paràmetre `hide_member_email` de l'espai de treball
+  sigui `true` (per defecte `false`); llavors només el membre i els
+  administradors el veuen.
+- **Estat.** `PUT /v1/me/status` accepta `{ emoji, text, expires }` (`text`
+  com a màxim 100 caràcters, `expires` un moment futur o absent) o `null`, i
+  respon `204`. Si s'estableix el valor que ja té, no s'envia res. Quan arriba
+  `expires`, el servidor esborra l'estat i envia `member_updated`.
+- **Presència.** Un usuari està actiu mentre té un sòcol d'esdeveniments en
+  algun espai de treball, la seva configuració és `auto` i no està inactiu.
+  Passa a inactiu (i es considera absent) deu minuts després del darrer marc
+  `active` ([§10.4](/parla/ca/docs/protocol/realtime/#client-frames)) de
+  qualsevol dels dispositius de la seva sessió, o deu minuts després
+  d'obrir-se un sòcol quan cap dispositiu no ha informat mai; el següent marc
+  `active` que s'escriu el torna a reportar com a actiu. Una tasca per persona,
+  moguda per cada marc `active` que s'escriu, fa això (cap temporitzador per
+  sòcol, cap sondeig). `PUT /v1/me/presence` amb `away`
+  el reporta absent de seguida, i `auto` ho restaura. Quan es tanca el darrer
+  sòcol, el servidor només el reporta absent passats 30 s, i un sòcol que
+  s'obre durant aquest temps ho cancel·la. `presence_subscribe`
+  ([§10.4](/parla/ca/docs/protocol/realtime/#client-frames)) es respon amb
+  l'estat actual de cada persona llistada; només els subscriptors reben canvis.
+- **No molestar.** `PUT /v1/me/dnd` accepta `snooze_until` (un moment futur) i
+  `schedule` `{ start, end, days }`; absent deixa un camp com està, `null`
+  l'esborra. `start` i `end` són `HH:MM` a la zona horària de l'usuari (UTC
+  quan no s'estableix), `end` igual o anterior a `start` vol dir el dia
+  següent, i `days` llista els dies de la setmana (`mon` a `sun`) en què
+  comença una finestra. `enabled` és cert mentre hi ha un silenci temporal o
+  una finestra activa, de manera que es calcula en el moment de la crida;
+  `next_end` és quan acaba el període de quietud actual (o, quan està
+  desactivat, quan tanca la finestra següent) i `next_start` quan obre la
+  finestra següent. El canvi d'hora mou les hores de rellotge, no la regla.
+  `dnd_changed` va a l'espai de treball quan canvien els paràmetres, sense la
+  programació excepte per a l'usuari. `GET /dnd?users=` accepta d'1 a 100 ids
+  (`400` altrament).
+- **Trencar el bloqueig.** `PUT /v1/me/dnd` també accepta `vips` (capacitat
+  `dnd_vips`), una llista que substitueix els VIP de l'usuari (com a màxim 50
+  membres de l'espai de treball, mai l'usuari; ids desconeguts `400`). Mentre
+  l'usuari està en mode no molestar, el missatge directe o la menció personal
+  d'un VIP (una menció `user`, no de grup ni difosa) encara envia notificació
+  push; silenciar una conversa o el nivell `none` encara guanya.
+  `allow_notify_anyway` (per defecte cert, visible per als altres a `GET /dnd`)
+  permet a qui envia un missatge directe fer-lo passar una vegada:
+  `POST /conversations/{c}/messages/{ts}/notify-anyway` (capacitat
+  `notify_anyway`, `204`) per part de l'autor d'un missatge en una conversa
+  directa, mentre l'altra persona està en mode no molestar. És `403` per a
+  qualsevol altre, en altres converses, o quan la persona ho desautoritza, i
+  `409` quan el missatge ja s'havia notificat així, la persona no està en mode
+  no molestar, qui l'envia ja ho havia fet servir per a aquesta persona durant
+  aquesta finestra de no molestar, o el missatge es va enviar abans que
+  comencés el no molestar actual de la persona (l'inici d'un silenci temporal
+  és el moment en què es va establir, el d'una finestra programada la seva hora
+  d'inici; un silenci temporal establit abans que el servidor registrés inicis
+  compta des de l'última hora). Només s'envia la notificació push; `vips` i la
+  programació no arriben mai a altres persones.
+- **Grups d'usuaris.** `GET /user-groups` i `GET /user-groups/{id}` són oberts
+  als membres. `POST` (`handle`, `name`, `member_ids`), `PATCH` (un
+  `member_ids` donat substitueix el conjunt), `DELETE`, `POST .../members`
+  (`user_ids`) i `DELETE .../members/{u}` són per als propietaris i
+  administradors. Un handle segueix les regles del handle del perfil, és únic a
+  l'espai de treball i no és `here`, `channel` ni `everyone` (`409` quan ja és
+  pres). Cada canvi envia `user_groups_changed`; les mencions d'un grup es
+  resolen als seus membres en el moment de la publicació. Un grup també té una
+  `description` (com a màxim 500 caràcters), `default_conversation_ids` (canals
+  i canals privats, com a màxim 20, substituïts com un tot; `400` per a una
+  conversa desconeguda o directa) i `disabled`. Qui s'uneix al grup (creat amb
+  ell, `POST .../members`, o un `PATCH` el `member_ids` del qual l'hi afegeix)
+  s'afegeix a les seves converses per defecte on encara no és, tret que
+  estiguin arxivades; els convidats s'ometen, els membres i les aplicacions de
+  la conversa s'informen com en qualsevol unió, i les persones que surten del
+  grup es queden els canals. Establir converses per defecte no afegeix membres
+  existents. Un canal privat pot ser per defecte només per a qui hi és i té la
+  política `invite` (`404` altrament, `403` per la política), el mateix cal per
+  afegir persones a un grup que té valors per defecte privats, i afegir
+  persones a un grup que és en una llista d'autorització de publicació
+  necessita un gestor d'aquell canal o un administrador (`403`).
+  `default_conversation_ids` només llista canals que qui mira pot llegir. Un
+  canal per defecte HA DE pertànyer a l'espai de treball del grup (una
+  importació d'arxiu en descarta un que no). Un grup desactivat conserva els
+  seus membres i paràmetres, però una publicació que el menciona és `400`, no
+  dóna cap dret de publicació i no uneix ningú a les seves converses per
+  defecte; activar-lo el restaura, i necessita el mateix dret que afegir-ne els
+  membres (un gestor dels canals que el llisten, o un administrador, i la regla
+  `invite` per als valors per defecte privats). El rol d'administrador compta
+  per a aquestes comprovacions només en un testimoni amb l'àmbit `admin`.
+  Eliminar un canal el treu de les llistes.
+- **Desactivació.** `PATCH /admin/members/{u}` amb `{ "deactivated": true }`
+  (propietaris i administradors; un propietari només per un propietari; mai tu
+  mateix, que has de fer servir `POST /v1/me/deactivate`,
+  [§5.8](/parla/ca/docs/protocol/authentication/#sessions-and-account-security))
+  fa que l'usuari no pugui iniciar la sessió: els seus testimonis responen
+  `401 token_revoked`, els seus sòcols es tanquen amb `4003`, apareix com a
+  `deleted: true` i surt de la presència. `false` el reactiva. Tots dos envien
+  `member_updated` a cada espai de treball on és l'usuari.

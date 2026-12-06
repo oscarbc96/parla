@@ -1,0 +1,315 @@
+---
+title: "Administració"
+description: "La superfície d'administració del protocol nucli: membres, invitacions, canals, exportacions i espais de treball."
+---
+
+Una petita superfície d'administració forma part del protocol nucli perquè un
+equip autoallotjat es pugui gestionar des del client. Totes les crides necessiten
+l'àmbit `admin` i un rol suficient.
+
+| Crida                                                                                                   | Notes                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`/`PATCH /settings`                                                                                 | Nom de l'espai de treball, icona i les polítiques escrivibles de [§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)                    |
+| `GET /admin/members?cursor=`, `PATCH /admin/members/{u}`                                                | Rol, desactivar, reactivar                                                                                                               |
+| `GET`/`POST /admin/invites`, `DELETE /admin/invites/{id}`                                               | Enllaços d'invitació i invitacions per correu electrònic                                                                                 |
+| `POST /admin/members/{u}/sign-out`, `POST /admin/members/{u}/force-password-reset`                      | Controls d'inici de sessió (a continuació)                                                                                               |
+| `GET /admin/members.csv`                                                                                | La llista de membres en CSV                                                                                                              |
+| `GET /admin/conversations`                                                                              | Tots els canals de l'espai de treball ([§11](/parla/ca/docs/protocol/administration/), Llista de canals)                                 |
+| `POST /workspaces/{w}/exports`, `GET .../exports`, `GET .../exports/{id}`, `POST .../exports/{id}/link` | Les dades públiques de l'espai de treball com a arxiu ([§11](/parla/ca/docs/protocol/administration/), Exportació de l'espai de treball) |
+| `GET /v1/admin/workspaces`, `POST /v1/admin/workspaces`                                                 | Propietaris de l'organització                                                                                                            |
+
+Els camins són sota `/v1/workspaces/{w}` tret que comencin per `/v1`. Cada canvi
+és una sola transacció que també afegeix els seus esdeveniments.
+
+**Rols i propietat.** `PATCH /admin/members/{u}` accepta qualsevol de `{ role:
+owner | admin | member | guest, guest_expires: time | null, deactivated }` i
+retorna el membre. Les regles són les de [§7.1](/parla/ca/docs/protocol/workspace/#objects): `403` quan el rol de
+l'actor no permet el canvi (incloent-hi qualsevol canvi al propietari principal),
+`400` per a un rol desconegut, `404` per a algú que no és membre. Un canvi de rol
+envia `member_updated` a l'espai de treball i `policies_changed` (les polítiques
+pròpies de la persona, actualitzades) a aquesta persona. `POST
+/admin/transfer-ownership` amb `{ user_id }` (només el propietari principal;
+l'objectiu ha de ser un membre actiu que no sigui convidat) fa que l'objectiu
+sigui propietari i propietari principal; el propietari principal anterior
+continua sent propietari. `POST /leave` abandona l'espai de treball (`204`);
+l'últim propietari i el propietari principal reben `409` fins que es transfereixi
+la propietat.
+
+**Membres.** `GET /admin/members?role=&status=&query=&limit=&cursor=` llista
+`{ items, next_cursor }` en ordre d'entrada (límit 50, com a màxim 200), cadascun
+`{ id, handle, display_name, email, role, status, joined, guest_expires,
+primary_owner }`; `status` és `active` o `deactivated`, i `query` coincideix amb
+el handle, el nom visible o el correu electrònic. `DELETE /admin/members/{u}`
+treu algú de l'espai de treball (`204`): surt de les seves converses i grups, els
+seus sòcols d'esdeveniments s'hi tanquen amb `4003`, i els altres reben
+`member_updated` amb `deleted: true` i `conversation_updated` per a cada conversa
+on era. Treure's a un mateix és `400` (feu servir `/leave`); un administrador no
+pot treure un administrador ni un propietari; només el propietari principal treu
+un propietari. La desactivació ([§9.1](/parla/ca/docs/protocol/people/)) és a tota l'organització;
+l'expulsió és per espai de treball. Un convidat el `guest_expires` del qual ha
+passat ja no és membre des d'aquell moment (les crides responen `404`); la
+pertinença s'elimina, amb els seus esdeveniments, a la propera petició
+autenticada del mateix convidat (`401 token_revoked` quan era el seu últim espai
+de treball), o en la propera crida d'administració.
+
+**Restabliment del segon factor i persones sense cap espai de treball.**
+`POST /admin/members/{u}/reset-second-factor` (`204`, àmbit `admin`, sota la
+regla de compte anterior) elimina l'autenticador, els codis de recuperació i les
+claus d'accés del membre i acaba les seves sessions, dispositius i testimonis en
+una sola escriptura, l'hi envia per correu i registra `second_factor_reset`.
+Treure algú del seu últim espai de treball (per un administrador, perquè se'n va
+o perquè un convidat ha caducat) acaba les seves sessions, dispositius,
+testimonis i registres de notificacions push en la mateixa escriptura i tanca els
+seus sòcols d'esdeveniments. El compte continua actiu, conserva la contrasenya i
+POT iniciar la sessió de nou (aleshores no veu cap espai de treball);
+desactiveu-lo per bloquejar l'inici de sessió.
+Els propietaris de l'organització actuen sobre comptes sense nomenar cap espai de
+treball: `GET /v1/admin/accounts?in_no_workspace=true&limit=&cursor=` llista les
+persones que no són en cap espai de treball (`{items: [{id, handle,
+display_name, email, deactivated}], next_cursor}`, com a màxim 200 per pàgina),
+i `POST /v1/admin/accounts/{u}/sign-out`, `/deactivate`, `/reactivate` i
+`/reset-second-factor` (`204`) actuen com les rutes de l'espai de treball.
+Necessiten l'àmbit `admin` i un propietari de l'organització (`403` altrament),
+`404` per a un compte desconegut o un bot, i `403` per desactivar-se a un mateix o
+el propietari principal d'un espai de treball.
+
+**Controls d'inici de sessió.** `POST /admin/members/{u}/sign-out` (`204`) acaba
+amb tots els inicis de sessió al navegador, sessions de dispositiu i testimonis
+d'accés personal del membre, tanca els seus sòcols d'esdeveniments (`4003`) i
+deixa el compte actiu: torna a iniciar la sessió com de costum. `POST
+/admin/members/{u}/force-password-reset` (`204`) marca el compte: en el seu
+proper inici de sessió, un cop la contrasenya (i un segon factor, si n'hi ha) és
+correcta, la persona va al formulari de restabliment de contrasenya en lloc
+d'obtenir una sessió, i la marca s'acaba quan s'estableix una contrasenya nova.
+Totes dues necessiten l'àmbit `admin` i el rol `owner` o `admin`, i un
+administrador no pot actuar sobre un membre de rang superior (`403`; un
+propietari o un administrador actua sobre iguals, un administrador mai sobre un
+propietari), `404` per a algú que no és membre. Allò sobre què actua una acció
+decideix qui la POT fer (`403` altrament; l'àmbit `admin` i el rol `owner` o
+`admin` sempre calen):
+
+| Acció                                                       | Abasta                  | Qui ho POT                                                                                                                                                                                              |
+| ----------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canviar el rol d'algú aquí                                  | aquest espai de treball | un administrador o propietari d'aquest espai de treball que tingui més rang que l'objectiu aquí; els administradors només canvien membres i convidats, només el propietari principal canvia propietaris |
+| Treure algú d'aquí                                          | aquest espai de treball | els mateixos rangs aquí; només el propietari principal treu un propietari                                                                                                                               |
+| Caducitat i tipus de convidat                               | aquest espai de treball | els mateixos rangs aquí                                                                                                                                                                                 |
+| Canviar l'adreça d'algú                                     | el compte               | un propietari de l'organització, o un administrador d'aquest espai de treball que tingui més rang que l'objectiu a cada espai de treball on és l'objectiu                                               |
+| Forçar un restabliment de contrasenya                       | el compte               | el mateix que un canvi d'adreça                                                                                                                                                                         |
+| Tancar la sessió d'algú a tot arreu                         | el compte               | el mateix que un canvi d'adreça                                                                                                                                                                         |
+| Desactivar o reactivar el compte                            | el compte               | el mateix que un canvi d'adreça (mai el propietari principal d'un espai de treball)                                                                                                                     |
+| Editar el perfil del compte (nom, càrrec, pronoms, telèfon) | el compte               | el mateix que un canvi d'adreça                                                                                                                                                                         |
+| Restablir el segon factor d'algú                            | el compte               | el mateix que un canvi d'adreça                                                                                                                                                                         |
+
+«Tenir més rang» vol dir un rang estrictament superior; els iguals mai actuen
+sobre el compte dels altres (dos propietaris, o dos administradors: un propietari
+no pot canviar l'adreça de, restablir o desactivar un altre propietari). Un espai
+de treball on l'actor no és membre mai no abasta l'objectiu: si l'objectiu n'és
+en un, només un propietari de l'organització pot canviar el compte. El propietari
+principal de qualsevol espai de treball queda fora de l'abast de totes les accions
+de compte excepte les d'un propietari de l'organització, sigui quin sigui l'espai
+de treball des d'on es faci l'acció. Ser el propietari principal d'un espai de
+treball no afegeix cap poder sobre els comptes. Un propietari de l'organització
+actua sobre qualsevol persona excepte un altre propietari de l'organització: el
+compte d'un propietari de l'organització només es recupera amb la línia d'ordres
+(les dues famílies de rutes responen `403`). Ningú no treu un propietari de
+l'organització del seu últim espai de treball (`403`); els rols dins d'un espai
+de treball continuen sent editables. Les accions d'abast d'espai de treball no
+depenen mai dels rangs en altres llocs. Forçar un restabliment també acaba les
+sessions, dispositius i testimonis del membre i tanca els seus sòcols
+d'esdeveniments, i un inici de sessió amb clau d'accés porta al formulari de
+restabliment com el d'una contrasenya. Un compte l'única via d'entrada del qual
+és una clau d'accés (sense contrasenya) no queda bloquejat: el formulari de
+restabliment permet a la persona triar una primera contrasenya, cosa que acaba la
+marca, i la clau d'accés continua funcionant. Dues opcions de l'organització,
+escrites pels propietaris de l'organització amb `PATCH /v1/admin/org`:
+`require_two_factor` (per defecte false) fa que cada membre sense segon factor (un
+autenticador confirmat o una clau d'accés) esperi en un pas d'alta: després
+d'iniciar la sessió, el seu testimoni només funciona per a `GET /v1/session`,
+`/v1/me/totp`, `/v1/me/passkeys`, `/v1/me/reauth`, `/v1/me/password`,
+`/v1/me/sessions`, `/v1/devices` i les opcions de l'organització, i qualsevol
+altra crida és `403` amb `detail.policy` `require_two_factor`; els bots no queden
+retinguts. Activar-la també tanca els sòcols d'esdeveniments oberts dels membres
+sense segon factor (`4003`). Activar-la és `409` tret que el propietari que ho fa
+ja tingui un segon factor, ningú no POT desactivar el seu últim factor mentre
+estigui activa (`409`), i un propietari que hi queda retingut encara pot
+desactivar l'opció. `session_lifetime_hours` (`null`, o 1 a 2160; `400` altrament)
+estableix quant dura un inici de sessió al navegador i quant viu el testimoni de
+refresc d'una sessió de dispositiu, i substitueix els valors configurats del
+servidor per als inicis de sessió i refrescos fets després; `null` els restaura.
+Amb això establert, una sessió de dispositiu acaba aquell temps després de
+l'inici de sessió, per moltes vegades que es refresqui.
+
+**Llista de membres en CSV.** `GET /admin/members.csv?role=&status=&query=`
+(àmbit `admin`, un propietari o administrador) transmet la llista de membres
+pàgina a pàgina com a `text/csv` amb les columnes `id, handle, display_name,
+email, role, status, joined, guest_expires, guest_kind` (finals de línia CRLF,
+cel·les amb una coma, una cometa o un salt de línia entre cometes). Una cel·la que
+comença per `=`, `+`, `-`, `@`, un tabulador o un retorn de carro porta el prefix
+`'` perquè un full de càlcul no l'executi com a fórmula. La columna `email` hi és
+perquè qui crida és un administrador.
+
+**Llista de canals.** `GET /admin/conversations?query=&kind=&archived=&sort=&order=&cursor=&limit=`
+(capacitat `admin_channels`; àmbit `admin`, rol `owner` o `admin`, `403`
+altrament) llista tots els canals de l'espai de treball, públics, privats i
+arxivats, tant si qui crida hi és com si no. Els elements són `{ id, name, kind
+(channel or private), topic, archived, is_general, member_count, creator, created,
+last_activity, is_member }`; `last_activity` és l'hora del missatge més nou i no
+hi és en un canal buit. `query` és una subcadena del nom o del tema que no
+distingeix majúscules i minúscules; `kind` és `all` (per defecte), `public` o
+`private`; `archived` és `include` (per defecte), `exclude` o `only`; `sort` és
+`name` (per defecte, ascendent), `members`, `created` o `activity` (els tres
+últims, del més nou o més gran al principi), invertit per `order=asc|desc`;
+qualsevol altra cosa és `400`. La paginació és com al navegador de canals
+([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)), per defecte 50, com a màxim 200 (amb
+`sort=members`, una pàgina pot repetir o saltar-se un canal quan els recomptes
+canvien entre pàgines). Les converses directes i de grup no es llisten mai.
+Llistar un canal privat mostra el seu nom, els seus números i els seus membres,
+mai els seus missatges: un administrador que no és membre encara rep `404` per a
+l'historial, els fitxers i la cerca. A través de les rutes existents i amb
+l'àmbit admin, un administrador que no és en un canal públic o privat POT
+canviar-li el nom, arxivar-lo i desarxivar-lo, suprimir-lo, llegir-ne la llista
+de membres (`GET .../members`), afegir-hi persones (`POST .../members`, en un
+canal privat s'aplica el permís `invite`; només un membre d'un canal privat hi
+afegeix algú, sigui quin sigui el seu rol: un administrador de fora rep `403`,
+perquè d'una altra manera podria llegir-ne l'historial a través d'un bot o d'un
+segon compte) i treure'n persones (`DELETE .../members/{u}`, mai algú de rang
+superior i mai del canal general); cada acció deixa el missatge de sistema
+habitual al canal.
+
+**Rutes d'exportació.** Les exportacions són feines. `POST /v1/admin/exports`
+(propietaris de l'organització, àmbit `admin`) inicia una exportació de tota
+l'organització o d'un `workspace`; `POST /v1/me/export` n'inicia una de les dades
+pròpies de qui crida (un testimoni necessita `history_read`, i `files_read` tret
+que el cos digui `no_files`; la seva crida d'enllaç, el mateix; el
+`profile_write` de la ruta tot sol no n'hi ha prou); `POST /workspaces/{w}/exports`
+inicia l'**exportació de l'espai de treball** per a un propietari o administrador
+d'aquest espai de treball (àmbit `admin`; `403` altrament). Els cossos accepten
+`no_files` i `since` (microsegons o una hora RFC 3339); una exportació de l'espai
+de treball ignora qualsevol `workspace` del cos. Totes responen `202` amb `{ id,
+state: "queued", scope }`. `GET` sobre la col·lecció (les de qui crida, de la més
+nova a la més antiga, com a màxim 50) i sobre `.../{id}` donen `{ id, scope, state
+(queued, running, done or failed), created, finished, size, error }`, i `POST
+.../{id}/link` sobre una exportació acabada respon `{ url, expires_at,
+single_use }`: l'URL (sota `/v1/exports/download/`) no necessita inici de sessió,
+funciona una vegada durant deu minuts i serveix l'arxiu tar de
+`server/docs/archive-format.md`. Només s'executa una exportació d'una persona
+alhora (`409`). Límits diaris per persona i tipus: 10 per a l'organització, 1 per
+a les dades pròpies del membre, 3 per espai de treball per a les exportacions de
+l'espai de treball (`429`, `detail.retry_after_s`). L'exportació de l'espai de
+treball conté **només les dades públiques** de l'espai de treball: els seus
+membres i grups, els canals públics amb els seus missatges, reaccions, elements
+fixats, marcadors, fitxers i documents i llistes adjunts, emoji personalitzat i
+les opcions de l'espai de treball. Mai no conté canals privats, converses directes
+o de grup, els seus fitxers ni les opcions de l'organització;
+`manifest.scope.public_only` és `true`. No porta les preferències sincronitzades
+ni la llista VIP de cap membre, només els camps personalitzats que defineix
+l'espai de treball, ni l'estat de conversa per membre (els registres
+`conversation_members` contenen la conversa, l'usuari, `joined` i `role`, sense
+posició de lectura, silenciament ni nivells de notificació), ni cap identificador
+de conversa d'un canal privat (la conversa vinculada d'un convidat, els canals per
+defecte d'un grup d'usuaris, l'origen d'un missatge reenviat) ni cap fitxer o
+document d'una conversa privada. L'exportació completa de les converses privades
+queda en mans del propietari de l'organització.
+
+**Visió general.** `GET /admin/overview` retorna `{ members, deactivated, guests,
+conversations, archived_conversations, messages, pending_invites, storage }`
+(només recomptes; `storage` és com a `GET /storage`).
+
+**Opcions.** `GET /settings` (qualsevol membre) i `PATCH /settings` (un
+administrador, àmbit `admin`) treballen sobre un sol objecte; els camps absents es
+queden, `null` esborra els que es poden esborrar, i una modificació que falla no
+canvia res:
+
+| Camp                                                                                               | Significat                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `icon_file` (un fitxer pujat per l'administrador, o `null`), `description`                 | S'envien com a `workspace_updated` (`description` només és a les opcions); `icon_url` és només de lectura                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `profile_fields`                                                                                   | Camps de perfil personalitzats ([§9.1](/parla/ca/docs/protocol/people/))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `default_channels`                                                                                 | Canals públics on entren els membres nous (el canal general sempre n'és un)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `allowed_email_domains`, `open_signup`                                                             | Registre de l'organització: els dominis que es poden registrar i si el registre és obert                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `permissions`                                                                                      | Per política, qui POT: `members`, `admins` o `owners` (un convidat mai no pot). Claus: `create_channel`, `create_private`, `invite` (per als canals privats), `invite_workspace`, `archive`, `manage_user_groups`, `add_emoji`, `create_webhooks`, `create_bots`, `create_workflows` ([§9.11](/parla/ca/docs/protocol/workflows/#workflows)), `install_integrations` ([§9.13](/parla/ca/docs/protocol/apps/#installable-integrations)), `use_broadcast`, `pin`, `set_conversation_retention` ([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)). Valors per defecte: `admins` per a `invite_workspace`, `manage_user_groups`, `create_webhooks`, `create_bots`, `create_workflows` i `install_integrations`, i `members` per a la resta excepte `set_conversation_retention`, que és `admins` |
+| `edit_own`, `delete_own`                                                                           | Si els autors poden editar i suprimir els seus propis missatges (per defecte true); un administrador en pot suprimir qualsevol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `edit_window_minutes`                                                                              | `null` o 1 a 525600; la política `edit_window_s` és això en segons                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `retention_days`                                                                                   | Retenció per defecte (`null` o 1 a 36500), la política del mateix nom                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `retention_public_days`, `retention_private_days`, `retention_direct_days`, `retention_files_days` | Retenció per tipus de conversa (canals públics, canals privats, converses directes i de grup) i per als fitxers que porten els missatges (`null` o 1 a 36500; `null` recorre a `retention_days`). La retenció pròpia d'una conversa ([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)) encara mana: un fitxer se suprimeix només quan tots els missatges que el porten són més antics que el període de la seva conversa (`retention_days` pròpia o, si no, `retention_files_days`), comptat des de quan es va publicar el missatge, i els fitxers d'un missatge fixat es conserven. Un fitxer caducat se suprimeix i el seu missatge es queda, mostrant el fitxer com a suprimit                                                                                                             |
+| `message_seen_enabled`                                                                             | Si l'activitat de missatges ([§9.60.6](/parla/ca/docs/protocol/activity-and-settings/#message-activity)) és disponible (per defecte true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `app_name_override`                                                                                | Si els bots i els webhooks poden donar a un missatge un nom i una icona propis ([§9.9.8](/parla/ca/docs/protocol/automation/#messages-of-apps); per defecte true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `display_name_guidelines`                                                                          | Un indicador que els clients mostren al costat del camp del nom visible                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `default_tz`                                                                                       | Zona horària IANA per a les persones que no n'estableixen cap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `join_leave_messages`                                                                              | Si les entrades i sortides publiquen un missatge de sistema (per defecte true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `show_phone`                                                                                       | Si cada membre veu els telèfons del perfil ([§9.1](/parla/ca/docs/protocol/people/); per defecte false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `hide_member_email`                                                                                | Si les adreces de correu dels membres es mostren només al membre i als administradors ([§9.1](/parla/ca/docs/protocol/people/); per defecte false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `manage_channels`                                                                                  | Qui pot gestionar canals més enllà dels administradors: `managers` (per defecte, gestors de converses) o `admins` ([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `suggested_statuses`                                                                               | Fins a 20 `{ emoji, text, expires_in_minutes? }` (text d'1 a 100 caràcters, caducitat d'1 a 525600) que un client ofereix com a estats d'un sol clic; els llegeix cada membre amb `GET /settings`, els escriuen els administradors                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `push_payload`                                                                                     | `full`, `sender_and_conversation` (per defecte) o `minimal` ([§9.60.3](/parla/ca/docs/protocol/activity-and-settings/#push))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `email_include_text`                                                                               | Si els correus de notificació ([§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)) inclouen el text del missatge (per defecte false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `calls_enabled`                                                                                    | Si es poden iniciar i unir trucades a l'espai de treball ([§9.5](/parla/ca/docs/protocol/calls/); per defecte true); desactivar-ho acaba les trucades en curs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `call_guest_links`                                                                                 | Qui pot crear enllaços de convidat per a trucades ([§9.5.2](/parla/ca/docs/protocol/calls/#guests-from-a-link)): `off`, `admins` o `members` (per defecte `members`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `call_guest_screen`                                                                                | Si un convidat de trucada admès pot compartir pantalla ([§9.5.2](/parla/ca/docs/protocol/calls/#guests-from-a-link); per defecte true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `call_webinars`                                                                                    | Qui pot iniciar un seminari web ([§9.5.5](/parla/ca/docs/protocol/calls/#webinars)): `off`, `admins`, `managers` o `members` (per defecte `managers`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `display_real_names`                                                                               | Si els clients mostren els noms complets dels membres en lloc dels noms visibles (per defecte false); un indicador per als clients, el servidor no reescriu els noms                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `members_edit_names`, `members_edit_email`                                                         | Si els membres normals i els convidats poden canviar els seus noms visibles i reals, i la seva adreça de correu (per defecte true; els propietaris i administradors en queden exempts; [§9.60.7](/parla/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `file_content_search`                                                                              | Si el servidor llegeix el text dels fitxers pujats per a la cerca de fitxers ([§9.2.2](/parla/ca/docs/protocol/files-and-search/#reading-and-previewing-files), [§9.3.2](/parla/ca/docs/protocol/files-and-search/#file-content-search); per defecte true). Desactivar-ho suprimeix el text llegit fins ara                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+Cada clau de `policies.can` de [§7.2](/parla/ca/docs/protocol/workspace/#bootstrap) és el rol de la persona comparat amb el nivell
+del seu permís (més els fixos `post`, `upload`, `delete_any`, `manage_workspace`
+i `edit_own`). Un canvi en una regla envia `policies_changed` a cada membre, amb
+les polítiques d'aquest membre. Cada ruta fa complir la seva política: `403
+forbidden` amb `detail.policy` que nomena la clau (`edit_own` i `delete_own` per
+als missatges). Una política que un servidor estableix per altres motius no queda
+afectada.
+
+**Diversos espais de treball.** `GET /v1/admin/workspaces` llista `{ items: [{ id,
+name, icon_url, members, created, deleted_at, purge_at }] }` (propietaris de
+l'organització; els dos últims són `null` tret que l'espai de treball esperi la
+seva purga, vegeu més avall). `POST
+/v1/admin/workspaces` amb `{ name }` crea un espai de treball (`201`, `{ id,
+name, icon_url, role: "owner" }`) el primer propietari i propietari principal del
+qual és qui crida, amb un canal general; els propietaris de l'organització sempre
+poden, i els altres no convidats només quan l'opció de l'organització
+`members_create_workspaces` està activa (`403`, `detail.policy`
+`create_workspace`). `POST /v1/invites/accept`
+amb `{ token }` (el testimoni d'un enllaç d'invitació) permet a una persona amb la
+sessió iniciada entrar a l'espai de treball de la invitació amb el rol de la
+invitació (`200`, com més amunt); `404` per a un testimoni desconegut, `410` per
+a un de caducat, revocat o esgotat, `403` per a una invitació feta per a una
+altra adreça, `409` quan ja és membre. Els espais de treball d'una persona són a
+`GET /v1/session`.
+
+**Suprimir un espai de treball (`workspace_deletion`).** `DELETE
+/v1/admin/workspaces/{w}` amb `{ password?, code? }` (la prova d'identitat de les
+altres crides sensibles: la contrasenya o, si no, un codi de l'autenticador o un
+inici de sessió recent) suprimeix un espai de treball. Qui: un propietari de
+l'organització o el propietari principal de l'espai de treball (`403` per a un
+membre sense aquest dret, `404` per a algú que no hi és), àmbit `admin`. L'últim
+espai de treball de l'organització és `409`, i un espai de treball ja suprimit,
+`404`. La resposta és `200` `{ id, deleted_at, purge_at }` (`purge_at` és set dies
+després). De seguida: totes les rutes de l'espai de treball responen `404`
+(incloent-hi els seus membres, bots, testimonis, webhooks, adreces de correu
+entrants i enllaços), els seus sòcols d'esdeveniments es tanquen amb 4003, les
+seves trucades en curs acaben com qualsevol trucada acabada (l'esdeveniment
+`call_ended` i el missatge de la trucada, i cada sessió multimèdia es tanca),
+desapareix de `GET /v1/session` i de la cerca i les exportacions, les feines que
+li pertanyen (publicacions programades, recordatoris, notificacions, execucions
+de fluxos de treball, extracció de text de fitxers, llistes i esperes de fluxos de
+treball) esperen i se'n van amb ell a la purga, i les persones de les quals era
+l'últim espai de treball perden les seves sessions i testimonis com després d'una
+expulsió (els bots conserven els seus testimonis; l'espai de treball els els
+rebutja). `GET
+/v1/admin/workspaces` encara el llista, amb `deleted_at` i `purge_at`. `POST
+/v1/admin/workspaces/{w}/restore` (el mateix dret, sense necessitat de prova) el
+recupera fins a `purge_at`: `200` amb la seva fila de la llista, `404` quan no
+està suprimit o ja està purgat, `410` un cop el període s'ha acabat i la purga
+encara no s'ha executat, `403` sense el dret (el propietari principal es llegeix
+dels membres guardats a part, de manera que la persona que el va suprimir el pot
+restaurar). Ningú no entra en un espai de treball suprimit: una invitació a ell,
+un enllaç o una adreça seva és `410 gone` fins a la restauració, i afegir un
+membre es rebutja; una restauració conserva una fila que ja existeix. Els membres
+tornen amb els seus rols; els qui van perdre les sessions tornen a iniciar la
+sessió. Després de `purge_at`, una feina elimina cada fila de l'espai de treball i
+els blobs que només ell tenia (els bytes que també tenen els fitxers d'un altre
+espai de treball es queden). La línia d'ordres té `admin delete-workspace <id>` i
+`admin restore-workspace <id>` (sense necessitat de prova; servidor aturat).
+
+Qualsevol cosa més enllà d'això no és al protocol nucli. Un servidor que ofereix
+més administració ho fa a través d'extensions ([§13](/parla/ca/docs/protocol/extensions/)) o de les seves
+pròpies pàgines web.

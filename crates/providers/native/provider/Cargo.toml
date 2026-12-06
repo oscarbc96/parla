@@ -1,0 +1,51 @@
+[package]
+name = "native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Provider for Parla's chat server (protocol version 1)"
+autotests = false
+
+[lib]
+path = "src/lib.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+domain = { path = "../../../core/domain" }
+i18n = { path = "../../../core/i18n" }
+settings = { path = "../../../core/settings" }
+components = { path = "../../../desktop/components" }
+gpui.workspace = true
+zeroize.workspace = true
+parla_protocol = { path = "../../../core/protocol" }
+futures.workspace = true
+jiff.workspace = true
+log.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "fs", "io-util", "net"] }
+tokio-tungstenite.workspace = true
+url.workspace = true
+sha2 = "0.10"
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+getrandom = "0.3"
+# The call identity key's public half (an Ed25519 key, call E2EE).
+parla_call_crypto = { path = "../../../core/call_crypto" }
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
+# The end-to-end test's own RFC 6238 (SHA-1, 30 s, 6 digits), as the server is
+# a separate process.
+hmac = "0.12"
+sha1 = "0.10"
+# The end-to-end test's WebTransport certificate: made at test time, never
+# committed.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }

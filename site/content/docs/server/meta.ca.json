@@ -1,0 +1,19 @@
+{
+  "title": "Servidor",
+  "description": "Allotja el teu propi Parla Server.",
+  "icon": "Server",
+  "root": true,
+  "pages": [
+    "index",
+    "install",
+    "configuration",
+    "deployment",
+    "backup",
+    "storage",
+    "monitoring",
+    "sign-in",
+    "calls",
+    "email",
+    "import-export"
+  ]
+}

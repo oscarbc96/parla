@@ -1,0 +1,42 @@
+---
+title: Parla Server
+description: A chat server you run yourself, with the Parla desktop app as its client.
+---
+
+Parla Server is a chat server you host on your own machine. It keeps an
+organisation's workspaces, channels, direct messages, threads, files, calls
+and apps in one process, with its data in a directory you control (SQLite by
+default, PostgreSQL if you prefer).
+
+The Parla desktop app connects to it as a provider next to Slack. In Parla,
+choose **Add workspace** (or the sign-in screen on first start), pick **Sign in
+to a Parla server** and type the server address, for example
+`chat.example.org`. Your browser opens the server's own sign-in page, where you
+enter your password and any second step; Parla never sees them. A loopback
+address such as `127.0.0.1:8085` may be plain `http`; every other address must
+be `https`.
+
+Parla Server is source-available under the Elastic License 2.0. The [wire
+protocol](/parla/docs/protocol/) is open, so anyone may write clients and servers for it.
+
+## Pages
+
+- [Install and first start](/parla/docs/server/install/): build and run the
+  binary, create the first owner, the command line and its exit codes.
+- [Configuration](/parla/docs/server/configuration/): the file, the
+  environment and every key with its default.
+- [Deployment](/parla/docs/server/deployment/): reverse proxy and TLS, the
+  public URL, trusted proxies, a service manager and shutdown.
+- [Backup and upgrades](/parla/docs/server/backup/): the data directory,
+  backup, restore, upgrades and `doctor`.
+- [Storage](/parla/docs/server/storage/): PostgreSQL, object storage for files
+  and encryption at rest.
+- [Monitoring](/parla/docs/server/monitoring/): health checks, metrics, logs
+  and request ids.
+- [Sign-in](/parla/docs/server/sign-in/): passwords, passkeys, tokens and the
+  scopes of bots and apps.
+- [Calls](/parla/docs/server/calls/): the media relay, its transports, guest
+  links and end-to-end encryption.
+- [Email](/parla/docs/server/email/): outgoing mail and posting by email.
+- [Import and export](/parla/docs/server/import-export/): the archive format
+  and importing a generic chat export.

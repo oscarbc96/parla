@@ -1,0 +1,135 @@
+---
+title: "Posting by email and access logs"
+description: "Posting into a conversation by email, sign-in records and the integration log."
+---
+
+## 9.61 Posting by email (`email_posting`) [#posting-by-email]
+
+Capability `email_posting`, advertised only when the operator configured the
+mail hand-off (`inbound_mail.domain` and `inbound_mail.secret`). Without it
+every route below answers `422 unsupported`. Paths are under
+`/v1/workspaces/{w}` except the hand-off.
+
+**Workspace setting.** `GET`/`PATCH /settings` (admins) carry `email_posting`:
+`off`, `admins` or `members` (default `members`). It decides who may create
+an address; turned `off`, mail to existing addresses is dropped and the
+addresses are kept. The channel's posting rule ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)) applies to the owner of
+an address like to any post: an address is refused (`403`, `detail.policy`
+`post`) where the person may not post, and mail to one that no longer may is
+dropped and the address turned off.
+
+**Forwarding addresses.**
+
+- `POST /email-addresses` takes `{ conversation, allow_bulk? }` and returns
+  `201` with `{ id, conversation, created_by, allow_bulk, disabled, created,
+last_used, address }`. `address` (`{random}@{inbound domain}`, a random
+  local part of 160 bits in lower case) is shown once, here. The server keeps
+  only its SHA-256. The caller must be a member of the conversation who may
+  post in it, and the setting must allow them: `403` with `detail.policy`
+  `email_posting` (setting, or a guest) or `post` (a channel only admins post
+  in), `404` for a conversation they cannot see, `409` for an archived
+  conversation or when they already have a live address for the conversation
+  (one per conversation and creator; revoke it first). A person holds at most
+  50 live addresses and may create ten in a burst, then ten an hour (`429
+rate_limited`).
+- `GET /email-addresses?conversation=` lists `{ items }` without the address:
+  an admin sees every live address of the workspace, a member their own.
+  `disabled` is `true` after the creator lost the right to post (below); a
+  disabled address stays until revoked.
+- `DELETE /email-addresses/{id}` revokes (`204`): the creator or an admin;
+  anyone else, and a revoked or unknown id, gets `404`. A revoked address
+  stops working at once and its slot is free again; the server deletes its
+  record and the Message-IDs it remembered.
+
+**Hand-off.** The server does not listen for SMTP. The operator's mail system
+posts each message it accepts for the inbound domain to `POST
+{api_url}/v1/inbound/mail`, body the raw RFC 5322 message
+(`message/rfc822`), with these headers:
+
+- `X-Parla-Inbound-Secret`: the configured shared secret (compared in constant
+  time). A missing or wrong secret, and a server without a configured secret,
+  answer `401`.
+- `X-Parla-Envelope-To`: the envelope recipient(s) the relay accepted the mail
+  for, comma separated, optionally in angle brackets (it may be repeated).
+  It is required: without it (or with no address in it) the answer is `400`.
+  The `To` and `Cc` headers are never used to find an address, since the
+  sender writes them and a mail copied to several envelope recipients would
+  repeat in each. Only addresses at the inbound domain count; at most 20 are
+  looked at; a mail to two addresses is posted through both.
+
+The answer never depends on the address. A message within the size cap
+(`inbound_mail.max_message_bytes`, 10 MiB by default; `413 too_large`
+above it) that parses gets `202` with `{ "status": "accepted" }` whether it
+was posted or dropped: unknown, revoked or disabled address, wrong domain,
+rate limited, duplicate, loop protection, creator no longer allowed, a hook's
+veto. A body that is not a message at all, or a hand-off without the
+envelope header, is `400`. A storage or internal failure is not a policy
+decision and is not hidden: it answers `503` with `Retry-After`, and the relay
+must keep the mail and retry. With several recipients, one failed delivery
+makes the whole hand-off `503`; the retry is safe, because an address that
+already posted the mail recognises its `Message-ID` and drops the repeat. A
+relay should retry on a `5xx` or a connection failure and on nothing else.
+
+**What is posted.** One message of `kind: "system"` (no `author`) in the
+address's conversation, a durable `message_posted` event like any message. Its
+content is the subject (bold), a line `Email from {address}, posted on behalf
+of {creator}` (italic), a divider, and the body: `text/plain`, else the
+`text/html` part reduced to text. Only `text` and `line_break` inlines are
+made: nothing in a mail becomes a mention, broadcast, link or markup, and
+HTML is never kept. `{address}` is the address of the `From` header only: its
+display name is not authenticated and could imitate another sender, so it is
+not shown. A body over the message limit, or of more than 1000 lines, is cut
+(on a line where it can) before anything is rendered, leaving room for the
+notes that follow it, and the full text is attached as a `.txt` file. Attachments and inline
+images become files uploaded by the creator through the ordinary upload
+rules (type sniffing, `limits.file_bytes`, the workspace quota,
+`limits.files_per_message`, the `upload` policy); a file that is refused,
+empty or over the count is not attached and a last paragraph names it
+(`Files not attached: ...`). The message is posted in any case. Files
+uploaded for a mail that is then dropped (a hook's veto, a duplicate, the
+creator no longer allowed, an error) are deleted again.
+
+**Safety.** At delivery the creator must still be a workspace member (not a
+guest, not deactivated) and a member of the conversation, and the conversation
+must not restrict posting to admins when they are not one: otherwise the mail
+is dropped and the address is disabled. When the setting does not allow the
+creator any more, or the conversation is archived, the mail is dropped and the
+address is kept. Mail with `Auto-Submitted` other than `no`, with a null
+return path, from the server's own sending address, or with `Precedence`
+`bulk`, `list` or `junk` (unless the address was created with `allow_bulk`)
+is dropped. A `Message-ID` already posted through the same address in the
+last seven days is dropped. Each address has its own rate limit
+(`rate_limits.inbound_mail_burst` and `_per_minute`); mail over it is
+dropped. Message hooks see the final plain text of the message (subject,
+sender line, body and notes) like any post and may veto or rewrite it; a
+rewrite is posted as plain paragraphs.
+
+## 9.62 Sign-in records and the integration log (`access_logs`) [#sign-in-records-and-the-integration-log]
+
+Neither holds message content, neither is called an audit log, and neither
+has an export: they are not part of an organisation export, so no address
+leaves the server through one.
+
+- **Sign-in records.** Every sign-in that completes (the code exchange of
+  [§5.1](/parla/docs/protocol/authentication/#flow), whatever the method) writes `{ id, at, address, device, method,
+outcome }`: the client address, the device name the app gave, the `method`
+  (`password`, `password+second_factor`, `email_code`, `email_code+second_factor`,
+  `passkey`, `link`) and `outcome` (`success`; failed attempts are not
+  recorded, the throttle and the security log handle them). At most 200 per
+  member are kept (the oldest go first) and the housekeeping job deletes those
+  older than 90 days (no new timer).
+- `GET /v1/me/sign-ins?limit=&cursor=` lists the caller's own, newest first
+  (`limit` 1 to 100, default 30; `400` otherwise); `GET
+/workspaces/{w}/members/{u}/sign-ins` the same for another member, allowed to
+  the member, to organisation owners and to an admin of `w` who outranks the
+  member in every workspace they are in (the account rule of [§11](/parla/docs/protocol/administration/)); `403`
+  otherwise, `404` for someone not in `w`. A user token ([§9.13a](/parla/docs/protocol/apps/#apps-acting-for-a-member)) cannot read
+  either, and a personal or bot token reads another member's only with the
+  `admin` scope.
+- **Integration log.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
+  (workspace admins, scope `admin`) lists `{ id, at, actor, kind, target: {
+kind, id, name } }` newest first. `kind` is `bot_created`, `bot_removed`,
+  `bot_token_rotated`, `app_created`, `app_removed`, `app_secret_rotated`,
+  `app_installed`, `app_uninstalled`, `app_approved`, `app_unapproved`,
+  `user_token_granted` or `user_token_revoked`; an unknown `kind` is `400`. The
+  newest 1000 entries per workspace are kept, and none older than 90 days.

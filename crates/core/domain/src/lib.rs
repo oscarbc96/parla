@@ -4,6 +4,7 @@
 
 mod accounts;
 mod aggregate;
+mod call_keys;
 mod call_surface;
 mod calls;
 mod caps;
@@ -55,6 +56,7 @@ mod threads;
 mod typing;
 pub mod unread;
 mod user_groups;
+mod webinar;
 mod when_parse;
 mod window;
 
@@ -63,7 +65,14 @@ pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
     unread_previews,
 };
-pub use call_surface::{CallSurface, MediaCapability, NativeCallJoin, SurfaceCookie};
+pub use call_keys::{
+    CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
+    CommitsAfter, GroupClaim, OutgoingCommit,
+};
+pub use call_surface::{
+    CallMedia, CallMediaAnswer, CallSurface, MediaCapability, NativeCallJoin, RelayCallJoin,
+    RelayTransport, RelayTransportKind, SurfaceCookie,
+};
 pub use calls::{CallOutput, Load, Loaded, ProviderCall};
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
@@ -78,7 +87,7 @@ pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
 pub use ext::ProviderExt;
 pub use files::{FileKind, FileRef, Rendition, Upload, VideoInfo, tombstone as tombstone_file};
-pub use huddle::{Huddle, HuddleId};
+pub use huddle::{Huddle, HuddleId, HuddleWebinar};
 pub use huddles_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
 #[cfg(feature = "test-support")]
@@ -130,4 +139,8 @@ pub use threads::ThreadWindow;
 pub use typing::{TYPERS_MAX, TYPING_PLACES_MAX, TYPING_SEND_EVERY, TYPING_TTL, Typer};
 pub use unread::{UnreadTotals, mentions_self};
 pub use user_groups::{MAX_USER_GROUPS, UserGroup, UserGroups, resolve_group_text};
+pub use webinar::{
+    CallAttendee, CallAttendeePage, CallQuestion, CallQuestionState, CallRole, CallSignal,
+    CallSignals, WebinarStart,
+};
 pub use window::MessageWindow;

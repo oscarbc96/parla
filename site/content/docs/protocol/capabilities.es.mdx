@@ -1,0 +1,36 @@
+---
+title: "Capacidades"
+description: "Cadenas de capacidad y el registro central de la versión 1."
+---
+
+Una capacidad es una cadena en minúsculas. Su presencia significa que las
+llamadas y los eventos que la nombran funcionan; su ausencia significa que el
+cliente DEBE ocultar la función y NO DEBE llamarla (`422 unsupported` si lo
+hace).
+
+Registro central, versión 1: `threads`, `thread_inbox`, `edit`, `delete`,
+`typing`, `presence`, `presence_watch`, `open_direct`, `member_lookup`,
+`user_groups`, `groups`, `search`, `files`, `custom_emoji`, `status`, `dnd`,
+`notify_prefs`, `pins`, `bookmarks`, `saved`, `scheduled_send`, `reminders`,
+`calls`, `calls_relay` ([§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay), solo cuando el relé de medios propio del servidor está activado), `call_guests` ([§9.5.2](/parla/es/docs/protocol/calls/#guests-from-a-link), con `calls_relay`), `call_e2ee` ([§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media), con `calls_relay`), `call_control` ([§9.5.4](/parla/es/docs/protocol/calls/#pointers-and-remote-control), con `call_e2ee`), `call_webinars` ([§9.5.5](/parla/es/docs/protocol/calls/#webinars), con `calls_relay` y `call_e2ee`), `admin`, `link_previews`, `drafts`, `stars`, `sections`, `forward`,
+`permalinks`, `keywords`, `email_notifications`, `bots`, `commands`,
+`event_subscriptions`, `interactive`, `auto_replies`, `documents`, `document_ops`, `clips`,
+`snippets`, `public_links` (solo mientras el ajuste del espacio de trabajo lo permita),
+`polls`, `lists`, `templates`, `bookmark_folders`, `analytics` ([§9.40](/parla/es/docs/protocol/clips-polls-lists/)),
+`activity`, `notification_settings`, `invite_requests` y `push` ([§9.60](/parla/es/docs/protocol/activity-and-settings/);
+`push` solo cuando el operador ha configurado un emisor de push), `email_posting`
+([§9.61](/parla/es/docs/protocol/email-and-access-logs/#posting-by-email), solo cuando el operador ha configurado la entrega de correo), `channel_managers`,
+`posting_rules` ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)), `read_all` ([§8.5](/parla/es/docs/protocol/conversations-and-messages/#read-state)), `notify_anyway`, `dnd_vips`,
+`profile_field_types` y `user_group_defaults` ([§9.1](/parla/es/docs/protocol/people/)), `file_content_search` ([§9.2.2](/parla/es/docs/protocol/files-and-search/#reading-and-previewing-files)),
+`reminders_for_others` ([§9.4.1](/parla/es/docs/protocol/kept-lists/#kept-list-rules)), `reaction_users` ([§8.3](/parla/es/docs/protocol/conversations-and-messages/#writing)), `people_filters`,
+`user_preferences` y `name_pronunciation` ([§9.1](/parla/es/docs/protocol/people/)), `notify_prefs_split` y
+`channel_browser_options` ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)), `file_titles` ([§9.2.1](/parla/es/docs/protocol/files-and-search/#file-rules)), `admin_channels` ([§11](/parla/es/docs/protocol/administration/), lista de canales), `interactive_elements`
+([§9.9.4](/parla/es/docs/protocol/automation/#interactive-messages)), `modal_views` ([§9.12](/parla/es/docs/protocol/apps/#bot-surfaces)), `workflow_branches` y `workflow_actions` ([§9.11](/parla/es/docs/protocol/workflows/#workflows)),
+`server_languages` ([§6.4a](/parla/es/docs/protocol/conventions/#languages-of-the-servers-pages-and-mail)), `access_logs` ([§9.62](/parla/es/docs/protocol/email-and-access-logs/#sign-in-records-and-the-integration-log)), `app_user_tokens` ([§9.13a](/parla/es/docs/protocol/apps/#apps-acting-for-a-member)),
+`workspace_deletion` ([§11](/parla/es/docs/protocol/administration/), varios espacios de trabajo), `invite_resend` ([§5.8](/parla/es/docs/protocol/authentication/#sessions-and-account-security), invitaciones),
+`more_app_events` ([§9.9.6](/parla/es/docs/protocol/automation/#more-events-for-subscriptions)), `app_message_blocks` ([§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps), [§5.5.2](/parla/es/docs/protocol/authentication/#webhook-administration)) y
+`app_view_actions` ([§9.12](/parla/es/docs/protocol/apps/#bot-surfaces)), `list_notifications` ([§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists), [§9.60.1](/parla/es/docs/protocol/activity-and-settings/#activity)) y
+`workflow_app_steps` ([§9.11a](/parla/es/docs/protocol/workflows/#apps-in-workflows)).
+
+Las nuevas capacidades centrales se añaden a este documento. Una capacidad que
+contiene un punto pertenece a una extensión ([§13](/parla/es/docs/protocol/extensions/)).

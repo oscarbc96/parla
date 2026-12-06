@@ -1,0 +1,14 @@
+---
+title: "Versiones y compatibilidad"
+description: "Versiones de protocolo enteras, cambios aditivos y qué hace un cliente sin una versión compartida."
+---
+
+- La versión del protocolo es un entero. Todas las rutas HTTP de este documento
+  están bajo `{api_url}/v1`; el socket de eventos está bajo `{events_url}/v1`.
+- Un cambio incompatible crea la versión 2 bajo `/v2`. Un servidor PUEDE servir
+  varias versiones; el cliente elige la más alta que comparte con
+  `protocol.versions`.
+- Dentro de una versión, los cambios solo son aditivos (R5). El comportamiento
+  opcional nuevo siempre se anuncia con una nueva cadena de capacidad.
+- Un cliente que no comparte ninguna versión con el servidor muestra "este
+  servidor necesita una Parla más reciente" (o más antigua) y se detiene.

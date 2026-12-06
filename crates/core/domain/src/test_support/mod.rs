@@ -18,7 +18,8 @@ use settings::{ProviderId, WorkspaceKey};
 
 use crate::{
     AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, Huddle, HuddleId, InboxThread,
-    MediaCapability, NativeCallJoin, Pin, PlainEncoder, SavedItem, SecretText,
+    MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin, RelayTransport,
+    RelayTransportKind, SavedItem, SecretText,
 };
 use crate::{
     Bootstrap, Capabilities, ChatProvider, ClientMsgId, ContentParser, Conversation,
@@ -150,6 +151,10 @@ pub enum Op {
     DeclineHuddle,
     CallSurface,
     NativeCallJoin,
+    RelayCallJoin,
+    SetCallMedia,
+    /// Every webinar call (`start_webinar` ... `call_guest_link`).
+    Webinar,
     LeaveHuddle,
     Message,
     Conversation,
@@ -264,6 +269,59 @@ pub enum Call {
     },
     CallSurface(ConversationId),
     NativeCallJoin(ConversationId),
+    RelayCallJoin(ConversationId),
+    SetCallMedia {
+        conversation: ConversationId,
+        call: String,
+        media: crate::CallMedia,
+        on: bool,
+    },
+    StartWebinar {
+        conversation: ConversationId,
+        start: crate::WebinarStart,
+    },
+    SetCallRole {
+        call: String,
+        user: String,
+        role: crate::CallRole,
+    },
+    CallAttendees {
+        call: String,
+        cursor: Option<String>,
+    },
+    SetCallHand {
+        call: String,
+        up: bool,
+    },
+    CallReaction {
+        call: String,
+        emoji: String,
+    },
+    PostCallQuestion {
+        call: String,
+        text: String,
+        anonymous: bool,
+    },
+    CallQuestions(String),
+    VoteCallQuestion {
+        call: String,
+        question: String,
+        on: bool,
+    },
+    SetCallQuestionState {
+        call: String,
+        question: String,
+        state: crate::CallQuestionState,
+    },
+    DeleteCallQuestion {
+        call: String,
+        question: String,
+    },
+    RemoveCallParticipant {
+        call: String,
+        user: String,
+    },
+    CallGuestLink(String),
     LeaveHuddle(ConversationId),
     SetPinned {
         id: MessageId,
@@ -336,6 +394,8 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 
 #[derive(Default)]
 struct Inner {
+    /// Cameras or screens a call has no room for (`set_call_media` says Full).
+    call_media_full: std::collections::HashSet<crate::CallMedia>,
     /// Channel members for `conversation_members` and `invite`.
     channel_members: HashMap<ConversationId, Vec<UserId>>,
     /// Bootstraps that never answer (see [`FakeProvider::hang_bootstrap`]).
@@ -379,6 +439,12 @@ struct Inner {
     dnd_users: HashMap<UserId, DndStatus>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
     huddles: Vec<Huddle>,
+    /// The role a relay join answers with (`Panelist` by default).
+    relay_role: crate::CallRole,
+    /// The attendee list's pages, from the first (`call_attendees`).
+    attendee_pages: Vec<crate::CallAttendeePage>,
+    /// What `call_questions` answers.
+    questions: Vec<crate::CallQuestion>,
     surface: Option<SurfaceFactory>,
     /// What `native_call_join` allows for cameras and screen shares.
     native_media: Option<(MediaCapability, MediaCapability)>,
@@ -442,6 +508,33 @@ impl FakeProvider {
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().expect("fake provider lock")
+    }
+
+    /// Makes turning `media` on answer `Full` (the call has as many as it
+    /// takes), or allowed again.
+    pub fn set_call_media_full(&self, media: crate::CallMedia, full: bool) {
+        let mut g = self.lock();
+        if full {
+            g.call_media_full.insert(media);
+        } else {
+            g.call_media_full.remove(&media);
+        }
+    }
+
+    /// The role a relay join answers with (a webinar's attendee).
+    pub fn set_relay_role(&self, role: crate::CallRole) {
+        self.lock().relay_role = role;
+    }
+
+    /// The attendee list `call_attendees` pages through: page `n` is
+    /// answered for the cursor `"p<n>"` (the first for none).
+    pub fn set_call_attendees(&self, pages: Vec<crate::CallAttendeePage>) {
+        self.lock().attendee_pages = pages;
+    }
+
+    /// The questions `call_questions` answers.
+    pub fn set_call_questions(&self, qs: Vec<crate::CallQuestion>) {
+        self.lock().questions = qs;
     }
 
     pub fn set_workspace_name(&self, name: &str) {
@@ -1714,6 +1807,258 @@ impl ChatProvider for FakeProvider {
             })
         });
         Box::pin(async move { r.await? })
+    }
+
+    fn relay_call_join(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<RelayCallJoin, ProviderError>> {
+        let c = c.clone();
+        let me = self.lock().self_user.clone();
+        let r = self.m3(self.caps.relay_calls, Op::RelayCallJoin, move |g| {
+            g.calls.push(Call::RelayCallJoin(c.clone()));
+            // Fresh tickets on each join: numbered per relay join.
+            let n = g
+                .calls
+                .iter()
+                .filter(|k| matches!(k, Call::RelayCallJoin(_)))
+                .count();
+            let id = c.0.to_string();
+            Ok(RelayCallJoin {
+                call_id: format!("call-{id}").into(),
+                user_id: me.map(|u| u.0.to_string()).unwrap_or_default().into(),
+                transports: vec![RelayTransport {
+                    kind: RelayTransportKind::WebSocket,
+                    url: format!("wss://relay.example.test/v1/media/call-{id}").into(),
+                    ticket: SecretText::new(format!("ticket-{id}-{n}")),
+                }],
+                max_bitrate_kbps: 2_500,
+                // Which closes mean "come back" is the provider's protocol;
+                // the fake has none.
+                reconnect_close_codes: Vec::new(),
+                e2ee: None,
+                role: g.relay_role,
+                signals: None,
+            })
+        });
+        Box::pin(async move { r.await? })
+    }
+
+    fn set_call_media(
+        &self,
+        c: &ConversationId,
+        call: &str,
+        media: crate::CallMedia,
+        on: bool,
+    ) -> BoxFuture<'_, Result<crate::CallMediaAnswer, ProviderError>> {
+        let (c, call) = (c.clone(), call.to_owned());
+        self.m3(self.caps.relay_calls, Op::SetCallMedia, move |g| {
+            g.calls.push(Call::SetCallMedia {
+                conversation: c,
+                call,
+                media,
+                on,
+            });
+            if on && g.call_media_full.contains(&media) {
+                crate::CallMediaAnswer::Full
+            } else {
+                crate::CallMediaAnswer::Allowed
+            }
+        })
+    }
+
+    fn start_webinar(
+        &self,
+        c: &ConversationId,
+        w: &crate::WebinarStart,
+    ) -> BoxFuture<'_, Result<RelayCallJoin, ProviderError>> {
+        let (c, w) = (c.clone(), w.clone());
+        let me = self.lock().self_user.clone();
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::StartWebinar {
+                conversation: c.clone(),
+                start: w,
+            });
+            let id = c.0.to_string();
+            RelayCallJoin {
+                call_id: format!("call-{id}").into(),
+                user_id: me.map(|u| u.0.to_string()).unwrap_or_default().into(),
+                transports: vec![RelayTransport {
+                    kind: RelayTransportKind::WebSocket,
+                    url: format!("wss://relay.example.test/v1/media/call-{id}").into(),
+                    ticket: SecretText::new(format!("ticket-{id}-webinar")),
+                }],
+                max_bitrate_kbps: 2_500,
+                reconnect_close_codes: Vec::new(),
+                e2ee: None,
+                role: crate::CallRole::Host,
+                // A webinar's signals; the fake sends none.
+                signals: Some(crate::CallSignals(futures::stream::pending().boxed())),
+            }
+        })
+    }
+
+    fn set_call_role(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        user: &str,
+        role: crate::CallRole,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (call, user) = (call.to_owned(), user.to_owned());
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::SetCallRole { call, user, role });
+        })
+    }
+
+    fn call_attendees(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        cursor: Option<&str>,
+    ) -> BoxFuture<'_, Result<crate::CallAttendeePage, ProviderError>> {
+        let (call, cursor) = (call.to_owned(), cursor.map(str::to_owned));
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            let n = cursor
+                .as_deref()
+                .and_then(|c| c.strip_prefix('p'))
+                .and_then(|n| n.parse::<usize>().ok())
+                .unwrap_or(0);
+            g.calls.push(Call::CallAttendees { call, cursor });
+            g.attendee_pages.get(n).cloned().unwrap_or_default()
+        })
+    }
+
+    fn set_call_hand(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        up: bool,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let call = call.to_owned();
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::SetCallHand { call, up });
+        })
+    }
+
+    fn send_call_reaction(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        emoji: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (call, emoji) = (call.to_owned(), emoji.to_owned());
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::CallReaction { call, emoji });
+        })
+    }
+
+    fn post_call_question(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        text: &str,
+        anonymous: bool,
+    ) -> BoxFuture<'_, Result<crate::CallQuestion, ProviderError>> {
+        let (call, text) = (call.to_owned(), text.to_owned());
+        let me = self.lock().self_user.clone();
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.next_id += 1;
+            let q = crate::CallQuestion {
+                id: format!("asked-{}", g.next_id),
+                text: text.clone(),
+                author: (!anonymous).then(|| me.map(|u| u.0.to_string()).unwrap_or_default()),
+                anonymous,
+                ts: g.next_id,
+                mine: true,
+                ..Default::default()
+            };
+            g.calls.push(Call::PostCallQuestion {
+                call,
+                text,
+                anonymous,
+            });
+            q
+        })
+    }
+
+    fn call_questions(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+    ) -> BoxFuture<'_, Result<Vec<crate::CallQuestion>, ProviderError>> {
+        let call = call.to_owned();
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::CallQuestions(call));
+            g.questions.clone()
+        })
+    }
+
+    fn vote_call_question(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        question: &str,
+        on: bool,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (call, question) = (call.to_owned(), question.to_owned());
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::VoteCallQuestion { call, question, on });
+        })
+    }
+
+    fn set_call_question_state(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        question: &str,
+        state: crate::CallQuestionState,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (call, question) = (call.to_owned(), question.to_owned());
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::SetCallQuestionState {
+                call,
+                question,
+                state,
+            });
+        })
+    }
+
+    fn delete_call_question(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        question: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (call, question) = (call.to_owned(), question.to_owned());
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::DeleteCallQuestion { call, question });
+        })
+    }
+
+    fn remove_call_participant(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+        user: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (call, user) = (call.to_owned(), user.to_owned());
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            g.calls.push(Call::RemoveCallParticipant { call, user });
+        })
+    }
+
+    fn call_guest_link(
+        &self,
+        _c: &ConversationId,
+        call: &str,
+    ) -> BoxFuture<'_, Result<String, ProviderError>> {
+        let call = call.to_owned();
+        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+            let url = format!("https://chat.example.test/call/{call}-guest");
+            g.calls.push(Call::CallGuestLink(call));
+            url
+        })
     }
 
     fn leave_huddle(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {

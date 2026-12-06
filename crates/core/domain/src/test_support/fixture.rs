@@ -309,8 +309,8 @@ pub fn sidebar_scale_workspace() -> FakeProvider {
 /// bootstrap and resolve through `members()`, and one author never does.
 /// Self user is `u1`; `#general` holds the messages. The sidebar also has
 /// direct messages: one open DM whose peer is in the directory, one whose peer
-/// resolves on demand, one whose peer never resolves (its name is the raw id,
-/// as an old cache stored it), a group DM mixing display-name, real-name-only
+/// resolves on demand, one whose peer never resolves (its name is the raw
+/// id), a group DM mixing display-name, real-name-only
 /// and unresolved participants, and two closed ones that must stay hidden.
 /// `UNRESOLVED_PEER` is shaped like a provider user id.
 /// A peer id the provider never resolves; shaped like a provider user id.

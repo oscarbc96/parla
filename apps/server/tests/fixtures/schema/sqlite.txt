@@ -1,0 +1,453 @@
+user_version 0
+index activity_document on activity: CREATE INDEX activity_document ON activity(document) WHERE document IS NOT NULL
+index activity_user on activity: CREATE INDEX activity_user ON activity(user, seq)
+index app_grants_user on app_grants: CREATE INDEX app_grants_user ON app_grants(user)
+index app_grants_ws on app_grants: CREATE INDEX app_grants_ws ON app_grants(workspace, client)
+index auth_state_expires on auth_state: CREATE INDEX auth_state_expires ON auth_state(expires)
+index auth_throttle_last on auth_throttle: CREATE INDEX auth_throttle_last ON auth_throttle(last_at)
+index auth_tokens_expires on auth_tokens: CREATE INDEX auth_tokens_expires ON auth_tokens(expires)
+index auto_replies_phrase on auto_replies: CREATE UNIQUE INDEX auto_replies_phrase ON auto_replies(workspace, phrase_lc)
+index bookmark_folders_conversation on bookmark_folders: CREATE INDEX bookmark_folders_conversation ON bookmark_folders(conversation)
+index bookmarks_conversation on bookmarks: CREATE INDEX bookmarks_conversation ON bookmarks(conversation)
+index bookmarks_order on bookmarks: CREATE INDEX bookmarks_order ON bookmarks(conversation, position)
+index bot_shortcuts_ws on bot_shortcuts: CREATE INDEX bot_shortcuts_ws ON bot_shortcuts(workspace, created)
+index bots_workspace on bots: CREATE INDEX bots_workspace ON bots(workspace, deleted, created, id)
+index call_guest_links_call on call_guest_links: CREATE INDEX call_guest_links_call ON call_guest_links(call)
+index call_guests_call on call_guests: CREATE INDEX call_guests_call ON call_guests(call, state)
+index call_notes_document on call_notes: CREATE UNIQUE INDEX call_notes_document ON call_notes(document)
+index call_participants_user on call_participants: CREATE INDEX call_participants_user ON call_participants(user) WHERE left IS NULL
+index call_question_votes_call on call_question_votes: CREATE INDEX call_question_votes_call ON call_question_votes(call)
+index call_questions_call on call_questions: CREATE INDEX call_questions_call ON call_questions(call, ts)
+index calls_active on calls: CREATE UNIQUE INDEX calls_active ON calls(conversation) WHERE ended IS NULL
+index calls_workspace on calls: CREATE INDEX calls_workspace ON calls(workspace, ended)
+index commands_bot on commands: CREATE INDEX commands_bot ON commands(bot)
+index conversation_members_user on conversation_members: CREATE INDEX conversation_members_user ON conversation_members(user)
+index conversations_general on conversations: CREATE UNIQUE INDEX conversations_general ON conversations(workspace) WHERE is_general = 1
+index conversations_name on conversations: CREATE UNIQUE INDEX conversations_name ON conversations(workspace, lower(name)) WHERE kind IN ('channel', 'private') AND name IS NOT NULL
+index conversations_workspace on conversations: CREATE INDEX conversations_workspace ON conversations(workspace, kind)
+index credentials_user on credentials: CREATE INDEX credentials_user ON credentials(user, kind)
+index device_activity_user on device_activity: CREATE INDEX device_activity_user ON device_activity(user)
+index devices_user on devices: CREATE INDEX devices_user ON devices(user)
+index document_comments_document on document_comments: CREATE INDEX document_comments_document ON document_comments(document, seq)
+index document_shares_conversation on document_shares: CREATE UNIQUE INDEX document_shares_conversation ON document_shares(document, conversation) WHERE conversation IS NOT NULL
+index document_shares_everyone on document_shares: CREATE UNIQUE INDEX document_shares_everyone ON document_shares(document) WHERE everyone = 1
+index document_shares_target_conv on document_shares: CREATE INDEX document_shares_target_conv ON document_shares(conversation) WHERE conversation IS NOT NULL
+index document_shares_target_user on document_shares: CREATE INDEX document_shares_target_user ON document_shares(user) WHERE user IS NOT NULL
+index document_shares_user on document_shares: CREATE UNIQUE INDEX document_shares_user ON document_shares(document, user) WHERE user IS NOT NULL
+index documents_author on documents: CREATE INDEX documents_author ON documents(workspace, author, updated DESC, id DESC)
+index documents_channel on documents: CREATE UNIQUE INDEX documents_channel ON documents(conversation) WHERE conversation IS NOT NULL
+index documents_updated on documents: CREATE INDEX documents_updated ON documents(workspace, updated DESC, id DESC)
+index documents_uuid on documents: CREATE UNIQUE INDEX documents_uuid ON documents(uuid)
+index drafts_conversation on drafts: CREATE INDEX drafts_conversation ON drafts(conversation)
+index drafts_listing on drafts: CREATE INDEX drafts_listing ON drafts(user, workspace, updated DESC, id DESC)
+index email_addresses_live on email_addresses: CREATE UNIQUE INDEX email_addresses_live ON email_addresses(conversation, created_by) WHERE revoked = 0
+index email_addresses_workspace on email_addresses: CREATE INDEX email_addresses_workspace ON email_addresses(workspace, created_by)
+index emoji_file on emoji: CREATE INDEX emoji_file ON emoji(file) WHERE file IS NOT NULL
+index export_jobs_requester on export_jobs: CREATE INDEX export_jobs_requester ON export_jobs(requester, created)
+index export_jobs_schedule on export_jobs: CREATE INDEX export_jobs_schedule ON export_jobs(schedule)
+index export_schedules_workspace on export_schedules: CREATE INDEX export_schedules_workspace ON export_schedules(workspace)
+index file_previews_blob on file_previews: CREATE INDEX file_previews_blob ON file_previews(blob_key)
+index file_thumbs_key on file_thumbs: CREATE INDEX file_thumbs_key ON file_thumbs(thumb_key)
+index files_idem on files: CREATE UNIQUE INDEX files_idem ON files(uploader, idem_key) WHERE idem_key IS NOT NULL
+index files_sha on files: CREATE INDEX files_sha ON files(sha256) WHERE sha256 IS NOT NULL
+index files_state on files: CREATE INDEX files_state ON files(state, created)
+index files_workspace on files: CREATE INDEX files_workspace ON files(workspace)
+index forms_expires on forms: CREATE INDEX forms_expires ON forms(expires)
+index forms_live_view on forms: CREATE UNIQUE INDEX forms_live_view ON forms(view_id) WHERE view_id <> '' AND state IN ('open', 'submitted')
+index forms_stack on forms: CREATE INDEX forms_stack ON forms(stack_id, state)
+index forms_view on forms: CREATE INDEX forms_view ON forms(view_id)
+index groups_workspace on groups: CREATE INDEX groups_workspace ON groups(workspace)
+index idempotency_created on idempotency: CREATE INDEX idempotency_created ON idempotency(created)
+index import_map_local on import_map: CREATE INDEX import_map_local ON import_map(local_id)
+index integration_clients_ws on integration_clients: CREATE INDEX integration_clients_ws ON integration_clients(workspace, created)
+index integration_log_ws on integration_log: CREATE INDEX integration_log_ws ON integration_log(workspace, at)
+index integration_requests_requester on integration_requests: CREATE INDEX integration_requests_requester ON integration_requests(requester, created)
+index integration_requests_workspace on integration_requests: CREATE INDEX integration_requests_workspace ON integration_requests(workspace, state, created)
+index integrations_client on integrations: CREATE UNIQUE INDEX integrations_client ON integrations(client, workspace)
+index invite_requests_ws on invite_requests: CREATE INDEX invite_requests_ws ON invite_requests(workspace, state, created)
+index jobs_dedupe on jobs: CREATE UNIQUE INDEX jobs_dedupe ON jobs(dedupe_key) WHERE dedupe_key IS NOT NULL
+index jobs_due on jobs: CREATE INDEX jobs_due ON jobs(due)
+index jobs_held_user on jobs: CREATE INDEX jobs_held_user ON jobs(held_user)
+index link_domains_bot on link_domains: CREATE INDEX link_domains_bot ON link_domains(bot)
+index list_card_order_row on list_card_order: CREATE INDEX list_card_order_row ON list_card_order(row_id)
+index list_imports_workspace on list_imports: CREATE INDEX list_imports_workspace ON list_imports(workspace)
+index list_row_comments_list on list_row_comments: CREATE INDEX list_row_comments_list ON list_row_comments(list)
+index list_row_comments_row on list_row_comments: CREATE INDEX list_row_comments_row ON list_row_comments(row_id, seq)
+index list_row_follows_list on list_row_follows: CREATE INDEX list_row_follows_list ON list_row_follows(list)
+index list_row_follows_user on list_row_follows: CREATE INDEX list_row_follows_user ON list_row_follows(user, workspace)
+index list_rows_list on list_rows: CREATE INDEX list_rows_list ON list_rows(list)
+index list_shares_conversation on list_shares: CREATE UNIQUE INDEX list_shares_conversation ON list_shares(list, conversation) WHERE conversation IS NOT NULL
+index list_shares_target_conv on list_shares: CREATE INDEX list_shares_target_conv ON list_shares(conversation) WHERE conversation IS NOT NULL
+index list_shares_user on list_shares: CREATE UNIQUE INDEX list_shares_user ON list_shares(list, user) WHERE user IS NOT NULL
+index lists_conversation on lists: CREATE INDEX lists_conversation ON lists(conversation) WHERE conversation IS NOT NULL
+index lists_updated on lists: CREATE INDEX lists_updated ON lists(workspace, updated DESC, id DESC)
+index lists_uuid on lists: CREATE UNIQUE INDEX lists_uuid ON lists(uuid)
+index memberships_user on memberships: CREATE INDEX memberships_user ON memberships(user)
+index memberships_workspace on memberships: CREATE INDEX memberships_workspace ON memberships(workspace, user)
+index message_files_file on message_files: CREATE INDEX message_files_file ON message_files(file)
+index message_mentions_user on message_mentions: CREATE INDEX message_mentions_user ON message_mentions(user)
+index message_mentions_user_conv on message_mentions: CREATE INDEX message_mentions_user_conv ON message_mentions(user, conversation, ts)
+index messages_thread on messages: CREATE INDEX messages_thread ON messages(conversation, thread_root, ts)
+index oauth_codes_expires on oauth_codes: CREATE INDEX oauth_codes_expires ON oauth_codes(expires)
+index passkeys_user on passkeys: CREATE INDEX passkeys_user ON passkeys(user)
+index pats_user on pats: CREATE INDEX pats_user ON pats(user)
+index pins_listing on pins: CREATE INDEX pins_listing ON pins(conversation, pinned_at DESC, ts DESC)
+index poll_votes_option on poll_votes: CREATE INDEX poll_votes_option ON poll_votes(poll, option)
+index polls_message on polls: CREATE UNIQUE INDEX polls_message ON polls(conversation, ts)
+index reminders_creator on reminders: CREATE INDEX reminders_creator ON reminders(creator)
+index reminders_due on reminders: CREATE INDEX reminders_due ON reminders(at) WHERE complete = 0
+index reminders_user on reminders: CREATE INDEX reminders_user ON reminders(user, at)
+index response_handles_expires on response_handles: CREATE INDEX response_handles_expires ON response_handles(expires)
+index saved_listing on saved: CREATE INDEX saved_listing ON saved(user, saved_at DESC, conversation, ts)
+index scheduled_due on scheduled: CREATE INDEX scheduled_due ON scheduled(post_at)
+index scheduled_user on scheduled: CREATE INDEX scheduled_user ON scheduled(user, post_at)
+index search_docs_file on search_docs: CREATE INDEX search_docs_file ON search_docs(file) WHERE file <> ''
+index search_docs_key on search_docs: CREATE UNIQUE INDEX search_docs_key ON search_docs(kind, conversation, ts, file)
+index section_items_conversation on section_items: CREATE INDEX section_items_conversation ON section_items(conversation)
+index section_items_section on section_items: CREATE INDEX section_items_section ON section_items(section, position)
+index sections_user on sections: CREATE INDEX sections_user ON sections(user, workspace, position)
+index sign_in_records_at on sign_in_records: CREATE INDEX sign_in_records_at ON sign_in_records(at)
+index sign_in_records_user on sign_in_records: CREATE INDEX sign_in_records_user ON sign_in_records(user, at)
+index sqlite_autoindex_activity_1 on activity: -
+index sqlite_autoindex_analytics_conv_1 on analytics_conv: -
+index sqlite_autoindex_analytics_daily_1 on analytics_daily: -
+index sqlite_autoindex_analytics_members_1 on analytics_members: -
+index sqlite_autoindex_app_grants_1 on app_grants: -
+index sqlite_autoindex_app_grants_2 on app_grants: -
+index sqlite_autoindex_auth_settings_1 on auth_settings: -
+index sqlite_autoindex_auth_state_1 on auth_state: -
+index sqlite_autoindex_auth_throttle_1 on auth_throttle: -
+index sqlite_autoindex_auth_tokens_1 on auth_tokens: -
+index sqlite_autoindex_auto_assistants_1 on auto_assistants: -
+index sqlite_autoindex_auto_replies_1 on auto_replies: -
+index sqlite_autoindex_blob_gc_1 on blob_gc: -
+index sqlite_autoindex_bookmark_folders_1 on bookmark_folders: -
+index sqlite_autoindex_bookmarks_1 on bookmarks: -
+index sqlite_autoindex_bot_homes_1 on bot_homes: -
+index sqlite_autoindex_bot_shortcuts_1 on bot_shortcuts: -
+index sqlite_autoindex_bots_1 on bots: -
+index sqlite_autoindex_call_guest_links_1 on call_guest_links: -
+index sqlite_autoindex_call_guest_links_2 on call_guest_links: -
+index sqlite_autoindex_call_guests_1 on call_guests: -
+index sqlite_autoindex_call_guests_2 on call_guests: -
+index sqlite_autoindex_call_notes_1 on call_notes: -
+index sqlite_autoindex_call_participants_1 on call_participants: -
+index sqlite_autoindex_call_question_votes_1 on call_question_votes: -
+index sqlite_autoindex_call_questions_1 on call_questions: -
+index sqlite_autoindex_call_rings_1 on call_rings: -
+index sqlite_autoindex_call_roles_1 on call_roles: -
+index sqlite_autoindex_calls_1 on calls: -
+index sqlite_autoindex_commands_1 on commands: -
+index sqlite_autoindex_conversation_members_1 on conversation_members: -
+index sqlite_autoindex_conversation_posters_1 on conversation_posters: -
+index sqlite_autoindex_conversations_1 on conversations: -
+index sqlite_autoindex_conversations_2 on conversations: -
+index sqlite_autoindex_deleted_memberships_1 on deleted_memberships: -
+index sqlite_autoindex_device_activity_1 on device_activity: -
+index sqlite_autoindex_devices_1 on devices: -
+index sqlite_autoindex_dnd_1 on dnd: -
+index sqlite_autoindex_dnd_vips_1 on dnd_vips: -
+index sqlite_autoindex_document_comments_1 on document_comments: -
+index sqlite_autoindex_document_editors_1 on document_editors: -
+index sqlite_autoindex_document_mentions_1 on document_mentions: -
+index sqlite_autoindex_document_revisions_1 on document_revisions: -
+index sqlite_autoindex_document_shares_1 on document_shares: -
+index sqlite_autoindex_documents_1 on documents: -
+index sqlite_autoindex_drafts_1 on drafts: -
+index sqlite_autoindex_drafts_2 on drafts: -
+index sqlite_autoindex_email_addresses_1 on email_addresses: -
+index sqlite_autoindex_email_addresses_2 on email_addresses: -
+index sqlite_autoindex_email_pending_1 on email_pending: -
+index sqlite_autoindex_email_post_seen_1 on email_post_seen: -
+index sqlite_autoindex_emoji_1 on emoji: -
+index sqlite_autoindex_events_1 on events: -
+index sqlite_autoindex_export_jobs_1 on export_jobs: -
+index sqlite_autoindex_export_schedules_1 on export_schedules: -
+index sqlite_autoindex_file_clips_1 on file_clips: -
+index sqlite_autoindex_file_previews_1 on file_previews: -
+index sqlite_autoindex_file_snippets_1 on file_snippets: -
+index sqlite_autoindex_file_text_1 on file_text: -
+index sqlite_autoindex_file_thumbs_1 on file_thumbs: -
+index sqlite_autoindex_files_1 on files: -
+index sqlite_autoindex_forms_1 on forms: -
+index sqlite_autoindex_groups_1 on groups: -
+index sqlite_autoindex_idempotency_1 on idempotency: -
+index sqlite_autoindex_import_map_1 on import_map: -
+index sqlite_autoindex_integration_clients_1 on integration_clients: -
+index sqlite_autoindex_integration_log_1 on integration_log: -
+index sqlite_autoindex_integration_requests_1 on integration_requests: -
+index sqlite_autoindex_integrations_1 on integrations: -
+index sqlite_autoindex_invite_requests_1 on invite_requests: -
+index sqlite_autoindex_invites_1 on invites: -
+index sqlite_autoindex_invites_2 on invites: -
+index sqlite_autoindex_jobs_1 on jobs: -
+index sqlite_autoindex_link_cards_1 on link_cards: -
+index sqlite_autoindex_link_domains_1 on link_domains: -
+index sqlite_autoindex_list_card_order_1 on list_card_order: -
+index sqlite_autoindex_list_imports_1 on list_imports: -
+index sqlite_autoindex_list_row_comments_1 on list_row_comments: -
+index sqlite_autoindex_list_row_follows_1 on list_row_follows: -
+index sqlite_autoindex_list_rows_1 on list_rows: -
+index sqlite_autoindex_list_shares_1 on list_shares: -
+index sqlite_autoindex_lists_1 on lists: -
+index sqlite_autoindex_memberships_1 on memberships: -
+index sqlite_autoindex_message_files_1 on message_files: -
+index sqlite_autoindex_message_mentions_1 on message_mentions: -
+index sqlite_autoindex_messages_1 on messages: -
+index sqlite_autoindex_messages_2 on messages: -
+index sqlite_autoindex_notified_anyway_1 on notified_anyway: -
+index sqlite_autoindex_notify_anyway_windows_1 on notify_anyway_windows: -
+index sqlite_autoindex_oauth_codes_1 on oauth_codes: -
+index sqlite_autoindex_org_1 on org: -
+index sqlite_autoindex_passkeys_1 on passkeys: -
+index sqlite_autoindex_pats_1 on pats: -
+index sqlite_autoindex_pats_2 on pats: -
+index sqlite_autoindex_pins_1 on pins: -
+index sqlite_autoindex_poll_options_1 on poll_options: -
+index sqlite_autoindex_poll_votes_1 on poll_votes: -
+index sqlite_autoindex_polls_1 on polls: -
+index sqlite_autoindex_preview_images_1 on preview_images: -
+index sqlite_autoindex_preview_settings_1 on preview_settings: -
+index sqlite_autoindex_public_links_1 on public_links: -
+index sqlite_autoindex_public_links_2 on public_links: -
+index sqlite_autoindex_push_devices_1 on push_devices: -
+index sqlite_autoindex_push_devices_2 on push_devices: -
+index sqlite_autoindex_reactions_1 on reactions: -
+index sqlite_autoindex_reminders_1 on reminders: -
+index sqlite_autoindex_response_handles_1 on response_handles: -
+index sqlite_autoindex_saved_1 on saved: -
+index sqlite_autoindex_scheduled_1 on scheduled: -
+index sqlite_autoindex_section_items_1 on section_items: -
+index sqlite_autoindex_sections_1 on sections: -
+index sqlite_autoindex_sign_in_records_1 on sign_in_records: -
+index sqlite_autoindex_stars_1 on stars: -
+index sqlite_autoindex_status_1 on status: -
+index sqlite_autoindex_sub_deliveries_1 on sub_deliveries: -
+index sqlite_autoindex_subscriptions_1 on subscriptions: -
+index sqlite_autoindex_templates_1 on templates: -
+index sqlite_autoindex_thread_followers_1 on thread_followers: -
+index sqlite_autoindex_tokens_1 on tokens: -
+index sqlite_autoindex_upload_tokens_1 on upload_tokens: -
+index sqlite_autoindex_user_field_values_1 on user_field_values: -
+index sqlite_autoindex_user_group_channels_1 on user_group_channels: -
+index sqlite_autoindex_user_group_members_1 on user_group_members: -
+index sqlite_autoindex_user_groups_1 on user_groups: -
+index sqlite_autoindex_user_groups_2 on user_groups: -
+index sqlite_autoindex_user_prefs_1 on user_prefs: -
+index sqlite_autoindex_user_security_1 on user_security: -
+index sqlite_autoindex_user_settings_1 on user_settings: -
+index sqlite_autoindex_users_1 on users: -
+index sqlite_autoindex_users_2 on users: -
+index sqlite_autoindex_users_3 on users: -
+index sqlite_autoindex_web_sessions_1 on web_sessions: -
+index sqlite_autoindex_webhooks_1 on webhooks: -
+index sqlite_autoindex_workflow_app_steps_1 on workflow_app_steps: -
+index sqlite_autoindex_workflow_bots_1 on workflow_bots: -
+index sqlite_autoindex_workflow_posts_1 on workflow_posts: -
+index sqlite_autoindex_workflow_runs_1 on workflow_runs: -
+index sqlite_autoindex_workflow_versions_1 on workflow_versions: -
+index sqlite_autoindex_workflow_waits_1 on workflow_waits: -
+index sqlite_autoindex_workflows_1 on workflows: -
+index sqlite_autoindex_workspaces_1 on workspaces: -
+index stars_conversation on stars: CREATE INDEX stars_conversation ON stars(conversation)
+index status_expires on status: CREATE INDEX status_expires ON status(expires) WHERE expires IS NOT NULL
+index sub_deliveries_sub on sub_deliveries: CREATE INDEX sub_deliveries_sub ON sub_deliveries(subscription)
+index subscriptions_active on subscriptions: CREATE INDEX subscriptions_active ON subscriptions(workspace, state)
+index subscriptions_bot on subscriptions: CREATE INDEX subscriptions_bot ON subscriptions(bot)
+index templates_workspace on templates: CREATE INDEX templates_workspace ON templates(workspace, kind)
+index thread_followers_user on thread_followers: CREATE INDEX thread_followers_user ON thread_followers(user)
+index tokens_device on tokens: CREATE INDEX tokens_device ON tokens(device)
+index tokens_expires on tokens: CREATE INDEX tokens_expires ON tokens(expires)
+index upload_tokens_expires on upload_tokens: CREATE INDEX upload_tokens_expires ON upload_tokens(expires)
+index user_group_channels_conversation on user_group_channels: CREATE INDEX user_group_channels_conversation ON user_group_channels(conversation)
+index user_settings_value on user_settings: CREATE INDEX user_settings_value ON user_settings(key, value_json)
+index web_sessions_addr on web_sessions: CREATE INDEX web_sessions_addr ON web_sessions(addr) WHERE addr IS NOT NULL
+index web_sessions_expires on web_sessions: CREATE INDEX web_sessions_expires ON web_sessions(expires)
+index web_sessions_user on web_sessions: CREATE INDEX web_sessions_user ON web_sessions(user)
+index wf_channels_owner on wf_channels: CREATE INDEX wf_channels_owner ON wf_channels(owner, at)
+index workflow_runs_actor on workflow_runs: CREATE INDEX workflow_runs_actor ON workflow_runs(actor, started)
+index workflow_runs_wf on workflow_runs: CREATE INDEX workflow_runs_wf ON workflow_runs(workflow, started DESC, id DESC)
+index workflow_waits_bot on workflow_waits: CREATE INDEX workflow_waits_bot ON workflow_waits(bot)
+index workflow_waits_message on workflow_waits: CREATE INDEX workflow_waits_message ON workflow_waits(conversation, ts)
+index workflow_waits_run on workflow_waits: CREATE INDEX workflow_waits_run ON workflow_waits(run)
+index workflows_hook on workflows: CREATE UNIQUE INDEX workflows_hook ON workflows(webhook_hash) WHERE webhook_hash IS NOT NULL
+index workflows_owner on workflows: CREATE INDEX workflows_owner ON workflows(owner)
+index workflows_trigger on workflows: CREATE INDEX workflows_trigger ON workflows(workspace, state, trigger_kind, trigger_conv)
+index workflows_ws on workflows: CREATE INDEX workflows_ws ON workflows(workspace, created, id)
+table activity on activity: CREATE TABLE activity (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL, user TEXT NOT NULL, type TEXT NOT NULL, conversation TEXT NOT NULL, ts INTEGER NOT NULL DEFAULT 0, thread_root INTEGER, actor TEXT, detail TEXT, created INTEGER NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, document TEXT, comment TEXT, list TEXT, list_row TEXT, reminder TEXT)
+table analytics_conv on analytics_conv: CREATE TABLE analytics_conv (workspace TEXT NOT NULL, day INTEGER NOT NULL, conversation TEXT NOT NULL, msgs INTEGER NOT NULL, PRIMARY KEY (workspace, day, conversation))
+table analytics_daily on analytics_daily: CREATE TABLE analytics_daily (workspace TEXT NOT NULL, day INTEGER NOT NULL, public_msgs INTEGER NOT NULL DEFAULT 0, private_msgs INTEGER NOT NULL DEFAULT 0, direct_msgs INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (workspace, day))
+table analytics_members on analytics_members: CREATE TABLE analytics_members (workspace TEXT NOT NULL, day INTEGER NOT NULL, user TEXT NOT NULL, msgs INTEGER NOT NULL, PRIMARY KEY (workspace, day, user))
+table app_grants on app_grants: CREATE TABLE app_grants (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, client TEXT NOT NULL, user TEXT NOT NULL, scopes TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, last_used INTEGER, revoked INTEGER NOT NULL DEFAULT 0)
+table auth_settings on auth_settings: CREATE TABLE auth_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)
+table auth_state on auth_state: CREATE TABLE auth_state (kind TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY (kind, id))
+table auth_throttle on auth_throttle: CREATE TABLE auth_throttle (id TEXT PRIMARY KEY, fails INTEGER NOT NULL, locked_until INTEGER NOT NULL, last_at INTEGER NOT NULL, provisional INTEGER NOT NULL, prov_at INTEGER NOT NULL)
+table auth_tokens on auth_tokens: CREATE TABLE auth_tokens (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, user TEXT, payload TEXT NOT NULL DEFAULT '', expires INTEGER NOT NULL)
+table auto_assistants on auto_assistants: CREATE TABLE auto_assistants (workspace TEXT PRIMARY KEY, user TEXT NOT NULL)
+table auto_replies on auto_replies: CREATE TABLE auto_replies (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, phrase TEXT NOT NULL, phrase_lc TEXT NOT NULL, reply TEXT NOT NULL, created_by TEXT NOT NULL, created INTEGER NOT NULL)
+table blob_gc on blob_gc: CREATE TABLE blob_gc (key TEXT PRIMARY KEY)
+table bookmark_folders on bookmark_folders: CREATE TABLE bookmark_folders (id TEXT PRIMARY KEY, conversation TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0)
+table bookmarks on bookmarks: CREATE TABLE bookmarks (id TEXT PRIMARY KEY, conversation TEXT NOT NULL REFERENCES conversations(id), title TEXT NOT NULL, url TEXT NOT NULL, emoji TEXT, position INTEGER NOT NULL DEFAULT 0, folder TEXT)
+table bot_homes on bot_homes: CREATE TABLE bot_homes (bot TEXT NOT NULL, user TEXT NOT NULL, content_json TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (bot, user))
+table bot_shortcuts on bot_shortcuts: CREATE TABLE bot_shortcuts (workspace TEXT NOT NULL, bot TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, PRIMARY KEY (bot, id))
+table bots on bots: CREATE TABLE bots (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, owner TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', avatar_file TEXT, created INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)
+table call_guest_links on call_guest_links: CREATE TABLE call_guest_links (id TEXT PRIMARY KEY, call TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE, creator TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, max_uses INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, lobby INTEGER NOT NULL DEFAULT 1)
+table call_guests on call_guests: CREATE TABLE call_guests (id TEXT PRIMARY KEY, call TEXT NOT NULL, link TEXT NOT NULL, display_name TEXT NOT NULL, secret_hash TEXT NOT NULL UNIQUE, state TEXT NOT NULL, admitted_by TEXT, created INTEGER NOT NULL, hand INTEGER NOT NULL DEFAULT 0, hand_ts INTEGER NOT NULL DEFAULT 0, flags_at INTEGER NOT NULL DEFAULT 0)
+table call_notes on call_notes: CREATE TABLE call_notes (call TEXT PRIMARY KEY, document TEXT NOT NULL)
+table call_participants on call_participants: CREATE TABLE call_participants (call TEXT NOT NULL, user TEXT NOT NULL, joined INTEGER NOT NULL, left INTEGER, muted INTEGER NOT NULL DEFAULT 0, camera INTEGER NOT NULL DEFAULT 0, screen INTEGER NOT NULL DEFAULT 0, hand INTEGER NOT NULL DEFAULT 0, flags_at INTEGER NOT NULL DEFAULT 0, hand_ts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (call, user))
+table call_question_votes on call_question_votes: CREATE TABLE call_question_votes (call TEXT NOT NULL, question TEXT NOT NULL, user TEXT NOT NULL, PRIMARY KEY (question, user))
+table call_questions on call_questions: CREATE TABLE call_questions (id TEXT PRIMARY KEY, call TEXT NOT NULL, author TEXT NOT NULL, anonymous INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, ts INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'open')
+table call_rings on call_rings: CREATE TABLE call_rings (call TEXT NOT NULL, user TEXT NOT NULL, state TEXT NOT NULL, invited_by TEXT, rings INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (call, user))
+table call_roles on call_roles: CREATE TABLE call_roles (call TEXT NOT NULL, user TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (call, user))
+table calls on calls: CREATE TABLE calls (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL, created_by TEXT NOT NULL, name TEXT, room TEXT NOT NULL, is_direct INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL, ended INTEGER, outcome TEXT, message_ts INTEGER, kind TEXT NOT NULL DEFAULT 'meeting', qa INTEGER NOT NULL DEFAULT 0)
+table commands on commands: CREATE TABLE commands (workspace TEXT NOT NULL, name TEXT NOT NULL, bot TEXT NOT NULL, description TEXT NOT NULL, usage TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, PRIMARY KEY (workspace, name))
+table conversation_members on conversation_members: CREATE TABLE conversation_members (conversation TEXT NOT NULL REFERENCES conversations(id), user TEXT NOT NULL REFERENCES users(id), joined INTEGER NOT NULL, last_read INTEGER NOT NULL DEFAULT 0, mentions INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 1, is_muted INTEGER NOT NULL DEFAULT 0, notify_level TEXT NOT NULL DEFAULT 'default', role TEXT NOT NULL DEFAULT 'member', ignore_broadcasts INTEGER NOT NULL DEFAULT 0, push_level TEXT NOT NULL DEFAULT 'default', PRIMARY KEY (conversation, user))
+table conversation_posters on conversation_posters: CREATE TABLE conversation_posters (conversation TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL, PRIMARY KEY (conversation, kind, subject))
+table conversations on conversations: CREATE TABLE conversations (id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces(id), kind TEXT NOT NULL, name TEXT, topic TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', group_id TEXT REFERENCES groups(id), created INTEGER NOT NULL, creator TEXT REFERENCES users(id), archived INTEGER NOT NULL DEFAULT 0, last_ts INTEGER NOT NULL DEFAULT 0, direct_key TEXT UNIQUE, is_general INTEGER NOT NULL DEFAULT 0, posting TEXT NOT NULL DEFAULT 'everyone', is_default INTEGER NOT NULL DEFAULT 0, retention_days INTEGER, thread_replies INTEGER NOT NULL DEFAULT 0, calls_allowed INTEGER NOT NULL DEFAULT 1, broadcast TEXT NOT NULL DEFAULT 'everyone')
+table credentials on credentials: CREATE TABLE credentials (user TEXT NOT NULL REFERENCES users(id), kind TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL)
+table deleted_memberships on deleted_memberships: CREATE TABLE deleted_memberships (workspace TEXT NOT NULL, user TEXT NOT NULL, role TEXT NOT NULL, joined INTEGER NOT NULL, expires INTEGER, guest_kind TEXT NOT NULL DEFAULT 'multi', guest_conv TEXT, PRIMARY KEY (workspace, user))
+table device_activity on device_activity: CREATE TABLE device_activity (device TEXT PRIMARY KEY, user TEXT NOT NULL, active INTEGER NOT NULL)
+table devices on devices: CREATE TABLE devices (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, last_seen INTEGER, revoked INTEGER NOT NULL DEFAULT 0, call_identity TEXT)
+table dnd on dnd: CREATE TABLE dnd (user TEXT PRIMARY KEY REFERENCES users(id), snooze_until INTEGER, schedule_json TEXT, allow_notify_anyway INTEGER NOT NULL DEFAULT 1, snooze_started INTEGER)
+table dnd_vips on dnd_vips: CREATE TABLE dnd_vips (user TEXT NOT NULL, vip TEXT NOT NULL, PRIMARY KEY (user, vip))
+table document_comments on document_comments: CREATE TABLE document_comments (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, document TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL, edited INTEGER, resolved_by TEXT, resolved_at INTEGER, mentions_json TEXT NOT NULL DEFAULT '[]')
+table document_editors on document_editors: CREATE TABLE document_editors (document TEXT NOT NULL, user TEXT NOT NULL, PRIMARY KEY (document, user))
+table document_mentions on document_mentions: CREATE TABLE document_mentions (document TEXT NOT NULL, source TEXT NOT NULL, user TEXT NOT NULL, PRIMARY KEY (document, source, user))
+table document_revisions on document_revisions: CREATE TABLE document_revisions (document TEXT NOT NULL, revision INTEGER NOT NULL, author TEXT NOT NULL, created INTEGER NOT NULL, content_json TEXT NOT NULL, size INTEGER NOT NULL, block_meta TEXT NOT NULL DEFAULT '', ops_json TEXT NOT NULL DEFAULT '', client_op TEXT NOT NULL DEFAULT '', PRIMARY KEY (document, revision))
+table document_shares on document_shares: CREATE TABLE document_shares (id TEXT PRIMARY KEY, document TEXT NOT NULL, user TEXT, conversation TEXT, permission TEXT NOT NULL, created INTEGER NOT NULL, everyone INTEGER NOT NULL DEFAULT 0)
+table documents on documents: CREATE TABLE documents (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, title TEXT NOT NULL, conversation TEXT, author TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, updated_by TEXT NOT NULL, revision INTEGER NOT NULL, content_json TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, block_meta TEXT NOT NULL DEFAULT '', uuid TEXT, edit_mode TEXT NOT NULL DEFAULT 'members', share_by TEXT NOT NULL DEFAULT 'author')
+table documents_fts on documents_fts: CREATE VIRTUAL TABLE documents_fts USING fts5(title, body, tokenize = 'unicode61 remove_diacritics 2')
+table documents_fts_config on documents_fts_config: CREATE TABLE 'documents_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
+table documents_fts_content on documents_fts_content: CREATE TABLE 'documents_fts_content'(id INTEGER PRIMARY KEY, c0, c1)
+table documents_fts_data on documents_fts_data: CREATE TABLE 'documents_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
+table documents_fts_docsize on documents_fts_docsize: CREATE TABLE 'documents_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
+table documents_fts_idx on documents_fts_idx: CREATE TABLE 'documents_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+table drafts on drafts: CREATE TABLE drafts (id TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL, user TEXT NOT NULL, conversation TEXT NOT NULL, thread_root INTEGER NOT NULL DEFAULT 0, content_json TEXT, text TEXT NOT NULL DEFAULT '', files_json TEXT NOT NULL DEFAULT '[]', revision INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (user, conversation, thread_root))
+table email_addresses on email_addresses: CREATE TABLE email_addresses (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL, created_by TEXT NOT NULL, secret_hash TEXT NOT NULL UNIQUE, allow_bulk INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, last_used INTEGER)
+table email_pending on email_pending: CREATE TABLE email_pending (workspace TEXT NOT NULL, user TEXT NOT NULL, conversation TEXT NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL, PRIMARY KEY (user, conversation, ts))
+table email_post_seen on email_post_seen: CREATE TABLE email_post_seen (address TEXT NOT NULL, message_id TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (address, message_id))
+table emoji on emoji: CREATE TABLE emoji (workspace TEXT NOT NULL REFERENCES workspaces(id), name TEXT NOT NULL, file TEXT, alias_for TEXT, creator TEXT, created INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (workspace, name))
+table enc_keys on enc_keys: CREATE TABLE enc_keys (id INTEGER PRIMARY KEY, wrapped BLOB NOT NULL, master_id TEXT NOT NULL, created INTEGER NOT NULL)
+table events on events: CREATE TABLE events (workspace TEXT NOT NULL REFERENCES workspaces(id), seq INTEGER NOT NULL, conversation TEXT, audience TEXT NOT NULL, type TEXT NOT NULL, payload_json TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (workspace, seq))
+table export_jobs on export_jobs: CREATE TABLE export_jobs (id TEXT PRIMARY KEY, requester TEXT NOT NULL, scope TEXT NOT NULL, options_json TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL DEFAULT 'queued', created INTEGER NOT NULL, finished INTEGER, path TEXT, size INTEGER, error TEXT, link_hash TEXT, link_expires INTEGER, schedule TEXT)
+table export_schedules on export_schedules: CREATE TABLE export_schedules (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, creator TEXT NOT NULL, frequency TEXT NOT NULL, no_files INTEGER NOT NULL DEFAULT 0, keep INTEGER NOT NULL, next_run INTEGER NOT NULL, created INTEGER NOT NULL)
+table file_clips on file_clips: CREATE TABLE file_clips (file TEXT PRIMARY KEY, duration_ms INTEGER NOT NULL, poster TEXT, waveform TEXT, transcript TEXT)
+table file_config on file_config: CREATE TABLE file_config (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
+table file_previews on file_previews: CREATE TABLE file_previews (file TEXT PRIMARY KEY, blob_key TEXT NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size INTEGER NOT NULL)
+table file_snippets on file_snippets: CREATE TABLE file_snippets (file TEXT PRIMARY KEY, language TEXT)
+table file_text on file_text: CREATE TABLE file_text (file TEXT PRIMARY KEY, state TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', excerpt TEXT, pages INTEGER, indexed INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)
+table file_thumbs on file_thumbs: CREATE TABLE file_thumbs (sha256 TEXT NOT NULL, width INTEGER NOT NULL, thumb_key TEXT NOT NULL, out_w INTEGER NOT NULL, out_h INTEGER NOT NULL, mime TEXT NOT NULL, PRIMARY KEY (sha256, width))
+table files on files: CREATE TABLE files (id TEXT PRIMARY KEY, uploader TEXT REFERENCES users(id), name TEXT NOT NULL, title TEXT, mime TEXT NOT NULL DEFAULT 'application/octet-stream', size INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'file', blob_key TEXT, sha256 TEXT, width INTEGER, height INTEGER, duration_ms INTEGER, state TEXT NOT NULL DEFAULT 'pending', created INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, workspace TEXT, preview TEXT, idem_key TEXT, idem_hash TEXT)
+table forms on forms: CREATE TABLE forms (hash TEXT PRIMARY KEY, workspace TEXT NOT NULL, user TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, conversation TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, fields_json TEXT NOT NULL, submit_label TEXT NOT NULL DEFAULT '', meta_json TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL DEFAULT 'open', expires INTEGER NOT NULL, created INTEGER NOT NULL, view_id TEXT NOT NULL DEFAULT '', stack_id TEXT NOT NULL DEFAULT '', depth INTEGER NOT NULL DEFAULT 1, view_hash TEXT NOT NULL DEFAULT '')
+table groups on groups: CREATE TABLE groups (id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces(id), name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0)
+table idempotency on idempotency: CREATE TABLE idempotency (user TEXT NOT NULL, key TEXT NOT NULL, request_hash TEXT NOT NULL, response_json TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (user, key))
+table import_map on import_map: CREATE TABLE import_map (source TEXT NOT NULL, kind TEXT NOT NULL, source_id TEXT NOT NULL, local_id TEXT NOT NULL, PRIMARY KEY (source, kind, source_id))
+table integration_clients on integration_clients: CREATE TABLE integration_clients (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', redirect_uris TEXT NOT NULL, scopes TEXT NOT NULL, secret_hash TEXT NOT NULL, created_by TEXT NOT NULL, created INTEGER NOT NULL, user_scopes TEXT NOT NULL DEFAULT '', approved INTEGER NOT NULL DEFAULT 0)
+table integration_log on integration_log: CREATE TABLE integration_log (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL DEFAULT '')
+table integration_requests on integration_requests: CREATE TABLE integration_requests (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, requester TEXT NOT NULL, client TEXT NOT NULL, scopes TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'pending', created INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER, note TEXT, installation TEXT)
+table integrations on integrations: CREATE TABLE integrations (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, client TEXT NOT NULL, bot TEXT NOT NULL, scopes TEXT NOT NULL, installed_by TEXT NOT NULL, created INTEGER NOT NULL)
+table invite_requests on invite_requests: CREATE TABLE invite_requests (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, requester TEXT NOT NULL, email TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', channels_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'pending', created INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER, note TEXT, invite_id TEXT)
+table invites on invites: CREATE TABLE invites (id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces(id), email TEXT, role TEXT NOT NULL DEFAULT 'member', token_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, used_by TEXT, max_uses INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0, created_by TEXT, created INTEGER NOT NULL DEFAULT 0, conversations_json TEXT NOT NULL DEFAULT '[]', guest_kind TEXT NOT NULL DEFAULT 'multi', resent INTEGER NOT NULL DEFAULT 0, lifetime INTEGER, message TEXT, guest_expires INTEGER)
+table jobs on jobs: CREATE TABLE jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, due INTEGER NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}', lease_owner TEXT, lease_until INTEGER, attempts INTEGER NOT NULL DEFAULT 0, dedupe_key TEXT, last_error TEXT, held_user TEXT)
+table link_cards on link_cards: CREATE TABLE link_cards (conversation TEXT NOT NULL, ts INTEGER NOT NULL, url TEXT NOT NULL, pos INTEGER NOT NULL, card_json TEXT, hidden INTEGER NOT NULL DEFAULT 0, fetched INTEGER NOT NULL, app_bot TEXT, PRIMARY KEY (conversation, ts, url))
+table link_domains on link_domains: CREATE TABLE link_domains (workspace TEXT NOT NULL, bot TEXT NOT NULL, domain TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (workspace, bot, domain))
+table list_card_order on list_card_order: CREATE TABLE list_card_order (list TEXT NOT NULL, view_id TEXT NOT NULL, group_key TEXT NOT NULL, row_id TEXT NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY (list, view_id, row_id))
+table list_imports on list_imports: CREATE TABLE list_imports (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, creator TEXT NOT NULL, state TEXT NOT NULL, spec_json TEXT NOT NULL, list TEXT, row_count INTEGER NOT NULL DEFAULT 0, error TEXT, created INTEGER NOT NULL, finished INTEGER)
+table list_row_comments on list_row_comments: CREATE TABLE list_row_comments (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, list TEXT NOT NULL, row_id TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL, edited INTEGER, content_json TEXT)
+table list_row_follows on list_row_follows: CREATE TABLE list_row_follows (workspace TEXT NOT NULL, list TEXT NOT NULL, row_id TEXT NOT NULL, user TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (row_id, user))
+table list_rows on list_rows: CREATE TABLE list_rows (id TEXT PRIMARY KEY, list TEXT NOT NULL, cells_json TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, updated_by TEXT NOT NULL, due_notified TEXT, created_by TEXT)
+table list_rows_fts on list_rows_fts: CREATE VIRTUAL TABLE list_rows_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
+table list_rows_fts_config on list_rows_fts_config: CREATE TABLE 'list_rows_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
+table list_rows_fts_content on list_rows_fts_content: CREATE TABLE 'list_rows_fts_content'(id INTEGER PRIMARY KEY, c0)
+table list_rows_fts_data on list_rows_fts_data: CREATE TABLE 'list_rows_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
+table list_rows_fts_docsize on list_rows_fts_docsize: CREATE TABLE 'list_rows_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
+table list_rows_fts_idx on list_rows_fts_idx: CREATE TABLE 'list_rows_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+table list_shares on list_shares: CREATE TABLE list_shares (id TEXT PRIMARY KEY, list TEXT NOT NULL, user TEXT, conversation TEXT, permission TEXT NOT NULL, created INTEGER NOT NULL)
+table lists on lists: CREATE TABLE lists (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, title TEXT NOT NULL, conversation TEXT, author TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, updated_by TEXT NOT NULL, revision INTEGER NOT NULL, columns_json TEXT NOT NULL, views_json TEXT NOT NULL, row_count INTEGER NOT NULL DEFAULT 0, uuid TEXT)
+table lists_fts on lists_fts: CREATE VIRTUAL TABLE lists_fts USING fts5(title, tokenize = 'unicode61 remove_diacritics 2')
+table lists_fts_config on lists_fts_config: CREATE TABLE 'lists_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
+table lists_fts_content on lists_fts_content: CREATE TABLE 'lists_fts_content'(id INTEGER PRIMARY KEY, c0)
+table lists_fts_data on lists_fts_data: CREATE TABLE 'lists_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
+table lists_fts_docsize on lists_fts_docsize: CREATE TABLE 'lists_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
+table lists_fts_idx on lists_fts_idx: CREATE TABLE 'lists_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+table memberships on memberships: CREATE TABLE memberships (workspace TEXT NOT NULL REFERENCES workspaces(id), user TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL DEFAULT 'member', joined INTEGER NOT NULL, expires INTEGER, guest_kind TEXT NOT NULL DEFAULT 'multi', guest_conv TEXT, PRIMARY KEY (workspace, user))
+table message_files on message_files: CREATE TABLE message_files (conversation TEXT NOT NULL, ts INTEGER NOT NULL, file TEXT NOT NULL REFERENCES files(id), position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (conversation, ts, file))
+table message_mentions on message_mentions: CREATE TABLE message_mentions (conversation TEXT NOT NULL, ts INTEGER NOT NULL, user TEXT NOT NULL, PRIMARY KEY (conversation, ts, user))
+table messages on messages: CREATE TABLE messages (conversation TEXT NOT NULL REFERENCES conversations(id), ts INTEGER NOT NULL, uuid TEXT NOT NULL UNIQUE, author TEXT REFERENCES users(id), kind TEXT NOT NULL DEFAULT 'user', content_json TEXT, text TEXT NOT NULL DEFAULT '', thread_root INTEGER, broadcast INTEGER NOT NULL DEFAULT 0, edited INTEGER, deleted INTEGER NOT NULL DEFAULT 0, client_msg_id TEXT, reply_count INTEGER NOT NULL DEFAULT 0, latest_reply INTEGER, webhook TEXT, fwd_conversation TEXT, fwd_ts INTEGER, announced TEXT, override_name TEXT, override_icon TEXT, metadata TEXT, PRIMARY KEY (conversation, ts))
+table notified_anyway on notified_anyway: CREATE TABLE notified_anyway (conversation TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (conversation, ts))
+table notify_anyway_windows on notify_anyway_windows: CREATE TABLE notify_anyway_windows (sender TEXT NOT NULL, recipient TEXT NOT NULL, window_end INTEGER NOT NULL, PRIMARY KEY (sender, recipient))
+table oauth_codes on oauth_codes: CREATE TABLE oauth_codes (hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), challenge TEXT NOT NULL, redirect TEXT NOT NULL, expires INTEGER NOT NULL, client TEXT NOT NULL DEFAULT '', scope TEXT NOT NULL DEFAULT '', used INTEGER NOT NULL DEFAULT 0, device TEXT, created INTEGER NOT NULL DEFAULT 0, method TEXT NOT NULL DEFAULT '', user_scopes TEXT NOT NULL DEFAULT '')
+table org on org: CREATE TABLE org (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon_file TEXT, created INTEGER NOT NULL, settings_json TEXT NOT NULL DEFAULT '{}')
+table passkeys on passkeys: CREATE TABLE passkeys (id TEXT PRIMARY KEY, user TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', alg INTEGER NOT NULL, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0, user_verified INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, last_used INTEGER)
+table pats on pats: CREATE TABLE pats (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, prefix TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, scopes TEXT NOT NULL, expires INTEGER, created INTEGER NOT NULL, last_used INTEGER, revoked INTEGER NOT NULL DEFAULT 0)
+table pins on pins: CREATE TABLE pins (conversation TEXT NOT NULL, ts INTEGER NOT NULL, pinned_by TEXT NOT NULL, pinned_at INTEGER NOT NULL, PRIMARY KEY (conversation, ts))
+table poll_options on poll_options: CREATE TABLE poll_options (poll TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (poll, id))
+table poll_votes on poll_votes: CREATE TABLE poll_votes (poll TEXT NOT NULL, user TEXT NOT NULL, option TEXT NOT NULL, PRIMARY KEY (poll, user, option))
+table polls on polls: CREATE TABLE polls (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, conversation TEXT NOT NULL, ts INTEGER NOT NULL, author TEXT NOT NULL, question TEXT NOT NULL, multiple INTEGER NOT NULL, anonymous INTEGER NOT NULL, closes_at INTEGER, closed INTEGER NOT NULL DEFAULT 0, closed_at INTEGER)
+table preview_images on preview_images: CREATE TABLE preview_images (sha256 TEXT PRIMARY KEY, mime TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL)
+table preview_settings on preview_settings: CREATE TABLE preview_settings (workspace TEXT PRIMARY KEY, enabled INTEGER NOT NULL)
+table public_links on public_links: CREATE TABLE public_links (token TEXT PRIMARY KEY, file TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL, created INTEGER NOT NULL, created_by TEXT NOT NULL)
+table push_devices on push_devices: CREATE TABLE push_devices (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, user TEXT NOT NULL, platform TEXT NOT NULL, token_hash TEXT NOT NULL, token TEXT NOT NULL, app_id TEXT NOT NULL, locale TEXT, device_class TEXT NOT NULL, created INTEGER NOT NULL, session TEXT, UNIQUE (user, token_hash))
+table reactions on reactions: CREATE TABLE reactions (conversation TEXT NOT NULL, ts INTEGER NOT NULL, emoji TEXT NOT NULL, user TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (conversation, ts, emoji, user))
+table reminders on reminders: CREATE TABLE reminders (id TEXT PRIMARY KEY, creator TEXT NOT NULL, user TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, recurrence TEXT, complete INTEGER NOT NULL DEFAULT 0, conversation TEXT, ts INTEGER, workspace TEXT NOT NULL DEFAULT '', fired_at INTEGER, target_conversation TEXT)
+table response_handles on response_handles: CREATE TABLE response_handles (hash TEXT PRIMARY KEY, workspace TEXT NOT NULL, bot TEXT NOT NULL, kind TEXT NOT NULL, user TEXT NOT NULL, conversation TEXT NOT NULL, thread_root INTEGER NOT NULL DEFAULT 0, message_ts INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, uses_left INTEGER NOT NULL)
+table saved on saved: CREATE TABLE saved (user TEXT NOT NULL, conversation TEXT NOT NULL, ts INTEGER NOT NULL, saved_at INTEGER NOT NULL, due INTEGER, state TEXT NOT NULL DEFAULT 'open', PRIMARY KEY (user, conversation, ts))
+table scheduled on scheduled: CREATE TABLE scheduled (id TEXT PRIMARY KEY, user TEXT NOT NULL, conversation TEXT NOT NULL, thread_root INTEGER, content_json TEXT NOT NULL, post_at INTEGER NOT NULL, workspace TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', broadcast INTEGER NOT NULL DEFAULT 0, files_json TEXT NOT NULL DEFAULT '[]', failure TEXT, created INTEGER NOT NULL DEFAULT 0)
+table schema_applied on schema_applied: CREATE TABLE schema_applied (version INTEGER PRIMARY KEY, applied INTEGER NOT NULL)
+table schema_meta on schema_meta: CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, min_binary INTEGER NOT NULL)
+table search_docs on search_docs: CREATE TABLE search_docs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, conversation TEXT NOT NULL, ts INTEGER NOT NULL, file TEXT NOT NULL DEFAULT '')
+table search_fts on search_fts: CREATE VIRTUAL TABLE search_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
+table search_fts_config on search_fts_config: CREATE TABLE 'search_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
+table search_fts_content on search_fts_content: CREATE TABLE 'search_fts_content'(id INTEGER PRIMARY KEY, c0)
+table search_fts_data on search_fts_data: CREATE TABLE 'search_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
+table search_fts_docsize on search_fts_docsize: CREATE TABLE 'search_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
+table search_fts_idx on search_fts_idx: CREATE TABLE 'search_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+table section_items on section_items: CREATE TABLE section_items (user TEXT NOT NULL, section TEXT NOT NULL, conversation TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (user, conversation))
+table sections on sections: CREATE TABLE sections (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, user TEXT NOT NULL, name TEXT NOT NULL, emoji TEXT, collapsed INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL)
+table sign_in_records on sign_in_records: CREATE TABLE sign_in_records (id TEXT PRIMARY KEY, user TEXT NOT NULL, at INTEGER NOT NULL, address TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', method TEXT NOT NULL DEFAULT '')
+table sqlite_sequence on sqlite_sequence: CREATE TABLE sqlite_sequence(name,seq)
+table stars on stars: CREATE TABLE stars (workspace TEXT NOT NULL, user TEXT NOT NULL, conversation TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (user, conversation))
+table status on status: CREATE TABLE status (user TEXT PRIMARY KEY REFERENCES users(id), emoji TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', expires INTEGER)
+table sub_deliveries on sub_deliveries: CREATE TABLE sub_deliveries (id TEXT PRIMARY KEY, subscription TEXT NOT NULL, kind TEXT NOT NULL, payload_json TEXT NOT NULL, created INTEGER NOT NULL)
+table subscriptions on subscriptions: CREATE TABLE subscriptions (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, bot TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, events TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'active', failures INTEGER NOT NULL DEFAULT 0, dropped INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, include_bots INTEGER NOT NULL DEFAULT 0)
+table templates on templates: CREATE TABLE templates (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, spec_json TEXT NOT NULL, created_by TEXT NOT NULL, created INTEGER NOT NULL)
+table thread_followers on thread_followers: CREATE TABLE thread_followers (conversation TEXT NOT NULL, root_ts INTEGER NOT NULL, user TEXT NOT NULL, last_read INTEGER NOT NULL DEFAULT 0, following INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (conversation, root_ts, user))
+table tokens on tokens: CREATE TABLE tokens (hash TEXT PRIMARY KEY, device TEXT NOT NULL REFERENCES devices(id), kind TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', expires INTEGER, rotated_from TEXT, used INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT 0)
+table upload_tokens on upload_tokens: CREATE TABLE upload_tokens (hash TEXT PRIMARY KEY, file TEXT NOT NULL, expires INTEGER NOT NULL)
+table user_field_values on user_field_values: CREATE TABLE user_field_values (workspace TEXT NOT NULL, user TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, folded TEXT NOT NULL, PRIMARY KEY (workspace, user, field))
+table user_group_channels on user_group_channels: CREATE TABLE user_group_channels ("group" TEXT NOT NULL, conversation TEXT NOT NULL, PRIMARY KEY ("group", conversation))
+table user_group_members on user_group_members: CREATE TABLE user_group_members ("group" TEXT NOT NULL REFERENCES user_groups(id), user TEXT NOT NULL REFERENCES users(id), PRIMARY KEY ("group", user))
+table user_groups on user_groups: CREATE TABLE user_groups (id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces(id), handle TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', disabled INTEGER NOT NULL DEFAULT 0, UNIQUE (workspace, handle))
+table user_prefs on user_prefs: CREATE TABLE user_prefs (user TEXT PRIMARY KEY, doc_json TEXT NOT NULL, updated INTEGER NOT NULL)
+table user_security on user_security: CREATE TABLE user_security (user TEXT PRIMARY KEY, force_reset INTEGER NOT NULL DEFAULT 0)
+table user_settings on user_settings: CREATE TABLE user_settings (workspace TEXT NOT NULL, user TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY (workspace, user, key))
+table users on users: CREATE TABLE users (id TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE, email TEXT UNIQUE, display_name TEXT NOT NULL DEFAULT '', real_name TEXT, avatar_file TEXT, title TEXT, pronouns TEXT, tz TEXT, locale TEXT, is_bot INTEGER NOT NULL DEFAULT 0, org_role TEXT NOT NULL DEFAULT 'member', deactivated INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, fields_json TEXT NOT NULL DEFAULT '{}', presence_setting TEXT NOT NULL DEFAULT 'auto', phone TEXT, pending_email TEXT, fields_text TEXT NOT NULL DEFAULT '', pronunciation TEXT)
+table web_sessions on web_sessions: CREATE TABLE web_sessions (id_hash TEXT PRIMARY KEY, csrf TEXT NOT NULL, user TEXT REFERENCES users(id), stage TEXT NOT NULL, authz_json TEXT, extra_json TEXT, created INTEGER NOT NULL, expires INTEGER NOT NULL, addr TEXT)
+table webhooks on webhooks: CREATE TABLE webhooks (id TEXT PRIMARY KEY, conversation TEXT NOT NULL REFERENCES conversations(id), name TEXT NOT NULL, secret_hash TEXT NOT NULL, can_broadcast INTEGER NOT NULL DEFAULT 0, created_by TEXT, created INTEGER NOT NULL DEFAULT 0, avatar_file TEXT, last_used INTEGER, revoked INTEGER NOT NULL DEFAULT 0)
+table wf_channels on wf_channels: CREATE TABLE wf_channels (owner TEXT NOT NULL, at INTEGER NOT NULL)
+table workflow_app_steps on workflow_app_steps: CREATE TABLE workflow_app_steps (workspace TEXT NOT NULL, bot TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', inputs_json TEXT NOT NULL, outputs_json TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (workspace, bot, name))
+table workflow_bots on workflow_bots: CREATE TABLE workflow_bots (workspace TEXT PRIMARY KEY, user TEXT NOT NULL)
+table workflow_posts on workflow_posts: CREATE TABLE workflow_posts (conversation TEXT NOT NULL, ts INTEGER NOT NULL, depth INTEGER NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (conversation, ts))
+table workflow_runs on workflow_runs: CREATE TABLE workflow_runs (id TEXT PRIMARY KEY, workflow TEXT NOT NULL, workspace TEXT NOT NULL, version INTEGER NOT NULL, actor TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, trigger_json TEXT NOT NULL, vars_json TEXT NOT NULL, depth INTEGER NOT NULL DEFAULT 0, steps_json TEXT NOT NULL DEFAULT '[]', step_index INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL, finished INTEGER)
+table workflow_versions on workflow_versions: CREATE TABLE workflow_versions (workflow TEXT NOT NULL, version INTEGER NOT NULL, author TEXT NOT NULL, created INTEGER NOT NULL, definition_json TEXT NOT NULL, PRIMARY KEY (workflow, version))
+table workflow_waits on workflow_waits: CREATE TABLE workflow_waits (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, run TEXT NOT NULL, step_index INTEGER NOT NULL, kind TEXT NOT NULL, bot TEXT, conversation TEXT, ts INTEGER, actions_json TEXT, state TEXT NOT NULL DEFAULT 'waiting', deadline INTEGER NOT NULL, created INTEGER NOT NULL)
+table workflows on workflows: CREATE TABLE workflows (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft', reason TEXT, version INTEGER NOT NULL DEFAULT 1, allow_automated INTEGER NOT NULL DEFAULT 0, definition_json TEXT NOT NULL, trigger_kind TEXT NOT NULL, trigger_conv TEXT NOT NULL DEFAULT '', webhook_hash TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL)
+table workspaces on workspaces: CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon_file TEXT, created INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, head_seq INTEGER NOT NULL DEFAULT 0, settings_json TEXT NOT NULL DEFAULT '{}', retention_days INTEGER, primary_owner TEXT, retention_public_days INTEGER, retention_private_days INTEGER, retention_direct_days INTEGER, retention_files_days INTEGER, deleted_at INTEGER, deleted_by TEXT)
+trigger search_file_attach on message_files: CREATE TRIGGER search_file_attach AFTER INSERT ON message_files WHEN NOT EXISTS (SELECT 1 FROM search_docs WHERE kind = 'f' AND file = NEW.file) BEGIN INSERT INTO search_docs (kind, conversation, ts, file) SELECT 'f', '', 0, NEW.file FROM files WHERE id = NEW.file AND deleted = 0; INSERT INTO search_fts (rowid, body) SELECT last_insert_rowid(), replace(replace(name || ' ' || COALESCE(title, '') || ' ' || COALESCE((SELECT transcript FROM file_clips WHERE file = files.id), '') || ' ' || COALESCE((SELECT body FROM file_text WHERE file = files.id), ''), char(2), ' '), char(3), ' ') FROM files WHERE id = NEW.file AND deleted = 0; END
+trigger search_file_deleted on files: CREATE TRIGGER search_file_deleted AFTER UPDATE OF deleted ON files WHEN NEW.deleted = 1 BEGIN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'f' AND file = NEW.id); DELETE FROM search_docs WHERE kind = 'f' AND file = NEW.id; END
+trigger search_file_detach on message_files: CREATE TRIGGER search_file_detach AFTER DELETE ON message_files WHEN NOT EXISTS (SELECT 1 FROM message_files WHERE file = OLD.file) BEGIN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'f' AND file = OLD.file); DELETE FROM search_docs WHERE kind = 'f' AND file = OLD.file; END
+trigger search_msg_delete on messages: CREATE TRIGGER search_msg_delete AFTER DELETE ON messages BEGIN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts); DELETE FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts; END
+trigger search_msg_insert on messages: CREATE TRIGGER search_msg_insert AFTER INSERT ON messages WHEN NEW.deleted = 0 AND NEW.kind IN ('user', 'webhook') AND NEW.text <> '' BEGIN INSERT INTO search_docs (kind, conversation, ts) VALUES ('m', NEW.conversation, NEW.ts); INSERT INTO search_fts (rowid, body) VALUES (last_insert_rowid(), replace(replace(NEW.text, char(2), ' '), char(3), ' ')); END
+trigger search_msg_update on messages: CREATE TRIGGER search_msg_update AFTER UPDATE OF text, deleted ON messages BEGIN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts); DELETE FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts; INSERT INTO search_docs (kind, conversation, ts) SELECT 'm', NEW.conversation, NEW.ts WHERE NEW.deleted = 0 AND NEW.kind IN ('user', 'webhook') AND NEW.text <> ''; INSERT INTO search_fts (rowid, body) SELECT last_insert_rowid(), replace(replace(NEW.text, char(2), ' '), char(3), ' ') WHERE NEW.deleted = 0 AND NEW.kind IN ('user', 'webhook') AND NEW.text <> ''; END
+row documents_fts_config: "version", 4
+row documents_fts_data: 1, 
+row documents_fts_data: 10, 00000000000000
+row list_rows_fts_config: "version", 4
+row list_rows_fts_data: 1, 
+row list_rows_fts_data: 10, 00000000000000
+row lists_fts_config: "version", 4
+row lists_fts_data: 1, 
+row lists_fts_data: 10, 00000000000000
+row search_fts_config: "version", 4
+row search_fts_data: 1, 
+row search_fts_data: 10, 00000000000000

@@ -6,6 +6,7 @@ shell-retry = Retry
 shell-start-failed = Could not start the workspace.
 shell-load-failed = Could not load the workspace: { $reason }
 shell-unknown-provider = This account belongs to an unknown provider ({ $provider }).
+shell-unknown-sign-in-option = This sign-in option is not available.
 shell-bootstrap-timeout = the server did not answer in time
 shell-remove-title = Remove { $name } from Parla?
 shell-remove-detail = This signs you out of this workspace on this device only. Nothing is deleted on the server.

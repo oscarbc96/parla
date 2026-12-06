@@ -153,6 +153,7 @@ fn join(r: &Rig, cx: &mut TestAppContext) {
             started: 0,
             created_by: Some(uid("u2")),
             is_dm: false,
+            webinar: None,
         }));
     cx.run_until_parked();
     r.session.update(cx, |s, cx| {

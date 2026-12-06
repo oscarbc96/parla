@@ -1,0 +1,225 @@
+---
+title: Configuració
+description: El fitxer de configuració, les variables d'entorn i cada clau amb el seu valor per defecte.
+---
+
+`parla-server` llegeix un fitxer TOML i l'entorn. Precedència, de més a
+menys: variable d'entorn, valor del fitxer, valor per defecte.
+
+## El fitxer
+
+- El fitxer és `--config <camí>`, si no `PARLA_SERVER_CONFIG`, si no
+  `./parla-server.toml` quan existeix. Un camí que indiques i que no existeix
+  és un error.
+- `parla-server init` escriu el fitxer amb cada clau descrita i comentada amb
+  el seu valor per defecte. `parla-server config check` analitza el fitxer i
+  l'entorn i informa dels problemes; `parla-server doctor` fa la mateixa
+  comprovació primer.
+- Les seccions i claus desconegudes són errors que indiquen la línia
+  (`parla-server.toml: line 7: unknown key server.listn`), igual que els tipus
+  incorrectes i les claus repetides.
+- Els camins relatius del fitxer són relatius al fitxer. Un camí relatiu en
+  una variable d'entorn és relatiu al directori de treball.
+- Les llistes són arrays de TOML, o separades per comes a l'entorn
+  (`PARLA_SERVER_PREVIEWS_ALLOW_PORTS=8080,8443`). Els booleans a l'entorn
+  accepten `true`/`false`, `1`/`0`, `yes`/`no` i `on`/`off`.
+
+```toml
+[server]
+listen = "127.0.0.1:8085"
+public_url = "https://chat.example.org"
+data_dir = "/var/lib/parla"
+
+[encryption]
+master_key_file = "/etc/parla/master.key"
+```
+
+## Secrets des de fitxers
+
+Una clau secreta `x` també es pot donar com `x_file = "/camí"` al fitxer, o
+com `<VARIABLE>_FILE=/camí` a l'entorn: la primera línia d'aquest fitxer,
+sense espais al voltant, és el valor. Donar alhora el valor i el fitxer és un
+error. Deixa aquests fitxers amb mode 0600. Les claus secretes són `auth.setup_token`, `auth.dev_tokens`, `metrics.token`, `inbound_mail.secret`, `encryption.master_key`, `media.key`, `push.relay_key`, `mail.password`, `blobs.s3_access_key`, `blobs.s3_secret_key`, `storage.postgres_url`.
+
+Per exemple `encryption.master_key_file` o
+`PARLA_SERVER_ENCRYPTION_MASTER_KEY_FILE`.
+
+## Claus
+
+### `[server]`
+
+| Clau                     | Variable d'entorn              | Tipus  | Per defecte      | Significat                                                                                                                                                                                         |
+| ------------------------ | ------------------------------ | ------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.listen`          | `PARLA_SERVER_ADDR`            | text   | `127.0.0.1:8085` | Adreça i port on escolta.                                                                                                                                                                          |
+| `server.public_url`      | `PARLA_SERVER_PUBLIC_URL`      | text   | cap              | L'URL que fan servir els clients, amb un prefix de camí opcional (`https://chat.example.org/parla`). Per defecte: `http://<listen>`.                                                               |
+| `server.data_dir`        | `PARLA_SERVER_DATA_DIR`        | text   | `parla-data`     | Directori amb la base de dades, els fitxers i el bloqueig del procés. Relatiu al fitxer de configuració.                                                                                           |
+| `server.org_name`        | `PARLA_SERVER_ORG_NAME`        | text   | `Parla`          | Nom de l'organització que es crea en un directori de dades buit.                                                                                                                                   |
+| `server.drain_seconds`   | `PARLA_SERVER_DRAIN_SECONDS`   | enter  | `20`             | Quant espera l'aturada les peticions en curs després de tancar els sòcols d'esdeveniments.                                                                                                         |
+| `server.trusted_proxies` | `PARLA_SERVER_TRUSTED_PROXIES` | llista | `[]`             | Servidors intermediaris inversos (rangs CIDR) dels quals es creu la capçalera `X-Forwarded-For` per limitar els intents d'inici de sessió i les peticions per adreça. Buit: s'ignora la capçalera. |
+
+### `[auth]`
+
+| Clau                             | Variable d'entorn                             | Tipus      | Per defecte | Significat                                                                                                                                                                    |
+| -------------------------------- | --------------------------------------------- | ---------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.setup_token`               | `PARLA_SERVER_SETUP_TOKEN`                    | secret     | cap         | Testimoni de la pàgina de configuració del primer propietari. Per defecte: un d'aleatori, imprès en arrencar.                                                                 |
+| `auth.dev_tokens`                | `PARLA_SERVER_DEV_TOKENS`                     | secret     | cap         | Testimonis de desenvolupament com `handle=token,handle=token`. Crea una organització de demostració en un directori de dades buit. Mai en producció; `doctor` avisa si hi és. |
+| `auth.password_login`            | `PARLA_SERVER_AUTH_PASSWORD_LOGIN`            | true/false | `true`      | Oferir l'inici de sessió amb un identificador o correu i una contrasenya.                                                                                                     |
+| `auth.access_token_ttl_seconds`  | `PARLA_SERVER_AUTH_ACCESS_TOKEN_TTL_SECONDS`  | enter      | `3600`      | Vida d'un testimoni d'accés, en segons.                                                                                                                                       |
+| `auth.refresh_token_ttl_seconds` | `PARLA_SERVER_AUTH_REFRESH_TOKEN_TTL_SECONDS` | enter      | `7776000`   | Vida d'un testimoni de renovació, en segons (noranta dies). Cada ús el renova.                                                                                                |
+| `auth.anon_sessions_per_address` | `PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS` | enter      | `50`        | Sessions anònimes de la pàgina d'inici de sessió que pot tenir una adreça; es descarten primer les més antigues. `0` treu el límit per adreça (el global es manté).           |
+
+### `[files]`
+
+| Clau                       | Variable d'entorn                       | Tipus | Per defecte | Significat                                                                    |
+| -------------------------- | --------------------------------------- | ----- | ----------- | ----------------------------------------------------------------------------- |
+| `files.quota_bytes`        | `PARLA_SERVER_FILE_QUOTA_BYTES`         | enter | cap         | Bytes de fitxers que pot tenir un espai de treball. Per defecte: sense quota. |
+| `files.upload_ttl_seconds` | `PARLA_SERVER_FILES_UPLOAD_TTL_SECONDS` | enter | `900`       | Vida d'un enllaç de pujada, en segons.                                        |
+
+### `[previews]`
+
+| Clau                          | Variable d'entorn                          | Tipus      | Per defecte | Significat                                                                                                                               |
+| ----------------------------- | ------------------------------------------ | ---------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `previews.enabled`            | `PARLA_SERVER_PREVIEWS_ENABLED`            | true/false | `true`      | Obtenir previsualitzacions d'enllaços. Desactivat: no es baixa res i els clients saben que no s'ofereixen.                               |
+| `previews.max_links`          | `PARLA_SERVER_PREVIEWS_MAX_LINKS`          | enter      | `3`         | Enllaços d'un missatge que reben targeta.                                                                                                |
+| `previews.workers`            | `PARLA_SERVER_PREVIEWS_WORKERS`            | enter      | `2`         | Treballadors de baixada (un nombre fix).                                                                                                 |
+| `previews.queue`              | `PARLA_SERVER_PREVIEWS_QUEUE`              | enter      | `256`       | Missatges esperant un treballador; la resta s'ometen.                                                                                    |
+| `previews.cache_entries`      | `PARLA_SERVER_PREVIEWS_CACHE_ENTRIES`      | enter      | `512`       | Resultats de previsualitzacions a la memòria cau (per URL).                                                                              |
+| `previews.cache_ttl_seconds`  | `PARLA_SERVER_PREVIEWS_CACHE_TTL_SECONDS`  | enter      | `3600`      | Quant es fa servir un resultat de la memòria cau, en segons.                                                                             |
+| `previews.image_keep`         | `PARLA_SERVER_PREVIEWS_IMAGE_KEEP`         | enter      | `2000`      | Imatges de previsualitzacions que es desen al magatzem de fitxers.                                                                       |
+| `previews.allow_hosts`        | `PARLA_SERVER_PREVIEWS_ALLOW_HOSTS`        | llista     | `[]`        | Hosts (noms o adreces) exempts de les regles d'adreces privades, per a previsualitzacions de llocs interns. Fes-lo servir amb moderació. |
+| `previews.allow_ports`        | `PARLA_SERVER_PREVIEWS_ALLOW_PORTS`        | llista     | `[]`        | Ports permesos a més del 80 i el 443.                                                                                                    |
+| `previews.connect_timeout_ms` | `PARLA_SERVER_PREVIEWS_CONNECT_TIMEOUT_MS` | enter      | `5000`      | Temps màxim de connexió d'una baixada, en mil·lisegons.                                                                                  |
+| `previews.total_timeout_ms`   | `PARLA_SERVER_PREVIEWS_TOTAL_TIMEOUT_MS`   | enter      | `10000`     | Temps total d'una baixada, amb redireccions, en mil·lisegons.                                                                            |
+| `previews.max_html_bytes`     | `PARLA_SERVER_PREVIEWS_MAX_HTML_BYTES`     | enter      | `524288`    | Com a màxim es llegeix aquesta quantitat d'una pàgina.                                                                                   |
+| `previews.max_image_bytes`    | `PARLA_SERVER_PREVIEWS_MAX_IMAGE_BYTES`    | enter      | `2097152`   | Imatge de previsualització més gran que s'accepta.                                                                                       |
+
+### `[log]`
+
+| Clau         | Variable d'entorn         | Tipus | Per defecte | Significat                                                         |
+| ------------ | ------------------------- | ----- | ----------- | ------------------------------------------------------------------ |
+| `log.format` | `PARLA_SERVER_LOG_FORMAT` | text  | `text`      | `text` o `json`; els registres van a la sortida d'error estàndard. |
+| `log.level`  | `PARLA_SERVER_LOG_LEVEL`  | text  | `info`      | `error`, `warn`, `info` o `debug`.                                 |
+
+### `[metrics]`
+
+| Clau             | Variable d'entorn             | Tipus  | Per defecte | Significat                                                                                                             |
+| ---------------- | ----------------------------- | ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `metrics.listen` | `PARLA_SERVER_METRICS_LISTEN` | text   | cap         | Serveix `/metrics`, `/healthz` i `/readyz` en aquesta adreça a part. Sense ella i sense testimoni no hi ha `/metrics`. |
+| `metrics.token`  | `PARLA_SERVER_METRICS_TOKEN`  | secret | cap         | Testimoni bearer de `/metrics`. Sense escolta a part, activa `/metrics` a l'escolta principal.                         |
+
+### `[webhooks]`
+
+| Clau                      | Variable d'entorn                      | Tipus | Per defecte | Significat                                         |
+| ------------------------- | -------------------------------------- | ----- | ----------- | -------------------------------------------------- |
+| `webhooks.max_body_bytes` | `PARLA_SERVER_WEBHOOKS_MAX_BODY_BYTES` | enter | `65536`     | Cos més gran d'una publicació per webhook entrant. |
+
+### `[rate_limits]`
+
+| Clau                                  | Variable d'entorn                                  | Tipus      | Per defecte | Significat                                                                                                                |
+| ------------------------------------- | -------------------------------------------------- | ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `rate_limits.enabled`                 | `PARLA_SERVER_RATE_LIMITS_ENABLED`                 | true/false | `true`      | Limitació de peticions de l'API. Deixa-la activada; desactiva-la només darrere d'un intermediari que limiti per tu.       |
+| `rate_limits.address_factor`          | `PARLA_SERVER_RATE_LIMITS_ADDRESS_FACTOR`          | enter      | `10`        | La galleda d'una adreça és aquest múltiple de la d'un testimoni (molta gent pot compartir adreça).                        |
+| `rate_limits.cap`                     | `PARLA_SERVER_RATE_LIMITS_CAP`                     | enter      | `50000`     | Galledes que es desen a la memòria; marxen primer les inactives més antigues.                                             |
+| `rate_limits.read_burst`              | `PARLA_SERVER_RATE_LIMITS_READ_BURST`              | enter      | `1000`      | Ràfega de peticions de lectura (la mida de la galleda).                                                                   |
+| `rate_limits.read_per_second`         | `PARLA_SERVER_RATE_LIMITS_READ_PER_SECOND`         | enter      | `200`       | Recàrrega de peticions de lectura, per segon.                                                                             |
+| `rate_limits.write_burst`             | `PARLA_SERVER_RATE_LIMITS_WRITE_BURST`             | enter      | `600`       | Ràfega de peticions d'escriptura.                                                                                         |
+| `rate_limits.write_per_second`        | `PARLA_SERVER_RATE_LIMITS_WRITE_PER_SECOND`        | enter      | `100`       | Recàrrega de peticions d'escriptura, per segon.                                                                           |
+| `rate_limits.upload_burst`            | `PARLA_SERVER_RATE_LIMITS_UPLOAD_BURST`            | enter      | `300`       | Ràfega de pujades.                                                                                                        |
+| `rate_limits.upload_per_second`       | `PARLA_SERVER_RATE_LIMITS_UPLOAD_PER_SECOND`       | enter      | `50`        | Recàrrega de pujades, per segon.                                                                                          |
+| `rate_limits.search_burst`            | `PARLA_SERVER_RATE_LIMITS_SEARCH_BURST`            | enter      | `300`       | Ràfega de cerques.                                                                                                        |
+| `rate_limits.search_per_second`       | `PARLA_SERVER_RATE_LIMITS_SEARCH_PER_SECOND`       | enter      | `50`        | Recàrrega de cerques, per segon.                                                                                          |
+| `rate_limits.auth_burst`              | `PARLA_SERVER_RATE_LIMITS_AUTH_BURST`              | enter      | `300`       | Ràfega de peticions d'inici de sessió i de testimonis.                                                                    |
+| `rate_limits.auth_per_second`         | `PARLA_SERVER_RATE_LIMITS_AUTH_PER_SECOND`         | enter      | `30`        | Recàrrega de peticions d'inici de sessió i de testimonis, per segon.                                                      |
+| `rate_limits.webhook_burst`           | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_BURST`           | enter      | `120`       | Ràfega de publicacions en un webhook entrant.                                                                             |
+| `rate_limits.webhook_per_second`      | `PARLA_SERVER_RATE_LIMITS_WEBHOOK_PER_SECOND`      | enter      | `20`        | Recàrrega de publicacions en un webhook entrant, per segon.                                                               |
+| `rate_limits.socket_burst`            | `PARLA_SERVER_RATE_LIMITS_SOCKET_BURST`            | enter      | `200`       | Ràfega de trames que un client envia per un sòcol d'esdeveniments.                                                        |
+| `rate_limits.socket_per_second`       | `PARLA_SERVER_RATE_LIMITS_SOCKET_PER_SECOND`       | enter      | `50`        | Recàrrega de trames que un client envia per un sòcol d'esdeveniments, per segon.                                          |
+| `rate_limits.inbound_mail_burst`      | `PARLA_SERVER_RATE_LIMITS_INBOUND_MAIL_BURST`      | enter      | `20`        | Ràfega de missatges publicats per correu a través d'una adreça de reenviament. El correu per sobre del límit es descarta. |
+| `rate_limits.inbound_mail_per_minute` | `PARLA_SERVER_RATE_LIMITS_INBOUND_MAIL_PER_MINUTE` | enter      | `6`         | Recàrrega de missatges publicats per correu a través d'una adreça de reenviament, per minut.                              |
+
+### `[encryption]`
+
+| Clau                              | Variable d'entorn                              | Tipus  | Per defecte | Significat                                                                                                                                                                                                              |
+| --------------------------------- | ---------------------------------------------- | ------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `encryption.master_key`           | `PARLA_SERVER_ENCRYPTION_MASTER_KEY`           | secret | cap         | Clau mestra (32 bytes aleatoris, base64) que activa el xifratge en repòs. Desa-la fora del directori de dades i fes-ne una còpia a part; sense ella les dades no es poden llegir. Per defecte: sense xifratge en repòs. |
+| `encryption.previous_master_keys` | `PARLA_SERVER_ENCRYPTION_PREVIOUS_MASTER_KEYS` | llista | `[]`        | Claus mestres anteriors, necessàries fins que `parla-server admin rotate-key` torni a embolcallar les claus de dades.                                                                                                   |
+
+### `[media]`
+
+| Clau                            | Variable d'entorn                            | Tipus      | Per defecte | Significat                                                                                                                                                                                                           |
+| ------------------------------- | -------------------------------------------- | ---------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `media.url`                     | `PARLA_SERVER_MEDIA_URL`                     | text       | cap         | Adreça d'un servidor de mitjans extern per a les trucades, per exemple `wss://media.example.org`. Posar-la (amb `media.key`) activa les trucades; els mitjans mai passen per aquest servidor.                        |
+| `media.key`                     | `PARLA_SERVER_MEDIA_KEY`                     | secret     | cap         | Secret compartit (com a mínim 32 caràcters) que signa els testimonis de sala de vida curta que comprova el servidor de mitjans extern.                                                                               |
+| `media.token_ttl_seconds`       | `PARLA_SERVER_MEDIA_TOKEN_TTL_SECONDS`       | enter      | `300`       | Vida d'un testimoni per unir-se a una trucada, en segons (1 a 300).                                                                                                                                                  |
+| `media.relay`                   | `PARLA_SERVER_MEDIA_RELAY`                   | true/false | `false`     | Activa les trucades amb el relé de mitjans propi del servidor (WebSocket a l'escolta principal, WebTransport si es configura). No es pot combinar amb `media.url`.                                                   |
+| `media.max_people`              | `PARLA_SERVER_MEDIA_MAX_PEOPLE`              | enter      | `50`        | Persones en una trucada (relé). Com a màxim 100.                                                                                                                                                                     |
+| `media.webinar_attendees`       | `PARLA_SERVER_MEDIA_WEBINAR_ATTENDEES`       | enter      | `500`       | Assistents d'un seminari web, membres i convidats junts (relé). Com a màxim 900; l'escenari compta per a `media.max_people`.                                                                                         |
+| `media.max_video_senders`       | `PARLA_SERVER_MEDIA_MAX_VIDEO_SENDERS`       | enter      | `9`         | Càmeres enceses alhora en una trucada (relé). Com a màxim 16.                                                                                                                                                        |
+| `media.max_screen_shares`       | `PARLA_SERVER_MEDIA_MAX_SCREEN_SHARES`       | enter      | `2`         | Pantalles compartides alhora en una trucada (relé). Com a màxim 4.                                                                                                                                                   |
+| `media.max_sessions_per_person` | `PARLA_SERVER_MEDIA_MAX_SESSIONS_PER_PERSON` | enter      | `3`         | Connexions de mitjans que una persona pot tenir en una trucada, una per dispositiu (relé). D'1 a 3.                                                                                                                  |
+| `media.max_bitrate_kbps`        | `PARLA_SERVER_MEDIA_MAX_BITRATE_KBPS`        | enter      | `2500`      | El màxim que pot enviar un emissor, àudio, vídeo i pantalla junts, en kbit/s (relé). Com a màxim 8000; l'excés es descarta.                                                                                          |
+| `media.call_bitrate_kbps`       | `PARLA_SERVER_MEDIA_CALL_BITRATE_KBPS`       | enter      | cap         | Límit per a tots els emissors d'una trucada junts, en kbit/s (relé). Es descarta el vídeo abans que l'àudio. Per defecte: sense límit.                                                                               |
+| `media.org_bitrate_kbps`        | `PARLA_SERVER_MEDIA_ORG_BITRATE_KBPS`        | enter      | cap         | Límit per a totes les trucades de l'organització juntes, en kbit/s (relé). Per defecte: sense límit.                                                                                                                 |
+| `media.max_packet_bytes`        | `PARLA_SERVER_MEDIA_MAX_PACKET_BYTES`        | enter      | `1048576`   | Paquet de mitjans més gran (relé); un de més gran tanca la connexió. De 1024 a 4194304.                                                                                                                              |
+| `media.webtransport_listen`     | `PARLA_SERVER_MEDIA_WEBTRANSPORT_LISTEN`     | text       | cap         | Adreça UDP per a WebTransport sobre QUIC, per exemple `0.0.0.0:4433` (relé). Necessita `media.tls_cert_file` i `media.tls_key_file`. Per defecte: WebTransport desactivat i les trucades fan servir només WebSocket. |
+| `media.webtransport_url`        | `PARLA_SERVER_MEDIA_WEBTRANSPORT_URL`        | text       | cap         | Adreça pública de l'escolta WebTransport, per exemple `https://calls.example.org:4433`. Per defecte: el host de l'URL pública i el port de `media.webtransport_listen`.                                              |
+| `media.tls_cert_file`           | `PARLA_SERVER_MEDIA_TLS_CERT_FILE`           | text       | cap         | Cadena de certificats PEM que mostra l'escolta WebTransport; els navegadors en necessiten una de confiança. Es torna a llegir quan canvia el fitxer.                                                                 |
+| `media.tls_key_file`            | `PARLA_SERVER_MEDIA_TLS_KEY_FILE`            | text       | cap         | Clau privada PEM de `media.tls_cert_file`. Que només la pugui llegir el servidor.                                                                                                                                    |
+
+### `[push]`
+
+| Clau             | Variable d'entorn             | Tipus  | Per defecte | Significat                                                                                                                                                                                                              |
+| ---------------- | ----------------------------- | ------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `push.relay_url` | `PARLA_SERVER_PUSH_RELAY_URL` | text   | cap         | Adreça HTTPS del relé de notificacions push al qual el servidor envia les notificacions signades. Posar-la (amb `push.relay_key`) activa les notificacions push; el relé parla amb els serveis push de cada plataforma. |
+| `push.relay_key` | `PARLA_SERVER_PUSH_RELAY_KEY` | secret | cap         | Secret compartit que signa cada petició al relé push (capçalera `X-Parla-Signature`).                                                                                                                                   |
+
+### `[mail]`
+
+| Clau                          | Variable d'entorn                          | Tipus  | Per defecte | Significat                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------ | ------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mail.host`                   | `PARLA_SERVER_MAIL_HOST`                   | text   | cap         | Servidor SMTP que envia invitacions, codis de verificació, restabliments de contrasenya, resums d'activitat i enllaços d'exportació. Per defecte: sense correu. |
+| `mail.port`                   | `PARLA_SERVER_MAIL_PORT`                   | enter  | cap         | Port SMTP. Per defecte: 587 per a `starttls`, 465 per a `tls`, 25 per a `none`.                                                                                 |
+| `mail.encryption`             | `PARLA_SERVER_MAIL_ENCRYPTION`             | text   | `starttls`  | Seguretat de la connexió: `starttls`, `tls` o `none` (`none` només per a un relé local de confiança sense credencials).                                         |
+| `mail.username`               | `PARLA_SERVER_MAIL_USERNAME`               | text   | cap         | Usuari SMTP (AUTH PLAIN). Necessita `mail.password`.                                                                                                            |
+| `mail.password`               | `PARLA_SERVER_MAIL_PASSWORD`               | secret | cap         | Contrasenya SMTP.                                                                                                                                               |
+| `mail.from`                   | `PARLA_SERVER_MAIL_FROM`                   | text   | cap         | Adreça del remitent, `adreça` o `Nom <adreça>`. Obligatòria amb `mail.host`.                                                                                    |
+| `mail.reply_to`               | `PARLA_SERVER_MAIL_REPLY_TO`               | text   | cap         | Adreça Reply-To. Per defecte: cap.                                                                                                                              |
+| `mail.per_recipient_per_hour` | `PARLA_SERVER_MAIL_PER_RECIPIENT_PER_HOUR` | enter  | `10`        | Missatges que pot rebre una adreça per hora; els següents es rebutgen.                                                                                          |
+
+### `[inbound_mail]`
+
+| Clau                             | Variable d'entorn                             | Tipus  | Per defecte | Significat                                                                                                                                                                                           |
+| -------------------------------- | --------------------------------------------- | ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inbound_mail.domain`            | `PARLA_SERVER_INBOUND_MAIL_DOMAIN`            | text   | cap         | Domini de les adreces de reenviament que la gent crea per publicar en una conversa per correu, per exemple `mail.example.org`. Posar-lo (amb `inbound_mail.secret`) activa la publicació per correu. |
+| `inbound_mail.secret`            | `PARLA_SERVER_INBOUND_MAIL_SECRET`            | secret | cap         | Secret compartit que el sistema de correu envia a la capçalera `X-Parla-Inbound-Secret` de cada lliurament. Com a mínim 32 caràcters.                                                                |
+| `inbound_mail.max_message_bytes` | `PARLA_SERVER_INBOUND_MAIL_MAX_MESSAGE_BYTES` | enter  | `10485760`  | Missatge en brut més gran que accepta el lliurament (per sobre es respon `413`).                                                                                                                     |
+
+### `[blobs]`
+
+| Clau                     | Variable d'entorn                     | Tipus      | Per defecte | Significat                                                                                                                                                                                   |
+| ------------------------ | ------------------------------------- | ---------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blobs.backend`          | `PARLA_SERVER_BLOBS_BACKEND`          | text       | `disk`      | On es desa el contingut dels fitxers: `disk` (un directori dins del directori de dades) o `s3` (qualsevol magatzem d'objectes compatible amb S3). El xifratge en repòs s'aplica en tots dos. |
+| `blobs.s3_endpoint`      | `PARLA_SERVER_BLOBS_S3_ENDPOINT`      | text       | cap         | Adreça del magatzem d'objectes, per exemple `https://objects.example.org` o `http://127.0.0.1:9000`. Obligatòria amb `blobs.backend = "s3"`.                                                 |
+| `blobs.s3_region`        | `PARLA_SERVER_BLOBS_S3_REGION`        | text       | `us-east-1` | Regió per a la qual se signen les peticions.                                                                                                                                                 |
+| `blobs.s3_bucket`        | `PARLA_SERVER_BLOBS_S3_BUCKET`        | text       | cap         | Bucket que desa els fitxers. Obligatori amb `s3`; ha d'existir.                                                                                                                              |
+| `blobs.s3_prefix`        | `PARLA_SERVER_BLOBS_S3_PREFIX`        | text       | cap         | Prefix de cada nom d'objecte, acabat en `/` (per exemple `parla/`). Permet que diversos servidors comparteixin un bucket.                                                                    |
+| `blobs.s3_access_key`    | `PARLA_SERVER_BLOBS_S3_ACCESS_KEY`    | secret     | cap         | Identificador de la clau d'accés del compte del magatzem.                                                                                                                                    |
+| `blobs.s3_secret_key`    | `PARLA_SERVER_BLOBS_S3_SECRET_KEY`    | secret     | cap         | Clau secreta d'accés del compte del magatzem.                                                                                                                                                |
+| `blobs.s3_path_style`    | `PARLA_SERVER_BLOBS_S3_PATH_STYLE`    | true/false | `true`      | Adreça el bucket com `endpoint/bucket/key` (`true`) o com `bucket.endpoint/key` (`false`).                                                                                                   |
+| `blobs.s3_sse`           | `PARLA_SERVER_BLOBS_S3_SSE`           | text       | cap         | Valor de la capçalera de xifratge al servidor que s'envia amb cada escriptura (per exemple `AES256`), si el magatzem també ha de xifrar. Per defecte: cap.                                   |
+| `blobs.s3_part_size_mib` | `PARLA_SERVER_BLOBS_S3_PART_SIZE_MIB` | enter      | `8`         | Mida en MiB de les parts d'una pujada multipart (5 a 512); també és la memòria que ocupa una pujada.                                                                                         |
+
+### `[storage]`
+
+| Clau                    | Variable d'entorn                    | Tipus  | Per defecte | Significat                                                                                                                  |
+| ----------------------- | ------------------------------------ | ------ | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `storage.backend`       | `PARLA_SERVER_STORAGE_BACKEND`       | text   | `sqlite`    | `sqlite` (el fitxer de base de dades al directori de dades) o `postgres` (una base de dades PostgreSQL).                    |
+| `storage.postgres_url`  | `PARLA_SERVER_STORAGE_POSTGRES_URL`  | secret | cap         | Cadena de connexió, `postgresql://usuari:contrasenya@host:5432/base`. Obligatòria amb `postgres`.                           |
+| `storage.postgres_pool` | `PARLA_SERVER_STORAGE_POSTGRES_POOL` | enter  | `8`         | Màxim de connexions que el servidor obre a la base de dades (1 a 256).                                                      |
+| `storage.postgres_tls`  | `PARLA_SERVER_STORAGE_POSTGRES_TLS`  | text   | `require`   | `require` (TLS, verificat amb les arrels del sistema) o `disable` (connexió sense xifrar, només en una xarxa de confiança). |
+
+Algunes coses no tenen clau de configuració: l'idioma de les pàgines i del
+correu del servidor és l'idioma per defecte de l'organització i el de cada
+membre, i els ajustos dels espais de treball (trucades, previsualitzacions
+d'enllaços, publicació per correu, testimonis d'usuari d'apps i altres) els
+canvien els seus administradors, no aquest fitxer.

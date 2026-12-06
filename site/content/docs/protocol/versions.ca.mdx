@@ -1,0 +1,14 @@
+---
+title: "Versions i compatibilitat"
+description: "Versions de protocol enteres, canvis additius i què fa un client sense una versió compartida."
+---
+
+- La versió del protocol és un enter. Tots els camins HTTP d'aquest document
+  estan sota `{api_url}/v1`; el sòcol d'esdeveniments està sota `{events_url}/v1`.
+- Un canvi incompatible crea la versió 2 sota `/v2`. Un servidor POT servir
+  diverses versions; el client tria la més alta que comparteix amb
+  `protocol.versions`.
+- Dins d'una versió, els canvis només són additius (R5). El comportament
+  opcional nou sempre s'anuncia amb una cadena de capacitat nova.
+- Un client que no comparteix cap versió amb el servidor mostra "aquest servidor
+  necessita una Parla més nova" (o més antiga) i s'atura.

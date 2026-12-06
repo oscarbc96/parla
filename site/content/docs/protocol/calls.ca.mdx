@@ -1,0 +1,739 @@
+---
+title: "Trucades"
+description: "Iniciar i unir-se a trucades, el repetidor de mitjans, els convidats des d'un enllaç i el xifratge d'extrem a extrem dels mitjans de les trucades."
+---
+
+Capacitat `calls`. El servidor coordina la trucada (senyalització). L'àudio i
+el vídeo van o bé a un servidor de mitjans separat que configura l'operador, o
+bé, amb la capacitat `calls_relay`, a través del repetidor de mitjans del mateix
+servidor ([§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay)). No hi ha
+gravació ni transcripció. Un servidor sense servidor de mitjans ni repetidor no
+anuncia `calls`, i totes les rutes de trucada responen `422
+unsupported`.
+
+- `POST /conversations/{c}/calls` amb un cos opcional `{ name?, ring? }`
+  inicia la trucada de la conversa, o s'hi uneix quan n'hi ha una d'activa (una
+  trucada activa per conversa). `201` quan s'ha iniciat, `200` quan s'hi ha
+  unit; el resultat és `{ call: Call, join: Join }`. Unir-s'hi dues vegades és
+  inofensiu i retorna un `join` nou. Qui la inicia ha de ser membre i la
+  conversa no pot estar arxivada. `ring` (per defecte `true`) fa sonar els
+  altres membres d'una conversa `direct` o `group`; els canals no sonen mai.
+- **Desactivar les trucades ([§9.60.7](/parla/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).**
+  Amb el paràmetre de l'espai de treball `calls_enabled` desactivat, o el
+  `calls_allowed` del canal desactivat, iniciar i unir-s'hi responen `403
+forbidden` amb `detail.policy` `calls_enabled` o `calls_allowed`. Desactivar
+  qualsevol dels dos acaba les trucades que cobreix (resultat `ended`).
+- `POST /calls/{id}/join` retorna un `{ call, join }` nou per a una trucada a
+  la qual l'usuari es pot unir (un membre de la seva conversa, trucada no
+  acabada); hi uneix l'usuari si no hi era. Unir-s'hi mentre sona compta com a
+  acceptar.
+- `POST /calls/{id}/leave`: `204`, idempotent. La trucada acaba quan marxa el
+  seu últim participant.
+- `POST /calls/{id}/invite` amb `{ user_ids }` (d'1 a 8 persones més): retorna
+  la `Call`. Només pot invitar un participant que és a la trucada (`403`); qui
+  no pot veure la trucada rep `404`. Cada persona sona com a l'inici d'una
+  trucada: rep `call_ring` (`from` és qui la invita) tret que estigui en no
+  molestar, s'uneix per acceptar o `decline`, i el termini de sonada existent
+  (30 segons, rearmat per una invitació) marca la resta com a perdudes. Les
+  persones que ja són a la trucada o que ja sonen s'ometen; a qui ha declinat
+  no se'l fa sonar de nou (`409`) i a una persona se la fa sonar com a màxim
+  tres vegades en una trucada (`409`). Una persona fora d'un canal o d'un canal
+  privat s'hi afegeix primer amb les mateixes regles que afegir membres (la
+  política `invite` decideix per a un canal privat); una conversa `direct` o
+  `group` no guanya mai cap persona (`403`). Límits: com a màxim 50 persones
+  invitades per trucada (`413`) i, per trucada, 10 persones per minut (`429`).
+- `POST /calls/{id}/decline`: `204`. Només per a un usuari a qui sona una
+  trucada; si no, `409 conflict`. Declinar en una conversa `direct` acaba la
+  trucada com a "declined"; en una `group` la trucada continua per als altres.
+- `PUT /calls/{id}/state` amb `{ muted?, camera?, screen?, hand? }` (booleans,
+  absent deixa l'indicador com està): `204`. Només participants. Els indicadors
+  són de l'usuari mateix i també es conserven, així que qui s'uneix els veu a
+  `call.states`. Com a màxim un canvi per usuari i trucada cada 500 ms: les
+  peticions addicionals es responen `204` i es descarten sense cap senyal.
+  `hand` aixeca o baixa una mà. Amb el repetidor de mitjans (`calls_relay`),
+  activar `camera` (o `screen`) mentre la trucada ja té tantes activades com
+  `limits.video` (`limits.screen`) és `409
+conflict`; desactivar-ne una sempre s'accepta. Un client ho pregunta aquí abans
+  d'enviar vídeo, i mostra un `409` com a "la trucada és plena".
+- `POST /calls/{id}/reactions` amb `{ emoji }`: `204`. Qualsevol participant
+  actual. L'emoji té d'1 a 64 caràcters sense caràcters de control; un de buit o
+  massa llarg és `400` amb `detail.field` `emoji`. Un membre de la conversa que
+  no és a la trucada és `403 forbidden`; una trucada desconeguda o acabada, o
+  una que qui crida no pot veure, és `404`. La reacció és efímera i no
+  s'emmagatzema mai: els participants de la trucada reben el marc efímer
+  `call_reaction` (`call`, `user`, `emoji`, `ts`), els sòcols del mateix
+  remitent no, com amb `call_state`. Una persona envia com a màxim 5 reaccions
+  en una trucada, i després una més cada 2 segons (5 per 10 segons); més enllà
+  és `429` amb `retry_after_s`.
+- `DELETE /calls/{id}/participants/{user}`: `204`. La persona que va iniciar la
+  trucada, o un gestor de la conversa (un `manager` de la conversa, o un
+  administrador, sota el paràmetre de l'espai de treball `manage_channels`;
+  [§9.60.7](/parla/ca/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)),
+  treu un participant. Qualsevol altre és `403 forbidden`. Una trucada
+  desconeguda o acabada, o una persona que no és a la trucada, és `404`. La
+  persona treta marxa amb els efectes de `POST /calls/{id}/leave` (un
+  `call_updated` a la conversa, la trucada acabant-se quan era el seu últim
+  participant) i les seves sessions de mitjans es tanquen de seguida
+  ([§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay), codi de tancament
+  `4023`). La conversa també rep `call_participant_removed` (`conversation`,
+  `call_id`, `user`, `by`). Després se la pot fer sonar o s'hi pot unir de nou,
+  com qualsevol altre.
+- `GET /calls` llista les trucades actives en converses on és l'usuari.
+  `GET /calls/{id}` retorna una trucada (només membres, també trucades
+  acabades).
+- Trucada: `{ id, conversation, started, created_by, participants: [user ids],
+is_direct, name, ended?, ringing: [user ids], states: { user: { muted,
+camera, screen, hand } }, message? }`. `participants` són les persones que hi
+  ha a la trucada ara. `ringing` són les persones a qui encara sona. `message`
+  és el `ts` del missatge de la trucada a la conversa.
+- Unió, per a un servidor de mitjans extern: `{ url, token, expires,
+allowed_origins }`. `url` és una pàgina d'entrada o una adreça de servidor de
+  mitjans en qualsevol amfitrió. `token` és de curta durada (uns quants
+  minuts), vàlid només per a aquesta trucada, i es lliura a la superfície de
+  trucada en memòria (un fragment o un post-missatge), mai com a paràmetre de
+  consulta. La superfície de trucada del client permet exactament
+  `allowed_origins`.
+- Unió, per al repetidor (`calls_relay`): `{ expires, transports, limits }`.
+  Els camps `url`, `token` i `allowed_origins` són absents: un client natiu no
+  necessita cap origen web. `transports` és una llista de `{ kind, url, ticket }`
+  per ordre de preferència, amb `kind` com a `webtransport` o `websocket`. Una
+  entrada `webtransport` només hi és quan l'operador l'ha configurada; una
+  entrada `websocket` sempre és l'última, així que el client prova primer
+  WebTransport i recorre a l'altra en dos segons. `expires` és quan els tiquets
+  deixen de funcionar. `limits` és `{ max_bitrate_kbps, video, screen }`: el
+  màxim que pot enviar un remitent (àudio, vídeo i pantalla junts), i les
+  càmeres i pantalles compartides que la trucada admet alhora. Un client tracta
+  un `kind` desconegut com a absent.
+
+Regles.
+
+- **Missatge.** Iniciar una trucada publica un missatge `system` a la conversa
+  ("\<name> ha iniciat una trucada") i enregistra `message` a la trucada. Quan
+  la trucada acaba, el mateix missatge s'actualitza amb el resultat: la seva
+  durada i participants ("Trucada acabada, 12 min, amb A i B"), "Trucada
+  rebutjada" o "Trucada perduda". S'anuncia amb `message_updated`.
+- **Sonada.** Cada usuari a qui sona rep `call_ring` (només ell). La seva sonada
+  acaba al cap de 30 segons, quan accepta (s'uneix) o declina, o quan acaba la
+  trucada, i rep `call_ring_cancelled`. Una sonada que acaba sense resposta és
+  una **trucada perduda**: el recompte de mencions de l'usuari per a la conversa
+  puja d'un (el missatge de la trucada compta com una menció d'ell, amb el
+  `mentions_changed` habitual) fins que el llegeix. Un usuari en no molestar
+  ([§9.1](/parla/ca/docs/protocol/people/)) no rep la sonada (cap `call_ring`)
+  però la pèrdua igualment s'enregistra.
+- **Final.** Una trucada acaba quan marxa el seu últim participant, quan es
+  declina una trucada directa, quan tothom a qui sonava ha respost o l'ha
+  perduda i qui la va iniciar està sol més enllà del termini d'inactivitat (5
+  minuts), o quan s'elimina la conversa o se'n treu l'últim participant. Acabar
+  envia `call_ended` i cancel·la qualsevol sonada.
+- **Esdeveniments.** `call_started` (la trucada sencera), `call_updated` (la
+  trucada sencera: algú s'hi ha unit, n'ha marxat, ha sonat o ha respost),
+  `call_ended`, tots als membres de la conversa; `call_ring` i
+  `call_ring_cancelled` només a l'usuari a qui sona; `call_participant_removed`
+  als membres de la conversa quan algú treu un participant. Els canvis
+  d'indicador són el marc efímer `call_state` (`call`, `conversation`, `user`,
+  `muted`, `camera`, `screen`, `hand`) als membres de la conversa de la trucada
+  excepte el remitent, i les reaccions són el marc efímer `call_reaction`
+  (`call`, `user`, `emoji`, `ts`) als participants de la trucada excepte el
+  remitent. Els clients que no coneixen el tipus l'ignoren (R5).
+- **Testimoni de sala integrat.** Un servidor que intermedia un servidor de
+  mitjans amb el qual comparteix un secret encunya un testimoni HS256:
+  capçalera `{"alg":"HS256","typ":"JWT"}`, reclamacions `iss`, `sub` (l'id de
+  l'usuari), `iat`, `nbf`, `exp` (com a màxim 5 minuts després de `iat`),
+  `room` (un nom no endevinable fet per a la trucada, no el seu id) i `grants`
+  `{ room_join: true, room: <same name>, can_publish,
+can_subscribe: true }`. El testimoni no anomena cap altra sala.
+
+Un seminari web (capacitat `call_webinars`, [§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) afegeix `kind`, `webinar` i `Join.role`, un cos `webinar` en iniciar, i a `participants`, `ringing` i `states` cobreix només l'escenari.
+
+## 9.5.1 El repetidor de mitjans (`calls_relay`) [#the-media-relay]
+
+Capacitat `calls_relay` (sempre amb `calls`). El servidor reenvia els mitjans
+d'una trucada entre els seus participants, en el format de fil del projecte de
+codi obert videocall-rs (`videocall-types`, Protocol Buffers: un `PacketWrapper`
+que conté `MediaPacket`, `MeetingPacket` i els altres tipus de paquet). El
+servidor llegeix els mitjans tret que la trucada funcioni amb **xifratge
+d'extrem a extrem**
+([§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media)),
+i els mitjans van xifrats en trànsit (TLS 1.3 en tots dos transports). No
+s'emmagatzema cap mitjà.
+
+- **Tiquets.** Cada entrada de `join.transports` porta un tiquet: opac,
+  aleatori, d'un sol ús, vàlid seixanta segons, lligat a la trucada, a la
+  persona i al dispositiu (la sessió o el testimoni amb què es va fer la unió).
+  Els tiquets s'emeten només a un participant actual d'una trucada que no ha
+  acabat, i es tornen a comprovar en gastar-los: una persona que mentrestant
+  n'ha marxat és rebutjada. Un tiquet gastat, caducat, desconegut o presentat
+  per a una altra trucada es rebutja amb el codi de tancament `4020`.
+- **WebSocket.** `GET /v1/media/{call}` (sense capçalera `Authorization`; el
+  tiquet és la credencial), que s'actualitza a un WebSocket. El primer missatge
+  és el tiquet com a text. Una biblioteca de navegador que no en pot enviar un
+  el posa a l'adreça (`?ticket=`); el servidor no registra mai la cadena de
+  consulta d'aquesta ruta. Una petició amb una capçalera `Origin` diferent de
+  la del mateix servidor és `403`. Cada missatge posterior és un paquet binari.
+  Els mitjans sobre TCP pateixen amb les pèrdues: és l'opció de reserva.
+- **WebTransport.** HTTP/3 sobre QUIC a l'adreça de l'entrada `webtransport`,
+  camí `/v1/media/{call}`, amb un certificat en què el client confia. El tiquet
+  viatja a l'adreça (`?ticket=`) o al primer flux unidireccional. El servidor
+  envia cada paquet en el seu propi flux unidireccional. Un client envia cada
+  paquet en el seu propi flux unidireccional o, quan és petit, com a datagrama;
+  té com a màxim 16 fluxos oberts alhora.
+- **Els primers paquets.** El servidor envia `SESSION_ASSIGNED` (l'id de la
+  sessió), i després paquets `MEETING` (`PARTICIPANT_JOINED` per a cada persona
+  que ja hi és; més tard `PARTICIPANT_JOINED`, `PARTICIPANT_LEFT` i
+  `MEETING_ENDED`, amb la persona a `target_user_id`) perquè una biblioteca de
+  navegador vegi els mateixos esdeveniments que el sòcol d'esdeveniments.
+- **Què fa el servidor amb cada paquet d'un client.** Estampa `user_id` i
+  `session_id` amb qui l'ha enviat realment. Un paquet que declara un remitent
+  que és una altra persona es descarta. També es descarten: els mitjans d'una
+  persona sense dret a publicar (o a compartir pantalla), els paquets que només
+  envia el servidor (`CONGESTION`, `SESSION_ASSIGNED`, `MEETING`), l'intercanvi
+  de claus (`RSA_PUB_KEY`, `AES_KEY`), `CONNECTION` i `HEALTH` (per al servidor,
+  no per als altres), `DIAGNOSTICS`, els paquets que no es poden analitzar i els
+  tipus que no coneix, un paquet de mitjans `AUDIO` de més de 8 KiB i un
+  `HEARTBEAT` de més de 4 KiB. Les peticions de fotograma clau es reenvien a la
+  persona que nomenen, com a màxim dues per segon i sessió; una que no nomena
+  ningú de la trucada es descarta, i el que es reenvia només porta l'objectiu
+  (`user_id`) i el flux (`data`, `VIDEO` o `SCREEN`, si no, buit). Les sondes
+  d'anada i tornada (`RTT`) es responen al remitent i no es reenvien. Un paquet
+  per sobre del límit de mida tanca la sessió amb `4022`.
+- **Límits** (configuració `media.*`; els valors per defecte, i els límits
+  absoluts entre claudàtors): 50 persones en una trucada (100), 9 remitents de
+  vídeo alhora (16), 2 pantalles compartides (4), 3 sessions de mitjans per
+  persona (3, una per dispositiu; una sessió nova del mateix dispositiu
+  substitueix l'antiga), 2.500 kbit/s per remitent per a àudio, vídeo i pantalla
+  junts (8.000), paquets d'1 MiB (4 MiB). El que un remitent envia per sobre de
+  la seva taxa de bits, o per sobre del límit de la seva trucada o de la seva
+  organització quan l'operador n'ha fixat un, es descarta, el vídeo abans que
+  l'àudio. Un remitent de vídeo es compta des del seu primer paquet de vídeo fins
+  que el seu batec diu que la càmera està apagada. Les sessions d'una persona
+  comparteixen la taxa de bits per remitent, i les sessions d'una mateixa adreça
+  de client comparteixen deu vegades aquesta taxa. L'àudio i els batecs es
+  descarten els últims, però passat un segon de deute també es descarten. Una
+  persona o una trucada per sobre d'un límit es rebutja amb `4021`.
+- **Unions i tiquets.** Iniciar o unir-se a una trucada està limitat a 10 per
+  minut per persona i 100 per minut per trucada (`429` amb `retry_after_s`). Una
+  organització té com a màxim 2.000 tiquets esperant (`503` més enllà d'això).
+- **WebTransport abans del tiquet.** El servidor valida l'adreça del client amb
+  un reintent QUIC, accepta com a màxim 8 connexions d'aquest tipus per adreça
+  (256 en total) i en rebutja més, llegeix només el primer flux unidireccional
+  (com a màxim 256 bytes) i no accepta res més fins que es gasta el tiquet.
+- **Receptors lents.** Cada sessió té una cua de sortida de 64 paquets. Un
+  paquet per a una cua plena es descarta només per a aquell receptor; després de
+  cinc descarts en un segon, el servidor envia al remitent un paquet
+  `CONGESTION` (`user_id` el receptor, `session_id` la sessió del remitent), com
+  a màxim un cop per segon, perquè el seu control de taxa baixi. Res no espera
+  un receptor lent i la cua no creix mai.
+- **La presència a la trucada és la veritat.** Si l'última sessió de mitjans
+  d'una persona ha estat absent durant vint segons, la persona ha marxat de la
+  trucada, amb els efectes de `POST /calls/{id}/leave`; tornar amb un tiquet nou
+  dins dels vint segons ho cancel·la. Una trucada sense ningú que hi quedi acaba.
+- **Fi de l'accés.** Marxar de la trucada, ser tret de la trucada o de la seva
+  conversa, el final de la trucada, la desactivació del compte i el final de la
+  sessió o del testimoni amb què es van obrir els mitjans tanquen les sessions
+  de mitjans de seguida, amb `4023` (marxat, tret o acabat) o `4003` (compte o
+  sessió acabats). El repetidor no aplica l'indicador `muted`: el silenci és una
+  petició que els clients respecten.
+- **Les reaccions es queden al sòcol d'esdeveniments.** El format de fil de
+  `videocall-types` 8.0.0 no té cap paquet de reacció ni d'emoji (els tipus de
+  paquet són mitjans, intercanvi de claus, connexió, diagnòstics, salut, reunió,
+  assignació de sessió i congestió), així que el repetidor no n'afegeix cap: una
+  reacció arriba als participants com el marc efímer `call_reaction` de
+  [§9.5](/parla/ca/docs/protocol/calls/) i enlloc més.
+- **Enllaços de convidat.** Són
+  [§9.5.2](/parla/ca/docs/protocol/calls/#guests-from-a-link), servits per
+  aquest repetidor.
+
+Codis de tancament del sòcol de mitjans: `4003` accés acabat, `4010` servidor
+que se'n va, `4020` tiquet rebutjat, `4021` límit assolit, `4022` paquet massa
+gran, `4023` marxat o tret o trucada acabada.
+
+En un seminari web ([§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) cada sessió porta el rol de la seva persona: els assistents no envien mitjans, mai no s'anuncien en paquets `MEETING` ni provoquen `CONGESTION`, i tenen el seu propi límit, `media.webinar_attendees`.
+
+## 9.5.2 Convidats des d'un enllaç (`call_guests`) [#guests-from-a-link]
+
+Capacitat `call_guests`, anunciada només quan el repetidor integrat porta els
+mitjans (és la companya de `calls_relay`) i el servidor té la pàgina d'entrada
+que serveix `<public_url>/call/<code>`; sense cap de les dues, les rutes de sota
+i les rutes de l'enllaç responen `422 unsupported`. Un convidat no té compte:
+cap testimoni de portador, cap pertinença a l'espai de treball, i cap ruta
+d'aquest document excepte les dues de sota. L'espai de treball té dos
+paràmetres: `call_guest_links` (`off`, `admins` o `members`, per defecte
+`members`) decideix qui pot crear enllaços, i `call_guest_screen` (per defecte
+`true`) decideix si un convidat admès pot compartir pantalla.
+
+- **Un enllaç.** `POST /v1/workspaces/{w}/calls/{id}/guest-links` sense cos, per
+  una persona a la trucada, retorna `201` amb `{ id, url, expires, max_uses }`.
+  `url` és `<public_url>/call/<code>`, i el codi són 128 bits aleatoris en
+  base64url. El servidor només emmagatzema el SHA-256 del codi, així que el codi
+  apareix una vegada, en aquesta resposta. `expires` és el més aviat entre el
+  final de la trucada i 24 hores després de la creació, i `max_uses` és 10. Una
+  persona a la conversa però no a la trucada és `403 forbidden`; el paràmetre ho
+  prohibeix amb `403 forbidden` i `detail.policy` `call_guest_links`; una
+  trucada desconeguda o acabada, o una que qui crida no pot veure, és `404`.
+- `GET /v1/workspaces/{w}/calls/{id}/guest-links` llista els enllaços de la
+  trucada com a `{ items: [{ id, created, expires, uses, max_uses, revoked }], next_cursor }`; mai un codi ni una adreça. `DELETE
+/v1/workspaces/{w}/calls/{id}/guest-links/{link}` en revoca un (`204`; `404`
+  per a un enllaç desconegut o ja revocat). Un enllaç revocat, caducat, esgotat
+  o d'una trucada acabada no el troba la ruta de convidat.
+- **Arriba un convidat.** `POST /v1/call-guests/{code}` amb `{ display_name }`
+  no necessita compte i retorna `201` amb `{ guest_id, guest_secret }`. El nom
+  visible té d'1 a 80 caràcters després de retallar-lo i sense caràcters de
+  control (`400`, `detail.field` `display_name`); els clients sempre mostren
+  (convidat) al costat. `guest_secret` són 256 bits aleatoris en base64url,
+  emmagatzemat com el seu SHA-256 i vàlid només per a aquest convidat. Cada ús
+  d'un enllaç crea un convidat i compta com un ús. Els codis desconeguts,
+  caducats, revocats o esgotats són `404` amb el mateix cos, després d'una
+  comparació de hash en temps constant.
+- **El sòcol del convidat.** El convidat obre `GET /v1/call-guests/socket` (un
+  WebSocket, sense testimoni de portador) i envia `{ guest_secret }` com a
+  primer marc de text dins de deu segons. El servidor llavors empeny marcs de
+  text: `{ "type": "waiting", call, guest, display_name }`,
+  `{ "type": "admitted", call, guest, transports, limits, expires }` on
+  `transports` i `limits` són com a
+  [§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay) i els tiquets
+  pertanyen a la identitat `guest:<guest_id>`,
+  `{ "type": "denied", call, guest }`, `{ "type": "removed", call, guest }`,
+  `{ "type": "ended", call, guest }` i
+  `{ "type": "participants", call, participants }` amb
+  `participants: [{ user, display_name, guest }]`. El camp `user` és la identitat
+  de mitjans del repetidor (`guest:<guest_id>` per a un convidat), així que un
+  navegador pot etiquetar els fluxos que rep; no s'envia cap altra dada sobre
+  una persona. El convidat no envia res més. Un secret incorrecte tanca el sòcol
+  amb `4003`; `denied` tanca amb `4003`; `removed` i `ended` tanquen amb `4023`.
+- **Admissió.** Cada persona a la trucada rep l'esdeveniment durador
+  `call_guest_waiting` (`call`, `guest`, `display_name`). Qualsevol persona a la
+  trucada admet o denega: `POST
+/v1/workspaces/{w}/calls/{id}/guests/{g}/admit` i `/deny`, tots dos `204`. Una
+  admissió envia `call_guest_admitted` (`call`, `guest`) a les persones a la
+  trucada i `admitted` amb tiquets nous al sòcol del convidat; una denegació
+  envia `call_guest_left` i `denied`. Un convidat sobre el qual ningú decideix
+  dins de dos minuts és denegat per un únic termini fins al qual el servidor
+  dorm. Un convidat ja decidit, o que no és d'aquesta trucada, és `404`.
+- **Retirada i final.** `DELETE
+/v1/workspaces/{w}/calls/{id}/guests/{g}` per una persona a la trucada: `204`,
+  `call_guest_left`, i el sòcol i les sessions de mitjans del convidat es tanquen
+  de seguida amb `4023`. Els convidats no mantenen mai una trucada viva: quan
+  marxa el seu últim membre la trucada acaba, cada sòcol de convidat rep `ended`
+  i es tanca amb `4023`, i els seus mitjans acaben. Si els mitjans d'un convidat
+  han estat absents durant els vint segons de
+  [§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay), el convidat ha
+  marxat: `call_guest_left`, i el seu sòcol es tanca.
+- **Què veu un convidat.** Els noms de `participants`, i l'àudio, el vídeo i
+  (amb `call_guest_screen`) la pantalla de la trucada. Cap missatge, fitxer, xat
+  de trucada, nota, directori, altres trucades ni sòcol d'esdeveniments: el
+  secret del convidat no és un testimoni de portador per a cap altra ruta.
+- **Límits.** La ruta d'entrada de convidats té límit de freqüència per adreça
+  de client i per enllaç. Més de 20 intents de codi fallits des d'una adreça en
+  deu minuts bloquegen aquesta adreça fora de l'entrada de convidats d'aquesta
+  organització durant deu minuts, responent `429 rate_limited` amb
+  `retry_after_s`; l'encaixada de mans del sòcol també té límit de freqüència
+  per adreça. Una trucada té com a màxim 20 enllaços utilitzables (no revocats,
+  caducats ni esgotats) i 25 convidats actius (esperant o admesos) alhora: un
+  enllaç més, o un convidat més a la ruta d'entrada, és `409 conflict` amb
+  `detail.limit` `guest_links` o `guests`. El sòcol del convidat accepta
+  missatges i marcs de com a màxim 8 KiB (els més grans el tanquen) i, després de
+  la salutació, una ràfega de deu marcs i després un cada dos segons (els pings
+  compten); per sobre d'això es tanca amb `1008`. Un servidor té com a màxim
+  4096 sòcols de convidat, 256 per organització; per sobre de qualsevol dels
+  dos, el sòcol es tanca amb `4021`.
+- **Dades.** `call_guest_links` (id, call, code hash, creator, created, expires,
+  uses, max_uses, revoked) i `call_guests` (id, call, link, display name, secret
+  hash, state, admitted by, created), tots dos eliminats amb la trucada, la seva
+  conversa o el seu espai de treball, com les altres files de la trucada. No
+  s'emmagatzema res sobre els mitjans d'un convidat.
+
+En un seminari web ([§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) els enllaços són dels amfitrions, es poden saltar la sala d'espera, compten per al públic en lloc de per als 25 convidats, i `admitted` porta `role` i `qa`.
+
+## 9.5.3 Xifratge d'extrem a extrem dels mitjans de les trucades (`call_e2ee`) [#end-to-end-encryption-of-call-media]
+
+Capacitat `call_e2ee`, anunciada amb `calls_relay`. El repetidor de
+[§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay) porta els mitjans, però
+les seves càrregues d'àudio, vídeo, pantalla i batec s'xifren al dispositiu del
+remitent i es desxifren als dispositius dels receptors amb claus que el servidor
+no veu mai (disseny D). El servidor és el servei de lliurament MLS de l'RFC
+9750: ordena els commits i no guarda cap clau. No hi ha cap paràmetre per
+desactivar-ho, ni al client ni al servidor.
+
+- **Què s'emmagatzema.** Cada dispositiu membre registra una clau pública, la
+  seva clau d'identitat de trucada (una clau pública Ed25519, 32 bytes,
+  base64url), una vegada: `PUT /v1/devices/current/call-identity` amb
+  `{ public_key }` és `204`. Tornar a posar la mateixa clau és `204`; una clau
+  diferent per a un dispositiu que ja en té una és `409 conflict`: la persona
+  tanca la sessió i la torna a iniciar com a dispositiu nou. Una clau que no fa
+  32 bytes en base64url és `400
+invalid_request` amb `detail.field` `public_key`. L'element de `GET
+/v1/devices` per a aquell dispositiu porta `call_identity`. No s'emmagatzema res
+  més sobre les claus d'una trucada: el grup, la seva època, els seus commits i
+  els seus paquets de clau pendents viuen en memòria i desapareixen quan acaba
+  la trucada o es reinicia el servidor.
+- **Unir-se a un grup.** `POST /calls/{id}/join` i `POST
+/conversations/{c}/calls` accepten un objecte `e2ee` opcional:
+  `{ suite, group_id?, epoch?, create? }`. `suite` és
+  `"mls1-0x0001+sframe-0x0004"` (MLS `0x0001`, SFrame `0x0004`); qualsevol
+  altra és `400 invalid_request` amb `detail.field` `suite`, mai una rebaixa.
+  `group_id` (16 bytes, base64url) i `epoch` són el que el dispositiu coneix;
+  `create` diu que cap dispositiu ha creat encara el grup. El servidor crea el
+  grup la primera vegada que un participant s'hi uneix amb `e2ee`, amb un id de
+  grup aleatori i època 0 i aquell dispositiu sol, i el retorna a `join.e2ee` de
+  la resposta com a `{ suite, group_id, epoch }`; les unions posteriors obtenen
+  el mateix grup i l'època actual. Una trucada a través d'un servidor de mitjans
+  extern no té cap objecte `e2ee` ni cap grup.
+- **El registre.** `Call` guanya `roster: [{ user, device, identity_key }]`:
+  cada dispositiu membre del grup i cada convidat admès, com a
+  `guest:<guest id>` tant per a `user` com per a `device`, amb la seva clau
+  d'identitat de trucada (`identity_key` és absent fins que un dispositiu n'ha
+  registrat una). És a cada objecte de trucada, així que `call_started`,
+  `call_updated` i `GET
+/calls/{id}` el porten; un dispositiu que s'uneix al grup sense canviar qui és a
+  la trucada també provoca un `call_updated`.
+- **Crear el grup explícitament.** `POST
+/v1/workspaces/{w}/calls/{id}/e2ee/group` amb `{ group_id }` és `204` quan
+  aquest dispositiu és el creador del grup i el confirma (època 0, sol a dins),
+  i `409 conflict` amb `detail.epoch` (l'època actual) quan un altre dispositiu
+  ha guanyat la cursa. El perdedor envia un paquet de clau en lloc seu i un
+  commit d'un membre l'afegeix.
+- **Paquets de clau.** `POST /v1/workspaces/{w}/calls/{id}/e2ee/key-packages`
+  amb `{ key_package }` (un KeyPackage d'MLS dins d'un `MLSMessage`, format de
+  fil `mls_key_package` (`5`), serialitzat i en base64url; un KeyPackage nu es
+  rebutja) és `202`. Qui crida ha de ser un participant actual de la trucada i
+  un dispositiu del seu grup. El servidor analitza el KeyPackage
+  ([§9.5.3.1](/parla/ca/docs/protocol/calls/#what-the-server-parses)): la
+  identitat de la seva credencial bàsica ha de ser `<user id>/<device
+id>` i la seva clau de signatura, la clau d'identitat de trucada del dispositiu;
+  una altra credencial o un paquet mal format és `400 invalid_request` amb
+  `detail.field` `key_package`. El servidor el passa als altres dispositius
+  membres del grup com el marc efímer `call_e2ee_key_package`. Hi ha un paquet
+  pendent per dispositiu i trucada, i un de nou el substitueix; es descarta al
+  cap de seixanta segons si no l'acull cap commit.
+- **Commits.** `POST /v1/workspaces/{w}/calls/{id}/e2ee/commits` amb
+  `{ epoch, commit, welcome?, welcome_to? }` és `204` quan s'accepta. Només un
+  dispositiu del grup (mai un convidat) pot fer commits. `commit` és un missatge
+  MLS serialitzat (base64url) que porta un commit privat; la seva capçalera
+  clara ha de nomenar el grup d'aquesta trucada, la mateixa època i el tipus de
+  contingut commit; si no, `400 invalid_request` amb `detail.field` `commit`. El
+  servidor l'accepta només quan `epoch` és l'època actual del grup i llavors la
+  incrementa, un compare-and-set en memòria; un segon commit per a la mateixa
+  època és `409 conflict` amb `detail.epoch` (l'època actual), i el seu autor
+  descarta el commit i aplica el guanyador. El commit acceptat va a cada
+  dispositiu del grup excepte el seu autor com el marc efímer
+  `call_e2ee_commit` (`epoch` és l'època en què es va fer el commit). Amb
+  `welcome` (base64url), `welcome_to` nomena els dispositius (`de_...`) i
+  convidats (`guest:<id>`) a qui va; cadascun rep el marc efímer
+  `call_e2ee_welcome`, i els que són al registre ja no estan pendents. Els noms
+  desconeguts s'ignoren. El paquet de clau pendent d'un dispositiu es descarta
+  quan s'accepta el seu Welcome.
+- **Obtenir commits.** `GET
+/v1/workspaces/{w}/calls/{id}/e2ee/commits?after={epoch}` retorna `{
+commits: [{ epoch, commit }] }` des de la memòria: els commits acceptats fets a
+  `after` o en qualsevol època posterior, així que un dispositiu a l'època
+  `after` els pot aplicar en ordre. Quan `after` és més antic que els que es
+  guarden (els últims setze per trucada), és `410 gone`; el dispositiu s'uneix
+  de nou amb un paquet de clau nou. Només un dispositiu del grup pot preguntar.
+- **Marcs al sòcol d'esdeveniments.** Tres marcs efímers, adreçats als sòcols
+  d'esdeveniments dels dispositius nomenats, sense `seq` i mai reproduïts:
+  `call_e2ee_key_package` (`call`, `user`, `device`, `key_package`) als altres
+  dispositius membres del grup, `call_e2ee_commit` (`call`, `epoch`, `commit`)
+  a cada dispositiu del grup excepte el seu autor, i `call_e2ee_welcome` (`call`,
+  `epoch`, `welcome`) als dispositius que nomena. Un dispositiu sense cap sòcol
+  obert es perd el marc; l'estat del grup i l'obtenció de commits ho cobreixen.
+  Els clients que no coneixen aquests tipus els ignoren (R5).
+- **Convidats.** La credencial d'un convidat és `guest:<guest id>`; no té
+  registre d'identitat i la seva clau per trucada és la clau de signatura del
+  paquet de clau que envia. Després de `waiting`, un convidat pot enviar un sol
+  tipus de marc, `{ "type": "key_package", "key_package" }`; una credencial
+  diferent de la seva, o un paquet mal format, tanca el seu sòcol amb `4003`, i
+  també un paquet per a una trucada que no té grup (per això la pàgina del
+  convidat només l'envia quan `admitted` porta `e2ee`). Un convidat no té
+  obtenció de commits: quan veu un salt d'època, un commit que no pot aplicar,
+  o el seu sòcol s'ha reobert, envia un paquet de clau nou de la mateixa clau
+  per trucada (com a màxim 5 per minut, com els membres), que arriba als membres
+  com abans; qui fa el commit treu la fulla antiga del convidat en un commit i
+  després afegeix el paquet nou en el següent (openmls refusa una segona fulla
+  amb la mateixa clau de signatura). Un sisè paquet dins d'un minut tanca el
+  sòcol amb `1008`. El paquet es guarda (durant els dos minuts que un convidat
+  pot esperar) i només arriba als membres quan un membre admet el convidat
+  (`call_e2ee_key_package` amb `user` i `device` `guest:<guest id>`), i el
+  convidat llavors s'uneix al registre; un convidat denegat no hi arriba mai. El
+  marc `admitted` del convidat guanya l'objecte `e2ee` de
+  [§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media).
+  Els commits arriben al sòcol d'un convidat admès com a
+  `{ "type": "e2ee_commit", call, epoch,
+commit }` i els welcomes com a `{ "type": "e2ee_welcome", call, epoch,
+welcome }`. Un convidat no fa mai commits i no veu mai els paquets de clau dels
+  altres.
+- **Límits.** Un paquet de clau fa com a màxim 4 KiB, un commit 64 KiB i un
+  welcome 256 KiB (descodificats; per sobre és `413 too_large` amb
+  `detail.field` que l'anomena). Com a màxim 10 commits per segon per dispositiu
+  i trucada, i 10 commits acceptats per segon per trucada (només compta un
+  commit que guanya el compare-and-set de l'època); després, `429 rate_limited`
+  amb `retry_after_s`; com a màxim 5 paquets de clau per minut per dispositiu i
+  trucada. El servidor guarda els últims 16 commits per trucada dins de 256 KiB
+  (els més antics surten primer, i una obtenció després d'ells és `410 gone`),
+  i descarta el paquet de clau pendent d'un membre al cap de 60 segons i el d'un
+  convidat que espera al cap dels dos minuts que pot esperar. Un grup té com a
+  màxim 1024 entrades al registre. El servidor té com a màxim 4096 grups i
+  256 MiB de commits i paquets de clau pendents, i una organització com a màxim
+  256 grups i 32 MiB; per sobre de qualsevol d'ells, un grup, commit o paquet de
+  clau nou és `503 unavailable` (un paquet de clau primer substitueix el paquet
+  pendent més antic de la trucada quan això fa lloc).
+- **Dispositius que se'n van.** Un dispositiu que tanca la sessió o es revoca
+  surt del registre de cada grup de la seva organització de seguida, encara que
+  la seva persona es quedi a la trucada, i la trucada s'anuncia de nou
+  (`call_updated`) perquè un membre faci un commit de la seva retirada.
+- **Errors.** Una ruta de distribució de claus necessita el repetidor integrat
+  (`422
+unsupported` si no), un membre de l'espai de treball i un participant actual
+  d'una trucada que no ha acabat (`404` per a una trucada que qui crida no pot
+  veure, `403` per a un membre de la conversa que no hi és). També s'usa `409
+conflict` quan la trucada encara no té cap grup xifrat.
+- **El repetidor.** Amb un grup a la trucada, el repetidor de
+  [§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay) descarta un paquet
+  `AUDIO`, `VIDEO`, `SCREEN` o `HEARTBEAT` el `MediaPacket.data` del qual no
+  comença amb una capçalera SFrame ben formada i no porta almenys el que ocupa
+  una etiqueta d'autenticació: un client vell o trencat no pot enviar mitjans
+  llegibles. El repetidor no llegeix mai `MediaPacket.data` i no necessita cap
+  clau, època ni disposició de KID; els marcs que reenvia són byte a byte els
+  del remitent.
+- **Reinicios.** L'estat del grup és només en memòria. Un reinici del servidor
+  enmig d'una trucada fa que la propera unió creï un grup nou, amb un id nou i
+  època 0; els dispositius reben el grup nou a la resposta de la unió.
+
+En un seminari web ([§9.5.5](/parla/ca/docs/protocol/calls/#webinars)) els assistents són membres passius, els seus paquets de claus van a l'escenari amb `identity_key`, el roster de la trucada és el de l'escenari i un Welcome pot ocupar 1 MiB.
+
+## 9.5.3.1 Què analitza el servidor [#what-the-server-parses]
+
+Dos analitzadors escrits a mà sobre el llenguatge de presentació TLS de l'RFC
+9420; cap biblioteca MLS s'executa al servidor, i no es comprova cap signatura
+MLS (els clients les comproven). Qualsevol cosa que no es pugui analitzar és
+`400 invalid_request`.
+
+- La capçalera clara d'un `MLSMessage` (RFC 9420 secció 6): versió de protocol
+  `1`, format de fil `mls_private_message` (`2`), l'id del grup, l'època, el
+  tipus de contingut (`commit`, `3`), i després els tres vectors del missatge
+  privat (`authenticated_data`, `encrypted_sender_data`, `ciphertext`) i cap
+  byte final; el text xifrat fa com a mínim una etiqueta de 16 bytes. Les
+  longituds dels vectors han d'usar la codificació més curta.
+- Un `MLSMessage` que porta un KeyPackage (RFC 9420 seccions 6, 10 i 7.2),
+  llegit fins al final: versió de protocol `1`, format de fil `mls_key_package`
+  (`5`), la versió del KeyPackage (`1`, com la del missatge) i la suite de
+  xifrat (`0x0001`), la clau d'inici, la clau de xifrat i la clau de signatura
+  de la fulla (32 bytes cadascuna en aquesta suite), una credencial de tipus
+  `basic` (un uint16, `0x0001`) amb una identitat no buida, les cinc llistes de
+  capacitats (valors uint16), l'origen de la fulla `key_package` (`1`) amb la
+  seva vida útil, les extensions de la fulla, la seva signatura, les extensions
+  i la signatura del KeyPackage, i cap byte final. Es guarden la identitat i la
+  clau de signatura; les signatures i la vida útil es deixen als clients.
+- Un commit és sempre un missatge privat: els clients usen la política de
+  format de fil de text xifrat pur d'openmls, així que el servidor no necessita
+  mai llegir un `PublicMessage`. Un Welcome es passa sense analitzar.
+- Per al repetidor, la capçalera SFrame (RFC 9605 secció 4.3): el byte de
+  configuració, el KID i el comptador amb la seva codificació més curta, i els
+  bytes d'una etiqueta després de la capçalera.
+
+## 9.5.4 Punters i control remot (`call_control`) [#pointers-and-remote-control]
+
+Capacitat `call_control`, anunciada amb `calls_relay` i `call_e2ee`. Mentre
+algú comparteix la pantalla en una trucada pel repetidor, els membres que la
+miren hi poden assenyalar, i un d'ells pot controlar l'ordinador de qui
+comparteix un cop aquesta persona ho permet. Cada esdeveniment viatja com un
+paquet segellat pel repetidor de
+[§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay). El servidor no en
+llegeix res.
+
+- **El paquet.** Un paquet `MEDIA` el `MediaPacket.media_type` del qual és el
+  valor en brut **64** (control), fora de l'enum de `videocall-types` 8.0.0,
+  els clients del qual el descarten com a tipus desconegut. `MediaPacket.data`
+  és una trama SFrame segellada com els mitjans
+  ([§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media))
+  amb el context de flux **4** (control) al seu KID:
+  `KID = (context << (S + E)) | (leaf_index << E) | (epoch mod 2^E)`, on els
+  contextos 0 a 3 són àudio, vídeo, pantalla i batec. El text en clar és un
+  esdeveniment de 512 bytes com a màxim; el `data` segellat, de 600 bytes com
+  a màxim.
+- **Només segellat.** El repetidor descarta un paquet de control el `data` del
+  qual no sigui una trama SFrame ben formada
+  ([§9.5.3.1](/parla/ca/docs/protocol/calls/#what-the-server-parses)) en
+  qualsevol trucada, xifrada o no: no hi ha control en clar.
+- **Només membres.** Un paquet de control d'un convidat es descarta, i mai no
+  se'n lliura cap a la sessió d'un convidat.
+- **Unidifusió.** Un paquet el `MediaPacket.user_id` del qual anomena un id
+  d'usuari va només a les sessions d'aquest membre a la trucada (`Request`,
+  `Cancel`, `Deny`, `Input`). Es descarta una destinació que no és membre de
+  la trucada, un convidat o el mateix emissor. Sense destinació, el paquet va a
+  totes les sessions de membres excepte la que l'envia. El que es reenvia porta
+  l'id d'usuari de l'emissor tant a `PacketWrapper.user_id` com a
+  `MediaPacket.user_id` (la destinació se substitueix) i el `data` segellat de
+  l'emissor byte a byte; no es transmet res més del que l'emissor hi va posar.
+  Per això l'emissor deixa la resta de camps del paquet de mitjans al seu valor
+  per defecte (sense `timestamp`): l'AAD els cobreix, i un valor en aquests
+  camps no s'obriria al receptor.
+- **Límits.** Es descarta un paquet de control de més d'1 KiB
+  (`PacketWrapper.data`). Una persona envia com a màxim 60 paquets de control
+  per segon, amb totes les seves sessions juntes, amb una ràfega de 120; per
+  sobre es descarten.
+- **Emissors autenticats.** El `user_id` del repetidor només serveix per
+  encaminar. Un receptor actua només sobre un esdeveniment el KID SFrame del
+  qual anomena la fulla MLS del membre que espera: la persona que comparteix a
+  qui va demanar, o la persona a qui va concedir el control. Un esdeveniment
+  que no s'obre, o que s'obre amb una altra fulla, es descarta. El servidor pot
+  descartar o endarrerir aquests paquets, però no els pot llegir ni falsificar.
+- **Els esdeveniments.** Un esdeveniment per paquet, amb aquesta codificació:
+  un byte de versió (`1`), un byte d'etiqueta i després els camps en l'ordre
+  de la taula; enters en little-endian, cadenes com una longitud `u8` i bytes
+  UTF-8. Un receptor descarta una versió o una etiqueta desconeguda. Les
+  coordenades `x`, `y` són fraccions de la imatge compartida a `0..=65535`
+  (`u16`).
+
+| Esdeveniment | De                                                 | A                 | Camps                                                                                                                                                                     |
+| ------------ | -------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Pointer`    | qualsevol membre que mira una pantalla compartida  | tothom            | `share` (id d'usuari de qui comparteix), `x`, `y`, `visible`                                                                                                              |
+| `Request`    | espectador                                         | qui comparteix    | `share`                                                                                                                                                                   |
+| `Cancel`     | espectador                                         | qui comparteix    | `share`                                                                                                                                                                   |
+| `Grant`      | qui comparteix                                     | tothom            | `to` (id d'usuari), `grant_id` (u64 aleatori)                                                                                                                             |
+| `Deny`       | qui comparteix                                     | qui ho va demanar | `to`                                                                                                                                                                      |
+| `Revoke`     | qui comparteix                                     | tothom            | `grant_id`, `reason` (`stopped`, `local_shortcut`, `share_ended`, `left`, `timeout`)                                                                                      |
+| `Release`    | qui controla                                       | tothom            | `grant_id`                                                                                                                                                                |
+| `State`      | qui comparteix, un cop per segon mentre comparteix | tothom            | `controller` (id d'usuari o cap), `grant_id`, `accepting_requests`, `paused`                                                                                              |
+| `Input`      | qui controla                                       | qui comparteix    | `grant_id`, `seq` (u32), un de `Move{x,y}`, `Down{button,x,y,clicks}`, `Up{button,x,y}`, `Scroll{dx,dy,x,y}`, `Key{down,code,mods}`, `Text{s}` (64 caràcters com a màxim) |
+
+`State` fa convergir l'estat després d'una pèrdua o d'una entrada tardana; qui
+controla i veu que el seu `grant_id` ja no és el de qui comparteix, s'atura.
+`Key.code` és un nom de tecla independent de la plataforma i `mods` un conjunt
+de bits (shift 1, ctrl 2, alt 4, cmd 8, fn 16). Qui comparteix descarta un
+`Input` el `seq` del qual no sigui més recent que l'últim aplicat per a
+aquesta concessió. `Pointer` s'envia com a màxim 30 cops per segon i només quan
+canvia, més un `visible: false` quan el punter surt de la pantalla compartida;
+un moviment que el límit reté no es perd: el més recent surt tan aviat com el
+límit ho permet. El ratolí o el teclat de qui comparteix posen en pausa
+l'entrada remota durant 750 ms (es descarta, no es posa a la cua), i
+`State.paused` val true mentrestant, enviat tan aviat com la pausa comença i
+acaba. Un botó que qui controla manté premut sense cap `Input` durant 2 s es
+deixa anar, i qui controla i no envia res (ni `Input` ni `Pointer`) durant 10
+minuts perd la concessió (`Revoke`, `timeout`). No s'injecta res sense un Permet explícit de qui comparteix per a aquesta
+persona en aquesta pantalla compartida; una concessió s'acaba amb la pantalla
+compartida, la trucada, una sortida o una nova entrada.
+
+## 9.5.5 Seminaris web (`call_webinars`) [#webinars]
+
+Capacitat `call_webinars`, anunciada amb `calls_relay` i `call_e2ee`. Un
+seminari web és una trucada d'un canal amb un **escenari** (amfitrions i
+ponents, que parlen, mostren vídeo i comparteixen pantalla com en qualsevol
+trucada) i un **públic** (assistents, que miren i escolten). Sense la
+capacitat, el cos `webinar` en iniciar i totes les rutes de sota responen `422
+unsupported`.
+
+- **Rols.** `host` (amfitrió), `panelist` (ponent) i `attendee` (assistent).
+  Són amfitrions qui va iniciar el seminari i qui un amfitrió nomeni amfitrió;
+  els ponents són a l'escenari; la resta de la trucada són assistents. Un
+  convidat pot ser ponent, mai amfitrió. En una reunió totes les persones són
+  `panelist`. Els assistents no envien àudio, vídeo ni pantalla, no són a
+  `participants`, `states` ni `roster` (només es compten) i no veuen qui més hi
+  ha al públic. Tothom aixeca la mà, reacciona, pregunta i vota; l'escenari
+  respon i descarta preguntes i veu la llista d'assistents; els amfitrions
+  canvien rols, retiren persones, creen enllaços de convidat i admeten
+  convidats. Només l'escenari envia punters i control remot
+  ([§9.5.4](/parla/ca/docs/protocol/calls/#pointers-and-remote-control)) i
+  confirmacions (commits,
+  [§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
+- **Inici.** `POST /conversations/{c}/calls` accepta `webinar: { panelists?,
+hosts?, qa? }`: com a màxim 49 ponents i 9 amfitrions (ids d'usuari, membres
+  de la conversa), `qa` per defecte `true`; si no, o en una conversa que no és
+  un `channel` ni un canal `private`, `400 invalid_request` amb `detail.field`
+  `webinar`. L'ajust de l'espai de treball `call_webinars` (`off`, `admins`,
+  `managers`, `members`; per defecte `managers`) decideix qui el pot iniciar
+  (`403 forbidden`, `detail.policy` `call_webinars`). Un seminari web mai no fa
+  sonar el canal: les persones nomenades reben `call_ring` de qui l'inicia i
+  entren a l'escenari. Iniciar un seminari mentre hi ha una trucada activa és
+  `409 conflict`; un inici o una entrada normals en una conversa la trucada de
+  la qual és un seminari hi entren.
+- **Entrada.** Qui té un rol d'escenari entra a l'escenari; la resta hi entra
+  com a assistent. Per sobre de `media.webinar_attendees` (membres i
+  convidats junts) és `409 conflict` amb `detail.limit` `attendees`.
+- **Call i Join.** `Call.kind` és `meeting` o `webinar`, sempre. Un seminari té
+  `webinar: { roles: { user: "host" | "panelist" }, attendees, hands, qa }`, i
+  els seus `participants`, `ringing`, `states` i `roster` cobreixen només
+  l'escenari. `Join.role` és `host`, `panelist` o `attendee` (`panelist` en una
+  reunió).
+- **Xifres del públic.** Un assistent que arriba, se'n va o aixeca la mà no
+  envia `call_updated`: els membres de la conversa reben la trama efímera
+  `call_audience` (`call`, `conversation`, `attendees`, `hands`), com a màxim
+  una vegada per segon i trucada i només quan canvia una xifra.
+- **Rols.** `PUT /calls/{id}/roles/{user}` amb `{ role }` és `204`. `user` és
+  un id d'usuari o `guest:<id de convidat>` present a la trucada (`404`). Un
+  amfitrió assigna qualsevol rol; un ponent només pot baixar a `attendee`;
+  qui gestiona la conversa i és a la trucada es pot fer `host`; qualsevol
+  altra persona rep `403`. Un convidat nomenat `host` és `400` (`detail.field`
+  `role`); degradar l'últim amfitrió és `409` (`detail.reason` `last_host`);
+  pujar algú a un escenari ple (`media.max_people`) és `409` (`detail.limit`
+  `stage`); el mateix rol una altra vegada és `204` sense esdeveniment. Un
+  canvi baixa la mà, silencia la persona amb la càmera i la pantalla
+  apagades, envia `call_updated`, la trama efímera `call_role` (`call`,
+  `user`, `role`, `by`) als sockets de la persona i `{ "type": "role", call,
+role }` a un convidat, i dona a l'instant els nous drets a les seves
+  sessions de mitjans. Els amfitrions també poden retirar participants i
+  convidats.
+- **Mans.** El `PUT /calls/{id}/state` d'un assistent només accepta `hand`
+  (`muted`, `camera` o `screen` és `403` amb `detail.role` `attendee`). La mà
+  és la trama efímera `call_hand` (`call`, `user`, `hand`, `ts`) només per a
+  l'escenari, no `call_state`.
+- **Llista d'assistents.** `GET /calls/{id}/attendees?cursor=&limit=` (només
+  l'escenari; `403` per a la resta): `{ items: [{ user, display_name, guest,
+hand, hand_ts?, joined }], next_cursor }`, primer les mans aixecades per
+  ordre de pujada i després per hora d'entrada; `limit` d'1 a 200, 100 per
+  defecte.
+- **Preguntes** (amb `webinar.qa`). `POST /calls/{id}/questions` amb `{ text,
+anonymous? }` és `201` amb la pregunta, de qualsevol persona de la
+  trucada; `text` té d'1 a 500 caràcters sense caràcters de control llevat de
+  salts de línia (`400`, `detail.field` `text`); amb `qa` desactivat o en una
+  reunió és `409` (`detail.reason` `qa_off`). Una pregunta és `{ id, text,
+author?, anonymous, ts, votes, voted, state, mine }` (`state` `open`,
+  `answered` o `dismissed`; sense `author` si és anònima, per a tothom). `GET`
+  les llista: totes per a l'escenari; les obertes i respostes (i les pròpies
+  descartades) per als assistents; obertes per vots i després per hora, i
+  després les respostes. `PUT` i `DELETE .../questions/{q}/vote` són `204` i
+  idempotents (la pròpia pregunta: `409`, `detail.reason` `own`). `PATCH
+.../questions/{q}` amb `{ state }` és de l'escenari; `DELETE
+.../questions/{q}` és del seu autor mentre és oberta, o d'un amfitrió.
+  Trames: `call_question` (en crear, canviar d'estat o esborrar, amb
+  `deleted: true`; una de descartada només a l'escenari i al seu autor) i
+  `call_question_votes` (`votes: { id: n }`, com a màxim una vegada per segon).
+  Límits: una pregunta per persona cada 10 segons (`429`), 200 per trucada
+  (`409`, `detail.limit` `questions`), 20 vots per persona cada 10 segons.
+- **Reaccions.** Les reaccions del públic se sumen per emoji a la trama
+  efímera `call_reactions` (`call`, `counts`, `ts`), com a màxim una vegada per
+  segon; les de l'escenari continuen sent `call_reaction`.
+- **Convidats.** Els enllaços de convidat d'un seminari són dels amfitrions,
+  amb un cos opcional `{ max_uses?, lobby? }` (`max_uses` d'1 a
+  `media.webinar_attendees`, 100 per defecte; `lobby` per defecte `false`).
+  Sense sala d'espera, el convidat s'admet a l'instant com a assistent. Els
+  convidats compten per al públic, no per als 25 convidats de
+  [§9.5.2](/parla/ca/docs/protocol/calls/#guests-from-a-link). La trama
+  `admitted` del convidat porta `role` (`attendee` o `panelist`) i `qa`, perquè
+  la pàgina no capturi res abans de conèixer el seu rol. El socket afegeix les
+  trames `role`, `audience` (`attendees`), `question`, `question_votes` i
+  `reactions` (`counts`), i `participants` llista només l'escenari. Un
+  convidat admès pot enviar `{ "type": "hand", up }`, `{ "type": "question",
+text, anonymous? }`, `{ "type": "vote", question, on }` i `{ "type":
+"reaction", emoji }`; una trama mal formada tanca el socket amb `1008`.
+- **El repetidor.** La sessió d'un assistent no envia paquets `AUDIO`,
+  `VIDEO`, `SCREEN`, `HEARTBEAT` ni de control (es descarten com a
+  `no_right`); continua enviant `RTT` i peticions de fotograma clau, que tot
+  el públic junt pot fer com a màxim dues vegades per segon per emissor i
+  flux. Els paquets `MEETING` només anomenen l'escenari, la cua plena d'un
+  assistent mai no envia `CONGESTION`, els paquets de control només arriben a
+  l'escenari i un canvi de rol concedeix o retira a l'instant publicar i
+  compartir pantalla a les sessions obertes (alliberant les places de càmera i
+  pantalla). L'escenari compta per a `media.max_people` i els assistents per a
+  `media.webinar_attendees` (500 per defecte, com a màxim 900); `4021` per
+  sobre de qualsevol dels dos.
+- **Xifratge d'extrem a extrem.** Tot el seminari és un únic grup MLS. Els
+  assistents són membres passius: envien paquets de claus, reben Welcomes i
+  apliquen confirmacions, i la confirmació d'un assistent membre és `403`. El
+  paquet de claus d'un assistent només va als dispositius de l'escenari, amb
+  la seva `identity_key` a la trama `call_e2ee_key_package`. Un Welcome en un
+  seminari pot ocupar fins a 1 MiB; les confirmacions continuen en 64 KiB. Els
+  clients trien un únic confirmador a l'escenari i agrupen fins a 50 altes per
+  confirmació, com a màxim una confirmació per segon. Les entrades i sortides
+  d'assistents no envien `call_updated`: amb cada trama `call_audience` un
+  dispositiu de l'escenari llegeix `GET /calls/{id}/attendees` i, mig segon
+  després, treu les fulles de qui no és ni a l'escenari ni a la llista.

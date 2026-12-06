@@ -1,0 +1,82 @@
+---
+title: "Descubrimiento"
+description: "La única dirección que el usuario escribe, y el documento que nombra todas las demás URL."
+---
+
+El usuario escribe una dirección de servidor, por ejemplo `chat.example.org` o
+`https://intranet.example.org/parla`. El cliente la normaliza a un origen https
+más un prefijo de ruta opcional (http solo se acepta para direcciones de
+loopback) y solicita:
+
+```http
+GET {address}/.well-known/parla
+Accept: application/json
+```
+
+Esta es la ruta de descubrimiento de Parla. Con un prefijo de ruta no es una
+URI well-known registrada en el sentido de la RFC 8615; es simplemente un
+sufijo fijo.
+
+Sin autenticación. La respuesta DEBE poder almacenarse en caché (`Cache-Control: max-age`
+de al menos 300) y tiene este aspecto:
+
+```json
+{
+  "protocol": { "versions": [1], "preferred": 1 },
+  "server": { "name": "Parla Server", "version": "0.3.0" },
+  "organisation": {
+    "id": "org_01JD...",
+    "name": "Example Org",
+    "icon_url": null
+  },
+  "api_url": "https://chat.example.org/api",
+  "events_url": "wss://chat.example.org/api",
+  "web_url": "https://chat.example.org",
+  "permalink": "https://chat.example.org/m/{uuid}",
+  "auth": {
+    "issuer": "https://chat.example.org",
+    "client_id": "parla-desktop",
+    "methods": ["password", "passkey"],
+    "dev_tokens": false
+  },
+  "capabilities": ["threads", "edit", "delete", "typing", "presence", "search"],
+  "limits": {
+    "message_bytes": 40000,
+    "file_bytes": 1073741824,
+    "files_per_message": 10,
+    "history_page": 200,
+    "event_log": 100000,
+    "idempotency_s": 604800,
+    "keepalive_s": 60,
+    "reactions_per_message": 50
+  },
+  "extensions": []
+}
+```
+
+- `organisation` identifica la organización a la que sirve esta dirección. El
+  cliente almacena la dirección, nunca un id creado por él mismo.
+- `auth.issuer` es el servidor de autorización. El cliente obtiene sus
+  metadatos del propio emisor (RFC 8414) y toma de ahí los endpoints de
+  autorización, token y revocación, nunca de este documento, de modo que un
+  servidor no puede emparejar la página de inicio de sesión de otra persona con
+  su propio endpoint de token ([§5.1](/parla/es/docs/protocol/authentication/#flow)).
+- `web_url` y `permalink` permiten al cliente construir y reconocer enlaces a
+  mensajes. `{uuid}` es el `uuid` del mensaje ([§8.2](/parla/es/docs/protocol/conversations-and-messages/#message-object)). `GET /v1/permalinks/{uuid}`
+  resuelve uno a `{ workspace, conversation, ts, thread_root }`. Ambos
+  campos son opcionales; un servidor sin páginas web los omite.
+- `auth.methods` es informativo, solo para el texto de la pantalla de inicio de
+  sesión (por ejemplo, "Inicia sesión con tu cuenta de empresa" cuando contiene `sso`).
+  El cliente NO DEBE cambiar su flujo por ello. Valores conocidos:
+  `password`, `passkey`, `sso`, `token`. Los valores desconocidos se muestran de forma genérica.
+- `auth.dev_tokens: true` significa que el servidor acepta tokens de portador estáticos para
+  desarrollo ([§5.5](/parla/es/docs/protocol/authentication/#other-credentials)). Los servidores de producción DEBEN enviar `false`.
+- `capabilities` aquí son de todo el servidor. El arranque devuelve el conjunto efectivo
+  para el usuario y el espacio de trabajo con sesión iniciada ([§7.2](/parla/es/docs/protocol/workspace/#bootstrap)), que puede ser más pequeño.
+- `server.version` es para diagnósticos. El cliente NO DEBE inferir comportamiento
+  a partir de él.
+- `extensions` es una lista de `{ "name": "...", "version": 1, "url": "..." }`
+  ([§13](/parla/es/docs/protocol/extensions/)).
+
+Si la dirección no sirve ningún documento de descubrimiento, la pantalla de
+inicio de sesión lo indica y no ofrece nada más. No hay conjetura de reserva.

@@ -1,0 +1,368 @@
+---
+title: "Clips, enquestes, llistes i plantilles"
+description: "Clips, fragments, enllaços públics a fitxers, enquestes, llistes, plantilles, notes de trucada, carpetes de marcadors i analítica d'administrador."
+---
+
+Tots els camins són sota `/v1/workspaces/{w}`. Cada capacitat nova d'aquí
+s'anuncia només quan el servidor la implementa (i, on s'indica, quan la
+configuració de l'espai de treball ho permet); un client NO HA DE cridar les
+rutes sense aquesta. Les escriptures tenen límit de freqüència per usuari com
+les publicacions de missatges. S'afegeixen tres configuracions de l'espai de
+treball (`GET`/`PATCH /settings`, administradors): `public_links` (per defecte
+`false`), `member_templates` (per defecte `false`) i `member_analytics` (per
+defecte `true`).
+
+## 9.40.1 Clips [#clips]
+
+Capacitat `clips`. Un clip és un missatge curt d'àudio o de vídeo: un fitxer de
+tipus `audio` o `video` que porta metadades proporcionades pel client. El
+servidor no transcodifica, no extreu fotogrames ni transcriu; valida i desa el
+que rep. Les peticions de rang a l'URL del contingut funcionen com per a
+qualsevol fitxer ([§9.2](/parla/ca/docs/protocol/files-and-search/#files)).
+
+- `POST /files` accepta un camp més, `clip: { duration_ms, poster?,
+waveform?, transcript? }`. `duration_ms` va d'1 a 300000 (cinc minuts).
+  `poster` és l'id d'un fitxer d'imatge que el sol·licitant ha pujat i
+  completat en aquest espai de treball. `waveform` és com a màxim 256 enters de
+  0 a 255. `transcript` és text pla de com a màxim 20000 caràcters. Qualsevol
+  incompliment és `400 invalid_request`.
+- Quan arriben els bytes ([§9.2](/parla/ca/docs/protocol/files-and-search/#files) pas 2), el servidor comprova
+  el contenidor detectat contra una llista permesa: MP4 i M4A, WebM, Ogg (Opus),
+  MP3 i WAV. Un altre contenidor, o un fitxer que no és àudio ni vídeo, és
+  `400 invalid_request` i l'enllaç de pujada queda esgotat ([§9.2.1](/parla/ca/docs/protocol/files-and-search/#file-rules)).
+- Objecte de fitxer: `clip: { duration_ms, poster?, waveform?, transcript? }`
+  (null per als altres fitxers), `duration_ms` hi apareix, i per a un clip de vídeo
+  `video` és `{ mp4: <content url>, poster? }` (`mp4` anomena els bytes
+  originals, sigui quin sigui el contenidor; sense `mp4_low`). `poster` dins de
+  `video` és `{ url, width, height }` per al contingut del fitxer de pòster
+  (mides 0 quan es desconeixen) quan n'hi ha.
+- `PUT /files/{id}/transcript` amb `{ transcript }` (només qui ha pujat el
+  fitxer, una cadena buida l'esborra) substitueix la transcripció. Els missatges
+  que porten el fitxer reben `message_updated`.
+- Les transcripcions s'indexen: `GET /search/files` troba un clip per les
+  paraules de la seva transcripció entre els fitxers que el sol·licitant pot
+  veure ([§9.3](/parla/ca/docs/protocol/files-and-search/#search)).
+
+## 9.40.2 Fragments i publicacions [#snippets-and-posts]
+
+Capacitat `snippets`. `POST /snippets` amb `{ title, language?, text }`
+crea un fitxer completat de tipus `snippet` (`text/plain`) i retorna `201`
+amb el File. `title` té d'1 a 200 caràcters; `language` és una cadena lliure
+de com a màxim 32 caràcters de `a-z`, `0-9`, `+`, `#`, `.`, `-` i `_`; `text`
+és com a màxim `limits.file_bytes` bytes (`413 too_large`) i no és buit. Els
+objectes de fitxer dels fragments porten `language` (null en els altres casos)
+i `title`.
+
+- `PUT /snippets/{id}` amb `{ title?, language?, text? }` és només per a
+  l'autor (`403` per als altres, `404` quan el fitxer no és un fragment fet
+  així). Conserva l'id del fitxer i substitueix els bytes: la baixada següent
+  retorna el text nou i l'ETag canvia. Els missatges que porten el fitxer
+  reben `message_updated`.
+- El text en cru és `GET {file.url}` ([§9.2](/parla/ca/docs/protocol/files-and-search/#files)); `preview` són els primers 4 KB.
+- **Publicacions.** Les publicacions de format llarg són documents ([§9.10](/parla/ca/docs/protocol/documents/)): un document
+  autònom compartit amb una conversa, o un document de canal, amb revisions i
+  comentaris. No hi ha cap objecte separat per a elles.
+
+## 9.40.3 Enllaços públics a fitxers [#public-file-links]
+
+**Regles de seguretat (additives).** Un enllaç es fa només per a un fitxer que
+el sol·licitant pot veure: un administrador fora de la conversa privada que
+porta un fitxer no el pot publicar, i qui ha pujat un fitxer i ha perdut
+l'accés a totes les converses que el porten tampoc no pot (`404`). El testimoni
+es mostra una vegada: només se'n desa el SHA-256, així que `PUT` respon
+`201 { url, created }` quan crea l'enllaç i `200 { created }` (sense `url`)
+quan ja n'hi ha un, i `GET` respon `{ created }` sense `url`. Per obtenir un
+URL nou, `DELETE` l'enllaç i torna a fer `PUT`. Un enllaç deixa de servir de
+seguida quan qui l'ha pujat es desactiva o surt de l'espai de treball.
+
+Capacitat `public_links`, anunciada només mentre la configuració de l'espai de
+treball `public_links` és `true`. Amb aquesta, qui ha pujat un fitxer (i els
+administradors) pot publicar un fitxer mitjançant un enllaç no endevinable que
+no necessita cap testimoni de portador.
+
+- `PUT /files/{id}/public-link` crea l'enllaç (`201`, o `200` amb el que ja
+  existeix) i retorna `{ url, created }`. `GET /files/{id}/public-link`
+  retorna el mateix objecte, o `404` quan no n'hi ha cap (així un client pot
+  mostrar si n'existeix un). `DELETE /files/{id}/public-link` el revoca
+  (`204`, idempotent). Només qui ha pujat el fitxer o un administrador; `403`
+  en els altres casos; `403
+policy_forbidden` (`detail.policy` `public_links`)
+  quan la configuració està desactivada. Desactivar la configuració desactiva
+  de cop tots els enllaços existents (responen `404`); tornar-la a activar els
+  reactiva.
+- `url` és absolut, sota `api_url`, de la forma `/public/files/{token}`
+  (un testimoni aleatori de 256 bits; només se'n desa el hash). No és sota
+  `/v1/workspaces` i no es llista enlloc.
+- `GET /public/files/{token}` serveix els bytes amb les capçaleres de [§9.2](/parla/ca/docs/protocol/files-and-search/#files)
+  (`attachment`, `nosniff`, `Content-Security-Policy: sandbox`, els tipus
+  actius com a `application/octet-stream`, `Range` i `ETag`) i afegeix
+  `Referrer-Policy: no-referrer` i `Cache-Control: public, max-age=0,
+must-revalidate`. Es permet `HEAD`. No hi ha llistat: `GET
+/public/files` i `GET /public/files/` són `404`. Un testimoni desconegut,
+  revocat o caducat i un fitxer eliminat són el mateix `404` (sense `410`). La
+  revocació i l'eliminació tenen efecte a la petició següent. Les peticions
+  tenen límit de freqüència per adreça (`429`).
+
+## 9.40.4 Enquestes [#polls]
+
+**Limitació temporal de les enquestes anònimes (documentada, no canviada).** Una
+enquesta anònima no revela mai qui ha votat què, però l'ordre i el moment dels
+canvis de `total_voters` poden permetre a un observador que segueix una enquesta
+en directe inferir qui ha votat; una enquesta que ha de resistir-ho necessita
+que es voti per un camí que el servidor no cronometra.
+
+Capacitat `polls`. Una enquesta és un missatge amb un bloc de contingut `poll`.
+Qualsevol membre que pugui publicar a la conversa en pot iniciar una.
+
+- `POST /conversations/{c}/polls` amb `{ question, options, multiple?,
+anonymous?, closes_at? }` publica el missatge i el retorna amb `201`.
+  `question` té d'1 a 300 caràcters, `options` de 2 a 10 textos diferents d'1 a
+  100 caràcters, `closes_at` un moment futur com a màxim d'aquí a un any.
+  `multiple` (per defecte `false`) permet a un votant triar diverses opcions;
+  `anonymous` (per defecte `false`) amaga qui ha votat què.
+- El `content` del missatge porta la pregunta com a paràgraf i un bloc `{
+type: "poll", id, question, options: [{ id, text, votes, voters? }],
+multiple, anonymous, closed, closes_at?, total_voters, my_votes: [option
+ids] }`. `votes` és un recompte; `voters` (ids d'usuari) hi és només quan
+  l'enquesta no és anònima. `my_votes` és la del propi observador i difereix
+  entre observadors: el servidor construeix cada frame per a un observador ([§10.2](/parla/ca/docs/protocol/realtime/#the-log)). Els clients NO
+  HAN DE enviar cap bloc `poll` a `POST .../messages` ni en una edició (`400`).
+- `PUT /conversations/{c}/polls/{ts}/vote` amb `{ options: [ids] }` registra o
+  canvia el vot del sol·licitant (una sola opció tret que `multiple`; una llista
+  buida el retira); `DELETE .../vote` el retira. Tots dos retornen el missatge
+  (`200`). Els vots necessiten ser membre i una enquesta oberta (`409 conflict`
+  un cop tancada). Cada canvi envia `message_updated` a la conversa.
+- `POST .../polls/{ts}/close` la tanca (l'autor o un administrador; `409` si ja
+  està tancada). El servidor també la tanca sol a `closes_at` mitjançant el
+  planificador. Tancar envia `message_updated`. Els resultats continuen
+  visibles després de tancar; una enquesta anònima no revela mai els votants.
+
+## 9.40.5 Llistes [#lists]
+
+Capacitat `lists`. Una llista és un rastrejador lleuger: columnes tipades, files
+i vistes desades. Pertany a l'espai de treball i es pot adjuntar a una conversa.
+La compartició, els lectors i editors, els drets d'eliminació i els esdeveniments
+de l'estil `document_updated` segueixen els documents exactament ([§9.10](/parla/ca/docs/protocol/documents/)): una llista
+adjunta a una conversa segueix el públic d'aquella conversa, una llista
+autònoma es comparteix amb `POST
+/lists/{id}/shares` (`{ user | conversation, permission }`), `GET
+/lists/{id}/shares`, `DELETE /lists/{id}/shares/{share}`,
+amb els mateixos codis.
+
+- `POST /lists` amb `{ title, conversation?, columns? }`; `GET /lists?scope=
+mine|shared|conversation&conversation=&cursor=&limit=`; `GET`, `PATCH`
+  (`{ title }`) i `DELETE /lists/{id}`. L'objecte és `{ id, title,
+conversation?, author, created, updated, revision, columns, views,
+row_count, can_edit }`. Un espai de treball conté com a màxim 1000 llistes.
+- Més tipus de columna: `multi_select` (`options` com a `select`; una
+  cel·la és una llista d'opcions diferents), `people` (una llista de com a màxim
+  50 ids d'usuari diferents), `email`, `phone` (dígits amb `+ - . ( )` i
+  espais, de 5 a 15 dígits), `rating` (un nombre enter de l'1 al 5), `file` (una
+  llista de com a màxim 10 ids de fitxer que l'autor pot veure) i
+  `conversation` (un id de conversa que l'autor pot llegir), i les de només
+  lectura `created_by`, `created`, `updated_by` i `updated` (no s'escriuen mai,
+  `400`; els valors propis de la fila apareixen a `cells`, i s'ordenen i es
+  filtren com les cel·les). Un lector només veu els fitxers i la conversa que
+  ell mateix podria obrir: els altres ids queden fora de la cel·la. Una cel·la
+  `people` avisa les persones que anomena com una cel·la `person`.
+- Columna: `{ id, name, type, options?, due?, done? }`, `type` és un de `text`,
+  `number`, `date` (`YYYY-MM-DD`), `person` (un id d'usuari de l'espai de
+  treball), `select` (`options`: d'1 a 50 textos diferents; una cel·la és un
+  d'ells), `checkbox` (booleà), `link` (una adreça `http` o `https` de com a
+  màxim 2000 caràcters). `PUT /lists/{id}/columns` amb `{ revision, columns }`
+  substitueix les columnes (es comprova la `revision` de la llista; una columna
+  eliminada perd les seves cel·les). Com a màxim 50 columnes, noms d'1 a 60
+  caràcters. `due: true` marca l'única columna `date` que diu quan venç una fila
+  i `done: true` l'única columna `checkbox` que la marca com a feta ([§9.40.5a](/parla/ca/docs/protocol/clips-polls-lists/#notifications-of-lists)); en qualsevol
+  altre tipus, dues vegades en una llista o si no és un booleà, és `400`.
+- Files: `POST /lists/{id}/rows` amb `{ cells }` (`201`), `PATCH
+/lists/{id}/rows/{row}` amb `{ revision, cells }` fusiona les cel·les donades
+  (`null` n'esborra una), `DELETE` és `204`, `GET /lists/{id}/rows?cursor=&limit=
+&sort=<column>&dir=asc|desc&filter=<column>:<value>` pagina `{ items,
+next_cursor }` (per defecte 50, com a màxim 200). Una fila és `{ id, list, cells,
+revision, created, updated, updated_by }` (`following` s'afegeix a la
+  pàgina de files: si el sol·licitant segueix la fila, [§9.40.5a](/parla/ca/docs/protocol/clips-polls-lists/#notifications-of-lists)). Una cel·la que no encaixa amb la
+  seva columna de tipus, o una columna desconeguda, és `400`; una `revision` de
+  fila que no és la vigent és `409 conflict` amb `detail.revision`. Com a màxim
+  5000 files per llista (`413`) i 20000 bytes de cel·les per fila.
+- Vistes de tauler: una vista té `layout` `table` (el valor per defecte) o
+  `board` i, per a un tauler, `group_by`, l'id d'una columna `select` o `person`
+  (`400` en els altres casos; `group_by` en una vista de taula és `400`). El
+  servidor desa la definició i l'ordre de les targetes: `GET /lists/{id}/views/{view}/order` respon `{ groups: { <group>: [row ids] } }`
+  (el grup és l'id de l'opció o de l'usuari, `""` per a les files sense valor;
+  només es llisten les files que encara són en aquell grup) i `PUT` amb `{ group?, rows }` (un editor; com a màxim 1000 files, cadascuna en aquell grup,
+  cap dues vegades; una llista buida oblida el grup) el fixa. Moure una targeta a
+  un altre grup és una edició de cel·la. Eliminar la columna o la vista
+  n'elimina l'ordre. L'objecte de llista porta `uuid`.
+- CSV. `GET /lists/{id}/rows.csv` és `text/csv` amb una fila de capçalera amb
+  els noms de les columnes i les files que el lector pot veure (llistes i
+  persones com a ids, diversos valors units per `;`, moments com a RFC 3339);
+  una cel·la o un nom que comença amb `=`, `+`, `-`, `@`, un tabulador o un
+  retorn de carro porta el prefix `'`. `POST /lists` amb `from_file` (un CSV
+  pujat que el sol·licitant pot llegir, com a màxim 5 MiB, 5000 files, 50
+  columnes; `413` més enllà) pren la primera fila com a noms de columna i
+  endevina els tipus de manera conservadora (number, date, checkbox, email, si
+  no text); `columns` (una entrada per columna del CSV, `{ name?, type, options? }`) els assigna en lloc d'això, i un valor que no encaixa refusa el
+  fitxer sencer (`400` indicant la fila). El `'` inicial d'una cel·la
+  neutralitzada s'elimina. Un fitxer de fins a 64 KiB respon `201` amb la
+  llista; un de més gran `202` amb `{ import, state:
+"queued" }`, i `GET /list-imports/{id}` (només el sol·licitant) respon `{ id,
+state: queued|running|done|failed, list?, rows?, error? }`; com a màxim 3
+  importacions obertes per persona.
+- Vistes: `PUT /lists/{id}/views/{view}` amb `{ name, layout?, group_by?, sort?: { column, dir },
+filter?: [{ column, op, value }] }` desa una vista
+  (com a màxim 20; `op` és `eq`, `neq`, `contains`, `empty` o `not_empty`),
+  `DELETE` l'elimina. La vista es desa per a tota la llista; un client
+  l'aplica passant els mateixos paràmetres a la crida de files.
+- Comentaris de fila. Cada fila té un fil de comentaris, del més antic al més
+  nou, llegible per tothom qui pot llegir la llista; qualsevol lector pot
+  comentar (les escriptures comparteixen el límit de freqüència de la llista).
+  `GET /lists/{id}/rows/{row}/comments?cursor=&limit=` pagina `{ items, next_cursor }` (per defecte 50, com a màxim 200), `POST` amb `{ text }` (d'1
+  a 4000 caràcters, `201`; com a màxim 500 per fila, `400` més enllà) o `{ content }` (blocs com en un missatge, com a màxim 50; el `text` del comentari
+  és el seu text pla i `content` torna al comentari; exactament un dels dos, si
+  no `400`), `PATCH /lists/{id}/rows/{row}/comments/{cid}` amb `{ text }`
+  (només l'autor, `403` en els altres casos; s'estableix `edited`) i `DELETE`
+  (`204`) per l'autor, o per un propietari o administrador de l'espai de
+  treball el testimoni del qual porti l'àmbit `admin`, fins i tot en una llista
+  que no comparteix amb ell. Un comentari és `{ id,
+list, row, author, text, created, edited? }`. Una fila porta
+  `comment_count`. Eliminar una fila o la seva llista elimina els comentaris;
+  una fila desconeguda és `404`.
+- **Notificacions (`list_notifications`).** [§9.40.5a](/parla/ca/docs/protocol/clips-polls-lists/#notifications-of-lists).
+- **Cerca.** `GET /search/lists?q=` troba llistes pel títol i el text de les
+  files entre les que el sol·licitant pot llegir; els elements són `{ list, row?, snippet }`.
+- **Esdeveniments.** `list_updated { list }` (l'objecte sense files; també per
+  als canvis de fila, així que `row_count` i `updated` avancen; `revision`
+  només avança quan canvien les columnes) va a tothom qui pot llegir
+  la llista; `list_removed { list }` a qui ha perdut l'accés. Tots dos duradors.
+  `list_row_comment { list, row, action, comment, comment_count }` va a
+  tothom qui pot llegir la llista en aquell moment; `action` és `created`,
+  `edited` o `deleted` (llavors `comment` és `{ id, list, row }`). Durador.
+
+## 9.40.5a Notificacions de llistes (`list_notifications`) [#notifications-of-lists]
+
+Quatre tipus d'activitat ([§9.60.1](/parla/ca/docs/protocol/activity-and-settings/#activity)) afecten files de llista. Un element té `conversation`
+buit, `ts` 0, `list: { id, title }`, `row` (l'id de la fila) i, per a una menció,
+`comment`. Cada element és per a una persona que és membre actiu, que pot llegir
+la llista en aquell moment i que no ha silenciat la conversa de la llista (una
+llista sense conversa no en té cap per silenciar); no molestar no elimina mai
+cap element, com per a qualsevol altre tipus. L'autor del canvi no s'avisa mai.
+
+- `list_assigned`: una columna de persones d'una fila s'ha establert a algú
+  altre que qui l'ha establerta, en crear o editar (la mateixa persona
+  establerta un altre cop no avisa ningú més). `actor` és qui ha assignat.
+- `list_due`: la fila té una data de venciment ([§9.40.5](/parla/ca/docs/protocol/clips-polls-lists/#lists), columna `due`), no està feta i
+  el dia comença a les 09:00 en una zona horària (la zona del perfil de cada
+  persona avisada, si no la `default_tz` de l'espai de treball, si no UTC). Va
+  a les persones que anomenen les columnes de persones de la fila i als seus
+  seguidors, una vegada per fila i data (la fila registra la data per a la qual
+  s'ha anunciat; editar una cel·la, les columnes o desmarcar `done` no torna a
+  anunciar res, una data nova sí), sense `actor`. Un treball per fila guarda el
+  moment, a les 09:00 més primerenques d'aquestes persones (les persones que
+  s'afegeixen a la fila més tard també ho senten en aquell moment): s'arma quan
+  la fila té una data i no està feta i no s'ha anunciat per a aquella data, una
+  edició que manté la data i l'hora el deixa estar, se substitueix quan canvien,
+  es descarta quan s'esborra la data, quan la fila està feta (la casella `done`
+  és true) o quan s'elimina la fila o la llista. Una fila amb una data ja passada
+  s'anuncia de seguida; una fila que arriba per importació d'arxiu només s'arma
+  per a una data encara futura. Res no fa sondeig. Una persona que llavors ja ha
+  perdut la llista no s'avisa.
+- `list_comment_mention`: un comentari escrit amb `content` anomena una persona
+  amb un inline `user` (el parser dels missatges: el text no anomena ningú; com
+  a màxim 20 persones). La mateixa regla de visibilitat que un missatge: qui no
+  pot llegir la llista no s'avisa. `comment` és l'id del comentari.
+- `list_row_changed`: una fila que algú segueix s'ha editat (`detail` `updated`)
+  o eliminat (`detail` `deleted`); un assignat avisat per la mateixa edició
+  només sent `list_assigned`.
+- **Seguiment.** `PUT /lists/{id}/rows/{row}/follow` i `DELETE` (`204`,
+  idempotent; `404` per a una llista que el sol·licitant no pot llegir o una
+  fila que no existeix). El seguiment és per membre; com a màxim 500 files
+  seguides per membre (`413`; els seguiments de llistes que la persona ja no pot
+  llegir no compten i s'eliminen quan s'arriba al límit). Els seguiments d'una
+  fila eliminada se'n van amb ella, i també els seguiments d'una persona d'una
+  llista a la qual perd l'accés. `DELETE` no necessita mai el dret de llegir la
+  llista. `GET /lists/{id}/rows` marca cada fila com a `following`.
+- Cada element també s'afegeix al resum per correu ([§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)) com una línia amb el nom de la
+  llista. La visibilitat, el silenciament de la conversa de la llista i el mode
+  de correu es comproven de nou quan es construeix el resum, així que un element
+  que ja s'ha llegit, o una llista que la persona ja no pot llegir, no deixa cap
+  línia.
+- L'activitat continua arribant només a l'usuari a qui concerneix
+  (`activity_added`).
+
+## 9.40.6 Plantilles [#templates]
+
+Capacitat `templates`. Una plantilla omple prèviament un canal o un document
+nous. Les plantilles de l'espai de treball les gestionen els administradors
+(`POST`/`PATCH`/`DELETE
+/templates`), i també els membres mentre la configuració `member_templates` és
+`true`; tothom les llista i les llegeix. `GET /templates?kind=channel|document`
+retorna `{ items }` de `{ id, kind, name, builtin, spec }`. El servidor inclou
+plantilles integrades (només lectura, `builtin: true`): de canal `project`,
+`team`, `announcements`; de document `meeting-notes`, `weekly-update`. Els seus
+ids són `tpl_builtin_<name>`.
+
+- `spec` de canal: `{ name_prefix?, topic?, purpose?, document?: { title,
+blocks }, bookmarks?: [{ title, url }], posting? }` (`posting` és
+  `everyone` o `admins`, [§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)). `spec` de document: `{ title, blocks }`. Com a màxim
+  20 marcadors, 100 blocs i 100 plantilles per espai de treball (`413`).
+- `POST /conversations` i `POST /documents` accepten `template_id`. Per a un
+  canal, el nom és `name_prefix` més el `name` demanat, el tema, el propòsit, el
+  mode de publicació, els marcadors inicials i el document de canal inicial
+  s'apliquen en la mateixa escriptura, i els camps explícits de la petició
+  guanyen. Per a un document, els blocs de la plantilla són el contingut tret
+  que s'enviï `content`, i `title` recau en el de la plantilla. Un id
+  desconegut és `404`.
+- Esdeveniment `templates_changed` (espai de treball; els clients tornen a
+  obtenir quan el selector és obert).
+
+## 9.40.7 Notes de trucada i xat de trucada [#call-notes-and-call-chat]
+
+**Accés (additiu).** El document de notes pertany a la conversa de la trucada com
+un document de canal: els membres de la conversa l'editen i els altres que poden
+llegir la conversa el llegeixen. Qui ha obert les notes primer no hi té cap dret
+propi un cop ha deixat la conversa.
+
+Una trucada té un **document de notes** i un **xat**. La capacitat `calls` cobreix
+tots dos. `GET /calls/{id}/notes` (membres de la conversa) retorna el resum del
+document ([§9.10](/parla/ca/docs/protocol/documents/)) de les notes de la trucada, creant-lo en el primer ús: un
+document autònom titulat "Notes de trucada \<date>", escrit pel sol·licitant,
+compartit amb la conversa (`edit`), amb `call` establert a l'id de la trucada. El
+document conserva `participants` (els usuaris que han estat alguna vegada a la trucada).
+Quan la trucada acaba, el missatge de sistema de la trucada rep un bloc d'enllaç
+al document si n'hi ha un. El xat de la trucada és el fil del missatge de la
+trucada ([§9.5](/parla/ca/docs/protocol/calls/)), que ja funciona amb les crides de fil normals.
+
+## 9.40.8 Carpetes de marcadors [#bookmark-folders]
+
+Capacitat `bookmark_folders` (necessita `bookmarks`). Els marcadors ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules)) guanyen un
+`folder` opcional (un id de carpeta, només un nivell). `GET`/`POST
+/conversations/{c}/bookmark-folders` (`{ name, position? }`, nom d'1 a 60
+caràcters, com a màxim 20 carpetes), `PATCH`/`DELETE .../{id}` (`{ name?,
+position? }`; eliminar mou els seus marcadors al nivell superior). Els marcadors
+es creen i es modifiquen amb `folder` (`null` per a cap). Les posicions són
+denses per carpeta. Els canvis envien `bookmarks_changed`.
+
+## 9.40.9 Analítica d'administrador [#admin-analytics]
+
+**Privadesa (additiva).** La crida necessita un testimoni amb l'àmbit `admin`.
+`top_conversations` llista els canals públics per id; les converses privades i
+directes (i de grup) només apareixen com dos totals, `{ conversation: null, kind: "private" }` i `{ conversation: null, kind: "direct" }`, mai per id ni per
+nom. Desactivar `member_analytics` elimina les files per membre que ja es
+guardaven.
+
+Capacitat `analytics` (només administradors i propietaris, `403` en els altres
+casos). `GET
+/admin/analytics?from=&to=&granularity=day|week|month` (dates `YYYY-MM-DD`,
+UTC; com a màxim 400 dies) retorna `{ from, to, granularity, series: [{ day,
+messages: { public, private, direct }, files, storage_bytes, active_members,
+active_7d, active_28d }], top_conversations: [{ conversation, name,
+messages }], members?: [{ user, last_active, messages }] }`. El servidor manté
+comptadors diaris actualitzats en el camí d'escriptura de les publicacions i les
+pujades; no escaneja mai missatges per a una petició i no fa seguiment de
+lectures. `last_active` és una data. Els acumulats de més de 13 mesos
+s'eliminen. Amb la configuració `member_analytics` desactivada, `members` no hi
+és i només es guarden i es retornen agregats.
+
+Nous esdeveniments duradors: `list_updated`, `list_removed`, `list_row_comment`, `templates_changed`.
+`message_updated` també cobreix els vots d'enquesta (frames construïts per a cada observador).

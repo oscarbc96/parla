@@ -1,0 +1,348 @@
+---
+title: "Clips, encuestas, listas y plantillas"
+description: "Clips, fragmentos, enlaces públicos a archivos, encuestas, listas, plantillas, notas de llamada, carpetas de marcadores y analíticas de administración."
+---
+
+Todas las rutas están bajo `/v1/workspaces/{w}`. Cada nueva capacidad de abajo
+se anuncia solo cuando el servidor la implementa (y, cuando se indica, cuando el
+ajuste del espacio de trabajo lo permite); un cliente NO DEBE llamar a las
+rutas sin ella. Las escrituras tienen límite de frecuencia por usuario, como las
+publicaciones de mensajes. Se añaden tres ajustes del espacio de trabajo
+(`GET`/`PATCH /settings`, administradores): `public_links` (por defecto `false`),
+`member_templates` (por defecto `false`) y `member_analytics` (por defecto `true`).
+
+## 9.40.1 Clips [#clips]
+
+Capacidad `clips`. Un clip es un mensaje corto de audio o vídeo: un archivo de tipo
+`audio` o `video` que lleva metadatos proporcionados por el cliente. El servidor
+no transcodifica, no extrae fotogramas ni transcribe; valida y almacena lo que
+se le entrega. Las solicitudes de rango sobre la URL de contenido funcionan como
+para cualquier archivo ([§9.2](/parla/es/docs/protocol/files-and-search/#files)).
+
+- `POST /files` acepta un campo más, `clip: { duration_ms, poster?,
+waveform?, transcript? }`. `duration_ms` va de 1 a 300000 (cinco minutos).
+  `poster` es el id de un archivo de imagen que quien llama subió y completó en
+  este espacio de trabajo. `waveform` es como máximo 256 enteros de 0 a 255.
+  `transcript` es texto plano de como máximo 20000 caracteres. Cualquier
+  incumplimiento es `400 invalid_request`.
+- Cuando llegan los bytes ([§9.2](/parla/es/docs/protocol/files-and-search/#files) paso 2) el servidor comprueba el
+  contenedor detectado contra una lista de permitidos: MP4 y M4A, WebM, Ogg
+  (Opus), MP3 y WAV. Otro contenedor, o un archivo que no sea audio o vídeo, es
+  `400 invalid_request` y el enlace de subida queda consumido ([§9.2.1](/parla/es/docs/protocol/files-and-search/#file-rules)).
+- Objeto de archivo: `clip: { duration_ms, poster?, waveform?, transcript? }` (null
+  para otros archivos), `duration_ms` está definido, y para un clip de vídeo `video` es
+  `{ mp4: <content url>, poster? }` (`mp4` nombra los bytes originales, sea cual
+  sea el contenedor; no hay `mp4_low`). `poster` en `video` es `{ url, width, height }` para el contenido
+  del archivo de póster (tamaños 0 cuando se desconocen) cuando existe.
+- `PUT /files/{id}/transcript` con `{ transcript }` (solo quien subió el archivo,
+  una cadena vacía lo borra) reemplaza la transcripción. Los mensajes que llevan el archivo
+  reciben `message_updated`.
+- Las transcripciones se indexan: `GET /search/files` encuentra un clip por las palabras
+  de su transcripción entre los archivos que quien llama puede ver ([§9.3](/parla/es/docs/protocol/files-and-search/#search)).
+
+## 9.40.2 Fragmentos y publicaciones [#snippets-and-posts]
+
+Capacidad `snippets`. `POST /snippets` con `{ title, language?, text }`
+crea un archivo completado de tipo `snippet` (`text/plain`) y devuelve `201`
+con el File. `title` va de 1 a 200 caracteres; `language` es una cadena libre de
+como máximo 32 caracteres de `a-z`, `0-9`, `+`, `#`, `.`, `-` y `_`; `text` ocupa como
+máximo `limits.file_bytes` bytes (`413 too_large`) y no está vacío. Los objetos de archivo
+de los fragmentos llevan `language` (null en otro caso) y `title`.
+
+- `PUT /snippets/{id}` con `{ title?, language?, text? }` es solo para el autor
+  (`403` para los demás, `404` cuando el archivo no es un fragmento creado así).
+  Mantiene el id del archivo y reemplaza los bytes: la siguiente descarga devuelve el
+  texto nuevo y el ETag cambia. Los mensajes que llevan el archivo reciben
+  `message_updated`.
+- El texto sin procesar es `GET {file.url}` ([§9.2](/parla/es/docs/protocol/files-and-search/#files)); `preview` son los primeros 4 KB.
+- **Publicaciones.** Las publicaciones de formato largo son documentos ([§9.10](/parla/es/docs/protocol/documents/)): un documento
+  independiente compartido con una conversación, o un documento de canal, con revisiones y
+  comentarios. No existe un objeto aparte para ellas.
+
+## 9.40.3 Enlaces públicos a archivos [#public-file-links]
+
+**Reglas de seguridad (aditivas).** Un enlace se crea solo para un archivo que quien llama puede ver:
+un administrador fuera de la conversación privada que lleva un archivo no puede publicarlo,
+y quien subió un archivo y perdió el acceso a todas las conversaciones que lo llevan
+tampoco puede (`404`). El token se muestra una vez: solo se almacena su SHA-256, así que `PUT` responde
+`201 { url, created }` cuando crea el enlace y `200 { created }` (sin `url`)
+cuando ya existe uno, y `GET` responde `{ created }` sin `url`. Para obtener una URL nueva,
+hay que hacer `DELETE` del enlace y `PUT` otra vez. Un enlace deja de servir de inmediato cuando
+quien lo subió se desactiva o abandona el espacio de trabajo.
+
+Capacidad `public_links`, anunciada solo mientras el ajuste del espacio de trabajo
+`public_links` es `true`. Con ella, quien sube un archivo (y los administradores) PUEDE
+publicar un archivo mediante un enlace imposible de adivinar que no necesita token de portador.
+
+- `PUT /files/{id}/public-link` crea el enlace (`201`, o `200` con
+  el existente) y devuelve `{ url, created }`. `GET /files/{id}/public-link`
+  devuelve el mismo objeto, o `404` cuando no hay ninguno (así un cliente puede mostrar
+  si existe). `DELETE /files/{id}/public-link` lo revoca (`204`,
+  idempotente). Solo quien subió el archivo o un administrador; `403` en otro caso; `403
+policy_forbidden` (`detail.policy` `public_links`) cuando el ajuste está desactivado.
+  Desactivar el ajuste deshabilita de inmediato todos los enlaces existentes (responden
+  `404`); volver a activarlo los habilita otra vez.
+- `url` es absoluta, bajo `api_url`, de la forma `/public/files/{token}`
+  (un token aleatorio de 256 bits; solo se almacena su hash). No está bajo
+  `/v1/workspaces` y no aparece en ningún listado.
+- `GET /public/files/{token}` sirve los bytes con las cabeceras de [§9.2](/parla/es/docs/protocol/files-and-search/#files)
+  (`attachment`, `nosniff`, `Content-Security-Policy: sandbox`, los tipos activos
+  como `application/octet-stream`, `Range` y `ETag`) y añade
+  `Referrer-Policy: no-referrer` y `Cache-Control: public, max-age=0,
+must-revalidate`. `HEAD` está permitido. No hay listado: `GET
+/public/files` y `GET /public/files/` son `404`. Un token desconocido, revocado o
+  caducado y un archivo borrado son el mismo `404` (no `410`). La revocación
+  y el borrado surten efecto en la siguiente solicitud. Las solicitudes tienen límite de frecuencia por
+  dirección (`429`).
+
+## 9.40.4 Encuestas [#polls]
+
+**Limitación temporal de las encuestas anónimas (documentada, sin cambios).** Una encuesta
+anónima nunca revela quién votó qué, pero el orden y el momento de los cambios de `total_voters`
+pueden permitir que un espectador que sigue una encuesta en directo deduzca quién votó; una encuesta que tenga
+que resistirlo necesita que se vote por una ruta que el servidor no cronometre.
+
+Capacidad `polls`. Una encuesta es un mensaje con un bloque de contenido `poll`. Cualquier
+miembro que pueda publicar en la conversación PUEDE iniciar una.
+
+- `POST /conversations/{c}/polls` con `{ question, options, multiple?,
+anonymous?, closes_at? }` publica el mensaje y lo devuelve con `201`.
+  `question` va de 1 a 300 caracteres, `options` son de 2 a 10 textos distintos de 1 a
+  100 caracteres, y `closes_at` es un momento futuro a como máximo un año de distancia.
+  `multiple` (por defecto `false`) permite a quien vota elegir varias opciones; `anonymous`
+  (por defecto `false`) oculta quién votó qué.
+- El `content` del mensaje lleva la pregunta como párrafo y un bloque `{
+type: "poll", id, question, options: [{ id, text, votes, voters? }],
+multiple, anonymous, closed, closes_at?, total_voters, my_votes: [option
+ids] }`. `votes` es un recuento; `voters` (ids de usuario) solo está presente cuando la
+  encuesta no es anónima. `my_votes` es el del propio espectador y difiere entre
+  espectadores: el servidor construye cada trama para un espectador ([§10.2](/parla/es/docs/protocol/realtime/#the-log)). Los clientes NO DEBEN
+  enviar un bloque `poll` en `POST .../messages` ni en una edición (`400`).
+- `PUT /conversations/{c}/polls/{ts}/vote` con `{ options: [ids] }` registra o
+  cambia el voto de quien llama (una sola opción salvo que `multiple`; una lista vacía
+  lo retira); `DELETE .../vote` lo retira. Ambos devuelven el mensaje (`200`).
+  Los votos necesitan membresía y una encuesta abierta (`409 conflict` una vez cerrada). Cada
+  cambio envía `message_updated` a la conversación.
+- `POST .../polls/{ts}/close` la cierra (el autor o un administrador; `409` si
+  ya está cerrada). El servidor también la cierra solo a la hora `closes_at`
+  mediante el planificador. Cerrar envía `message_updated`. Los resultados siguen
+  visibles tras cerrar; una encuesta anónima nunca revela a quienes votaron.
+
+## 9.40.5 Listas [#lists]
+
+Capacidad `lists`. Una lista es un rastreador ligero: columnas con tipo, filas y
+vistas guardadas. Pertenece al espacio de trabajo y puede adjuntarse a una conversación.
+El uso compartido, los lectores y editores, los derechos de borrado y los eventos
+al estilo `document_updated` siguen los documentos exactamente ([§9.10](/parla/es/docs/protocol/documents/)): una lista adjunta a una conversación
+sigue a la audiencia de esa conversación, y una lista independiente se comparte con `POST
+/lists/{id}/shares` (`{ user | conversation, permission }`), `GET
+/lists/{id}/shares`, `DELETE /lists/{id}/shares/{share}`, con los mismos códigos.
+
+- `POST /lists` con `{ title, conversation?, columns? }`; `GET /lists?scope=
+mine|shared|conversation&conversation=&cursor=&limit=`; `GET`, `PATCH`
+  (`{ title }`) y `DELETE /lists/{id}`. El objeto es `{ id, title,
+conversation?, author, created, updated, revision, columns, views,
+row_count, can_edit }`. Un espacio de trabajo contiene como máximo 1000 listas.
+- Más tipos de columna: `multi_select` (`options` como en `select`; una
+  celda es una lista de opciones distintas), `people` (una lista de como máximo 50 ids de usuario
+  distintos), `email`, `phone` (dígitos con `+ - . ( )` y espacios, de 5 a 15
+  dígitos), `rating` (un número entero de 1 a 5), `file` (una lista de como máximo 10 ids de archivo
+  que quien escribe puede ver) y `conversation` (un id de conversación que quien escribe puede
+  leer), y las de solo lectura `created_by`, `created`, `updated_by` y `updated`
+  (nunca se escriben, `400`; los valores propios de la fila aparecen en `cells`, y se ordenan
+  y filtran como las celdas). Un lector solo ve los archivos y la conversación
+  que él mismo podría abrir: los demás ids se omiten de la celda. Una celda `people`
+  notifica a las personas que nombra como una celda `person`.
+- Columna: `{ id, name, type, options?, due?, done? }`, con `type` uno de `text`, `number`,
+  `date` (`YYYY-MM-DD`), `person` (un id de usuario del espacio de trabajo), `select`
+  (`options`: de 1 a 50 textos distintos; una celda es uno de ellos), `checkbox`
+  (booleano), `link` (una dirección `http` o `https` de como máximo 2000
+  caracteres). `PUT /lists/{id}/columns` con `{ revision, columns }`
+  reemplaza las columnas (se comprueba la `revision` de la lista; una columna eliminada
+  pierde sus celdas). Como máximo 50 columnas, con nombres de 1 a 60 caracteres. `due: true`
+  marca la única columna `date` que indica cuándo vence una fila, y `done: true` la
+  única columna `checkbox` que la marca como hecha ([§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists)); en cualquier otro tipo, dos veces
+  en una misma lista o un valor que no sea booleano es `400`.
+- Filas: `POST /lists/{id}/rows` con `{ cells }` (`201`), `PATCH
+/lists/{id}/rows/{row}` con `{ revision, cells }` fusiona las celdas dadas
+  (`null` borra una), `DELETE` es `204`, `GET /lists/{id}/rows?cursor=&limit=
+&sort=<column>&dir=asc|desc&filter=<column>:<value>` pagina `{ items,
+next_cursor }` (50 por defecto, como máximo 200). Una fila es `{ id, list, cells,
+revision, created, updated, updated_by }` (`following` se añade en la
+  página de filas: si quien llama sigue la fila, [§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists)). Una celda que no encaja con el
+  tipo de su columna, o una columna desconocida, es `400`; una `revision` de fila que no es
+  la actual es `409 conflict` con `detail.revision`. Como máximo 5000 filas
+  por lista (`413`) y 20000 bytes de celdas por fila.
+- Vistas de tablero: una vista tiene `layout` `table` (el valor por defecto) o `board`
+  y, para un tablero, `group_by`, el id de una columna `select` o `person` (`400`
+  en otro caso; `group_by` en una vista de tabla es `400`). El servidor almacena la
+  definición y el orden de las tarjetas: `GET /lists/{id}/views/{view}/order`
+  responde `{ groups: { <group>: [row ids] } }` (el grupo es la opción o el id de usuario,
+  `""` para las filas sin valor; solo se listan las filas que siguen en ese grupo)
+  y `PUT` con `{ group?, rows }` (un editor; como máximo 1000 filas, cada una en ese
+  grupo, ninguna dos veces; una lista vacía olvida el grupo) lo establece. Mover una tarjeta a
+  otro grupo es una edición de celda. Eliminar la columna o la vista elimina su
+  orden. El objeto de lista lleva `uuid`.
+- CSV. `GET /lists/{id}/rows.csv` es `text/csv` con una fila de cabecera con
+  los nombres de las columnas y las filas que el lector puede ver (listas y personas como ids,
+  varios valores unidos por `;`, fechas como RFC 3339); una celda o un nombre que empieza
+  por `=`, `+`, `-`, `@`, un tabulador o un retorno de carro se prefija con `'`.
+  `POST /lists` con `from_file` (un CSV subido que quien llama puede leer, como máximo
+  5 MiB, 5000 filas, 50 columnas; `413` si se supera) toma la primera fila como nombres de columna
+  y adivina los tipos de forma conservadora (número, fecha, checkbox, email, si no
+  texto); `columns` (una entrada por columna del CSV, `{ name?, type, options? }`) los asigna
+  en su lugar, y un valor que no encaja rechaza el archivo entero (`400`
+  indicando la fila). El `'` inicial de una celda desactivada se elimina. Un archivo de hasta
+  64 KiB responde `201` con la lista; uno mayor responde `202` con `{ import, state:
+"queued" }`, y `GET /list-imports/{id}` (solo para quien llama) responde `{ id,
+state: queued|running|done|failed, list?, rows?, error? }`; como máximo 3 importaciones
+  abiertas por persona.
+- Vistas: `PUT /lists/{id}/views/{view}` con `{ name, layout?, group_by?, sort?: { column, dir },
+filter?: [{ column, op, value }] }` guarda una vista (como máximo 20; `op` es `eq`,
+  `neq`, `contains`, `empty` o `not_empty`), y `DELETE` la elimina. La vista se
+  almacena para toda la lista; un cliente la aplica pasando los mismos
+  parámetros a la llamada de filas.
+- Comentarios de fila. Cada fila tiene un hilo de comentarios, del más antiguo al más
+  reciente, legible por todos los que pueden leer la lista; cualquier lector PUEDE comentar (las escrituras comparten el
+  límite de frecuencia de la lista). `GET /lists/{id}/rows/{row}/comments?cursor=&limit=`
+  pagina `{ items, next_cursor }` (50 por defecto, como máximo 200), `POST` con
+  `{ text }` (de 1 a 4000 caracteres, `201`; como máximo 500 por fila, `400`
+  si se supera) o `{ content }` (bloques como en un mensaje, como máximo 50; el `text`
+  del comentario es su texto plano y `content` vuelve en el comentario; exactamente
+  uno de los dos, si no `400`), `PATCH /lists/{id}/rows/{row}/comments/{cid}` con `{ text }`
+  (solo el autor, `403` en otro caso; se marca `edited`) y `DELETE` (`204`)
+  por el autor, o por un propietario o administrador del espacio de trabajo cuyo token lleva el
+  ámbito `admin`, incluso en una lista no compartida con ellos. Un comentario es `{ id,
+list, row, author, text, created, edited? }`. Una fila lleva
+  `comment_count`. Borrar una fila o su lista borra los comentarios; una
+  fila desconocida es `404`.
+- **Notificaciones (`list_notifications`).** [§9.40.5a](/parla/es/docs/protocol/clips-polls-lists/#notifications-of-lists).
+- **Búsqueda.** `GET /search/lists?q=` encuentra listas por título y por texto de fila entre
+  las que quien llama puede leer; los elementos son `{ list, row?, snippet }`.
+- **Eventos.** `list_updated { list }` (el objeto sin filas; también para cambios
+  de fila, así que `row_count` y `updated` cambian; `revision` cambia solo cuando cambian
+  las columnas) va a todos los que pueden leer
+  la lista; `list_removed { list }` a los que perdieron el acceso. Ambos duraderos.
+  `list_row_comment { list, row, action, comment, comment_count }` va a
+  todos los que pueden leer la lista en ese momento; `action` es `created`,
+  `edited` o `deleted` (entonces `comment` es `{ id, list, row }`). Duradero.
+
+## 9.40.5a Notificaciones de listas (`list_notifications`) [#notifications-of-lists]
+
+Cuatro tipos de actividad ([§9.60.1](/parla/es/docs/protocol/activity-and-settings/#activity)) afectan a las filas de las listas. Un elemento tiene `conversation`
+vacío, `ts` 0, `list: { id, title }`, `row` (el id de la fila) y, para una mención,
+`comment`. Cada elemento es para una persona que es miembro activo, puede leer la
+lista en ese momento y no ha silenciado la conversación de la lista (una lista sin
+conversación no tiene ninguna que silenciar); el modo no molestar nunca elimina un elemento, como en
+cualquier otro tipo. Nunca se avisa al autor del cambio.
+
+- `list_assigned`: una columna de personas de una fila se asignó a alguien distinto de
+  quien la asignó, al crear o editar (si la misma persona se asigna otra vez, no se avisa
+  de nuevo). `actor` es quien asignó.
+- `list_due`: la fila tiene fecha de vencimiento ([§9.40.5](/parla/es/docs/protocol/clips-polls-lists/#lists), columna `due`), no está hecha y
+  el día empieza a las 09:00 en una zona horaria (la zona del perfil de cada
+  persona avisada; si no, la `default_tz` del espacio de trabajo; si no, UTC). Va a las
+  personas que nombran las columnas de personas de la fila y a sus seguidores, una vez por fila y
+  fecha (la fila registra la fecha para la que se anunció; editar una celda, las
+  columnas o desmarcar `done` no vuelve a anunciar nada, una fecha nueva sí), sin
+  `actor`. Un trabajo por fila guarda el momento, en el más temprano de las 09:00 de esas personas
+  (quienes se unen a la fila más tarde también se enteran a esa hora): se arma cuando la
+  fila tiene fecha, no está hecha y no se anunció para esa fecha; una edición que mantiene
+  la fecha y la hora lo deja intacto; se reemplaza cuando cambian; se descarta cuando se
+  borra la fecha, la fila está hecha (la casilla `done` es true), o se borra la fila o la
+  lista. Una fila puesta en una fecha ya pasada se anuncia de inmediato; una fila que
+  llega por importación de archivo solo se arma para una fecha aún futura. Nada sondea.
+  Una persona que para entonces perdió la lista no recibe aviso.
+- `list_comment_mention`: un comentario escrito con `content` nombra a una persona con
+  un `user` en línea (el analizador de mensajes: el texto no nombra a nadie; como máximo 20
+  personas). La misma regla de visibilidad que un mensaje: a quien no puede leer la
+  lista no se le avisa. `comment` es el id del comentario.
+- `list_row_changed`: una fila que alguien sigue se editó (`detail` `updated`) o se
+  borró (`detail` `deleted`); un asignado avisado por la misma edición solo recibe
+  `list_assigned`.
+- **Seguimiento.** `PUT /lists/{id}/rows/{row}/follow` y `DELETE` (`204`,
+  idempotente; `404` para una lista que quien llama no puede leer o una fila que no
+  existe). El seguimiento es por miembro; como máximo 500 filas seguidas por miembro
+  (`413`; los seguimientos de listas que la persona ya no puede leer no cuentan y se
+  eliminan cuando se alcanza el límite). Los seguimientos de una fila borrada se van con ella, y
+  también los seguimientos de una persona de una lista a la que pierde acceso. `DELETE` nunca necesita
+  el derecho a leer la lista. `GET /lists/{id}/rows` marca
+  cada fila como `following`.
+- Cada elemento también se une al resumen por correo ([§9.8](/parla/es/docs/protocol/drafts-sidebar-sharing/#sharing)) como una línea con el nombre de la
+  lista. La visibilidad, el silencio de la conversación de la lista y el modo de correo se
+  comprueban otra vez al construir el resumen, así que un elemento que ya se leyó, o una lista
+  que la persona ya no puede leer, no deja ninguna línea.
+- La actividad sigue llegando solo al usuario al que afecta (`activity_added`).
+
+## 9.40.6 Plantillas [#templates]
+
+Capacidad `templates`. Una plantilla rellena previamente un canal o un documento nuevos.
+Las plantillas del espacio de trabajo las gestionan los administradores (`POST`/`PATCH`/`DELETE
+/templates`), y también los miembros mientras el ajuste `member_templates` es
+`true`; todos las listan y las leen. `GET /templates?kind=channel|document`
+devuelve `{ items }` de `{ id, kind, name, builtin, spec }`. El servidor incluye
+plantillas integradas (de solo lectura, `builtin: true`): de canal `project`, `team`,
+`announcements`; de documento `meeting-notes`, `weekly-update`. Sus ids son
+`tpl_builtin_<name>`.
+
+- `spec` de canal: `{ name_prefix?, topic?, purpose?, document?: { title,
+blocks }, bookmarks?: [{ title, url }], posting? }` (`posting` es
+  `everyone` o `admins`, [§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)). `spec` de documento: `{ title, blocks }`. Como máximo
+  20 marcadores, 100 bloques y 100 plantillas por espacio de trabajo (`413`).
+- `POST /conversations` y `POST /documents` aceptan `template_id`. Para un
+  canal, el nombre es `name_prefix` más el `name` solicitado, y el tema, el
+  propósito, el modo de publicación, los marcadores iniciales y el documento de canal inicial se
+  aplican en la misma escritura, y los campos explícitos de la solicitud tienen prioridad. Para un
+  documento, los bloques de la plantilla son el contenido salvo que se envíe `content`, y
+  `title` recurre al de la plantilla. Un id desconocido es `404`.
+- Evento `templates_changed` (del espacio de trabajo; los clientes vuelven a consultar cuando el selector está
+  abierto).
+
+## 9.40.7 Notas de llamada y chat de llamada [#call-notes-and-call-chat]
+
+**Acceso (aditivo).** El documento de notas pertenece a la conversación de la llamada como
+un documento de canal: los miembros de la conversación lo editan y los demás que pueden leer
+la conversación lo leen. Quien abrió las notas primero no tiene ningún derecho propio
+una vez que ha abandonado la conversación.
+
+Una llamada tiene un **documento de notas** y un **chat**. La capacidad `calls` cubre
+ambos. `GET /calls/{id}/notes` (miembros de la conversación) devuelve el
+resumen del documento ([§9.10](/parla/es/docs/protocol/documents/)) de las notas de la llamada, creándolo en el primer uso: un
+documento independiente titulado "Notas de llamada \<date>", creado por quien llama,
+compartido con la conversación (`edit`), con `call` establecido al id de la llamada. El
+documento conserva `participants` (los usuarios que alguna vez estuvieron en la llamada). Cuando la
+llamada termina, el mensaje de sistema de la llamada recibe un bloque de enlace al documento si
+existe. El chat de la llamada es el hilo del mensaje de la llamada ([§9.5](/parla/es/docs/protocol/calls/)), que
+ya funciona con las llamadas normales de hilo.
+
+## 9.40.8 Carpetas de marcadores [#bookmark-folders]
+
+Capacidad `bookmark_folders` (necesita `bookmarks`). Los marcadores ([§9.4.1](/parla/es/docs/protocol/kept-lists/#kept-list-rules)) ganan una
+`folder` opcional (un id de carpeta, de un solo nivel). `GET`/`POST
+/conversations/{c}/bookmark-folders` (`{ name, position? }`, nombre de 1 a 60
+caracteres, como máximo 20 carpetas), `PATCH`/`DELETE .../{id}` (`{ name?,
+position? }`; al borrar, sus marcadores pasan al nivel superior). Los marcadores se
+crean y se modifican con `folder` (`null` para ninguno). Las posiciones son densas por
+carpeta. Los cambios envían `bookmarks_changed`.
+
+## 9.40.9 Analíticas de administración [#admin-analytics]
+
+**Privacidad (aditiva).** La llamada necesita un token con el ámbito `admin`.
+`top_conversations` lista los canales públicos por id; las conversaciones privadas y directas (y de grupo)
+aparecen solo como dos totales, `{ conversation: null, kind: "private" }`
+y `{ conversation: null, kind: "direct" }`, nunca por id ni por nombre. Desactivar
+`member_analytics` borra las filas por miembro ya guardadas.
+
+Capacidad `analytics` (solo administradores y propietarios, `403` en otro caso). `GET
+/admin/analytics?from=&to=&granularity=day|week|month` (fechas `YYYY-MM-DD`,
+UTC; como máximo 400 días) devuelve `{ from, to, granularity, series: [{ day,
+messages: { public, private, direct }, files, storage_bytes, active_members,
+active_7d, active_28d }], top_conversations: [{ conversation, name,
+messages }], members?: [{ user, last_active, messages }] }`. El servidor mantiene
+contadores diarios actualizados en la ruta de escritura de publicaciones y subidas; nunca recorre
+mensajes para una solicitud y no registra lecturas. `last_active` es una fecha. Los agregados
+de más de 13 meses se borran. Con el ajuste `member_analytics` desactivado,
+`members` no está y solo se guardan y se devuelven agregados.
+
+Nuevos eventos duraderos: `list_updated`, `list_removed`, `list_row_comment`, `templates_changed`.
+`message_updated` también cubre los votos de encuestas (tramas construidas para cada espectador).

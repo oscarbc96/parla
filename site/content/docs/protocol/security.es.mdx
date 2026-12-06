@@ -1,0 +1,88 @@
+---
+title: "Alojamiento y seguridad"
+description: "Lo que el protocolo garantiza para el despliegue y sus consideraciones de seguridad."
+---
+
+## 14. Notas de alojamiento [#hosting-notes]
+
+Cosas que el protocolo garantiza para que funcionen los dos estilos de despliegue.
+
+**Autoalojado**
+
+- Funciona en un único origen con un prefijo de ruta, detrás de cualquier proxy
+  inverso que propague las actualizaciones de WebSocket. No se necesita DNS
+  comodín ni certificado.
+- Funciona con una autoridad de certificación privada: el cliente usa el
+  almacén de confianza del sistema operativo.
+- Funciona sin acceso saliente a internet. Las previsualizaciones de enlaces y
+  las invitaciones por correo son funciones opcionales que se degradan, no
+  requisitos.
+- http se acepta solo en loopback, así que la evaluación local no necesita
+  certificado.
+- El almacenamiento de archivos en disco no necesita un segundo servicio: las
+  URL de subida y de descarga apuntan de vuelta a la API.
+
+**Traslado y deslastre de carga**
+
+- `api_url`, `events_url`, los endpoints OAuth, las URL de subida, las
+  redirecciones de archivos y las URL de unión a llamadas pueden estar cada uno
+  en hosts distintos, así que el operador puede separar identidad, API, sockets
+  y almacenamiento, o mover el servidor a una dirección nueva cambiando su
+  documento de descubrimiento. Los clientes vuelven a leer el descubrimiento al
+  arrancar, ante una respuesta `421`, ante el código de cierre `4010` y tras
+  fallos de conexión repetidos, con el retroceso de reconexión como límite.
+- `429` con `Retry-After`, `4008` y `4010` permiten al operador deslastrar carga
+  o reiniciar el proceso sin que el cliente lo trate como un error.
+
+## 15. Consideraciones de seguridad [#security-considerations]
+
+- TLS 1.2 o posterior en todo excepto loopback. El cliente no ofrece un botón de
+  "confiar en este certificado de todos modos".
+- El token de portador se envía solo al origen de `api_url` y de `events_url`,
+  nunca en una URL ni a través de una redirección. El cliente rechaza un
+  `events_url` que no sea `wss` (loopback puede usar `ws`), y un descubrimiento
+  posterior (tras un cierre `4010` o una caída larga) solo puede moverlo al host
+  y el puerto de la dirección del servidor o al host y el puerto que nombró el
+  primer descubrimiento. "Loopback" significa el nombre exacto `localhost` o una
+  dirección que se analice como una dirección IP de un rango de loopback
+  (`127.0.0.0/8`, `::1`); un nombre que solo empiece por `127.` no es loopback.
+- Nota del cliente sobre el almacenamiento de tokens: el proveedor entrega los
+  tokens renovados a un sumidero que proporciona la aplicación. Un fallo del
+  sumidero solo se registra: los tokens en memoria siguen en uso, y el
+  `tokens_unsaved()` del proveedor pasa a `true` (nada más avisa a la
+  aplicación, y ningún evento del núcleo lo transporta). La aplicación DEBE leer
+  `tokens_unsaved()` cuando registra el proveedor y después de una renovación, y
+  pedir a la persona que inicie sesión otra vez en el siguiente arranque si los
+  tokens no se guardaron.
+- OAuth: PKCE `S256`, `state` y la comprobación de `iss` son obligatorios. Los
+  endpoints vienen de los metadatos del propio emisor, lo que evita la confusión
+  entre servidores que comparten el `client_id` público. El listener de loopback
+  se enlaza solo a `127.0.0.1`, ignora cualquier cosa que no sea un `/callback`
+  con el `state` correcto, y se cierra después de él o tras un tiempo de espera.
+- Las previsualizaciones de enlaces hacen que el servidor descargue URL elegidas
+  por los usuarios. El descargador DEBE rechazar las direcciones privadas, de
+  loopback y de enlace local (incluso después de redirecciones y de la
+  resolución DNS) salvo que el operador permita hosts concretos, y DEBE limitar
+  el tamaño y el tiempo.
+  En concreto: solo `http` y `https`; puertos 80 y 443 salvo que el operador
+  permita más; sin credenciales en la URL; resolver el nombre por sí mismo y
+  conectarse a la dirección verificada (sin una segunda resolución); rechazar
+  las direcciones de loopback, privadas, de enlace local, compartidas
+  (100.64.0.0/10), de multidifusión, no especificadas, reservadas, de
+  documentación y locales únicas, las formas IPv6 que incorporan una dirección
+  IPv4, y las direcciones del propio servidor; comprobar de nuevo en cada
+  redirección (como máximo 3); no enviar cookies ni cuerpo de petición, con un
+  agente de usuario que nombre el producto y "link preview"; limitar el tiempo
+  de toda la descarga, el tamaño de la respuesta y el tipo de contenido (HTML
+  para páginas; PNG, JPEG, GIF o WebP para imágenes).
+- El servidor autoriza cada petición y cada evento entregado; ocultar un control
+  en el cliente nunca es la forma de imponerlo.
+- `404 not_found` en lugar de `403` cuando la existencia es privada
+  (identificadores de canales privados, archivos de otros usuarios).
+- El contenido del servidor son datos: los clientes NO DEBEN ejecutar ni cargar
+  contenido remoto de campos de mensaje distintos de las URL de imágenes y de
+  archivos bajo `api_url`, y las imágenes de previsualización de enlaces a través
+  del proxy del servidor (`card.image_url` es siempre una URL del servidor).
+- El texto enriquecido no lleva HTML en ningún sitio.
+- El cifrado de extremo a extremo no está en la versión 1. Se reserva como la
+  extensión `dev.parla.e2ee`, que llevará sus propios campos ([§13](/parla/es/docs/protocol/extensions/)).

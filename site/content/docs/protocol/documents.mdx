@@ -1,0 +1,249 @@
+---
+title: "Documents"
+description: "Documents in a workspace and concurrent edits with block operations."
+---
+
+Capability `documents`. A document is a titled, shared text kept on the
+server. It either belongs to one conversation as its **channel document**
+(shown by clients as a tab; at most one per conversation) or stands alone and
+is shared explicitly. Paths are under `/v1/workspaces/{w}`.
+
+- **Object.** `{ id, title, conversation?, author, created, updated,
+updated_by, revision, size, can_edit }`; `GET /documents/{id}` adds
+  `content` and `block_meta` ([§9.10.1](/parla/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` starts at 1 and grows by one
+  on each change of the content. `size` is the stored size of the content in bytes. `can_edit` is
+  for the caller.
+- **Content.** The rich text of [§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) with one more block:
+  `checklist` `{ items: [{ inlines, checked, indent? }] }`. Headings, lists,
+  tables, quotes, code, dividers and images are the existing blocks. `card`,
+  `call` and `actions` are refused (`400`). At most 5000 blocks and
+  262144 bytes of JSON (a fixed limit of the reference server, not a setting; `413 too_large`). `title`
+  is 1 to 200 characters. A workspace holds at most 5000 documents.
+- **Who may read.** The author. For a channel document, whoever can read the
+  conversation ([§8.1](/parla/docs/protocol/conversations-and-messages/#history); bots only as members). For a standalone document, the
+  users it is shared with and the members of the conversations it is shared
+  with. Anyone else gets `404`, which does not reveal that it exists. **Who
+  may edit:** the author, and holders of an `edit` share; for a channel
+  document, the members of the conversation (not archived, [§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)). Workspace
+  owners and admins may delete any document but read only what they can
+  otherwise read.
+- **Calls.**
+  - `POST /documents` with `{ title, content?, conversation? }` returns `201`.
+    With `conversation` the caller must be a member and the conversation
+    must have no channel document yet (`409 conflict`, `detail.document` the
+    existing id).
+  - `GET /documents?scope=mine|shared|conversation&conversation=&cursor=&limit=`
+    pages summaries (no content) newest-updated first, `{ items, next_cursor }`
+    (default 50, at most 200). `mine` (default) is the caller's own
+    documents, `shared` those others shared with the caller directly or through
+    a conversation the caller is in, `conversation` the channel document and
+    the documents shared with that conversation (the caller must read it).
+  - `PATCH /documents/{id}` with `{ title }` renames (editors); the
+    revision does not change.
+  - `DELETE /documents/{id}`: the author or a workspace owner or admin;
+    `204`, with its shares and history.
+  - **Sharing** (standalone documents; the author and admins manage it, and
+    anyone who may edit it when its `share_by` is `editors`; a channel
+    document answers `400`). `GET /documents/{id}/shares` lists `{
+items: [{ id, user?, conversation?, workspace?, permission }] }`. `POST
+/documents/{id}/shares` with `{ user | conversation | workspace: true,
+permission }` (`read` or `edit`; exactly one target) returns `201`, or
+    `200` when it changed the permission of an existing share. A conversation
+    share needs the caller to be a member of it. A `workspace` share reaches
+    every member of the workspace (never a guest), at most one per document.
+    `DELETE /documents/{id}/shares/{share}` is `204`. At most 100 shares per
+    document.
+  - **Permalinks.** The object (and a list's) carries `uuid`. `GET
+/d/{uuid}` and `GET /l/{uuid}` need no sign-in, reveal nothing and
+    redirect (`302`) to `parla://d/{uuid}?origin=` and `parla://l/{uuid}?origin=`.
+    `GET /v1/permalinks/{uuid}` answers for a message `{ kind: "message",
+workspace, conversation, ts, thread_root? }`, for a document `{ kind:
+"document", workspace, document, title }` and for a list `{ kind: "list",
+workspace, list, title }`, `404` for anyone who cannot read it. A message
+    that links `{public_url}/d/{uuid}` or `/l/{uuid}` gets a `card` block built
+    for each reader when the message is read: `title`, `site` `Document` or
+    `List` and, for a list, `description` `N rows`; a reader without access gets
+    no card and no title.
+  - **Access.** The object carries `share_by` (`author`, the default, or
+    `editors`) and, for a channel document, `edit` (`members`, the default,
+    `managers` or `list`). `GET /documents/{id}/access` answers `{ share_by,
+edit?, editors? }`; `PUT /documents/{id}/access` with any of `share_by`
+    (author or admin), `edit` and `editors` (a channel document only; the
+    author, a manager of the channel or an admin; `editors` are members of the
+    channel, only with `edit: list`, at most 100) answers the same. Under
+    `managers` only the channel's managers and workspace admins edit; under
+    `list` they and the named editors edit; everyone else in the channel reads
+    (`can_edit: false`, `403` on a write). Anything else is `400`.
+- **Editing and revisions.** The two calls below replace content and are
+  guarded by the revision: every change names the `revision` the client edited
+  from, and the server accepts it only when that is the current revision;
+  otherwise it answers `409 conflict` with `detail.revision` (the current one).
+  Clients that want concurrent editing use the block operations of [§9.10.1](/parla/docs/protocol/documents/#concurrent-edits-block-operations)
+  (`POST /documents/{id}/ops`), which merge instead.
+  - `PUT /documents/{id}/content` with `{ revision, content, title? }`
+    replaces the whole body.
+  - `PATCH /documents/{id}/blocks` with `{ revision, ops }`, at most 100
+    `ops` applied in order on the block list: `{ op: "replace", index, block }`,
+    `{ op: "insert", index, block }` (`index` may equal the length) and
+    `{ op: "delete", index }`. An index out of range is `400` and nothing is
+    applied.
+  - Both return the new document (`200`) with `revision` plus one. A
+    change that produces identical content still counts as a change.
+  - `GET /documents/{id}/revisions?cursor=&limit=` lists `{ items: [{
+revision, author, created, size }], next_cursor }` newest first.
+    `GET /documents/{id}/revisions/{n}` returns one with its `content`.
+    `POST /documents/{id}/revisions/{n}/restore` with `{ revision }` (the
+    current one) makes the content of revision `n` the new current content as
+    a new revision (history is never rewritten). The server keeps the last 50
+    revisions of a document and prunes older ones in the same write; asking
+    for a pruned one is `404`.
+  - Both replacing calls and a restore keep block ids: a block equal to one of
+    the old content keeps its id and revision (identical blocks keep theirs in
+    order); a changed block keeps the id of the block it is an edit of, with
+    the new revision: in a changed stretch with as many old as new blocks they
+    pair in order, otherwise a new block takes the id of a later old block of
+    the same type that is at least half the same text. Every other block gets
+    a new id, so a concurrent `delete` or `update` of an old block never lands
+    on a block that is not an edit of it. They announce `document_updated`, not
+    `document_ops`.
+- **Search.** `GET /search/documents?q=&limit=&cursor=` finds documents by
+  title and text among those the caller can read ([§9.3](/parla/docs/protocol/files-and-search/#search): the same query rules,
+  paging and no leakage); items are `{ document, snippet }`.
+- **Events.** `document_updated { document }` (the summary, no content) goes
+  to everyone who can read the document at that moment after a create, a
+  replacement of content, a rename or a change of sharing; a client with an
+  older `revision` refetches. `document_ops` ([§9.10.1](/parla/docs/protocol/documents/#concurrent-edits-block-operations)) goes to the same people
+  after a batch of block operations. `document_removed { document }` (id) goes to anyone who could read
+  it before and cannot now (deleted, unshared, conversation left or deleted).
+  Both are durable.
+- **Presence.** `PUT /documents/{id}/presence` with `{ state, block? }`
+  (`viewing`, `editing` or `left`; `block` is the id of the block holding the
+  caret; readers only; `204`; one call per second per user and document, `429`
+  beyond; a `block` that is not a block id is `400`) sends the ephemeral event
+  `document_presence { document, user, state, block? }` to the other readers. It is not stored; a client
+  treats a state older than 30 seconds as `left`.
+- **Retention and removal.** A channel document is deleted with its
+  conversation. Under a workspace retention period ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules)), old revisions of a
+  channel document older than the period are removed with the conversation's
+  messages; the current content stays. Writes are rate limited per user like
+  message posts.
+- **Comments.** Each document has one flat thread of comments, oldest first,
+  under the same capability `documents`. Whoever can read a document may
+  comment on it. A comment is `{ id, document, author, text, mentions?, created, edited?,
+resolved, resolved_by?, resolved_at? }`; `text` is plain text of 1 to 4000
+  characters (surrounding whitespace is trimmed), and a document holds at most
+  2000 comments (`400` beyond).
+  - `GET /documents/{id}/comments?resolved=&cursor=&limit=` returns `{ items,
+next_cursor }` oldest first (default 50, at most 200); `resolved=true` or
+    `false` filters.
+  - `POST /documents/{id}/comments` with `{ text, mentions?: [user ids] }`
+    returns `201` with the comment (readers; writes share the document rate
+    limit). `mentions` names people (at most 20; plain text is never parsed) and is absent
+    from a comment that names nobody.
+  - `PATCH /documents/{id}/comments/{cid}` with `{ text }` and/or `{ resolved }`
+    returns the comment. Only the author edits the text (`403` otherwise,
+    `edited` is set). The author of the comment and the editors of the document
+    resolve it or reopen it (`resolved: false`); other readers get `403`.
+  - `DELETE /documents/{id}/comments/{cid}`: the author only; `204`. Deleting
+    the document deletes its comments.
+  - **Notifications.** A `user` inline in a document body, and a name in a
+    comment's `mentions`, make an activity item ([§9.60.1](/parla/docs/protocol/activity-and-settings/#activity)) of type
+    `document_mention` for that person if they can read the document; a new
+    comment makes a `document_comment` item for the document's author and for
+    people who commented earlier (a person already told of a mention in the
+    comment gets only that). Each item also pushes and joins the email
+    digest under the person's notification preferences ([§9.60.2](/parla/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/parla/docs/protocol/activity-and-settings/#push), [§9.8](/parla/docs/protocol/drafts-sidebar-sharing/#sharing)).
+    Access is checked again when the push is sent and when the digest is built:
+    someone removed from the channel or the share since the item was made gets
+    neither the title nor a digest line.
+    Nothing goes to people who cannot read the
+    document, to the person who made the change, or twice for a mention that
+    stays or comes back: an edit that keeps a mention does not tell again, and
+    neither does one that removes it and later restores it (the server keeps
+    who was told for each body or comment), and `PATCH` of a comment with `mentions` tells
+    only the newly named. The item is live (`activity_added`) and hidden once
+    the reader loses access.
+  - Event `document_comment { document, action, comment }` goes to everyone who
+    can read the document at that moment; `action` is `created`, `edited`,
+    `resolved`, `reopened` or `deleted` (then `comment` is `{ id, document }`).
+    It is durable.
+
+## 9.10.1 Concurrent edits: block operations [#concurrent-edits-block-operations]
+
+Capability `document_ops`, advertised with `documents` by a server that
+accepts block operations; additive. The server stays authoritative; there is no
+CRDT on the wire. A document is a list of blocks and every block has a stable
+**id** and its own **revision**: the revision of the document at which the
+block's content last changed (a move does not change it). `GET
+/documents/{id}` and the answers of the replacing calls carry `block_meta: [{
+id, revision }]`, one entry per block of `content.blocks`, in the same order.
+A document written before this existed has ids `l0`, `l1`, ... (positions) at
+its current revision until its first write; they are then kept.
+
+`POST /documents/{id}/ops` with `{ op_id, ops }` (editors only: a reader gets
+`403`, a non-reader `404`; rate limited like other document writes). `op_id` is
+the client's id of the batch, 1 to 64 of `A-Za-z0-9_-.:`. `ops` holds 1 to 100
+operations applied in order, in one transaction:
+
+- `{ op: "insert", id?, after?, block }`: a block after block `after` (the
+  start when absent). `id` is chosen by the client (so later operations of the
+  same batch can name it) or by the server; an id already in the document is
+  `400`. An `after` that no longer exists puts the block at the end.
+- `{ op: "update", id, base, block }`: replaces block `id`, which the client
+  edited from its revision `base` (from `block_meta` or from an event). A
+  `base` newer than the block is `400`.
+- `{ op: "delete", id, base? }`: deletes the block. A block that is gone is
+  skipped. With `base`, the delete conflicts when the block changed since.
+- `{ op: "move", id, after? }`: moves the block after `after` (the start when
+  absent; a missing anchor means the end; itself is `400`).
+
+**Merging.** Operations on different blocks always merge. An `update` whose
+`base` is the block's current revision replaces it. Otherwise the server reads
+the block as it was at revision `base` from the kept history (the last 50
+revisions, [§9.10](/parla/docs/protocol/documents/)) and merges the two edits with a word-level three-way merge of
+the block's JSON: edits that touch different words, even inside one text, both
+stay; edits that overlap or touch the same stretch do not merge. The merge
+is bounded, because it runs while the document is being written: a block of
+more than 32 KiB of JSON, or more than 4096 tokens on a side, is not merged
+(two edits of it from different revisions answer `overlap`), and so is a merge
+that runs past a time budget of 250 ms for the whole batch. A block made
+or changed earlier in the same batch needs no `base`.
+
+**Result.** A batch is all or nothing. Every accepted batch that changes
+something makes exactly one revision (current plus one) and one event; a
+batch that changes nothing (only skipped deletes) makes none. `200 { revision,
+applied, replayed?, document }`: `applied` are the operations as applied (ids
+filled in, `after` resolved to the block really preceding, an `update` carrying
+the merged block with `merged: true` when a merge happened) and `document` is
+the summary. Refused operations give `409 conflict` with `detail: { revision,
+conflicts: [{ index, id, reason, current?, block_revision? }] }` and apply
+nothing; `reason` is `overlap` (the edits overlap), `deleted` (the block is
+gone; no `current`), `modified` (a delete with a stale `base`) or `stale_base`
+(the revision `base` is no longer kept). `current` is the block as it is now,
+so the client can redo its edit on it and retry with `base` set to
+`block_revision`. Nothing is dropped silently: a change either lands, merged
+or whole, or is reported.
+
+**Retries.** A batch with an `op_id` already applied by the same user to this
+document (within the kept history) is not applied again: the answer is the
+first one (`replayed: true`, its `revision` and `applied`). A replay is
+recognised only while the revision that applied the batch is still kept (the
+last 50); after that the same `op_id` is a new batch.
+
+**Limits.** At most 100 operations per batch (`400`), 5000 blocks and
+262144 bytes of content after the batch (`413 too_large`, nothing
+applied); blocks are validated like any document content (`400`).
+
+**Event.** `document_ops { document, revision, author, ops }` goes to everyone
+who can read the document at that moment, durable, one per accepted batch.
+`document` is the summary at delivery, `revision` the revision the batch made
+and `ops` the applied operations. The event log keeps ids only: the
+frame is built from the batch kept with that revision, and when the revision
+was pruned a replayed event is `document_updated` instead, so a client that
+sees a `revision` other than its own plus one (or any `document_updated`)
+refetches the document. A client applies `insert`, `update` (set the block and
+its revision to `revision`), `delete` and `move` to its copy in order and sets
+its `revision`. Own batches arrive as events too.
+
+**Presence.** The ephemeral `document_presence` (above) carries the block of
+the caret; nothing of it is stored.

@@ -44,6 +44,7 @@ pub mod mcp_status;
 pub mod media;
 pub mod media_viewer;
 pub mod menus;
+mod multi_sign_in;
 pub mod nav_history;
 pub mod notifications;
 pub mod notify_controls;

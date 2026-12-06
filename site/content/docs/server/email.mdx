@@ -1,0 +1,99 @@
+---
+title: Email
+description: Outgoing mail over SMTP, and posting to a conversation by email.
+---
+
+## Outgoing mail
+
+```toml
+[mail]
+host = "smtp.example.org"
+encryption = "starttls"
+username = "parla@example.org"
+password_file = "/etc/parla/smtp-password"
+from = "Parla <parla@example.org>"
+```
+
+With `mail.host` and `mail.from` set, the server sends invitations, sign-up
+verification codes, password reset links, missed-activity digests, export
+links and the confirmation of an email address change over SMTP. Without
+`mail.host`, the features that need mail are off; for example, people cannot
+change their own email address, because the new address must confirm it.
+
+- `mail.encryption` is `starttls` (default, port 587), `tls` for implicit TLS
+  (port 465) or `none` (port 25) for a trusted local relay only; `none` refuses
+  `mail.username`. `mail.port` overrides the port.
+- Mail is never sent inside a request: it is queued, delivered in the
+  background and retried with a growing delay, five attempts at most. A
+  permanent refusal (a `5xx` answer) is not retried.
+- Each address gets at most `mail.per_recipient_per_hour` messages an hour
+  (default 10).
+- Mail is in English, Spanish or Catalan: the recipient's own language, else
+  the organisation's default language.
+
+`parla-server doctor` checks the shape of the mail settings and never
+connects. To test delivery, send one message now and see the error if it
+fails:
+
+```sh
+parla-server admin test-mail you@example.org
+```
+
+## Posting by email
+
+People can create a forwarding address for a conversation and post to it by
+email. The server does not listen on port 25: your mail system receives the
+mail for one domain and hands each message to the server over HTTP.
+
+1. Pick a domain for the addresses (for example `mail.example.org`) and point
+   its MX record at your mail system. Set `inbound_mail.domain` to it and
+   `inbound_mail.secret` to a random string of at least 32 characters
+   (`inbound_mail.secret_file` reads it from a file). Both together turn the
+   feature on. Keep the secret out of the mail system's logs.
+
+   ```toml
+   [inbound_mail]
+   domain = "mail.example.org"
+   secret_file = "/etc/parla/inbound-mail-secret"
+   ```
+
+2. For every message accepted for that domain, have the mail system send
+   `POST {public_url}/v1/inbound/mail` with the raw message as the body
+   (`Content-Type: message/rfc822`) and two headers: `X-Parla-Inbound-Secret`
+   with the secret, and `X-Parla-Envelope-To` with the envelope recipient (the
+   SMTP `RCPT TO`). The envelope header is required; the `To` and `Cc` headers
+   are never used. Any mail filter or pipe transport that can run `curl` does
+   this. Use HTTPS: the secret is the whole credential.
+
+   ```sh
+   curl --fail -X POST https://chat.example.org/v1/inbound/mail \
+     -H 'Content-Type: message/rfc822' \
+     -H "X-Parla-Inbound-Secret: $SECRET" \
+     -H "X-Parla-Envelope-To: $RECIPIENT" \
+     --data-binary @message.eml
+   ```
+
+3. Handle the answers. The server answers `202` to every well-formed message,
+   delivered or dropped, so the hand-off cannot reveal which addresses exist.
+   It answers `401` for a wrong secret, `413` above
+   `inbound_mail.max_message_bytes` (10 MiB by default), `400` for something
+   that is not a message or has no envelope header, and `503` with
+   `Retry-After` when storage fails: keep the mail and retry. A retry is safe,
+   because a repeat of the same `Message-ID` is dropped. Retry only on `5xx`
+   and connection failures.
+
+What the server does with the mail:
+
+- Mail from the server's own sending address, mail marked `Auto-Submitted`
+  (other than `no`) and bulk or list mail (`Precedence`) is dropped, so a
+  forwarding address cannot loop with a mailing list or an auto reply.
+- Each address is limited by `rate_limits.inbound_mail_burst` and
+  `rate_limits.inbound_mail_per_minute`; mail over the limit is dropped, not
+  queued.
+- Only the sender's address is shown. HTML is reduced to text and never
+  rendered; a long body is shortened in the message and the full text is
+  attached. Attachments count against the file quota like any upload.
+- Addresses are stored only as hashes, so a lost address cannot be read back:
+  revoke it and create another. People can create up to ten addresses an hour.
+- The workspace setting `email_posting` (`off`, `admins` or `members`, default
+  `members`) controls who may create addresses.

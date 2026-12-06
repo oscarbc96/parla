@@ -62,6 +62,69 @@ pub struct NativeCallJoin {
     pub turn_control_url: Option<Arc<str>>,
 }
 
+/// How a client reaches a call's media relay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayTransportKind {
+    /// WebTransport over QUIC: tried first when listed.
+    WebTransport,
+    /// WebSocket: always available.
+    WebSocket,
+}
+
+/// One way to reach the relay, with its single-use ticket.
+#[derive(Debug)]
+pub struct RelayTransport {
+    pub kind: RelayTransportKind,
+    pub url: Arc<str>,
+    /// Sent as the first message of the connection; secret and single use.
+    pub ticket: SecretText,
+}
+
+/// What a native client needs to join a call's media through a packet relay
+/// (the server forwards each participant's packets to the others). Neutral:
+/// a provider maps its own join answer onto it. Tickets are single use and
+/// short-lived, so a reconnect asks the provider for a new join.
+#[derive(Debug)]
+pub struct RelayCallJoin {
+    pub call_id: Arc<str>,
+    /// This user's identity on the relay (how the others see their media).
+    pub user_id: Arc<str>,
+    /// In order of preference.
+    pub transports: Vec<RelayTransport>,
+    /// Most this participant may send, kbit/s.
+    pub max_bitrate_kbps: u32,
+    /// The relay's close codes that mean "come back with a fresh join" (the
+    /// server is restarting or draining), not that the call is over. The
+    /// provider fills them from its protocol; every other application close
+    /// code is final.
+    pub reconnect_close_codes: Vec<u16>,
+    /// End-to-end encryption of the call's media; `None` when the provider
+    /// has none (the engine then sends and plays nothing).
+    pub e2ee: Option<crate::CallE2eeJoin>,
+    /// This person's role at the join (`Panelist` in a meeting).
+    pub role: crate::CallRole,
+    /// Roles, the audience, hands, questions and summed reactions of a
+    /// webinar, from the provider's event connection; `None` in a meeting
+    /// (or on a provider without webinars).
+    pub signals: Option<crate::CallSignals>,
+}
+
+/// What a person may turn on in a call beside the microphone. A call takes
+/// a limited number of each, so the provider is asked first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CallMedia {
+    Camera,
+    Screen,
+}
+
+/// The provider's answer to turning a camera or screen on (or off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallMediaAnswer {
+    Allowed,
+    /// The call already has as many cameras (or screens) on as it takes.
+    Full,
+}
+
 /// The provider's call page and the rules the window enforces on it.
 #[derive(Debug)]
 pub struct CallSurface {

@@ -21,6 +21,9 @@ exclude = List(
   // Verbatim upstream texts.
   "LICENSE",
   "CODE_OF_CONDUCT.md",
+  // A patch's blank context lines and a schema snapshot keep their exact bytes.
+  "apps/server/guest-page/patches/*.patch",
+  "apps/server/tests/fixtures/schema/sqlite.txt",
 )
 
 local steps_all = new Mapping<String, Step> {
@@ -61,6 +64,14 @@ local steps_all = new Mapping<String, Step> {
     check = "mise run mobile:bridge-stamp -- --check"
     fix = "mise run mobile:bridge-stamp"
     stage = List("apps/ios/bridge.sha256", "apps/android/bridge.sha256")
+  }
+  // The server releases independently, and release-please sees only apps/server:
+  // the stamp there hashes every other input of the server build (scripts/server-input-stamp.ts).
+  ["server_stamp"] {
+    glob = List("apps/server/**", "crates/server/**", "crates/core/protocol/**", "crates/core/call_crypto/**", "scripts/server-input-stamp.ts")
+    check = "mise run server:stamp-check"
+    fix = "mise run server:stamp"
+    stage = List("apps/server/inputs.sha256")
   }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
   // hk when no matching file is staged or listed. No builtin does this.

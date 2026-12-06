@@ -1,0 +1,966 @@
+# Operations
+
+Running `parla-server` on one machine: first start, backups, upgrades, reverse
+proxy and TLS, the data directory, shutdown and monitoring. Keys are in
+`configuration.md`.
+
+## First start
+
+```sh
+parla-server init --public-url https://chat.example.org
+parla-server doctor
+parla-server admin create-owner --handle ada --email ada@example.org --password-file ./pw
+parla-server serve
+```
+
+`init` writes `parla-server.toml` (mode 0600) and creates the data directory
+(mode 0700). `create-owner` needs the server stopped: it takes the data
+directory's process lock and refuses when another process holds it. You can
+also skip it, start the server and open `/setup` with the setup token printed
+in the log.
+
+Recovery from the command line (server stopped; the CLI needs no borrowed actor
+and none of the account rules, so it also reaches organisation owners and the
+primary owner of a workspace):
+
+```sh
+parla-server admin reset-password ada --password-file ./pw   # new password, all access ends
+parla-server admin reset-second-factor ada                    # removes the factors, all access ends
+parla-server admin deactivate ada [--undo]                    # in every workspace
+```
+
+Each of these ends the account's browser sessions, devices and tokens (with
+their push registrations) in the same write as the change. Deactivating the
+last active organisation owner is refused.
+
+## Data directory layout
+
+```text
+parla-data/                 0700
+  parla-server.lock         process lock (serve, migrate, restore, admin)
+  org.db                   the organisation's SQLite database (WAL mode)
+  org.db-wal, org.db-shm   SQLite's journal; never copy these by hand
+  files/                   uploaded files, content-addressed (blobs/ab/<sha256>), tmp/
+  preview-images/          link-preview images fetched by the server (a cache)
+```
+
+Back up the directory with `parla-server backup`, not with a file copy, unless
+the server is stopped.
+
+## Backup
+
+```sh
+parla-server backup /backups/parla-2026-11-20            # databases and blobs
+parla-server backup /backups/parla-2026-11-20 --blobs list   # databases, blob list only
+parla-server backup /backups/parla-2026-11-20 --blobs skip   # databases only
+```
+
+- The databases are copied with SQLite's online backup API: consistent, and
+  safe while the server is serving (writers are never blocked for long). Each
+  copy is checked with `PRAGMA integrity_check`.
+- `manifest.json` records the format, version, schema level, size and SHA-256
+  of every database and which blob directories were included.
+- Blobs are immutable and named by their hash. With `--blobs copy` they are
+  copied after the snapshot, so every file the snapshot refers to is there.
+  With `--blobs list` the bytes are not copied; `blobs.list` lists path and
+  size so a file-level tool (rsync, a snapshotting filesystem, an object
+  store's versioning) can carry them.
+- The target must not exist or must be empty, and is created with mode 0700.
+
+A sensible schedule is daily with 30 days of retention, and a copy kept on
+another machine. Test a restore from time to time.
+
+## Restore
+
+```sh
+parla-server restore /backups/parla-2026-11-20             # into an empty data dir
+parla-server restore /backups/parla-2026-11-20 --force     # replace what is there
+```
+
+Restore checks every database against the manifest (a damaged backup is
+refused), takes the process lock (a running server refuses it), refuses a
+data directory that is not empty unless `--force`, then rotates the log epoch:
+connected clients see a reset and reload, because the history they hold may no
+longer match. With `--blobs list` or `skip` backups, put the blobs back under
+`files/` before starting.
+
+## Upgrade
+
+1. `parla-server backup` the current data.
+2. Replace the binary and restart. Migrations run at start.
+3. `parla-server migrate --check` tells you beforehand: exit 0 current, 4
+   pending, 1 when the database is newer than the binary.
+
+Patch and minor versions are backwards compatible on disk within a major
+version. A database written by a newer binary is refused (compatibility
+level); downgrading means restoring a backup taken before the upgrade. With
+`serve --no-migrate` the server refuses to start when migrations are pending,
+for deployments that want to run `migrate` as a separate step.
+
+
+## Deleting a workspace
+
+An organisation owner (or the workspace's primary owner) deletes a workspace
+with `DELETE /v1/admin/workspaces/{w}` after proving who they are again, or on
+the command line (server stopped) with `parla-server admin delete-workspace <id>`.
+Never the organisation's last workspace. The workspace is refused at once by
+every route, socket, token, webhook, inbound mail address and job; its members
+are set aside (so the people whose only workspace it was lose their sessions and
+tokens), and exports and the retention jobs skip it. For seven days (the grace
+period) `POST /v1/admin/workspaces/{w}/restore`, or `parla-server admin
+restore-workspace <id>`, brings it back with its members and roles; jobs that
+came due meanwhile (a scheduled post, a reminder) run within an hour of the
+restore. The people who lost their sessions sign in again.
+
+Seven days after the deletion the `ws_purge` job (heavy class) removes every
+row of the workspace in bounded batches: one run deletes at most 5 000 rows in
+one transaction, queues itself again until nothing is left, and the last run
+removes the workspace row. Its files' blobs are queued for removal as their
+rows go; a blob that a file of another workspace also holds stays. A run may
+be interrupted between batches: the workspace stays marked deleted and the
+next run carries on where the last one stopped. After that nothing can bring
+it back. A very large workspace takes several short transactions instead of
+one long one. The deletion and the purge are written to the log
+(`workspace_deleted`, `workspace_restored`), not to the archive.
+
+### Upgrading profile field values (schema 37 and 38)
+
+Custom profile field values move from one per-person map to one value per
+workspace, member and field. The upgrade copies a value to every workspace that
+defines the field and has the person as a member. It copies text, number and
+boolean values (a number or boolean becomes its text, whole numbers without a
+fraction: `1e3` is stored as `1000`, `1.50` as `1.5`, the same on SQLite and
+PostgreSQL; a number written with many digits keeps the digits it was written
+with: the upgrade copies the JSON text, not a rounded value). It drops what cannot be a field value: objects, arrays and nulls,
+and values of fields no workspace defines. The old map is cleared afterwards.
+Take a backup first if you need the old map.
+## Reverse proxy and TLS
+
+The server speaks plain HTTP. Terminate TLS (1.2 or newer) at a reverse proxy
+and set `server.public_url` to the address clients use. Requirements:
+
+- **WebSocket upgrade** for `/v1/workspaces/{w}/events`: pass `Upgrade` and
+  `Connection` headers and use a read timeout longer than the server's
+  keepalive interval (a few minutes at least).
+- **Path prefix.** With `public_url = "https://chat.example.org/parla"` the
+  server answers under `/parla` and also at the root, so the proxy may keep or
+  strip the prefix. Do not rewrite other paths.
+- **Request bodies.** Allow uploads up to your file limit (`limits` in
+  discovery) and do not buffer them to disk if you can avoid it.
+- **Do not cache** `/v1/` responses. Pass `X-Request-Id` through unchanged.
+
+Caddy:
+
+```text
+chat.example.org {
+    reverse_proxy 127.0.0.1:8085
+}
+```
+
+nginx:
+
+```text
+location /parla/ {
+    proxy_pass http://127.0.0.1:8085;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+    client_max_body_size 100m;
+}
+```
+
+A load balancer that drains a process works with the server's close code
+`4010`: sockets closed with it reconnect and resume by `seq`.
+
+## Shutdown
+
+`SIGTERM` and `SIGINT` start a drain: `/readyz` turns to `503` (so a load
+balancer stops sending traffic), the listener stops accepting, every event
+socket is closed with code `4010` ("going away", clients resume elsewhere),
+and in-flight requests get `server.drain_seconds` to finish. The exit status
+is 0 after a clean stop.
+
+## Monitoring
+
+- `GET /healthz`: the process is up.
+- `GET /readyz`: the process is ready when its default organisation's
+  database answers and migrations are current (or, for a resolver with no
+  default organisation, when at least one organisation is); `503` while
+  draining. An organisation that is not ready among several does not make the
+  process not ready: the body then lists `organisations_failing` (a count) and
+  `failing` (up to 20 ids), and the `parla_organisations_failing` gauge counts
+  organisations whose storage did not answer the last scrape.
+- `GET /metrics`: Prometheus text; see `configuration.md` for how to expose it.
+  Series: `parla_http_requests_total{route,status}`,
+  `parla_http_request_duration_seconds` (histogram by route template),
+  `parla_open_sockets`, `parla_events_appended_total`, `parla_fanout_queue_depth`,
+  `parla_slow_consumer_cuts_total`, `parla_db_busy_total`, `parla_blob_bytes`,
+  `parla_jobs_pending`, `parla_organisations_failing`, `parla_job_runs_total`, `parla_job_failures_total`,
+  `parla_auth_failures_total`, `parla_security_events_total{event}`,
+  `parla_link_previews_attached_total`, `parla_draining`. Labels are route
+  templates and status codes only; there are no ids.
+- Logs on standard error, text or JSON. Request lines carry a request id that
+  is also returned in `X-Request-Id`, so a user's report can be matched to a
+  line. Logs never contain message text, file names, tokens, email addresses or
+  query strings.
+
+`parla-server doctor` checks the configuration, directory permissions, database
+integrity and migration level, blob store, clock and public URL, and exits
+non-zero when something is wrong.
+
+## PostgreSQL storage and object storage
+
+`blobs.backend = s3` keeps file contents in any S3-compatible object store
+(`blobs.s3_*`); encryption at rest applies on top, with the same keys. Run
+`parla-server doctor` to check that the bucket answers and the credentials are
+accepted.
+
+`storage.backend = postgres` (`storage.postgres_*`) keeps the organisation's
+database in PostgreSQL 15 or newer instead of a SQLite file. It is a storage
+option for one server process: every feature works on it, full-text search
+uses `tsvector` columns with GIN indexes, and every write takes one
+transaction-scoped advisory lock so `seq` stays gapless and `ts` increases,
+exactly as SQLite's single writer does. `parla-server migrate` and
+`parla-server doctor` work on both back ends; the schema is migrated under a
+session lock when `serve` starts, unless you pass `--no-migrate`.
+
+Backup and restore of a PostgreSQL database use the database's own tools
+(`pg_dump` and `pg_restore`, or physical backups); `parla-server backup` and
+`restore` handle the SQLite file and the files directory only, and `doctor`
+says so. `parla-server export` and `import` (the portability format) work on
+both back ends and move an organisation between them.
+
+The server runs as one process per organisation; two processes on one
+database, and two SQLite instances on one file, are not supported. A process
+still drains with close code `4010` (see Shutdown).
+
+## Link previews
+
+The server fetches the links users post, so it has outbound network access by
+design. Previews are optional: set `previews.enabled = false` for a server
+with no outbound access. The fetcher never connects to private or loopback
+addresses unless you name the host in `previews.allow_hosts`. See
+`configuration.md`.
+
+## Several organisations in one process
+
+An embedding that serves several organisations through the resolver seam
+(`OrgResolver`) must implement `resolve`, `resolve_id`, `org_ids` and
+`public_url` together: the defaults of the last three only suit one
+organisation. At start the server checks that they agree (every listed id
+resolves by id, the default organisation is listed, each organisation has its
+own public URL) and refuses to start with a message naming the mismatch.
+
+What is per organisation then: the mail recipient counters (at most 10,000
+recipients and 256 organisations are tracked; the least recently used
+organisation's counters are dropped first), the request rate-limit buckets
+(keyed by organisation, the client address before the credential; the
+smaller per-feature buckets, such as public file links, link previews of
+blocks, reminders for others and inbound mail, are keyed by organisation too,
+so an address or person that uses up a limit on one organisation is not
+refused on another. All buckets share one table of `rate_limits.cap` entries,
+evicted as before, idle buckets first and then the least recently used), a share of
+the password hashing places (half of them each when several are served), the
+cookie path (the path of the organisation's public URL), the first-run setup
+token (a configured `setup_token` only for the default organisation), and the
+next-due time of scheduled jobs (ready organisations take turns; one whose
+storage fails is logged and skipped with its own backoff, the others keep
+running). Link previews, pushes and event deliveries share one rule for the
+server's own hosts: every organisation's public host is never fetched.
+
+## Encryption at rest
+
+Off unless `encryption.master_key` is set (`doctor` says which). With a key,
+the server encrypts uploaded files on disk, seals the secrets it must read
+back (the authenticator-app secret of a user) and adds a pepper to password
+hashes. The database file itself (message text, names, the search index) is
+not encrypted by the server: use an encrypted volume for that.
+
+1. Make a key and keep it outside the data directory, with a copy somewhere
+   else. Without it the files cannot be read.
+   `head -c 32 /dev/urandom | base64 > /etc/parla/master.key; chmod 600 /etc/parla/master.key`
+2. Set `encryption.master_key_file = "/etc/parla/master.key"` (or
+   `PARLA_SERVER_ENCRYPTION_MASTER_KEY_FILE`).
+3. Existing data: with the server stopped, run `parla-server admin rotate-key`.
+   It seals the plaintext secrets, encrypts the files written before the key
+   existed and vacuums the database so the old plaintext is gone from the
+   file. Until then both kinds are read as they are (`doctor` shows the mix),
+   and password hashes are upgraded one by one at the next sign-in.
+
+Back up the key separately from backups of the data: a backup holds the
+encrypted files and the wrapped data keys, and is useless without the key.
+
+**Rotating the master key.** Put the new key in `encryption.master_key` and
+the old one in `encryption.previous_master_keys`, stop the server and run
+`parla-server admin rotate-key`. It re-wraps the data keys (a few rows) under
+the new key and rewrites no file. Then remove the old key from the
+configuration. `--new-data-key` also starts a new data key generation: new
+files and secrets use it, old ones are still read with theirs.
+
+A wrong or missing key stops the server at start with an error that names
+the setting and never prints a key.
+
+## Calls
+
+`media.relay = true` turns calls on with the server's own media relay: a
+call's audio and video pass through this process, between the people of that
+call only, and nothing is stored or recorded. The relay is part of the
+builder's `Part::Media`, so a process can leave it out. Read this before
+turning it on.
+
+- **The server cannot read the media.** Media is encrypted in transit (TLS 1.3
+  on both transports) and end to end: every frame is sealed with SFrame under
+  keys the people in the call agree with MLS (protocol section 9.5.3, design
+  `docs/specs/2026-11-27-call-e2ee-design.md`), so the relay forwards packets
+  it cannot open. There is no recording and no transcription.
+- **Transports.** WebSocket is always on and rides the main listener: the
+  proxy must pass the upgrade for `/v1/media/{call}` as it does for the event
+  socket, with a read timeout longer than a quiet call. Media over TCP
+  suffers under packet loss, so it is the fallback. WebTransport (HTTP/3 over
+  QUIC) is the primary transport: set `media.webtransport_listen` to a UDP
+  address and open that UDP port in the firewall; the reverse proxy does not
+  carry it. It needs a certificate clients trust: point `media.tls_cert_file`
+  and `media.tls_key_file` at the files the proxy uses (the server terminates
+  TLS itself on that port). The files are read again when they change; the
+  check happens when a client connects, so the first client after a renewal
+  may still be shown the old certificate. Without them WebTransport is off and
+  the join answer lists WebSocket only. If the files cannot be read at start
+  the server says so and runs without WebTransport.
+- **Bandwidth.** Without simulcast every camera is sent to every other person,
+  so traffic grows with the square of the video senders. The defaults (50
+  people, 9 cameras, 2 screen shares, 2,500 kbit/s per sender) allow a large
+  call to move about a gigabit a second. Set `media.call_bitrate_kbps` and
+  `media.org_bitrate_kbps` to bound the total; over a cap, video is dropped
+  before audio and a new camera or screen share is refused with `409`.
+- **Memory.** A session holds an outgoing queue of at most 64 packets
+  (`1 MiB` each at most). A receiver that cannot keep up loses packets, never
+  memory: the queue does not grow. Rooms and sessions exist only while people
+  are connected.
+- **Ghost participants.** A person whose last media connection has been gone
+  for twenty seconds has left the call, so a crash or a closed lid does not
+  leave them in it. A call with no one left ends. The deadline is one armed
+  sleep to the earliest pending departure; with none pending there is no timer.
+- **Access.** Leaving a call or its conversation, deactivating an account, ending
+  a session or token, and ending the call close the media connections at once.
+  A restart of the server drops every connection; clients reconnect with a new
+  join. A person who was in a call at the restart and never reconnects stays
+  listed in it until they leave or the call ends.
+- **Logs.** The ticket travels in the first message (or the address of a
+  browser client); the media route's query string is never logged, and
+  neither media nor tickets are written to any log.
+- **Pointers and remote control.** Shared cursors and remote control
+  during a screen share (capability `call_control`, protocol section 9.5.4)
+  ride the relay as sealed packets like the media: the server cannot read
+  them, forwards them between the call's members only (never to or from a
+  guest), and drops plain ones, ones over 1 KiB and more than 60 a second per
+  person.
+- **Webinars.** A webinar (capability `call_webinars`, protocol section
+  9.5.5) is one relay call whose audience only receives: attendees send no
+  media, so the relay's cost is the stage's traffic plus one outgoing copy
+  per attendee. The stage keeps `media.max_people`; the audience is held to
+  `media.webinar_attendees` (default 500, at most 900). The relay's
+  `no_right` count rises when an attendee's client sends media anyway. Who
+  may start one is the workspace setting `call_webinars`; questions are
+  stored with the call and deleted with it.
+
+### Guest links and the join page
+
+Guest links (a person without an account joins one call from
+`<public_url>/call/<code>`) need the relay and the join page, a WebAssembly
+bundle built on the upstream browser library `videocall-client` and embedded
+in the server binary. A server built without it has no guest links: no
+`call_guests` capability, `422 unsupported` on the link and guest routes, and
+the address answers `404` with "Guest links are not available on this
+server".
+
+Building it needs the `wasm32-unknown-unknown` Rust target, `git` and network
+access the first time:
+
+```sh
+mise run server:guest-page                  # writes apps/server/guest-page/dist
+cd server && cargo build --release -p parla_server --features guest-page
+```
+
+The task installs the `wasm-bindgen` CLI of the version both lockfiles use
+(through mise), fetches the upstream source at the pinned tag
+`videocall-client-v6.0.1` into `apps/server/guest-page/.upstream/` (for the three
+workers the library loads: the NetEq audio worker, the video decoder worker
+and the microphone encoder worklet), checks every dependency of the page and
+of the workers with `cargo deny` against `apps/server/guest-page/deny.toml`, and
+builds in release mode (`PARLA_GUEST_PAGE_PROFILE=dev` for a quicker,
+slower-running bundle). `PARLA_GUEST_PAGE_DIST` points the server build at
+another directory. The bundle is about 3 MB.
+
+What the page is allowed to do:
+
+- Its Content-Security-Policy allows scripts only from this server (plus
+  WebAssembly, and `blob:` for the audio worklets the library and the Safari
+  capture polyfill build; workers load from the server only), no
+  inline script, and connections only to the guest routes, the media relay
+  (WebSocket and, when on, WebTransport) and its own assets, not to the rest
+  of the origin. It sets no cookie and its requests send none, so the
+  sign-in cookie (`HttpOnly`, on the same path) is out of its reach.
+- Assets live under `/call/assets/` with a content hash in the name and are
+  cached for a year (`immutable`); the page itself is `no-store`.
+- Two files keep fixed names at the **root of the site**, because the
+  upstream library fetches them there: `/mic_encoder_worklet.js` and
+  `/mic_encoder_bg.wasm` (revalidated with an `ETag`). With a path prefix in
+  the public URL, the reverse proxy must pass these two root paths to the
+  server as well.
+- Browsers: current Chrome, Edge, Brave and Safari. The page checks for
+  WebCodecs, audio worklets, camera access and a native
+  `MediaStreamTrackProcessor` (on the page or, as in Safari, in a worker);
+  where one is missing, as in Firefox, it says which and asks for another
+  browser. Without WebTransport it uses WebSocket.
+- Upstream's own encryption stays off; the page seals and opens frames with
+  the call's SFrame keys through its frame-crypto hook, so guest media is end
+  to end encrypted like everyone's (above).
+
+#### Guests on the same origin (owner decision)
+
+The join page lives on the same origin as the sign-in, consent, setup,
+invitation, reset, sign-up and passkey pages. Its policy keeps its own
+requests away from them, but a compromised page bundle could still open one
+of them in a new window. The owner decided (2026-11-28) to keep one origin
+and harden the account pages rather than give `/call/*` an origin of its
+own; serve everything from the public URL.
+
+What the binary does:
+
+- The account pages send `Cross-Origin-Opener-Policy: noopener-allow-popups`
+  and the join page `same-origin`: a window the join page opens never keeps
+  a handle on an account page, in any browser with that header (Chrome,
+  Edge, Firefox, Safari 15.2 and later).
+- The account pages refuse (`403`, "Open this page directly") a request that
+  looks opened by a script of this site without a click (same-origin, no
+  `Sec-Fetch-User`, no same-origin `Referer`), one whose `Referer` is the
+  join page, a frame or embed, and a form post whose `Origin` is not the
+  public URL's. They send `Referrer-Policy: same-origin` (so their own posts
+  carry an `Origin`), `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+- A reverse proxy must pass the browser's `Origin`, `Referer` and
+  `Sec-Fetch-*` headers unchanged, and the public URL must be the address
+  browsers use: a post whose `Origin` differs from it is refused.
+- What it does not stop: a script that opens an account page inside the
+  user's own click, in a browser without the opener header. Only a separate
+  origin would close that; it is not supported (owner decision above).
+
+- No analytics. Upstream's NetEq worker would forward its logs to Matomo
+  (`matomo-logger`); the build task removes that from the worker's features
+  and fails if the word appears anywhere in the bundle. The page's library
+  logs go to the browser console only: warnings by default, everything from
+  debug with `?debug` after the address.
+
+`mise run server:conformance` builds without the feature, so its two guest
+checks are skipped there; they run against a server built with it.
+
+`mise run server:guest-page-smoke` (outside the default gates; needs the
+bundle) starts a server with the page and the relay on a temporary data
+directory and drives headless Chromium through Playwright (bun, and
+Playwright's own Chromium, downloaded once): two admitted guests must see
+each other's video drawn and decode each other's audio, a denied guest is
+told so, and leaving and the call's end show their messages.
+`SMOKE_VERBOSE=1` prints every console line of the pages and their workers.
+
+## Process parts and outbound work
+
+A process can leave parts out (`Part::Jobs`, `Part::Delivery`, ...). With
+`Delivery` left out, no outbound delivery runs there: event-subscription
+deliveries and push notifications wait in the job queue (they are looked at
+again an hour later, so a process that runs `Delivery` picks them up), and a
+workflow's outbound `webhook` step fails with `delivery_off`. With `Jobs` left
+out, nothing in that process runs scheduled messages, reminders, workflows on a
+schedule or retention; when retention is configured the server prints a warning
+once at start so this is never a silent no-op.
+
+## Push waits for the desktop
+
+A push for a person who is active on a desktop does not go at once. Clients
+send the socket frame `active`; the server keeps one last-active time per
+device (table `device_activity`, at most one write per 30 seconds per device,
+rows removed when the device is revoked). The push job, when it first runs,
+either sends (no connected desktop socket, presence set to away, the member's
+`mobile_after_idle_minutes` is 0, or no desktop ever reported activity) or
+moves itself to last activity plus that many minutes (default 1; 0, 1, 2, 5,
+10 or 30) and records the activity it saw. At the new due time it sends only
+if no desktop reported activity since and the message is still unread, not
+deleted and readable. A phone whose own socket reported activity in the last 30
+seconds gets no push. A device with a push registration counts as mobile. There
+is no timer and no polling: the wait is the job's due time, so the usual
+`jobs` limits and the process parts apply.
+
+Activity does not prove the message was seen, so a held push whose desktop was
+used again is held once more, until the last activity plus the member's setting
+(read again when the job fires), and still needs the message to be unread. A
+push is given up 24 hours after its first hold. While a push is held, the next
+`active` frame of the member's desktop is written even inside the 30 second
+window: the wake-up is counted per organisation (one organisation holding
+pushes does not make the sockets of another write), and the check reads the
+indexed column `jobs.held_user`, set when a push is held (a push held before
+the upgrade gets it at its next hold). Only session devices record activity (not personal or app tokens); the
+rows go with the device, when the person is deactivated and in the sign-in
+housekeeping.
+
+## Idle away and `@here`
+
+A person with an event socket is shown away after ten minutes without an
+`active` frame (see "Push waits for the desktop" for the frame). It is one job
+of kind `idle_away` per person (dedupe key `idle_away:<user>`), queued when a
+socket opens (when none is queued) and moved to ten minutes ahead by every
+`active` frame the server writes; when it runs it looks at the latest report of
+any of the person's session devices and either tells the presence source the
+person is idle or moves itself to the time they would be. There is no timer
+per socket and no polling. The presence source (`PresenceSource::idle_changed`)
+keeps the idle flag in memory next to the socket state; an idle person is not
+active, so `@here` skips them, as it skips people away by their own setting
+(`@channel` and `@everyone` are not changed). The job is urgent class.
+
+## Pushes for rings, reminders, saved items and lists
+
+Besides messages and documents, a phone gets a push for a call ring, a
+personal reminder that fired, a saved item that came due and the list items
+`list_assigned`, `list_due`, `list_comment_mention` and `list_row_changed`.
+They are `push` jobs, one per device, under the same checks as a message
+(do-not-disturb, level, schedule, the privacy setting, the idle wait of the
+desktop). Items wait 3 seconds and are skipped once read; a ring is queued at
+once and removed with the ring. A firing personal reminder is also an activity
+item (`reminder_due`, the reminder in `activity.reminder`) counted as
+unread until seen.
+
+## Deleted workspaces
+
+A workspace in its seven day period takes no new members: invites to it answer
+`410` until a restore, and adding a member is refused. The primary owner who
+deleted it can restore it. At the purge each job is asked which workspace it
+belongs to (scheduled sends, reminders, polls, deliveries, calls, workflow runs
+and schedules, file text extraction, lists, pushes); the ones that do are
+removed. The last live workspace cannot be deleted; an archived workspace is
+still a workspace for that rule.
+
+## Guest end dates, recurring exports and the settings of batch D2
+
+None of these has a configuration key; they are workspace settings and
+requests (protocol 9.60.7).
+
+- **Guest end dates.** A guest invite may carry `guest_expires`, and an admin
+  may set it on a guest. One `guest_expire` job per guest is armed for that
+  moment (urgent class); it removes the guest from the workspace, ends their
+  access when that leaves them in none, and does nothing for a person who was
+  made a member or got a later date. The first request after the date is
+  refused even before the job runs. No timer scans the members.
+- **Recurring exports.** `POST /v1/workspaces/{w}/export-schedules` makes the
+  workspace export (public data) recur daily, weekly or monthly. One
+  `export_schedule` job per schedule is armed for its next run; a run inserts an
+  ordinary export of the creator (heavy class, same daily limit of three per
+  workspace, skipped while another export of the creator runs), arms the next
+  run, and deletes the results beyond the schedule's `keep` (1 to 30, default 7)
+  with their archives. Scheduled results are not removed by the seven day rule;
+  they leave with the schedule's retention, or age out like any export once the
+  schedule is deleted. A schedule ends when its creator is no longer an owner or
+  admin of the workspace. Disk use is up to `keep` archives per workspace.
+- **Calls off.** The workspace setting `calls_enabled` and a channel's
+  `calls_allowed` end the calls they cover when turned off.
+- **Mail.** An invite note and the confirmation code of an own email change
+  go through the configured mail server; changing an own address needs it.
+  Changing the address ends the person's other devices, personal tokens and app
+  grants at confirmation.
+
+## Job classes and exports
+
+The scheduler runs five classes of job, each in its own loop with its own
+limit on jobs running at once: urgent (call rings, scheduled sends,
+reminders, idle away, poll closes, guest end dates and export schedules; 4), delivery (push, mail, subscription deliveries;
+4), heavy (exports, workflow runs; 2), text (reading uploaded files for
+search; 1) and housekeeping (trimming, retention, unknown kinds; 1). A long
+export therefore never delays a call ring or a scheduled send, and a burst of
+uploads never takes a slot from exports or workflow runs. A running job extends its 60-second lease about every 20
+seconds, so a job that takes longer than that is not started twice. Each claim
+has its own token: a run whose lease lapsed cannot finish or fail the run that
+took the job over, and is stopped when its heartbeat finds the claim gone
+(the log says `lost its claim`). If the job table cannot be read, the loop
+tries again after a second, then two, up to a minute, and logs the error.
+
+A finished export archive is stored in the blob store (by default the
+`files` directory of the data directory, or the S3 bucket when configured),
+not under `exports/`. That directory is scratch space where the archive is
+assembled; it is empty when no export is running. An archive is removed
+after seven days, and downloads stream from the blob store. Archives are kept
+apart from uploaded files (`archives/` in the files directory or under the S3
+prefix) under names of their own, so expiring an archive never touches a file
+and the file sweep never touches an archive. On S3 a large archive is
+uploaded in parts straight to its final name; the part size grows with the
+archive so that 10 000 parts are enough for the 256 GiB limit.
+
+## Reading uploaded files for search
+
+`parla-server` reads the text out of uploaded files (plain text, HTML, PDF,
+zipped office formats) so file search can match what a file says. The files
+are untrusted, so the server never parses one inside its own process. Every
+file is read by a short-lived child process of the same binary (the hidden
+`parla-server extract-child` subcommand, started with an empty environment,
+a header line with the file's name and type and then the file on its standard
+input, nothing about the file on the command line, one JSON answer of at most
+1 MiB on its standard output). Before it looks at a byte the child limits
+itself, each limit lowered to the hard limit it already has: 2 GiB of address
+space, 25 seconds of CPU time, no file it may write and 8 open files. It also
+leaves the server's session, so a signal sent to the server's process group does
+not reach it, and its working directory is `/`. The address-space limit is
+enforced on Linux; on macOS, which does not enforce it, the server looks at the
+child's resident memory every quarter of a second for as long as the child
+runs and kills it above 1 GiB. The server also kills the child after 20 seconds
+of wall-clock time. A non-zero exit, a crash signal (SIGSEGV, SIGABRT, SIGKILL
+from a limit or the kernel), the server's own timeout or memory kill, or an
+answer that does not parse leaves the file not indexable: it stays searchable by
+name, nothing is reported to the uploader, and it is not retried. A stop signal
+(SIGTERM, SIGINT, SIGHUP, which a service manager sends to the whole unit), and
+any bad end while the server itself is shutting down, are not held against the
+file: its job is tried again later. The `reading` marks are also cleared when
+the server drains. If the binary cannot be started at all (it was removed while
+running), the job is retried later and the file is not marked; on Linux the
+server starts the child from `/proc/self/exe`, so an upgrade that replaced the
+file does not matter. A production binary that cannot find itself to start
+the child reads plain text only and says so once in its log: PDF and zipped
+files are not indexed then, because no parser runs inside the server's process.
+
+### Residual risk of the reading child
+
+The child is a crash boundary first. It runs as the server's own user. On Linux
+it enters a Landlock sandbox before it reads a byte: no file may be opened and
+no TCP connection made or accepted (the rights the running kernel knows; with
+Landlock off or on a kernel older than 5.13 the child runs without it and the
+server logs one warning). On other systems there is no sandbox, so a parser
+bug that gives code execution in the child could open the files the server's
+user can open (the configuration, the database, blobs) or use the network. The
+cheap measures that remain are the empty environment, the narrow limits, the
+separate session, and nothing about the file on the command line. A stricter
+sandbox (a dedicated user, seccomp filters, a container) is left to the
+deployment. The child's processes are bounded by its group: when the child
+ends, times out or is dropped, the whole process group it leads is killed, so
+processes it forked do not survive it. (`RLIMIT_NPROC` counts per user and is
+no use for that.) Code that leaves the session on purpose escapes this.
+
+What the sandbox does not cover, and what to do about it:
+
+- The Linux sandbox covers files and TCP only. UDP sockets, Unix domain
+  sockets and signals sent to the server's processes remain possible for code
+  running in the child.
+- The PDF pre-check does not bound the sizes of cross-reference streams; the
+  child's limits (address space, data size, CPU time, the budget, the output
+  cap) are the backstop for those.
+- On macOS the parent watches the child's physical footprint (which counts
+  compressed and swapped pages) of every process in the child's group about
+  every 250 ms and kills the group once the total passes the cap;
+  a data-size limit is set too where the system honours it, but a child can
+  still allocate a lot between two checks, and a worker that leaves the child's
+  group (a new session) is not counted. The group is killed before the child is
+  reaped, so a recycled group id is never signalled. Residual risk: a worker
+  that calls `setpgid(0, 0)` leaves the child's group, so it drops out of the
+  footprint sum and out of the group kill, and the process list the watcher
+  reads holds 1024 process ids, so a group of more processes than that is
+  undercounted. The service manager sandbox below is the backstop for both.
+
+Run the server under a service manager sandbox so the whole process, the
+child included, is confined. A hardened systemd unit, as a starting point:
+
+```ini
+[Service]
+User=parla
+ExecStart=/usr/local/bin/parla-server serve
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/parla
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryMax=2G
+TasksMax=256
+```
+
+Adjust `ReadWritePaths` to the data directory, and add `AF_UNIX` to
+`RestrictAddressFamilies` if the server talks to a local database or relay
+over a socket.
+
+Before a PDF is handed to the parser the server reads the header of every
+object stream and refuses a file whose streams list more than 2048 members,
+repeat or overlap offsets, or multiply members by decoded size past 64 MiB; a
+PDF whose object streams use any filter other than exactly one plain
+`/FlateDecode`, that carries `/Encrypt` anywhere, or whose dictionaries cannot be read as
+PDF syntax (strings, hex strings, comments and nesting are tokenised), is
+refused rather than guessed at. One budget covers all object streams of a file:
+the bytes a parser could re-read (each member times the data after its offset)
+may not pass 64 MiB, and the compressed objects together may not pass the
+object limit. Ordinary files from common tools, which use a single Flate
+filter, are still read; some unusual ones are not content-searchable. A zip file that declares more than 2000 entries is
+refused from its end record, before the directory is read. These limits are
+constants, not settings. Reading runs in its own job class (`text`, one file at
+a time), so a burst of uploads does not delay exports or workflow runs.
+
+A file whose reading never finishes (the process died) leaves a `reading` mark
+that is committed before the reading starts. The job is retried once; if that
+attempt also dies, the file is marked not indexable and neither the retries nor
+the hourly backfill read it again. Embeddings of the server library that have
+no binary to re-run read in process on a worker thread, one file at a time, with
+the same budget; there a runaway parser cannot be killed and keeps its slot
+until it ends.
+
+## Who may act on whom
+
+What an action reaches decides who may do it.
+
+| Action | Reaches | Who may |
+| --- | --- | --- |
+| Change someone's role here | this workspace | an admin or owner of this workspace who outranks the target here; admins change only members and guests, only the primary owner changes owners |
+| Remove someone from here | this workspace | the same ranks here; only the primary owner removes an owner |
+| Guest expiry and guest kind | this workspace | the same ranks here |
+| Change someone's address | the account | an organisation owner, or an admin of this workspace who outranks the target in every workspace the target is in |
+| Force a password reset | the account | the same as an address change |
+| Sign someone out everywhere | the account | the same as an address change |
+| Deactivate or reactivate the account | the account | the same as an address change (never the primary owner of a workspace) |
+| Edit the account profile (name, title, pronouns, phone) | the account | the same as an address change |
+| Reset someone's second factor | the account | the same as an address change |
+
+In this table "outranks" means a strictly higher rank; equals (two owners of
+one workspace, two admins) never act on each other's account: an owner cannot
+change the address of, reset or deactivate another owner, and an admin cannot
+do it to a fellow admin. A workspace where the actor is not a member never
+covers the target: if the target is in one, only an organisation owner may
+change the account. The primary owner of any workspace is out of reach of
+every account action except an organisation owner's, whichever workspace the
+action is taken from. Being the primary owner of a workspace gives no power
+over accounts beyond the ranks held. Nobody but an organisation owner acts on
+an organisation owner, and an organisation owner acts on anyone except another
+organisation owner (an organisation owner's account is recovered with the
+command line only; the workspace and the account routes both answer `403`). A person's
+personal access token with a session lifetime set needs a recent proof: the
+password, an authenticator code, or for an account that has neither (passkey or
+emailed code only) a sign-in within the last ten minutes.
+
+An organisation owner who lost their second factor is recovered with
+`parla-server admin reset-second-factor <login>`: no other organisation owner
+may reset it from a route.
+
+Nobody removes an organisation owner from their last workspace (`403`; removal
+would end all their access): change their role there, or deactivate the
+account with the command line. Removal from one of several workspaces is
+allowed under the workspace rule.
+
+Resetting a second factor (`POST /v1/workspaces/{w}/admin/members/{u}/reset-second-factor`)
+removes the member's authenticator, recovery codes and passkeys, ends their
+sessions, devices and tokens, mails them, and writes a `second_factor_reset`
+line to the security log (who, by whom). It is the way back for a member who
+lost the device when the organisation requires a second factor: they sign in
+with their password and enrol again.
+
+A guest whose expiry has passed is refused at their next request (the check is
+where the request is authenticated, no timer): the membership is removed with
+its events and, when it was their last one, their access ends in that write
+and their sockets close. Push registrations made through a token end with the
+token.
+
+Someone removed from their last workspace (removed by an admin, leaving, or an
+expired guest) has their sessions, devices, tokens and push registrations ended
+in the same write, and their sockets closed (the account stays). The account
+keeps its password and may sign in again; it then sees no workspace. Deactivate
+it to block sign-in. A second factor reset ends sessions in the same write too. A
+person in no workspace cannot be reached through a workspace route, so
+organisation owners have routes that name no workspace:
+`GET /v1/admin/accounts?in_no_workspace=true` (paged, at most 200 per page) and
+`POST /v1/admin/accounts/{u}/sign-out`, `.../deactivate`, `.../reactivate` and
+`.../reset-second-factor`. They need scope `admin` and an organisation owner;
+they never act on oneself (deactivation) or on a workspace's primary owner
+(deactivation).
+
+## Posting by email
+
+People can create a forwarding address for a conversation and post to it by
+email. The server does not listen on port 25: your mail system receives the
+mail for one domain and hands each message to the server over HTTP.
+
+1. Pick a domain for the addresses (for example `mail.example.org`) and point
+   its MX record at your mail system. Set `inbound_mail.domain` to it and
+   `inbound_mail.secret` to a random string of at least 32 characters
+   (`inbound_mail.secret_file` reads it from a file). Both together turn the
+   feature on and add the `email_posting` capability. Keep the secret out of
+   the mail system's logs.
+2. Make the mail system, for every message it accepts for that domain, send
+   `POST {public_url}/v1/inbound/mail` with the raw message as the body
+   (`Content-Type: message/rfc822`) and two headers: `X-Parla-Inbound-Secret`
+   with the secret, and `X-Parla-Envelope-To` with the envelope recipient the
+   mail was accepted for (the SMTP `RCPT TO`, which is the only reliable
+   record when a mail was sent as a blind copy or through a list). The header
+   is required: the `To` and `Cc` headers are the sender's and are never used,
+   and a hand-off without it is answered `400`. Any program that can run
+   `curl --data-binary @message` from a mail filter or a pipe transport does
+   this. Use HTTPS to the server; the secret is the whole credential.
+   One domain and one secret serve the server, but the organisation is taken
+   from the URL the relay calls (its host or path prefix), not from the
+   recipient: call the URL of the organisation the address belongs to.
+3. Accept the mail for unknown addresses at the SMTP stage too if you like:
+   the server answers `202` to every well formed message, delivered or
+   dropped, so that the hand-off cannot be used to find out which addresses
+   exist. It answers `401` for a wrong secret, `413` over
+   `inbound_mail.max_message_bytes` (10 MiB by default) and `400` for something
+   that is not a message or has no envelope header. When storage fails it
+   answers `503` with `Retry-After`: keep the mail and retry. With several
+   recipients one failure makes the whole hand-off `503`; the retry is safe,
+   because an address that already posted the mail drops the repeat by its
+   `Message-ID`. Retry only on `5xx` and connection failures.
+
+Mail from the server's own sending address (`mail.from`), mail marked
+`Auto-Submitted` (other than `no`), and bulk or list mail (`Precedence`) is
+dropped, so a forwarding address set as the recipient of a mailing list or an
+auto reply cannot loop. Each address is limited by
+`rate_limits.inbound_mail_burst` and `rate_limits.inbound_mail_per_minute`;
+mail over the limit is dropped, not queued. The workspace setting
+`email_posting` (`off`, `admins`, `members`; default `members`) controls who
+may create addresses. Addresses are stored as SHA-256 hashes;
+the address cannot be read back from the database or from the API, and a lost
+one is replaced by revoking it and creating another. Attachments count
+against the file quota and rules like any upload; files of a mail that is
+dropped after they were uploaded are deleted again. The parsing is done by the
+`mail-parser` crate; HTML is reduced to text and never rendered. Only the
+sender's address is shown, not the display name, and a body is cut to the
+message limit (and 1000 lines) before it is rendered; the full text is
+attached. Creating addresses is limited to ten in a burst and ten an hour per
+person. Revoking an address deletes its record, and the hourly housekeeping
+removes Message-IDs older than seven days.
+
+## Concurrent document edits
+
+Two edits of one block from different revisions are merged word by word while
+the write lock is held, so the merge is bounded: a block of more than 32 KiB
+of JSON or 4096 tokens a side is not merged, and all merges of one batch share
+a 250 ms budget. Over either, the later editor gets the `overlap` conflict
+with the current block, as for any edit that cannot be merged, and no other
+write waits for it. Replacing a document body keeps a block id only for a real
+edit of that block.
+
+## Secrets stored hashed
+
+Public file link tokens are stored as their SHA-256, so the token itself
+cannot be read from the database. Inbound workflow secrets have
+always been stored hashed; send them in the `X-Parla-Workflow-Secret` header
+rather than the URL path so they stay out of access logs.
+
+## Sign-in state in the database
+
+Passkey challenges, the first-run setup token and the sign-in throttle
+counters are rows in the organisation's database (`auth_state`,
+`auth_throttle`), not process memory, so they survive a restart: a passkey
+challenge begun before one can be finished after it, and the throttle's
+lock-outs stay. Every row has an expiry and the hourly housekeeping job
+removes expired challenges and throttle rows that are no longer locked. The
+tables are bounded: at most 4096 live challenges, and the throttle keeps its
+configured number of rows (twice that while rows are locked). Nothing needs
+configuring.
+
+A generated setup token is valid for 24 hours. A server that starts with no
+owner and no valid token generates a new one and prints it; one printed at an
+earlier start still works until it expires. A `setup_token` you configure
+replaces the stored token at every start and does not expire; it applies to
+the default organisation only, and any other organisation served by the same
+process gets a generated token (one token never claims two organisations).
+
+If the throttle cannot be written (a full disk, a read-only database), sign-in
+and the other guess-limited endpoints answer `503` with `Retry-After` rather
+than letting the attempt through, so guesses are never unlimited. A failed
+password sign-in costs the same number of database writes whether or not the
+account exists, so its timing says nothing about it.
+
+## Languages of pages and mail
+
+The sign-in, invite, reset, sign-up and consent pages and every email the
+server sends are in English, Spanish or Catalan (one catalog in
+`apps/server/src/lang.rs`). A page follows the browser's `Accept-Language`,
+then the organisation default language, then English. Set the default with
+`PATCH /v1/admin/org` `{"default_language": "es"}` (organisation owners; `null`
+clears it). Mail follows the recipient's own language (`language` on their
+profile, kept at their first web sign-in), then the default. No setting in the
+configuration file is involved. `parla-server admin test-mail` always sends in
+English.
+
+## Scopes of bot tokens and apps
+
+Bot tokens, integration clients and personal tokens carry named scopes such as
+`history_read`, `chat_write` or `users_email_read` (the list is in the protocol
+document, section 5.3.1); any other name is refused with `400`. A bot token
+made without scopes gets every named scope except `users_email_read`,
+`files_write`, `usergroups_write`, `commands` and `subscriptions`. A call outside a token's scopes is `403` and names the missing
+scope. To take scopes away from a bot or an app at once, `PATCH
+/v1/workspaces/{w}/bots/{id}` with `scopes` or `PATCH
+/v1/workspaces/{w}/integrations/clients/{id}` with `scopes`; adding scopes
+needs a new token or install. Installing one app in several workspaces of the
+organisation is not supported yet.
+
+## Sign-in records, the integration log and app tokens
+
+Successful sign-ins are recorded per member (time, address, device name,
+method; at most 200 per member), and bot, app, token and grant changes in a
+workspace's integration log (at most 1000 entries); both are trimmed after 90
+days by the existing hourly housekeeping job and are not exported. They hold no
+message content and are not an audit log. Apps can act for a member with a
+`parla_ut_` token (stored as a hash); an admin lists and revokes grants with
+`GET`/`DELETE /v1/workspaces/{w}/app-grants`, and turns them off or limits them
+to approved apps with the workspace setting `app_user_tokens` (`members`,
+`approved`, `off`). Deleting an app, deactivating a member or removing them
+from the workspace ends their grants at once.
+
+## Lists, workflow waits and the image proxy
+
+Due dates of list rows (a job per row, no polling) are announced at 09:00 in
+the time zone of each person told: the profile zone, else the workspace
+`default_tz`, else UTC. The row keeps the date it was announced for (migration
+45, `due_notified`), so editing a cell or the columns, or unticking `done`,
+never announces it again; a row set to a date already past is announced at
+once, and a row arriving by archive import is armed only when its date is still
+ahead. One job serves the row, at the earliest 09:00 among its people when it
+was armed.
+
+A run that waits (for an app step or for a button) holds one row of
+`workflow_waits` and one job. A workspace holds at most 1000 waiting runs; a
+step that would exceed it fails the run (`invalid`, or `too_many_waits` for an
+app step). Takeover of a workflow, deleting it, removing a bot it uses and
+deactivating its owner close the waits and disarm their jobs. A message with
+buttons and its wait are written in one transaction.
+
+Images by address in app messages and views are fetched when somebody asks and
+kept in memory by address for the link-preview cache lifetime (at most 32
+images and 16 MB), so a page of the same picture asks the remote host once.
+
+## Documents and lists, batch D3
+
+Documents and lists have a `uuid` (links `/d/{uuid}` and
+`/l/{uuid}`, resolved by `GET /v1/permalinks/{uuid}` and shown as cards with the
+reader's own rights). Batch D3 also brought the workspace share and the edit
+rules of channel documents (`document_shares.everyone`, `documents.edit_mode`, `share_by`,
+`document_editors`), the order of board cards (`list_card_order`) and the record
+of CSV imports (`list_imports`).
+
+A CSV file up to 64 KiB is imported while the request waits. A larger one (at
+most 5 MiB, 5000 rows, 50 columns) is a `list_import` job of the heavy class:
+the file is read and parsed outside any transaction and the list and its rows
+are one write, so a failed import leaves no list and the reason in
+`GET /list-imports/{id}`. A person has at most 3 open imports. Exports write
+`GET /lists/{id}/rows.csv` 200 rows at a time and prefix cells that start with
+`=`, `+`, `-`, `@`, a tab or a carriage return with `'`. A deleted workspace's
+imports go with it; they are not archived.
+
+## Apps, batch D4
+
+Command and click response handles live 30 minutes and take 5 answers; an
+`in_channel` answer posts as the app in the conversation of the invoker even when
+the app is not a member, and is refused once the invoker has left it. Looking a
+member up by email (`GET /members?email=`, and email in directory search) needs
+the token scope `users_email_read`, or for people the workspace setting
+`hide_member_email` off. Messages of apps may carry `metadata` (event type and a
+JSON object of at most 8 KiB, column `messages.metadata`), which only app
+viewers read; the subscription event `message_metadata_posted` needs the scope
+`history_read`. Selects of messages may load options from the app through
+`POST /conversations/{c}/messages/{ts}/options`, with the limits of the form
+options route. Forms hold up to 50 fields, with number, email, URL, file and
+rich text types.

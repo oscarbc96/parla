@@ -1,0 +1,246 @@
+# Connecting from the desktop app
+
+How the Parla desktop app signs in to a self-hosted Parla server (provider
+`native`). The protocol side is `protocol.md` section 5; this page is the
+app side.
+
+## Steps
+
+1. Start the server and note its address (for example `127.0.0.1:8085`, or
+   `chat.example.org`). A loopback address may be plain `http`; every other
+   address is `https`.
+2. Open Parla and choose "Add workspace" (or the sign-in screen on first start).
+3. Pick "Sign in to a Parla server" and type the server address.
+4. The system browser opens the server's own sign-in page. Enter your email,
+   password and, if the server asks, the code of your second factor there.
+   Parla never sees any of it. When the page says you are signed in, go back to
+   Parla.
+5. The workspace opens. If you belong to several workspaces on that server,
+   the first one is added.
+
+## What the app keeps
+
+- `<data_dir>/native_accounts.json` (mode 0600): server address, workspace id
+  and name, user id. No secret.
+- The access and refresh tokens, one item per workspace: in the keychain
+  (`parla://account/native/{workspace}`) in a release build, in
+  `<data_dir>/development_credentials.json` (mode 0600, unencrypted) in a debug
+  build, like the other providers' secrets. Tokens are never logged.
+- The refresh token rotates on every use; the app writes the new one back
+  after each renewal. If that write fails the session keeps working until the
+  app restarts, then you sign in again.
+
+## Presence
+
+While you use the app (key presses, mouse moves, the window coming to the
+front) it sends the `active` frame of protocol section 10.4, at most once per
+30 seconds. Nothing runs while you do nothing.
+
+## Calls
+
+When the server's own media relay is on (capability `calls_relay`), joining a
+call runs its audio in the app, with no call window: the app starts or joins
+the conversation's call (`POST /conversations/{c}/calls`), connects to the
+first transport of the answer that works (WebTransport, given two seconds,
+then WebSocket), sends the ticket as the first message and then exchanges
+the relay's packets (protocol section 9.5). Audio is Opus, 48 kHz mono,
+20 ms frames, packaged as the upstream browser library packages it, so a
+guest in the browser and the app hear each other. A heartbeat says whether
+the microphone is on and whether you are speaking (every five seconds and at
+once on a change). If the connection drops, the app asks for a new join (new
+tickets) and reconnects within fifteen seconds, inside the server's twenty
+second rule; a close with an application code (the call ended, you were
+removed, a limit) ends the call without a reconnect. Leaving closes the
+connection and posts `leave`. Media is end-to-end encrypted (SFrame over MLS,
+protocol section 9.5.3).
+
+### Webinars
+
+With capability `call_webinars` (protocol section 9.5.5; design doc
+`docs/specs/2026-11-29-call-webinars-design.md`) a channel's call can be a
+webinar: hosts and panelists on a stage, attendees in an audience.
+
+- Starting is the same `POST /conversations/{c}/calls` with a `webinar`
+  object (`start_webinar`); joining a conversation whose call is a webinar
+  is the ordinary join (`relay_call_join`). The join answer's `role`
+  (`host`, `panelist`, `attendee`; a meeting says `panelist`) is the
+  engine's starting role, and `Call.kind` tells a webinar from a meeting.
+- Routes, next to the call routes: `PUT /calls/{id}/roles/{user}`
+  (`set_call_role`), `GET /calls/{id}/attendees` (`call_attendees`, a page
+  of 100; the key delivery reads every page of 200 for the stage's
+  encryption check), `POST` and `GET /calls/{id}/questions`,
+  `PUT` and `DELETE .../questions/{q}/vote`, `PATCH` and `DELETE
+  .../questions/{q}` (`post_call_question`, `call_questions`,
+  `vote_call_question`, `set_call_question_state`, `delete_call_question`),
+  the hand through `PUT /calls/{id}/state` with `hand` (`set_call_hand`,
+  under the same 550 ms spacing as the other flags) and `POST
+  /calls/{id}/reactions` (`send_call_reaction`). A host removes someone
+  with `DELETE /calls/{id}/participants/{user}` (a guest:
+  `.../guests/{g}`; `remove_call_participant`) and makes the webinar's
+  guest link with `POST /calls/{id}/guest-links` and `{ "lobby": false }`
+  (`call_guest_link`), so guests go straight into the audience.
+- A huddle (`call_started`, `call_updated` and the call list) carries
+  `Huddle::webinar` from the call's `kind` and `webinar` (the audience
+  count, raised hands, `qa` and the hosts), read from the frame's JSON:
+  the channel then shows "Webinar in progress" with Join.
+- The event socket's `call_role`, `call_audience`, `call_hand`,
+  `call_question`, `call_question_votes` and `call_reactions` frames go to
+  the running call (the same router as the key frames, by call id) and
+  arrive as `CallEvent::Role`, `Audience`, `Hand`, `Question`,
+  `QuestionVotes` and `Reactions`. A `call_role` for someone else is
+  ignored. A `call_audience` also tells the stage's key handling to look at
+  the audience again.
+- An attendee opens no microphone, makes no encoder and sends no heartbeat,
+  camera, screen or control packet; it receives and decodes. A promotion
+  opens the microphone muted and allows the camera and the screen; a
+  demotion stops every capture and drops this person's tracks. A
+  microphone handed over while an attendee is kept for the next promotion.
+- Encryption: attendees are passive members of the call's one MLS group
+  (they send a key package, apply commits and never commit). The stage
+  takes an attendee's key package only when its key is the
+  `identity_key` the server put in the `call_e2ee_key_package` frame. The
+  committer is the stage device with the smallest device id in the group;
+  another stage device commits a change pending for five seconds. A commit
+  adds at most 50 packages and removes every leaver, one a second at most.
+  An attendee's leaf stays while the attendee list names them; one it no
+  longer names goes half a second after that list, if the person is not on
+  the stage by then. Nobody's status lists the audience.
+- `mise run server:webinar-e2e` checks it against a real server: a host, a
+  panelist and three attendees (no guest: the guest page has its own smoke
+  test), PASS or FAIL per step.
+
+## Not done
+
+Choosing among several workspaces of one server, showing the issuer's host
+before the browser opens when it differs from the typed address, and revoking
+the device at the server on sign-out.
+
+## Calls media (video)
+
+The native huddle video pipeline (server spec stage C-5) lives in
+`crates/desktop/calls/src/video`; `crates/desktop/calls/src/relay/video.rs` wires it to a
+relay call (stage C-5c, below). It pins the
+videocall-rs wire crate exactly (`videocall-types = 8.0.0`, as the server
+does), so the desktop client, the relay and the guest page agree on
+`PacketWrapper` and `MediaPacket`.
+
+- Encoding is `videocall-codecs` 0.1.18's pure-Rust VP9 encoder, the default
+  backend of upstream's own native client. Its output is the profile-0 subset
+  the guest page's WebCodecs decoder takes.
+- Decoding is libvpx 1.17.0 through `env-libvpx-sys` 5.1.3, the bindings
+  upstream's `videocall-codecs` uses, driven synchronously by
+  `crates/desktop/calls/src/video/vpx.rs`. Upstream's own `NativeDecoder` was rejected
+  for this: it owns a worker thread, prints a line per frame and reports
+  frames only through a callback, so the pipeline could not get a frame back
+  from the call that decoded it. The wrapper makes the same libvpx calls
+  (`vpx_codec_dec_init_ver`, `vpx_codec_decode`, `vpx_codec_get_frame`,
+  `vpx_codec_destroy`) in one function, checks a packet's advertised size with
+  `vpx_codec_peek_stream_info` against a memory budget before libvpx allocates
+  for it, and rebuilds the context after an error.
+- libvpx itself is not vendored in the workspace: `mise run deps:libvpx`
+  downloads the pinned release tarball
+  (`libvpx-1.17.0.tar.gz`, sha256
+  `7f98aae5c52c46e85b7b26feabcab9b1554605e771bd1df1d6e6a00ee22fa8ed`),
+  verifies the hash, configures it (`--disable-examples --disable-tools
+  --disable-docs --disable-unit-tests --enable-vp9 --enable-pic
+  --enable-static --disable-shared`) and installs the static library into
+  `~/.cache/parla/libvpx-1.17.0-<os>-<arch>`, outside the repo. A second run
+  is a no-op. On macOS the task patches libvpx's configure, because upstream
+  sends Darwin targets down its iOS path (iPhoneOS SDK, iOS objects that refuse
+  to link into a macOS app); NEON intrinsics stay enabled. On x86_64 without
+  nasm or yasm it builds libvpx's C-only generic target instead. Licence:
+  BSD-3-Clause plus the WebM codecs' PATENTS grant; `cargo deny check` passes.
+- The crate reads `VPX_LIB_DIR`, `VPX_INCLUDE_DIR`, `VPX_STATIC=1` and
+  `VPX_VERSION`. `scripts/libvpx-env.sh` (sourced from `mise.toml`'s `[env]`)
+  exports them only when the cache prefix exists, so a machine that never
+  builds video is unaffected. Outside mise, source that script before `cargo`.
+- `videocall-rate-control` 0.1.0 supplies the bitrate ladder; the pipeline
+  steps one rung down on the relay's `CONGESTION` packet and one rung up per
+  climb interval, within the configured maximum.
+- The module and its media dependencies (`videocall-codecs`,
+  `env-libvpx-sys`, `videocall-rate-control`) are behind the `calls` crate's
+  `video` feature, off by default: `cargo build -p parla` needs no libvpx.
+  `mise run test:video` builds the library when missing, then runs
+  `cargo nextest run -p calls --features video`. `videocall-types` and
+  `protobuf` stay unconditional because the audio coder shares them.
+
+Camera and screen capture live in `crates/desktop/calls/src/video/capture` (same
+`video` feature; macOS only, other systems get `VideoError::Unsupported`):
+
+- Camera: AVFoundation (`AVCaptureSession`, `AVCaptureDeviceInput`,
+  `AVCaptureVideoDataOutput`) through `objc2-av-foundation`. Devices are
+  listed with their `uniqueID` (stable across launches) and name, the system
+  default first. Opening picks the device format closest to the requested
+  size that reaches the frame rate, sets the frame duration from that
+  format's own range, and asks the output for NV12 (video range) at the
+  format's even size; frames are converted to I420 and stamped with the
+  sample's presentation time (the capture clock) in microseconds.
+- Screen: ScreenCaptureKit (`SCShareableContent`, `SCContentFilter`,
+  `SCStream`) through `objc2-screen-capture-kit`, macOS 12.3 or later. A
+  whole display (Parla's own windows excluded unless asked) or one window,
+  at the screen profile's 10 fps, scaled by the system into 1920x1080 with
+  the aspect kept and never scaled up. The stream delivers BGRA, converted
+  here to BT.601 I420, the matrix the rest of the pipeline assumes.
+- Opening never blocks the caller: `CameraSource::begin` and
+  `ScreenSource::begin` return a pending handle and open on their own thread
+  (the audio pipeline's begin/pending split), so a hung camera or the
+  permission prompt holds only that thread. `start` attaches the frame
+  queue and asks the device to run asynchronously; dropping the source
+  detaches it and stops the device on its own queue.
+- Device unplugged (`AVCaptureDeviceWasDisconnectedNotification`), a session
+  runtime error and a stream that stopped arrive as `CaptureEvent`s.
+- Permissions: camera through `AVCaptureDevice` authorization
+  (granted, denied, restricted, not determined; the open asks when not
+  determined), screen through `CGPreflightScreenCaptureAccess` /
+  `CGRequestScreenCaptureAccess`. A refusal fails the open with
+  `VideoError::PermissionDenied`, distinct from a device error. The camera
+  needs `NSCameraUsageDescription` (already in the app's `Info.plist`);
+  screen recording has no usage-description key, macOS shows its own prompt.
+- Real time: the capture callbacks run on per-source serial queues, allocate
+  one frame buffer, convert and hand the frame to the pipeline's bounded,
+  drop-oldest queue; late camera frames are discarded by AVFoundation and
+  ScreenCaptureKit holds at most three frames.
+
+In a relay call (C-5c):
+
+- Turning the camera or the screen on first sends `PUT /calls/{id}/state`
+  (`set_call_media`); a `409` is shown as "the call has as many cameras on
+  as it takes" (or screen shares) and nothing is sent. Only then does the
+  engine open the source and its encoder; off stops it and clears the flag.
+  The server drops a flag change within 500 ms of the previous one without
+  a signal, so the provider sends them one at a time, each at least 550 ms
+  after the last (a quick on and off still reaches the server).
+- Each of the camera and the screen is an encode-only pipeline; one receive
+  pipeline owns every remote stream's decoder, so each inbound `VIDEO` or
+  `SCREEN` packet has one owner. Frames go out one per packet on WebTransport
+  one-way streams (WebSocket messages on the fallback), a frame over the
+  relay's 1 MiB packet limit is dropped and the encoder steps down.
+- A lost frame asks its sender for a keyframe (`KEYFRAME_REQUEST`, target in
+  the media packet's `user_id`, at most one every 550 ms to stay under the
+  relay's two a second); a request for us, a new participant or a new
+  connection forces a keyframe.
+- Heartbeats carry `video_enabled` and `screen_enabled`. `CONGESTION` steps
+  the video encoders down first; audio steps down only when no video is sent
+  or every encoder is at its lowest rung. The relay's per-sender limit is
+  split: 48 kbit/s kept for audio, the rest to the camera or the screen, or
+  two fifths and three fifths when both run.
+- Decoded frames reach the window through one latest-frame slot per tile
+  (`calls::frames`): converted to BGRA only for the tiles the window shows,
+  a newer frame replaces an unread one, one coalesced wake-up per batch, no
+  timer. The window turns the buffer into the tile's image without a copy and
+  drops the image it replaced from the sprite atlas.
+- The app's `video` feature (`parla/video`, passing through to
+  `calls/video`) is off by default; without it a call offers no camera or
+  screen buttons. `call_manager::video_source` is the one place the app
+  picks what a camera or screen sends: on macOS the default camera at the
+  camera profile and the main display (`CGMainDisplayID`, Parla's windows
+  left out); elsewhere the synthetic test pattern. The source opens on the
+  engine's open thread (`VideoInput` carries an opener that returns the
+  source and its frame size), so the encoder is made for what the device
+  delivers.
+- A refused permission (`VideoError::PermissionDenied`) is
+  `LocalVideoState::Denied`, shown on the button as a refusal that says
+  where to allow it; for the screen it adds that macOS applies the grant
+  after Parla restarts. A capture that stops on its own (camera unplugged,
+  stream error) stops the encoder and is shown as "could not be turned
+  on".

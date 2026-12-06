@@ -1,0 +1,199 @@
+---
+title: "Temps real"
+description: "El sòcol d'esdeveniments: connexió, el registre reprenable, restabliment, trames del client, keepalive i esdeveniments duradors."
+---
+
+## 10.1 Connexió [#connection]
+
+```http
+GET {events_url}/v1/workspaces/{workspace_id}/events?after={seq}&epoch={epoch}
+Authorization: Bearer ...
+Upgrade: websocket
+```
+
+Un sòcol per espai de treball, un registre per espai de treball. Trames de
+text, un objecte JSON cadascuna. L'actualització a WebSocket es fa sobre
+HTTP/1.1. S'HAURIA D'OFERIR `permessage-deflate`.
+
+## 10.2 El registre [#the-log]
+
+Cada canvi durador que un usuari pot observar es registra una vegada per espai
+de treball amb un `seq`, un enter positiu inferior a 2^53 que només augmenta.
+
+**Regla d'ordenació.** Un servidor NO HA DE lliurar un esdeveniment, ni
+informar d'un `seq` a l'arrencada o a `hello`, mentre un esdeveniment amb un
+`seq` inferior encara pugui esdevenir visible. Assignar `seq` dins d'una
+transacció no n'hi ha prou, perquè un número posterior es pot confirmar abans.
+Un servidor o bé serialitza les confirmacions per espai de treball (el servidor
+de referència: un bloqueig d'escriptura de l'espai de treball mantingut des de
+l'assignació fins a la confirmació) o bé només lliura fins al `seq` en curs més
+baix. El mateix bloqueig dona a `ts` el seu ordre
+([§6.3](/parla/ca/docs/protocol/conventions/#time-and-message-identity)). Els
+valors `seq` que rep un usuari tenen buits (esdeveniments que potser no pot
+veure); el client només els compara i els desa.
+
+Trames del servidor:
+
+```json
+{ "type": "hello", "seq": 48213, "epoch": "e_01JD..." }
+{ "seq": 48214, "type": "message_posted", "message": { ... } }
+{ "type": "typing", "conversation": "c_01JD...", "user": "u_01JD...", "thread_root": null }
+{ "type": "reset", "reason": "log_trimmed" }
+```
+
+- Les trames amb `seq` són esdeveniments duradors. El client desa el darrer
+  `seq` que ha **aplicat** i el passa com a `after` a la connexió següent.
+- Les trames sense `seq` són efímeres (escriptura, presència) i no es
+  reprodueixen mai.
+- Després de `hello` (el `seq` del qual és el cap actual), el servidor envia o
+  bé `reset` ([§10.3](/parla/ca/docs/protocol/realtime/#reset)) o bé tots els
+  esdeveniments duradors amb `seq > after` que l'usuari pot veure **a hores
+  d'ara** (pertinença en el moment de la reproducció), i després els
+  esdeveniments en directe. Unir-se a una conversa produeix
+  `conversation_updated` i el client carrega l'historial; la reproducció no
+  revela mai més del que revelarien l'arrencada més l'historial.
+- Els esdeveniments sobre la pertinença del mateix usuari
+  (`conversation_removed`, eliminació de l'espai de treball) sempre es lliuren
+  a aquest usuari, sigui quina sigui la seva pertinença en el moment de la
+  reproducció.
+- El lliurament és com a mínim una vegada. Aplicar un esdeveniment dues vegades
+  HA DE ser inofensiu; cada esdeveniment porta l'estat nou complet d'allò que
+  canvia, no un delta.
+- Un esdeveniment reproduït porta l'estat **en el moment del lliurament**, no
+  en el moment en què es va registrar. El contingut que s'ha eliminat des de
+  llavors no s'envia mai més; el client només veu l'eliminació.
+
+## 10.3 Restabliment [#reset]
+
+Si l'`epoch` del client no és la del servidor (el servidor es va restaurar des
+d'una còpia de seguretat o l'organització es va reimportar, de manera que els
+valors `seq` i `ts` que té el client poden ja no significar el mateix), si
+`after` és més antic que el registre retingut (esdeveniments `limits.event_log`,
+o una finestra de temps que estableix l'operador), o si el servidor no pot
+reprendre per qualsevol altre motiu, envia `reset` en lloc d'esdeveniments. El
+client llavors crida `/bootstrap`, substitueix l'estat de converses i membres,
+**descarta els missatges en memòria cau de l'espai de treball** (les edicions,
+les eliminacions i les remocions per retenció que ha perdut no es poden
+recuperar de cap altra manera), omple de nou les finestres visibles a partir de
+l'historial i es torna a connectar amb el nou `seq`. Un client que ha estat
+desconnectat durant molt de temps pren aquest camí; és correcte, només més lent.
+
+## 10.4 Trames del client [#client-frames]
+
+```json
+{ "type": "presence_subscribe", "users": ["u_01JD...", "u_01JE..."] }
+{ "type": "ping" }
+{ "type": "active" }
+```
+
+`active` indica que la persona està fent servir aquest dispositiu
+([§9.60.3](/parla/ca/docs/protocol/activity-and-settings/#push)). També evita
+que la persona passi a inactiva ([§9.1](/parla/ca/docs/protocol/people/)
+Presència): la tasca d'inactivitat de la persona es mou a deu minuts després de
+l'informe escrit. El servidor desa un sol moment d'última activitat per
+dispositiu i accepta com a màxim una escriptura cada 30 segons per dispositiu;
+les trames dins d'aquest interval s'ignoren sense cap escriptura a la base de
+dades i sense cap resposta, de manera que un client el pot enviar a cada ràfega
+d'entrada o aproximadament cada 30 segons mentre té el focus. No té cos i no
+necessita cap capacitat; els servidors més antics l'ignoren.
+
+`presence_subscribe` substitueix el conjunt d'usuaris dels quals aquest sòcol
+rep la presència (com a màxim 500; capacitat `presence_watch`; una llista més
+llarga s'ignora i el conjunt es manté). El servidor respon amb una trama
+`presence` per cada membre de l'espai de treball llistat i després envia canvis
+només als subscriptors. El servidor respon a un `ping` amb
+`{ "type": "pong" }`. Tota la resta que fa un client va per HTTP, perquè rebi un
+estat i un cos d'error.
+
+## 10.5 Keepalive i tancament [#keepalive-and-closing]
+
+- Qualsevol de les dues bandes POT enviar un ping de WebSocket després de
+  `limits.keepalive_s` (per defecte 60) segons sense trànsit i NO HAURIA
+  D'enviar-ne cap abans. Una banda que no veu trànsit durant dues vegades i
+  mitja aquest valor tracta el sòcol com a mort. Els operadors darrere d'un
+  proxy estableixen el seu temps d'espera de lectura inactiva per sobre del
+  keepalive (molts proxys tenen per defecte exactament 60 s) o redueixen
+  `keepalive_s`.
+- El client es torna a connectar amb un retrocés exponencial amb fluctuació, d'1
+  s a 60 s.
+- Codis de tancament: `4001` testimoni caducat (renova, torna a connectar),
+  `4003` testimoni revocat o pertinença eliminada (atura, mostra l'inici de
+  sessió o elimina l'espai de treball), `4008` consumidor lent (torna a
+  connectar amb `after`), `4010` servidor que marxa (torna a llegir el
+  descobriment i després torna a connectar; POT portar un motiu
+  `retry_after`).
+  `1008` s'envia a un client que ha superat el límit de trames per sòcol
+  ([§6.7](/parla/ca/docs/protocol/conventions/#rate-limits)). El sòcol de
+  mitjans d'una trucada ([§9.5.1](/parla/ca/docs/protocol/calls/#the-media-relay))
+  té els seus propis codis, `4020` a `4023`.
+
+## 10.6 Esdeveniments duradors [#durable-events]
+
+| `type`                                                    | Càrrega                                                                                          | Notes                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `message_posted`                                          | `message`                                                                                        |                                                                                                                                                                                                                                                                |
+| `message_updated`                                         | `message`                                                                                        | Edició, previsualització d'enllaç, canvi de fitxer, marca de fixat: sempre el missatge sencer                                                                                                                                                                  |
+| `message_deleted`                                         | `conversation`, `ts`                                                                             | No s'envia per a les remocions per retenció ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules))                                                                                                                                                    |
+| `reaction_changed`                                        | `conversation`, `ts`, `reaction` (l'entrada sencera: `emoji`, `count`, `users`), `user`, `added` | Estat, no un delta: `count` 0 elimina l'entrada. `user` i `added` diuen què ha passat, per a la marca `me` del mateix client i per a les notificacions                                                                                                         |
+| `thread_updated`                                          | `conversation`, `root_ts`, `reply_count`, `latest_reply`, `reply_users`                          |                                                                                                                                                                                                                                                                |
+| `read_marker`                                             | `conversation`, `ts`, `unread`, `mentions`                                                       | La marca del mateix usuari, des de qualsevol dispositiu                                                                                                                                                                                                        |
+| `mentions_changed`                                        | `conversation`, `mentions`, `ts`                                                                 | S'envia només a l'usuari mencionat quan canvia el seu recompte de mencions d'una conversa; el client no calcula mai les mencions de grup o d'emissió per si mateix. El simple estat de no llegit no necessita cap esdeveniment: es dedueix de `message_posted` |
+| `thread_inbox_changed`                                    | -                                                                                                | El client torna a obtenir `/threads` quan la vista és oberta                                                                                                                                                                                                   |
+| `thread_read_marker`                                      | `conversation`, `root_ts`, `ts`                                                                  |                                                                                                                                                                                                                                                                |
+| `conversation_updated`                                    | `conversation`                                                                                   | Creada, reanomenada, arxivada o unió; l'objecte sencer                                                                                                                                                                                                         |
+| `conversation_removed`                                    | `conversation` (id)                                                                              | Sortida, expulsió o supressió. El proveïdor ho assigna a la conversa amb `is_member` fals, o la descarta                                                                                                                                                       |
+| `workspace_updated`                                       | `workspace`                                                                                      | Ha canviat el nom o la icona                                                                                                                                                                                                                                   |
+| `member_updated`                                          | `member`                                                                                         | Perfil, estat, rol, desactivació, i `in_call` que passa a cert o fals (s'envia quan una persona s'uneix a una trucada i quan en surt o la trucada acaba)                                                                                                       |
+| `group_updated`, `group_removed`                          | `group` / id                                                                                     |                                                                                                                                                                                                                                                                |
+| `prefs_changed`                                           | `conversation`, `prefs`                                                                          | Silenciament i nivell de notificació                                                                                                                                                                                                                           |
+| `dnd_changed`                                             | `user`, `dnd`                                                                                    |                                                                                                                                                                                                                                                                |
+| `emoji_changed`                                           | -                                                                                                | El client torna a obtenir `/emoji`                                                                                                                                                                                                                             |
+| `user_groups_changed`                                     | -                                                                                                | El client torna a obtenir `/user-groups`                                                                                                                                                                                                                       |
+| `file_deleted`                                            | `file` (id)                                                                                      |                                                                                                                                                                                                                                                                |
+| `file_updated`                                            | `file` (id)                                                                                      | Ha canviat el títol d'un fitxer ([§9.2.1](/parla/ca/docs/protocol/files-and-search/#file-rules)); el fitxer mateix es llegeix amb `GET /files/{f}`                                                                                                             |
+| `preferences_changed`                                     | `preferences`                                                                                    | Han canviat les preferències sincronitzades de l'usuari; només als sòcols d'aquest usuari ([§9.1](/parla/ca/docs/protocol/people/))                                                                                                                            |
+| `pins_changed`, `bookmarks_changed`                       | `conversation`                                                                                   | El client torna a obtenir quan el panell és obert                                                                                                                                                                                                              |
+| `saved_changed`, `scheduled_changed`, `reminders_changed` | -                                                                                                | El mateix; s'envia només a l'usuari propietari                                                                                                                                                                                                                 |
+| `reminder_due`                                            | `reminder`                                                                                       | Un recordatori ha arribat a la seva hora; només al seu usuari ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules))                                                                                                                                  |
+| `saved_due`                                               | `conversation`, `ts`, `due`                                                                      | Un element desat ha arribat a la seva data límit; només al seu usuari ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules))                                                                                                                          |
+| `activity_added`                                          | `item`                                                                                           | Un element d'activitat nou, construït per a qui el mira; només a aquest usuari ([§9.60.1](/parla/ca/docs/protocol/activity-and-settings/#activity))                                                                                                            |
+| `activity_read`                                           | `ids?`, `all?`, `unread`                                                                         | S'han marcat elements com a llegits; només a aquest usuari                                                                                                                                                                                                     |
+| `notification_settings_changed`                           | `settings`                                                                                       | Han canviat les preferències de notificació del compte; només a aquest usuari ([§9.60.2](/parla/ca/docs/protocol/activity-and-settings/#notification-settings))                                                                                                |
+| `invite_request_added`                                    | `id`                                                                                             | Un membre ha demanat convidar; als administradors ([§9.60.4](/parla/ca/docs/protocol/activity-and-settings/#invite-requests))                                                                                                                                  |
+| `invite_request_decided`                                  | `id`, `state`                                                                                    | S'ha aprovat o denegat una sol·licitud; al sol·licitant i als administradors                                                                                                                                                                                   |
+| `integration_request_added`                               | `id`                                                                                             | Un membre ha demanat una aplicació; als administradors ([§9.13](/parla/ca/docs/protocol/apps/#installable-integrations))                                                                                                                                       |
+| `integration_request_decided`                             | `id`, `state`                                                                                    | S'ha aprovat o denegat una sol·licitud d'aplicació; al sol·licitant i als administradors                                                                                                                                                                       |
+| `call_started`, `call_updated`                            | `call`                                                                                           | La trucada sencera ([§9.5](/parla/ca/docs/protocol/calls/)); a la conversa                                                                                                                                                                                     |
+| `call_ended`                                              | `conversation`, `call_id`, `ended` (un moment)                                                   |                                                                                                                                                                                                                                                                |
+| `draft_changed`                                           | `conversation`, `thread_root`, `draft` (o `null`)                                                | Només a l'autor ([§9.6](/parla/ca/docs/protocol/drafts-sidebar-sharing/#drafts))                                                                                                                                                                               |
+| `stars_changed`                                           | `starred`                                                                                        | Només a l'usuari ([§9.7](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sidebar))                                                                                                                                                                             |
+| `sections_changed`                                        | `sections`                                                                                       | Només a l'usuari                                                                                                                                                                                                                                               |
+| `sidebar_prefs_changed`                                   | `sidebar`                                                                                        | Només a l'usuari                                                                                                                                                                                                                                               |
+| `keywords_changed`                                        | `keywords`                                                                                       | Només a l'usuari ([§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing))                                                                                                                                                                             |
+| `email_prefs_changed`                                     | `email`                                                                                          | Només a l'usuari                                                                                                                                                                                                                                               |
+| `call_ring`, `call_ring_cancelled`                        | `conversation`, `call_id`, `from`                                                                |                                                                                                                                                                                                                                                                |
+| `policies_changed`                                        | `policies`                                                                                       | Un administrador ha canviat una regla; el client actualitza el que ofereix                                                                                                                                                                                     |
+| `capabilities_changed`                                    | `capabilities`                                                                                   | El mateix, per a les capacitats                                                                                                                                                                                                                                |
+| `commands_changed`                                        | -                                                                                                | El client torna a obtenir `/commands` ([§9.9.2](/parla/ca/docs/protocol/automation/#slash-commands))                                                                                                                                                           |
+| `subscription_disabled`                                   | `subscription`, `bot`, `reason`                                                                  | Només al propietari del bot ([§9.9.3](/parla/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions))                                                                                                                                           |
+| `document_updated`                                        | `document`                                                                                       | El resum; a tothom qui el pot llegir ([§9.10](/parla/ca/docs/protocol/documents/))                                                                                                                                                                             |
+| `document_removed`                                        | `document` (id)                                                                                  | A les persones que han perdut l'accés ([§9.10](/parla/ca/docs/protocol/documents/))                                                                                                                                                                            |
+| `shortcuts_changed`                                       | -                                                                                                | El client torna a obtenir `/shortcuts` ([§9.12](/parla/ca/docs/protocol/apps/#bot-surfaces))                                                                                                                                                                   |
+| `workflow_changed`                                        | `workflow` (id)                                                                                  | Al propietari ([§9.11](/parla/ca/docs/protocol/workflows/#workflows))                                                                                                                                                                                          |
+| `list_updated`, `list_removed`                            | `list`                                                                                           | Com els esdeveniments de documents ([§9.40.5](/parla/ca/docs/protocol/clips-polls-lists/#lists))                                                                                                                                                               |
+| `list_row_comment`                                        | `list`, `row`, `action`, `comment`, `comment_count`                                              | A tothom qui pot llegir la llista ([§9.40.5](/parla/ca/docs/protocol/clips-polls-lists/#lists))                                                                                                                                                                |
+| `templates_changed`                                       | -                                                                                                | El client torna a obtenir `/templates` ([§9.40.6](/parla/ca/docs/protocol/clips-polls-lists/#templates))                                                                                                                                                       |
+
+Efímeres: `typing` (`conversation`, `user`, `thread_root`; caduca al cap de 5 s
+al client), `presence` (`user`, `active`), `call_state` (`call`,
+`conversation`, `user`, `muted`, `camera`, `screen`, `hand`;
+[§9.5](/parla/ca/docs/protocol/calls/)), `ephemeral_message` (`conversation`,
+`thread_ts`, `bot`, `text`, `content`; a un sol usuari,
+[§9.9.2](/parla/ca/docs/protocol/automation/#slash-commands)), `command_invoked`
+i `interaction` (a un bot, [§9.9.2](/parla/ca/docs/protocol/automation/#slash-commands),
+[§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages)),
+`form_opened`, `form_errors`, `form_updated` i `form_closed` (a un sol usuari,
+[§9.11](/parla/ca/docs/protocol/workflows/#workflows),
+[§9.12](/parla/ca/docs/protocol/apps/#bot-surfaces)), `home_opened` (a un bot,
+[§9.12](/parla/ca/docs/protocol/apps/#bot-surfaces)) i `document_presence`
+(`document`, `user`, `state`; [§9.10](/parla/ca/docs/protocol/documents/)).

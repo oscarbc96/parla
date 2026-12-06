@@ -1,0 +1,59 @@
+# Parla Server and its guest page: separate Cargo workspaces (apps/server,
+# apps/server/guest-page), versioned and released independently of the desktop app
+# (release-server.yml). The root CI skips these paths (scripts/changes.ts).
+name: Server
+
+on:
+  pull_request:
+    paths:
+      - "apps/server/**"
+      - "crates/server/**"
+      - "crates/core/protocol/**"
+      - "crates/core/call_crypto/**"
+      - "mise.toml"
+      - ".github/actions/setup/**"
+      - ".github/workflows/server.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/server/**"
+      - "crates/server/**"
+      - "crates/core/protocol/**"
+      - "crates/core/call_crypto/**"
+      - "mise.toml"
+      - ".github/actions/setup/**"
+      - ".github/workflows/server.yml"
+  workflow_dispatch:
+
+env:
+  MISE_AUTO_INSTALL: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  server:
+    name: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny"
+          rust-cache-key: server-${{ runner.os }}
+      - name: Input stamp is current
+        run: mise run server:stamp-check
+      - name: Lint
+        run: mise run server:lint
+      - name: Test
+        run: mise run server:test

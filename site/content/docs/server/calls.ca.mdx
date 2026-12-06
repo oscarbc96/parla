@@ -1,0 +1,154 @@
+---
+title: Trucades i relé de mitjans
+description: El relé de mitjans integrat, WebTransport i WebSocket, els enllaços de convidat i la pàgina d'entrada, i el xifratge d'extrem a extrem.
+---
+
+Les trucades estan desactivades fins que tries com viatgen els mitjans:
+
+- `media.relay = true`: el servidor mateix porta els mitjans de les trucades,
+  des d'aquest únic procés. És l'opció habitual.
+- `media.url` i `media.key`: un servidor de mitjans extern porta els mitjans;
+  el servidor només signa testimonis de sala de curta durada
+  (`media.token_ttl_seconds`) per a aquest servidor extern, i els mitjans no
+  passen mai per aquest servidor.
+
+No es poden combinar totes dues opcions. Els administradors de l'espai de
+treball encara poden desactivar les trucades per a un espai de treball o un
+canal.
+
+## El relé de mitjans
+
+```toml
+[media]
+relay = true
+webtransport_listen = "0.0.0.0:4433"
+tls_cert_file = "/etc/ssl/chat.example.org/fullchain.pem"
+tls_key_file = "/etc/ssl/chat.example.org/privkey.pem"
+```
+
+El relé reenvia els paquets de cada trucada només entre les persones d'aquella
+trucada. No es guarda ni s'enregistra res. Les sales i les sessions només
+existeixen mentre hi ha gent connectada; una persona que fa vint segons que ha
+perdut la seva última connexió de mitjans ha sortit de la trucada, i una
+trucada on no queda ningú s'acaba. Un reinici talla totes les connexions, i els
+clients s'hi tornen a unir.
+
+### Transports
+
+- **WebTransport** (HTTP/3 sobre QUIC) és el transport principal. Defineix
+  `media.webtransport_listen` amb una adreça UDP i obre aquest port UDP al
+  tallafoc; el servidor intermediari invers no el porta. El servidor mateix
+  acaba el TLS en aquest port, així que apunta `media.tls_cert_file` i
+  `media.tls_key_file` a un certificat en què confiïn els navegadors (els
+  fitxers que fa servir el teu servidor intermediari). Els fitxers es tornen a
+  llegir quan canvien; el primer client després d'una renovació encara pot veure
+  el certificat antic. Defineix `media.webtransport_url` si els clients arriben
+  al port per una adreça diferent del host de l'URL pública. Sense aquestes
+  claus, o si els fitxers no es poden llegir en iniciar-se, WebTransport està
+  desactivat.
+- **WebSocket** està sempre activat i va per l'escoltador principal a
+  `/v1/media/{call}`: el servidor intermediari invers ha de passar
+  l'actualització, com per al sòcol d'esdeveniments, amb un temps d'espera de
+  lectura més llarg que una trucada en silenci. Els mitjans sobre TCP pateixen
+  quan es perden paquets, així que és l'alternativa de reserva.
+
+Els mitjans van xifrats en trànsit en tots dos transports (TLS 1.3).
+
+### Límits i amplada de banda
+
+Cada càmera s'envia a cada una de les altres persones, així que el trànsit
+creix amb el quadrat del nombre de persones que envien vídeo. Els valors per
+defecte (50 persones, 9 càmeres, 2 pantalles compartides, 2500 kbit/s per
+emissor) permeten que una trucada gran mogui al voltant d'un gigabit per segon.
+Defineix `media.call_bitrate_kbps` i `media.org_bitrate_kbps` per limitar el
+total: per sobre d'un límit, el vídeo es descarta abans que l'àudio i es
+rebutja una càmera o una pantalla compartida nova. Els altres límits són
+`media.max_people`, `media.max_video_senders`, `media.max_screen_shares`,
+`media.max_sessions_per_person`, `media.max_bitrate_kbps` i
+`media.max_packet_bytes`; consulta
+[Configuració](/parla/ca/docs/server/configuration/#media). Un receptor que no
+pot seguir el ritme perd paquets, mai memòria del servidor.
+
+### Seminaris web
+
+Un seminari web és una trucada d'un canal amb un escenari (amfitrions i
+ponents) i un públic d'assistents que miren, escolten, aixequen la mà,
+reaccionen i fan preguntes. Els assistents no envien mitjans: el repetidor els
+reenvia l'escenari i descarta tot el que envien, de manera que un seminari web
+costa més o menys una trucada de la mida de l'escenari més una còpia sortint
+dels mitjans de l'escenari per assistent. L'escenari es limita a
+`media.max_people`; el públic, membres i convidats junts, a
+`media.webinar_attendees` (500 per defecte, com a màxim 900). Les preguntes i
+els seus vots es desen amb la trucada i se'n van amb ella. Qui pot iniciar un
+seminari web ho decideix l'ajust de l'espai de treball `call_webinars` (`off`,
+`admins`, `managers` o `members`; per defecte `managers`).
+
+## Xifratge d'extrem a extrem
+
+Les trucades a través del relé tenen xifratge d'extrem a extrem. L'àudio, el
+vídeo i les pantalles compartides es xifren al dispositiu de l'emissor i es
+desxifren als dispositius dels receptors amb claus acordades entre aquests
+dispositius (MLS per a les claus, SFrame per als mitjans); el servidor només fa
+passar els missatges d'intercanvi de claus i no té mai cap clau, així que el
+relé reenvia mitjans que no pot llegir. No hi ha cap paràmetre per desactivar-lo,
+ni al servidor ni a l'aplicació. Les trucades a través d'un servidor de mitjans
+extern (`media.url`) no el fan servir.
+
+Els punters i el control remot durant una pantalla compartida viatgen pel relé
+de la mateixa manera: se segellen al dispositiu de l'emissor com els mitjans,
+així que el servidor no els pot llegir, i el relé els reenvia només entre els
+membres de la trucada, mai a un convidat ni des d'un convidat.
+
+## Enllaços de convidat i la pàgina d'entrada
+
+Un enllaç de convidat permet a una persona sense compte unir-se a una trucada
+des de `<public_url>/call/<code>` en un navegador. Els convidats esperen fins
+que un membre de la trucada els admet. Els enllaços de convidat necessiten el
+relé de mitjans i la pàgina d'entrada, un paquet de WebAssembly integrat al
+binari del servidor darrere la funcionalitat de cargo `guest-page`. Un servidor
+compilat sense aquesta funcionalitat no té enllaços de convidat: l'adreça de
+l'enllaç respon `404` amb "Guest links are not available on this server".
+
+Per compilar-la cal l'objectiu de Rust `wasm32-unknown-unknown`, `git` i accés
+a la xarxa la primera vegada:
+
+```sh
+mise run server:guest-page
+cd server && cargo build --release -p parla_server --features guest-page
+```
+
+La primera ordre compila el paquet a `apps/server/guest-page/dist` (uns 3 MB) i
+comprova cada dependència amb `cargo deny`; la segona l'integra.
+
+Què cal saber quan la serveixes:
+
+- La pàgina se serveix des del mateix origen que el servidor. Els seus recursos
+  són a `/call/assets/` i es guarden a la memòria cau durant un any; la pàgina
+  en si no es guarda mai a la memòria cau.
+- Dos fitxers tenen noms fixos a l'arrel del lloc, perquè la biblioteca del
+  navegador els obté d'allà: `/mic_encoder_worklet.js` i
+  `/mic_encoder_bg.wasm`. Amb un prefix de camí a l'URL pública, el servidor
+  intermediari invers també ha de passar al servidor aquests dos camins de
+  l'arrel.
+- La Content-Security-Policy de la pàgina només permet scripts del servidor,
+  cap script en línia, i connexions només a les rutes de convidat, al relé de
+  mitjans i als seus propis recursos. No defineix ni envia cap galeta.
+- Navegadors: les versions actuals de Chrome, Edge, Brave i Safari. Quan falta
+  una funció necessària del navegador, com a Firefox, la pàgina ho diu i demana
+  un altre navegador. Sense WebTransport, fa servir WebSocket.
+- Al formulari d'entrada, activar el micròfon o la càmera ho demana al
+  navegador en aquell moment i mostra una vista prèvia o un mesurador de nivell,
+  de manera que l'avís de permís arriba abans de la trucada. Si el navegador ho
+  rebutja, el botó torna a desactivar-se i el convidat pot entrar igualment a
+  escoltar.
+- Els convidats participen en el xifratge d'extrem a extrem de la trucada com
+  els membres.
+- En un webinar, el convidat entra al públic: la pàgina no demana micròfon ni
+  càmera i no envia res. Mostra l'escenari, quantes persones el miren, Aixecar
+  la mà, les reaccions i les preguntes (preguntar, si es vol de manera anònima,
+  i votar). Quan un amfitrió puja el convidat a l'escenari, la pàgina demana el
+  micròfon, comença silenciada i diu «You are on stage»; en tornar al públic,
+  atura el micròfon i la càmera.
+- Sense analítiques: la pàgina no envia res a tercers, i els seus registres
+  només van a la consola del navegador (afegeix `?debug` a l'adreça per veure'n
+  més).

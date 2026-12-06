@@ -1,0 +1,90 @@
+---
+title: Còpies de seguretat i actualitzacions
+description: El directori de dades, les còpies de seguretat, les restauracions, les actualitzacions i doctor.
+---
+
+## Directori de dades
+
+`server.data_dir` (per defecte `parla-data`, relatiu al fitxer de
+configuració) conté tot el que guarda el servidor amb l'emmagatzematge SQLite
+per defecte:
+
+```text
+parla-data/                0700
+  parla-server.lock        process lock (serve, migrate, restore, admin, import)
+  org.db                   the organisation's SQLite database (WAL mode)
+  org.db-wal, org.db-shm   SQLite's journal; never copy these by hand
+  files/                   uploaded files, named by their SHA-256, and temporary files
+  preview-images/          link preview images fetched by the server (a cache)
+```
+
+Mantén el directori amb el mode 0700. No el copiïs mentre el servidor s'executa:
+fes servir `parla-server backup`. Amb emmagatzematge PostgreSQL o emmagatzematge
+d'objectes, la base de dades o els fitxers són en un altre lloc; consulta
+[Emmagatzematge](/parla/ca/docs/server/storage/).
+
+## Còpia de seguretat
+
+```sh
+parla-server backup /backups/parla-2026-11-20                # database and files
+parla-server backup /backups/parla-2026-11-20 --blobs list   # database, list of files only
+parla-server backup /backups/parla-2026-11-20 --blobs skip   # database only
+```
+
+- La base de dades es copia amb l'API de còpia de seguretat en línia de SQLite:
+  la còpia és coherent i la còpia de seguretat és segura mentre el servidor
+  serveix. Cada còpia es comprova amb `PRAGMA integrity_check`.
+- `manifest.json`, dins la còpia de seguretat, registra el format, el nivell de
+  l'esquema, i la mida i l'SHA-256 de cada base de dades.
+- Els fitxers no canvien mai un cop escrits i porten el nom del seu hash. Amb
+  `--blobs copy` (el valor per defecte) es copien després de la instantània de
+  la base de dades, així que hi és cada fitxer al qual fa referència la
+  instantània. Amb `--blobs list` no es copien els bytes; `blobs.list` llista
+  cada camí i mida, perquè una eina a nivell de fitxers (rsync, instantànies
+  del sistema de fitxers, versions del magatzem d'objectes) els pugui portar.
+- La destinació no ha d'existir o ha d'estar buida; es crea amb el mode 0700.
+
+Una planificació raonable és diària, conservada durant 30 dies, amb una còpia
+en una altra màquina. Prova una restauració de tant en tant. Amb xifratge en
+repòs, fes una còpia de seguretat de la clau mestra a part: una còpia de
+seguretat sense la clau no es pot llegir.
+
+## Restauració
+
+```sh
+parla-server restore /backups/parla-2026-11-20           # into an empty data directory
+parla-server restore /backups/parla-2026-11-20 --force   # replace what is there
+```
+
+Atura primer el servidor. La restauració comprova cada base de dades contra el
+manifest (rebutja una còpia de seguretat malmesa), agafa el bloqueig del
+directori de dades (un servidor en execució fa que es rebutgi) i rebutja un
+directori de dades que no estigui buit tret que passis `--force`. Aleshores els
+clients connectats es reinicien i tornen a carregar, perquè l'historial que
+tenen potser ja no coincideix. Després d'una còpia de seguretat amb
+`--blobs list` o `--blobs skip`, torna a posar els fitxers a `files/` abans
+d'iniciar el servidor.
+
+## Actualització
+
+1. Fes `parla-server backup` de les dades actuals.
+2. Substitueix el binari i reinicia. Les migracions s'executen en iniciar-se.
+3. Per saber-ho abans, executa `parla-server migrate --check`: surt amb `0`
+   quan la base de dades està al dia, amb `4` quan hi ha migracions pendents i
+   amb `1` quan la base de dades és més nova que el binari.
+
+Les versions de pedaç i menors són compatibles al disc dins d'una mateixa
+versió major. Es rebutja una base de dades escrita per un binari més nou;
+tornar a una versió anterior vol dir restaurar una còpia de seguretat feta
+abans de l'actualització. Per als desplegaments que executen les migracions
+com a pas separat, `parla-server migrate` les aplica i `serve --no-migrate` es
+nega a iniciar-se mentre n'hi hagi cap de pendent.
+
+## Doctor
+
+`parla-server doctor` comprova la configuració, el directori de dades i els
+seus permisos, la integritat de la base de dades i el nivell de migració, el
+xifratge en repòs, el magatzem de blobs, els paràmetres de correu (sense
+connectar-s'hi), el rellotge i l'URL pública. Imprimeix una línia per
+comprovació i surt amb un codi diferent de zero quan alguna cosa no va bé.
+Executa'l després de cada canvi de configuració i després d'una actualització.
