@@ -195,6 +195,7 @@ impl WebSignIn {
             name: who.name.clone(),
             address: pending.address,
             user_id: who.user_id,
+            revocation_endpoint: pending.begin.revocation_endpoint().map(str::to_owned),
         };
         if self.accounts.upsert(row).is_err() {
             let _ = self.secrets.delete(&who.workspace).await;
@@ -205,6 +206,32 @@ impl WebSignIn {
             name: who.name,
             ready: true,
         })
+    }
+
+    /// Signs `ws` out: revokes its refresh token at the issuer, then clears the
+    /// row and the tokens from the tab. A server that cannot be reached does
+    /// not keep the person signed in; the failure is logged.
+    pub async fn sign_out_account(&self, ws: &WorkspaceKey) -> Result<(), String> {
+        let row = self
+            .accounts
+            .list()
+            .into_iter()
+            .find(|a| a.workspace == ws.id.0.as_ref());
+        if let Some(endpoint) = row.and_then(|a| a.revocation_endpoint) {
+            let refresh = match self.secrets.load(ws).await {
+                Ok(Some(bytes)) => native::decode_tokens(&bytes).ok().and_then(|(_, r)| r),
+                _ => None,
+            };
+            if let Some(r) = refresh
+                && let Err(e) =
+                    auth::revoke(&reqwest::Client::new(), &endpoint, CLIENT_ID, &r).await
+            {
+                log::warn!("native web: the sign-out was not revoked at the server: {e:?}");
+            }
+        }
+        // Row first, tokens last (as `NativeFactory::remove`).
+        self.accounts.remove(ws.id.0.as_ref())?;
+        self.secrets.delete(ws).await
     }
 
     /// The accounts kept in this tab.
@@ -262,11 +289,7 @@ impl SignIn for WebSignIn {
     }
 
     fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
-        let (secrets, accounts, ws) = (self.secrets.clone(), self.accounts.clone(), ws.clone());
-        cx.spawn(async move |_| {
-            // Row first, tokens last (as `NativeFactory::remove`).
-            accounts.remove(&ws.id.0)?;
-            secrets.delete(&ws).await
-        })
+        let (this, ws) = (self.clone(), ws.clone());
+        cx.spawn(async move |_| this.sign_out_account(&ws).await)
     }
 }

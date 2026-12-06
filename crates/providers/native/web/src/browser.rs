@@ -10,8 +10,9 @@ use futures::future::BoxFuture;
 use native::{EventSocket, Runtime, SocketError, SocketMessage, SocketStream, Transport};
 use send_wrapper::SendWrapper;
 use wasm_bindgen::prelude::*;
+use zeroize::Zeroizing;
 
-use crate::frame::{Opening, auth_frame, handshake};
+use crate::frame::{FIRST_FRAME_WAIT, Opening, auth_frame, first_frame, handshake, ping_frame};
 use crate::request::{HttpRequest, HttpResponse, REDIRECT_MODE, RequestError};
 use crate::storage::KeyValue;
 use crate::time::timer_ms;
@@ -69,6 +70,7 @@ struct Live {
 
 impl Drop for Live {
     fn drop(&mut self) {
+        self.ws.set_onopen(None);
         self.ws.set_onmessage(None);
         self.ws.set_onclose(None);
         self.ws.set_onerror(None);
@@ -76,26 +78,41 @@ impl Drop for Live {
     }
 }
 
-struct Open(SendWrapper<Live>);
+/// An open socket. `first` is the frame that proved the token good, handed to
+/// the session before anything newer.
+struct Open {
+    live: SendWrapper<Live>,
+    first: Option<SocketMessage>,
+}
 
 impl SocketStream for Open {
     fn next(&mut self) -> BoxFuture<'_, Option<Result<SocketMessage, SocketError>>> {
-        Box::pin(async move { self.0.rx.next().await.map(Ok) })
+        Box::pin(async move {
+            if let Some(m) = self.first.take() {
+                return Some(Ok(m));
+            }
+            self.live.rx.next().await.map(Ok)
+        })
     }
 
     fn send_text(&mut self, text: String) -> BoxFuture<'_, Result<(), SocketError>> {
         let r = self
-            .0
+            .live
             .ws
             .send_with_str(&text)
             .map_err(|_| SocketError::Other("send failed".into()));
         Box::pin(std::future::ready(r))
     }
 
-    /// The browser has no ping frame: the server's own traffic is the proof of
-    /// life, and a silent socket is dropped after the dead deadline.
+    /// A page has no control-frame ping: the keepalive is the protocol's `ping`
+    /// as text, which the server answers with a text `pong`.
     fn send_ping(&mut self) -> BoxFuture<'_, Result<(), SocketError>> {
-        Box::pin(std::future::ready(Ok(())))
+        let r = self
+            .live
+            .ws
+            .send_with_str(&ping_frame())
+            .map_err(|_| SocketError::Other("send failed".into()));
+        Box::pin(std::future::ready(r))
     }
 }
 
@@ -106,11 +123,12 @@ fn open_socket(url: &str, token: &str) -> Result<(Live, oneshot::Receiver<Openin
     let open_tx = std::rc::Rc::new(std::cell::RefCell::new(Some(open_tx)));
     let mut handlers: Vec<Closure<dyn FnMut(JsValue)>> = Vec::new();
 
-    let first = auth_frame(token);
+    // Wiped right after it is sent.
+    let mut first = Some(Zeroizing::new(auth_frame(token)));
     let sock = ws.clone();
     let o = open_tx.clone();
     let onopen = Closure::<dyn FnMut(JsValue)>::new(move |_| {
-        let sent = sock.send_with_str(&first).is_ok();
+        let sent = first.take().is_some_and(|f| sock.send_with_str(&f).is_ok());
         if let Some(t) = o.borrow_mut().take() {
             let _ = t.send(if sent { Opening::Open } else { Opening::Error });
         }
@@ -173,10 +191,28 @@ impl EventSocket for WebEventSocket {
     ) -> BoxFuture<'static, Result<Box<dyn SocketStream>, SocketError>> {
         let (url, token) = (url.to_owned(), token.to_owned());
         Box::pin(SendWrapper::new(async move {
-            let (live, opened) = open_socket(&url, &token)?;
-            let first = opened.await.unwrap_or(Opening::Error);
-            handshake(&first)?;
-            Ok(Box::new(Open(SendWrapper::new(live))) as Box<dyn SocketStream>)
+            let (mut live, opened) = open_socket(&url, &token)?;
+            let opening = opened.await.unwrap_or(Opening::Error);
+            handshake(&opening)?;
+            // The upgrade is anonymous: the server judges the auth frame and
+            // answers with `hello`, or closes with 4001 or 4003. Hold the
+            // connection until one of them, so a refused token takes the
+            // renewal path.
+            let wait = gloo_timers::future::TimeoutFuture::new(timer_ms(FIRST_FRAME_WAIT));
+            let frame = match futures::future::select(live.rx.next(), wait).await {
+                futures::future::Either::Left((Some(m), _)) => m,
+                futures::future::Either::Left((None, _)) => {
+                    return Err(SocketError::Other("the socket closed".into()));
+                }
+                futures::future::Either::Right(_) => {
+                    return Err(SocketError::Other("the server did not answer".into()));
+                }
+            };
+            first_frame(&frame)?;
+            Ok(Box::new(Open {
+                live: SendWrapper::new(live),
+                first: Some(frame),
+            }) as Box<dyn SocketStream>)
         }))
     }
 }

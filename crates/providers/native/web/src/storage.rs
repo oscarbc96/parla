@@ -1,9 +1,9 @@
 //! Where the browser keeps the tokens and the account list: a string store
 //! ([`KeyValue`]), `sessionStorage` in the page.
 //!
-//! Design section 7: until the persistent, encrypted store comes with the site
-//! copy, tokens live in `sessionStorage` (gone with the tab). Nothing here
-//! logs or prints a token.
+//! Design section 7: the access token lives in memory only; `sessionStorage`
+//! (gone with the tab) keeps the refresh token, so a reload renews instead of
+//! signing in again. Nothing here logs or prints a token.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -51,15 +51,32 @@ fn secret_key(ws: &WorkspaceKey) -> String {
     format!("parla.native.secret.{}.{}", ws.provider.0, ws.id.0)
 }
 
-/// The tokens of each signed-in workspace (`native::SecretStore`).
+/// The tokens of each signed-in workspace (`native::SecretStore`). The tab's
+/// storage gets the refresh token only; the full set stays in this value's
+/// memory (shared by its clones) until it is replaced or deleted.
 #[derive(Clone)]
 pub struct WebSecrets {
     kv: Arc<dyn KeyValue>,
+    live: Arc<Mutex<HashMap<String, Zeroizing<Vec<u8>>>>>,
 }
 
 impl WebSecrets {
     pub fn new(kv: Arc<dyn KeyValue>) -> WebSecrets {
-        WebSecrets { kv }
+        WebSecrets {
+            kv,
+            live: Arc::default(),
+        }
+    }
+
+    /// The stored form without the access token (`access` is the empty
+    /// string: a reloaded page renews on first use).
+    fn persisted(secret: &[u8]) -> Result<Zeroizing<String>, String> {
+        let (_, refresh) = native::decode_tokens(secret)?;
+        let mut v = serde_json::json!({ "v": 1, "access": "" });
+        if let Some(r) = refresh {
+            v["refresh"] = serde_json::Value::String(r.to_string());
+        }
+        Ok(Zeroizing::new(v.to_string()))
     }
 }
 
@@ -68,10 +85,13 @@ impl SecretStore for WebSecrets {
         &'a self,
         ws: &'a WorkspaceKey,
     ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
-        let found = self
-            .kv
-            .get(&secret_key(ws))
-            .map(|s| Zeroizing::new(s.into_bytes()));
+        let key = secret_key(ws);
+        let live = self
+            .live
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&key).map(|v| Zeroizing::new(v.to_vec())));
+        let found = live.or_else(|| self.kv.get(&key).map(|s| Zeroizing::new(s.into_bytes())));
         Box::pin(std::future::ready(Ok(found)))
     }
 
@@ -81,15 +101,27 @@ impl SecretStore for WebSecrets {
         secret: &'a [u8],
     ) -> BoxFuture<'a, Result<(), String>> {
         // The stored form is JSON text (`native::encode_tokens`).
+        let key = secret_key(ws);
         let done = match std::str::from_utf8(secret) {
-            Ok(text) => self.kv.set(&secret_key(ws), text),
+            Ok(_) => Self::persisted(secret).and_then(|text| {
+                self.kv.set(&key, &text)?;
+                self.live
+                    .lock()
+                    .map_err(|_| "storage unavailable".to_string())?
+                    .insert(key, Zeroizing::new(secret.to_vec()));
+                Ok(())
+            }),
             Err(_) => Err("the secret is not text".to_string()),
         };
         Box::pin(std::future::ready(done))
     }
 
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
-        self.kv.remove(&secret_key(ws));
+        let key = secret_key(ws);
+        if let Ok(mut m) = self.live.lock() {
+            m.remove(&key);
+        }
+        self.kv.remove(&key);
         Box::pin(std::future::ready(Ok(())))
     }
 }
@@ -102,6 +134,10 @@ pub struct WebAccount {
     /// The server address the person typed (or the page's own origin).
     pub address: String,
     pub user_id: String,
+    /// The issuer's revocation endpoint, so signing out can revoke the
+    /// refresh token (absent when the issuer offers none).
+    #[serde(default)]
+    pub revocation_endpoint: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]

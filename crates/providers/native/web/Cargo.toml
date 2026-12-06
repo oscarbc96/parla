@@ -52,12 +52,10 @@ web-sys = { version = "0.3", features = [
   "Window",
 ] }
 
-[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
-wasm-bindgen-test = "0.3"
-
 [dev-dependencies]
 # Host tests: the sign-in against a mock server, on the desktop runtime.
 native = { path = "../provider", features = ["desktop"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
 wiremock.workspace = true
 serde_json.workspace = true
+parla_protocol = { path = "../../../core/protocol" }

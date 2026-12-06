@@ -17,6 +17,9 @@ impl Runtime for tokio::runtime::Handle {
     }
 
     fn sleep(&self, after: Duration) -> BoxFuture<'static, ()> {
+        // The timer registers with the runtime it is created in: enter this
+        // one, so a caller on another thread (the UI's) can ask for a wait.
+        let _guard = self.enter();
         Box::pin(tokio::time::sleep(after))
     }
 }
@@ -93,5 +96,89 @@ impl Transport {
     /// The desktop transport on `rt`.
     pub fn desktop(rt: tokio::runtime::Handle) -> Transport {
         Transport::new(Arc::new(rt), Arc::new(TungsteniteSocket))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+
+    use super::*;
+
+    #[test]
+    fn a_wait_can_be_asked_for_from_a_thread_outside_the_runtime() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let handle = rt.handle().clone();
+        // This thread is not in the runtime: without entering it the timer
+        // has nowhere to register and creating it panics.
+        let wait = Runtime::sleep(&handle, Duration::from_millis(1));
+        rt.block_on(wait);
+    }
+
+    async fn listener() -> (TcpListener, String) {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/v1/events", l.local_addr().unwrap());
+        (l, url)
+    }
+
+    #[tokio::test]
+    async fn the_token_goes_in_the_authorization_header() {
+        let (l, url) = listener().await;
+        let seen = Arc::new(Mutex::new(None::<(String, String)>));
+        let s2 = seen.clone();
+        let server = tokio::spawn(async move {
+            let (tcp, _) = l.accept().await.unwrap();
+            #[allow(clippy::result_large_err)] // the callback type is tungstenite's
+            let cb = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
+                let auth = req
+                    .headers()
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_owned();
+                *s2.lock().unwrap() = Some((auth, req.uri().to_string()));
+                Ok(resp)
+            };
+            let mut ws = tokio_tungstenite::accept_hdr_async(tcp, cb).await.unwrap();
+            ws.send(Ws::Text("hello".into())).await.unwrap();
+        });
+        let mut sock = TungsteniteSocket
+            .connect(&url, "tok-123")
+            .await
+            .unwrap_or_else(|e| panic!("connects: {e:?}"));
+        assert_eq!(
+            sock.next().await.unwrap().unwrap(),
+            SocketMessage::Text("hello".into())
+        );
+        server.await.unwrap();
+        let (auth, uri) = seen.lock().unwrap().clone().unwrap();
+        assert_eq!(auth, "Bearer tok-123");
+        assert!(!uri.contains("tok-123"), "never in the URL: {uri}");
+    }
+
+    #[tokio::test]
+    async fn a_401_on_the_upgrade_is_an_unauthorized_socket() {
+        let (l, url) = listener().await;
+        let server = tokio::spawn(async move {
+            let (mut tcp, _) = l.accept().await.unwrap();
+            // Read the request head, then refuse it.
+            let mut buf = [0u8; 2048];
+            let _ = tokio::io::AsyncReadExt::read(&mut tcp, &mut buf).await;
+            tcp.write_all(
+                b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        });
+        let r = TungsteniteSocket.connect(&url, "bad").await;
+        assert_eq!(r.err(), Some(SocketError::Unauthorized));
+        server.await.unwrap();
     }
 }

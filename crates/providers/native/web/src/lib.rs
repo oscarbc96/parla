@@ -31,7 +31,10 @@ pub mod time;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod browser;
 
-pub use frame::{CLOSE_BAD_TOKEN, CLOSE_TOKEN_EXPIRED, auth_frame, handshake};
+pub use frame::{
+    CLOSE_BAD_TOKEN, CLOSE_TOKEN_EXPIRED, FIRST_FRAME_WAIT, auth_frame, first_frame, handshake,
+    ping_frame,
+};
 pub use request::{HttpRequest, HttpResponse, REDIRECT_MODE, RequestError};
 pub use sign_in::{PendingSignIn, WebSignIn, callback_redirect_uri};
 pub use storage::{KeyValue, MemoryKeyValue, WebAccount, WebAccounts, WebSecrets};

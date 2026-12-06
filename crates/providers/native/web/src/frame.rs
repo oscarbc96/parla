@@ -1,7 +1,8 @@
 //! The event socket's frames and handshake, decided without a browser.
 
-use native::SocketError;
+use native::{SocketError, SocketMessage};
 use serde::Serialize;
+use std::time::Duration;
 
 /// The server closes with this when the access token ran out (protocol
 /// section 10): the provider renews and reconnects.
@@ -46,5 +47,31 @@ pub fn handshake(first: &Opening) -> Result<(), SocketError> {
         Opening::Close(CLOSE_TOKEN_EXPIRED | CLOSE_BAD_TOKEN) => Err(SocketError::Unauthorized),
         Opening::Close(code) => Err(SocketError::Other(format!("closed ({code})"))),
         Opening::Error => Err(SocketError::Other("the socket could not open".into())),
+    }
+}
+
+/// How long a socket may stay silent after the auth frame before the attempt
+/// counts as failed (the server sends `hello` at once when the token is good).
+pub const FIRST_FRAME_WAIT: Duration = Duration::from_secs(15);
+
+/// The keepalive: the protocol's `ping` as a text frame. A page has no
+/// control-frame ping, and the server answers this one with a text `pong`.
+pub fn ping_frame() -> String {
+    r#"{"type":"ping"}"#.to_owned()
+}
+
+/// What the first thing the server says after the auth frame means: a refused
+/// token arrives as a close (`4001` expired, `4003` bad), anything else is the
+/// session starting.
+pub fn first_frame(first: &SocketMessage) -> Result<(), SocketError> {
+    match first {
+        SocketMessage::Close(Some(CLOSE_TOKEN_EXPIRED | CLOSE_BAD_TOKEN)) => {
+            Err(SocketError::Unauthorized)
+        }
+        SocketMessage::Close(code) => Err(SocketError::Other(format!(
+            "closed ({})",
+            code.map_or_else(|| "no code".to_owned(), |c| c.to_string())
+        ))),
+        SocketMessage::Text(_) | SocketMessage::Other => Ok(()),
     }
 }

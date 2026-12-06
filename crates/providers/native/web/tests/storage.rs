@@ -10,6 +10,7 @@ fn account(ws: &str, name: &str) -> WebAccount {
         name: name.into(),
         address: "chat.example.org".into(),
         user_id: "u1".into(),
+        revocation_endpoint: None,
     }
 }
 
@@ -19,11 +20,15 @@ async fn secrets_keep_load_and_forget() {
     let s = WebSecrets::new(kv.clone());
     let key = WorkspaceKey::new("native", "w1");
     assert!(s.load(&key).await.unwrap().is_none());
-    s.save(&key, br#"{"access":"a"}"#).await.unwrap();
-    assert_eq!(
-        &s.load(&key).await.unwrap().unwrap()[..],
-        br#"{"access":"a"}"#
-    );
+    let saved = native::encode_tokens(&native::auth::Tokens {
+        access: "a".repeat(32),
+        refresh: Some("r".repeat(32)),
+        expires_in: None,
+        device_id: None,
+        user_id: None,
+    });
+    s.save(&key, &saved).await.unwrap();
+    assert_eq!(&s.load(&key).await.unwrap().unwrap()[..], &saved[..]);
     // Another workspace is another entry.
     assert!(
         s.load(&WorkspaceKey::new("native", "w2"))
@@ -35,7 +40,7 @@ async fn secrets_keep_load_and_forget() {
     assert!(s.load(&key).await.unwrap().is_none());
     // The same behaviour as the in-memory store the desktop tests use.
     let m = MemorySecrets::default();
-    m.save(&key, b"x").await.unwrap();
+    m.save(&key, &saved).await.unwrap();
     assert!(m.load(&key).await.unwrap().is_some());
 }
 
@@ -64,4 +69,40 @@ fn an_unreadable_list_is_an_empty_one() {
     let kv = Arc::new(MemoryKeyValue::default());
     kv.set("parla.native.accounts", "{nope").unwrap();
     assert!(WebAccounts::new(kv).list().is_empty());
+}
+
+#[tokio::test]
+async fn the_access_token_never_reaches_the_tab_storage() {
+    let kv = Arc::new(MemoryKeyValue::default());
+    let s = WebSecrets::new(kv.clone());
+    let key = WorkspaceKey::new("native", "w1");
+    let tokens = native::auth::Tokens {
+        access: "ACCESS-SECRET-0123456789abcdef".into(),
+        refresh: Some("REFRESH-SECRET-0123456789abcdef".into()),
+        expires_in: None,
+        device_id: None,
+        user_id: None,
+    };
+    s.save(&key, &native::encode_tokens(&tokens)).await.unwrap();
+
+    // Stored: the refresh token only.
+    let raw = kv.get("parla.native.secret.native.w1").unwrap();
+    assert!(!raw.contains("ACCESS-SECRET"), "{raw}");
+    assert!(raw.contains("REFRESH-SECRET"));
+
+    // This page keeps the access token in memory.
+    let (a, r) = native::decode_tokens(&s.load(&key).await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        (a.as_str(), r.as_deref().map(String::as_str)),
+        (
+            "ACCESS-SECRET-0123456789abcdef",
+            Some("REFRESH-SECRET-0123456789abcdef")
+        )
+    );
+
+    // A reloaded page has only the refresh token: it renews on first use.
+    let reloaded = WebSecrets::new(kv);
+    let (a, r) = native::decode_tokens(&reloaded.load(&key).await.unwrap().unwrap()).unwrap();
+    assert_eq!(a.as_str(), "");
+    assert!(r.is_some());
 }

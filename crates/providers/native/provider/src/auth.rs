@@ -227,6 +227,13 @@ pub struct Begin {
     issuer: Issuer,
 }
 
+impl Begin {
+    /// The issuer's revocation endpoint, when it offers one.
+    pub fn revocation_endpoint(&self) -> Option<&str> {
+        self.issuer.revocation_endpoint.as_deref()
+    }
+}
+
 impl fmt::Debug for Begin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Begin")
@@ -409,6 +416,38 @@ async fn token_call(
         device_id: t.device_id,
         user_id: t.user_id,
     })
+}
+
+/// Revokes a refresh token at the issuer (RFC 7009), so a signed-out device
+/// stops being able to renew. The server answers 200 whether or not the token
+/// was known.
+pub async fn revoke(
+    http: &reqwest::Client,
+    revocation_endpoint: &str,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<(), ProviderError> {
+    if !secure_endpoint(revocation_endpoint) {
+        return Err(ProviderError::Other(
+            "the revocation endpoint is not secure".into(),
+        ));
+    }
+    let resp = http
+        .post(revocation_endpoint)
+        .form(&[
+            ("token", refresh_token),
+            ("token_type_hint", "refresh_token"),
+            ("client_id", client_id),
+        ])
+        .send()
+        .await
+        .map_err(|e| ProviderError::Network(e.to_string()))?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = resp.bytes().await.unwrap_or_default();
+    Err(oauth_error(status.as_u16(), &body))
 }
 
 /// Redeems the code the browser brought back.
@@ -796,6 +835,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(t.access.len(), 32);
+    }
+
+    #[tokio::test]
+    async fn a_refresh_token_is_revoked_with_its_hint_and_only_over_a_secure_endpoint() {
+        use wiremock::matchers::{body_string_contains, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let s = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/revoke"))
+            .and(body_string_contains("token=refresh-1"))
+            .and(body_string_contains("token_type_hint=refresh_token"))
+            .and(body_string_contains("client_id=parla-web"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&s)
+            .await;
+        let http = reqwest::Client::new();
+        revoke(
+            &http,
+            &format!("{}/revoke", s.uri()),
+            "parla-web",
+            "refresh-1",
+        )
+        .await
+        .unwrap();
+        assert!(
+            revoke(
+                &http,
+                "http://chat.example.org/revoke",
+                "parla-web",
+                "refresh-1"
+            )
+            .await
+            .is_err()
+        );
     }
 
     #[tokio::test]

@@ -123,8 +123,12 @@ build:
   tokio-tungstenite and sends the token as an `Authorization` header (unchanged).
   The browser impl is a `WebSocket` that sends `{ "type": "auth", "token": ".." }`
   as its first frame (server capability `events_auth_frame`); the token never
-  appears in the URL. Close codes 4001 (token expired) and 4003 (bad token)
-  both surface as `SocketError::Unauthorized` and take the normal renewal path.
+  appears in the URL and the frame is wiped after it is sent. `connect` holds
+  until the server's first frame (`hello`) or a close, so close codes 4001
+  (token expired) and 4003 (bad token) surface as `SocketError::Unauthorized`
+  and take the normal renewal path; no answer in 15 s is a failed attempt. A
+  page cannot send a ping frame, so `send_ping` sends the protocol's `ping` as
+  a text frame and the server answers with a text `pong`.
 
 `Transport { rt, socket }` bundles them; `with_transport` constructors take it.
 Timing uses `web_time::Instant`. The cargo feature `desktop` (default) holds
@@ -136,8 +140,14 @@ the GPUI sign-in screen; `--no-default-features` builds for
 (state and verifier wait in `sessionStorage` across the redirect), the redirect
 URI `{origin}/app/callback/`, client id `parla-web` (a constant until the
 server's discovery names `auth.web_client_id`), scope `chat`, device kind
-`web`. Tokens live in `sessionStorage`. Its `fetch` request type uses
-`redirect: "error"`; wiring `Api` through it is the next phase.
+`web`. Only the refresh token lives in `sessionStorage`; the access token stays
+in memory, so a reload renews it. Signing out revokes the refresh token at the
+issuer's revocation endpoint (RFC 7009), then clears the tab; an unreachable
+server is logged and does not keep the person signed in.
+
+Open: `Api`, discovery and the token calls still go through reqwest, which on
+wasm follows redirects. The `native_web` request type with `redirect: "error"`
+exists but is not wired into them yet; that lands with the web app (phase 1.3).
 
 ## Not done
 

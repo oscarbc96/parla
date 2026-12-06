@@ -156,9 +156,13 @@ async fn stored_account(
 
 pub(crate) fn http_client() -> Result<reqwest::Client, ProviderError> {
     let b = reqwest::Client::builder();
-    // The browser's fetch has no connect timeout and no redirect policy of
-    // reqwest's (the browser drops `Authorization` on a cross-origin
-    // redirect); `native_web` sends its own calls with `redirect: "error"`.
+    // On wasm this is reqwest over `fetch`: it has no connect timeout, and it
+    // follows redirects (the browser may drop `Authorization` on a
+    // cross-origin one) because reqwest cannot set a redirect mode there.
+    // `native_web` has a request type with `redirect: "error"`, but `Api`,
+    // discovery and the token calls do not use it yet: that wiring lands with
+    // the web app (phase 1.3). Until then the browser build must not be
+    // pointed at an address that redirects.
     #[cfg(not(target_arch = "wasm32"))]
     let b = b
         .connect_timeout(Duration::from_secs(10))

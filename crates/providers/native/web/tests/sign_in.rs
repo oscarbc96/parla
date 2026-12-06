@@ -40,6 +40,7 @@ async fn server() -> MockServer {
             "issuer": uri,
             "authorization_endpoint": format!("{uri}/oauth/authorize"),
             "token_endpoint": format!("{uri}/oauth/token"),
+            "revocation_endpoint": format!("{uri}/oauth/revoke"),
             "code_challenge_methods_supported": ["S256"]
         })))
         .mount(&s)
@@ -53,6 +54,11 @@ async fn server() -> MockServer {
             "access_token": "a".repeat(32), "token_type": "Bearer", "expires_in": 3600,
             "refresh_token": "r".repeat(32), "device_id": "d1", "user_id": "u1"
         })))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/revoke"))
+        .respond_with(ResponseTemplate::new(200))
         .mount(&s)
         .await;
     Mock::given(method("GET"))
@@ -121,15 +127,17 @@ async fn a_redirect_sign_in_keeps_the_account_and_the_tokens() {
     );
     assert!(back.pending().is_none(), "used once");
     assert_eq!(back.accounts().len(), 1);
+    // The tab keeps the refresh token, not the access token.
     let stored = native_web::WebSecrets::new(kv)
         .load(&key)
         .await
         .unwrap()
         .unwrap();
-    assert!(
-        String::from_utf8(stored.to_vec())
-            .unwrap()
-            .contains(&"a".repeat(32))
+    let (access, refresh) = native::decode_tokens(&stored).unwrap();
+    assert_eq!(access.as_str(), "");
+    assert_eq!(
+        refresh.as_deref().map(String::as_str),
+        Some("r".repeat(32).as_str())
     );
 }
 
@@ -187,5 +195,91 @@ async fn a_refusal_the_server_redirects_with_is_a_clear_error() {
     assert_eq!(
         f.complete(&answer).await.unwrap_err(),
         FlowError::Denied("No.".into())
+    );
+}
+
+#[tokio::test]
+async fn signing_out_revokes_the_refresh_token_then_clears_the_tab() {
+    let s = server().await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+    let url = nav.0.lock().unwrap()[0].clone();
+    let state = url::Url::parse(&url)
+        .unwrap()
+        .query_pairs()
+        .find(|(n, _)| n == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let back = flow(kv.clone(), nav);
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={state}&iss={}",
+        s.uri()
+    );
+    let c = back.complete(&answer).await.unwrap();
+
+    back.sign_out_account(&c.key).await.unwrap();
+
+    let revoked: Vec<String> = s
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.url.path() == "/oauth/revoke")
+        .map(|r| String::from_utf8(r.body).unwrap())
+        .collect();
+    assert_eq!(revoked.len(), 1, "{revoked:?}");
+    assert!(
+        revoked[0].contains(&format!("token={}", "r".repeat(32))),
+        "{}",
+        revoked[0]
+    );
+    assert!(revoked[0].contains("client_id=parla-web"));
+    assert!(back.accounts().is_empty());
+    assert!(
+        native_web::WebSecrets::new(kv)
+            .load(&c.key)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn signing_out_clears_the_tab_even_when_the_server_cannot_be_reached() {
+    let s = server().await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+    let url = nav.0.lock().unwrap()[0].clone();
+    let state = url::Url::parse(&url)
+        .unwrap()
+        .query_pairs()
+        .find(|(n, _)| n == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let back = flow(kv.clone(), nav);
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={state}&iss={}",
+        s.uri()
+    );
+    let c = back.complete(&answer).await.unwrap();
+    drop(s); // the server goes away
+    assert!(back.sign_out_account(&c.key).await.is_ok());
+    assert!(back.accounts().is_empty());
+    assert!(
+        native_web::WebSecrets::new(kv)
+            .load(&c.key)
+            .await
+            .unwrap()
+            .is_none()
     );
 }
