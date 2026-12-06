@@ -750,7 +750,8 @@ async fn the_page_names_its_public_base_under_a_path_prefix() {
             "{path}"
         );
         assert!(
-            !page.contains(&format!("=\"{}\"", srv.base)) && !page.contains(&format!("\"{}assets", base)),
+            !page.contains(&format!("=\"{}\"", srv.base))
+                && !page.contains(&format!("\"{}assets", base)),
             "{path}: an absolute asset address"
         );
         assert!(
