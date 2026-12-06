@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.0.8](https://github.com/oscarbc96/parla/compare/desktop-v0.0.7...desktop-v0.0.8) (2026-12-06)
+
+
+### Features
+
+* **github-previewer:** use the GitHub API with device-flow sign-in ([#315](https://github.com/oscarbc96/parla/issues/315)) ([8f1e815](https://github.com/oscarbc96/parla/commit/8f1e815efbb71202d2d9571b0340ebeb750ebdbd))
+* **mobile:** add independent UniFFI iOS and Android apps ([#316](https://github.com/oscarbc96/parla/issues/316)) ([5840a3d](https://github.com/oscarbc96/parla/commit/5840a3d43b02791cd8087eef700d6c7a94e55ac1))
+* **mobile:** animate the mobile splash screen ([#319](https://github.com/oscarbc96/parla/issues/319)) ([c429ef5](https://github.com/oscarbc96/parla/commit/c429ef51ec7cf1f8985e01ecdf246855b63a6b1f))
+* **release:** release the client and each plugin on their own, with arm64, x86_64 and universal macOS downloads ([#313](https://github.com/oscarbc96/parla/issues/313)) ([bda2c75](https://github.com/oscarbc96/parla/commit/bda2c7599ef8de7bda97b878ffccfc0deea68153))
+* **server:** add Parla Server, a self-hosted server with calls, and its native provider ([#336](https://github.com/oscarbc96/parla/issues/336)) ([b391223](https://github.com/oscarbc96/parla/commit/b39122333e2ecf20b4d32cb0b55255c33d298be1))
+* **server:** serve the web client and accept browser sign-in ([#339](https://github.com/oscarbc96/parla/issues/339)) ([e24733a](https://github.com/oscarbc96/parla/commit/e24733ace2b6949c5f2e2c53621273a48c6696b4))
+
+
+### Fixes
+
+* **reminders:** keep daily and weekly reminders at their time of day across daylight saving changes ([#325](https://github.com/oscarbc96/parla/issues/325)) ([02d42be](https://github.com/oscarbc96/parla/commit/02d42bea6e7e1b764c3d951e67065695a248ce89))
+* **site:** list only Parla app releases in the changelog and downloads ([#311](https://github.com/oscarbc96/parla/issues/311)) ([ae6f3e8](https://github.com/oscarbc96/parla/commit/ae6f3e87ecec418e93c1ef45f4f4323bb4be1d8b))
+
 ## [0.0.7](https://github.com/oscarbc96/parla/compare/v0.0.6...v0.0.7) (2026-12-04)
 
 
