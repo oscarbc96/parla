@@ -1,0 +1,191 @@
+//! The redirect sign-in against a mock server: the test plays the browser by
+//! reading the URL the navigator was given and calling back with a code.
+
+use std::sync::{Arc, Mutex};
+
+use native::SecretStore as _;
+use native_web::sign_in::{FlowError, Navigator};
+use native_web::{KeyValue, MemoryKeyValue, WebSignIn, callback_redirect_uri};
+use serde_json::json;
+use settings::WorkspaceKey;
+use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+#[derive(Default)]
+struct Nav(Mutex<Vec<String>>);
+
+impl Navigator for Nav {
+    fn go(&self, url: &str) {
+        self.0.lock().unwrap().push(url.to_owned());
+    }
+}
+
+async fn server() -> MockServer {
+    let s = MockServer::start().await;
+    let uri = s.uri();
+    Mock::given(method("GET"))
+        .and(path("/.well-known/parla"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "protocol": {"versions": [1], "preferred": 1},
+            "server": {"name": "s", "version": "0"},
+            "organisation": {"id": "o", "name": "O"},
+            "api_url": uri, "events_url": uri.replace("http", "ws"),
+            "auth": {"issuer": uri, "client_id": "parla-desktop"}
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/.well-known/oauth-authorization-server"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issuer": uri,
+            "authorization_endpoint": format!("{uri}/oauth/authorize"),
+            "token_endpoint": format!("{uri}/oauth/token"),
+            "code_challenge_methods_supported": ["S256"]
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .and(body_string_contains("code=the-code"))
+        .and(body_string_contains("client_id=parla-web"))
+        .and(body_string_contains("device_kind=web"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "a".repeat(32), "token_type": "Bearer", "expires_in": 3600,
+            "refresh_token": "r".repeat(32), "device_id": "d1", "user_id": "u1"
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "user": {"id": "u1", "handle": "ana"}, "device_id": "d1",
+            "workspaces": [{"id": "w1", "name": "Acme"}]
+        })))
+        .mount(&s)
+        .await;
+    s
+}
+
+fn flow(kv: Arc<MemoryKeyValue>, nav: Arc<Nav>) -> WebSignIn {
+    WebSignIn::new(
+        "https://chat.example.org/",
+        kv,
+        nav,
+        Arc::new(tokio::runtime::Handle::current()),
+    )
+}
+
+#[test]
+fn the_callback_is_under_the_apps_own_origin() {
+    assert_eq!(
+        callback_redirect_uri("https://chat.example.org/"),
+        "https://chat.example.org/app/callback/"
+    );
+}
+
+#[tokio::test]
+async fn a_redirect_sign_in_keeps_the_account_and_the_tokens() {
+    let s = server().await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+
+    let url = nav.0.lock().unwrap()[0].clone();
+    let u = url::Url::parse(&url).unwrap();
+    let q = |k: &str| {
+        u.query_pairs()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.into_owned())
+            .unwrap()
+    };
+    assert_eq!(q("client_id"), "parla-web");
+    assert_eq!(q("redirect_uri"), "https://chat.example.org/app/callback/");
+    assert_eq!(q("scope"), "chat");
+    assert!(f.pending().is_some(), "the state waits in storage");
+
+    // The page comes back (a new WebSignIn over the same storage).
+    let back = flow(kv.clone(), nav);
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={}&iss={}",
+        q("state"),
+        s.uri()
+    );
+    let c = back.complete(&answer).await.unwrap();
+    let key = WorkspaceKey::new("native", "w1");
+    assert_eq!(
+        (c.key.clone(), c.name.as_str(), c.ready),
+        (key.clone(), "Acme", true)
+    );
+    assert!(back.pending().is_none(), "used once");
+    assert_eq!(back.accounts().len(), 1);
+    let stored = native_web::WebSecrets::new(kv)
+        .load(&key)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        String::from_utf8(stored.to_vec())
+            .unwrap()
+            .contains(&"a".repeat(32))
+    );
+}
+
+#[tokio::test]
+async fn an_answer_with_another_state_is_not_ours() {
+    let s = server().await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav);
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state=forged&iss={}",
+        s.uri()
+    );
+    assert_eq!(
+        f.complete(&answer).await.unwrap_err(),
+        FlowError::NotStarted
+    );
+    assert!(
+        f.pending().is_none(),
+        "a forged answer burns the pending state"
+    );
+}
+
+#[tokio::test]
+async fn no_pending_sign_in_and_no_address() {
+    let f = flow(Arc::default(), Arc::default());
+    assert_eq!(
+        f.complete("https://h/app/callback/?code=x")
+            .await
+            .unwrap_err(),
+        FlowError::NotStarted
+    );
+    assert_eq!(f.begin("  ").await.unwrap_err(), FlowError::Address);
+}
+
+#[tokio::test]
+async fn a_refusal_the_server_redirects_with_is_a_clear_error() {
+    let s = server().await;
+    let kv = Arc::new(MemoryKeyValue::default());
+    let f = flow(kv.clone(), Arc::default());
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+    let state =
+        serde_json::from_str::<serde_json::Value>(&kv.get("parla.native.signin.pending").unwrap())
+            .unwrap()["begin"]["state"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    let answer = format!(
+        "https://chat.example.org/app/callback/?error=access_denied&error_description=No.&state={state}&iss={}",
+        s.uri()
+    );
+    assert_eq!(
+        f.complete(&answer).await.unwrap_err(),
+        FlowError::Denied("No.".into())
+    );
+}

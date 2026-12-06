@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::auth::Credentials;
+use crate::runtime::Runtime;
 use url::Url;
 
 /// Longest `Retry-After` the provider sleeps through by itself; a longer one
@@ -241,20 +242,41 @@ pub struct Api {
     api_url: String,
     creds: Arc<Credentials>,
     pub workspace: String,
+    /// Where a rate-limit wait sleeps.
+    rt: Arc<dyn Runtime>,
 }
 
 impl Api {
+    /// An API client that waits on tokio's timer (the desktop runtime).
+    #[cfg(feature = "desktop")]
     pub fn new(
         http: reqwest::Client,
         api_url: &str,
         creds: Arc<Credentials>,
         workspace: String,
     ) -> Api {
+        Api::with_runtime(
+            http,
+            api_url,
+            creds,
+            workspace,
+            Arc::new(crate::desktop::CurrentRuntime),
+        )
+    }
+
+    pub fn with_runtime(
+        http: reqwest::Client,
+        api_url: &str,
+        creds: Arc<Credentials>,
+        workspace: String,
+        rt: Arc<dyn Runtime>,
+    ) -> Api {
         Api {
             http,
             api_url: api_url.trim_end_matches('/').to_owned(),
             creds,
             workspace,
+            rt,
         }
     }
 
@@ -313,7 +335,7 @@ impl Api {
             match (&err, retry) {
                 (ProviderError::RateLimited, Some(wait)) if !retried && wait <= MAX_RETRY_AFTER => {
                     retried = true;
-                    tokio::time::sleep(wait).await;
+                    self.rt.sleep(wait).await;
                 }
                 _ => return Err((err, Some(status.as_u16()))),
             }

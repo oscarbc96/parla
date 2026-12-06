@@ -1,3 +1,4 @@
+#[cfg(feature = "desktop")]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,6 +10,7 @@ use futures::future::BoxFuture;
 use parla_protocol as p;
 use settings::{ProviderId, WorkspaceKey};
 
+#[cfg(feature = "desktop")]
 use crate::accounts;
 use crate::api::{self, Api};
 use crate::auth::{self, AsyncTokenSink, Credentials, Refresher, TokenSink, Tokens};
@@ -16,7 +18,10 @@ use crate::ext;
 use crate::map;
 use crate::provider::{Connection, NativeProvider};
 use crate::realtime::Rediscover;
-use crate::secrets::{self, SecretStore};
+use crate::runtime::Transport;
+#[cfg(feature = "desktop")]
+use crate::secrets;
+use crate::secrets::SecretStore;
 
 /// One configured account. No keychain yet: the caller supplies the tokens.
 #[derive(Clone)]
@@ -72,6 +77,7 @@ enum Source {
     /// Given by the caller, with their tokens (tests, development).
     Fixed(Vec<NativeAccount>),
     /// The app: an account index file and a secret store holding the tokens.
+    #[cfg(feature = "desktop")]
     Stored {
         index: PathBuf,
         secrets: Arc<dyn SecretStore>,
@@ -80,15 +86,21 @@ enum Source {
 
 pub struct NativeFactory {
     id: ProviderId,
-    rt: tokio::runtime::Handle,
+    transport: Transport,
     source: Source,
 }
 
 impl NativeFactory {
+    #[cfg(feature = "desktop")]
     pub fn new(rt: tokio::runtime::Handle, accounts: Vec<NativeAccount>) -> NativeFactory {
+        NativeFactory::with_transport(Transport::desktop(rt), accounts)
+    }
+
+    /// Like [`NativeFactory::new`] on any transport (the browser's).
+    pub fn with_transport(transport: Transport, accounts: Vec<NativeAccount>) -> NativeFactory {
         NativeFactory {
             id: ProviderId("native".into()),
-            rt,
+            transport,
             source: Source::Fixed(accounts),
         }
     }
@@ -96,6 +108,7 @@ impl NativeFactory {
     /// The app's factory: accounts from the index file `index` written by
     /// [`crate::NativeSignIn`], tokens from `secrets`. Renewed tokens are
     /// saved back to `secrets`; a failure turns `tokens_unsaved()` on.
+    #[cfg(feature = "desktop")]
     pub fn stored(
         rt: tokio::runtime::Handle,
         index: PathBuf,
@@ -103,13 +116,14 @@ impl NativeFactory {
     ) -> NativeFactory {
         NativeFactory {
             id: ProviderId("native".into()),
-            rt,
+            transport: Transport::desktop(rt),
             source: Source::Stored { index, secrets },
         }
     }
 }
 
 /// The account `ws` names in a stored factory, with its tokens.
+#[cfg(feature = "desktop")]
 async fn stored_account(
     index: &std::path::Path,
     secrets: &Arc<dyn SecretStore>,
@@ -133,19 +147,55 @@ async fn stored_account(
     account.call_keys = Some(secrets.clone());
     account.on_tokens_async = Some(Arc::new(move |t: Tokens| {
         let (store, key) = (store.clone(), key.clone());
-        Box::pin(async move { store.save(&key, &secrets::encode(&t)).await })
+        Box::pin(crate::send::sendable(async move {
+            store.save(&key, &secrets::encode(&t)).await
+        }))
     }));
     Ok(account)
 }
 
 pub(crate) fn http_client() -> Result<reqwest::Client, ProviderError> {
-    reqwest::Client::builder()
+    let b = reqwest::Client::builder();
+    // The browser's fetch has no connect timeout and no redirect policy of
+    // reqwest's (the browser drops `Authorization` on a cross-origin
+    // redirect); `native_web` sends its own calls with `redirect: "error"`.
+    #[cfg(not(target_arch = "wasm32"))]
+    let b = b
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         // The bearer token never follows a redirect (section 15).
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| ProviderError::Other(e.to_string()))
+        .redirect(reqwest::redirect::Policy::none());
+    b.build().map_err(|e| ProviderError::Other(e.to_string()))
+}
+
+/// Who just signed in and where: the first workspace of the new tokens'
+/// session on the server at `address`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedIn {
+    pub workspace: WorkspaceKey,
+    pub name: String,
+    pub user_id: String,
+}
+
+/// Asks the server at `address` who holds `tokens` (a sign-in's last step; the
+/// desktop one does the same inside its own flow). `None`: a member of no
+/// workspace here.
+pub async fn signed_in(
+    address: &str,
+    tokens: Tokens,
+    rt: Arc<dyn crate::runtime::Runtime>,
+) -> Result<Option<SignedIn>, ProviderError> {
+    let http = http_client()?;
+    let d = api::discover(&http, address).await?;
+    let creds = Arc::new(Credentials::new(tokens, None, None));
+    let session: p::Session = Api::with_runtime(http, &d.api_url, creds, String::new(), rt)
+        .get(p::paths::SESSION)
+        .await?;
+    Ok(session.workspaces.first().map(|ws| SignedIn {
+        workspace: WorkspaceKey::new("native", &ws.id),
+        name: ws.name.clone(),
+        user_id: session.user.id.clone(),
+    }))
 }
 
 /// The server workspace for an account: the one whose id is the key's id, or
@@ -176,7 +226,7 @@ pub fn web_origin(d: &p::Discovery) -> Option<String> {
 
 async fn connect(
     account: NativeAccount,
-    rt: tokio::runtime::Handle,
+    transport: Transport,
 ) -> Result<Arc<NativeProvider>, ProviderError> {
     let http = http_client()?;
     let d = api::discover(&http, &account.address).await?;
@@ -205,17 +255,29 @@ async fn connect(
         )
         .with_async_sink(account.on_tokens_async.clone()),
     );
-    let probe = Api::new(http.clone(), &d.api_url, creds.clone(), String::new());
+    let probe = Api::with_runtime(
+        http.clone(),
+        &d.api_url,
+        creds.clone(),
+        String::new(),
+        transport.rt.clone(),
+    );
     let session: p::Session = probe.get(p::paths::SESSION).await?;
     let workspace = pick_workspace(&account.key, &session)?.id.clone();
-    let api = Api::new(http.clone(), &d.api_url, creds.clone(), workspace);
+    let api = Api::with_runtime(
+        http.clone(),
+        &d.api_url,
+        creds.clone(),
+        workspace,
+        transport.rt.clone(),
+    );
     // The bootstrap names what this user may do here (a held account fails
     // with a clear error now, not at the first call).
     let boot: p::Bootstrap = api.get(&p::paths::bootstrap(&api.workspace)).await?;
     let capabilities = map::effective(&boot);
     let events_base = api::checked_first_events_base(&d.events_url)?;
     let key_entry = crate::e2ee::key_entry(&account.key);
-    Ok(Arc::new(NativeProvider::new(
+    Ok(Arc::new(NativeProvider::with_transport(
         account.key,
         Connection {
             api,
@@ -241,7 +303,7 @@ async fn connect(
                 },
             },
         },
-        rt,
+        transport,
     )))
 }
 
@@ -253,18 +315,19 @@ impl NativeFactory {
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<Arc<NativeProvider>, ProviderError>> {
         let ws = ws.clone();
-        let rt = self.rt.clone();
-        Box::pin(async move {
+        let transport = self.transport.clone();
+        Box::pin(crate::send::sendable(async move {
             let a = match &self.source {
                 Source::Fixed(list) => list
                     .iter()
                     .find(|a| a.key == ws)
                     .cloned()
                     .ok_or_else(|| ProviderError::Other("unknown workspace".into()))?,
+                #[cfg(feature = "desktop")]
                 Source::Stored { index, secrets } => stored_account(index, secrets, &ws).await?,
             };
-            connect(a, rt).await
-        })
+            connect(a, transport).await
+        }))
     }
 }
 
@@ -280,6 +343,7 @@ impl ProviderFactory for NativeFactory {
     fn accounts(&self) -> Vec<WorkspaceKey> {
         match &self.source {
             Source::Fixed(list) => list.iter().map(|a| a.key.clone()).collect(),
+            #[cfg(feature = "desktop")]
             Source::Stored { index, .. } => accounts::load(index)
                 .map(|l| l.into_iter().map(|a| a.workspace).collect())
                 .unwrap_or_default(),
@@ -287,24 +351,24 @@ impl ProviderFactory for NativeFactory {
     }
 
     fn account_info(&self) -> Vec<domain::AccountInfo> {
-        let Source::Stored { index, .. } = &self.source else {
-            return self
-                .accounts()
+        #[cfg(feature = "desktop")]
+        if let Source::Stored { index, .. } = &self.source {
+            return accounts::load(index)
+                .unwrap_or_default()
                 .into_iter()
-                .map(|key| domain::AccountInfo {
-                    name: Arc::from(key.id.0.as_str()),
-                    key,
+                .map(|a| domain::AccountInfo {
+                    key: a.workspace,
+                    name: Arc::from(a.name.as_str()),
                     org: None,
                     icon: None,
                 })
                 .collect();
-        };
-        accounts::load(index)
-            .unwrap_or_default()
+        }
+        self.accounts()
             .into_iter()
-            .map(|a| domain::AccountInfo {
-                key: a.workspace,
-                name: Arc::from(a.name.as_str()),
+            .map(|key| domain::AccountInfo {
+                name: Arc::from(key.id.0.as_str()),
+                key,
                 org: None,
                 icon: None,
             })
@@ -312,17 +376,28 @@ impl ProviderFactory for NativeFactory {
     }
 
     fn remove(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), ProviderError>> {
-        let ws = ws.clone();
-        Box::pin(async move {
-            let Source::Stored { index, secrets } = &self.source else {
-                return Err(ProviderError::Unsupported);
-            };
-            let other = |e: &dyn std::fmt::Display| ProviderError::Other(e.to_string());
-            // Row first, tokens last: a failure part way leaves the secret (the
-            // thing a retry needs), never an orphan one.
-            accounts::update(index, |l| l.retain(|a| a.workspace != ws)).map_err(|e| other(&e))?;
-            secrets.delete(&ws).await.map_err(ProviderError::Other)
-        })
+        #[cfg(not(feature = "desktop"))]
+        {
+            let _ = ws;
+            Box::pin(crate::send::sendable(async {
+                Err(ProviderError::Unsupported)
+            }))
+        }
+        #[cfg(feature = "desktop")]
+        {
+            let ws = ws.clone();
+            Box::pin(crate::send::sendable(async move {
+                let Source::Stored { index, secrets } = &self.source else {
+                    return Err(ProviderError::Unsupported);
+                };
+                let other = |e: &dyn std::fmt::Display| ProviderError::Other(e.to_string());
+                // Row first, tokens last: a failure part way leaves the secret (the
+                // thing a retry needs), never an orphan one.
+                accounts::update(index, |l| l.retain(|a| a.workspace != ws))
+                    .map_err(|e| other(&e))?;
+                secrets.delete(&ws).await.map_err(ProviderError::Other)
+            }))
+        }
     }
 
     fn start(
@@ -330,7 +405,9 @@ impl ProviderFactory for NativeFactory {
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<Arc<dyn ChatProvider>, ProviderError>> {
         let started = self.start_native(ws);
-        Box::pin(async move { Ok(started.await? as Arc<dyn ChatProvider>) })
+        Box::pin(crate::send::sendable(async move {
+            Ok(started.await? as Arc<dyn ChatProvider>)
+        }))
     }
 
     fn ext_codec(&self) -> Arc<dyn ExtCodec> {

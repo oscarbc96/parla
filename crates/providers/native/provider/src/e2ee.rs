@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 use crate::api::Api;
+use crate::runtime::Runtime;
 use crate::secrets::SecretStore;
 
 /// Key frames queued for one subscriber at most; past it they are dropped
@@ -241,7 +242,7 @@ impl KeyRouter {
 /// The key delivery of one call.
 pub struct Delivery {
     pub api: Api,
-    pub rt: tokio::runtime::Handle,
+    pub rt: Arc<dyn Runtime>,
     pub call: String,
     pub group_id: Vec<u8>,
     pub events: Mutex<Option<mpsc::Receiver<(String, CallKeyEvent)>>>,
@@ -256,13 +257,15 @@ impl Delivery {
     /// Runs `f` on the provider's runtime (its HTTP pool lives there).
     fn spawn<T: Send + 'static>(
         &self,
-        f: impl std::future::Future<Output = Result<T, ProviderError>> + Send + 'static,
+        f: impl std::future::Future<Output = Result<T, ProviderError>>
+        + crate::send::MaybeSend
+        + 'static,
     ) -> BoxFuture<'static, Result<T, ProviderError>> {
-        let h = self.rt.spawn(f);
-        Box::pin(async move {
-            h.await
-                .map_err(|e| ProviderError::Other(format!("call keys: {e}")))?
-        })
+        let done = crate::runtime::run_on(&self.rt, f);
+        Box::pin(crate::send::sendable(async move {
+            done.await
+                .unwrap_or_else(|| Err(ProviderError::Other("call keys: task ended".into())))
+        }))
     }
 }
 

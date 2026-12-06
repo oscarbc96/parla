@@ -1,5 +1,7 @@
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use domain::{
     AroundPage, Bootstrap, Capabilities, ChatProvider, ClientMsgId, Conversation,
@@ -18,6 +20,7 @@ use crate::ext::split_outgoing;
 use crate::map;
 use crate::permalink::Permalinks;
 use crate::realtime::{self, Cursor, SharedCursor};
+use crate::runtime::Transport;
 
 /// Most pages one list call follows.
 const MAX_PAGES: usize = 10;
@@ -26,7 +29,7 @@ pub struct NativeProvider {
     ws: WorkspaceKey,
     caps: Capabilities,
     api: Api,
-    rt: tokio::runtime::Handle,
+    transport: Transport,
     events_base: String,
     keepalive: Duration,
     creds: Arc<Credentials>,
@@ -89,12 +92,19 @@ pub struct Connection {
 }
 
 impl NativeProvider {
+    /// A provider on the desktop transport (tokio and tokio-tungstenite).
+    #[cfg(feature = "desktop")]
     pub fn new(ws: WorkspaceKey, c: Connection, rt: tokio::runtime::Handle) -> NativeProvider {
+        NativeProvider::with_transport(ws, c, Transport::desktop(rt))
+    }
+
+    /// A provider on `transport` (the web build brings its own).
+    pub fn with_transport(ws: WorkspaceKey, c: Connection, transport: Transport) -> NativeProvider {
         NativeProvider {
             ws,
             caps: c.capabilities,
             api: c.api,
-            rt,
+            transport,
             events_base: c.events_base,
             keepalive: c.keepalive,
             creds: c.creds,
@@ -134,7 +144,7 @@ impl NativeProvider {
         if let Some(at) = *last {
             let ready = at + STATE_GAP;
             if let Some(wait) = ready.checked_duration_since(Instant::now()) {
-                tokio::time::sleep(wait).await;
+                self.transport.rt.sleep(wait).await;
             }
         }
         *last = Some(Instant::now());
@@ -227,7 +237,7 @@ impl NativeProvider {
             pins: Vec::new(),
             delivery: Arc::new(crate::e2ee::Delivery {
                 api: self.api.clone(),
-                rt: self.rt.clone(),
+                rt: self.transport.rt.clone(),
                 call: r.call.id.clone(),
                 group_id,
                 events: Mutex::new(Some(events)),
@@ -408,7 +418,7 @@ impl ChatProvider for NativeProvider {
     }
 
     fn bootstrap(&self) -> BoxFuture<'_, Result<Bootstrap, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let fresh = self
                 .prefetched
                 .lock()
@@ -436,7 +446,7 @@ impl ChatProvider for NativeProvider {
                 conversations,
                 members,
             })
-        })
+        }))
     }
 
     fn history(
@@ -446,14 +456,14 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<HistoryPage, ProviderError>> {
         let c = c.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let q = p::HistoryQuery {
                 before: before.as_ref().map(micros).transpose()?,
                 limit: Some(limit),
                 ..Default::default()
             };
             self.history_page(&c, q).await
-        })
+        }))
     }
 
     fn history_between(
@@ -464,7 +474,7 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<HistoryPage, ProviderError>> {
         let c = c.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let q = p::HistoryQuery {
                 before: before.as_ref().map(micros).transpose()?,
                 after: Some(micros(&after)?),
@@ -472,7 +482,7 @@ impl ChatProvider for NativeProvider {
                 ..Default::default()
             };
             self.history_page(&c, q).await
-        })
+        }))
     }
 
     fn history_around(
@@ -482,7 +492,7 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<AroundPage, ProviderError>> {
         let (c, ts) = (c.clone(), ts.clone());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let q = p::HistoryQuery {
                 around: Some(micros(&ts)?),
                 limit: Some(limit),
@@ -499,7 +509,7 @@ impl ChatProvider for NativeProvider {
                 has_more_before: page.has_more_before,
                 has_more_after: page.has_more_after,
             })
-        })
+        }))
     }
 
     fn send(
@@ -510,10 +520,10 @@ impl ChatProvider for NativeProvider {
         id: ClientMsgId,
     ) -> BoxFuture<'_, Result<Message, ProviderError>> {
         let (c, text) = (c.clone(), text.to_owned());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let root = thread.as_ref().map(micros).transpose()?;
             self.post(&c, &text, root, false, id).await
-        })
+        }))
     }
 
     fn reply(
@@ -525,10 +535,10 @@ impl ChatProvider for NativeProvider {
         id: ClientMsgId,
     ) -> BoxFuture<'_, Result<Message, ProviderError>> {
         let (c, root, text) = (c.clone(), root.clone(), text.to_owned());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.post(&c, &text, Some(micros(&root)?), broadcast, id)
                 .await
-        })
+        }))
     }
 
     fn replies(
@@ -539,7 +549,7 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<HistoryPage, ProviderError>> {
         let (c, root) = (c.clone(), root.clone());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let mut path = p::paths::thread(self.w(), &c.0, micros(&root)?);
             path.push_str(&format!("?limit={limit}"));
             if let Some(a) = after.as_ref() {
@@ -551,12 +561,12 @@ impl ChatProvider for NativeProvider {
                 has_more: page.has_more,
                 thread_read: None,
             })
-        })
+        }))
     }
 
     fn edit(&self, id: &MessageId, text: &str) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, text) = (id.clone(), text.to_owned());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let (content, text) = split_outgoing(&text);
             let path = p::paths::message(self.w(), &id.conversation.0, micros(&id.ts)?);
             let _: p::Message = self
@@ -564,24 +574,24 @@ impl ChatProvider for NativeProvider {
                 .patch(&path, &p::EditMessage { content, text })
                 .await?;
             Ok(())
-        })
+        }))
     }
 
     fn delete(&self, id: &MessageId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = p::paths::message(self.w(), &id.conversation.0, micros(&id.ts)?);
             self.api.delete(&path).await
-        })
+        }))
     }
 
     fn message(&self, id: &MessageId) -> BoxFuture<'_, Result<Message, ProviderError>> {
         let id = id.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = p::paths::message(self.w(), &id.conversation.0, micros(&id.ts)?);
             let m: p::Message = self.api.get(&path).await?;
             Ok(self.msg(m))
-        })
+        }))
     }
 
     fn mark_read(
@@ -590,50 +600,48 @@ impl ChatProvider for NativeProvider {
         ts: &MessageTs,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (c, ts) = (c.clone(), ts.clone());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.api
                 .post_empty(
                     &p::paths::read(self.w(), &c.0),
                     &p::MarkRead { ts: micros(&ts)? },
                 )
                 .await
-        })
+        }))
     }
 
     fn counts(&self) -> BoxFuture<'_, Result<Vec<ConversationCounts>, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let entries: Vec<p::CountsEntry> = self.api.get(&p::paths::counts(self.w())).await?;
             Ok(entries.iter().map(map::counts_entry).collect())
-        })
+        }))
     }
 
     fn open_direct(&self, user: &UserId) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
         let user = user.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let body = p::OpenDirect {
                 user_ids: vec![user.0.to_string()],
             };
             let c: p::Conversation = self.api.post(&p::paths::direct(self.w()), &body).await?;
             Ok(map::conversation(c))
-        })
+        }))
     }
 
     fn events(&self) -> BoxStream<'static, ProviderEvent> {
-        realtime::stream(
-            &self.rt,
-            realtime::Cfg {
-                watch: self.watch.clone(),
-                activity: self.activity.clone(),
-                events_base: self.events_base.clone(),
-                workspace: self.w().to_owned(),
-                creds: self.creds.clone(),
-                rediscover: self.rediscover.clone(),
-                keepalive: self.keepalive,
-                cursor: self.cursor.clone(),
-                permalinks: self.permalinks.clone(),
-                keys: self.keys.clone(),
-            },
-        )
+        realtime::stream(realtime::Cfg {
+            transport: self.transport.clone(),
+            watch: self.watch.clone(),
+            activity: self.activity.clone(),
+            events_base: self.events_base.clone(),
+            workspace: self.w().to_owned(),
+            creds: self.creds.clone(),
+            rediscover: self.rediscover.clone(),
+            keepalive: self.keepalive,
+            cursor: self.cursor.clone(),
+            permalinks: self.permalinks.clone(),
+            keys: self.keys.clone(),
+        })
     }
 
     fn react(
@@ -643,14 +651,14 @@ impl ChatProvider for NativeProvider {
         add: bool,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, emoji) = (id.clone(), map::emoji_to_wire(emoji));
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = p::paths::reaction(self.w(), &id.conversation.0, micros(&id.ts)?, &emoji);
             if add {
                 self.api.put_empty(&path).await
             } else {
                 self.api.delete(&path).await
             }
-        })
+        }))
     }
 
     fn mark_thread_read(
@@ -660,46 +668,28 @@ impl ChatProvider for NativeProvider {
         ts: &MessageTs,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (c, root, ts) = (c.clone(), root.clone(), ts.clone());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = p::paths::thread_read(self.w(), &c.0, micros(&root)?);
             self.api
                 .post_empty(&path, &p::MarkRead { ts: micros(&ts)? })
                 .await
-        })
+        }))
     }
 
     fn custom_emoji(&self) -> BoxFuture<'_, Result<Vec<domain::CustomEmoji>, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=200", p::paths::emoji(self.w()));
             let all: Vec<p::Emoji> = self.all(&path).await?;
             Ok(all.into_iter().filter_map(map::custom_emoji).collect())
-        })
+        }))
     }
 
     fn fetch(&self, url: &RemoteUrl, max: u64) -> BoxFuture<'_, Result<Vec<u8>, ProviderError>> {
         let url = url.clone();
-        Box::pin(async move {
-            let mut resp = self.api.get_own(&url.0).await?;
-            if resp.content_length().is_some_and(|n| n > max) {
-                return Err(ProviderError::Other(
-                    "the file is larger than allowed".into(),
-                ));
-            }
-            let mut out = Vec::new();
-            while let Some(chunk) = resp
-                .chunk()
-                .await
-                .map_err(|e| ProviderError::Network(e.to_string()))?
-            {
-                if out.len() as u64 + chunk.len() as u64 > max {
-                    return Err(ProviderError::Other(
-                        "the file is larger than allowed".into(),
-                    ));
-                }
-                out.extend_from_slice(&chunk);
-            }
-            Ok(out)
-        })
+        Box::pin(crate::send::sendable(async move {
+            let resp = self.api.get_own(&url.0).await?;
+            read_limited(resp, max).await
+        }))
     }
 
     fn download(
@@ -708,7 +698,16 @@ impl ChatProvider for NativeProvider {
         dest: &std::path::Path,
     ) -> BoxFuture<'_, Result<u64, ProviderError>> {
         let (url, dest) = (url.clone(), dest.to_owned());
-        Box::pin(async move {
+        #[cfg(not(feature = "desktop"))]
+        {
+            let _ = (url, dest);
+            // The browser has no file system: the shell saves the bytes itself.
+            return Box::pin(crate::send::sendable(async {
+                Err(ProviderError::Unsupported)
+            }));
+        }
+        #[cfg(feature = "desktop")]
+        Box::pin(crate::send::sendable(async move {
             use tokio::io::AsyncWriteExt;
             let mut resp = self.api.get_own(&url.0).await?;
             let io = |e: std::io::Error| ProviderError::Other(e.to_string());
@@ -724,7 +723,7 @@ impl ChatProvider for NativeProvider {
             }
             f.flush().await.map_err(io)?;
             Ok(n)
-        })
+        }))
     }
 
     fn upload(
@@ -735,8 +734,18 @@ impl ChatProvider for NativeProvider {
         text: Option<&str>,
         id: ClientMsgId,
     ) -> BoxFuture<'_, Result<Message, ProviderError>> {
+        #[cfg(not(feature = "desktop"))]
+        {
+            let _ = (c, thread, files, text, id);
+            // The browser reads files from its own file input: not through a path.
+            return Box::pin(crate::send::sendable(async {
+                Err(ProviderError::Unsupported)
+            }));
+        }
+        #[cfg(feature = "desktop")]
         let (c, text) = (c.clone(), text.map(str::to_owned));
-        Box::pin(async move {
+        #[cfg(feature = "desktop")]
+        Box::pin(crate::send::sendable(async move {
             let root = thread.as_ref().map(micros).transpose()?;
             let mut ids = Vec::new();
             for (i, f) in files.iter().enumerate() {
@@ -783,7 +792,7 @@ impl ChatProvider for NativeProvider {
                 .post(&p::paths::messages(self.w(), &c.0), &body)
                 .await?;
             Ok(self.msg(m))
-        })
+        }))
     }
 
     fn web_origin(&self) -> Option<String> {
@@ -802,7 +811,7 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<Page<MessageHit>, ProviderError>> {
         let (q, cursor) = (q.clone(), cursor.map(|c| c.to_string()));
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let page: p::Page<p::MessageHit> = self
                 .api
                 .get(&format!(
@@ -823,7 +832,7 @@ impl ChatProvider for NativeProvider {
                     .collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),
             })
-        })
+        }))
     }
 
     fn search_files(
@@ -833,7 +842,7 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<Page<FileHit>, ProviderError>> {
         let (q, cursor) = (q.clone(), cursor.map(|c| c.to_string()));
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let page: p::Page<p::FileHit> = self
                 .api
                 .get(&format!(
@@ -855,7 +864,7 @@ impl ChatProvider for NativeProvider {
                     .collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),
             })
-        })
+        }))
     }
 
     fn search_conversations(
@@ -864,7 +873,7 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<Vec<Conversation>, ProviderError>> {
         let text = text.to_owned();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!(
                 "{}?q={}&limit={limit}",
                 p::paths::search_conversations(self.w()),
@@ -872,7 +881,7 @@ impl ChatProvider for NativeProvider {
             );
             let page: p::Page<p::Conversation> = self.api.get(&path).await?;
             Ok(page.items.into_iter().map(map::conversation).collect())
-        })
+        }))
     }
 
     fn search_people(
@@ -881,7 +890,7 @@ impl ChatProvider for NativeProvider {
         limit: u32,
     ) -> BoxFuture<'_, Result<Vec<Member>, ProviderError>> {
         let text = text.to_owned();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!(
                 "{}?query={}&limit={limit}",
                 p::paths::members(self.w()),
@@ -889,11 +898,11 @@ impl ChatProvider for NativeProvider {
             );
             let page: p::Page<p::Member> = self.api.get(&path).await?;
             Ok(page.items.into_iter().map(map::member).collect())
-        })
+        }))
     }
 
     fn huddles(&self) -> BoxFuture<'_, Result<Vec<domain::Huddle>, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=100", p::paths::calls(self.w()));
             // Each call as JSON too: whether it is a webinar is not in the
             // typed call.
@@ -910,7 +919,7 @@ impl ChatProvider for NativeProvider {
                     })
                 })
                 .collect())
-        })
+        }))
     }
 
     fn decline_huddle(
@@ -919,14 +928,14 @@ impl ChatProvider for NativeProvider {
         id: &domain::HuddleId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.0.to_string();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.api
                 .post_empty(
                     &p::paths::call_decline(self.w(), &id),
                     &serde_json::json!({}),
                 )
                 .await
-        })
+        }))
     }
 
     /// Starts the conversation's call, or joins the one that is running.
@@ -935,7 +944,7 @@ impl ChatProvider for NativeProvider {
         c: &ConversationId,
     ) -> BoxFuture<'_, Result<domain::CallSurface, ProviderError>> {
         let c = c.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let r: p::StartCallResponse = self
                 .api
                 .post(
@@ -946,7 +955,7 @@ impl ChatProvider for NativeProvider {
             let title = r.call.name.clone().unwrap_or_default();
             map::call_surface(&title, &r.join)
                 .ok_or_else(|| ProviderError::Other("the call address is not usable".into()))
-        })
+        }))
     }
 
     /// Starts the conversation's call, or joins the one that is running, for
@@ -957,7 +966,9 @@ impl ChatProvider for NativeProvider {
         c: &ConversationId,
     ) -> BoxFuture<'_, Result<domain::RelayCallJoin, ProviderError>> {
         let c = c.clone();
-        Box::pin(async move { self.relay_join_for(&c, None).await })
+        Box::pin(crate::send::sendable(async move {
+            self.relay_join_for(&c, None).await
+        }))
     }
 
     fn start_webinar(
@@ -967,12 +978,12 @@ impl ChatProvider for NativeProvider {
     ) -> BoxFuture<'_, Result<domain::RelayCallJoin, ProviderError>> {
         let c = c.clone();
         let w = w.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             if !self.capabilities().call_webinars {
                 return Err(ProviderError::Unsupported);
             }
             self.relay_join_for(&c, Some(w)).await
-        })
+        }))
     }
 
     fn set_call_role(
@@ -983,13 +994,13 @@ impl ChatProvider for NativeProvider {
         role: domain::CallRole,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let path = crate::webinar::role_path(self.w(), call, user);
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             let body = crate::webinar::PutRole {
                 role: crate::webinar::role_wire(role),
             };
             self.api.put_json(&path, &body).await
-        })
+        }))
     }
 
     fn call_attendees(
@@ -999,11 +1010,11 @@ impl ChatProvider for NativeProvider {
         cursor: Option<&str>,
     ) -> BoxFuture<'_, Result<domain::CallAttendeePage, ProviderError>> {
         let path = crate::webinar::attendees_path(self.w(), call, cursor, 100);
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             let page: crate::webinar::Attendees = self.api.get(&path).await?;
             Ok(page.into())
-        })
+        }))
     }
 
     /// `PUT /calls/{id}/state` with the hand flag (an attendee may set only
@@ -1015,14 +1026,14 @@ impl ChatProvider for NativeProvider {
         up: bool,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let call = call.to_owned();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             let body = p::PutCallState {
                 hand: Some(up),
                 ..Default::default()
             };
             self.put_state(&call, &body).await.map(|_| ())
-        })
+        }))
     }
 
     /// `POST /calls/{id}/reactions` (§9.5).
@@ -1036,12 +1047,12 @@ impl ChatProvider for NativeProvider {
         let body = p::PostCallReaction {
             emoji: emoji.to_owned(),
         };
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             if !self.capabilities().relay_calls {
                 return Err(ProviderError::Unsupported);
             }
             self.api.post_empty(&path, &body).await
-        })
+        }))
     }
 
     fn post_call_question(
@@ -1053,7 +1064,7 @@ impl ChatProvider for NativeProvider {
     ) -> BoxFuture<'_, Result<domain::CallQuestion, ProviderError>> {
         let path = crate::webinar::questions_path(self.w(), call);
         let text = text.to_owned();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             let body = crate::webinar::PostQuestion {
                 text: &text,
@@ -1061,7 +1072,7 @@ impl ChatProvider for NativeProvider {
             };
             let q: crate::webinar::WireQuestion = self.api.post(&path, &body).await?;
             Ok(q.into())
-        })
+        }))
     }
 
     fn call_questions(
@@ -1070,11 +1081,11 @@ impl ChatProvider for NativeProvider {
         call: &str,
     ) -> BoxFuture<'_, Result<Vec<domain::CallQuestion>, ProviderError>> {
         let path = crate::webinar::questions_path(self.w(), call);
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             let list: crate::webinar::Questions = self.api.get(&path).await?;
             Ok(list.items.into_iter().map(Into::into).collect())
-        })
+        }))
     }
 
     fn vote_call_question(
@@ -1085,14 +1096,14 @@ impl ChatProvider for NativeProvider {
         on: bool,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let path = crate::webinar::vote_path(self.w(), call, question);
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             if on {
                 self.api.put_empty(&path).await
             } else {
                 self.api.delete(&path).await
             }
-        })
+        }))
     }
 
     fn set_call_question_state(
@@ -1103,7 +1114,7 @@ impl ChatProvider for NativeProvider {
         state: domain::CallQuestionState,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let path = crate::webinar::question_path(self.w(), call, question);
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             let body = crate::webinar::PatchQuestion {
                 state: crate::webinar::state_wire(state),
@@ -1113,7 +1124,7 @@ impl ChatProvider for NativeProvider {
                 .await
                 .map(|_| ())
                 .map_err(|(e, _)| e)
-        })
+        }))
     }
 
     fn delete_call_question(
@@ -1123,10 +1134,10 @@ impl ChatProvider for NativeProvider {
         question: &str,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let path = crate::webinar::question_path(self.w(), call, question);
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.webinars()?;
             self.api.delete(&path).await
-        })
+        }))
     }
 
     fn remove_call_participant(
@@ -1136,7 +1147,9 @@ impl ChatProvider for NativeProvider {
         user: &str,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let path = crate::webinar::remove_path(self.w(), call, user);
-        Box::pin(async move { self.api.delete(&path).await })
+        Box::pin(crate::send::sendable(async move {
+            self.api.delete(&path).await
+        }))
     }
 
     /// `POST /calls/{id}/guest-links`: a new link of a webinar, straight
@@ -1147,11 +1160,11 @@ impl ChatProvider for NativeProvider {
         call: &str,
     ) -> BoxFuture<'_, Result<String, ProviderError>> {
         let path = crate::webinar::guest_links_path(self.w(), call);
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let body = crate::webinar::GuestLinkBody { lobby: false };
             let link: p::CreatedCallGuestLink = self.api.post(&path, &body).await?;
             Ok(link.url)
-        })
+        }))
     }
 
     /// `PUT /calls/{id}/state` with the camera or screen flag. The server
@@ -1164,7 +1177,7 @@ impl ChatProvider for NativeProvider {
         on: bool,
     ) -> BoxFuture<'_, Result<domain::CallMediaAnswer, ProviderError>> {
         let call = call.to_owned();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             if !self.capabilities().relay_calls {
                 return Err(ProviderError::Unsupported);
             }
@@ -1175,12 +1188,12 @@ impl ChatProvider for NativeProvider {
             } else {
                 domain::CallMediaAnswer::Allowed
             })
-        })
+        }))
     }
 
     fn leave_huddle(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=100", p::paths::calls(self.w()));
             let all: Vec<p::Call> = self.all(&path).await?;
             for call in all.iter().filter(|k| k.conversation == *c.0) {
@@ -1192,12 +1205,12 @@ impl ChatProvider for NativeProvider {
                     .await?;
             }
             Ok(())
-        })
+        }))
     }
 
     fn members(&self, ids: &[UserId]) -> BoxFuture<'_, Result<Vec<Member>, ProviderError>> {
         let ids: Vec<String> = ids.iter().map(|u| u.0.to_string()).collect();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let mut out = Vec::new();
             for chunk in ids.chunks(100) {
                 let path = format!(
@@ -1209,27 +1222,27 @@ impl ChatProvider for NativeProvider {
                 out.extend(page.items.into_iter().map(map::member));
             }
             Ok(out)
-        })
+        }))
     }
 
     fn pins(&self, c: &ConversationId) -> BoxFuture<'_, Result<Vec<Pin>, ProviderError>> {
         let c = c.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let page: p::Page<p::Pin> = self.api.get(&p::paths::pins(self.w(), &c.0)).await?;
             Ok(page.items.into_iter().map(map::pin).collect())
-        })
+        }))
     }
 
     fn set_pinned(&self, id: &MessageId, pinned: bool) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = p::paths::pin(self.w(), &id.conversation.0, micros(&id.ts)?);
             if pinned {
                 self.api.put_empty(&path).await
             } else {
                 self.api.delete(&path).await
             }
-        })
+        }))
     }
 
     fn schedule(
@@ -1240,7 +1253,7 @@ impl ChatProvider for NativeProvider {
         post_at: i64,
     ) -> BoxFuture<'_, Result<domain::ScheduledMessage, ProviderError>> {
         let (c, text) = (c.clone(), text.to_owned());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let (content, text) = split_outgoing(&text);
             let body = p::CreateScheduled {
                 message: p::PostMessage {
@@ -1257,15 +1270,15 @@ impl ChatProvider for NativeProvider {
             };
             let s: p::Scheduled = self.api.post(&p::paths::scheduled(self.w()), &body).await?;
             Ok(map::scheduled(s))
-        })
+        }))
     }
 
     fn scheduled(&self) -> BoxFuture<'_, Result<Vec<domain::ScheduledMessage>, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=100", p::paths::scheduled(self.w()));
             let all: Vec<p::Scheduled> = self.all(&path).await?;
             Ok(all.into_iter().map(map::scheduled).collect())
-        })
+        }))
     }
 
     fn delete_scheduled(
@@ -1273,19 +1286,19 @@ impl ChatProvider for NativeProvider {
         s: &domain::ScheduledMessage,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = s.id.0.to_string();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.api
                 .delete(&p::paths::scheduled_item(self.w(), &id))
                 .await
-        })
+        }))
     }
 
     fn reminders(&self) -> BoxFuture<'_, Result<Vec<domain::Reminder>, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=200", p::paths::reminders(self.w()));
             let all: Vec<p::Reminder> = self.all(&path).await?;
             Ok(all.into_iter().map(map::reminder).collect())
-        })
+        }))
     }
 
     fn add_reminder(
@@ -1295,7 +1308,7 @@ impl ChatProvider for NativeProvider {
         user: Option<&UserId>,
     ) -> BoxFuture<'_, Result<domain::Reminder, ProviderError>> {
         let (text, when, user) = (text.to_owned(), when.to_owned(), user.cloned());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             // The server wants a time, so the phrase is read here, in the
             // person's own time zone.
             let now = jiff::Timestamp::now().to_zoned_datetime(self.own_zone().await);
@@ -1313,7 +1326,7 @@ impl ChatProvider for NativeProvider {
             };
             let r: p::Reminder = self.api.post(&p::paths::reminders(self.w()), &body).await?;
             Ok(map::reminder(r))
-        })
+        }))
     }
 
     fn complete_reminder(
@@ -1321,37 +1334,39 @@ impl ChatProvider for NativeProvider {
         id: &domain::ReminderId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.0.to_string();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.api
                 .post_empty(
                     &p::paths::reminder_complete(self.w(), &id),
                     &serde_json::json!({}),
                 )
                 .await
-        })
+        }))
     }
 
     fn delete_reminder(&self, id: &domain::ReminderId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.0.to_string();
-        Box::pin(async move { self.api.delete(&p::paths::reminder(self.w(), &id)).await })
+        Box::pin(crate::send::sendable(async move {
+            self.api.delete(&p::paths::reminder(self.w(), &id)).await
+        }))
     }
 
     fn profile(&self, u: &UserId) -> BoxFuture<'_, Result<domain::Profile, ProviderError>> {
         let u = u.0.to_string();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let m: p::MemberProfile = self
                 .api
                 .get(&p::paths::member_profile(self.w(), &u))
                 .await?;
             Ok(map::profile(m))
-        })
+        }))
     }
 
     fn set_presence(
         &self,
         setting: domain::PresenceSetting,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let setting = match setting {
                 domain::PresenceSetting::Auto => p::PresenceSetting::Auto,
                 domain::PresenceSetting::Away => p::PresenceSetting::Away,
@@ -1359,14 +1374,14 @@ impl ChatProvider for NativeProvider {
             self.api
                 .put_json(p::paths::me_presence(), &p::Presence { setting })
                 .await
-        })
+        }))
     }
 
     fn dnd(&self) -> BoxFuture<'_, Result<domain::DndStatus, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let d: p::Dnd = self.api.get(p::paths::me_dnd()).await?;
             Ok(map::dnd(&d))
-        })
+        }))
     }
 
     fn dnd_users(
@@ -1375,7 +1390,7 @@ impl ChatProvider for NativeProvider {
     ) -> BoxFuture<'_, Result<std::collections::HashMap<UserId, domain::DndStatus>, ProviderError>>
     {
         let ids: Vec<String> = users.iter().map(|u| u.0.to_string()).collect();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let mut out = std::collections::HashMap::new();
             for chunk in ids.chunks(100) {
                 let path = format!(
@@ -1387,11 +1402,11 @@ impl ChatProvider for NativeProvider {
                 out.extend(map.into_iter().map(|(u, d)| (map::uid(&u), map::dnd(&d))));
             }
             Ok(out)
-        })
+        }))
     }
 
     fn snooze(&self, minutes: u32) -> BoxFuture<'_, Result<domain::DndStatus, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let now = jiff::Timestamp::now().as_microsecond().max(0) as u64;
             let until = now + u64::from(minutes) * 60 * 1_000_000;
             let d: p::Dnd = self
@@ -1406,11 +1421,11 @@ impl ChatProvider for NativeProvider {
                 )
                 .await?;
             Ok(map::dnd(&d))
-        })
+        }))
     }
 
     fn end_snooze(&self) -> BoxFuture<'_, Result<domain::DndStatus, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let d: p::Dnd = self
                 .api
                 .put(
@@ -1423,7 +1438,7 @@ impl ChatProvider for NativeProvider {
                 )
                 .await?;
             Ok(map::dnd(&d))
-        })
+        }))
     }
 
     fn notify_prefs(
@@ -1432,7 +1447,7 @@ impl ChatProvider for NativeProvider {
         '_,
         Result<std::collections::HashMap<ConversationId, domain::ConversationPrefs>, ProviderError>,
     > {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             // The levels and mute flags travel on the conversations of the
             // bootstrap; this reads them without touching the event cursor.
             let b: p::Bootstrap = self.api.get(&p::paths::bootstrap(self.w())).await?;
@@ -1449,7 +1464,7 @@ impl ChatProvider for NativeProvider {
                     )
                 })
                 .collect())
-        })
+        }))
     }
 
     fn set_notify_prefs(
@@ -1458,14 +1473,14 @@ impl ChatProvider for NativeProvider {
         prefs: domain::ConversationPrefs,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.api
                 .put_json(
                     &p::paths::conversation_prefs(self.w(), &c.0),
                     &map::prefs_body(prefs),
                 )
                 .await
-        })
+        }))
     }
 
     fn bookmarks(
@@ -1473,11 +1488,11 @@ impl ChatProvider for NativeProvider {
         c: &ConversationId,
     ) -> BoxFuture<'_, Result<Vec<domain::Bookmark>, ProviderError>> {
         let c = c.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=100", p::paths::bookmarks(self.w(), &c.0));
             let all: Vec<p::Bookmark> = self.all(&path).await?;
             Ok(all.into_iter().map(|b| map::bookmark(&c.0, b)).collect())
-        })
+        }))
     }
 
     fn add_bookmark(
@@ -1487,7 +1502,7 @@ impl ChatProvider for NativeProvider {
         link: &str,
     ) -> BoxFuture<'_, Result<domain::Bookmark, ProviderError>> {
         let (c, title, link) = (c.clone(), title.to_owned(), link.to_owned());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let body = p::CreateBookmark {
                 title,
                 url: link,
@@ -1500,7 +1515,7 @@ impl ChatProvider for NativeProvider {
                 .post(&p::paths::bookmarks(self.w(), &c.0), &body)
                 .await?;
             Ok(map::bookmark(&c.0, b))
-        })
+        }))
     }
 
     fn remove_bookmark(
@@ -1509,18 +1524,18 @@ impl ChatProvider for NativeProvider {
         id: &domain::BookmarkId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (c, id) = (c.clone(), id.0.to_string());
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             self.api
                 .delete(&p::paths::bookmark(self.w(), &c.0, &id))
                 .await
-        })
+        }))
     }
 
     fn saved(
         &self,
         cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<domain::SavedItem>, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let mut path = format!("{}?limit=50", p::paths::saved(self.w()));
             if let Some(c) = &cursor {
                 path.push_str(&format!("&cursor={}", p::encode_component(c)));
@@ -1530,26 +1545,26 @@ impl ChatProvider for NativeProvider {
                 items: page.items.into_iter().map(map::saved).collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),
             })
-        })
+        }))
     }
 
     fn set_saved(&self, id: &MessageId, saved: bool) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let path = p::paths::saved_item(self.w(), &id.conversation.0, micros(&id.ts)?);
             if saved {
                 self.api.put_json(&path, &p::PutSaved::default()).await
             } else {
                 self.api.delete(&path).await
             }
-        })
+        }))
     }
 
     fn thread_inbox(
         &self,
         cursor: Option<Arc<str>>,
     ) -> BoxFuture<'_, Result<Page<domain::InboxThread>, ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let mut path = format!("{}?limit=50", p::paths::threads_inbox(self.w()));
             if let Some(c) = &cursor {
                 path.push_str(&format!("&cursor={}", p::encode_component(c)));
@@ -1559,7 +1574,7 @@ impl ChatProvider for NativeProvider {
                 items: page.items.into_iter().map(map::inbox_thread).collect(),
                 next: page.next_cursor.map(|c| c.as_str().into()),
             })
-        })
+        }))
     }
 
     fn user_active(&self) {
@@ -1573,7 +1588,7 @@ impl ChatProvider for NativeProvider {
     }
 
     fn set_status(&self, s: Option<domain::Status>) -> BoxFuture<'_, Result<(), ProviderError>> {
-        Box::pin(async move {
+        Box::pin(crate::send::sendable(async move {
             let body = match s {
                 Some(s) => p::Status {
                     emoji: s.emoji.as_ref().map(map::emoji_to_wire).unwrap_or_default(),
@@ -1587,7 +1602,7 @@ impl ChatProvider for NativeProvider {
                 },
             };
             self.api.put_json(p::paths::me_status(), &body).await
-        })
+        }))
     }
 }
 
@@ -1620,4 +1635,43 @@ fn search_query(q: &domain::SearchQuery, cursor: Option<String>, limit: u32) -> 
         cursor,
         ..Default::default()
     }
+}
+
+const TOO_LARGE: &str = "the file is larger than allowed";
+
+/// The body of `resp`, refused as soon as it is over `max` bytes.
+#[cfg(not(target_arch = "wasm32"))]
+async fn read_limited(mut resp: reqwest::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
+    if resp.content_length().is_some_and(|n| n > max) {
+        return Err(ProviderError::Other(TOO_LARGE.into()));
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| ProviderError::Network(e.to_string()))?
+    {
+        if out.len() as u64 + chunk.len() as u64 > max {
+            return Err(ProviderError::Other(TOO_LARGE.into()));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+/// The browser's response has no chunks to read: the length header is the
+/// early refusal, the whole body the check.
+#[cfg(target_arch = "wasm32")]
+async fn read_limited(resp: reqwest::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
+    if resp.content_length().is_some_and(|n| n > max) {
+        return Err(ProviderError::Other(TOO_LARGE.into()));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| ProviderError::Network(e.to_string()))?;
+    if bytes.len() as u64 > max {
+        return Err(ProviderError::Other(TOO_LARGE.into()));
+    }
+    Ok(bytes.to_vec())
 }

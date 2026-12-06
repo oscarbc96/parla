@@ -15,12 +15,28 @@ path = "src/lib.rs"
 name = "it"
 path = "tests/it.rs"
 
+[features]
+# The desktop build: tokio runtime and files, tokio-tungstenite event socket,
+# the loopback sign-in screen and the account file. Without it the crate builds
+# for the browser, where `native_web` brings the runtime, socket and sign-in.
+default = ["desktop"]
+desktop = [
+  "dep:components",
+  "dep:gpui",
+  "dep:tokio-tungstenite",
+  "tokio/rt",
+  "tokio/time",
+  "tokio/fs",
+  "tokio/io-util",
+  "tokio/net",
+]
+
 [dependencies]
 domain = { path = "../../../core/domain" }
 i18n = { path = "../../../core/i18n" }
 settings = { path = "../../../core/settings" }
-components = { path = "../../../desktop/components" }
-gpui.workspace = true
+components = { path = "../../../desktop/components", optional = true }
+gpui = { workspace = true, optional = true }
 zeroize.workspace = true
 parla_protocol = { path = "../../../core/protocol" }
 futures.workspace = true
@@ -29,14 +45,24 @@ log.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "fs", "io-util", "net"] }
-tokio-tungstenite.workspace = true
+# The runtime and the timers come from `Runtime`; only the channels and select!
+# are tokio's on every target.
+tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
+tokio-tungstenite = { workspace = true, optional = true }
+web-time.workspace = true
 url.workspace = true
 sha2 = "0.10"
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
-getrandom = "0.3"
+getrandom = "0.4"
 # The call identity key's public half (an Ed25519 key, call E2EE).
 parla_call_crypto = { path = "../../../core/call_crypto" }
+
+# The browser's `crypto.getRandomValues`.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+# Futures that hold JavaScript values, as the `Send` ones `ChatProvider` wants
+# (the browser has one thread).
+send_wrapper = { version = "0.6", features = ["futures"] }
 
 [dev-dependencies]
 tempfile.workspace = true
