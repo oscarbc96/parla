@@ -14,14 +14,13 @@ use std::time::Duration;
 
 use domain::ProviderEvent;
 use futures::StreamExt;
-use futures::{SinkExt, stream::BoxStream};
+use futures::stream::BoxStream;
 use parla_protocol as p;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::{self, Message as Ws};
+use web_time::Instant;
 
 use crate::map;
+use crate::runtime::{SocketError, SocketMessage, SocketStream, Transport};
 
 /// Where the event log resumes from (`epoch` names the log, section 10.2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -162,6 +161,8 @@ pub struct Cfg {
     pub permalinks: Arc<crate::permalink::Permalinks>,
     /// Key frames and rosters for encrypted calls.
     pub keys: Arc<crate::e2ee::KeyRouter>,
+    /// The runtime and the socket library the stream runs on.
+    pub transport: Transport,
 }
 
 struct Item {
@@ -169,10 +170,11 @@ struct Item {
     event: ProviderEvent,
 }
 
-pub fn stream(rt: &tokio::runtime::Handle, cfg: Cfg) -> BoxStream<'static, ProviderEvent> {
+pub fn stream(cfg: Cfg) -> BoxStream<'static, ProviderEvent> {
     let (tx, mut rx) = mpsc::unbounded_channel::<Item>();
     let cursor = cfg.cursor.clone();
-    rt.spawn(run(cfg, tx));
+    let rt = cfg.transport.rt.clone();
+    rt.spawn(Box::pin(crate::send::sendable(run(cfg, tx))));
     futures::stream::poll_fn(move |cx| match rx.poll_recv(cx) {
         Poll::Ready(Some(item)) => {
             if let Some((epoch, seq)) = item.stamp
@@ -259,19 +261,6 @@ enum Outcome {
     },
 }
 
-type Socket =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
-async fn connect(url: &str, token: &str) -> Result<Socket, tungstenite::Error> {
-    let mut req = url.into_client_request()?;
-    let value = format!("Bearer {token}")
-        .parse()
-        .map_err(|_| tungstenite::Error::Utf8(String::new()))?;
-    req.headers_mut().insert("authorization", value);
-    let (sock, _) = tokio_tungstenite::connect_async(req).await?;
-    Ok(sock)
-}
-
 fn put(
     tx: &mpsc::UnboundedSender<Item>,
     stamp: Option<(String, u64)>,
@@ -299,14 +288,14 @@ async fn run(cfg: Cfg, tx: mpsc::UnboundedSender<Item>) {
         let url = socket_url(&base, &cfg.workspace, epoch.as_deref(), seq);
         let used = cfg.creds.access();
         let connected = tokio::select! {
-            r = connect(&url, &used) => r,
+            r = cfg.transport.socket.connect(&url, &used) => r,
             () = tx.closed() => return,
         };
         let outcome = match connected {
             Ok(mut sock) => {
                 let o = session(
                     &cfg,
-                    &mut sock,
+                    &mut *sock,
                     &tx,
                     &mut epoch,
                     &mut seq,
@@ -323,9 +312,7 @@ async fn run(cfg: Cfg, tx: mpsc::UnboundedSender<Item>) {
                 }
                 o
             }
-            Err(tungstenite::Error::Http(r)) if r.status() == 401 => {
-                Outcome::Expired { announced: false }
-            }
+            Err(SocketError::Unauthorized) => Outcome::Expired { announced: false },
             Err(e) => {
                 log::debug!("native events: connect failed: {e}");
                 Outcome::Retry { announced: false }
@@ -384,7 +371,7 @@ async fn run(cfg: Cfg, tx: mpsc::UnboundedSender<Item>) {
         let wait = backoff(attempt, jitter_sample(attempt));
         attempt = attempt.saturating_add(1);
         tokio::select! {
-            () = tokio::time::sleep(wait) => {}
+            () = cfg.transport.rt.sleep(wait) => {}
             () = tx.closed() => return,
         }
     }
@@ -392,7 +379,7 @@ async fn run(cfg: Cfg, tx: mpsc::UnboundedSender<Item>) {
 
 async fn session(
     cfg: &Cfg,
-    sock: &mut Socket,
+    sock: &mut dyn SocketStream,
     tx: &mpsc::UnboundedSender<Item>,
     epoch: &mut Option<String>,
     seq: &mut Option<u64>,
@@ -411,7 +398,7 @@ async fn session(
             () = cfg.watch.changed.notified() => {
                 if hello.is_some()
                     && let Some(f) = cfg.watch.frame()
-                    && sock.send(Ws::Text(f.into())).await.is_err()
+                    && sock.send_text(f).await.is_err()
                 {
                     return Outcome::Retry { announced: true };
                 }
@@ -420,17 +407,17 @@ async fn session(
             () = cfg.activity.wake.notified() => {
                 if hello.is_some()
                     && let Ok(f) = serde_json::to_string(&p::ClientFrame::Active {})
-                    && sock.send(Ws::Text(f.into())).await.is_err()
+                    && sock.send_text(f).await.is_err()
                 {
                     return Outcome::Retry { announced: true };
                 }
                 continue;
             }
-            () = tokio::time::sleep_until(deadline) => {
+            () = cfg.transport.rt.sleep(deadline.saturating_duration_since(Instant::now())) => {
                 if pinged {
                     return Outcome::Retry { announced: hello.is_some() };
                 }
-                if sock.send(Ws::Ping(Vec::new().into())).await.is_err() {
+                if sock.send_ping().await.is_err() {
                     return Outcome::Retry { announced: hello.is_some() };
                 }
                 pinged = true;
@@ -440,9 +427,9 @@ async fn session(
         last = Instant::now();
         pinged = false;
         let text = match msg {
-            Some(Ok(Ws::Text(t))) => t,
-            Some(Ok(Ws::Close(frame))) => {
-                let code = frame.map_or(1005, |f| u16::from(f.code));
+            Some(Ok(SocketMessage::Text(t))) => t,
+            Some(Ok(SocketMessage::Close(code))) => {
+                let code = code.unwrap_or(1005);
                 let announced = hello.is_some();
                 return match on_close(code) {
                     OnClose::SessionOver => Outcome::SessionOver,
@@ -458,7 +445,7 @@ async fn session(
                 };
             }
         };
-        let Ok(frame) = serde_json::from_str::<p::ServerFrame>(text.as_str()) else {
+        let Ok(frame) = serde_json::from_str::<p::ServerFrame>(&text) else {
             log::warn!("native events: unreadable frame");
             continue;
         };
@@ -493,7 +480,7 @@ async fn session(
                 *was_connected = true;
                 if let Some(f) = cfg.watch.frame()
                     && cfg.watch.users.lock().is_ok_and(|u| !u.is_empty())
-                    && sock.send(Ws::Text(f.into())).await.is_err()
+                    && sock.send_text(f).await.is_err()
                 {
                     return Outcome::Retry { announced: true };
                 }
@@ -654,5 +641,310 @@ mod tests {
             socket_url("ws://h/api", "w_1", Some("e_1"), Some(7)),
             "ws://h/api/v1/workspaces/w_1/events?after=7&epoch=e_1"
         );
+    }
+
+    // ---- the seams: a scripted runtime and socket stand in for tokio and the
+    // WebSocket, as the browser build does.
+
+    use crate::runtime::{EventSocket, Runtime, SocketError, SocketMessage, SocketStream};
+    use futures::future::BoxFuture;
+
+    /// Records every sleep. A backoff wait passes at once; a keepalive
+    /// deadline passes when the test calls `fire.notify_one()`.
+    #[derive(Default)]
+    struct FakeRuntime {
+        slept: Mutex<Vec<Duration>>,
+        spawned: Mutex<usize>,
+        fire: Arc<tokio::sync::Notify>,
+    }
+
+    impl Runtime for FakeRuntime {
+        fn spawn(&self, fut: BoxFuture<'static, ()>) {
+            *self.spawned.lock().unwrap() += 1;
+            drop(tokio::spawn(fut));
+        }
+        fn sleep(&self, after: Duration) -> BoxFuture<'static, ()> {
+            self.slept.lock().unwrap().push(after);
+            // The keepalive deadline must not win every race against a frame.
+            if after < Duration::from_secs(5) {
+                Box::pin(async {})
+            } else {
+                let fire = self.fire.clone();
+                Box::pin(async move { fire.notified().await })
+            }
+        }
+    }
+
+    /// One connection attempt: it fails, the server refuses the token, or a
+    /// socket opens that delivers `frames` and then stays silent (but answers
+    /// each keepalive ping with a `pong`, counted in `pings`).
+    enum Attempt {
+        Fail,
+        Refuse,
+        Open(Vec<SocketMessage>, Arc<Mutex<usize>>),
+    }
+
+    struct ScriptedSocket {
+        attempts: Mutex<std::collections::VecDeque<Attempt>>,
+        tokens: Mutex<Vec<String>>,
+        urls: Mutex<Vec<String>>,
+    }
+
+    struct Open {
+        frames: std::collections::VecDeque<SocketMessage>,
+        pings: Arc<Mutex<usize>>,
+        pong_due: bool,
+    }
+
+    impl SocketStream for Open {
+        fn next(&mut self) -> BoxFuture<'_, Option<Result<SocketMessage, SocketError>>> {
+            Box::pin(async move {
+                if let Some(m) = self.frames.pop_front() {
+                    return Some(Ok(m));
+                }
+                if std::mem::take(&mut self.pong_due) {
+                    return Some(Ok(SocketMessage::Text(r#"{"type":"pong"}"#.into())));
+                }
+                futures::future::pending().await
+            })
+        }
+        fn send_text(&mut self, _: String) -> BoxFuture<'_, Result<(), SocketError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn send_ping(&mut self) -> BoxFuture<'_, Result<(), SocketError>> {
+            *self.pings.lock().unwrap() += 1;
+            self.pong_due = true;
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    impl EventSocket for ScriptedSocket {
+        fn connect(
+            &self,
+            url: &str,
+            token: &str,
+        ) -> BoxFuture<'static, Result<Box<dyn SocketStream>, SocketError>> {
+            self.urls.lock().unwrap().push(url.to_owned());
+            self.tokens.lock().unwrap().push(token.to_owned());
+            let next = self.attempts.lock().unwrap().pop_front();
+            Box::pin(async move {
+                match next {
+                    Some(Attempt::Open(frames, pings)) => Ok(Box::new(Open {
+                        frames: frames.into(),
+                        pings,
+                        pong_due: false,
+                    })
+                        as Box<dyn SocketStream>),
+                    Some(Attempt::Refuse) => Err(SocketError::Unauthorized),
+                    Some(Attempt::Fail) | None => Err(SocketError::Other("refused".into())),
+                }
+            })
+        }
+    }
+
+    fn cfg(transport: Transport) -> Cfg {
+        cfg_with(transport, None)
+    }
+
+    fn cfg_with(transport: Transport, refresher: Option<crate::auth::Refresher>) -> Cfg {
+        Cfg {
+            watch: Arc::default(),
+            activity: Arc::default(),
+            events_base: "ws://127.0.0.1:9".into(),
+            rediscover: Rediscover {
+                http: reqwest::Client::new(),
+                address: "127.0.0.1:9".into(),
+                known_host: None,
+            },
+            workspace: "w1".into(),
+            creds: Arc::new(crate::auth::Credentials::new(
+                crate::auth::Tokens {
+                    access: "access-token-1".into(),
+                    refresh: refresher.as_ref().map(|_| "refresh-1".to_owned()),
+                    expires_in: None,
+                    device_id: None,
+                    user_id: None,
+                },
+                refresher,
+                None,
+            )),
+            keepalive: Duration::from_secs(30),
+            cursor: Arc::default(),
+            permalinks: Arc::new(crate::permalink::Permalinks::new(None)),
+            keys: Arc::default(),
+            transport,
+        }
+    }
+
+    fn hello() -> SocketMessage {
+        SocketMessage::Text(r#"{"type":"hello","seq":5,"epoch":"e1"}"#.into())
+    }
+
+    #[tokio::test]
+    async fn the_stream_runs_on_the_given_runtime_and_socket() {
+        let rt = Arc::new(FakeRuntime::default());
+        let socket = Arc::new(ScriptedSocket {
+            // The first attempt is refused, the second one opens: one backoff
+            // wait in between, taken from the runtime's timer.
+            attempts: Mutex::new(
+                vec![Attempt::Fail, Attempt::Open(vec![hello()], Arc::default())].into(),
+            ),
+            tokens: Mutex::default(),
+            urls: Mutex::default(),
+        });
+        let mut events = stream(cfg(Transport::new(rt.clone(), socket.clone())));
+        let first = events.next().await;
+        assert!(
+            matches!(first, Some(ProviderEvent::Connected { reconnect: false })),
+            "{first:?}"
+        );
+        assert_eq!(*rt.spawned.lock().unwrap(), 1, "the task is the runtime's");
+        let slept: Vec<_> = rt
+            .slept
+            .lock()
+            .unwrap()
+            .iter()
+            .copied()
+            .filter(|d| *d < Duration::from_secs(5))
+            .collect();
+        assert_eq!(slept.len(), 1, "one backoff wait: {slept:?}");
+        assert!(slept[0] >= Duration::from_millis(500) && slept[0] <= Duration::from_secs(1));
+        assert_eq!(
+            *socket.tokens.lock().unwrap(),
+            ["access-token-1", "access-token-1"],
+            "the token goes to the socket seam"
+        );
+        assert!(
+            socket
+                .urls
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|u| !u.contains("access-token-1")),
+            "never in the URL"
+        );
+    }
+
+    fn scripted(attempts: Vec<Attempt>) -> Arc<ScriptedSocket> {
+        Arc::new(ScriptedSocket {
+            attempts: Mutex::new(attempts.into()),
+            tokens: Mutex::default(),
+            urls: Mutex::default(),
+        })
+    }
+
+    async fn token_server(hits: u64) -> wiremock::MockServer {
+        use wiremock::matchers::{body_string_contains, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let s = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .and(body_string_contains("grant_type=refresh_token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "access-token-2", "refresh_token": "refresh-2"
+            })))
+            .expect(hits)
+            .mount(&s)
+            .await;
+        s
+    }
+
+    fn refresher(s: &wiremock::MockServer) -> crate::auth::Refresher {
+        crate::auth::Refresher {
+            http: reqwest::Client::new(),
+            token_endpoint: format!("{}/token", s.uri()),
+            client_id: "parla-web".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_token_is_renewed_once_and_the_session_goes_on() {
+        let server = token_server(1).await;
+        let rt = Arc::new(FakeRuntime::default());
+        let socket = scripted(vec![
+            Attempt::Refuse,
+            Attempt::Open(vec![hello()], Arc::default()),
+        ]);
+        let mut events = stream(cfg_with(
+            Transport::new(rt, socket.clone()),
+            Some(refresher(&server)),
+        ));
+        let first = events.next().await;
+        assert!(
+            matches!(first, Some(ProviderEvent::Connected { reconnect: false })),
+            "{first:?}"
+        );
+        assert_eq!(
+            *socket.tokens.lock().unwrap(),
+            ["access-token-1", "access-token-2"],
+            "the second attempt carries the renewed token"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_token_refused_again_after_its_renewal_ends_the_session() {
+        let server = token_server(1).await;
+        let rt = Arc::new(FakeRuntime::default());
+        let socket = scripted(vec![Attempt::Refuse, Attempt::Refuse]);
+        let mut events = stream(cfg_with(
+            Transport::new(rt, socket.clone()),
+            Some(refresher(&server)),
+        ));
+        assert!(matches!(
+            events.next().await,
+            Some(ProviderEvent::SessionExpired)
+        ));
+        assert_eq!(socket.tokens.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_refused_token_with_no_refresh_token_ends_the_session() {
+        let rt = Arc::new(FakeRuntime::default());
+        let mut events = stream(cfg(Transport::new(rt, scripted(vec![Attempt::Refuse]))));
+        assert!(matches!(
+            events.next().await,
+            Some(ProviderEvent::SessionExpired)
+        ));
+    }
+
+    async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if ok() {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("never happened: {what}");
+    }
+
+    #[test]
+    fn a_server_error_close_is_a_retry_not_a_sign_out() {
+        // 1013 (try again later): the server failed, the token is fine.
+        assert!(matches!(on_close(1013), OnClose::Reconnect));
+        assert!(matches!(on_close(1011), OnClose::Reconnect));
+    }
+
+    #[tokio::test]
+    async fn a_quiet_socket_is_pinged_and_the_session_survives_the_pongs() {
+        let rt = Arc::new(FakeRuntime::default());
+        let pings = Arc::new(Mutex::new(0usize));
+        let socket = scripted(vec![Attempt::Open(vec![hello()], pings.clone())]);
+        let mut events = stream(cfg(Transport::new(rt.clone(), socket.clone())));
+        assert!(matches!(
+            events.next().await,
+            Some(ProviderEvent::Connected { .. })
+        ));
+        for n in 1..=2 {
+            // The keepalive deadline passes: the session pings, the server's
+            // pong comes back and the same connection carries on.
+            rt.fire.notify_one();
+            until("a ping", || *pings.lock().unwrap() == n).await;
+            for _ in 0..5 {
+                tokio::task::yield_now().await;
+            }
+        }
+        assert_eq!(socket.tokens.lock().unwrap().len(), 1, "no reconnect");
+        let next = tokio::time::timeout(Duration::from_millis(50), events.next()).await;
+        assert!(next.is_err(), "no event, nothing dropped: {next:?}");
     }
 }

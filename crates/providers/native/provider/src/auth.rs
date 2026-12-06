@@ -25,12 +25,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use domain::ProviderError;
 use parla_protocol as p;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
 
 /// The scopes the desktop client asks for (section 5.3).
 pub const SCOPE: &str = "chat admin";
+/// The scope the browser client asks for (it is a smaller client).
+pub const WEB_SCOPE: &str = "chat";
 
 /// What a sign-in or a refresh hands back.
 #[derive(Clone, PartialEq, Eq)]
@@ -115,7 +117,7 @@ pub fn oauth_error(status: u16, body: &[u8]) -> ProviderError {
 
 /// The issuer's endpoints (RFC 8414), taken from its own metadata and never
 /// from the discovery document.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Issuer {
     pub issuer: String,
     pub client_id: String,
@@ -212,13 +214,24 @@ pub async fn issuer(http: &reqwest::Client, d: &p::Discovery) -> Result<Issuer, 
 
 /// One sign-in in progress: open [`Begin::url`] in the browser, listen on the
 /// loopback redirect, hand each request to [`parse_callback`].
-#[derive(Clone)]
+///
+/// A sign-in that leaves the page (the browser client) keeps the whole `Begin`
+/// across the redirect, in session storage: it is `Serialize` for that, and
+/// holds the PKCE verifier, so it goes nowhere else.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Begin {
     pub url: String,
     pub state: String,
     pub redirect_uri: String,
     verifier: String,
     issuer: Issuer,
+}
+
+impl Begin {
+    /// The issuer's revocation endpoint, when it offers one.
+    pub fn revocation_endpoint(&self) -> Option<&str> {
+        self.issuer.revocation_endpoint.as_deref()
+    }
 }
 
 impl fmt::Debug for Begin {
@@ -242,9 +255,18 @@ pub fn challenge(verifier: &str) -> String {
 
 /// Starts a sign-in whose browser returns to `http://127.0.0.1:{port}/callback`.
 pub fn begin(issuer: &Issuer, port: u16) -> Result<Begin, ProviderError> {
+    begin_with(issuer, &format!("http://127.0.0.1:{port}/callback"), SCOPE)
+}
+
+/// Starts a sign-in whose browser returns to `redirect_uri`, asking for `scope`.
+pub fn begin_with(
+    issuer: &Issuer,
+    redirect_uri: &str,
+    scope: &str,
+) -> Result<Begin, ProviderError> {
     let verifier = random_b64(32)?;
     let state = random_b64(16)?;
-    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+    let redirect_uri = redirect_uri.to_owned();
     let mut url = Url::parse(&issuer.authorization_endpoint)
         .map_err(|_| ProviderError::Other("bad authorization endpoint".into()))?;
     url.query_pairs_mut()
@@ -254,7 +276,7 @@ pub fn begin(issuer: &Issuer, port: u16) -> Result<Begin, ProviderError> {
         .append_pair("code_challenge", &challenge(&verifier))
         .append_pair("code_challenge_method", "S256")
         .append_pair("state", &state)
-        .append_pair("scope", SCOPE);
+        .append_pair("scope", scope);
     Ok(Begin {
         url: url.into(),
         state,
@@ -322,6 +344,34 @@ pub async fn start_sign_in(address: &str, port: u16) -> Result<Begin, ProviderEr
     begin(&issuer, port)
 }
 
+/// Starts a sign-in whose browser returns to `redirect_uri` as `client_id`
+/// (the browser client's own, not discovery's): the same discovery and
+/// metadata checks as [`start_sign_in`].
+pub async fn start_redirect_sign_in(
+    address: &str,
+    redirect_uri: &str,
+    client_id: &str,
+    scope: &str,
+) -> Result<Begin, ProviderError> {
+    let http = crate::factory::http_client()?;
+    let d = crate::api::discover(&http, address).await?;
+    let mut issuer = issuer(&http, &d).await?;
+    issuer.client_id = client_id.to_owned();
+    begin_with(&issuer, redirect_uri, scope)
+}
+
+/// Like [`complete`], for a client that is not the desktop one: the device is
+/// listed as `device_kind` (`web`).
+pub async fn complete_as(
+    b: &Begin,
+    code: &str,
+    device_name: &str,
+    device_kind: &str,
+) -> Result<Tokens, ProviderError> {
+    let http = crate::factory::http_client()?;
+    exchange_as(&http, b, code, device_name, device_kind).await
+}
+
 /// Finishes a sign-in: redeems the code [`parse_callback`] returned and gives
 /// the tokens to put in a `NativeAccount`.
 pub async fn complete(b: &Begin, code: &str, device_name: &str) -> Result<Tokens, ProviderError> {
@@ -368,12 +418,55 @@ async fn token_call(
     })
 }
 
+/// Revokes a refresh token at the issuer (RFC 7009), so a signed-out device
+/// stops being able to renew. The server answers 200 whether or not the token
+/// was known.
+pub async fn revoke(
+    http: &reqwest::Client,
+    revocation_endpoint: &str,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<(), ProviderError> {
+    if !secure_endpoint(revocation_endpoint) {
+        return Err(ProviderError::Other(
+            "the revocation endpoint is not secure".into(),
+        ));
+    }
+    let resp = http
+        .post(revocation_endpoint)
+        .form(&[
+            ("token", refresh_token),
+            ("token_type_hint", "refresh_token"),
+            ("client_id", client_id),
+        ])
+        .send()
+        .await
+        .map_err(|e| ProviderError::Network(e.to_string()))?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = resp.bytes().await.unwrap_or_default();
+    Err(oauth_error(status.as_u16(), &body))
+}
+
 /// Redeems the code the browser brought back.
 pub async fn exchange(
     http: &reqwest::Client,
     b: &Begin,
     code: &str,
     device_name: &str,
+) -> Result<Tokens, ProviderError> {
+    exchange_as(http, b, code, device_name, "desktop").await
+}
+
+/// [`exchange`] for a device of another kind (`web`).
+pub async fn exchange_as(
+    http: &reqwest::Client,
+    b: &Begin,
+    code: &str,
+    device_name: &str,
+    device_kind: &str,
 ) -> Result<Tokens, ProviderError> {
     token_call(
         http,
@@ -385,7 +478,7 @@ pub async fn exchange(
             ("code_verifier", &b.verifier),
             ("redirect_uri", &b.redirect_uri),
             ("device_name", device_name),
-            ("device_kind", "desktop"),
+            ("device_kind", device_kind),
         ],
     )
     .await
@@ -584,6 +677,53 @@ mod tests {
     }
 
     #[test]
+    fn a_redirect_sign_in_returns_to_the_given_https_page_and_survives_the_redirect() {
+        let issuer = Issuer {
+            issuer: "https://chat.example.org".into(),
+            client_id: "parla-web".into(),
+            authorization_endpoint: "https://chat.example.org/oauth/authorize".into(),
+            token_endpoint: "https://chat.example.org/oauth/token".into(),
+            revocation_endpoint: None,
+        };
+        let redirect = "https://chat.example.org/app/callback/";
+        let b = begin_with(&issuer, redirect, WEB_SCOPE).unwrap();
+        let q: std::collections::HashMap<_, _> = Url::parse(&b.url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert_eq!(q["redirect_uri"], redirect);
+        assert_eq!(q["client_id"], "parla-web");
+        assert_eq!(q["scope"], "chat");
+        assert_eq!(q["code_challenge"], challenge(&b.verifier));
+
+        // Kept in session storage over the full-page redirect, then read back.
+        let kept: Begin = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        let back = format!(
+            "{redirect}?code=abc&state={}&iss=https://chat.example.org",
+            b.state
+        );
+        assert_eq!(
+            parse_callback(&kept, &back).unwrap(),
+            Callback::Code("abc".into())
+        );
+        let other = format!("{redirect}?code=abc&state=nope&iss=https://chat.example.org");
+        assert_eq!(parse_callback(&kept, &other).unwrap(), Callback::Ignored);
+    }
+
+    #[test]
+    fn the_desktop_sign_in_is_unchanged() {
+        let b = begin(&issuer_fixture(), 4455).unwrap();
+        let q: std::collections::HashMap<_, _> = Url::parse(&b.url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert_eq!(q["redirect_uri"], "http://127.0.0.1:4455/callback");
+        assert_eq!(q["scope"], "chat admin");
+    }
+
+    #[test]
     fn the_authorization_url_carries_pkce_state_and_scope() {
         let b = begin(&issuer_fixture(), 4455).unwrap();
         let u = Url::parse(&b.url).unwrap();
@@ -665,6 +805,71 @@ mod tests {
     fn tokens_never_print() {
         let t = Credentials::fixed("secret-access".into()).tokens();
         assert!(!format!("{t:?}").contains("secret-access"));
+    }
+
+    #[tokio::test]
+    async fn the_browser_client_redeems_its_code_as_a_web_device() {
+        use wiremock::matchers::{body_string_contains, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let s = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .and(body_string_contains("device_kind=web"))
+            .and(body_string_contains("client_id=parla-web"))
+            .and(body_string_contains("code_verifier="))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                serde_json::json!({"access_token": "a".repeat(32), "refresh_token": "r".repeat(32)}),
+            ))
+            .expect(1)
+            .mount(&s)
+            .await;
+        let issuer = Issuer {
+            issuer: s.uri(),
+            client_id: "parla-web".into(),
+            authorization_endpoint: format!("{}/authorize", s.uri()),
+            token_endpoint: format!("{}/token", s.uri()),
+            revocation_endpoint: None,
+        };
+        let b = begin_with(&issuer, "http://127.0.0.1:9/app/callback/", WEB_SCOPE).unwrap();
+        let t = exchange_as(&reqwest::Client::new(), &b, "code", "Parla Web", "web")
+            .await
+            .unwrap();
+        assert_eq!(t.access.len(), 32);
+    }
+
+    #[tokio::test]
+    async fn a_refresh_token_is_revoked_with_its_hint_and_only_over_a_secure_endpoint() {
+        use wiremock::matchers::{body_string_contains, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let s = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/revoke"))
+            .and(body_string_contains("token=refresh-1"))
+            .and(body_string_contains("token_type_hint=refresh_token"))
+            .and(body_string_contains("client_id=parla-web"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&s)
+            .await;
+        let http = reqwest::Client::new();
+        revoke(
+            &http,
+            &format!("{}/revoke", s.uri()),
+            "parla-web",
+            "refresh-1",
+        )
+        .await
+        .unwrap();
+        assert!(
+            revoke(
+                &http,
+                "http://chat.example.org/revoke",
+                "parla-web",
+                "refresh-1"
+            )
+            .await
+            .is_err()
+        );
     }
 
     #[tokio::test]

@@ -201,7 +201,9 @@ for spec in \
   "i18n" \
   "themes" \
   "write_confirm" \
-  "components --no-default-features"; do
+  "components --no-default-features" \
+  "native --no-default-features" \
+  "native_web"; do
   echo "== wasm32: $spec"
   # shellcheck disable=SC2086 # the spec is `crate [flags]`
   cargo check --locked --target wasm32-unknown-unknown -p $spec

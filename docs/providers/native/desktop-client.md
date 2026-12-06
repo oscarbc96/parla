@@ -109,6 +109,46 @@ webinar: hosts and panelists on a stage, attendees in an audience.
   panelist and three attendees (no guest: the guest page has its own smoke
   test), PASS or FAIL per step.
 
+## Transport seams (desktop and browser)
+
+The `native` crate does not name tokio or a socket library in its shared
+code. Two traits carry what differs between a desktop build and a browser
+build:
+
+- `Runtime`: `spawn` a task and `sleep` a duration. The desktop impl is the
+  tokio `Handle` (so `NativeFactory::new(handle, ..)` is unchanged); the
+  browser impl (crate `native_web`) uses `spawn_local` and `setTimeout`.
+- `EventSocket`: open the event socket for a URL and an access token, giving
+  a `SocketStream` (`next`, `send_text`, `send_ping`). The desktop impl is
+  tokio-tungstenite and sends the token as an `Authorization` header (unchanged).
+  The browser impl is a `WebSocket` that sends `{ "type": "auth", "token": ".." }`
+  as its first frame (server capability `events_auth_frame`); the token never
+  appears in the URL and the frame is wiped after it is sent. `connect` holds
+  until the server's first frame (`hello`) or a close, so close codes 4001
+  (token expired) and 4003 (bad token) surface as `SocketError::Unauthorized`
+  and take the normal renewal path; no answer in 15 s is a failed attempt. A
+  page cannot send a ping frame, so `send_ping` sends the protocol's `ping` as
+  a text frame and the server answers with a text `pong`.
+
+`Transport { rt, socket }` bundles them; `with_transport` constructors take it.
+Timing uses `web_time::Instant`. The cargo feature `desktop` (default) holds
+the file-backed accounts, the loopback browser sign-in, tokio-tungstenite and
+the GPUI sign-in screen; `--no-default-features` builds for
+`wasm32-unknown-unknown` (`mise run web:check`).
+
+`native_web` also provides the browser sign-in: a full-page redirect with PKCE
+(state and verifier wait in `sessionStorage` across the redirect), the redirect
+URI `{origin}/app/callback/`, client id `parla-web` (a constant until the
+server's discovery names `auth.web_client_id`), scope `chat`, device kind
+`web`. Only the refresh token lives in `sessionStorage`; the access token stays
+in memory, so a reload renews it. Signing out revokes the refresh token at the
+issuer's revocation endpoint (RFC 7009), then clears the tab; an unreachable
+server is logged and does not keep the person signed in.
+
+Open: `Api`, discovery and the token calls still go through reqwest, which on
+wasm follows redirects. The `native_web` request type with `redirect: "error"`
+exists but is not wired into them yet; that lands with the web app (phase 1.3).
+
 ## Not done
 
 Choosing among several workspaces of one server, showing the issuer's host

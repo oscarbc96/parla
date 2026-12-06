@@ -1,0 +1,61 @@
+[package]
+name = "native_web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Browser transport for the native provider: fetch, WebSocket, timers, redirect sign-in and token store"
+autotests = false
+
+[lib]
+path = "src/lib.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+native = { path = "../provider", default-features = false }
+domain = { path = "../../../core/domain" }
+i18n = { path = "../../../core/i18n" }
+settings = { path = "../../../core/settings" }
+components = { path = "../../../desktop/components", default-features = false }
+gpui.workspace = true
+futures.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+reqwest.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+send_wrapper = { version = "0.6", features = ["futures"] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+web-sys = { version = "0.3", features = [
+  "BinaryType",
+  "CloseEvent",
+  "Event",
+  "Headers",
+  "Location",
+  "MessageEvent",
+  "Request",
+  "RequestInit",
+  "RequestRedirect",
+  "Response",
+  "Storage",
+  "WebSocket",
+  "Window",
+] }
+
+[dev-dependencies]
+# Host tests: the sign-in against a mock server, on the desktop runtime.
+native = { path = "../provider", features = ["desktop"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
+wiremock.workspace = true
+serde_json.workspace = true
+parla_protocol = { path = "../../../core/protocol" }

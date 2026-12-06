@@ -563,6 +563,8 @@ describe("web build (wasm32-unknown-unknown)", () => {
     "themes",
     "write_confirm",
     "components",
+    "native",
+    "native_web",
   ];
 
   test("rust installs the wasm32-unknown-unknown target", () => {
@@ -574,8 +576,10 @@ describe("web build (wasm32-unknown-unknown)", () => {
     expect(run).toContain("CARGO_TARGET_DIR=target/wasm-check");
     expect(run).toContain("cargo check --locked --target wasm32-unknown-unknown");
     for (const c of crates) expect(run, c).toMatch(new RegExp(`(^|[\\s"'])${c}([\\s"':]|$)`));
-    // Never the native provider or the SQLite store: they are not part of the web build.
-    expect(run).not.toMatch(/store_sqlite|native/);
+    // The native provider builds without its desktop feature, next to its browser transport.
+    expect(run).toContain("native --no-default-features");
+    // Never the SQLite store: it is not part of the web build.
+    expect(run).not.toMatch(/store_sqlite/);
   });
 
   test("ci.yml runs web:check as a job gated on Rust changes, saving its cache only through the setup action", () => {

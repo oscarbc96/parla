@@ -4,12 +4,20 @@
 //! (`NativeFactory::stored`: an account index file and a `SecretStore`).
 //! `NativeSignIn` is the sign-in screen: the server's own pages in the system
 //! browser, then a loopback redirect (`auth` has the protocol side).
+//!
+//! The provider runs on two seams, [`Runtime`] and [`EventSocket`]; the
+//! default feature `desktop` brings tokio, tokio-tungstenite, the loopback
+//! sign-in and the account file. Without it the crate builds for the browser
+//! (`native_web` supplies the seams).
 
 i18n::namespace!("native");
 
+#[cfg(feature = "desktop")]
 mod accounts;
 mod api;
 pub mod auth;
+#[cfg(feature = "desktop")]
+mod desktop;
 mod e2ee;
 mod ext;
 mod factory;
@@ -18,13 +26,18 @@ mod permalink;
 mod provider;
 mod realtime;
 mod richtext;
+mod runtime;
 mod secrets;
+mod send;
+#[cfg(feature = "desktop")]
 pub mod sign_in;
 mod webinar;
 
-pub use factory::{NativeAccount, NativeFactory};
+pub use factory::{NativeAccount, NativeFactory, SignedIn, signed_in};
 pub use provider::NativeProvider;
-pub use secrets::{MemorySecrets, SecretStore};
+pub use runtime::{EventSocket, Runtime, SocketError, SocketMessage, SocketStream, Transport};
+pub use secrets::{MemorySecrets, SecretStore, decode as decode_tokens, encode as encode_tokens};
+#[cfg(feature = "desktop")]
 pub use sign_in::NativeSignIn;
 
 /// The provider catalog (namespace `native`).
