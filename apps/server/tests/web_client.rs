@@ -806,9 +806,14 @@ async fn a_missing_file_and_the_slash_redirect_carry_the_security_headers() {
             "{path}"
         );
     }
-    // No client at all: the 404 is still hardened.
+    // Whatever the server embeds (a local dist or nothing), a missing asset is
+    // a hardened 404.
     let srv = start().await;
-    let r = http.get(format!("{}/app/", srv.base)).send().await.unwrap();
+    let r = http
+        .get(format!("{}/app/assets/missing.js", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status().as_u16(), 404);
     assert!(r.headers().get("content-security-policy").is_some());
 }
