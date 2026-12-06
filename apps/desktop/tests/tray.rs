@@ -448,6 +448,17 @@ async fn badge_change_updates_model_without_rebuild_storm(cx: &mut TestAppContex
     cx.update(|cx| cx.set_global(WorkspacesHandle(w.clone())));
     cx.update(Tray::request);
     frame(cx);
+    // The store and bootstrap threads can still announce a change (the
+    // conversations, the session) while the first frame runs: flush those
+    // requests, so only the burst below is counted. A frame that rebuilds
+    // nothing means no request was pending.
+    loop {
+        let n = cx.update(|cx| cx.global::<Tray>().rebuilds());
+        frame(cx);
+        if cx.update(|cx| cx.global::<Tray>().rebuilds()) == n {
+            break;
+        }
+    }
     let before = port.last().expect("first model");
     assert_eq!(before.badge, 0);
     assert_eq!(before.keys.len(), 3);

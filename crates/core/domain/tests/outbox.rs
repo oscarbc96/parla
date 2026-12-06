@@ -257,6 +257,52 @@ fn reload_keeps_an_in_flight_send_in_flight() {
     assert!(removed(&fx, "a") == 1);
 }
 
+/// The store is read on its own threads, so a read can still hold the row of a
+/// send that settled in this session (its `Remove` is queued or not yet
+/// committed). Loading must not bring that send back: it would go out a second
+/// time, or sit in the outbox as "may have been sent".
+#[test]
+fn load_does_not_resurrect_a_send_that_settled_this_session() {
+    let mut s = state(true);
+    let fx = send(&mut s, "a", 10);
+    assert_eq!(calls(&fx), [cmid("a")]);
+    let stale = item(&s, "a").unwrap(); // what the disk still holds
+    finish(&mut s, "a", Ok(delivered("a", "100.000001")));
+    assert!(item(&s, "a").is_none());
+    let fx = reduce(&mut s, Input::OutboxLoaded(vec![stale]));
+    assert!(item(&s, "a").is_none(), "settled send came back");
+    assert!(s.outbox().is_empty());
+    assert!(calls(&fx).is_empty(), "sent a second time");
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::Outbox(domain::OutboxOp::Put(_))))
+    );
+}
+
+#[test]
+fn load_does_not_resurrect_a_discarded_send() {
+    let mut s = state(false);
+    send(&mut s, "a", 10);
+    let stale = item(&s, "a").unwrap();
+    reduce(&mut s, Input::Discard(cmid("a")));
+    reduce(&mut s, Input::OutboxLoaded(vec![stale]));
+    assert!(s.outbox().is_empty());
+}
+
+#[test]
+fn load_does_not_resurrect_a_send_settled_by_its_echo() {
+    let mut s = state(true);
+    send(&mut s, "a", 10);
+    let stale = item(&s, "a").unwrap();
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessagePosted(delivered("a", "101.000001"))),
+    );
+    assert!(item(&s, "a").is_none());
+    reduce(&mut s, Input::OutboxLoaded(vec![stale]));
+    assert!(s.outbox().is_empty());
+}
+
 #[test]
 fn reload_keeps_offline_sends_the_store_never_saw() {
     let mut s = state(false);
