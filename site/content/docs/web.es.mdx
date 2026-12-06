@@ -1,13 +1,12 @@
 ---
 title: App web (vista previa)
-description: "Usa Parla en el navegador, servido por tu Parla Server en /app/. Es una vista previa: el shell se abre, el inicio de sesión aún no está conectado."
+description: "Usa Parla en el navegador, servido por tu Parla Server en /app/. Es una vista previa: inicia sesión, lee tus canales y envía mensajes."
 ---
 
 La app web es Parla en una pestaña del navegador. Usa las mismas pantallas,
 temas y traducciones que la app de escritorio, dibujadas en un lienzo con WebGPU
-(o WebGL2 si falta WebGPU). Es una **vista previa**: el shell de la app se abre
-y muestra las pantallas de bienvenida y de proveedor, pero iniciar sesión en un
-espacio de trabajo aún no está disponible.
+(o WebGL2 si falta WebGPU). Es una **vista previa**: puedes iniciar sesión, leer tus canales y enviar
+mensajes. Los hilos, los archivos, las llamadas y la búsqueda aún no están en el navegador.
 
 ## Ábrela
 
@@ -19,6 +18,20 @@ sigue al navegador.
 Si el navegador no tiene ni WebGPU ni WebGL2, o la página se abrió con `http`
 desde otro ordenador (los navegadores solo permiten WebGPU en páginas seguras),
 la página lo indica en lugar de cargar.
+
+## Inicia sesión
+
+Iniciar sesión sale de la página hacia las páginas de acceso de tu servidor y
+vuelve a `/app/callback/`. Nada de lo que escribes allí llega a la app. El
+navegador guarda la sesión solo en esta pestaña: al cerrarla sales de ella, y
+al recargar sigues dentro. **Cerrar sesión** revoca la sesión en el servidor.
+Si la página no la sirve tu servidor, escribe antes su dirección.
+
+## Lee y envía
+
+La lista de canales está a la izquierda. Al elegir una conversación se ve su
+historial y los mensajes nuevos según llegan, y el cuadro de debajo envía un
+mensaje. La dirección sigue lo que abres.
 
 ## Pruébala en local
 

@@ -1,13 +1,12 @@
 ---
 title: Web app (preview)
-description: "Run Parla in the browser, served by your Parla Server at /app/. A preview: the shell opens, sign-in is not wired yet."
+description: "Run Parla in the browser, served by your Parla Server at /app/. A preview: sign in, read your channels and send messages."
 ---
 
 The web app is Parla in a browser tab. It uses the same screens, themes and
 translations as the desktop app, drawn on a canvas with WebGPU (or WebGL2 when
-WebGPU is missing). It is a **preview**: the app shell opens and shows the
-welcome and provider screens, but signing in to a workspace is not available
-yet.
+WebGPU is missing). It is a **preview**: you can sign in, read your channels and send
+messages. Threads, files, calls and search are not in the browser yet.
 
 ## Open it
 
@@ -19,6 +18,20 @@ the browser.
 If the browser has neither WebGPU nor WebGL2, or the page was opened over plain
 `http` from another computer (browsers only allow WebGPU on secure pages), the
 page says so instead of loading.
+
+## Sign in
+
+Signing in leaves the page for your server's own sign-in pages and comes back
+to `/app/callback/`. Nothing you type there reaches the app. The browser keeps
+the session in this tab only: closing the tab signs you out of it, and a reload
+keeps you signed in. **Sign out** revokes the session on the server. When the
+page is not served by your server, type the server's address first.
+
+## Read and send
+
+The channel list is on the left. Picking a conversation shows its history and
+new messages as they arrive, and the box under it sends a message. The address
+follows what you open.
 
 ## Try it locally
 

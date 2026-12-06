@@ -27,7 +27,9 @@ const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true 
 const MOBILE_APPS = ["apps/ios", "apps/android"];
 // The server is one too: a new package (absent from the manifest, first release 0.0.1).
 const SERVER_APP = "apps/server";
-const NEW_PACKAGES = [...MOBILE_APPS, SERVER_APP];
+// So is the browser app (apps/web): tag web-vX.Y.Z, never the latest release.
+const WEB_APP = "apps/web";
+const NEW_PACKAGES = [...MOBILE_APPS, SERVER_APP, WEB_APP];
 
 // The bridge inputs, derived by the stamp script (mobile-bridge-stamp.test.ts).
 const { crates: BRIDGE_CRATES, files: BRIDGE_FILES } = await bridgeInputs(root);
@@ -103,7 +105,7 @@ describe("release-please components", () => {
     }
   });
 
-  test("one Release PR per component: the desktop app, every plugin, both mobile apps and the server", () => {
+  test("one Release PR per component: the desktop app, every plugin, both mobile apps, the server and the web app", () => {
     expect(PLUGINS.length).toBeGreaterThan(0);
     expect(config["separate-pull-requests"]).toBe(true);
     const expected = [".", ...NEW_PACKAGES, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
@@ -205,6 +207,7 @@ describe("release-please components", () => {
       "crates/server",
       "docs/server",
       "scripts/server",
+      "apps/web",
     ]);
     // release-please matches exclude-paths as directory prefixes, so a single
     // file entry would do nothing.
@@ -621,6 +624,26 @@ describe("mobile pipeline", () => {
     const uploads = w.jobs.android.steps.filter((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
     expect(uploads).toEqual([]);
     expect(text).not.toContain("download-artifact");
+  });
+});
+
+describe("web release", () => {
+  const web = config.packages[WEB_APP];
+  test("is component `web`, tagged web-vX.Y.Z, never the latest release", () => {
+    expect(web.component).toBe("web");
+    expect(web["package-name"]).toBe("parla-web");
+    expect(web["include-component-in-tag"]).toBe(true);
+    expect(web["make-latest"]).toBe(false);
+    expect(web["changelog-path"]).toBe("CHANGELOG.md");
+    expect(web["initial-version"]).toBe("0.0.1");
+    expect(web["version-file"]).toBe("version.txt");
+    expect(existsSync(join(root, WEB_APP, "CHANGELOG.md"))).toBe(true);
+    expect(read(join(WEB_APP, "version.txt")).trim()).toBe(web["initial-version"]);
+  });
+  test("release.yml exposes the web tag only when the web app released", () => {
+    const rel = workflow("release.yml");
+    expect(rel).toContain('select(. == "apps/web")');
+    expect(rel).toContain("web_tag: ${{ steps.web.outputs.web_tag }}");
   });
 });
 
