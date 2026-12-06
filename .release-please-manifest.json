@@ -2,5 +2,6 @@
   ".": "0.0.7",
   "plugins/client/giphy": "0.1.0",
   "plugins/client/klipy": "0.1.0",
-  "plugins/client/github": "0.1.0"
+  "plugins/client/github": "0.1.0",
+  "apps/server": "0.0.1"
 }

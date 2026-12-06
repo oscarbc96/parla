@@ -2911,7 +2911,7 @@ dependencies = [
 
 [[package]]
 name = "parla_conformance"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "futures-util",
  "parla_protocol",
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "parla_server"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "argon2",
  "axum",
@@ -2992,7 +2992,7 @@ dependencies = [
 
 [[package]]
 name = "parla_server_ext"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "axum",
  "futures-util",
