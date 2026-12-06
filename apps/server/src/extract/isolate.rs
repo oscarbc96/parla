@@ -815,14 +815,22 @@ fn fault() {
         // Starts a process that outlives it in its group, reports its pid as
         // the text, and ends at once.
         "orphan" => {
-            let kid = std::process::Command::new("/bin/sleep")
-                .arg("3600")
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-            let pid = kid.map_or(0, |k| k.id());
-            print!("{}", json!({ "text": pid.to_string(), "pages": null }));
+            // Forked, not spawned: the sandbox may deny executing a program.
+            // SAFETY: the grandchild only closes descriptors and sleeps.
+            let pid = unsafe { libc::fork() };
+            if pid == 0 {
+                unsafe {
+                    libc::close(0);
+                    libc::close(1);
+                    libc::close(2);
+                    libc::sleep(3600);
+                    libc::_exit(0);
+                }
+            }
+            print!(
+                "{}",
+                json!({ "text": pid.max(0).to_string(), "pages": null })
+            );
             std::process::exit(0);
         }
         // Forks workers that each hold a share of memory: only the sum of
