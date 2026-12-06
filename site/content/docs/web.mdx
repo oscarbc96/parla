@@ -27,11 +27,16 @@ the session in this tab only: closing the tab signs you out of it, and a reload
 keeps you signed in. **Sign out** revokes the session on the server. When the
 page is not served by your server, type the server's address first.
 
+If the server cannot be reached when you reload, the page says so and offers
+**Try again**; your session stays in the tab. When the server ends the session
+(it was revoked or ran out), the tab forgets it and asks you to sign in again.
+
 ## Read and send
 
 The channel list is on the left. Picking a conversation shows its history and
 new messages as they arrive, and the box under it sends a message. The address
-follows what you open.
+follows what you open; an address that names a conversation you cannot see says
+so instead of opening anything.
 
 ## Try it locally
 

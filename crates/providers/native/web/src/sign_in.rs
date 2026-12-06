@@ -224,9 +224,21 @@ impl WebSignIn {
                 log::warn!("native web: the sign-out was not revoked at the server: {e:?}");
             }
         }
-        // Row first, tokens last (as `NativeFactory::remove`).
-        self.accounts.remove(ws.id.0.as_ref())?;
-        self.secrets.delete(ws).await
+        self.forget(ws).await
+    }
+
+    /// Drops `ws` from the tab without telling the server: the row, then the
+    /// tokens. The tokens go even when the row cannot be rewritten, so a
+    /// refresh token never outlives the sign-out; the first failure is returned.
+    pub async fn forget(&self, ws: &WorkspaceKey) -> Result<(), String> {
+        let row = self.accounts.remove(ws.id.0.as_ref());
+        let secret = self.secrets.delete(ws).await;
+        row.and(secret)
+    }
+
+    /// Discards the sign-in left in this tab (its PKCE verifier included).
+    pub fn clear_pending(&self) {
+        self.kv.remove(PENDING_KEY);
     }
 
     /// Starts the provider of a kept account (a reload, or the end of a sign-in):

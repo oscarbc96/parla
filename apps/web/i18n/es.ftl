@@ -12,4 +12,6 @@ starting = Iniciando...
 sign-in-denied = El servidor no te ha dejado entrar. Inicia sesión de nuevo para reintentar.
 sign-in-failed = No se completó el inicio de sesión. Inicia sesión de nuevo para reintentar.
 session-ended = Tu sesión ha terminado. Inicia sesión de nuevo para continuar.
-start-failed = Parla no pudo conectar con el servidor. Inicia sesión de nuevo para reintentar.
+start-failed = Parla no pudo conectar con el servidor. Tu sesión se conserva.
+try-again = Reintentar
+conversation-not-found = Esa conversación no existe, o no eres miembro de ella.

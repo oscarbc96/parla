@@ -12,4 +12,6 @@ starting = Iniciant...
 sign-in-denied = El servidor no t'ha deixat entrar. Inicia la sessió de nou per reintentar-ho.
 sign-in-failed = No s'ha completat l'inici de sessió. Inicia la sessió de nou per reintentar-ho.
 session-ended = La teva sessió ha acabat. Inicia la sessió de nou per continuar.
-start-failed = Parla no ha pogut connectar amb el servidor. Inicia la sessió de nou per reintentar-ho.
+start-failed = Parla no ha pogut connectar amb el servidor. La teva sessió es conserva.
+try-again = Torna-ho a provar
+conversation-not-found = Aquesta conversa no existeix, o no en ets membre.

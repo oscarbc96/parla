@@ -21,9 +21,9 @@ mod boot;
 pub use address::{AddressError, normalise_server_address};
 pub use callback::Callback;
 pub use config::{BootConfig, BootError, Mode};
-pub use root::{Resume, RootEvent, Starter, WebRoot};
+pub use root::{Resume, RootEvent, Started, Starter, WebRoot};
 pub use route::Route;
-pub use session::WebSession;
+pub use session::{SessionEvent, WebSession};
 pub use shell::{Shell, ShellEvent};
 
 /// The `web` message catalog, for `i18n::gpui::add_catalog`.

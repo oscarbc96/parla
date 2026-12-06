@@ -101,9 +101,10 @@ sed -e "s|@MODE@|$mode|" \
 # A site build must name its base (the assets are paths under it).
 [ "$mode" != site ] || [ -n "${PARLA_WEB_BASE:-}" ] || die "PARLA_WEB_MODE=site needs PARLA_WEB_BASE"
 if [ -n "${PARLA_WEB_BASE:-}" ]; then
-  base=$PARLA_WEB_BASE
-  # The path part: what follows the host of an absolute base.
-  case "$base" in *://*) path=/${base#*://*/} ;; *) path=$base ;; esac
+  # The base ends with a slash; the path part is what follows the host.
+  . "$repo/scripts/web/base-path.sh"
+  case "$PARLA_WEB_BASE" in */) base=$PARLA_WEB_BASE ;; *) base=$PARLA_WEB_BASE/ ;; esac
+  path=$(web_base_path "$base")
   # `&` and the delimiter mean something to sed's replacement.
   esc() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
   sed -i.bak -e "s|@BASE@|$(esc "$base")|g" -e "s|@PATH@|$(esc "$path")|g" "$out/index.html" &&

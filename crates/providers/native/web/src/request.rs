@@ -7,6 +7,10 @@ use std::fmt;
 /// token never follows one (protocol section 15).
 pub const REDIRECT_MODE: &str = "error";
 
+/// How long a call may take, answer body included, before it is aborted
+/// (the desktop client's timeout; `fetch` has none).
+pub const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// One call.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HttpRequest {

@@ -331,8 +331,17 @@ async fn a_kept_account_starts_a_provider_without_signing_in_again() {
                 v.to_str()
                     .is_ok_and(|v| v == good || Some(v) == other.as_deref())
             });
+            // Like the server: an empty bearer is `unauthenticated`, only a
+            // well-formed stale token is `token_expired`.
+            let empty = r
+                .headers
+                .get("authorization")
+                .is_none_or(|v| v.to_str().is_ok_and(|v| v.trim() == "Bearer"));
             if granted {
                 ResponseTemplate::new(200).set_body_json(ok.clone())
+            } else if empty {
+                ResponseTemplate::new(401)
+                    .set_body_json(json!({"error": {"code": "unauthenticated", "message": "x"}}))
             } else {
                 ResponseTemplate::new(401)
                     .set_body_json(json!({"error": {"code": "token_expired", "message": "x"}}))
@@ -409,5 +418,73 @@ async fn a_kept_account_starts_a_provider_without_signing_in_again() {
     assert_eq!(
         refresh.as_deref().map(String::as_str),
         Some("s".repeat(32).as_str())
+    );
+}
+
+/// A store whose writes can be made to fail.
+#[derive(Default)]
+struct FlakyKv {
+    inner: MemoryKeyValue,
+    broken: std::sync::atomic::AtomicBool,
+}
+
+impl KeyValue for FlakyKv {
+    fn get(&self, key: &str) -> Option<String> {
+        self.inner.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        if self.broken.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("storage is full".into());
+        }
+        self.inner.set(key, value)
+    }
+    fn remove(&self, key: &str) {
+        self.inner.remove(key)
+    }
+}
+
+#[tokio::test]
+async fn the_tokens_go_even_when_the_account_row_cannot_be_rewritten() {
+    let kv = Arc::new(FlakyKv::default());
+    let ws = WorkspaceKey::new("native", "w1");
+    let secrets = native_web::WebSecrets::new(kv.clone());
+    secrets
+        .save(
+            &ws,
+            &native::encode_tokens(&native::auth::Tokens {
+                access: "a".repeat(32),
+                refresh: Some("r".repeat(32)),
+                expires_in: None,
+                device_id: None,
+                user_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+    native_web::WebAccounts::new(kv.clone())
+        .upsert(native_web::WebAccount {
+            workspace: "w1".into(),
+            name: "Acme".into(),
+            address: "https://chat.example.org".into(),
+            user_id: "u1".into(),
+            revocation_endpoint: None,
+            client_id: None,
+        })
+        .unwrap();
+    kv.broken.store(true, std::sync::atomic::Ordering::SeqCst);
+    let f = WebSignIn::new(
+        "https://chat.example.org/app/callback/",
+        kv.clone(),
+        Arc::new(Nav::default()),
+        Arc::new(tokio::runtime::Handle::current()),
+    );
+    assert!(f.sign_out_account(&ws).await.is_err(), "the row stays");
+    assert!(
+        native_web::WebSecrets::new(kv.clone())
+            .load(&ws)
+            .await
+            .unwrap()
+            .is_none(),
+        "the refresh token must not outlive a sign-out"
     );
 }

@@ -52,6 +52,17 @@ pub trait Fetch: Send + Sync + 'static {
     fn fetch(&self, req: FetchRequest) -> BoxFuture<'static, Result<FetchResponse, String>>;
 }
 
+/// The [`Fetch`] of [`Client::closed`].
+struct NoFetch;
+
+impl Fetch for NoFetch {
+    fn fetch(&self, _: FetchRequest) -> BoxFuture<'static, Result<FetchResponse, String>> {
+        Box::pin(std::future::ready(Err(
+            "no transport is installed".to_string()
+        )))
+    }
+}
+
 static GLOBAL_FETCH: OnceLock<Arc<dyn Fetch>> = OnceLock::new();
 
 /// Installs the process-wide [`Fetch`] that [`Client::new`] and the provider's
@@ -104,10 +115,16 @@ impl Client {
     /// The platform's client: reqwest, or on wasm32 the installed [`Fetch`].
     pub fn new() -> Client {
         #[cfg(target_arch = "wasm32")]
-        if let Some(f) = GLOBAL_FETCH.get() {
-            return Client(Inner::Fetch(f.clone()));
-        }
+        return Client::installed().unwrap_or_else(Client::closed);
+        #[cfg(not(target_arch = "wasm32"))]
         Client(Inner::Reqwest(reqwest::Client::new()))
+    }
+
+    /// A client that sends nothing: every call fails. What the browser build
+    /// uses when no [`Fetch`] was installed (it must never fall back to a
+    /// transport that follows redirects with the bearer token).
+    pub fn closed() -> Client {
+        Client(Inner::Fetch(Arc::new(NoFetch)))
     }
 
     /// A client over `fetch` (host tests, and the browser).
@@ -342,6 +359,12 @@ mod tests {
             },
         });
         (f.clone(), Client::with_fetch(f))
+    }
+
+    #[tokio::test]
+    async fn a_browser_without_a_fetch_fails_closed() {
+        let r = Client::closed().get("https://x/api").send().await;
+        assert!(r.is_err(), "no fetch installed: nothing may be sent");
     }
 
     #[tokio::test]

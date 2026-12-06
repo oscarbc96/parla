@@ -11,9 +11,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use domain::ChatProvider;
-use settings::WorkspaceKey;
 
-use crate::{BootConfig, Callback, Resume, RootEvent, Route, Starter, WebRoot};
+use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
 /// `sessionStorage` key the boot script leaves the OAuth answer's query in.
 const CALLBACK_KEY: &str = "parla-callback";
@@ -76,26 +75,27 @@ async fn run() -> Result<(), JsValue> {
         Arc::new(native_web::BrowserNavigator),
         Arc::new(native_web::WebRuntime),
     );
+    let initial = Route::from_fragment(&window.location().hash()?);
     // The answer holds a one-time code: only its kind is ever logged.
-    let resume = match take_callback(&window) {
-        Some(callback @ Callback::Code { .. }) => {
-            Resume::Callback(callback.to_url(&config.callback_url()))
-        }
-        Some(Callback::Denied { error, .. }) => {
-            log::info!("sign-in refused: {error}");
-            Resume::Denied
-        }
-        None => flow.accounts().first().map_or(Resume::SignIn, |a| {
-            Resume::Kept(WorkspaceKey::new("native", a.workspace.clone()))
-        }),
-    };
+    let answer = take_callback(&window);
+    let refused = matches!(answer, Some(Callback::Denied { .. }));
+    let kept: Vec<String> = flow.accounts().into_iter().map(|a| a.workspace).collect();
+    let resume = Resume::from_boot(answer, &config.callback_url(), &kept, &initial);
+    if refused && matches!(resume, Resume::Kept(_)) {
+        // A refusal nobody checked does not end a kept session; the sign-in
+        // it answered is over either way, so its verifier goes.
+        flow.clear_pending();
+    }
     let starter: Starter = {
         let flow = flow.clone();
         Rc::new(move |ws, cx| {
             let flow = flow.clone();
             cx.spawn(async move |_| {
                 let provider = flow.start(&ws, native_web::transport()).await?;
-                Ok(provider as Arc<dyn ChatProvider>)
+                Ok(Started {
+                    provider: provider as Arc<dyn ChatProvider>,
+                    encoder: native::encoder(),
+                })
             })
         })
     };
@@ -114,7 +114,6 @@ async fn run() -> Result<(), JsValue> {
         .map(std::borrow::Cow::Owned)
         .collect::<Vec<_>>();
 
-    let initial = Route::from_fragment(&window.location().hash()?);
     let (routes_tx, mut routes_rx) = futures::channel::mpsc::unbounded::<Route>();
     let on_hash = Closure::<dyn FnMut()>::new({
         let window = window.clone();

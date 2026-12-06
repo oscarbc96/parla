@@ -8,7 +8,7 @@ use domain::{ChatProvider, ProviderError, ProviderEvent};
 use futures::future::BoxFuture;
 use native_web::sign_in::Navigator;
 use native_web::{MemoryKeyValue, WebAccount, WebAccounts};
-use parla_web::Starter;
+use parla_web::{Started, Starter};
 use settings::WorkspaceKey;
 
 pub struct NoNav;
@@ -57,9 +57,97 @@ pub fn fake() -> Arc<FakeProvider> {
 }
 
 pub fn starter(result: Result<Arc<FakeProvider>, ProviderError>) -> Starter {
-    let result = std::cell::RefCell::new(Some(result));
+    starter_seq(vec![result])
+}
+
+/// Answers each start in turn.
+pub fn starter_seq(results: Vec<Result<Arc<FakeProvider>, ProviderError>>) -> Starter {
+    let results = std::cell::RefCell::new(std::collections::VecDeque::from(results));
     std::rc::Rc::new(move |_: WorkspaceKey, _: &mut gpui::App| {
-        let r = result.borrow_mut().take().expect("started twice");
-        gpui::Task::ready(r.map(|p| p as Arc<dyn ChatProvider>))
+        let r = results.borrow_mut().pop_front().expect("started too often");
+        gpui::Task::ready(r.map(|p| Started::plain(p as Arc<dyn ChatProvider>)))
     })
+}
+
+/// The sign-in left in the tab when the page went to the server's pages
+/// (`PendingSignIn` as it is stored), pointing at `issuer`.
+pub fn keep_pending(kv: &Arc<MemoryKeyValue>, state: &str, issuer: &str) {
+    use native_web::KeyValue as _;
+    let pending = serde_json::json!({
+        "begin": {
+            "url": format!("{issuer}/oauth/authorize"),
+            "state": state,
+            "redirect_uri": "https://chat.example.com/app/callback/",
+            "verifier": "v".repeat(43),
+            "issuer": {
+                "issuer": issuer,
+                "client_id": "parla-web",
+                "authorization_endpoint": format!("{issuer}/oauth/authorize"),
+                "token_endpoint": format!("{issuer}/oauth/token"),
+                "revocation_endpoint": serde_json::Value::Null,
+            }
+        },
+        "address": issuer,
+    });
+    kv.set("parla.native.signin.pending", &pending.to_string())
+        .unwrap();
+}
+
+pub fn has_pending(kv: &Arc<MemoryKeyValue>) -> bool {
+    use native_web::KeyValue as _;
+    kv.get("parla.native.signin.pending").is_some()
+}
+
+/// A server that issues tokens for `the-code` and knows one workspace.
+pub async fn mock_server() -> wiremock::MockServer {
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let s = MockServer::start().await;
+    let uri = s.uri();
+    Mock::given(method("GET"))
+        .and(path("/.well-known/parla"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "protocol": {"versions": [1], "preferred": 1},
+            "server": {"name": "s", "version": "0"},
+            "organisation": {"id": "o", "name": "O"},
+            "api_url": uri, "events_url": uri.replace("http", "ws"),
+            "auth": {"issuer": uri, "client_id": "parla-desktop"}
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .and(body_string_contains("code=the-code"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": "a".repeat(32), "token_type": "Bearer", "expires_in": 3600,
+            "refresh_token": "r".repeat(32), "device_id": "d1", "user_id": "u1"
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "user": {"id": "u1", "handle": "ana"}, "device_id": "d1",
+            "workspaces": [{"id": "w1", "name": "Acme"}]
+        })))
+        .mount(&s)
+        .await;
+    s
+}
+
+/// Lets a network future the test did not start itself finish: runs the
+/// app's queue until `done`, for at most a few seconds.
+pub fn wait_for(
+    cx: &mut gpui::VisualTestContext,
+    mut done: impl FnMut(&mut gpui::VisualTestContext) -> bool,
+) {
+    cx.executor().allow_parking();
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("did not finish in time");
 }

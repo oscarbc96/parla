@@ -136,3 +136,95 @@ fn a_failed_history_page_is_reported_and_can_be_retried(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_eq!(texts(&s, cx, "c1"), ["hello", "world"]);
 }
+
+#[gpui::test]
+fn a_refused_send_is_marked_failed_and_nothing_else_changes(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    p.fail_next(
+        domain::test_support::Op::Send,
+        domain::ProviderError::NotAllowed("read only".into()),
+    );
+    s.update(cx, |s, cx| s.send(cid("c1"), "lost".into(), cx));
+    cx.run_until_parked();
+    let state = s.read_with(cx, |s, _| {
+        s.state().windows.get(&cid("c1")).and_then(|w| {
+            w.messages()
+                .last()
+                .map(|m| (m.text.to_string(), m.state.clone()))
+        })
+    });
+    let (text, delivery) = state.unwrap();
+    assert_eq!(text, "lost", "it stays in the timeline to retry");
+    assert!(
+        matches!(delivery, domain::DeliveryState::Failed(_)),
+        "{delivery:?}"
+    );
+    assert_eq!(texts(&s, cx, "c1").len(), 3);
+}
+
+#[gpui::test]
+fn a_reconnect_fetches_what_came_while_the_socket_was_away(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    assert_eq!(texts(&s, cx, "c1"), ["hello", "world"]);
+    p.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    p.add_messages(&cid("c1"), vec![msg("c1", "3.000001", "missed")]);
+    let before = p.request_count();
+    p.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert!(p.request_count() > before, "bootstrap and history again");
+    assert_eq!(
+        texts(&s, cx, "c1").last().map(String::as_str),
+        Some("missed")
+    );
+}
+
+#[gpui::test]
+fn a_failed_first_page_stops_loading(cx: &mut TestAppContext) {
+    let p = provider();
+    p.fail_next(
+        domain::test_support::Op::History,
+        domain::ProviderError::Network("x".into()),
+    );
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    s.read_with(cx, |s, _| assert!(!s.loading(&cid("c1"))));
+}
+
+struct Bracket;
+
+impl domain::ContentEncoder for Bracket {
+    fn encode(&self, t: &domain::ComposedText) -> String {
+        format!("[{}]", t.text)
+    }
+}
+
+#[gpui::test]
+fn the_providers_encoder_makes_the_wire_text(cx: &mut TestAppContext) {
+    let s = session(cx, &provider());
+    let t = domain::ComposedText::plain("hi");
+    s.read_with(cx, |s, _| {
+        assert_eq!(components::ComposerSource::encode(s, &t), "hi");
+    });
+    s.update(cx, |s, _| s.set_encoder(Arc::new(Bracket)));
+    s.read_with(cx, |s, _| {
+        assert_eq!(components::ComposerSource::encode(s, &t), "[hi]");
+    });
+}
+
+#[gpui::test]
+fn a_conversation_the_workspace_lacks_is_known_after_the_bootstrap(cx: &mut TestAppContext) {
+    let s = session(cx, &provider());
+    s.read_with(cx, |s, _| {
+        assert!(s.ready());
+        assert!(s.knows(&cid("c1")));
+        assert!(!s.knows(&cid("nope")));
+    });
+}

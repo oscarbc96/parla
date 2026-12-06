@@ -15,11 +15,14 @@ fn a_code_and_a_state() {
 #[test]
 fn an_error_answer() {
     assert_eq!(
-        Callback::parse("error=access_denied&error_description=No+thanks&state=s1"),
+        Callback::parse(
+            "error=access_denied&error_description=No+thanks&state=s1&iss=https%3A%2F%2Fh"
+        ),
         Some(Callback::Denied {
             error: "access_denied".into(),
             description: Some("No thanks".into()),
             state: Some("s1".into()),
+            issuer: Some("https://h".into()),
         })
     );
 }
@@ -46,10 +49,12 @@ fn the_answer_is_the_address_the_server_sent_the_browser_to() {
         answer.to_url("https://chat.example.com/app/callback/"),
         "https://chat.example.com/app/callback/?code=abc&state=xyz&iss=https%3A%2F%2Fchat.example.com"
     );
-    let denied =
-        Callback::parse("error=access_denied&error_description=No+thanks&state=s1").unwrap();
+    let denied = Callback::parse(
+        "error=access_denied&error_description=No+thanks&state=s1&iss=https%3A%2F%2Fh",
+    )
+    .unwrap();
     assert_eq!(
         denied.to_url("https://h/app/callback/"),
-        "https://h/app/callback/?error=access_denied&error_description=No+thanks&state=s1"
+        "https://h/app/callback/?error=access_denied&error_description=No+thanks&state=s1&iss=https%3A%2F%2Fh"
     );
 }

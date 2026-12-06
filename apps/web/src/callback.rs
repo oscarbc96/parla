@@ -16,6 +16,9 @@ pub enum Callback {
         error: String,
         description: Option<String>,
         state: Option<String>,
+        /// The issuer the answer says it came from (RFC 9207), checked with
+        /// the `state` before a refusal is shown.
+        issuer: Option<String>,
     },
 }
 
@@ -39,6 +42,7 @@ impl Callback {
                 error,
                 description,
                 state,
+                issuer,
             } => {
                 q.append_pair("error", error);
                 if let Some(d) = description {
@@ -46,6 +50,9 @@ impl Callback {
                 }
                 if let Some(s) = state {
                     q.append_pair("state", s);
+                }
+                if let Some(i) = issuer {
+                    q.append_pair("iss", i);
                 }
             }
         }
@@ -74,6 +81,7 @@ impl Callback {
                 error,
                 description,
                 state,
+                issuer,
             });
         }
         Some(Self::Code {

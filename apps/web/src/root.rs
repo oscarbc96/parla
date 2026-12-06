@@ -7,7 +7,7 @@ use std::sync::Arc;
 use components::controls::{ButtonKind, button};
 use components::onboarding::{Onboarding, ProviderCard};
 use components::sign_in::{Capability, SignInScreen};
-use domain::{ChatProvider, ProviderError};
+use domain::{ChatProvider, ContentEncoder, ProviderError};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Task, Window, div,
     prelude::*,
@@ -16,16 +16,34 @@ use i18n::LocalizedText;
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 
+use crate::callback::Callback;
 use crate::config::BootConfig;
 use crate::route::Route;
 use crate::session::WebSession;
 use crate::shell::{Shell, ShellEvent};
 use crate::sign_in::WebSignIn;
 
+/// A started provider and the wire markup it speaks, so the composer and the
+/// provider agree on mentions and links without the app naming any provider.
+#[derive(Clone)]
+pub struct Started {
+    pub provider: Arc<dyn ChatProvider>,
+    pub encoder: Arc<dyn ContentEncoder>,
+}
+
+impl Started {
+    /// A provider that takes plain text.
+    pub fn plain(provider: Arc<dyn ChatProvider>) -> Started {
+        Started {
+            provider,
+            encoder: Arc::new(domain::PlainEncoder),
+        }
+    }
+}
+
 /// Starts the provider of a workspace kept in the tab (the browser wires the
 /// real one; the tests a fake).
-pub type Starter =
-    Rc<dyn Fn(WorkspaceKey, &mut App) -> Task<Result<Arc<dyn ChatProvider>, ProviderError>>>;
+pub type Starter = Rc<dyn Fn(WorkspaceKey, &mut App) -> Task<Result<Started, ProviderError>>>;
 
 /// How the page was reached, decided at boot.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,8 +54,36 @@ pub enum Resume {
     Kept(WorkspaceKey),
     /// Back from the server's sign-in pages: the page's address with the answer.
     Callback(String),
-    /// The server's answer was a refusal.
-    Denied,
+    /// The server's answer was a refusal (the page's address with it). Shown
+    /// only when it carries the `state` of the sign-in this tab started.
+    Denied(String),
+}
+
+impl Resume {
+    /// How the page was reached. `kept` are the workspace ids kept in the tab;
+    /// the address names the one to resume when it can, else the first. A kept
+    /// session wins over a refusal, which nothing has vouched for yet.
+    pub fn from_boot(
+        answer: Option<Callback>,
+        callback_url: &str,
+        kept: &[String],
+        route: &Route,
+    ) -> Resume {
+        let named = match route {
+            Route::Workspace { ws } | Route::Conversation { ws, .. } => Some(ws),
+            Route::Home => None,
+        };
+        let kept = named
+            .and_then(|n| kept.iter().find(|k| *k == n))
+            .or_else(|| kept.first())
+            .map(|id| WorkspaceKey::new("native", id.clone()));
+        match (answer, kept) {
+            (Some(a @ Callback::Code { .. }), _) => Resume::Callback(a.to_url(callback_url)),
+            (Some(a @ Callback::Denied { .. }), None) => Resume::Denied(a.to_url(callback_url)),
+            (_, Some(ws)) => Resume::Kept(ws),
+            (None, None) => Resume::SignIn,
+        }
+    }
 }
 
 /// What the root tells the page.
@@ -51,8 +97,12 @@ enum Phase {
     SignIn,
     Starting,
     Shell(Entity<Shell>),
-    /// A sentence (a `web` message id) and a way back to the sign-in screen.
-    Notice(&'static str),
+    /// A sentence (a `web` message id) and a way back to the sign-in screen;
+    /// `retry` is the kept session to start again (the server was not reached).
+    Notice {
+        id: &'static str,
+        retry: Option<WorkspaceKey>,
+    },
 }
 
 pub struct WebRoot {
@@ -135,8 +185,24 @@ impl WebRoot {
     /// The id of the sentence shown instead of the app, if any.
     pub fn notice(&self) -> Option<&'static str> {
         match self.phase {
-            Phase::Notice(id) => Some(id),
+            Phase::Notice { id, .. } => Some(id),
             _ => None,
+        }
+    }
+
+    /// Whether the notice offers to try again with the kept session.
+    pub fn can_retry(&self) -> bool {
+        matches!(self.phase, Phase::Notice { retry: Some(_), .. })
+    }
+
+    /// Starts the kept session again after a notice that offers it.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        if let Phase::Notice {
+            retry: Some(ws), ..
+        } = &self.phase
+        {
+            let ws = ws.clone();
+            self.start(ws, cx);
         }
     }
 
@@ -161,7 +227,6 @@ impl WebRoot {
     pub fn resume(&mut self, how: Resume, cx: &mut Context<Self>) {
         match how {
             Resume::SignIn => {}
-            Resume::Denied => self.phase = Phase::Notice("sign-in-denied"),
             Resume::Kept(ws) => self.start(ws, cx),
             Resume::Callback(url) => {
                 self.phase = Phase::Starting;
@@ -172,9 +237,32 @@ impl WebRoot {
                         Ok(c) => this.start(c.key, cx),
                         Err(e) => {
                             log::warn!("sign-in did not finish: {e:?}");
-                            this.phase = Phase::Notice("sign-in-failed");
+                            this.phase = Phase::Notice {
+                                id: "sign-in-failed",
+                                retry: None,
+                            };
                             cx.notify();
                         }
+                    })
+                    .ok();
+                }));
+            }
+            Resume::Denied(url) => {
+                self.phase = Phase::Starting;
+                let flow = self.flow.clone();
+                self._task = Some(cx.spawn(async move |this, cx| {
+                    // `complete` checks the `state` against this tab's sign-in
+                    // and burns it; a refusal that is not ours says nothing.
+                    let done = flow.complete(&url).await;
+                    this.update(cx, |this, cx| {
+                        this.phase = match done {
+                            Err(native_web::sign_in::FlowError::Denied(_)) => Phase::Notice {
+                                id: "sign-in-denied",
+                                retry: None,
+                            },
+                            _ => Phase::SignIn,
+                        };
+                        cx.notify();
                     })
                     .ok();
                 }));
@@ -186,16 +274,30 @@ impl WebRoot {
     fn start(&mut self, ws: WorkspaceKey, cx: &mut Context<Self>) {
         self.phase = Phase::Starting;
         let started = (self.starter)(ws.clone(), cx);
+        let flow = self.flow.clone();
         self._task = Some(cx.spawn(async move |this, cx| {
             let result = started.await;
+            if matches!(result, Err(ProviderError::SessionExpired)) {
+                // The session is over for good: the dead tokens go too, so a
+                // reload does not try them again.
+                if let Err(e) = flow.forget(&ws).await {
+                    log::warn!("could not drop the ended session: {e}");
+                }
+            }
             this.update(cx, |this, cx| match result {
-                Ok(provider) => this.show(ws, provider, cx),
+                Ok(started) => this.show(ws, started, cx),
                 Err(e) => {
                     log::warn!("could not start the session: {e}");
-                    this.phase = Phase::Notice(match e {
-                        ProviderError::SessionExpired => "session-ended",
-                        _ => "start-failed",
-                    });
+                    this.phase = match e {
+                        ProviderError::SessionExpired => Phase::Notice {
+                            id: "session-ended",
+                            retry: None,
+                        },
+                        _ => Phase::Notice {
+                            id: "start-failed",
+                            retry: Some(ws),
+                        },
+                    };
                     cx.notify();
                 }
             })
@@ -204,9 +306,13 @@ impl WebRoot {
         cx.notify();
     }
 
-    fn show(&mut self, ws: WorkspaceKey, provider: Arc<dyn ChatProvider>, cx: &mut Context<Self>) {
+    fn show(&mut self, ws: WorkspaceKey, started: Started, cx: &mut Context<Self>) {
         let id = ws.id.0.to_string();
-        let session = cx.new(|cx| WebSession::start(provider, cx));
+        let session = cx.new(|cx| {
+            let mut s = WebSession::start(started.provider, cx);
+            s.set_encoder(started.encoder);
+            s
+        });
         let shell = cx.new(|cx| Shell::new(session, id, cx));
         cx.subscribe(&shell, |this, _, ev: &ShellEvent, cx| match ev {
             ShellEvent::Navigated(route) => {
@@ -269,21 +375,40 @@ impl Render for WebRoot {
             Phase::SignIn => frame.child(self.onboarding.clone()),
             Phase::Shell(shell) => frame.child(shell.clone()),
             Phase::Starting => frame.child(centered(say(cx, "starting"))),
-            Phase::Notice(id) => frame.child(
-                centered(say(cx, id)).child(
-                    button(
-                        "back-to-sign-in",
-                        say(cx, "sign-in"),
-                        ButtonKind::Primary,
-                        true,
-                        &colors,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.phase = Phase::SignIn;
-                        cx.notify();
-                    })),
-                ),
-            ),
+            Phase::Notice { id, retry } => {
+                let mut view = centered(say(cx, id));
+                if retry.is_some() {
+                    view = view.child(
+                        button(
+                            "try-again",
+                            say(cx, "try-again"),
+                            ButtonKind::Primary,
+                            true,
+                            &colors,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                    );
+                }
+                frame.child(
+                    view.child(
+                        button(
+                            "back-to-sign-in",
+                            say(cx, "sign-in"),
+                            if retry.is_some() {
+                                ButtonKind::Secondary
+                            } else {
+                                ButtonKind::Primary
+                            },
+                            true,
+                            &colors,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.phase = Phase::SignIn;
+                            cx.notify();
+                        })),
+                    ),
+                )
+            }
         }
     }
 }

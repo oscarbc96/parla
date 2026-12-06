@@ -13,7 +13,7 @@ use domain::{
     Capabilities, ChatProvider, ClientMsgId, Conversation, ConversationId, EmojiRef, Input, Member,
     MessageId, MessageTs, MessageWindow, ProviderEvent, UserId, WorkspaceState, reduce,
 };
-use gpui::{App, Context, SharedString, WeakEntity};
+use gpui::{App, Context, EventEmitter, SharedString, WeakEntity};
 use settings::SidebarSettings;
 
 use futures::StreamExt as _;
@@ -23,9 +23,21 @@ const HISTORY_PAGE: u32 = 50;
 /// Messages the timeline holds.
 const WINDOW: usize = 200;
 
+/// What the session tells the window around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionEvent {
+    /// A conversation was picked (also when it was open already: the address
+    /// bar is put back on it).
+    Opened(ConversationId),
+}
+
 pub struct WebSession {
     this: WeakEntity<Self>,
     provider: Arc<dyn ChatProvider>,
+    /// The provider's wire markup for what the composer sends.
+    encoder: Arc<dyn domain::ContentEncoder>,
+    /// The first bootstrap landed: the conversation list is known.
+    ready: bool,
     state: WorkspaceState,
     /// What the views may offer: what the web client has a view for.
     caps: Capabilities,
@@ -66,6 +78,8 @@ fn now_pair(cx: &App) -> (MessageTs, i64) {
     (ts, us.div_euclid(1000))
 }
 
+impl EventEmitter<SessionEvent> for WebSession {}
+
 impl WebSession {
     /// Starts on `provider`: reads the bootstrap and follows its events.
     pub fn start(provider: Arc<dyn ChatProvider>, cx: &mut Context<Self>) -> Self {
@@ -75,6 +89,8 @@ impl WebSession {
             this: cx.weak_entity(),
             caps: state.caps.clone(),
             provider,
+            encoder: Arc::new(domain::PlainEncoder),
+            ready: false,
             state,
             selected: None,
             sidebar: SidebarSettings::default(),
@@ -113,7 +129,10 @@ impl WebSession {
         cx.spawn(async move |this, cx| {
             let r = p.bootstrap().await;
             this.update(cx, |s, cx| match r {
-                Ok(b) => s.apply(Input::Bootstrapped(b), cx),
+                Ok(b) => {
+                    s.ready = true;
+                    s.apply(Input::Bootstrapped(b), cx)
+                }
                 Err(e) => {
                     log::warn!("bootstrap failed: {e}");
                     s.apply(Input::Provider(ProviderEvent::Disconnected), cx);
@@ -122,6 +141,21 @@ impl WebSession {
             .ok();
         })
         .detach();
+    }
+
+    /// Uses the provider's own wire markup for sent text (plain by default).
+    pub fn set_encoder(&mut self, encoder: Arc<dyn domain::ContentEncoder>) {
+        self.encoder = encoder;
+    }
+
+    /// Whether the conversation list is known (the bootstrap landed).
+    pub fn ready(&self) -> bool {
+        self.ready
+    }
+
+    /// Whether the workspace lists `c`.
+    pub fn knows(&self, c: &ConversationId) -> bool {
+        self.state.conversations.contains_key(c)
     }
 
     pub fn state(&self) -> &WorkspaceState {
@@ -140,8 +174,16 @@ impl WebSession {
     /// Opens `c`: selects it and loads its newest messages.
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.selected = Some(c.clone());
-        self.apply(Input::Open(c), cx);
+        self.apply(Input::Open(c.clone()), cx);
+        cx.emit(SessionEvent::Opened(c));
         cx.notify();
+    }
+
+    /// Leaves the open conversation.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        if self.selected.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Sends `text` to `c`.
@@ -396,5 +438,11 @@ impl ComposerSource for WebSession {
     }
     fn read_only(&self) -> bool {
         self.state.session == domain::Session::Expired
+    }
+    fn encode(&self, t: &domain::ComposedText) -> String {
+        self.encoder.encode(t)
+    }
+    fn decode(&self, markup: &str) -> domain::ComposedText {
+        components::completion::relabel_decoded(&self.state, &self.encoder.decode(markup))
     }
 }

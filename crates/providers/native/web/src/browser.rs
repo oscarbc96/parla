@@ -13,9 +13,9 @@ use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
 use crate::frame::{FIRST_FRAME_WAIT, Opening, auth_frame, first_frame, handshake, ping_frame};
-use crate::request::{HttpRequest, HttpResponse, REDIRECT_MODE, RequestError};
+use crate::request::{FETCH_TIMEOUT, HttpRequest, HttpResponse, REDIRECT_MODE, RequestError};
 use crate::storage::KeyValue;
-use crate::time::timer_ms;
+use crate::time::{timer_ms, within};
 
 /// `spawn_local` and `setTimeout`.
 pub struct WebRuntime;
@@ -225,12 +225,29 @@ pub fn transport() -> Transport {
 /// One call over `fetch` with `redirect: "error"`.
 pub async fn fetch(req: HttpRequest) -> Result<HttpResponse, RequestError> {
     req.check()?;
-    SendWrapper::new(fetch_inner(req)).await
+    SendWrapper::new(async move {
+        let abort = web_sys::AbortController::new()
+            .map_err(|_| RequestError::Network("the request failed".into()))?;
+        let timer = gloo_timers::future::TimeoutFuture::new(timer_ms(FETCH_TIMEOUT));
+        match within(fetch_inner(req, abort.signal()), timer).await {
+            Some(done) => done,
+            None => {
+                // The browser stops the call and frees its connection.
+                abort.abort();
+                Err(RequestError::Network("the request timed out".into()))
+            }
+        }
+    })
+    .await
 }
 
-async fn fetch_inner(req: HttpRequest) -> Result<HttpResponse, RequestError> {
+async fn fetch_inner(
+    req: HttpRequest,
+    signal: web_sys::AbortSignal,
+) -> Result<HttpResponse, RequestError> {
     let net = |_| RequestError::Network("the request failed".into());
     let init = web_sys::RequestInit::new();
+    init.set_signal(Some(&signal));
     init.set_method(&req.method);
     init.set_redirect(web_sys::RequestRedirect::Error);
     debug_assert_eq!(REDIRECT_MODE, "error");

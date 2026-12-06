@@ -304,6 +304,13 @@ impl Api {
         let net = |e| (net(e), None);
         let mut retried = false;
         let mut renewed = false;
+        if self.creds.access().is_empty() {
+            // No access token yet (a reloaded browser tab keeps only the
+            // refresh token, and the server answers an empty bearer with
+            // `unauthenticated`): renew before the first call.
+            renewed = true;
+            self.creds.renew("").await.map_err(|e| (e, None))?;
+        }
         loop {
             let used = self.creds.access();
             let mut r = self

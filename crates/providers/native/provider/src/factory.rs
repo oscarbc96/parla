@@ -161,21 +161,23 @@ async fn stored_account(
 
 pub(crate) fn http_client() -> Result<crate::http::Client, ProviderError> {
     // In the browser every call goes through the installed `Fetch`
-    // (`redirect: "error"`, section 15); without one (a host test) reqwest.
+    // (`redirect: "error"`, section 15). Without one nothing is sent: it never
+    // falls back to reqwest.
     #[cfg(target_arch = "wasm32")]
-    if let Some(c) = crate::http::Client::installed() {
-        return Ok(c);
+    {
+        Ok(crate::http::Client::installed().unwrap_or_else(crate::http::Client::closed))
     }
-    let b = reqwest::Client::builder();
     #[cfg(not(target_arch = "wasm32"))]
-    let b = b
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        // The bearer token never follows a redirect (section 15).
-        .redirect(reqwest::redirect::Policy::none());
-    b.build()
-        .map(crate::http::Client::from)
-        .map_err(|e| ProviderError::Other(e.to_string()))
+    {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            // The bearer token never follows a redirect (section 15).
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map(crate::http::Client::from)
+            .map_err(|e| ProviderError::Other(e.to_string()))
+    }
 }
 
 /// Who just signed in and where: the first workspace of the new tokens'

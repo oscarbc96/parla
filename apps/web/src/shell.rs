@@ -14,7 +14,7 @@ use gpui::{
 use themes::{ActiveTheme, parla_tokens};
 
 use crate::route::Route;
-use crate::session::WebSession;
+use crate::session::{SessionEvent, WebSession};
 
 /// What the shell asks of the page around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +37,11 @@ pub struct Shell {
     pane: Option<Pane>,
     /// The workspace id the address bar names.
     ws: String,
+    /// The conversation the address names, until the conversation list is
+    /// known and it can be opened or judged missing.
+    wanted: Option<ConversationId>,
+    /// The address named a conversation this workspace does not list.
+    not_found: Option<ConversationId>,
     _subs: Vec<Subscription>,
 }
 
@@ -45,14 +50,34 @@ impl EventEmitter<ShellEvent> for Shell {}
 impl Shell {
     pub fn new(session: Entity<WebSession>, ws: String, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
-        let sub = cx.observe(&session, |this, _, cx| this.sync_pane(cx));
+        let seen = cx.observe(&session, |this, _, cx| {
+            this.resolve(cx);
+            this.sync_pane(cx);
+        });
+        // A pick (the open one again included) puts the address back on it.
+        let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
+            let SessionEvent::Opened(c) = ev;
+            this.wanted = None;
+            this.not_found = None;
+            cx.emit(ShellEvent::Navigated(Route::Conversation {
+                ws: this.ws.clone(),
+                conv: c.0.to_string(),
+            }));
+        });
         Self {
             session,
             sidebar,
             pane: None,
             ws,
-            _subs: vec![sub],
+            wanted: None,
+            not_found: None,
+            _subs: vec![seen, picked],
         }
+    }
+
+    /// The conversation the address named that this workspace does not have.
+    pub fn not_found(&self) -> Option<&ConversationId> {
+        self.not_found.as_ref()
     }
 
     pub fn session(&self) -> &Entity<WebSession> {
@@ -66,14 +91,48 @@ impl Shell {
 
     /// Follows the address bar.
     pub fn set_route(&mut self, route: &Route, cx: &mut Context<Self>) {
-        if let Route::Conversation { ws, conv } = route
-            && *ws == self.ws
-        {
-            let c = ConversationId(conv.as_str().into());
-            if self.session.read(cx).selected() != Some(&c) {
-                self.session.update(cx, |s, cx| s.open(c, cx));
+        match route {
+            Route::Conversation { ws, conv } if *ws == self.ws => {
+                self.wanted = Some(ConversationId(conv.as_str().into()));
+                self.resolve(cx);
+            }
+            // Another workspace's address is not ours to follow.
+            Route::Conversation { .. } => {}
+            Route::Workspace { ws } if *ws != self.ws => {}
+            Route::Home | Route::Workspace { .. } => {
+                self.wanted = None;
+                self.not_found = None;
+                self.session.update(cx, |s, cx| s.close(cx));
+                cx.notify();
             }
         }
+    }
+
+    /// Opens the conversation the address names once the list is known; one
+    /// the workspace lacks is shown as not found (nothing is asked of the
+    /// server for a guess).
+    fn resolve(&mut self, cx: &mut Context<Self>) {
+        let Some(c) = self.wanted.clone() else {
+            return;
+        };
+        let (ready, known, open) = {
+            let s = self.session.read(cx);
+            (s.ready(), s.knows(&c), s.selected() == Some(&c))
+        };
+        if !ready {
+            return;
+        }
+        self.wanted = None;
+        if known {
+            self.not_found = None;
+            if !open {
+                self.session.update(cx, |s, cx| s.open(c, cx));
+            }
+        } else {
+            self.not_found = Some(c);
+            self.session.update(cx, |s, cx| s.close(cx));
+        }
+        cx.notify();
     }
 
     /// Builds the pane of the selected conversation when it changed.
@@ -113,10 +172,6 @@ impl Shell {
             composer,
             _subs: subs,
         });
-        cx.emit(ShellEvent::Navigated(Route::Conversation {
-            ws: self.ws.clone(),
-            conv: c.0.to_string(),
-        }));
         cx.notify();
     }
 }
@@ -185,7 +240,11 @@ impl Render for Shell {
                     .items_center()
                     .justify_center()
                     .text_color(colors.text_muted)
-                    .child(say("pick-a-conversation")),
+                    .child(say(if self.not_found.is_some() {
+                        "conversation-not-found"
+                    } else {
+                        "pick-a-conversation"
+                    })),
             ),
         };
         div().size_full().flex().child(sidebar).child(main)

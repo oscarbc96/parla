@@ -34,6 +34,7 @@ pub mod send;
 pub mod sign_in;
 mod webinar;
 
+pub use ext::encoder;
 pub use factory::{NativeAccount, NativeFactory, SignedIn, signed_in};
 pub use provider::NativeProvider;
 pub use runtime::{EventSocket, Runtime, SocketError, SocketMessage, SocketStream, Transport};

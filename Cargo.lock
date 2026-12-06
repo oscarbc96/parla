@@ -8009,12 +8009,15 @@ dependencies = [
  "native",
  "native_web",
  "percent-encoding",
+ "serde_json",
  "settings",
  "themes",
+ "tokio",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "wiremock",
 ]
 
 [[package]]

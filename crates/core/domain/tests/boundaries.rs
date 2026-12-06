@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Crates allowed to depend on provider crates (the registry only).
-const WIRING: [&str; 1] = ["parla"];
+const WIRING: [&str; 2] = ["parla", "parla_web"];
 /// Files allowed to name a provider (paths relative to the repository root).
 const REGISTRY_FILES: [&str; 1] = ["apps/desktop/src/providers.rs"];
 
