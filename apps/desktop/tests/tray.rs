@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::support::{Env, env, key, settle, workspaces};
+use crate::support::{Env, env, key, settle_until, workspaces};
 use domain::ProviderEvent;
 use domain::test_support::msg;
 use gpui::{BorrowAppContext as _, QuitMode, SharedString, TestAppContext, VisualTestContext};
@@ -461,7 +461,14 @@ async fn badge_change_updates_model_without_rebuild_storm(cx: &mut TestAppContex
             "ping",
         )));
     }
-    settle(cx);
+    // The fake provider delivers from its own thread: wait until all 100
+    // mentions are applied (the tray only arms its one-shot timer meanwhile,
+    // the clock does not move), then let the frame timer fire once.
+    settle_until(cx, |cx| {
+        w.read_with(cx, |w, cx| {
+            w.tray_rows(cx).iter().map(|r| r.2).sum::<u32>() == 100
+        })
+    });
     frame(cx);
     let after = port.last().unwrap();
     assert_eq!(after.badge, 100, "badge is the sum of mentions");

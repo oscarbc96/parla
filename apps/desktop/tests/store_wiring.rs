@@ -1301,8 +1301,12 @@ async fn outbox_writes_land_in_order_so_a_sent_message_leaves_no_row(cx: &mut Te
         }
     });
     settle_until(cx, |_| send_calls(&e) >= 20);
-    settle(cx);
-    s.read_with(cx, |s, _| assert!(s.state().outbox().is_empty()));
+    // A send call is recorded when the provider is reached; the row leaves the
+    // in-memory outbox only once its result is applied, which is a later
+    // executor turn. Wait for that, not for a fixed number of turns.
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().outbox().is_empty())
+    });
     // Put then Remove must reach the disk in that order for every message.
     settle_until(cx, |_| {
         store_read(block(db.outbox(&ws()))).is_some_and(|o| o.is_empty())
