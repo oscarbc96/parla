@@ -279,6 +279,24 @@ fn load_does_not_resurrect_a_send_that_settled_this_session() {
     );
 }
 
+/// The double send itself: a send made offline is stored `Queued`; once
+/// online it goes out and settles; a load whose read still held the `Queued`
+/// row must not queue it, and so send it, a second time.
+#[test]
+fn load_does_not_send_a_queued_row_again_after_it_was_sent() {
+    let mut s = state(false);
+    send(&mut s, "a", 10);
+    let stale = item(&s, "a").unwrap();
+    assert_eq!(stale.state, OutboxState::Queued);
+    let fx = connect(&mut s);
+    assert_eq!(calls(&fx), [cmid("a")]);
+    finish(&mut s, "a", Ok(delivered("a", "100.000001")));
+    assert!(s.outbox().is_empty());
+    let fx = reduce(&mut s, Input::OutboxLoaded(vec![stale]));
+    assert!(calls(&fx).is_empty(), "sent a second time");
+    assert!(s.outbox().is_empty());
+}
+
 #[test]
 fn load_does_not_resurrect_a_discarded_send() {
     let mut s = state(false);

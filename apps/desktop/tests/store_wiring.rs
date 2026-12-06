@@ -1291,6 +1291,9 @@ async fn outbox_writes_land_in_order_so_a_sent_message_leaves_no_row(cx: &mut Te
     let e = env();
     let db = sqlite(&e);
     let s = start(cx, &e, &db);
+    // The ledger turns loaded once the outbox read has been applied.
+    let ledger = parla::send_ledger::SendLedger::default();
+    s.update(cx, |s, _| s.set_send_ledger(ledger.clone()));
     e.provider
         .push(ProviderEvent::Connected { reconnect: false });
     settle(cx);
@@ -1304,9 +1307,8 @@ async fn outbox_writes_land_in_order_so_a_sent_message_leaves_no_row(cx: &mut Te
     // sends: wait for it, then for every send to settle.
     settle_until(cx, |cx| {
         send_calls(&e) >= 20
-            && s.read_with(cx, |s, _| {
-                s.state().conversations.len() == 2 && s.state().outbox().is_empty()
-            })
+            && ledger.is_loaded(&ws())
+            && s.read_with(cx, |s, _| s.state().outbox().is_empty())
     });
     // Put then Remove must reach the disk in that order for every message.
     // Every outbox write is queued ahead of this draft on the session's one
@@ -1340,6 +1342,8 @@ async fn a_send_settled_before_the_outbox_loads_is_not_resurrected_by_the_load(
     let db = sqlite(&e);
     e.provider.hold(Op::Bootstrap);
     let s = start(cx, &e, &db);
+    let ledger = parla::send_ledger::SendLedger::default();
+    s.update(cx, |s, _| s.set_send_ledger(ledger.clone()));
     e.provider
         .push(ProviderEvent::Connected { reconnect: false });
     settle(cx);
@@ -1358,10 +1362,8 @@ async fn a_send_settled_before_the_outbox_loads_is_not_resurrected_by_the_load(
     });
     block(db.outbox_put(&ws(), stale)).unwrap();
     e.provider.release();
-    settle_until(cx, |cx| {
-        s.read_with(cx, |s, _| s.state().conversations.len() == 2)
-    });
-    settle(cx);
+    // The load's read has been applied: only now can it have resurrected it.
+    settle_until(cx, |_| ledger.is_loaded(&ws()));
     assert_eq!(send_calls(&e), 1, "sent again by the load");
     s.read_with(cx, |s, _| {
         assert!(s.state().outbox().is_empty(), "brought back by the load");
