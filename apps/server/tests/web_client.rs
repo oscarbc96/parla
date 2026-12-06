@@ -677,6 +677,22 @@ async fn assets_are_hashed_and_immutable() {
 }
 
 #[tokio::test]
+async fn truetype_fonts_are_served_for_the_canvas_text() {
+    let font = WebClient::from_files(vec![
+        ("index.html".to_owned(), b"<html></html>".to_vec()),
+        (
+            "assets/Inter-Regular-0123456789abcdef.ttf".to_owned(),
+            b"font".to_vec(),
+        ),
+    ])
+    .unwrap();
+    let srv = start_with(|c| c.web_client = Some(Arc::new(font))).await;
+    let r = get(&srv, "/app/assets/Inter-Regular-0123456789abcdef.ttf").await;
+    r.expect(200);
+    assert_eq!(header(&r, "content-type"), "font/ttf");
+}
+
+#[tokio::test]
 async fn the_client_follows_the_path_prefix() {
     let srv = TestServer::start_with(Opts {
         prefix: "/parla".into(),
@@ -793,9 +809,14 @@ async fn a_missing_file_and_the_slash_redirect_carry_the_security_headers() {
             "{path}"
         );
     }
-    // No client at all: the 404 is still hardened.
+    // Whatever the server embeds (a local dist or nothing), a missing asset is
+    // a hardened 404.
     let srv = start().await;
-    let r = http.get(format!("{}/app/", srv.base)).send().await.unwrap();
+    let r = http
+        .get(format!("{}/app/assets/missing.js", srv.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status().as_u16(), 404);
     assert!(r.headers().get("content-security-policy").is_some());
 }

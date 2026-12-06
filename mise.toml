@@ -201,12 +201,25 @@ for spec in \
   "i18n" \
   "themes" \
   "write_confirm" \
-  "components --no-default-features"; do
+  "components --no-default-features" \
+  "parla_web"; do
   echo "== wasm32: $spec"
   # shellcheck disable=SC2086 # the spec is `crate [flags]`
   cargo check --locked --target wasm32-unknown-unknown -p $spec
 done
 """
+
+[tasks."web:build"]
+description = "Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client (PARLA_WEB_MODE=embedded|site, PARLA_WEB_SKIP_DENY=1 skips cargo deny; design: docs/specs/2026-12-05-web-client-design.md section 9)"
+tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/binaryen" = "133" }
+run = "sh scripts/web/build.sh"
+
+[tasks."web:serve"]
+description = "Preview: build the browser app, then run Parla Server with --features web-client on 127.0.0.1:8085 (dev tokens alice=tok1,bob=tok2, data in apps/server/target/dev-data); open http://127.0.0.1:8085/app/ (PARLA_SERVER_ADDR changes the port)"
+depends = ["web:build"]
+dir = "apps/server"
+env = { PARLA_SERVER_DEV_TOKENS = "alice=tok1,bob=tok2", PARLA_SERVER_DATA_DIR = "target/dev-data" }
+run = "cargo run -p parla_server --features web-client"
 
 [tasks.clippy]
 description = "Clippy with warnings denied for the host and guest workspaces"

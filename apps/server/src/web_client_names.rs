@@ -11,6 +11,8 @@ pub fn content_type(name: &str) -> Option<&'static str> {
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "woff2" => "font/woff2",
+        // The canvas text system of the browser app reads TrueType, not WOFF2.
+        "ttf" => "font/ttf",
         "json" | "webmanifest" => "application/json",
         _ => return None,
     })

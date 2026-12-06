@@ -1,0 +1,32 @@
+---
+title: App web (vista previa)
+description: "Usa Parla en el navegador, servido por tu Parla Server en /app/. Es una vista previa: el shell se abre, el inicio de sesión aún no está conectado."
+---
+
+La app web es Parla en una pestaña del navegador. Usa las mismas pantallas,
+temas y traducciones que la app de escritorio, dibujadas en un lienzo con WebGPU
+(o WebGL2 si falta WebGPU). Es una **vista previa**: el shell de la app se abre
+y muestra las pantallas de bienvenida y de proveedor, pero iniciar sesión en un
+espacio de trabajo aún no está disponible.
+
+## Ábrela
+
+Parla Server compilado con la función `web-client` sirve la app en `/app/`, por
+ejemplo `https://chat.example.org/app/`. El navegador guarda tu posición en la
+dirección tras `#`, como en `/app/#/w/<espacio>/c/<conversación>`, así que los
+enlaces y el botón de atrás funcionan. Claro u oscuro sigue al navegador.
+
+Si el navegador no tiene ni WebGPU ni WebGL2, la página lo indica en lugar de
+cargar.
+
+## Pruébala en local
+
+Desde un clon del repositorio:
+
+```sh
+mise run web:serve
+```
+
+Esto compila la app en `apps/web/dist` e inicia Parla Server con cuentas de
+prueba en `127.0.0.1:8085`. Abre `http://127.0.0.1:8085/app/`. Define
+`PARLA_SERVER_ADDR` para usar otro puerto.
