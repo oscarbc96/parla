@@ -2,11 +2,18 @@ use parla_web::{Callback, is_callback_path};
 
 #[test]
 fn only_the_callback_path_is_the_callback() {
-    assert!(is_callback_path("/app/callback/"));
-    assert!(is_callback_path("/app/callback"));
-    assert!(!is_callback_path("/app/"));
-    assert!(!is_callback_path("/app/callback/extra"));
-    assert!(!is_callback_path("/callback/"));
+    assert!(is_callback_path("/app/", "/app/callback/"));
+    assert!(is_callback_path("/app/", "/app/callback"));
+    assert!(!is_callback_path("/app/", "/app/"));
+    assert!(!is_callback_path("/app/", "/app/callback/extra"));
+    assert!(!is_callback_path("/app/", "/callback/"));
+}
+
+#[test]
+fn the_callback_follows_the_base_path_the_server_injects() {
+    assert!(is_callback_path("/parla/app/", "/parla/app/callback/"));
+    assert!(is_callback_path("/parla/app/", "/parla/app/callback"));
+    assert!(!is_callback_path("/parla/app/", "/app/callback/"));
 }
 
 #[test]

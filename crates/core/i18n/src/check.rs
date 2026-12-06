@@ -315,6 +315,11 @@ fn scan_t_ids(
     en: &Items,
 ) -> BTreeSet<String> {
     let re = Regex::new(r#"\bt!\(\s*[^,()]+,\s*"([^"]+)""#).expect("valid regex");
+    // A deferred text names its catalog and id (`LocalizedText::new("web", "id")`):
+    // it counts as a use of that id here, and is never an error (the namespace
+    // may be another crate's).
+    let deferred =
+        Regex::new(r#"\bLocalizedText::new\(\s*"[^"]+"\s*,\s*"([^"]+)""#).expect("valid regex");
     let mut files = Vec::new();
     rs_files(src, &mut files);
     files.sort();
@@ -342,6 +347,11 @@ fn scan_t_ids(
                 errors.push(format!("{rel}: t! id \"{id}\" is not in en.ftl"));
             }
             used.insert(id);
+        }
+        for cap in deferred.captures_iter(&text) {
+            if en.contains_key(&cap[1]) {
+                used.insert(cap[1].to_string());
+            }
         }
     }
     used

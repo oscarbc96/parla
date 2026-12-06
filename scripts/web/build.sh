@@ -17,6 +17,7 @@
 # Environment: PARLA_WEB_MODE (`embedded`, the default, or `site`),
 # PARLA_WEB_OUT (default apps/web/dist), CARGO_TARGET_DIR (default
 # target/web-wasm), PARLA_WEB_VERSION (default the workspace version).
+# PARLA_WEB_BASE (the public base of a static host; the server injects its own).
 set -eu
 
 WASM_BINDGEN=0.2.130 # the version in Cargo.lock
@@ -84,7 +85,7 @@ fonts=
 for f in assets/fonts/Inter-*.ttf; do
   base=$(basename "$f" .ttf)
   name=$(hashed "$f" "$base" ttf)
-  fonts=${fonts:+$fonts,}/app/assets/$name
+  fonts=${fonts:+$fonts,}$name
 done
 
 sed -e "s|@MODE@|$mode|" \
@@ -94,7 +95,12 @@ sed -e "s|@MODE@|$mode|" \
   -e "s|@CSS@|$css|" \
   -e "s|@BOOT@|$boot|" \
   apps/web/web/index.html >"$out/index.html"
-if grep -q '@[A-Z]*@' "$out/index.html"; then
+# The server fills @BASE@ with its public address of the app (path prefix
+# included); a static host sets PARLA_WEB_BASE.
+if [ -n "${PARLA_WEB_BASE:-}" ]; then
+  sed -i.bak -e "s|@BASE@|$PARLA_WEB_BASE|g" "$out/index.html" && rm -f "$out/index.html.bak"
+fi
+if sed 's/@BASE@//g' "$out/index.html" | grep -q '@[A-Z]*@'; then
   die "index.html still has a placeholder"
 fi
 version=${PARLA_WEB_VERSION:-$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)}
@@ -106,6 +112,8 @@ for f in "$out"/assets/*; do
   printf '%s' "$n" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]*$' || die "assets/$n is not a plain file name"
   case "$n" in *.js | *.wasm | *.css | *.ttf) ;; *) die "assets/$n: the server does not serve this type" ;; esac
 done
+
+bun "$repo/scripts/web/check-budget.ts" "$out" "$repo/apps/web/tests/perf_budget.toml" || die "over the size budget"
 
 size=$(wc -c <"$out/assets/$wasm_name" | tr -d ' ')
 say "done: $out (wasm $size bytes, mode $mode)"

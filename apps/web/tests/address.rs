@@ -69,3 +69,12 @@ fn empty_and_malformed_are_refused() {
     assert_eq!(norm("https://"), Err(AddressError::Invalid));
     assert_eq!(norm("a b.example.com"), Err(AddressError::Invalid));
 }
+
+#[test]
+fn a_bare_loopback_host_keeps_no_port_of_its_own() {
+    assert_eq!(norm("localhost").unwrap(), "http://localhost");
+    assert_eq!(norm("127.0.0.1").unwrap(), "http://127.0.0.1");
+    assert_eq!(norm("[::1]").unwrap(), "http://[::1]");
+    assert_eq!(norm("http://localhost").unwrap(), "http://localhost");
+    assert_eq!(norm("https://localhost").unwrap(), "https://localhost");
+}

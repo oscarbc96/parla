@@ -17,7 +17,7 @@ mod sign_in;
 mod boot;
 
 pub use address::{AddressError, normalise_server_address};
-pub use callback::{CALLBACK_PATH, Callback, is_callback_path};
+pub use callback::{Callback, is_callback_path};
 pub use config::{BootConfig, BootError, Mode};
 pub use root::WebRoot;
 pub use route::Route;

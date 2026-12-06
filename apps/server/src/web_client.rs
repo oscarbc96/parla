@@ -117,6 +117,23 @@ impl WebClient {
         None
     }
 
+    /// The page for the server at `public_url` (no trailing slash, any path
+    /// prefix included): `@BASE@` becomes the public address of the app
+    /// (`<public_url>/app/`), so the page, its assets and the sign-in redirect
+    /// are named the way the browser reaches them, behind a proxy too.
+    fn index_for(&self, public_url: &str) -> Bytes {
+        const MARK: &[u8] = b"@BASE@";
+        if !self.index.windows(MARK.len()).any(|w| w == MARK) {
+            return self.index.clone();
+        }
+        let base = format!("{public_url}/app/")
+            .replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        Bytes::from(String::from_utf8_lossy(&self.index).replace("@BASE@", &base))
+    }
+
     /// The bundle's version, when it states one.
     pub fn version(&self) -> Option<&str> {
         self.version.as_deref()
@@ -186,7 +203,7 @@ async fn page(State(st): State<Arc<AppState>>, OrgOnly(org): OrgOnly) -> Respons
     let Some(c) = available(&st) else {
         return not_found(&csp(&st, &org.org_id));
     };
-    let mut r = (StatusCode::OK, c.index.clone()).into_response();
+    let mut r = (StatusCode::OK, c.index_for(&st.public_url(&org.org_id))).into_response();
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,

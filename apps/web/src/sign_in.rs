@@ -20,19 +20,15 @@ pub const OPTION_REDIRECT: &str = "redirect";
 pub const OPTION_SERVER: &str = "server";
 pub const FIELD_SERVER: &str = "server";
 
-fn text(id: &str) -> LocalizedText {
-    LocalizedText::new("web", id)
-}
-
 /// The text for a rejected server address.
 pub fn address_error(e: AddressError) -> LocalizedText {
-    text(match e {
-        AddressError::Empty => "address-empty",
-        AddressError::Insecure => "address-insecure",
+    match e {
+        AddressError::Empty => LocalizedText::new("web", "address-empty"),
+        AddressError::Insecure => LocalizedText::new("web", "address-insecure"),
         AddressError::Scheme | AddressError::Credentials | AddressError::Invalid => {
-            "address-invalid"
+            LocalizedText::new("web", "address-invalid")
         }
-    })
+    }
 }
 
 pub struct WebSignIn {
@@ -81,7 +77,7 @@ impl SignIn for WebSignIn {
     }
 
     fn provider_description(&self) -> Option<SignInText> {
-        Some(text("provider-description").into())
+        Some(LocalizedText::new("web", "provider-description").into())
     }
 
     fn notice(&self) -> Vec<SignInText> {
@@ -92,19 +88,21 @@ impl SignIn for WebSignIn {
         if self.asks_for_server {
             vec![SignInOption {
                 id: OPTION_SERVER.into(),
-                label: text("sign-in").into(),
+                label: LocalizedText::new("web", "sign-in").into(),
                 fields: vec![SignInField {
                     id: FIELD_SERVER.into(),
-                    label: text("server-address").into(),
+                    label: LocalizedText::new("web", "server-address").into(),
                     secret: false,
                 }],
-                help: Some(text("server-address-help").into()),
+                help: Some(LocalizedText::new("web", "server-address-help").into()),
                 copy: None,
             }]
         } else {
             vec![SignInOption {
                 id: OPTION_REDIRECT.into(),
-                label: text("sign-in-to").with("server", self.host()).into(),
+                label: LocalizedText::new("web", "sign-in-to")
+                    .with("server", self.host())
+                    .into(),
                 fields: Vec::new(),
                 help: None,
                 copy: None,
@@ -122,11 +120,11 @@ impl SignIn for WebSignIn {
     ) -> Task<Result<SignInResult, SignInError>> {
         let outcome = if option == OPTION_SERVER {
             match Self::check_server(&values) {
-                Ok(_) => text("sign-in-soon"),
+                Ok(_) => LocalizedText::new("web", "sign-in-soon"),
                 Err(e) => address_error(e),
             }
         } else {
-            text("sign-in-soon")
+            LocalizedText::new("web", "sign-in-soon")
         };
         Task::ready(Err(SignInError::Failed(outcome.into())))
     }

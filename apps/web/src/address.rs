@@ -67,7 +67,8 @@ pub fn normalise_server_address(input: &str) -> Result<String, AddressError> {
     // Re-parse with the final scheme so default ports drop out.
     let mut origin =
         Url::parse(&format!("{scheme}://{host}")).map_err(|_| AddressError::Invalid)?;
-    if let Some(port) = url.port_or_known_default() {
+    // Only a port the user typed: the provisional `https` one is not theirs.
+    if let Some(port) = url.port() {
         let _ = origin.set_port(Some(port));
     }
     Ok(origin.origin().ascii_serialization())

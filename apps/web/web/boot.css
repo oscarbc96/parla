@@ -40,11 +40,13 @@ body {
 
 /* The spinner lives only while the loader does: no animation after the app draws. */
 #boot[data-state="failed"] #boot-spinner,
+#boot[data-state="insecure"] #boot-spinner,
 #boot[data-state="unsupported"] #boot-spinner {
   display: none;
 }
 
 #boot[data-state="failed"] #boot-text,
+#boot[data-state="insecure"] #boot-text,
 #boot[data-state="unsupported"] #boot-text {
   color: var(--text);
 }

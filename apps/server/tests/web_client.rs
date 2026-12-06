@@ -692,6 +692,67 @@ async fn truetype_fonts_are_served_for_the_canvas_text() {
     assert_eq!(header(&r, "content-type"), "font/ttf");
 }
 
+/// The app's own page template, filled in as `web:build` does.
+fn real_index() -> String {
+    include_str!("../../web/web/index.html")
+        .replace("@MODE@", "embedded")
+        .replace("@FONTS@", "Inter-Regular-0123456789abcdef.ttf")
+        .replace("@JS@", "parla_web-0123456789abcdef.js")
+        .replace("@WASM@", "parla_web_bg-0123456789abcdef.wasm")
+        .replace("@CSS@", "boot-0123456789abcdef.css")
+        .replace("@BOOT@", "boot-0123456789abcdef.js")
+}
+
+#[tokio::test]
+async fn the_page_names_its_public_base_under_a_path_prefix() {
+    let client = WebClient::from_files(vec![
+        ("index.html".to_owned(), real_index().into_bytes()),
+        (
+            "assets/parla_web-0123456789abcdef.js".to_owned(),
+            JS.as_bytes().to_vec(),
+        ),
+    ])
+    .unwrap();
+    let srv = TestServer::start_with(Opts {
+        prefix: "/parla".into(),
+        tweak: Box::new(move |c| c.web_client = Some(Arc::new(client))),
+    })
+    .await;
+    let base = format!("{}/app/", srv.base);
+    for path in ["/app/", "/app/callback/"] {
+        let r = get(&srv, path).await;
+        r.expect(200);
+        let page = String::from_utf8_lossy(&r.body).into_owned();
+        // Nothing is left to guess: the base, the scripts and the wasm all
+        // carry the prefix, and no path assumes the root.
+        assert!(
+            page.contains(&format!("<meta name=\"parla-base\" content=\"{base}\"")),
+            "{path}: {page}"
+        );
+        assert!(
+            page.contains(&format!(
+                "<meta name=\"parla-js\" content=\"{base}assets/parla_web-0123456789abcdef.js\""
+            )),
+            "{path}"
+        );
+        assert!(
+            page.contains(&format!(
+                "<script type=\"module\" src=\"{base}assets/boot-0123456789abcdef.js\""
+            )),
+            "{path}"
+        );
+        assert!(!page.contains("@BASE@"), "{path}");
+        assert!(
+            !page.contains("\"/app/"),
+            "{path}: a root-relative /app/ path"
+        );
+    }
+    // The asset the page names is served under that prefix.
+    get(&srv, "/app/assets/parla_web-0123456789abcdef.js")
+        .await
+        .expect(200);
+}
+
 #[tokio::test]
 async fn the_client_follows_the_path_prefix() {
     let srv = TestServer::start_with(Opts {
@@ -809,9 +870,26 @@ async fn a_missing_file_and_the_slash_redirect_carry_the_security_headers() {
             "{path}"
         );
     }
-    // Whatever the server embeds (a local dist or nothing), a missing asset is
-    // a hardened 404.
-    let srv = start().await;
+    // A server without a client (whatever a local dist embeds): the page is a
+    // hardened 404, as is a missing asset.
+    let srv = start_with(|c| c.web_client = None).await;
+    for path in ["/app/", "/app/assets/missing.js"] {
+        let r = http
+            .get(format!("{}{path}", srv.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 404, "{path}");
+        assert!(
+            r.headers()
+                .get("content-security-policy")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|c| c.contains("frame-ancestors 'none'")),
+            "{path}"
+        );
+    }
+    // With a client, a missing asset is the same hardened 404.
+    let srv = start_with(|c| c.web_client = Some(bundle())).await;
     let r = http
         .get(format!("{}/app/assets/missing.js", srv.base))
         .send()

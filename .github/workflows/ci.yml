@@ -305,7 +305,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, lint, deps, test, ui, site]
+    needs: [changes, lint, deps, test, ui, site, web-check, web-build]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

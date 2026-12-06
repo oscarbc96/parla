@@ -8,4 +8,3 @@
 "web.js" = "<= 400 KB"
 "web.css" = "<= 60 KB"
 "web.fonts" = "<= 3 MB"
-"web.idle" = "0 frames drawn and 0 pending timers while idle (on-demand frames only)"

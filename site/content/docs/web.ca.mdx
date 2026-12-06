@@ -12,12 +12,13 @@ sessió en un espai de treball encara no està disponible.
 ## Obre-la
 
 Parla Server compilat amb la funció `web-client` serveix l'app a `/app/`, per
-exemple `https://chat.example.org/app/`. El navegador guarda la teva posició a
-l'adreça després de `#`, com a `/app/#/w/<espai>/c/<conversa>`, de manera que
-els enllaços i el botó d'enrere funcionen. Clar o fosc segueix el navegador.
+exemple `https://chat.example.org/app/`. També funciona darrere d'un servidor
+intermediari invers que serveixi el servidor sota una ruta com `/parla/`. Clar
+o fosc segueix el navegador.
 
-Si el navegador no té ni WebGPU ni WebGL2, la pàgina ho indica en lloc de
-carregar.
+Si el navegador no té ni WebGPU ni WebGL2, o la pàgina s'ha obert amb `http`
+des d'un altre ordinador (els navegadors només permeten WebGPU en pàgines
+segures), la pàgina ho indica en lloc de carregar.
 
 ## Prova-la en local
 

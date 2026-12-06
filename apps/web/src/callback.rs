@@ -1,15 +1,15 @@
-//! The OAuth redirect: the server sends the browser back to `/app/callback/`
+//! The OAuth redirect: the server sends the browser back to `<base>callback/`
 //! with the answer in the query. The boot script moves the query out of the
 //! address bar and the app reads it here.
 
 use url::form_urlencoded;
 
-/// Where the authorization server redirects to, under the app's own origin.
-pub const CALLBACK_PATH: &str = "/app/callback/";
-
-/// Whether `path` is the OAuth redirect address.
-pub fn is_callback_path(path: &str) -> bool {
-    path == CALLBACK_PATH || path == CALLBACK_PATH.trim_end_matches('/')
+/// Whether `path` is the OAuth redirect address under `base_path` (where the
+/// server serves the app, from its `parla-base` meta: `/app/`, or
+/// `/parla/app/` behind a prefix).
+pub fn is_callback_path(base_path: &str, path: &str) -> bool {
+    let callback = format!("{base_path}callback/");
+    path == callback || path == callback.trim_end_matches('/')
 }
 
 /// What came back.

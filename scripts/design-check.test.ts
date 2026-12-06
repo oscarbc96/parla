@@ -86,6 +86,11 @@ describe("design-check", () => {
       checkDiff(diffOf("crates/core/store/src/a.rs", ".h(px(29.0))"), scale),
     ).toEqual([]);
     expect(inScope("apps/desktop/src/x/y.rs")).toBe(true);
+    expect(inScope("apps/web/src/root.rs")).toBe(true);
+    expect(inScope("apps/web/tests/view.rs")).toBe(false);
+    expect(
+      checkDiff(diffOf("apps/web/src/a.rs", ".h(px(29.0))"), scale),
+    ).toHaveLength(1);
   });
   test("line numbers and previous line follow the hunk", () => {
     const a = addedLines(

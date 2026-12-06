@@ -54,8 +54,12 @@ async fn run() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
     let origin = window.location().origin()?;
-    let config = BootConfig::from_page(meta(&document, "parla-mode").as_deref(), &origin)
-        .map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
+    let config = BootConfig::from_page(
+        meta(&document, "parla-mode").as_deref(),
+        &meta(&document, "parla-base").unwrap_or_default(),
+        &origin,
+    )
+    .map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
     if !config.loads_app() {
         return Ok(());
     }
@@ -66,15 +70,19 @@ async fn run() -> Result<(), JsValue> {
         None => {}
     }
 
-    // The text system starts without fonts: fetch them before the window opens.
-    let mut fonts = Vec::new();
-    for url in meta(&document, "parla-fonts")
+    // The text system starts without fonts: fetch them (in parallel) before
+    // the window opens. The meta lists the hashed file names.
+    let urls: Vec<String> = meta(&document, "parla-fonts")
         .unwrap_or_default()
         .split(',')
-        .filter(|u| !u.is_empty())
-    {
-        fonts.push(std::borrow::Cow::Owned(fetch_bytes(&window, url).await?));
-    }
+        .filter(|n| !n.is_empty())
+        .map(|n| config.asset_url(n))
+        .collect();
+    let fonts = futures::future::try_join_all(urls.iter().map(|u| fetch_bytes(&window, u)))
+        .await?
+        .into_iter()
+        .map(std::borrow::Cow::Owned)
+        .collect::<Vec<_>>();
 
     let initial = Route::from_fragment(&window.location().hash()?);
     let (routes_tx, mut routes_rx) = futures::channel::mpsc::unbounded::<Route>();

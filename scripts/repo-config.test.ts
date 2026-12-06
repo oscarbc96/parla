@@ -273,7 +273,7 @@ describe("ci matrices", () => {
     expect(ci.jobs.deny).toBeUndefined();
     expect(ci.jobs.test.name).toBe("test-${{ matrix.os }}");
     expect(ci.jobs.deps.name).toBe("deps-${{ matrix.ecosystem }}");
-    expect(ci.jobs["ci-ok"].needs).toEqual(["changes", "lint", "deps", "test", "ui", "site"]);
+    expect(ci.jobs["ci-ok"].needs).toEqual(["changes", "lint", "deps", "test", "ui", "site", "web-check", "web-build"]);
     expect(read(".github/workflows/ci.yml")).not.toContain("cargo-deny");
   });
 

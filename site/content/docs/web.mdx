@@ -12,12 +12,13 @@ yet.
 ## Open it
 
 Parla Server built with the `web-client` feature serves the app at `/app/`, for
-example `https://chat.example.org/app/`. The browser keeps your place in the
-address after `#`, as in `/app/#/w/<workspace>/c/<conversation>`, so links and
-the back button work. Light or dark follows the browser.
+example `https://chat.example.org/app/`. It also works behind a reverse proxy
+that serves the server under a path such as `/parla/`. Light or dark follows
+the browser.
 
-If the browser has neither WebGPU nor WebGL2, the page says so instead of
-loading.
+If the browser has neither WebGPU nor WebGL2, or the page was opened over plain
+`http` from another computer (browsers only allow WebGPU on secure pages), the
+page says so instead of loading.
 
 ## Try it locally
 

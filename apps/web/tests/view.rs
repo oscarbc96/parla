@@ -13,7 +13,12 @@ fn init(cx: &mut TestAppContext) {
 #[gpui::test]
 fn embedded_starts_on_the_welcome_screen_for_its_server(cx: &mut TestAppContext) {
     init(cx);
-    let config = BootConfig::from_page(Some("embedded"), "https://chat.example.com").unwrap();
+    let config = BootConfig::from_page(
+        Some("embedded"),
+        "https://chat.example.com/app/",
+        "https://chat.example.com",
+    )
+    .unwrap();
     let (root, cx) = cx.add_window_view(|_, cx| WebRoot::new(config, cx));
     root.read_with(cx, |r, cx| {
         assert_eq!(r.onboarding().read(cx).step(), OnboardingStep::Welcome);
@@ -24,7 +29,7 @@ fn embedded_starts_on_the_welcome_screen_for_its_server(cx: &mut TestAppContext)
 #[gpui::test]
 fn the_site_asks_for_a_server_address(cx: &mut TestAppContext) {
     init(cx);
-    let config = BootConfig::from_page(Some("site"), "https://parla.example.org").unwrap();
+    let config = BootConfig::from_page(Some("site"), "/app/", "https://parla.example.org").unwrap();
     let (root, cx) = cx.add_window_view(|_, cx| WebRoot::new(config, cx));
     root.read_with(cx, |r, cx| {
         assert_eq!(r.sign_in_label(cx), "Sign in");
