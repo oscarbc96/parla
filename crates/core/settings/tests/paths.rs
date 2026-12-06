@@ -22,3 +22,9 @@ fn data_and_cache_dirs_honour_env() {
     assert!(settings::paths::data_dir().ends_with("parla"));
     assert!(settings::paths::cache_dir().ends_with("parla"));
 }
+
+#[test]
+fn file_io_is_a_default_feature() {
+    // The desktop app relies on `fs` (config dirs and watching); only the web build turns it off.
+    assert!(cfg!(feature = "fs"));
+}

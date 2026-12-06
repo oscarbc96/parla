@@ -30,6 +30,12 @@ sys-locale = { workspace = true, optional = true }
 fluent-syntax = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }
 
+# Browser builds (wasm32-unknown-unknown): catalogs are embedded in every profile
+# (there is no disk to read in debug) and the language comes from the browser.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+rust-embed = { workspace = true, features = ["debug-embed"] }
+sys-locale = { workspace = true, optional = true, features = ["js"] }
+
 [features]
 # App global, hot switch and OS languages.
 gpui = ["dep:gpui", "dep:sys-locale"]

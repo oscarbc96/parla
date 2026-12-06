@@ -9,6 +9,7 @@ mod model;
 pub mod paths;
 mod schema;
 mod store;
+#[cfg(feature = "fs")]
 mod watch;
 #[cfg(windows)]
 pub mod win_sid;
@@ -28,4 +29,5 @@ pub use model::*;
 pub use paths::ConfigPaths;
 pub use schema::{settings_schema, unknown_keys};
 pub use store::{ReloadOutcome, SettingsStore};
+#[cfg(feature = "fs")]
 pub use watch::{ChangedFile, WatchHandle, watch};

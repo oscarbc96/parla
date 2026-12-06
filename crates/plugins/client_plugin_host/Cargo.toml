@@ -30,7 +30,7 @@ futures.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-settings = { path = "../../core/settings", default-features = false }
+settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 store = { path = "../../core/store" }
 # `HostCallKind` lists every host call family, so a test cannot miss one.
 strum = { version = "0.28", features = ["derive"] }

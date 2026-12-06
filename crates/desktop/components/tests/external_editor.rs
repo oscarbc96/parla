@@ -393,3 +393,9 @@ fn a_cut_that_leaves_only_dots_falls_back_to_the_default_name() {
     assert_eq!(safe_file_name(&name), "snippet.txt");
     assert_eq!(inert_file_name(&name), "snippet.txt");
 }
+
+#[test]
+fn native_is_a_default_feature() {
+    // "Open in editor" needs `native`; only the web build turns it off.
+    assert!(cfg!(feature = "native"));
+}

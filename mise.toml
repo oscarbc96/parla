@@ -1,5 +1,5 @@
 [tools]
-rust = { version = "1.100.1", components = "rustfmt,clippy", targets = "aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2" }
+rust = { version = "1.100.1", components = "rustfmt,clippy", targets = "aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2,wasm32-unknown-unknown" }
 bun = "1.4.4"
 "aqua:jdx/hk" = "2.12.0"
 "aqua:apple/pkl" = "0.33.0"
@@ -181,6 +181,31 @@ if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
 fi
 # shellcheck disable=SC2086 # one word per plugin directory
 cargo run -q -p client_plugin_host --bin parla-client-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins $dirs
+"""
+
+[tasks."web:check"]
+description = "Check the crates the web client shares for wasm32-unknown-unknown (design: docs/specs/2026-12-05-web-client-design.md)"
+# One cargo check per crate, so a crate that builds only thanks to another's
+# features is caught. `crate[ extra cargo flags]`; settings and components turn
+# their native default features off, as the web build does. Never the native
+# provider or store_sqlite.
+run = """
+set -euo pipefail
+export CARGO_TARGET_DIR=target/wasm-check
+for spec in \
+  "parla_protocol" \
+  "parla_call_crypto" \
+  "domain" \
+  "store" \
+  "settings --no-default-features" \
+  "i18n" \
+  "themes" \
+  "write_confirm" \
+  "components --no-default-features"; do
+  echo "== wasm32: $spec"
+  # shellcheck disable=SC2086 # the spec is `crate [flags]`
+  cargo check --locked --target wasm32-unknown-unknown -p $spec
+done
 """
 
 [tasks.clippy]

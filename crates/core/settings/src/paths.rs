@@ -1,7 +1,6 @@
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
+#[cfg(feature = "fs")]
+use std::{fs, io};
 
 use crate::WorkspaceKey;
 
@@ -47,6 +46,7 @@ impl ConfigPaths {
 
     /// `PARLA_CONFIG_DIR` if set and non-empty, else the platform config dir
     /// (`~/.config/parla`, `%APPDATA%\parla`, `$XDG_CONFIG_HOME/parla`).
+    #[cfg(feature = "fs")]
     pub fn discover() -> ConfigPaths {
         if let Some(dir) = std::env::var_os("PARLA_CONFIG_DIR").filter(|v| !v.is_empty()) {
             return Self::at(dir);
@@ -56,6 +56,7 @@ impl ConfigPaths {
 
     /// Create the directories and write `settings.json` (commented template)
     /// and `keymap.json` (`[]`), each only when missing.
+    #[cfg(feature = "fs")]
     pub fn ensure_exists(&self) -> io::Result<()> {
         for dir in [
             &self.root,
@@ -72,6 +73,7 @@ impl ConfigPaths {
 
     /// Writes the schema the `$schema` pointer of `settings.json` names, when
     /// it differs from what is there, so completion follows the app version.
+    #[cfg(feature = "fs")]
     fn write_schema(&self) -> io::Result<()> {
         let mut text =
             serde_json::to_string_pretty(&crate::settings_schema()).map_err(io::Error::other)?;
@@ -86,6 +88,7 @@ impl ConfigPaths {
     }
 }
 
+#[cfg(feature = "fs")]
 fn write_if_missing(path: &Path, text: &str) -> io::Result<()> {
     match fs::OpenOptions::new()
         .write(true)
@@ -98,6 +101,7 @@ fn write_if_missing(path: &Path, text: &str) -> io::Result<()> {
     }
 }
 
+#[cfg(feature = "fs")]
 fn platform_root() -> PathBuf {
     if cfg!(windows) {
         return dirs::config_dir()
@@ -114,15 +118,18 @@ fn platform_root() -> PathBuf {
 }
 
 /// `PARLA_DATA_DIR` if set and non-empty, else the platform data dir joined with `parla`.
+#[cfg(feature = "fs")]
 pub fn data_dir() -> PathBuf {
     env_or("PARLA_DATA_DIR", dirs::data_dir)
 }
 
 /// `PARLA_CACHE_DIR` if set and non-empty, else the platform cache dir joined with `parla`.
+#[cfg(feature = "fs")]
 pub fn cache_dir() -> PathBuf {
     env_or("PARLA_CACHE_DIR", dirs::cache_dir)
 }
 
+#[cfg(feature = "fs")]
 fn env_or(var: &str, platform: fn() -> Option<PathBuf>) -> PathBuf {
     if let Some(dir) = std::env::var_os(var).filter(|v| !v.is_empty()) {
         return PathBuf::from(dir);
@@ -133,12 +140,14 @@ fn env_or(var: &str, platform: fn() -> Option<PathBuf>) -> PathBuf {
 }
 
 /// Runtime files (sockets), `<data_dir>/run`.
+#[cfg(feature = "fs")]
 pub fn run_dir() -> PathBuf {
     data_dir().join("run")
 }
 
 /// Where the app listens for `parla mcp` shims: `run_dir()/mcp.sock` on Unix,
 /// a per-user named pipe on Windows.
+#[cfg(feature = "fs")]
 pub fn mcp_socket_path() -> PathBuf {
     #[cfg(windows)]
     {
@@ -159,7 +168,7 @@ pub fn windows_pipe_name(user_sid: &str) -> String {
     format!(r"\\.\pipe\parla-mcp-{hex}")
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "fs"))]
 fn windows_user_sid() -> String {
     use std::sync::OnceLock;
     static SID: OnceLock<String> = OnceLock::new();

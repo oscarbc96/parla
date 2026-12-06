@@ -100,6 +100,8 @@ uniffi = "0.33.0"
 # Provider-neutral domain (M1).
 futures = "0.3"
 jiff = "1"
+# Instant that works in the browser; on native it is std's own type.
+web-time = "1"
 
 # Provider HTTP client (slack_api).
 reqwest = { version = "0.13", default-features = false, features = [

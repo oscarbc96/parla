@@ -12,7 +12,7 @@
 //! workspaces a window is bound to, so the count is bounded by the open
 //! windows and signed-in workspaces.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use gpui::{App, BorrowAppContext as _, Global, WindowId};
 use settings::WorkspaceKey;

@@ -11,13 +11,19 @@
 //! The draft lives in a private folder (0700) holding one file (0600) under
 //! the app's cache dir; dropping the [`DraftFile`] removes both.
 
+#[cfg(feature = "native")]
 use std::fs::OpenOptions;
-use std::io::{self, Write as _};
+use std::io;
+#[cfg(feature = "native")]
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use futures::channel::mpsc::UnboundedReceiver;
+#[cfg(feature = "native")]
+use futures::channel::mpsc::unbounded;
 use gpui::Global;
+#[cfg(feature = "native")]
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
 /// Why an editor command could not be split into words.
@@ -163,11 +169,13 @@ pub fn resolve(setting: &str, var: &dyn Fn(&str) -> Option<String>) -> Launch {
 
 /// The draft on disk for one editing session: a private folder with one
 /// file in it, both removed on drop.
+#[cfg(feature = "native")]
 pub struct DraftFile {
     dir: tempfile::TempDir,
     path: PathBuf,
 }
 
+#[cfg(feature = "native")]
 impl DraftFile {
     /// Writes `text` to a new private file under `parent` (created if missing).
     pub fn create(parent: &Path, text: &str) -> io::Result<Self> {
@@ -205,6 +213,36 @@ impl DraftFile {
     /// The file's text now.
     pub fn read(&self) -> io::Result<String> {
         std::fs::read_to_string(&self.path)
+    }
+}
+
+/// Without the `native` feature (the web build) there is no file system to
+/// hold a draft: nothing can be created, so no session ever starts.
+#[cfg(not(feature = "native"))]
+pub struct DraftFile {
+    path: PathBuf,
+}
+
+#[cfg(not(feature = "native"))]
+impl DraftFile {
+    pub fn create(parent: &Path, text: &str) -> io::Result<Self> {
+        Self::create_named(parent, "draft.txt", text)
+    }
+
+    pub fn create_named(_parent: &Path, _name: &str, _text: &str) -> io::Result<Self> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(&self.path)
+    }
+
+    pub fn read(&self) -> io::Result<String> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 
@@ -484,7 +522,10 @@ pub fn open_for_viewing(
         Ok(argv) => {
             let wait = (host.spawn)(&argv, file)?;
             // Reaps the editor process when it exits; nothing waits on it.
+            #[cfg(feature = "native")]
             std::thread::spawn(wait);
+            #[cfg(not(feature = "native"))]
+            drop(wait);
         }
         Err(_) => match &host.open {
             Some(open) => open(file),
@@ -495,6 +536,7 @@ pub fn open_for_viewing(
 }
 
 /// Watches one draft file; dropping it stops the watch and ends its stream.
+#[cfg(feature = "native")]
 pub struct FileWatch {
     _watcher: notify::RecommendedWatcher,
 }
@@ -502,6 +544,7 @@ pub struct FileWatch {
 /// Watches `file` for writes. The folder is watched (it holds only this
 /// file) so an editor that saves by replacing the file is still seen. Each
 /// change sends `()`; the stream ends when the [`FileWatch`] is dropped.
+#[cfg(feature = "native")]
 pub fn watch_file(file: &Path) -> notify::Result<(FileWatch, UnboundedReceiver<()>)> {
     let (tx, rx) = unbounded();
     let name = file.file_name().map(|n| n.to_os_string());
@@ -523,6 +566,15 @@ pub fn watch_file(file: &Path) -> notify::Result<(FileWatch, UnboundedReceiver<(
     })?;
     watcher.watch(dir, RecursiveMode::NonRecursive)?;
     Ok((FileWatch { _watcher: watcher }, rx))
+}
+
+/// Without the `native` feature there is nothing to watch.
+#[cfg(not(feature = "native"))]
+pub struct FileWatch;
+
+#[cfg(not(feature = "native"))]
+pub fn watch_file(_file: &Path) -> io::Result<(FileWatch, UnboundedReceiver<()>)> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Blocks until the editor exits; run on its own thread.
@@ -552,7 +604,10 @@ impl EditorHost {
     /// Real processes, the real environment, the app's cache dir.
     pub fn system() -> Self {
         Self {
+            #[cfg(feature = "native")]
             spawn: Arc::new(spawn_editor),
+            #[cfg(not(feature = "native"))]
+            spawn: Arc::new(|_, _| Err(io::ErrorKind::Unsupported.into())),
             open: None,
             var: Arc::new(|k| std::env::var(k).ok()),
             dir: editor_dir(),
@@ -562,13 +617,18 @@ impl EditorHost {
 
 /// `<cache>/parla/editor`, beside the pasted uploads.
 pub fn editor_dir() -> PathBuf {
-    dirs::cache_dir()
+    #[cfg(feature = "native")]
+    let cache = dirs::cache_dir();
+    #[cfg(not(feature = "native"))]
+    let cache = None;
+    cache
         .unwrap_or_else(std::env::temp_dir)
         .join("parla")
         .join("editor")
 }
 
 /// Starts `argv` directly (no shell) with `file` appended.
+#[cfg(feature = "native")]
 fn spawn_editor(argv: &[String], file: &Path) -> io::Result<Waiter> {
     let (program, args) = argv
         .split_first()

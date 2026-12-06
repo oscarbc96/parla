@@ -1,7 +1,8 @@
 //! Huddle state and the ring machine. Pure: time arrives as inputs
 //! (`Input::Clock`, `Input::RingTimeout`), never from a clock or a timer.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use crate::calls::{Load, Loaded, ProviderCall};
 use crate::huddle::{Huddle, HuddleId};
