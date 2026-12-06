@@ -1,0 +1,9 @@
+provider-description = Tu Parla Server, en el navegador
+sign-in = Iniciar sesión
+sign-in-to = Iniciar sesión en { $server }
+sign-in-soon = Iniciar sesión desde el navegador aún no está disponible. Llegará en la próxima actualización.
+server-address = Dirección del servidor
+server-address-help = La dirección de tu Parla Server, por ejemplo chat.example.com.
+address-empty = Escribe la dirección de tu Parla Server.
+address-invalid = Esa no es una dirección de servidor válida.
+address-insecure = Usa una dirección https. El http simple solo funciona en este ordenador.

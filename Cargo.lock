@@ -7993,6 +7993,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "parla_web"
+version = "0.0.7"
+dependencies = [
+ "components",
+ "futures",
+ "gpui-fast",
+ "gpui-fast-platform",
+ "i18n",
+ "js-sys",
+ "log",
+ "percent-encoding",
+ "settings",
+ "themes",
+ "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "parlance"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

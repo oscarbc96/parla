@@ -30,3 +30,4 @@
 *.keystore
 /apps/android/keystore.properties
 /apps/server/target
+/apps/web/dist

@@ -1,0 +1,157 @@
+//! The browser entry: reads the page's boot configuration, fetches the fonts,
+//! opens the one window and hands it the root view. Nothing here polls: the
+//! address bar and the colour scheme reach the app through events.
+
+use gpui::{AppContext as _, WindowOptions};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+
+use crate::{BootConfig, Callback, Route, WebRoot};
+
+/// `sessionStorage` key the boot script leaves the OAuth answer's query in.
+const CALLBACK_KEY: &str = "parla-callback";
+
+#[wasm_bindgen(start)]
+pub fn start() {
+    gpui_platform::web_init();
+    spawn_local(async {
+        if let Err(error) = run().await {
+            fail(&format!("{error:?}"));
+        }
+    });
+}
+
+fn meta(document: &web_sys::Document, name: &str) -> Option<String> {
+    let selector = format!("meta[name=\"{name}\"]");
+    document
+        .query_selector(&selector)
+        .ok()
+        .flatten()
+        .and_then(|m| m.get_attribute("content"))
+}
+
+async fn fetch_bytes(window: &web_sys::Window, url: &str) -> Result<Vec<u8>, JsValue> {
+    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(url))
+        .await?
+        .dyn_into()?;
+    if !response.ok() {
+        return Err(JsValue::from_str(&format!("{url}: {}", response.status())));
+    }
+    let buffer = JsFuture::from(response.array_buffer()?).await?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+/// The OAuth answer the boot script stored, taken out of storage so it is read once.
+fn take_callback(window: &web_sys::Window) -> Option<Callback> {
+    let storage = window.session_storage().ok().flatten()?;
+    let query = storage.get_item(CALLBACK_KEY).ok().flatten()?;
+    let _ = storage.remove_item(CALLBACK_KEY);
+    Callback::parse(&query)
+}
+
+async fn run() -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let document = window.document().ok_or("no document")?;
+    let origin = window.location().origin()?;
+    let config = BootConfig::from_page(meta(&document, "parla-mode").as_deref(), &origin)
+        .map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
+    if !config.loads_app() {
+        return Ok(());
+    }
+    // Only the kind is logged: the answer holds a one-time code.
+    match take_callback(&window) {
+        Some(Callback::Code { .. }) => log::info!("sign-in answer received"),
+        Some(Callback::Denied { error, .. }) => log::info!("sign-in refused: {error}"),
+        None => {}
+    }
+
+    // The text system starts without fonts: fetch them before the window opens.
+    let mut fonts = Vec::new();
+    for url in meta(&document, "parla-fonts")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|u| !u.is_empty())
+    {
+        fonts.push(std::borrow::Cow::Owned(fetch_bytes(&window, url).await?));
+    }
+
+    let initial = Route::from_fragment(&window.location().hash()?);
+    let (routes_tx, mut routes_rx) = futures::channel::mpsc::unbounded::<Route>();
+    let on_hash = Closure::<dyn FnMut()>::new({
+        let window = window.clone();
+        move || {
+            if let Ok(hash) = window.location().hash() {
+                let _ = routes_tx.unbounded_send(Route::from_fragment(&hash));
+            }
+        }
+    });
+    window.add_event_listener_with_callback("hashchange", on_hash.as_ref().unchecked_ref())?;
+    on_hash.forget();
+
+    gpui_platform::single_threaded_web().run(move |cx| {
+        if let Err(error) = cx.text_system().add_fonts(fonts) {
+            log::error!("could not load the fonts: {error:#}");
+        }
+        let settings = settings::Settings::default();
+        themes::init(cx, &settings);
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), crate::catalog()],
+            i18n::LocalePref::System,
+        );
+        components::init(cx);
+        let opened = cx.open_window(WindowOptions::default(), move |window, cx| {
+            window
+                .observe_window_appearance(move |window, cx| {
+                    themes::follow_appearance(cx, window.appearance(), &settings);
+                })
+                .detach();
+            themes::follow_appearance(cx, window.appearance(), &settings::Settings::default());
+            let root = cx.new(|cx| WebRoot::new(config, cx));
+            root.update(cx, |root, cx| root.set_route(initial, cx));
+            let weak = root.downgrade();
+            cx.spawn(async move |cx| {
+                use futures::StreamExt as _;
+                while let Some(route) = routes_rx.next().await {
+                    if weak.update(cx, |root, cx| root.set_route(route, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            root
+        });
+        match opened {
+            Ok(_) => {
+                cx.activate(true);
+                hide_loader();
+            }
+            Err(error) => {
+                log::error!("could not open the window: {error:#}");
+                fail("window");
+            }
+        }
+    });
+    Ok(())
+}
+
+/// The first frame is drawn: the loader goes.
+fn hide_loader() {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("boot"))
+    {
+        el.remove();
+    }
+}
+
+/// Tells the loader the app could not start (boot.js shows its own words).
+fn fail(detail: &str) {
+    log::error!("startup failed: {detail}");
+    if let Some(window) = web_sys::window()
+        && let Ok(event) = web_sys::Event::new("parla-failed")
+    {
+        let _ = window.dispatch_event(&event);
+    }
+}

@@ -1,0 +1,28 @@
+//! Parla in the browser: the app shell the server serves at `/app/` (web client
+//! design 4.1). The logic that does not touch the browser lives here, so
+//! `cargo test` covers it on the host: the router on the URL fragment, the boot
+//! configuration, server address entry, the OAuth callback and the root view.
+//! `boot` (wasm only) wires it to the page.
+
+i18n::namespace!("web");
+
+mod address;
+mod callback;
+mod config;
+mod root;
+mod route;
+mod sign_in;
+
+#[cfg(target_arch = "wasm32")]
+mod boot;
+
+pub use address::{AddressError, normalise_server_address};
+pub use callback::{CALLBACK_PATH, Callback, is_callback_path};
+pub use config::{BootConfig, BootError, Mode};
+pub use root::WebRoot;
+pub use route::Route;
+
+/// The `web` message catalog, for `i18n::gpui::add_catalog`.
+pub fn catalog() -> &'static i18n::Catalog {
+    &CATALOG
+}

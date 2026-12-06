@@ -1,0 +1,55 @@
+[package]
+name = "parla_web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+description = "Parla in the browser: the GPUI app shell served at /app/"
+
+[lib]
+path = "src/lib.rs"
+# `cdylib` is what wasm-bindgen takes; `rlib` is what the host tests link.
+crate-type = ["cdylib", "rlib"]
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+components = { path = "../../crates/desktop/components", default-features = false }
+themes.path = "../../crates/desktop/themes"
+i18n = { path = "../../crates/core/i18n", features = ["gpui"] }
+settings = { path = "../../crates/core/settings", default-features = false }
+gpui.workspace = true
+futures.workspace = true
+log.workspace = true
+url.workspace = true
+percent-encoding = "2"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+
+# The browser side. Exact pins that match the root lockfile and the wasm-bindgen CLI
+# `mise run web:build` installs.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gpui_platform.workspace = true
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.107"
+web-sys = { version = "=0.3.107", features = [
+  "Window",
+  "Document",
+  "Element",
+  "Location",
+  "History",
+  "Storage",
+  "Headers",
+  "Request",
+  "RequestInit",
+  "Response",
+  "HashChangeEvent",
+  "EventTarget",
+  "Event",
+] }
