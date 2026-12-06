@@ -52,8 +52,10 @@ pub enum Resume {
     SignIn,
     /// A workspace kept in the tab (a reload).
     Kept(WorkspaceKey),
-    /// Back from the server's sign-in pages: the page's address with the answer.
-    Callback(String),
+    /// Back from the server's sign-in pages: the page's address with the answer,
+    /// and the session kept in the tab, which an answer that is not this tab's
+    /// own (a forged one) leaves running.
+    Callback(String, Option<WorkspaceKey>),
     /// The server's answer was a refusal (the page's address with it). Shown
     /// only when it carries the `state` of the sign-in this tab started.
     Denied(String),
@@ -78,7 +80,9 @@ impl Resume {
             .or_else(|| kept.first())
             .map(|id| WorkspaceKey::new("native", id.clone()));
         match (answer, kept) {
-            (Some(a @ Callback::Code { .. }), _) => Resume::Callback(a.to_url(callback_url)),
+            (Some(a @ Callback::Code { .. }), kept) => {
+                Resume::Callback(a.to_url(callback_url), kept)
+            }
             (Some(a @ Callback::Denied { .. }), None) => Resume::Denied(a.to_url(callback_url)),
             (_, Some(ws)) => Resume::Kept(ws),
             (None, None) => Resume::SignIn,
@@ -228,13 +232,17 @@ impl WebRoot {
         match how {
             Resume::SignIn => {}
             Resume::Kept(ws) => self.start(ws, cx),
-            Resume::Callback(url) => {
+            Resume::Callback(url, kept) => {
                 self.phase = Phase::Starting;
                 let flow = self.flow.clone();
                 self._task = Some(cx.spawn(async move |this, cx| {
                     let done = flow.complete(&url).await;
                     this.update(cx, |this, cx| match done {
                         Ok(c) => this.start(c.key, cx),
+                        Err(native_web::sign_in::FlowError::NotStarted) if kept.is_some() => {
+                            // Not this tab's own answer: the session goes on.
+                            this.start(kept.unwrap(), cx)
+                        }
                         Err(e) => {
                             log::warn!("sign-in did not finish: {e:?}");
                             this.phase = Phase::Notice {
@@ -320,12 +328,47 @@ impl WebRoot {
                 cx.emit(RootEvent::Navigated(route.clone()));
             }
             ShellEvent::SignOut => this.sign_out(cx),
+            ShellEvent::SessionEnded => this.session_ended(cx),
         })
         .detach();
+        // An address naming a workspace this tab did not resume is put on the
+        // one that is open.
+        let names_other = match &self.route {
+            Route::Workspace { ws: w } | Route::Conversation { ws: w, .. } => {
+                *w != ws.id.0.as_ref() as &str
+            }
+            Route::Home => false,
+        };
+        if names_other {
+            self.route = Route::Workspace {
+                ws: ws.id.0.to_string(),
+            };
+            cx.emit(RootEvent::Navigated(self.route.clone()));
+        }
         self.workspace = Some(ws);
         self.phase = Phase::Shell(shell.clone());
         let route = self.route.clone();
         shell.update(cx, |s, cx| s.set_route(&route, cx));
+        cx.notify();
+    }
+
+    /// The server ended the running session: the dead tokens go, as at start.
+    fn session_ended(&mut self, cx: &mut Context<Self>) {
+        let Some(ws) = self.workspace.take() else {
+            return;
+        };
+        let flow = self.flow.clone();
+        self.phase = Phase::Notice {
+            id: "session-ended",
+            retry: None,
+        };
+        self.route = Route::Home;
+        cx.emit(RootEvent::Navigated(Route::Home));
+        self._task = Some(cx.spawn(async move |_, _| {
+            if let Err(e) = flow.forget(&ws).await {
+                log::warn!("could not drop the ended session: {e}");
+            }
+        }));
         cx.notify();
     }
 

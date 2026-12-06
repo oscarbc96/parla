@@ -22,6 +22,8 @@ pub enum ShellEvent {
     /// The open conversation changed: the address bar follows.
     Navigated(Route),
     SignOut,
+    /// The server ended the session for good.
+    SessionEnded,
 }
 
 struct Pane {
@@ -56,7 +58,10 @@ impl Shell {
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
-            let SessionEvent::Opened(c) = ev;
+            let SessionEvent::Opened(c) = ev else {
+                cx.emit(ShellEvent::SessionEnded);
+                return;
+            };
             this.wanted = None;
             this.not_found = None;
             cx.emit(ShellEvent::Navigated(Route::Conversation {

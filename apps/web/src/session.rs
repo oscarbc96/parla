@@ -29,6 +29,8 @@ pub enum SessionEvent {
     /// A conversation was picked (also when it was open already: the address
     /// bar is put back on it).
     Opened(ConversationId),
+    /// The server ended the session for good (the tokens are dead).
+    Ended,
 }
 
 pub struct WebSession {
@@ -103,8 +105,12 @@ impl WebSession {
         cx.spawn(async move |this, cx| {
             while let Some(ev) = events.next().await {
                 let again = matches!(ev, ProviderEvent::Connected { reconnect: true });
+                let ended = matches!(ev, ProviderEvent::SessionExpired);
                 let alive = this
                     .update(cx, |s, cx| {
+                        if ended {
+                            cx.emit(SessionEvent::Ended);
+                        }
                         s.apply(Input::Provider(ev), cx);
                         if again {
                             // What came while the socket was away.

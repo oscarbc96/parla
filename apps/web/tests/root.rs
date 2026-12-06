@@ -142,7 +142,7 @@ fn the_address_picks_which_kept_workspace_resumes() {
     let code = parla_web::Callback::parse("code=c&state=s");
     assert!(matches!(
         Resume::from_boot(code, url, &kept, &Route::Home),
-        Resume::Callback(u) if u.starts_with(url) && u.contains("code=c")
+        Resume::Callback(u, Some(_)) if u.starts_with(url) && u.contains("code=c")
     ));
 }
 
@@ -151,7 +151,7 @@ fn an_answer_without_a_sign_in_of_ours_says_it_did_not_finish(cx: &mut TestAppCo
     let kv = Arc::new(MemoryKeyValue::default());
     let (root, cx) = root(cx, &kv, Ok(fake()));
     let url = "https://chat.example.com/app/callback/?code=the-code&state=s".to_string();
-    root.update(cx, |r, cx| r.resume(Resume::Callback(url), cx));
+    root.update(cx, |r, cx| r.resume(Resume::Callback(url, None), cx));
     assert!(root.read_with(cx, |r, _| r.is_starting()));
     cx.run_until_parked();
     root.read_with(cx, |r, _| assert_eq!(r.notice(), Some("sign-in-failed")));
@@ -168,7 +168,7 @@ fn a_good_answer_signs_in_keeps_the_account_and_opens_the_shell(cx: &mut TestApp
     let iss = server.uri().replace(':', "%3A").replace('/', "%2F");
     let url =
         format!("https://chat.example.com/app/callback/?code=the-code&state=the-state&iss={iss}");
-    root.update(cx, |r, cx| r.resume(Resume::Callback(url), cx));
+    root.update(cx, |r, cx| r.resume(Resume::Callback(url, None), cx));
     wait_for(cx, |cx| root.read_with(cx, |r, _| r.shell().is_some()));
     assert_eq!(WebAccounts::new(kv.clone()).list().len(), 1);
     assert!(!has_pending(&kv));
@@ -322,4 +322,54 @@ fn kv_secret(kv: &Arc<MemoryKeyValue>) {
         &serde_json::json!({"v": 1, "access": "", "refresh": "r".repeat(32)}).to_string(),
     )
     .unwrap();
+}
+
+#[gpui::test]
+fn a_forged_answer_in_a_tab_with_a_kept_session_resumes_the_session(cx: &mut TestAppContext) {
+    let kv = Arc::new(MemoryKeyValue::default());
+    keep_account(&kv);
+    let (root, cx) = root(cx, &kv, Ok(fake()));
+    let url = "https://chat.example.com/app/callback/?code=x&state=forged".to_string();
+    root.update(cx, |r, cx| r.resume(Resume::Callback(url, Some(ws())), cx));
+    cx.run_until_parked();
+    root.read_with(cx, |r, _| {
+        assert!(r.shell().is_some(), "{:?}", r.notice());
+    });
+    assert_eq!(WebAccounts::new(kv).list().len(), 1);
+}
+
+#[gpui::test]
+fn a_session_that_ends_while_running_drops_the_account_and_its_tokens(cx: &mut TestAppContext) {
+    let kv = Arc::new(MemoryKeyValue::default());
+    keep_account(&kv);
+    kv_secret(&kv);
+    let p = fake();
+    p.push_event(domain::ProviderEvent::SessionExpired);
+    let (root, cx) = root(cx, &kv, Ok(p));
+    root.update(cx, |r, cx| {
+        r.resume(Resume::Kept(WorkspaceKey::new("native", "w1")), cx)
+    });
+    cx.run_until_parked();
+    root.read_with(cx, |r, _| {
+        assert!(r.shell().is_none());
+        assert_eq!(r.notice(), Some("session-ended"));
+    });
+    assert!(WebAccounts::new(kv.clone()).list().is_empty());
+    assert!(native_web::KeyValue::get(&*kv, "parla.native.secret.native.w1").is_none());
+}
+
+#[gpui::test]
+fn an_address_naming_another_workspace_is_rewritten_to_the_resumed_one(cx: &mut TestAppContext) {
+    let kv = Arc::new(MemoryKeyValue::default());
+    let (root, cx) = root(cx, &kv, Ok(fake()));
+    let other = Route::Conversation {
+        ws: "elsewhere".into(),
+        conv: "c9".into(),
+    };
+    root.update(cx, |r, cx| r.set_route(other, cx));
+    root.update(cx, |r, cx| r.resume(Resume::Kept(ws()), cx));
+    cx.run_until_parked();
+    root.read_with(cx, |r, _| {
+        assert_eq!(r.route(), &Route::Workspace { ws: "w1".into() })
+    });
 }

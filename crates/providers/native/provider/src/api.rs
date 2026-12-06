@@ -57,9 +57,12 @@ pub fn map_error(
         );
     }
     let error = match (status, &code) {
-        (401, _) | (_, Some(C::TokenExpired | C::TokenRevoked | C::Unauthenticated)) => {
+        (_, Some(C::TokenExpired | C::TokenRevoked | C::Unauthenticated)) => {
             ProviderError::SessionExpired
         }
+        // A 401 without the server's token error (a proxy, say) is not the end
+        // of the session: it is retried.
+        (401, _) => ProviderError::Network(message),
         (403, _) | (_, Some(C::Forbidden | C::NotMember)) => ProviderError::NotAllowed(message),
         (429, _) | (_, Some(C::RateLimited)) => ProviderError::RateLimited,
         (422, _) | (_, Some(C::Unsupported)) => ProviderError::Unsupported,
@@ -509,7 +512,16 @@ mod tests {
             err(401, None, body("token_revoked", "x")).0,
             ProviderError::SessionExpired
         );
-        assert_eq!(err(401, None, json!(null)).0, ProviderError::SessionExpired);
+        // A 401 that is not the server's own token error (a proxy, say) is not
+        // the end of the session.
+        assert!(matches!(
+            err(401, None, json!(null)).0,
+            ProviderError::Network(_)
+        ));
+        assert!(matches!(
+            err(401, None, body("not_a_code", "x")).0,
+            ProviderError::Network(_)
+        ));
         assert_eq!(
             err(
                 403,
