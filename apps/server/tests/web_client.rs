@@ -719,6 +719,10 @@ async fn the_page_names_its_public_base_under_a_path_prefix() {
     })
     .await;
     let base = format!("{}/app/", srv.base);
+    // Assets are same-origin paths (the CSP allows only 'self'): they carry
+    // the prefix but not the host, so another host name for the same server
+    // still loads them.
+    let assets = "/parla/app/";
     for path in ["/app/", "/app/callback/"] {
         let r = get(&srv, path).await;
         r.expect(200);
@@ -731,17 +735,24 @@ async fn the_page_names_its_public_base_under_a_path_prefix() {
         );
         assert!(
             page.contains(&format!(
-                "<meta name=\"parla-js\" content=\"{base}assets/parla_web-0123456789abcdef.js\""
+                "<meta name=\"parla-js\" content=\"{assets}assets/parla_web-0123456789abcdef.js\""
             )),
             "{path}"
         );
         assert!(
             page.contains(&format!(
-                "<script type=\"module\" src=\"{base}assets/boot-0123456789abcdef.js\""
+                "<script type=\"module\" src=\"{assets}assets/boot-0123456789abcdef.js\""
             )),
             "{path}"
         );
-        assert!(!page.contains("@BASE@"), "{path}");
+        assert!(
+            !page.contains("@BASE@") && !page.contains("@PATH@"),
+            "{path}"
+        );
+        assert!(
+            !page.contains(&format!("=\"{}\"", srv.base)) && !page.contains(&format!("\"{}assets", base)),
+            "{path}: an absolute asset address"
+        );
         assert!(
             !page.contains("\"/app/"),
             "{path}: a root-relative /app/ path"

@@ -27,7 +27,7 @@ impl native::Runtime for NoRuntime {
 
 pub fn flow(kv: Arc<MemoryKeyValue>) -> native_web::WebSignIn {
     native_web::WebSignIn::new(
-        "https://chat.example.com",
+        "https://chat.example.com/app/callback/",
         kv,
         Arc::new(NoNav),
         Arc::new(NoRuntime),

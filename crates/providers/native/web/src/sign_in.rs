@@ -35,11 +35,6 @@ pub const FIELD_ADDRESS: &str = "address";
 
 const PENDING_KEY: &str = "parla.native.signin.pending";
 
-/// Where the server sends the browser back to: `{origin}/app/callback/`.
-pub fn callback_redirect_uri(origin: &str) -> String {
-    format!("{}/app/callback/", origin.trim_end_matches('/'))
-}
-
 /// A sign-in that has left the page. Holds the PKCE verifier: only ever in
 /// `sessionStorage` of this tab, and removed when read.
 #[derive(Clone, Serialize, Deserialize)]
@@ -114,8 +109,8 @@ impl FlowError {
 /// The browser's sign-in screen and callback.
 #[derive(Clone)]
 pub struct WebSignIn {
-    /// The page's own origin: the redirect goes back to it.
-    origin: String,
+    /// Where the server sends the browser back to: the app's callback address.
+    redirect_uri: String,
     kv: Arc<dyn KeyValue>,
     nav: Arc<dyn Navigator>,
     rt: Arc<dyn Runtime>,
@@ -125,13 +120,13 @@ pub struct WebSignIn {
 
 impl WebSignIn {
     pub fn new(
-        origin: &str,
+        redirect_uri: &str,
         kv: Arc<dyn KeyValue>,
         nav: Arc<dyn Navigator>,
         rt: Arc<dyn Runtime>,
     ) -> WebSignIn {
         WebSignIn {
-            origin: origin.trim_end_matches('/').to_owned(),
+            redirect_uri: redirect_uri.to_owned(),
             secrets: WebSecrets::new(kv.clone()),
             accounts: WebAccounts::new(kv.clone()),
             kv,
@@ -147,13 +142,9 @@ impl WebSignIn {
         if address.is_empty() {
             return Err(FlowError::Address);
         }
-        let begin = auth::start_redirect_sign_in(
-            address,
-            &callback_redirect_uri(&self.origin),
-            CLIENT_ID,
-            auth::WEB_SCOPE,
-        )
-        .await?;
+        let begin =
+            auth::start_redirect_sign_in(address, &self.redirect_uri, CLIENT_ID, auth::WEB_SCOPE)
+                .await?;
         let url = begin.url.clone();
         let pending = serde_json::to_string(&PendingSignIn {
             begin,

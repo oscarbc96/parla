@@ -21,7 +21,12 @@ fn root<'a>(
         i18n::gpui::add_catalog(cx, parla_web::catalog());
         i18n::gpui::add_catalog(cx, native::catalog());
     });
-    let config = BootConfig::from_page(Some("embedded"), "https://chat.example.com").unwrap();
+    let config = BootConfig::from_page(
+        Some("embedded"),
+        "https://chat.example.com/app/",
+        "https://chat.example.com",
+    )
+    .unwrap();
     let (flow, starter) = (flow(kv.clone()), starter(start));
     cx.add_window_view(|_, cx| WebRoot::new(config, flow, starter, cx))
 }

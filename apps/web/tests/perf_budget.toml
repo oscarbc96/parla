@@ -1,10 +1,12 @@
 # Size budgets of the browser app (`mise run web:build`, mode embedded).
 # Measured 2026-12-06: wasm 9.64 MB after wasm-opt -Oz, glue js 159 KB,
 # boot js 3 KB, css 20 KB, five Inter fonts about 410 KB each.
+# 2026-12-06, with sign-in and the native provider linked in: wasm 14.30 MB
+# (the provider, its crypto and the sign-in flow add about 4.7 MB).
 # The ceilings are generous on purpose; tighten them once the app is real.
 
 [budgets]
-"web.wasm" = "<= 14 MB"
+"web.wasm" = "<= 16 MB"
 "web.js" = "<= 400 KB"
 "web.css" = "<= 60 KB"
 "web.fonts" = "<= 3 MB"

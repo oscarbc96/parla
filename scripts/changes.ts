@@ -50,6 +50,7 @@ const isRust = (f: string) => {
   // The server and the guest page are their own workspaces, checked by server.yml.
   if (starts(f, "apps/server/", "crates/server/")) return false;
   if (starts(f, "site/", "docs/", ".agents/", ".claude/")) return false;
+  if (starts(f, "scripts/web/")) return true;
   if (starts(f, "scripts/")) return f.endsWith(".sh") || f.endsWith(".swift");
   if (starts(f, ".github/actions/")) return true;
   if (starts(f, ".github/")) return f === ".github/workflows/ci.yml";

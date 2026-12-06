@@ -39,6 +39,12 @@ fn ports_are_kept_and_default_ports_dropped() {
 #[test]
 fn loopback_defaults_to_http() {
     assert_eq!(norm("localhost:8080").unwrap(), "http://localhost:8080");
+    // A typed port is kept even when it is the default of the provisional scheme.
+    assert_eq!(norm("localhost:443").unwrap(), "http://localhost:443");
+    assert_eq!(
+        norm("chat.example.com:443").unwrap(),
+        "https://chat.example.com"
+    );
     assert_eq!(norm("127.0.0.1:3000").unwrap(), "http://127.0.0.1:3000");
     assert_eq!(norm("[::1]:3000").unwrap(), "http://[::1]:3000");
     assert_eq!(

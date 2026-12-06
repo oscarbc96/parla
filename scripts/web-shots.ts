@@ -3,7 +3,7 @@
 // without WebGPU and WebGL shows. Written to target/web-shots/. Needs Chrome
 // (CHROME=<path> overrides the macOS default). No account: the page is served
 // as static files, so only the first-run screens render.
-import { mkdirSync, existsSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
@@ -28,7 +28,13 @@ const server = Bun.serve({
   fetch(req) {
     // The server serves the app at /app/; here the files are at the root.
     const path = new URL(req.url).pathname.replace(/^\/app(?=\/)/, "");
-    const file = Bun.file(join(dist, path === "/" ? "index.html" : path));
+    if (path === "/") {
+      // The server fills the page's base the way it would behind this address.
+      const base = `http://127.0.0.1:${server.port}/app/`;
+      const html = readFileSync(join(dist, "index.html"), "utf8").replaceAll("@BASE@", base).replaceAll("@PATH@", "/app/");
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    const file = Bun.file(join(dist, path));
     const ext = file.name?.slice(file.name.lastIndexOf(".")) ?? "";
     return new Response(file, { headers: { "content-type": types[ext] ?? "application/octet-stream" } });
   },

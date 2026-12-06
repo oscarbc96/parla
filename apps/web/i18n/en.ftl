@@ -1,3 +1,4 @@
+# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }

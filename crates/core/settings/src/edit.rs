@@ -336,10 +336,11 @@ pub fn write_atomic(file: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);
     let write = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        drop(f);
+        {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(bytes)?;
+            f.sync_all()?;
+        }
         // Keep the file's mode (a 0600 settings file stays 0600).
         if let Ok(meta) = std::fs::metadata(&target) {
             std::fs::set_permissions(&tmp, meta.permissions())?;

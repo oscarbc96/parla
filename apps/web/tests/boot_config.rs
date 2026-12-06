@@ -97,7 +97,7 @@ fn a_relative_base_is_taken_against_the_page_origin() {
 }
 
 #[test]
-fn the_base_wins_over_the_page_origin_behind_a_proxy() {
+fn the_public_base_sets_the_server_but_assets_stay_paths_behind_a_proxy() {
     // The page was fetched from an internal address; the server says its public one.
     let c = BootConfig::from_page(
         Some("embedded"),
@@ -106,6 +106,16 @@ fn the_base_wins_over_the_page_origin_behind_a_proxy() {
     )
     .unwrap();
     assert_eq!(c.server.as_deref(), Some("https://chat.example.com"));
+    // The API base is the public address; the assets stay on the page's own
+    // origin (the CSP only allows `'self'`), so they are paths.
+    assert_eq!(c.asset_url("a.js"), "/app/assets/a.js");
+    assert_eq!(c.callback_url(), "https://chat.example.com/app/callback/");
+}
+
+#[test]
+fn the_site_callback_is_on_the_page_origin() {
+    let c = BootConfig::from_page(Some("site"), "/app/", "https://parla.example.org").unwrap();
+    assert_eq!(c.callback_url(), "https://parla.example.org/app/callback/");
 }
 
 #[test]

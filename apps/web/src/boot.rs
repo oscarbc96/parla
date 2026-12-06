@@ -71,14 +71,16 @@ async fn run() -> Result<(), JsValue> {
     }
     native_web::install_fetch();
     let flow = native_web::WebSignIn::new(
-        &origin,
+        &config.callback_url(),
         Arc::new(native_web::SessionStorage),
         Arc::new(native_web::BrowserNavigator),
         Arc::new(native_web::WebRuntime),
     );
     // The answer holds a one-time code: only its kind is ever logged.
     let resume = match take_callback(&window) {
-        Some(callback @ Callback::Code { .. }) => Resume::Callback(callback.to_url(&origin)),
+        Some(callback @ Callback::Code { .. }) => {
+            Resume::Callback(callback.to_url(&config.callback_url()))
+        }
         Some(Callback::Denied { error, .. }) => {
             log::info!("sign-in refused: {error}");
             Resume::Denied

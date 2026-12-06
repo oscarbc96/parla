@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use native::SecretStore as _;
 use native_web::sign_in::{FlowError, Navigator};
-use native_web::{KeyValue, MemoryKeyValue, WebSignIn, callback_redirect_uri};
+use native_web::{KeyValue, MemoryKeyValue, WebSignIn};
 use serde_json::json;
 use settings::WorkspaceKey;
 use wiremock::matchers::{body_string_contains, method, path};
@@ -84,19 +84,11 @@ async fn server_with(web_client_id: Option<&str>) -> MockServer {
 
 fn flow(kv: Arc<MemoryKeyValue>, nav: Arc<Nav>) -> WebSignIn {
     WebSignIn::new(
-        "https://chat.example.org/",
+        "https://chat.example.org/app/callback/",
         kv,
         nav,
         Arc::new(tokio::runtime::Handle::current()),
     )
-}
-
-#[test]
-fn the_callback_is_under_the_apps_own_origin() {
-    assert_eq!(
-        callback_redirect_uri("https://chat.example.org/"),
-        "https://chat.example.org/app/callback/"
-    );
 }
 
 #[tokio::test]

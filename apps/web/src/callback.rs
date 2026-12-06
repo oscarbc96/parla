@@ -4,14 +4,6 @@
 
 use url::form_urlencoded;
 
-/// Whether `path` is the OAuth redirect address under `base_path` (where the
-/// server serves the app, from its `parla-base` meta: `/app/`, or
-/// `/parla/app/` behind a prefix).
-pub fn is_callback_path(base_path: &str, path: &str) -> bool {
-    let callback = format!("{base_path}callback/");
-    path == callback || path == callback.trim_end_matches('/')
-}
-
 /// What came back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Callback {
@@ -28,9 +20,9 @@ pub enum Callback {
 }
 
 impl Callback {
-    /// The address the browser was sent to: `origin` and the callback path
-    /// with this answer as the query (what `native_web` completes a sign-in with).
-    pub fn to_url(&self, origin: &str) -> String {
+    /// The address the browser was sent to: the `callback_url` with this
+    /// answer as the query (what `native_web` completes a sign-in with).
+    pub fn to_url(&self, callback_url: &str) -> String {
         let mut q = form_urlencoded::Serializer::new(String::new());
         match self {
             Self::Code {
@@ -57,11 +49,7 @@ impl Callback {
                 }
             }
         }
-        format!(
-            "{}{CALLBACK_PATH}?{}",
-            origin.trim_end_matches('/'),
-            q.finish()
-        )
+        format!("{callback_url}?{}", q.finish())
     }
 
     /// The answer in `query` (with or without the leading `?`); `None` when it

@@ -8,13 +8,13 @@
     <meta name="parla-mode" content="@MODE@" />
     <meta name="parla-base" content="@BASE@" />
     <meta name="parla-fonts" content="@FONTS@" />
-    <meta name="parla-js" content="@BASE@assets/@JS@" />
-    <meta name="parla-wasm" content="@BASE@assets/@WASM@" />
+    <meta name="parla-js" content="@PATH@assets/@JS@" />
+    <meta name="parla-wasm" content="@PATH@assets/@WASM@" />
     <title>Parla</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="@BASE@assets/@CSS@" />
-    <link rel="modulepreload" href="@BASE@assets/@JS@" />
-    <link rel="preload" href="@BASE@assets/@WASM@" as="fetch" type="application/wasm" crossorigin />
+    <link rel="stylesheet" href="@PATH@assets/@CSS@" />
+    <link rel="modulepreload" href="@PATH@assets/@JS@" />
+    <link rel="preload" href="@PATH@assets/@WASM@" as="fetch" type="application/wasm" crossorigin />
     <script type="module" src="@BASE@assets/@BOOT@"></script>
   </head>
   <body>

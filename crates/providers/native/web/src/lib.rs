@@ -36,7 +36,7 @@ pub use frame::{
     ping_frame,
 };
 pub use request::{HttpRequest, HttpResponse, REDIRECT_MODE, RequestError};
-pub use sign_in::{PendingSignIn, WebSignIn, callback_redirect_uri};
+pub use sign_in::{PendingSignIn, WebSignIn};
 pub use storage::{KeyValue, MemoryKeyValue, WebAccount, WebAccounts, WebSecrets};
 pub use time::timer_ms;
 
