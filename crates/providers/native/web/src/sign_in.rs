@@ -216,7 +216,7 @@ impl WebSignIn {
             .accounts
             .list()
             .into_iter()
-            .find(|a| a.workspace == ws.id.0.as_ref());
+            .find(|a| a.workspace == ws.id.0);
         if let Some(endpoint) = row.and_then(|a| a.revocation_endpoint) {
             let refresh = match self.secrets.load(ws).await {
                 Ok(Some(bytes)) => native::decode_tokens(&bytes).ok().and_then(|(_, r)| r),
