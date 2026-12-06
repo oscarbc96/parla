@@ -7,7 +7,12 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-use crate::{BootConfig, Callback, Route, WebRoot};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use domain::ChatProvider;
+
+use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
 /// `sessionStorage` key the boot script leaves the OAuth answer's query in.
 const CALLBACK_KEY: &str = "parla-callback";
@@ -63,12 +68,37 @@ async fn run() -> Result<(), JsValue> {
     if !config.loads_app() {
         return Ok(());
     }
-    // Only the kind is logged: the answer holds a one-time code.
-    match take_callback(&window) {
-        Some(Callback::Code { .. }) => log::info!("sign-in answer received"),
-        Some(Callback::Denied { error, .. }) => log::info!("sign-in refused: {error}"),
-        None => {}
+    native_web::install_fetch();
+    let flow = native_web::WebSignIn::new(
+        &config.callback_url(),
+        Arc::new(native_web::SessionStorage),
+        Arc::new(native_web::BrowserNavigator),
+        Arc::new(native_web::WebRuntime),
+    );
+    let initial = Route::from_fragment(&window.location().hash()?);
+    // The answer holds a one-time code: only its kind is ever logged.
+    let answer = take_callback(&window);
+    let refused = matches!(answer, Some(Callback::Denied { .. }));
+    let kept: Vec<String> = flow.accounts().into_iter().map(|a| a.workspace).collect();
+    let resume = Resume::from_boot(answer, &config.callback_url(), &kept, &initial);
+    if refused && matches!(resume, Resume::Kept(_)) {
+        // A refusal nobody checked does not end a kept session; the sign-in
+        // it answered is over either way, so its verifier goes.
+        flow.clear_pending();
     }
+    let starter: Starter = {
+        let flow = flow.clone();
+        Rc::new(move |ws, cx| {
+            let flow = flow.clone();
+            cx.spawn(async move |_| {
+                let provider = flow.start(&ws, native_web::transport()).await?;
+                Ok(Started {
+                    provider: provider as Arc<dyn ChatProvider>,
+                    encoder: native::encoder(),
+                })
+            })
+        })
+    };
 
     // The text system starts without fonts: fetch them (in parallel) before
     // the window opens. The meta lists the hashed file names.
@@ -84,7 +114,6 @@ async fn run() -> Result<(), JsValue> {
         .map(std::borrow::Cow::Owned)
         .collect::<Vec<_>>();
 
-    let initial = Route::from_fragment(&window.location().hash()?);
     let (routes_tx, mut routes_rx) = futures::channel::mpsc::unbounded::<Route>();
     let on_hash = Closure::<dyn FnMut()>::new({
         let window = window.clone();
@@ -105,7 +134,7 @@ async fn run() -> Result<(), JsValue> {
         themes::init(cx, &settings);
         i18n::gpui::init(
             cx,
-            &[components::catalog(), crate::catalog()],
+            &[components::catalog(), native::catalog(), crate::catalog()],
             i18n::LocalePref::System,
         );
         components::init(cx);
@@ -116,8 +145,15 @@ async fn run() -> Result<(), JsValue> {
                 })
                 .detach();
             themes::follow_appearance(cx, window.appearance(), &settings::Settings::default());
-            let root = cx.new(|cx| WebRoot::new(config, cx));
-            root.update(cx, |root, cx| root.set_route(initial, cx));
+            let root = cx.new(|cx| WebRoot::new(config, flow, starter, cx));
+            root.update(cx, |root, cx| {
+                root.set_route(initial, cx);
+                root.resume(resume, cx);
+            });
+            cx.subscribe(&root, |_, event: &RootEvent, _| match event {
+                RootEvent::Navigated(route) => set_fragment(route),
+            })
+            .detach();
             let weak = root.downgrade();
             cx.spawn(async move |cx| {
                 use futures::StreamExt as _;
@@ -145,6 +181,17 @@ async fn run() -> Result<(), JsValue> {
         }
     });
     Ok(())
+}
+
+/// Puts the open place in the address bar (a new history entry only when it differs).
+fn set_fragment(route: &Route) {
+    if let Some(window) = web_sys::window() {
+        let location = window.location();
+        let wanted = route.to_fragment();
+        if location.hash().ok().as_deref() != Some(wanted.as_str()) {
+            let _ = location.set_hash(&wanted);
+        }
+    }
 }
 
 /// The first frame is drawn: the loader goes.

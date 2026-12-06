@@ -48,6 +48,8 @@ jobs:
       android_tag: ${{ steps.mobile.outputs.android_tag }}
       # The server releases on its own tag; empty when it did not release.
       server_tag: ${{ steps.server.outputs.server_tag }}
+      # The browser app releases on its own tag (web-vX.Y.Z); empty when it did not release.
+      web_tag: ${{ steps.web.outputs.web_tag }}
     steps:
       - name: Release PR
         id: rp
@@ -98,6 +100,17 @@ jobs:
             '[ $paths[] | select(. == "apps/server") | $out[. + "--tag_name"] ][0] // empty')
           echo "server_tag=$tag" >> "$GITHUB_OUTPUT"
           echo "released server tag: $tag"
+
+      - name: Released web app
+        id: web
+        env:
+          PATHS: ${{ steps.rp.outputs.paths_released }}
+          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
+        run: |
+          tag=$(jq -nr --argjson paths "${PATHS:-[]}" --argjson out "$OUTPUTS" \
+            '[ $paths[] | select(. == "apps/web") | $out[. + "--tag_name"] ][0] // empty')
+          echo "web_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "released web tag: $tag"
 
   # `gh workflow run --ref <tag>`, not a reusable workflow call: the run's ref
   # is then the tag, which the environments' tag rules check.

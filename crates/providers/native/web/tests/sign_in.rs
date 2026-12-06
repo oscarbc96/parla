@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use native::SecretStore as _;
 use native_web::sign_in::{FlowError, Navigator};
-use native_web::{KeyValue, MemoryKeyValue, WebSignIn, callback_redirect_uri};
+use native_web::{KeyValue, MemoryKeyValue, WebSignIn};
 use serde_json::json;
 use settings::WorkspaceKey;
 use wiremock::matchers::{body_string_contains, method, path};
@@ -21,7 +21,17 @@ impl Navigator for Nav {
 }
 
 async fn server() -> MockServer {
+    server_with(None).await
+}
+
+/// A server whose discovery names the browser client (`auth.web_client_id`), or not.
+async fn server_with(web_client_id: Option<&str>) -> MockServer {
     let s = MockServer::start().await;
+    let client = web_client_id.unwrap_or("parla-web").to_owned();
+    let mut auth = json!({"issuer": s.uri(), "client_id": "parla-desktop"});
+    if let Some(id) = web_client_id {
+        auth["web_client_id"] = json!(id);
+    }
     let uri = s.uri();
     Mock::given(method("GET"))
         .and(path("/.well-known/parla"))
@@ -30,7 +40,7 @@ async fn server() -> MockServer {
             "server": {"name": "s", "version": "0"},
             "organisation": {"id": "o", "name": "O"},
             "api_url": uri, "events_url": uri.replace("http", "ws"),
-            "auth": {"issuer": uri, "client_id": "parla-desktop"}
+            "auth": auth
         })))
         .mount(&s)
         .await;
@@ -48,7 +58,7 @@ async fn server() -> MockServer {
     Mock::given(method("POST"))
         .and(path("/oauth/token"))
         .and(body_string_contains("code=the-code"))
-        .and(body_string_contains("client_id=parla-web"))
+        .and(body_string_contains(format!("client_id={client}")))
         .and(body_string_contains("device_kind=web"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "access_token": "a".repeat(32), "token_type": "Bearer", "expires_in": 3600,
@@ -74,19 +84,11 @@ async fn server() -> MockServer {
 
 fn flow(kv: Arc<MemoryKeyValue>, nav: Arc<Nav>) -> WebSignIn {
     WebSignIn::new(
-        "https://chat.example.org/",
+        "https://chat.example.org/app/callback/",
         kv,
         nav,
         Arc::new(tokio::runtime::Handle::current()),
     )
-}
-
-#[test]
-fn the_callback_is_under_the_apps_own_origin() {
-    assert_eq!(
-        callback_redirect_uri("https://chat.example.org/"),
-        "https://chat.example.org/app/callback/"
-    );
 }
 
 #[tokio::test]
@@ -138,6 +140,39 @@ async fn a_redirect_sign_in_keeps_the_account_and_the_tokens() {
     assert_eq!(
         refresh.as_deref().map(String::as_str),
         Some("r".repeat(32).as_str())
+    );
+}
+
+#[tokio::test]
+async fn the_browser_client_is_the_one_the_server_names() {
+    let s = server_with(Some("custom-web")).await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri()).await.unwrap();
+    let url = url::Url::parse(&nav.0.lock().unwrap()[0]).unwrap();
+    let pairs: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(pairs["client_id"], "custom-web");
+    // The code is redeemed as that client, and signing out revokes as it.
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={}&iss={}",
+        pairs["state"],
+        s.uri()
+    );
+    let back = flow(kv, nav);
+    let c = back.complete(&answer).await.unwrap();
+    assert_eq!(back.accounts()[0].client_id.as_deref(), Some("custom-web"));
+    back.sign_out_account(&c.key).await.unwrap();
+    let reqs = s.received_requests().await.unwrap();
+    let revoke = reqs
+        .iter()
+        .find(|r| r.url.path() == "/oauth/revoke")
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&revoke.body).contains("client_id=custom-web"),
+        "revoked as the named client"
     );
 }
 
@@ -281,5 +316,175 @@ async fn signing_out_clears_the_tab_even_when_the_server_cannot_be_reached() {
             .await
             .unwrap()
             .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_kept_account_starts_a_provider_without_signing_in_again() {
+    let s = server().await;
+    // Only the renewed access token is let in: the tab kept the refresh token only.
+    let gate = |ok: serde_json::Value, also: Option<char>| {
+        let good = format!("Bearer {}", "b".repeat(32));
+        let other = also.map(|c| format!("Bearer {}", c.to_string().repeat(32)));
+        move |r: &wiremock::Request| {
+            let granted = r.headers.get("authorization").is_some_and(|v| {
+                v.to_str()
+                    .is_ok_and(|v| v == good || Some(v) == other.as_deref())
+            });
+            // Like the server: an empty bearer is `unauthenticated`, only a
+            // well-formed stale token is `token_expired`.
+            let empty = r
+                .headers
+                .get("authorization")
+                .is_none_or(|v| v.to_str().is_ok_and(|v| v.trim() == "Bearer"));
+            if granted {
+                ResponseTemplate::new(200).set_body_json(ok.clone())
+            } else if empty {
+                ResponseTemplate::new(401)
+                    .set_body_json(json!({"error": {"code": "unauthenticated", "message": "x"}}))
+            } else {
+                ResponseTemplate::new(401)
+                    .set_body_json(json!({"error": {"code": "token_expired", "message": "x"}}))
+            }
+        }
+    };
+    Mock::given(method("GET"))
+        .and(path("/v1/session"))
+        .respond_with(gate(
+            json!({
+                "user": {"id": "u1", "handle": "ana"}, "device_id": "d1",
+                "workspaces": [{"id": "w1", "name": "Acme"}]
+            }),
+            Some('a'),
+        ))
+        .with_priority(1)
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path_regex(r"/bootstrap$"))
+        .respond_with(gate(
+            json!({
+                "self": "u1", "workspace": {"id": "w1", "name": "Acme"},
+                "conversations": [], "members": [], "epoch": "e", "seq": 0
+            }),
+            None,
+        ))
+        .mount(&s)
+        .await;
+    // A renewed access token for the refresh the restore has to do.
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "b".repeat(32), "token_type": "Bearer", "expires_in": 3600,
+            "refresh_token": "s".repeat(32)
+        })))
+        .mount(&s)
+        .await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+    let state = url::Url::parse(&nav.0.lock().unwrap()[0])
+        .unwrap()
+        .query_pairs()
+        .find(|(n, _)| n == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={state}&iss={}",
+        s.uri()
+    );
+    let c = flow(kv.clone(), nav.clone())
+        .complete(&answer)
+        .await
+        .unwrap();
+
+    // A reload: a new value over the same storage.
+    let again = flow(kv.clone(), nav);
+    let transport = native::Transport::desktop(tokio::runtime::Handle::current());
+    let p = again.start(&c.key, transport).await.unwrap();
+    assert_eq!(domain::ChatProvider::workspace(&*p), &c.key);
+    // The rotated refresh token was saved back to the tab.
+    let stored = native_web::WebSecrets::new(kv)
+        .load(&c.key)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, refresh) = native::decode_tokens(&stored).unwrap();
+    assert_eq!(
+        refresh.as_deref().map(String::as_str),
+        Some("s".repeat(32).as_str())
+    );
+}
+
+/// A store whose writes can be made to fail.
+#[derive(Default)]
+struct FlakyKv {
+    inner: MemoryKeyValue,
+    broken: std::sync::atomic::AtomicBool,
+}
+
+impl KeyValue for FlakyKv {
+    fn get(&self, key: &str) -> Option<String> {
+        self.inner.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        if self.broken.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("storage is full".into());
+        }
+        self.inner.set(key, value)
+    }
+    fn remove(&self, key: &str) {
+        self.inner.remove(key)
+    }
+}
+
+#[tokio::test]
+async fn the_tokens_go_even_when_the_account_row_cannot_be_rewritten() {
+    let kv = Arc::new(FlakyKv::default());
+    let ws = WorkspaceKey::new("native", "w1");
+    let secrets = native_web::WebSecrets::new(kv.clone());
+    secrets
+        .save(
+            &ws,
+            &native::encode_tokens(&native::auth::Tokens {
+                access: "a".repeat(32),
+                refresh: Some("r".repeat(32)),
+                expires_in: None,
+                device_id: None,
+                user_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+    native_web::WebAccounts::new(kv.clone())
+        .upsert(native_web::WebAccount {
+            workspace: "w1".into(),
+            name: "Acme".into(),
+            address: "https://chat.example.org".into(),
+            user_id: "u1".into(),
+            revocation_endpoint: None,
+            client_id: None,
+        })
+        .unwrap();
+    kv.broken.store(true, std::sync::atomic::Ordering::SeqCst);
+    let f = WebSignIn::new(
+        "https://chat.example.org/app/callback/",
+        kv.clone(),
+        Arc::new(Nav::default()),
+        Arc::new(tokio::runtime::Handle::current()),
+    );
+    assert!(f.sign_out_account(&ws).await.is_err(), "the row stays");
+    assert!(
+        native_web::WebSecrets::new(kv.clone())
+            .load(&ws)
+            .await
+            .unwrap()
+            .is_none(),
+        "the refresh token must not outlive a sign-out"
     );
 }

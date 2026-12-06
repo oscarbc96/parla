@@ -35,11 +35,6 @@ pub const FIELD_ADDRESS: &str = "address";
 
 const PENDING_KEY: &str = "parla.native.signin.pending";
 
-/// Where the server sends the browser back to: `{origin}/app/callback/`.
-pub fn callback_redirect_uri(origin: &str) -> String {
-    format!("{}/app/callback/", origin.trim_end_matches('/'))
-}
-
 /// A sign-in that has left the page. Holds the PKCE verifier: only ever in
 /// `sessionStorage` of this tab, and removed when read.
 #[derive(Clone, Serialize, Deserialize)]
@@ -114,8 +109,8 @@ impl FlowError {
 /// The browser's sign-in screen and callback.
 #[derive(Clone)]
 pub struct WebSignIn {
-    /// The page's own origin: the redirect goes back to it.
-    origin: String,
+    /// Where the server sends the browser back to: the app's callback address.
+    redirect_uri: String,
     kv: Arc<dyn KeyValue>,
     nav: Arc<dyn Navigator>,
     rt: Arc<dyn Runtime>,
@@ -125,13 +120,13 @@ pub struct WebSignIn {
 
 impl WebSignIn {
     pub fn new(
-        origin: &str,
+        redirect_uri: &str,
         kv: Arc<dyn KeyValue>,
         nav: Arc<dyn Navigator>,
         rt: Arc<dyn Runtime>,
     ) -> WebSignIn {
         WebSignIn {
-            origin: origin.trim_end_matches('/').to_owned(),
+            redirect_uri: redirect_uri.to_owned(),
             secrets: WebSecrets::new(kv.clone()),
             accounts: WebAccounts::new(kv.clone()),
             kv,
@@ -147,13 +142,9 @@ impl WebSignIn {
         if address.is_empty() {
             return Err(FlowError::Address);
         }
-        let begin = auth::start_redirect_sign_in(
-            address,
-            &callback_redirect_uri(&self.origin),
-            CLIENT_ID,
-            auth::WEB_SCOPE,
-        )
-        .await?;
+        let begin =
+            auth::start_redirect_sign_in(address, &self.redirect_uri, CLIENT_ID, auth::WEB_SCOPE)
+                .await?;
         let url = begin.url.clone();
         let pending = serde_json::to_string(&PendingSignIn {
             begin,
@@ -196,6 +187,7 @@ impl WebSignIn {
             address: pending.address,
             user_id: who.user_id,
             revocation_endpoint: pending.begin.revocation_endpoint().map(str::to_owned),
+            client_id: Some(pending.begin.client_id().to_owned()),
         };
         if self.accounts.upsert(row).is_err() {
             let _ = self.secrets.delete(&who.workspace).await;
@@ -217,21 +209,73 @@ impl WebSignIn {
             .list()
             .into_iter()
             .find(|a| a.workspace == ws.id.0);
-        if let Some(endpoint) = row.and_then(|a| a.revocation_endpoint) {
+        if let Some((endpoint, client)) = row.and_then(|a| {
+            let client = a.client_id.unwrap_or_else(|| CLIENT_ID.to_owned());
+            a.revocation_endpoint.map(|e| (e, client))
+        }) {
             let refresh = match self.secrets.load(ws).await {
                 Ok(Some(bytes)) => native::decode_tokens(&bytes).ok().and_then(|(_, r)| r),
                 _ => None,
             };
             if let Some(r) = refresh
                 && let Err(e) =
-                    auth::revoke(&reqwest::Client::new(), &endpoint, CLIENT_ID, &r).await
+                    auth::revoke(&native::http::Client::new(), &endpoint, &client, &r).await
             {
                 log::warn!("native web: the sign-out was not revoked at the server: {e:?}");
             }
         }
-        // Row first, tokens last (as `NativeFactory::remove`).
-        self.accounts.remove(ws.id.0.as_ref())?;
-        self.secrets.delete(ws).await
+        self.forget(ws).await
+    }
+
+    /// Drops `ws` from the tab without telling the server: the row, then the
+    /// tokens. The tokens go even when the row cannot be rewritten, so a
+    /// refresh token never outlives the sign-out; the first failure is returned.
+    pub async fn forget(&self, ws: &WorkspaceKey) -> Result<(), String> {
+        let row = self.accounts.remove(ws.id.0.as_ref());
+        let secret = self.secrets.delete(ws).await;
+        row.and(secret)
+    }
+
+    /// Discards the sign-in left in this tab (its PKCE verifier included).
+    pub fn clear_pending(&self) {
+        self.kv.remove(PENDING_KEY);
+    }
+
+    /// Starts the provider of a kept account (a reload, or the end of a sign-in):
+    /// the tokens come from the tab, and a renewed pair is saved back to it.
+    pub async fn start(
+        &self,
+        ws: &WorkspaceKey,
+        transport: native::Transport,
+    ) -> Result<Arc<native::NativeProvider>, ProviderError> {
+        let row = self
+            .accounts
+            .list()
+            .into_iter()
+            .find(|a| a.workspace == ws.id.0)
+            .ok_or_else(|| ProviderError::Other("unknown workspace".into()))?;
+        let bytes = self
+            .secrets
+            .load(ws)
+            .await
+            .map_err(ProviderError::Other)?
+            // Nothing kept: the person has to sign in again.
+            .ok_or(ProviderError::SessionExpired)?;
+        let (access, refresh) = native::decode_tokens(&bytes).map_err(ProviderError::Other)?;
+        let mut account =
+            native::NativeAccount::with_token(ws.clone(), row.address, access.as_str());
+        account.refresh_token = refresh.map(|r| r.to_string());
+        account.client_id = Some(row.client_id.unwrap_or_else(|| CLIENT_ID.to_owned()));
+        let (secrets, key) = (self.secrets.clone(), ws.clone());
+        account.on_tokens_async = Some(Arc::new(move |t: native::auth::Tokens| {
+            let (secrets, key) = (secrets.clone(), key.clone());
+            Box::pin(native::send::sendable(async move {
+                secrets.save(&key, &native::encode_tokens(&t)).await
+            }))
+        }));
+        native::NativeFactory::with_transport(transport, vec![account])
+            .start_native(ws)
+            .await
     }
 
     /// The accounts kept in this tab.

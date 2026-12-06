@@ -58,6 +58,8 @@ describe("classify", () => {
     expect(classify(["scripts/changes.test.ts", "scripts/changes.ts"])).toMatchObject({ rust: false, site: true });
     expect(classify(["scripts/changes.test.ts"])).toMatchObject({ rust: false, site: true });
     expect(classify(["scripts/perf-measure.sh"])).toMatchObject({ rust: true });
+    // The web build and its budget check run from scripts/web, in TypeScript too.
+    expect(classify(["scripts/web/check-budget.ts"])).toMatchObject({ rust: true });
   });
   test("workflow, release config and mise task changes run the repo guard tests", () => {
     for (const f of [

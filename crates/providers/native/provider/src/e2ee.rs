@@ -7,6 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::http::Method;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use domain::{
@@ -17,7 +18,6 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use parla_protocol as p;
-use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 use tokio::sync::mpsc;

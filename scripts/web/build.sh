@@ -17,7 +17,8 @@
 # Environment: PARLA_WEB_MODE (`embedded`, the default, or `site`),
 # PARLA_WEB_OUT (default apps/web/dist), CARGO_TARGET_DIR (default
 # target/web-wasm), PARLA_WEB_VERSION (default the workspace version).
-# PARLA_WEB_BASE (the public base of a static host; the server injects its own).
+# PARLA_WEB_BASE (the public base of a static host, required for `site`; the
+# server injects its own).
 set -eu
 
 WASM_BINDGEN=0.2.130 # the version in Cargo.lock
@@ -97,10 +98,19 @@ sed -e "s|@MODE@|$mode|" \
   apps/web/web/index.html >"$out/index.html"
 # The server fills @BASE@ with its public address of the app (path prefix
 # included); a static host sets PARLA_WEB_BASE.
+# A site build must name its base (the assets are paths under it).
+[ "$mode" != site ] || [ -n "${PARLA_WEB_BASE:-}" ] || die "PARLA_WEB_MODE=site needs PARLA_WEB_BASE"
 if [ -n "${PARLA_WEB_BASE:-}" ]; then
-  sed -i.bak -e "s|@BASE@|$PARLA_WEB_BASE|g" "$out/index.html" && rm -f "$out/index.html.bak"
+  # The base ends with a slash; the path part is what follows the host.
+  . "$repo/scripts/web/base-path.sh"
+  case "$PARLA_WEB_BASE" in */) base=$PARLA_WEB_BASE ;; *) base=$PARLA_WEB_BASE/ ;; esac
+  path=$(web_base_path "$base")
+  # `&` and the delimiter mean something to sed's replacement.
+  esc() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
+  sed -i.bak -e "s|@BASE@|$(esc "$base")|g" -e "s|@PATH@|$(esc "$path")|g" "$out/index.html" &&
+    rm -f "$out/index.html.bak"
 fi
-if sed 's/@BASE@//g' "$out/index.html" | grep -q '@[A-Z]*@'; then
+if sed -e 's/@BASE@//g' -e 's/@PATH@//g' "$out/index.html" | grep -q '@[A-Z]*@'; then
   die "index.html still has a placeholder"
 fi
 version=${PARLA_WEB_VERSION:-$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)}

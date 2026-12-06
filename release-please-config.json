@@ -71,7 +71,8 @@
         "apps/server",
         "crates/server",
         "docs/server",
-        "scripts/server"
+        "scripts/server",
+        "apps/web"
       ],
       "extra-files": [
         {
@@ -200,6 +201,15 @@
         {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_ext')].version"},
         {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_conformance')].version"}
       ]
+    },
+    "apps/web": {
+      "package-name": "parla-web",
+      "component": "web",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "initial-version": "0.0.1",
+      "make-latest": false,
+      "version-file": "version.txt"
     }
   }
 }

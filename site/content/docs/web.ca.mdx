@@ -1,13 +1,12 @@
 ---
 title: App web (vista prèvia)
-description: "Fes servir Parla al navegador, servit pel teu Parla Server a /app/. És una vista prèvia: el shell s'obre, l'inici de sessió encara no està connectat."
+description: "Fes servir Parla al navegador, servit pel teu Parla Server a /app/. És una vista prèvia: inicia la sessió, llegeix els teus canals i envia missatges."
 ---
 
 L'app web és Parla en una pestanya del navegador. Fa servir les mateixes
 pantalles, temes i traduccions que l'app d'escriptori, dibuixades en un llenç
-amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: el shell de
-l'app s'obre i mostra les pantalles de benvinguda i de proveïdor, però iniciar
-sessió en un espai de treball encara no està disponible.
+amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: pots iniciar la sessió, llegir els teus canals i enviar
+missatges. Els fils, els fitxers, les trucades i la cerca encara no són al navegador.
 
 ## Obre-la
 
@@ -19,6 +18,26 @@ o fosc segueix el navegador.
 Si el navegador no té ni WebGPU ni WebGL2, o la pàgina s'ha obert amb `http`
 des d'un altre ordinador (els navegadors només permeten WebGPU en pàgines
 segures), la pàgina ho indica en lloc de carregar.
+
+## Inicia la sessió
+
+Iniciar la sessió surt de la pàgina cap a les pàgines d'accés del teu servidor
+i torna a `/app/callback/`. Res del que escrius allà arriba a l'app. El
+navegador guarda la sessió només en aquesta pestanya: en tancar-la en surts, i
+en recarregar continues dins. **Tanca la sessió** revoca la sessió al servidor.
+Si la pàgina no la serveix el teu servidor, escriu-ne abans l'adreça.
+
+Si en recarregar no es pot connectar amb el servidor, la pàgina ho diu i ofereix
+**Torna-ho a provar**; la teva sessió continua a la pestanya. Quan el servidor
+acaba la sessió (es va revocar o va caducar), la pestanya l'oblida i et demana
+iniciar la sessió de nou.
+
+## Llegeix i envia
+
+La llista de canals és a l'esquerra. En triar una conversa es veu l'historial i
+els missatges nous a mesura que arriben, i el quadre de sota envia un missatge.
+L'adreça segueix el que obres; si anomena una conversa que no pots veure, ho diu
+en lloc d'obrir res.
 
 ## Prova-la en local
 

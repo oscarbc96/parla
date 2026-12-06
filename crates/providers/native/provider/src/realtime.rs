@@ -117,7 +117,7 @@ impl Activity {
 /// operator may have moved the server.
 #[derive(Clone)]
 pub struct Rediscover {
-    pub http: reqwest::Client,
+    pub http: crate::http::Client,
     pub address: String,
     /// The `host:port` the first discovery named for the socket: a later answer
     /// may name it too, besides the server address's own host and port.
@@ -752,7 +752,7 @@ mod tests {
             activity: Arc::default(),
             events_base: "ws://127.0.0.1:9".into(),
             rediscover: Rediscover {
-                http: reqwest::Client::new(),
+                http: crate::http::Client::new(),
                 address: "127.0.0.1:9".into(),
                 known_host: None,
             },
@@ -851,7 +851,7 @@ mod tests {
 
     fn refresher(s: &wiremock::MockServer) -> crate::auth::Refresher {
         crate::auth::Refresher {
-            http: reqwest::Client::new(),
+            http: crate::http::Client::new(),
             token_endpoint: format!("{}/token", s.uri()),
             client_id: "parla-web".into(),
         }

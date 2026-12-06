@@ -42,6 +42,10 @@ pub struct NativeAccount {
     /// Keeps this device's call identity key (the app's secret store);
     /// without it a new key is made for each run.
     pub call_keys: Option<Arc<dyn SecretStore>>,
+    /// The OAuth client the tokens were issued to, when it is not the
+    /// server's desktop client (the browser's `parla-web`): a refresh must
+    /// name the same one.
+    pub client_id: Option<String>,
 }
 
 impl NativeAccount {
@@ -59,6 +63,7 @@ impl NativeAccount {
             on_tokens: None,
             on_tokens_async: None,
             call_keys: None,
+            client_id: None,
         }
     }
 }
@@ -154,22 +159,25 @@ async fn stored_account(
     Ok(account)
 }
 
-pub(crate) fn http_client() -> Result<reqwest::Client, ProviderError> {
-    let b = reqwest::Client::builder();
-    // On wasm this is reqwest over `fetch`: it has no connect timeout, and it
-    // follows redirects (the browser may drop `Authorization` on a
-    // cross-origin one) because reqwest cannot set a redirect mode there.
-    // `native_web` has a request type with `redirect: "error"`, but `Api`,
-    // discovery and the token calls do not use it yet: that wiring lands with
-    // the web app (phase 1.3). Until then the browser build must not be
-    // pointed at an address that redirects.
+pub(crate) fn http_client() -> Result<crate::http::Client, ProviderError> {
+    // In the browser every call goes through the installed `Fetch`
+    // (`redirect: "error"`, section 15). Without one nothing is sent: it never
+    // falls back to reqwest.
+    #[cfg(target_arch = "wasm32")]
+    {
+        Ok(crate::http::Client::installed().unwrap_or_else(crate::http::Client::closed))
+    }
     #[cfg(not(target_arch = "wasm32"))]
-    let b = b
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        // The bearer token never follows a redirect (section 15).
-        .redirect(reqwest::redirect::Policy::none());
-    b.build().map_err(|e| ProviderError::Other(e.to_string()))
+    {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            // The bearer token never follows a redirect (section 15).
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map(crate::http::Client::from)
+            .map_err(|e| ProviderError::Other(e.to_string()))
+    }
 }
 
 /// Who just signed in and where: the first workspace of the new tokens'
@@ -240,7 +248,7 @@ async fn connect(
             Some(Refresher {
                 http: http.clone(),
                 token_endpoint: issuer.token_endpoint,
-                client_id: issuer.client_id,
+                client_id: account.client_id.clone().unwrap_or(issuer.client_id),
             })
         }
         None => None,

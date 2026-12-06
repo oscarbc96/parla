@@ -4,14 +4,6 @@
 
 use url::form_urlencoded;
 
-/// Whether `path` is the OAuth redirect address under `base_path` (where the
-/// server serves the app, from its `parla-base` meta: `/app/`, or
-/// `/parla/app/` behind a prefix).
-pub fn is_callback_path(base_path: &str, path: &str) -> bool {
-    let callback = format!("{base_path}callback/");
-    path == callback || path == callback.trim_end_matches('/')
-}
-
 /// What came back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Callback {
@@ -24,10 +16,49 @@ pub enum Callback {
         error: String,
         description: Option<String>,
         state: Option<String>,
+        /// The issuer the answer says it came from (RFC 9207), checked with
+        /// the `state` before a refusal is shown.
+        issuer: Option<String>,
     },
 }
 
 impl Callback {
+    /// The address the browser was sent to: the `callback_url` with this
+    /// answer as the query (what `native_web` completes a sign-in with).
+    pub fn to_url(&self, callback_url: &str) -> String {
+        let mut q = form_urlencoded::Serializer::new(String::new());
+        match self {
+            Self::Code {
+                code,
+                state,
+                issuer,
+            } => {
+                q.append_pair("code", code).append_pair("state", state);
+                if let Some(i) = issuer {
+                    q.append_pair("iss", i);
+                }
+            }
+            Self::Denied {
+                error,
+                description,
+                state,
+                issuer,
+            } => {
+                q.append_pair("error", error);
+                if let Some(d) = description {
+                    q.append_pair("error_description", d);
+                }
+                if let Some(s) = state {
+                    q.append_pair("state", s);
+                }
+                if let Some(i) = issuer {
+                    q.append_pair("iss", i);
+                }
+            }
+        }
+        format!("{callback_url}?{}", q.finish())
+    }
+
     /// The answer in `query` (with or without the leading `?`); `None` when it
     /// is not an authorization answer (a code needs its `state`).
     pub fn parse(query: &str) -> Option<Self> {
@@ -50,6 +81,7 @@ impl Callback {
                 error,
                 description,
                 state,
+                issuer,
             });
         }
         Some(Self::Code {

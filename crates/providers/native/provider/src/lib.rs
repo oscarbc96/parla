@@ -21,6 +21,7 @@ mod desktop;
 mod e2ee;
 mod ext;
 mod factory;
+pub mod http;
 mod map;
 mod permalink;
 mod provider;
@@ -28,11 +29,12 @@ mod realtime;
 mod richtext;
 mod runtime;
 mod secrets;
-mod send;
+pub mod send;
 #[cfg(feature = "desktop")]
 pub mod sign_in;
 mod webinar;
 
+pub use ext::encoder;
 pub use factory::{NativeAccount, NativeFactory, SignedIn, signed_in};
 pub use provider::NativeProvider;
 pub use runtime::{EventSocket, Runtime, SocketError, SocketMessage, SocketStream, Transport};

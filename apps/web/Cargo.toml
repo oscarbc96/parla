@@ -27,9 +27,20 @@ futures.workspace = true
 log.workspace = true
 url.workspace = true
 percent-encoding = "2"
+domain = { path = "../../crates/core/domain" }
+getrandom = "0.4"
+jiff.workspace = true
+native = { path = "../../crates/providers/native/provider", default-features = false }
+native_web = { path = "../../crates/providers/native/web" }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+domain = { path = "../../crates/core/domain", features = ["test-support"] }
+native = { path = "../../crates/providers/native/provider", features = ["desktop"] }
+# The sign-in tests run the real flow against a mock server.
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
+wiremock.workspace = true
+serde_json.workspace = true
 
 # The browser side. Exact pins that match the root lockfile and the wasm-bindgen CLI
 # `mise run web:build` installs.

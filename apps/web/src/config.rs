@@ -47,6 +47,9 @@ pub struct BootConfig {
     /// The path the app is served under, with both slashes (`/app/`, or
     /// `/parla/app/` behind a prefix).
     base_path: String,
+    /// The app's address as the OAuth redirect must name it: the public
+    /// address when a server serves it, the page's own origin on a site.
+    app_url: String,
 }
 
 impl BootConfig {
@@ -69,7 +72,7 @@ impl BootConfig {
                 format!("{p}/")
             }
         };
-        let (server, base_path) = match mode {
+        let (server, base_path, app_url) = match mode {
             Mode::Embedded => {
                 let url = resolved.ok_or(BootError::Address(AddressError::Invalid))?;
                 // The server's own origin must be one the app may talk to.
@@ -79,17 +82,20 @@ impl BootConfig {
                 let prefix = path
                     .strip_suffix("/app/")
                     .ok_or(BootError::Address(AddressError::Invalid))?;
-                (Some(format!("{host}{prefix}")), path)
+                let app_url = format!("{host}{path}");
+                (Some(format!("{host}{prefix}")), path, app_url)
             }
-            Mode::Site | Mode::Guest => (
-                None,
-                resolved.map_or_else(fallback, |u| with_slash(u.path())),
-            ),
+            Mode::Site | Mode::Guest => {
+                let path = resolved.map_or_else(fallback, |u| with_slash(u.path()));
+                let app_url = format!("{}{path}", origin.trim_end_matches('/'));
+                (None, path, app_url)
+            }
         };
         Ok(Self {
             mode,
             server,
             base_path,
+            app_url,
         })
     }
 
@@ -106,6 +112,11 @@ impl BootConfig {
     /// The path the OAuth redirect lands on.
     pub fn callback_path(&self) -> String {
         format!("{}callback/", self.base_path)
+    }
+
+    /// The address the server sends the browser back to after sign-in.
+    pub fn callback_url(&self) -> String {
+        format!("{}callback/", self.app_url)
     }
 
     /// Whether the GPUI module loads at all (the guest page uses its own).

@@ -11,6 +11,7 @@ fn account(ws: &str, name: &str) -> WebAccount {
         address: "chat.example.org".into(),
         user_id: "u1".into(),
         revocation_endpoint: None,
+        client_id: None,
     }
 }
 

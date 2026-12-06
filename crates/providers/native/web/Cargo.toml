@@ -37,6 +37,8 @@ js-sys = "0.3"
 send_wrapper = { version = "0.6", features = ["futures"] }
 gloo-timers = { version = "0.3", features = ["futures"] }
 web-sys = { version = "0.3", features = [
+  "AbortController",
+  "AbortSignal",
   "BinaryType",
   "CloseEvent",
   "Event",

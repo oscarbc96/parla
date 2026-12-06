@@ -535,3 +535,8 @@ run = "bun scripts/server-input-stamp.ts"
 [tasks."server:stamp-check"]
 description = "Fail when apps/server/inputs.sha256 is stale"
 run = "bun scripts/server-input-stamp.ts --check"
+
+[tasks."web:shots"]
+description = "Headless Chrome screenshots of the browser app (sign-in light and dark, unsupported browser light and dark) into target/web-shots; run web:build first"
+depends = ["web:build"]
+run = "bun scripts/web-shots.ts"

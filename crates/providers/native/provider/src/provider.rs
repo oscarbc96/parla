@@ -267,7 +267,11 @@ impl NativeProvider {
         let body = serde_json::json!({ "public_key": crate::e2ee::b64(&public) });
         match self
             .api
-            .send_json(reqwest::Method::PUT, p::paths::CALL_IDENTITY, Some(&body))
+            .send_json(
+                crate::http::Method::PUT,
+                p::paths::CALL_IDENTITY,
+                Some(&body),
+            )
             .await
         {
             Ok(_) => {}
@@ -1120,7 +1124,7 @@ impl ChatProvider for NativeProvider {
                 state: crate::webinar::state_wire(state),
             };
             self.api
-                .send_json(reqwest::Method::PATCH, &path, Some(&body))
+                .send_json(crate::http::Method::PATCH, &path, Some(&body))
                 .await
                 .map(|_| ())
                 .map_err(|(e, _)| e)
@@ -1641,7 +1645,7 @@ const TOO_LARGE: &str = "the file is larger than allowed";
 
 /// The body of `resp`, refused as soon as it is over `max` bytes.
 #[cfg(not(target_arch = "wasm32"))]
-async fn read_limited(mut resp: reqwest::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
+async fn read_limited(mut resp: crate::http::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
     if resp.content_length().is_some_and(|n| n > max) {
         return Err(ProviderError::Other(TOO_LARGE.into()));
     }
@@ -1662,7 +1666,7 @@ async fn read_limited(mut resp: reqwest::Response, max: u64) -> Result<Vec<u8>, 
 /// The browser's response has no chunks to read: the length header is the
 /// early refusal, the whole body the check.
 #[cfg(target_arch = "wasm32")]
-async fn read_limited(resp: reqwest::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
+async fn read_limited(resp: crate::http::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
     if resp.content_length().is_some_and(|n| n > max) {
         return Err(ProviderError::Other(TOO_LARGE.into()));
     }

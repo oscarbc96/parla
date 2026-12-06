@@ -122,16 +122,23 @@ impl WebClient {
     /// (`<public_url>/app/`), so the page, its assets and the sign-in redirect
     /// are named the way the browser reaches them, behind a proxy too.
     fn index_for(&self, public_url: &str) -> Bytes {
-        const MARK: &[u8] = b"@BASE@";
-        if !self.index.windows(MARK.len()).any(|w| w == MARK) {
-            return self.index.clone();
-        }
-        let base = format!("{public_url}/app/")
-            .replace('&', "&amp;")
-            .replace('"', "&quot;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
-        Bytes::from(String::from_utf8_lossy(&self.index).replace("@BASE@", &base))
+        let escape = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        };
+        let base = format!("{public_url}/app/");
+        // The assets are the page's own: a path, so the page loads under any
+        // host name the browser reaches the server by (the CSP is 'self').
+        let path = base
+            .split_once("://")
+            .and_then(|(_, rest)| rest.find('/').map(|i| &rest[i..]))
+            .unwrap_or("/app/");
+        let page = String::from_utf8_lossy(&self.index)
+            .replace("@BASE@", &escape(&base))
+            .replace("@PATH@", &escape(path));
+        Bytes::from(page)
     }
 
     /// The bundle's version, when it states one.

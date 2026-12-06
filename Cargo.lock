@@ -7997,19 +7997,27 @@ name = "parla_web"
 version = "0.0.7"
 dependencies = [
  "components",
+ "domain",
  "futures",
+ "getrandom 0.4.3",
  "gpui-fast",
  "gpui-fast-platform",
  "i18n",
+ "jiff",
  "js-sys",
  "log",
+ "native",
+ "native_web",
  "percent-encoding",
+ "serde_json",
  "settings",
  "themes",
+ "tokio",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "wiremock",
 ]
 
 [[package]]
