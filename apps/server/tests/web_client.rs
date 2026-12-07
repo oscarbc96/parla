@@ -1109,6 +1109,25 @@ async fn call_assets_are_typed_immutable_and_confined_to_the_call_module() {
         assert!(header(&r, "content-security-policy").contains("default-src 'none'"));
         assert!(r.headers.get("set-cookie").is_none());
     }
+    // A hashed call asset revalidates with its ETag.
+    let hashed = "/call/assets/main-0123456789abcdef.js";
+    let etag = header(&get(&srv, hashed).await, "etag").to_owned();
+    assert!(etag.starts_with('"'), "{etag}");
+    let again = reqwest::Client::new()
+        .get(format!("{}{hashed}", srv.base))
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status().as_u16(), 304);
+    // A call asset is not an app asset: not under /app/assets/.
+    for f in [
+        "main-0123456789abcdef.js",
+        "parla_web_call_bg-0123456789abcdef.wasm",
+        "style-0123456789abcdef.css",
+    ] {
+        get(&srv, &format!("/app/assets/{f}")).await.expect(404);
+    }
     // The microphone files keep their names: revalidated.
     for path in ["/mic_encoder_worklet.js", "/mic_encoder_bg.wasm"] {
         let r = get(&srv, path).await;

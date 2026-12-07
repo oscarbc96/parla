@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 #[path = "src/web_client_names.rs"]
 mod web_client_names;
 
+/// Mirrors `guest_page::ROOT_FILES` (a build script cannot use the crate).
+const ROOT_FILES: [&str; 2] = ["mic_encoder_worklet.js", "mic_encoder_bg.wasm"];
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     if std::env::var_os("CARGO_FEATURE_WEB_CLIENT").is_some() {
@@ -109,17 +112,27 @@ fn call_module(dist: &Path, files: &mut Vec<(String, PathBuf)>) {
         let d = call.join(dir);
         println!("cargo::rerun-if-changed={}", d.display());
         let mut names: Vec<_> = std::fs::read_dir(&d)
-            .into_iter()
-            .flatten()
+            .unwrap_or_else(|e| panic!("{}: {e} (a partial call module)", d.display()))
             .filter_map(|e| e.ok())
             .filter(|e| e.path().is_file())
             .collect();
+        assert!(
+            !names.is_empty(),
+            "{} has no files (a partial call module)",
+            d.display()
+        );
         names.sort_by_key(|e| e.file_name());
         for e in names {
             let name = e.file_name().to_string_lossy().into_owned();
             assert!(
                 web_client_names::plain_name(&name),
                 "call/{dir}/{name}: not a plain file name"
+            );
+            // The two files the upstream library fetches from the site root
+            // (`guest_page::ROOT_FILES`); the server refuses any other.
+            assert!(
+                dir != "root" || ROOT_FILES.contains(&name.as_str()),
+                "call/root/{name}: not one of {ROOT_FILES:?}"
             );
             assert!(
                 matches!(
