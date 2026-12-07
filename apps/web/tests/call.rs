@@ -1277,17 +1277,24 @@ fn the_guest_link_is_made_first_and_copied_by_a_second_click(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn copied_does_not_stay_for_the_rest_of_the_call(cx: &mut TestAppContext) {
+fn copied_stays_until_the_call_ends_and_a_second_press_copies_again(cx: &mut TestAppContext) {
     let (rig, cx) = with_link(cx);
     click(cx, "call-bar-guest-link");
     assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
-    // The next thing the person does in the call clears it; the link is still
-    // held and can be copied again.
+    // Using the call does not clear it.
     click(cx, "call-bar-mute");
-    assert_eq!(guest_link(&rig, cx), GuestLink::Ready);
+    assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
     assert_eq!(guest_calls(&rig), 1);
+    // A second press writes the clipboard again and stays Copied.
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
     click(cx, "call-bar-guest-link");
     assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
+    assert_eq!(clipboard(cx).as_deref(), Some(LINK));
+    assert_eq!(guest_calls(&rig), 1);
+    // Leaving the call returns to Idle.
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert_eq!(guest_link(&rig, cx), GuestLink::Idle);
 }
 
 #[gpui::test]

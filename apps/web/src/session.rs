@@ -773,15 +773,7 @@ impl WebSession {
         self.apply(Input::DeclineRing, cx);
     }
 
-    /// "Copied" does not outlast the next thing done in the call.
-    fn settle_guest_link(&mut self) {
-        if self.guest_link == crate::call::GuestLink::Copied {
-            self.guest_link = crate::call::GuestLink::Ready;
-        }
-    }
-
     pub fn toggle_mic(&mut self, cx: &mut Context<Self>) {
-        self.settle_guest_link();
         if let CallState::InCall { mic, .. } = &mut self.call {
             *mic = !*mic;
             if let Some(p) = &self.port {
@@ -792,7 +784,6 @@ impl WebSession {
     }
 
     pub fn toggle_camera(&mut self, cx: &mut Context<Self>) {
-        self.settle_guest_link();
         if let CallState::InCall { camera, .. } = &mut self.call {
             *camera = !*camera;
             if let Some(p) = &self.port {
