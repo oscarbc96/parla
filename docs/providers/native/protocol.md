@@ -530,7 +530,9 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   timing.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
-  without the client having to send anything.
+  without the client having to send anything. Events committed before a
+  forced close (such as `4003`) are delivered first, except for `4008`, which
+  cuts a slow consumer at once.
 
 ### 5.8 Sessions and account security
 

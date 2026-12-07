@@ -395,6 +395,35 @@ struct Live<'a> {
     ws: &'a str,
 }
 
+/// Ends the socket with `code` after the frames already queued for it: a
+/// close asked for after a commit must not overtake the events of that
+/// commit (a client learns its grant or session ended before it is cut). The
+/// flush shares one write timeout, and a slow consumer (full queue) is cut
+/// at once.
+async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_seq: u64, code: u16) {
+    if code != parla_protocol::CLOSE_SLOW_CONSUMER {
+        let budget = out.write_timeout;
+        let flush = async {
+            while let Ok(item) = reg.rx.try_recv() {
+                if let Some(seq) = item.seq {
+                    if seq <= last_seq {
+                        continue;
+                    }
+                    last_seq = seq;
+                }
+                if !out.send(Message::Text(item.frame)).await {
+                    return false;
+                }
+            }
+            true
+        };
+        if !matches!(tokio::time::timeout(budget, flush).await, Ok(true)) {
+            return;
+        }
+    }
+    let _ = out.send(close(code)).await;
+}
+
 async fn live(
     out: &mut Out<'_>,
     reg: &mut Registration,
@@ -415,7 +444,7 @@ async fn live(
     loop {
         let requested = *reg.close.borrow();
         if let Some(code) = requested {
-            let _ = out.send(close(code)).await;
+            flush_then_close(out, reg, last_seq, code).await;
             return;
         }
         // The token's expiry is one more deadline of this socket (no tick).
