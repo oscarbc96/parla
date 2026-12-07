@@ -44,7 +44,7 @@ fn a_value_round_trips_through_session_storage() {
 }
 
 #[wasm_bindgen_test]
-async fn a_saved_secret_is_in_the_tab_and_reloads_without_its_access_token() {
+async fn a_saved_secret_is_stored_in_the_tab_without_its_access_token() {
     let key = WorkspaceKey::new("native", "w-round-trip");
     let saved = tokens();
     secrets().save(&key, &saved).await.unwrap();
@@ -64,7 +64,7 @@ async fn a_saved_secret_is_in_the_tab_and_reloads_without_its_access_token() {
 }
 
 #[wasm_bindgen_test]
-async fn signing_out_wipes_the_secret_and_the_account() {
+async fn deleting_the_secret_and_the_account_clears_the_tab() {
     let key = WorkspaceKey::new("native", "w-sign-out");
     let storage_key = "parla.native.secret.native.w-sign-out";
     let s = secrets();

@@ -10,8 +10,9 @@
 #
 # Chrome: CHROME=<path>, else the macOS app or the first of google-chrome,
 # chromium on PATH. chromedriver: CHROMEDRIVER=<path>, else the one on PATH,
-# else the GitHub runners' CHROMEWEBDRIVER directory, else mise's chromedriver
-# of Chrome's major version. No browser is downloaded by this script.
+# else the GitHub runners' CHROMEWEBDRIVER directory. Nothing is downloaded
+# unless PARLA_FETCH_CHROMEDRIVER=1, which installs mise's chromedriver of
+# Chrome's major version.
 #
 # Environment: CARGO_TARGET_DIR (default target/wasm-test).
 set -eu
@@ -20,7 +21,9 @@ WASM_BINDGEN=0.2.130 # the version in Cargo.lock
 TARGET=wasm32-unknown-unknown
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo"
-export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$repo/target/wasm-test}
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$repo/target/wasm-test}
+case $CARGO_TARGET_DIR in /*) ;; *) CARGO_TARGET_DIR=$repo/$CARGO_TARGET_DIR ;; esac
+export CARGO_TARGET_DIR
 
 # `crate[ extra cargo test flags]`, one cargo test per entry.
 specs='native_web --test it'
@@ -61,12 +64,12 @@ fi
 if [ -z "$driver" ] && [ -n "${CHROMEWEBDRIVER:-}" ] && [ -x "$CHROMEWEBDRIVER/chromedriver" ]; then
   driver=$CHROMEWEBDRIVER/chromedriver
 fi
-if [ -z "$driver" ]; then
-  say "no chromedriver on PATH; using mise's chromedriver $major"
-  driver=$(mise exec "chromedriver@$major" -- which chromedriver 2>/dev/null || true)
+if [ -z "$driver" ] && [ "${PARLA_FETCH_CHROMEDRIVER:-}" = 1 ]; then
+  say "no chromedriver on PATH; installing mise's chromedriver $major"
+  driver=$(mise exec "chromedriver@$major" -- which chromedriver || true)
 fi
 [ -n "$driver" ] && [ -x "$driver" ] ||
-  die "chromedriver not found; set CHROMEDRIVER=<path> or put chromedriver $major on PATH"
+  die "chromedriver not found; set CHROMEDRIVER=<path>, put chromedriver $major on PATH, or set PARLA_FETCH_CHROMEDRIVER=1 to install it through mise"
 dmajor=$(driver_major "$driver")
 [ "$dmajor" = "$major" ] || die "chromedriver ${dmajor:-?} does not match Chrome $major ($chrome, $driver)"
 say "Chrome $major ($chrome), chromedriver $driver"
@@ -76,6 +79,7 @@ export CHROMEDRIVER=$driver
 # itself adds --headless and --no-sandbox).
 caps=$CARGO_TARGET_DIR/webdriver.json
 mkdir -p "$CARGO_TARGET_DIR"
+case $chrome in *'"'* | *'\'*) die "the Chrome path must not contain a quote or a backslash: $chrome" ;; esac
 printf '{"goog:chromeOptions":{"binary":"%s"}}\n' "$chrome" >"$caps"
 export WASM_BINDGEN_TEST_WEBDRIVER_JSON=$caps
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
