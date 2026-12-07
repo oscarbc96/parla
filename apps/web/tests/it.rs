@@ -8,6 +8,8 @@ mod callback;
 mod root;
 mod route;
 mod session;
+mod settings_panel;
 mod shell;
 mod support;
 mod view;
+mod web_settings;
