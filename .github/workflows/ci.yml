@@ -202,7 +202,10 @@ jobs:
         with:
           rust: "true"
           rust-cache-key: web-build
-      - name: Build the browser app
+          rust-cache-web-call: "true"
+      # The app and the call module (apps/web/call, its own workspace); cargo deny
+      # runs for the app's workspace, the call module's and the upstream workers.
+      - name: Build the browser app and its call module
         run: mise run web:build
 
   # Visual and end-to-end tests: Metal on macOS, wgpu on Mesa's software

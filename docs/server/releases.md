@@ -46,9 +46,17 @@ The browser app (`apps/web`) is released on its own too.
   version); `mise run release:version-check -- web-vX.Y.Z` checks the tag
   against it.
 - Assets, published by `.github/workflows/release-web.yml`:
-  `parla-web-X.Y.Z.tar.gz` (the `apps/web/dist` build and the licence in a
-  `parla-web-X.Y.Z/` folder, reproducible), `parla-web-X.Y.Z.cdx.json` (SBOM)
-  and `SHA256SUMS`, with build provenance and SBOM attestations.
+  `parla-web-X.Y.Z.tar.gz` (the `apps/web/dist` build, with the call module in
+  `call/`, the licence and the third-party licence texts the call module's
+  upstream files need (`LICENSE-videocall-rs-Apache-2.0`,
+  `LICENSE-videocall-rs-MIT`, `LICENSE-neteq-WebRTC`, copied from the pinned
+  upstream checkout) in a `parla-web-X.Y.Z/` folder, reproducible),
+  `parla-web-X.Y.Z.cdx.json` (one SBOM of the app's and the call module's
+  crates: `cargo cyclonedx` runs once per workspace and
+  `scripts/web/merge-sbom.ts` folds the two; the upstream worker crates built
+  from the pinned checkout, neteq and videocall-mic-encoder, are credited in
+  `NOTICE`, not listed) and `SHA256SUMS`, with build provenance and SBOM
+  attestations.
 - Verify: `shasum -a 256 -c SHA256SUMS` and
   `gh attestation verify parla-web-X.Y.Z.tar.gz --repo oscarbc96/parla`.
 - Never marked latest, like the server's: only desktop releases are.

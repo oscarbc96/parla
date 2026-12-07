@@ -116,9 +116,24 @@ account may hold private data: keep them local, never commit or attach them.
 `apps/web/dist` (gitignored; needs the `wasm32-unknown-unknown` target, and
 `wasm-bindgen` and `binaryen` come from mise). `mise run web:serve` builds it
 and runs Parla Server with `--features web-client` on `127.0.0.1:8085`; open
-http://127.0.0.1:8085/app/. Re-run it after a change: the server embeds the dist
+http://127.0.0.1:8085/app/. `web:build`, and so `web:serve`, needs network
+on the first run: it fetches the pinned upstream videocall client (a GitHub
+fetch and its crates.io package, into the gitignored `apps/web/call/.upstream`)
+for the call module; later runs reuse it. Re-run it after a change: the server embeds the dist
 when it compiles. `mise run web:check` checks the shared crates for wasm32.
-The shell has no provider wiring yet.
+
+`apps/web/call` is the call module (package `parla_web_call`): the browser videocall
+glue on the shared guest logic (`crates/providers/native/call_guest`), built by the same
+`mise run web:build` into `apps/web/dist/call` (content-hashed assets, three upstream
+workers and the microphone encoder worklet), a separate wasm file the GPUI app never
+links. It is its own cargo workspace, outside the root one, with its own `Cargo.lock` and
+`deny.toml`, because its `[patch.crates-io]` points at the upstream `videocall-client`
+the build script fetches at a pinned tag and patches (`apps/web/call/patches`) into
+`apps/web/call/.upstream` (gitignored). Run `mise run web:call-prepare` once before a
+plain cargo command in `apps/web/call` (`cargo check --target wasm32-unknown-unknown`).
+The build needs network the first time, runs `cargo deny` for the module and the workers,
+and fails over the `web.call.*` ceilings in `apps/web/tests/perf_budget.toml`.
+`apps/server/guest-page` builds the same glue until it is removed.
 
 Screenshots of the browser app (evidence for UI changes in `apps/web`): run
 `mise run web:build`, then `mise run web:shots`. It writes PNGs to
@@ -355,11 +370,12 @@ the "latest" release the desktop updater reads (it ignores `server-v*` tags).
 The browser app (`apps/web`) works the same way, with `web-vX.Y.Z` and its version
 in `apps/web/version.txt`. `apps/web/inputs.sha256` stamps what the wasm build
 compiles outside `apps/web`, derived from `cargo metadata` (the workspace crates
-`parla_web` depends on, their locked third-party crates, assets, tokens, the
-build script), so a change to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
+`parla_web` depends on, their locked third-party crates, the path dependencies of
+`apps/web/call`, assets, tokens, the build script), so a change to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
 `web-v*` tag (the `release-web` environment admits only `web-v*`): it builds with
-`mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`),
-and publishes it with its SBOM, `SHA256SUMS` and attestations, never as latest.
+`mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`, with the call
+module's upstream licence texts),
+and publishes it with its SBOM (the app's and the call module's crates), `SHA256SUMS` and attestations, never as latest.
 The stamp only lets release-please see the change: a release is still cut only for
 a releasable commit type (the visible `changelog-sections` of
 `release-please-config.json`: `feat`, `fix`, `perf`, `docs`, `revert`, or any

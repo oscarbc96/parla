@@ -244,6 +244,18 @@ impl WebSession {
                 })
                 .detach();
             }
+            // The outbox's one-shot retry after a network failure while the
+            // socket is up; a drop is retried by the next `Connected`.
+            Effect::RetryOutbox { after_secs } => {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(u64::from(after_secs)))
+                        .await;
+                    this.update(cx, |s, cx| s.apply(Input::OutboxRetry, cx))
+                        .ok();
+                })
+                .detach();
+            }
             Effect::MarkRead { conversation, ts } => {
                 let p = self.provider.clone();
                 cx.spawn(async move |_, _| {
@@ -407,6 +419,12 @@ impl TimelineSource for WebSession {
     }
     fn load_older(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.load_older_page(c, cx));
+    }
+    fn retry_send(&mut self, id: ClientMsgId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::Retry(id), cx));
+    }
+    fn discard_send(&mut self, id: ClientMsgId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::Discard(id), cx));
     }
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App) {
         self.call(cx, move |p| {

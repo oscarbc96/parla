@@ -90,6 +90,22 @@ Nothing in the dependency tree is GPL-only, AGPL or SSPL: self_cell offers
 Apache-2.0 and r-efi offers MIT/Apache-2.0 alternatives, and Parla uses
 those.
 
+The browser app's call module (apps/web/call, and the guest page it was copied
+from) is built on videocall-rs by security-union
+(https://github.com/security-union/videocall-rs), revision
+8011b395d598a78c14efe791190aa906ae675c17 (tag videocall-client-v6.0.1): the
+videocall-client crate, patched by apps/web/call/patches (the frame encryption
+hook), and the crates it builds into the call workers, videocall-codecs,
+videocall-diagnostics, videocall-rate-control, videocall-transport,
+videocall-types and videocall-mic-encoder, all MIT OR Apache-2.0; and neteq,
+a port of the WebRTC NetEq jitter buffer, (MIT OR Apache-2.0) AND
+BSD-3-Clause (the WebRTC BSD-3-Clause licence and additional IP rights grant,
+Copyright (c) 2011, The WebRTC project authors). The release archive ships
+upstream's own worker and worklet files (mic_encoder_worklet.js and
+track-processor.js verbatim) and the licence texts, copied from the pinned
+upstream checkout: LICENSE-videocall-rs-Apache-2.0, LICENSE-videocall-rs-MIT
+and LICENSE-neteq-WebRTC, next to LICENSE.
+
 crates/core/chime_signal vendors the Apache-2.0 Chime signalling protobuf from
 aws/amazon-chime-sdk-js; see crates/core/chime_signal/NOTICE. The text system in
 ui_testing is ported from gpui-ce under Apache-2.0; see
