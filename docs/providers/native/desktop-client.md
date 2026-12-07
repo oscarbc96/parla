@@ -149,6 +149,17 @@ With capability `call_webinars` (protocol section 9.5.5; design doc
 `docs/specs/2026-11-29-call-webinars-design.md`) a channel's call can be a
 webinar: hosts and panelists on a stage, attendees in an audience.
 
+- The app side of that module is `apps/web/src/call_module.rs` (the `CallPort`,
+  loaded lazily through `globalThis.parlaCall.load()`, which `boot.js` builds
+  from the `parla-call-js` and `parla-call-wasm` metas that `build.sh` fills)
+  and the pure mapping in `call_bridge.rs`: the host callbacks answer from the
+  provider's `CallKeyDelivery`, `rejoin` from `relay_call_join`, the module's
+  state becomes `CallReport`s and a callback of an old `CallId` is ignored. A
+  module that cannot load reports `Unavailable`; the session then opens the
+  provider's `huddle_url` in a new tab, or fails the call. The video is a
+  `.call-stage` element the port adds over the canvas and removes on leave.
+  The `/app/` policy gains the relay's WebTransport address and `mediastream:`
+  only (no `blob:` script).
 - Starting is the same `POST /conversations/{c}/calls` with a `webinar`
   object (`start_webinar`); joining a conversation whose call is a webinar
   is the ordinary join (`relay_call_join`). The join answer's `role`

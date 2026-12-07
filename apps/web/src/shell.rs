@@ -376,15 +376,19 @@ impl Render for Shell {
         let main = match &self.pane {
             Some(p) => {
                 let s = self.session.read(cx);
+                // The Huddle button: Start where no call runs, Join where one
+                // does (nothing without a call port or while in the call).
+                let mut actions = HeaderActions::default();
+                if components::huddle_action(s, &p.conversation, cx).is_some() {
+                    let session = self.session.clone();
+                    actions.huddle = Some(std::rc::Rc::new(move |c, _, cx| {
+                        session.update(cx, |s, cx| {
+                            components::HuddleSource::join_huddle(s, c.clone(), cx)
+                        });
+                    }));
+                }
                 let header = s.state().conversations.get(&p.conversation).map(|c| {
-                    components::conversation_header(
-                        s,
-                        s.state(),
-                        c,
-                        &theme,
-                        &HeaderActions::default(),
-                        cx,
-                    )
+                    components::conversation_header(s, s.state(), c, &theme, &actions, cx)
                 });
                 main.children(header)
                     .children(call)

@@ -75,3 +75,23 @@ body {
 canvas {
   display: block;
 }
+
+/* The call's video: one stage over the app, owned by the call port and removed
+   when the call ends. The module draws its canvases inside it. */
+.call-stage {
+  position: fixed;
+  right: 16px;
+  bottom: 128px;
+  width: min(480px, calc(100vw - 32px));
+  height: min(270px, calc(100vh - 192px));
+  z-index: 10;
+  overflow: hidden;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+/* No video yet: nothing to show, but the box keeps its size for the layout. */
+.call-stage[data-tiles="0"] {
+  visibility: hidden;
+  pointer-events: none;
+}

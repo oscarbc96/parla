@@ -635,6 +635,14 @@ async fn the_client_page_is_served_with_a_strict_policy() {
         assert!(csp.contains(&format!("connect-src 'self' {ws}")), "{csp}");
         assert!(!csp.contains("unsafe-inline"), "{csp}");
         assert!(!csp.contains("unsafe-eval'") || csp.contains("wasm-unsafe-eval"));
+        // A call needs local media streams, and no script from a blob.
+        assert!(csp.contains("media-src 'self' blob: mediastream:"), "{csp}");
+        let script = csp
+            .split(';')
+            .find(|d| d.trim_start().starts_with("script-src"))
+            .unwrap_or_default();
+        assert!(!script.contains("blob:"), "{script}");
+        assert_eq!(header(&r, "cross-origin-embedder-policy"), "");
         assert_eq!(header(&r, "cross-origin-opener-policy"), "same-origin");
         assert_eq!(header(&r, "referrer-policy"), "no-referrer");
         assert_eq!(header(&r, "x-content-type-options"), "nosniff");

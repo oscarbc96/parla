@@ -181,19 +181,30 @@ pub fn available(st: &AppState) -> Option<&Arc<WebClient>> {
 
 /// The policy of the page and of its scripts: scripts and styles from this
 /// site only, WebAssembly allowed, connections to this site and its event
-/// socket (`'self'` does not cover `ws:` everywhere), nothing that frames or
-/// submits.
+/// socket (`'self'` does not cover `ws:` everywhere), the media relay's
+/// WebTransport address when it is on another origin (a call, which the lazy
+/// call module at `<prefix>/call/assets/` makes from the page), local media
+/// streams for the camera, nothing that frames or submits. No inline script,
+/// no `eval`, no `blob:` script.
 fn csp(st: &AppState, org: &str) -> String {
     let public = st.public_url(org);
     let origin = crate::features::origin_of(&public).unwrap_or_default();
     let ws = origin
         .replacen("https://", "wss://", 1)
         .replacen("http://", "ws://", 1);
+    let mut connect = format!("'self' {ws}");
+    if let Some(wt) = st
+        .features
+        .relay()
+        .and_then(|r| r.webtransport_base(&public))
+    {
+        connect.push_str(&format!(" {wt}/v1/media/"));
+    }
     format!(
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; \
-         style-src 'self'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob:; \
-         manifest-src 'self'; connect-src 'self' {ws}; frame-ancestors 'none'; \
-         form-action 'none'; base-uri 'none'"
+         style-src 'self'; img-src 'self' blob: data:; font-src 'self'; \
+         media-src 'self' blob: mediastream:; manifest-src 'self'; connect-src {connect}; \
+         frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
     )
 }
 

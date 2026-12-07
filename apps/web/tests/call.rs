@@ -232,6 +232,32 @@ fn join_asks_the_provider_and_hands_the_join_to_the_port(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn the_header_starts_a_call_where_none_runs(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    click(cx, "header-huddle");
+    // The provider's relay join starts the call when none runs.
+    assert!(
+        rig.fake
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::RelayCallJoin(k) if *k == cid("c1")))
+    );
+    assert_eq!(rig.port.joins.borrow().len(), 1);
+    report(&rig, cx, CallReport::Connected);
+    assert!(rig.shell.read_with(cx, |s, _| s.call_bar().is_some()));
+}
+
+#[gpui::test]
+fn without_a_port_the_header_offers_no_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, false);
+    open_c1(&rig, cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("header-huddle").is_none());
+    drop(rig);
+}
+
+#[gpui::test]
 fn leave_tells_port_and_provider(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     ring(&rig, cx);
@@ -575,6 +601,15 @@ fn a_second_ring_during_a_call_does_not_replace_the_call(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn the_call_bar_offers_a_camera_toggle_that_reaches_the_port(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    click(cx, "call-bar-camera-toggle");
+    assert_eq!(*rig.port.cameras.borrow(), vec![true]);
+}
+
+#[gpui::test]
 fn mic_and_camera_toggles_reach_the_port(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
@@ -658,4 +693,70 @@ fn a_call_answered_from_a_ring_knows_its_huddle(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(state(&rig, cx), CallState::Idle);
+}
+
+#[gpui::test]
+fn the_module_turning_media_off_by_itself_updates_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(
+        &rig,
+        cx,
+        CallReport::Media {
+            mic: false,
+            camera: true,
+        },
+    );
+    // Not in the call yet: nothing to change.
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+    report(&rig, cx, CallReport::Connected);
+    report(
+        &rig,
+        cx,
+        CallReport::Media {
+            mic: false,
+            camera: true,
+        },
+    );
+    assert!(matches!(
+        state(&rig, cx),
+        CallState::InCall {
+            mic: false,
+            camera: true,
+            ..
+        }
+    ));
+    // The port was not asked: it said it.
+    assert!(rig.port.mics.borrow().is_empty() && rig.port.cameras.borrow().is_empty());
+}
+
+#[gpui::test]
+fn an_unavailable_module_falls_back_to_the_huddle_page(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Unavailable);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://fake.example.test/huddle/c1")
+    );
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    assert_eq!(provider_left(&rig), 1);
+    // The port had nothing running: it is not told to leave.
+    assert!(left(&rig).is_empty());
+}
+
+#[gpui::test]
+fn a_report_posted_from_a_callback_reaches_the_session(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    let call = last_call(&rig);
+    let reporter = rig.port.reporter.borrow().clone().expect("bound");
+    // No app handle: what a browser callback has.
+    reporter.post(call, CallReport::Connected);
+    cx.run_until_parked();
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+    // An old call's post is dropped like its report.
+    reporter.post(CallId::new(999), CallReport::Ended);
+    cx.run_until_parked();
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
 }

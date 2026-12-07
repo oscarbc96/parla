@@ -133,6 +133,14 @@ Què cal saber quan la serveixes:
 - La Content-Security-Policy de la pàgina només permet scripts del servidor,
   cap script en línia, i connexions només a les rutes de convidat, al relé de
   mitjans i als seus propis recursos. No defineix ni envia cap galeta.
+- L'app del navegador (`/app/`) també s'uneix a trucades i n'inicia. Baixa el
+  mòdul de trucada de `/call/assets/` només quan algú s'hi uneix, així que res
+  no canvia per a un servidor que no serveix pàgina de trucada. La seva política
+  guanya només el que necessita una trucada: l'adreça WebTransport del relé
+  (`media.webtransport_url`) quan és en un altre origen, i fluxos de mitjans
+  locals per a la càmera. Continua sense permetre scripts en línia, `eval` ni
+  scripts `blob:`, i no envia capçaleres d'aïllament entre orígens. L'adreça
+  WebSocket del relé és la del mateix servidor, que l'app ja assoleix.
 - Navegadors: les versions actuals de Chrome, Edge, Brave i Safari. Quan falta
   una funció necessària del navegador, com a Firefox, la pàgina ho diu i demana
   un altre navegador. Sense WebTransport, fa servir WebSocket.

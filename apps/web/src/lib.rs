@@ -8,6 +8,7 @@ i18n::namespace!("web");
 
 mod address;
 mod call;
+pub mod call_bridge;
 mod callback;
 mod config;
 mod root;
@@ -18,6 +19,8 @@ mod sign_in;
 
 #[cfg(target_arch = "wasm32")]
 mod boot;
+#[cfg(target_arch = "wasm32")]
+mod call_module;
 
 pub use address::{AddressError, normalise_server_address};
 pub use call::{CallId, CallPort, CallReport, CallReporter, CallState, SharedPort};

@@ -130,6 +130,15 @@ Qué debes saber al servirla:
 - La Content-Security-Policy de la página solo permite scripts del servidor,
   ningún script en línea, y conexiones solo a las rutas de invitado, al relé de
   medios y a sus propios recursos. No define ni envía ninguna cookie.
+- La app del navegador (`/app/`) también se une a llamadas y las inicia. Descarga
+  el módulo de llamada de `/call/assets/` solo cuando alguien se une, así que
+  nada cambia para un servidor que no sirve página de llamada. Su política
+  gana solo lo que necesita una llamada: la dirección WebTransport del relé
+  (`media.webtransport_url`) cuando está en otro origen, y flujos de medios
+  locales para la cámara. Sigue sin permitir scripts en línea, `eval` ni
+  scripts `blob:`, y no envía cabeceras de aislamiento entre orígenes. La
+  dirección WebSocket del relé es la del propio servidor, que la app ya
+  alcanza.
 - Navegadores: versiones actuales de Chrome, Edge, Brave y Safari. Cuando falta
   una función del navegador necesaria, como en Firefox, la página lo indica y
   pide otro navegador. Sin WebTransport usa WebSocket.

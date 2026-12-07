@@ -6,7 +6,7 @@ description: "Fes servir Parla al navegador, servit pel teu Parla Server a /app/
 L'app web és Parla en una pestanya del navegador. Fa servir les mateixes
 pantalles, temes i traduccions que l'app d'escriptori, dibuixades en un llenç
 amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: pots iniciar la sessió, llegir els teus canals i enviar
-missatges. Els fils, els fitxers, les trucades i la cerca encara no són al navegador.
+missatges. Els fils, els fitxers i la cerca encara no són al navegador; les trucades funcionen de manera bàsica (a sota).
 
 ## Obre-la
 
@@ -47,6 +47,27 @@ marca com a fallit i ofereix **Torna-ho a provar** i **Elimina**.
 El botó d'adjuntar, enganxar imatges, gravar clips i **Obre a l'editor**
 requereixen un sistema de fitxers, així que l'aplicació web els deixa fora per
 ara.
+
+## Trucades
+
+Inicia una trucada, o uneix-te a la que està en curs, amb el botó Huddle de la
+capçalera de la conversa; la barra de trucada té els botons de micròfon,
+càmera i Surt. La trucada va xifrada d'extrem a extrem, igual que la de l'app
+d'escriptori: el navegador crea la seva pròpia clau de trucada i el servidor
+només retransmet el que no pot llegir. Tens una zona de vídeo amb la càmera de
+tothom i els interruptors de micròfon i càmera. Compartir pantalla encara no és
+al navegador.
+
+La part de Parla que gestiona les trucades és una baixada a part. El navegador
+la baixa la primera vegada que t'uneixes a una trucada, no en obrir l'app, així
+que l'app arrenca igual de ràpid i una pestanya que mai no truca no la baixa.
+
+Si aquesta baixada falla, o el navegador no té el que necessita una trucada
+(una API de micròfon o WebAssembly), Parla obre en una pestanya nova la pàgina
+de trucada del mateix proveïdor si en té. Si no en té, la barra de trucada diu
+que no s'ha pogut iniciar. Si el navegador rebutja el micròfon o la càmera, ell
+queda apagat i la trucada continua. Administradors del servidor: mira
+[Trucades](/parla/docs/server/calls/) per als orígens que ha d'assolir un navegador.
 
 ## Prova-la en local
 

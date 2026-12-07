@@ -9,6 +9,9 @@
 <!-- Worker addresses the upstream library reads from the page. -->
 <link id="neteq-worker" href="{{neteq_worker_loader.js}}">
 <link id="codecs-worker" href="{{worker_decoder_loader.js}}">
+<!-- The playback worklet's file (the patched library adds it as a module from
+     this address; a Blob would need `blob:` in the policy). -->
+<link id="pcm-worklet" href="{{pcm_player_worklet.js}}">
 <!-- Capture polyfill for Safari; a classic script on purpose (it starts its
      worker from its own address). -->
 <script id="track-processor" src="{{track-processor.js}}"></script>

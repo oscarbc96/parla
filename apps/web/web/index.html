@@ -10,6 +10,14 @@
     <meta name="parla-fonts" content="@FONTS@" />
     <meta name="parla-js" content="@PATH@assets/@JS@" />
     <meta name="parla-wasm" content="@PATH@assets/@WASM@" />
+    <!-- The call module (the server serves it under <prefix>/call/assets/): boot.js
+         imports it when a call is first joined, never before. No preload on purpose. -->
+    <meta name="parla-call-js" content="@PATH@../call/assets/@CALLJS@" />
+    <meta name="parla-call-wasm" content="@PATH@../call/assets/@CALLWASM@" />
+    <meta name="parla-call-neteq-worker" content="@PATH@../call/assets/@CALLNETEQ@" />
+    <meta name="parla-call-codecs-worker" content="@PATH@../call/assets/@CALLCODECS@" />
+    <meta name="parla-call-pcm-worklet" content="@PATH@../call/assets/@CALLPCM@" />
+    <meta name="parla-call-track-processor" content="@PATH@../call/assets/@CALLTP@" />
     <title>Parla</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="@PATH@assets/@CSS@" />

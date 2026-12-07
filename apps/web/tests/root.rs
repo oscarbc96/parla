@@ -299,6 +299,7 @@ fn the_providers_encoder_reaches_the_composer(cx: &mut TestAppContext) {
         gpui::Task::ready(Ok(parla_web::Started {
             provider: fake(),
             encoder: Arc::new(Bracket),
+            port: None,
         }))
     });
     let (root, cx) = cx.add_window_view(|_, cx| WebRoot::new(config, flow(kv), starter, cx));

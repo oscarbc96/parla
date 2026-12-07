@@ -8028,6 +8028,7 @@ dependencies = [
 name = "parla_web"
 version = "0.0.7"
 dependencies = [
+ "base64 0.22.1",
  "components",
  "domain",
  "futures",
@@ -8039,8 +8040,11 @@ dependencies = [
  "js-sys",
  "log",
  "native",
+ "native_call_member",
  "native_web",
+ "parla_protocol",
  "percent-encoding",
+ "serde",
  "serde_json",
  "settings",
  "themes",
@@ -8051,6 +8055,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "wiremock",
+ "zeroize",
 ]
 
 [[package]]

@@ -6,7 +6,7 @@ description: "Run Parla in the browser, served by your Parla Server at /app/. A 
 The web app is Parla in a browser tab. It uses the same screens, themes and
 translations as the desktop app, drawn on a canvas with WebGPU (or WebGL2 when
 WebGPU is missing). It is a **preview**: you can sign in, read your channels and send
-messages. Threads, files, calls and search are not in the browser yet.
+messages. Threads, files and search are not in the browser yet; calls work in a basic form (below).
 
 ## Open it
 
@@ -45,6 +45,27 @@ marked as failed and offers **Retry** and **Delete**.
 
 The attach button, pasting images, recording clips and **Open in editor** need
 a filesystem, so the browser app leaves them out for now.
+
+## Calls
+
+Start a call, or join the one that runs, with the Huddle button in the
+conversation header; the call bar then holds the microphone, camera and Leave
+buttons. The call is
+end-to-end encrypted, like the desktop app's: the browser makes its own call
+key and the server only relays what it cannot read. You get one video area
+with everyone's camera, and the microphone and camera toggles. Screen sharing
+is not in the browser yet.
+
+The part of Parla that runs calls is a separate download. The browser fetches
+it the first time you join a call, not when the app opens, so the app starts as
+fast as before and a tab that never calls never downloads it.
+
+If that download fails, or the browser lacks what a call needs (a microphone
+API or WebAssembly), Parla opens the provider's own call page in a new tab when
+it has one. If it has none, the call bar says the call could not start. If
+the browser refuses the microphone or camera, that one stays off and the call
+goes on. Server admins: see [Calls](/parla/docs/server/calls/) for the origins a
+browser needs to reach.
 
 ## Try it locally
 

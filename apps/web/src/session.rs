@@ -141,7 +141,7 @@ impl WebSession {
         let mut state = WorkspaceState::new(provider.workspace().clone(), WINDOW);
         state.caps = offered(provider.capabilities(), port.is_some());
         if let Some(p) = &port {
-            p.bind(CallReporter(cx.weak_entity()));
+            p.bind(CallReporter::new(cx));
         }
         let this = Self {
             this: cx.weak_entity(),
@@ -513,6 +513,31 @@ impl WebSession {
             }
             // The port ended it itself: it is not told again.
             CallReport::Ended => self.finish_call(false, cx),
+            CallReport::Media { mic, camera } => {
+                if let CallState::InCall {
+                    mic: m, camera: c, ..
+                } = &mut self.call
+                    && (*m, *c) != (mic, camera)
+                {
+                    (*m, *c) = (mic, camera);
+                    cx.notify();
+                }
+            }
+            // The in-page call cannot run here: the provider's own huddle page,
+            // if it has one, else the call fails like any other.
+            CallReport::Unavailable => {
+                match crate::call_bridge::fallback(self.provider.huddle_url(&c)) {
+                    crate::call_bridge::Fallback::Tab(url) => {
+                        log::debug!("the call module is unavailable: opening the huddle page");
+                        cx.open_url(&url);
+                        // The port never ran the call: only the provider is told.
+                        self.finish_call(false, cx);
+                    }
+                    crate::call_bridge::Fallback::Failed => {
+                        self.call_reported(call, CallReport::Failed(String::new()), cx)
+                    }
+                }
+            }
             CallReport::Failed(_) => {
                 // The text is the port's own; it is not logged here.
                 log::warn!("the call failed");
@@ -730,7 +755,15 @@ impl WebSession {
             show_window: false,
             people: Vec::new(),
             devices: None,
-            video: None,
+            video: Some(components::VideoControls {
+                camera: if matches!(&self.call, CallState::InCall { camera: true, .. }) {
+                    components::VideoControl::On
+                } else {
+                    components::VideoControl::Off
+                },
+                screen: components::VideoControl::Unavailable,
+                latest: None,
+            }),
             started,
             channel: conv.is_some_and(|c| c.kind == domain::ConversationKind::Channel),
             in_window: false,
@@ -928,10 +961,22 @@ impl components::HuddleSource for WebSession {
         self.state.members.get(u)
     }
     fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
-        self.defer_to(cx, move |s, cx| s.join(c, cx));
+        self.defer_to(cx, move |s, cx| {
+            let live = s.state.huddles.contains_key(&c)
+                || s.state.ring.as_ref().is_some_and(|r| r.conversation == c);
+            if live {
+                s.join(c, cx);
+            } else if s.caps.huddles {
+                // None runs here: the provider's relay join starts the call.
+                s.open_call(c, cx);
+            }
+        });
     }
-    // A huddle is joined where it runs; starting one is not offered yet. While
-    // a call runs (or joins) no other Join is offered: one call at a time.
+    fn can_start_huddle(&self) -> bool {
+        self.caps.huddles
+    }
+    // While a call runs (or joins) no other Join or Start is offered: one call
+    // at a time.
     fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
         self.call.active().is_some()
     }
