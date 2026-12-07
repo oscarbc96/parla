@@ -200,8 +200,8 @@ pub fn backoff(attempt: u32, jitter: f64) -> Duration {
 }
 
 fn jitter_sample(attempt: u32) -> f64 {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
     f64::from(nanos.wrapping_mul(2_654_435_761).wrapping_add(attempt) % 1000) / 1000.0
 }
