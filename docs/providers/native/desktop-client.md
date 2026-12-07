@@ -104,8 +104,44 @@ nothing below that names them is built. What is built, and where:
   inputs. Webinars are not covered yet: the engine adds an attendee's key
   package only when `Config::webinar` is set, and without a roster entry for the
   attendee the roster check removes the leaf after five seconds, so the attendee
-  rule below is not implemented in this crate. The desktop call engine and the
-  browser app will drive it; neither does yet.
+  rule below is not implemented in this crate. The desktop call engine will
+  drive it; it does not yet.
+- The member driver seam. `native_call_member::port` is the IO-free adapter a
+  host puts around the engine: `Host` is what the host tells it (the HTTP
+  answers as `status` and body, event socket frames, wake, retry, leave) and
+  `Action` is what the host does, in order (`Request`, `ResetKeys`,
+  `InstallKeys`, `Wake`, `Notice`). A `Keys` effect followed by a `ClearKeys`
+  in one batch is dropped, so a stale epoch is never installed. `wire` maps the
+  HTTP answers (a `409` carries the server's epoch in `detail.epoch`) to the
+  engine's inputs and failures. The provider's `Delivery` uses the same
+  mapping, so a taken claim and a lost commit race carry the server's real
+  epoch, and a failed key request is a `domain::KeyFailure` (transient,
+  rate limited with the server's wait, or permanent) instead of a bare error.
+- The browser app drives it in the call module (`apps/web/call/src/web/member.rs`,
+  export `memberStart(cfg, host)`). The host (the app) keeps the access token and
+  makes every request; the module only sees JSON bodies and `{ status, body }`
+  answers (`claimGroup`, `sendKeyPackage`, `sendCommit`, `commitsAfter`),
+  asks `rejoin` for fresh media transports (their tickets are single use) and
+  reports a JSON state through `onState`. The device key crosses once, as 32
+  bytes zeroed after the copy. Keys go to `FrameKeys::install` and the packets
+  it releases to `deliver_media`; `ClearKeys` is `FrameKeys::reset`. The module is
+  glue: every decision is `native_call_member::driver` (IO-free, tested on the
+  host in `tests/driver.rs`). Each host request has a deadline (20 s) and then
+  counts as a dropped connection, so a promise that never settles cannot hold the
+  engine's in-flight state; a `rejoin` that never answers fails the media link,
+  which Retry leaves. Rejoins are spaced (at once, then 2 s, 4 s) and the count
+  starts over only after the media stayed up 30 s; after three the link fails.
+  Retry goes to what failed: the media reconnects alone, the engine gets
+  `Host::Retry` only when it is failed, removed, or active with keys that did not install
+  (it joins the group again for a new Welcome). After `leave` every call is a
+  no-op. The host is called (`onState`, `setMedia`) only from a task of its own,
+  so it may call `leave` or `setMic` from them; `retry_at_ms` in the state is an
+  absolute time (ms since 1970). Timers: one wake-up for the driver (the engine's
+  deadline, a request's, the rejoin's), the frame keys' one deadline, the connect
+  wait and, only while the media is up, the one second tick; all end on `leave`,
+  and nothing runs while idle. Mic and camera only (no screen
+  share); remote video paints into canvases placed by `layout(rects)`. It needs
+  no `SharedArrayBuffer`, so no cross-origin isolation headers.
 
 ### Webinars
 

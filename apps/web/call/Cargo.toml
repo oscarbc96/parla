@@ -31,6 +31,11 @@ crate-type = ["cdylib", "rlib"]
 # check), shared with the browser app; re-exported from `src/lib.rs`.
 native_call_guest = { path = "../../../crates/providers/native/call_guest" }
 parla_protocol = { path = "../../../crates/core/protocol" }
+# The member side: the engine behind its host seam, and the key types it takes.
+native_call_member = { path = "../../../crates/providers/native/call_member" }
+parla_call_crypto = { path = "../../../crates/core/call_crypto" }
+# The device key's seed is zeroed once copied.
+zeroize = "1"
 # The wire types the relay pins.
 videocall-types = "=8.0.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -62,6 +67,7 @@ web-sys = { version = "=0.3.107", features = [
   "CloseEvent",
   "Document",
   "DomTokenList",
+  "CssStyleDeclaration",
   "Element",
   "Event",
   "EventTarget",

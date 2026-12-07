@@ -124,6 +124,11 @@
           "type": "toml",
           "path": "/apps/web/call/Cargo.lock",
           "jsonpath": "$.package[?(@.name.value == 'native_call_guest')].version"
+        },
+        {
+          "type": "toml",
+          "path": "/apps/web/call/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'native_call_member')].version"
         }
       ]
     },

@@ -56,6 +56,8 @@ base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
 # The call identity key's public half (an Ed25519 key, call E2EE).
 parla_call_crypto = { path = "../../../core/call_crypto" }
+# The member engine's mapping of the server's answers (epochs, refusals) for the key delivery.
+native_call_member = { path = "../call_member" }
 
 # The browser's `crypto.getRandomValues`.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
