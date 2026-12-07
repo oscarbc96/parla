@@ -20,7 +20,7 @@ use parla_web::call_bridge::{
     event_frame, fallback, key_package_answer, layout_json, module_config, parse_commit,
     parse_key_package, rejoin_body,
 };
-use parla_web::{CallId, CallReport};
+use parla_web::{CallId, CallReport, VideoTile};
 use zeroize::Zeroizing;
 
 fn state(e2ee: &str, media: &str, mic: bool, camera: bool) -> String {
@@ -463,9 +463,9 @@ fn a_rejoin_answers_fresh_transports() {
 }
 
 #[test]
-fn the_stage_lays_out_tiles_in_a_grid() {
-    let rects = |ids: &[&str], w, h| -> Vec<(String, f64, f64, f64, f64)> {
-        let v: serde_json::Value = serde_json::from_str(&layout_json(ids, w, h)).unwrap();
+fn the_stage_lays_out_tiles_in_one_row_with_a_gap() {
+    let rects = |ids: &[&str], w, h, gap, max| -> Vec<(String, f64, f64, f64, f64)> {
+        let v: serde_json::Value = serde_json::from_str(&layout_json(ids, w, h, gap, max)).unwrap();
         v.as_array()
             .unwrap()
             .iter()
@@ -480,19 +480,48 @@ fn the_stage_lays_out_tiles_in_a_grid() {
             })
             .collect()
     };
-    assert!(rects(&[], 400.0, 300.0).is_empty());
+    assert!(rects(&[], 400.0, 160.0, 8.0, 284.0).is_empty());
+    // One tile never grows past the tile width.
     assert_eq!(
-        rects(&["a"], 400.0, 300.0),
-        vec![("a".into(), 0.0, 0.0, 400.0, 300.0)]
+        rects(&["a"], 400.0, 160.0, 8.0, 284.0),
+        vec![("a".into(), 0.0, 0.0, 284.0, 160.0)]
     );
-    let two = rects(&["a", "b"], 400.0, 300.0);
-    assert_eq!(two[0], ("a".into(), 0.0, 0.0, 200.0, 300.0));
-    assert_eq!(two[1], ("b".into(), 200.0, 0.0, 200.0, 300.0));
-    let four = rects(&["a", "b", "c", "d"], 400.0, 300.0);
-    assert_eq!(four[3], ("d".into(), 200.0, 150.0, 200.0, 150.0));
-    // Three: two columns, the last row has one.
-    let three = rects(&["a", "b", "c"], 400.0, 300.0);
-    assert_eq!(three[2], ("c".into(), 0.0, 150.0, 200.0, 150.0));
-    // No room, nothing to lay out.
-    assert!(rects(&["a"], 0.0, 0.0).is_empty());
+    // Two share the row, a gap apart, up to the tile width each.
+    let two = rects(&["a", "b"], 400.0, 160.0, 8.0, 284.0);
+    assert_eq!(two[0], ("a".into(), 0.0, 0.0, 196.0, 160.0));
+    assert_eq!(two[1], ("b".into(), 204.0, 0.0, 196.0, 160.0));
+    // Many shrink to fit the row: the last one ends at the edge.
+    let four = rects(&["a", "b", "c", "d"], 400.0, 160.0, 8.0, 284.0);
+    assert_eq!(four[3], ("d".into(), 306.0, 0.0, 94.0, 160.0));
+    // No room (or not even a gap's worth), nothing to lay out.
+    assert!(rects(&["a"], 0.0, 0.0, 8.0, 284.0).is_empty());
+    assert!(rects(&["a"], 400.0, -3.0, 8.0, 284.0).is_empty());
+    assert!(rects(&["a", "b", "c"], 10.0, 160.0, 8.0, 284.0).is_empty());
+}
+
+#[test]
+fn the_tiles_name_whose_camera_they_are() {
+    let json = r#"{"e2ee":"active","epoch":1,"media":"up","mic":true,"camera":true,
+        "peers":[{"id":"s1","keys":"ok","video":true,"user":"u2"},
+                 {"id":"s2","keys":"ok","video":false,"user":"u3"},
+                 {"id":"s3","keys":"ok","video":true}]}"#;
+    let s = ModuleState::parse(json).unwrap();
+    assert_eq!(s.video_ids(), vec!["self", "s1", "s3"]);
+    assert_eq!(
+        s.video_tiles(),
+        vec![
+            VideoTile {
+                id: "self".into(),
+                user: None
+            },
+            VideoTile {
+                id: "s1".into(),
+                user: Some("u2".into())
+            },
+            VideoTile {
+                id: "s3".into(),
+                user: None
+            },
+        ]
+    );
 }

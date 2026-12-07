@@ -19,7 +19,7 @@ use settings::SidebarSettings;
 
 use futures::{FutureExt as _, StreamExt as _};
 
-use crate::call::{CallId, CallReport, CallReporter, CallState, SharedPort};
+use crate::call::{CallId, CallReport, CallReporter, CallState, SharedPort, StageRect, VideoTile};
 
 /// Messages asked for at a time.
 const HISTORY_PAGE: u32 = 50;
@@ -66,6 +66,11 @@ pub struct WebSession {
     call_id: Option<CallId>,
     /// The port was handed the call (so it is the port's to leave).
     handed: bool,
+    /// The video on the call's stage, one per tile; the shell reserves a row
+    /// for it while it is not empty.
+    call_video: Vec<VideoTile>,
+    /// Where the page was last told the video goes.
+    stage_rect: Option<StageRect>,
     /// The huddle the call joined, when the reducer knew it.
     call_huddle: Option<domain::HuddleId>,
     /// The huddle of the ring a join is answering, read before the reducer
@@ -161,6 +166,8 @@ impl WebSession {
             last_call: 0,
             call_id: None,
             handed: false,
+            call_video: Vec::new(),
+            stage_rect: None,
             call_huddle: None,
             answered_ring: None,
         };
@@ -514,6 +521,7 @@ impl WebSession {
             // The module ended it, but its mic, camera and stage live until the
             // port lets go: it is told too (teardown is idempotent).
             CallReport::Ended => self.finish_call(true, cx),
+            CallReport::Video(tiles) => self.set_video(tiles, cx),
             CallReport::Media { mic, camera } => {
                 if let CallState::InCall {
                     mic: m, camera: c, ..
@@ -556,6 +564,66 @@ impl WebSession {
         }
     }
 
+    /// The tiles on the call's stage: the shell reserves a row for them and
+    /// the page is told what to call each one.
+    fn set_video(&mut self, tiles: Vec<VideoTile>, cx: &mut Context<Self>) {
+        if tiles == self.call_video {
+            return;
+        }
+        self.call_video = tiles;
+        if self.call_video.is_empty() {
+            self.stage_rect = None;
+            if let Some(p) = &self.port {
+                p.place_stage(None);
+            }
+        } else if let Some(p) = &self.port {
+            let l = i18n::gpui::localizer(cx);
+            let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
+            let labels: Vec<(String, String)> = self
+                .call_video
+                .iter()
+                .map(|t| {
+                    let name = t.user.as_deref().and_then(|u| {
+                        self.state
+                            .members
+                            .get(&UserId(u.into()))
+                            .and_then(components::best_name)
+                    });
+                    let label = match (t.id.as_str(), name) {
+                        ("self", _) => say("call-camera-self"),
+                        (_, Some(n)) => l
+                            .text(
+                                &i18n::LocalizedText::new("web", "call-camera-of")
+                                    .with("name", n.to_string()),
+                            )
+                            .into_owned(),
+                        _ => say("call-camera-peer"),
+                    };
+                    (t.id.clone(), label)
+                })
+                .collect();
+            p.describe_stage(&say("call-stage"), &labels);
+        }
+        cx.notify();
+    }
+
+    /// The tiles on the call's stage.
+    pub fn call_video(&self) -> &[VideoTile] {
+        &self.call_video
+    }
+
+    /// The shell reserved `rect` for the video: the page puts it there. Told
+    /// once per change, from painting, so it does not redraw anything.
+    pub fn place_stage(&mut self, rect: StageRect) {
+        if self.call_video.is_empty() || self.stage_rect == Some(rect) {
+            return;
+        }
+        self.stage_rect = Some(rect);
+        if let Some(p) = &self.port {
+            p.place_stage(Some(rect));
+        }
+    }
+
     fn tell_provider_left(&self, c: &ConversationId, cx: &mut Context<Self>) {
         let (p, c) = (self.provider.clone(), c.clone());
         cx.spawn(async move |_, _| {
@@ -586,6 +654,8 @@ impl WebSession {
         self.handed = false;
         self.call_id = None;
         self.call_huddle = None;
+        self.call_video.clear();
+        self.stage_rect = None;
     }
 
     /// The call is over on the port's side or its huddle ended: tells the

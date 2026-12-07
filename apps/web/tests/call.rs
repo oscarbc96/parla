@@ -10,7 +10,10 @@ use domain::{
     Capabilities, ChatProvider, ConversationKind, Huddle, HuddleId, ProviderEvent, RelayCallJoin,
 };
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use parla_web::{CallId, CallPort, CallReport, CallReporter, CallState, Route, Shell, WebSession};
+use parla_web::{
+    CallId, CallPort, CallReport, CallReporter, CallState, Route, Shell, StageRect, VideoTile,
+    WebSession,
+};
 
 #[derive(Default)]
 struct FakePort {
@@ -19,6 +22,8 @@ struct FakePort {
     mics: RefCell<Vec<bool>>,
     cameras: RefCell<Vec<bool>>,
     reporter: RefCell<Option<CallReporter>>,
+    stages: RefCell<Vec<Option<StageRect>>>,
+    described: RefCell<Vec<(String, Vec<(String, String)>)>>,
 }
 
 impl CallPort for FakePort {
@@ -38,6 +43,14 @@ impl CallPort for FakePort {
     }
     fn set_camera(&self, on: bool) {
         self.cameras.borrow_mut().push(on);
+    }
+    fn place_stage(&self, rect: Option<StageRect>) {
+        self.stages.borrow_mut().push(rect);
+    }
+    fn describe_stage(&self, stage: &str, tiles: &[(String, String)]) {
+        self.described
+            .borrow_mut()
+            .push((stage.to_owned(), tiles.to_vec()));
     }
 }
 
@@ -763,4 +776,169 @@ fn a_report_posted_from_a_callback_reaches_the_session(cx: &mut TestAppContext) 
     reporter.post(CallId::new(999), CallReport::Ended);
     cx.run_until_parked();
     assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+}
+
+// ------------------------------------------------------------- the video
+
+fn tile(id: &str, user: Option<&str>) -> VideoTile {
+    VideoTile {
+        id: id.into(),
+        user: user.map(Into::into),
+    }
+}
+
+fn video(rig: &Rig, cx: &mut VisualTestContext, tiles: Vec<VideoTile>) {
+    report(rig, cx, CallReport::Video(tiles));
+}
+
+/// The row the app reserves for the call's video, and the height the design
+/// gives it: a tile and the space around it.
+fn row_height(tile: gpui::Pixels) -> gpui::Pixels {
+    tile + themes::metrics::SPACE_4 * 2.0
+}
+
+fn in_call_with_row(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    (rig, cx)
+}
+
+#[gpui::test]
+fn the_app_reserves_a_row_only_while_there_is_video(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    assert!(cx.debug_bounds("call-stage-row").is_none());
+    assert!(rig.port.stages.borrow().is_empty());
+    video(&rig, cx, vec![tile("self", None)]);
+    let row = cx
+        .debug_bounds("call-stage-row")
+        .expect("a row for the video");
+    assert_eq!(
+        row.size.height,
+        row_height(themes::metrics::LAYOUT_VIDEO_TILE)
+    );
+    // Between the timeline and the composer: it never overlaps either.
+    let timeline = cx.debug_bounds("main-timeline").expect("timeline");
+    let composer = cx.debug_bounds("main-composer").expect("composer");
+    assert!(timeline.bottom() <= row.top() && row.bottom() <= composer.top());
+    video(&rig, cx, vec![]);
+    assert!(cx.debug_bounds("call-stage-row").is_none());
+    assert_eq!(rig.port.stages.borrow().last(), Some(&None));
+}
+
+#[gpui::test]
+fn the_page_is_told_where_the_row_is(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    video(&rig, cx, vec![tile("self", None), tile("s1", Some("u2"))]);
+    cx.run_until_parked();
+    let slot = cx.debug_bounds("call-stage-slot").expect("the slot");
+    let told = rig
+        .port
+        .stages
+        .borrow()
+        .last()
+        .copied()
+        .flatten()
+        .expect("a rect");
+    assert_eq!(
+        told,
+        StageRect {
+            x: f32::from(slot.origin.x),
+            y: f32::from(slot.origin.y),
+            width: f32::from(slot.size.width),
+            height: f32::from(slot.size.height),
+        }
+    );
+    assert_eq!(slot.size.height, themes::metrics::LAYOUT_VIDEO_TILE);
+    // Drawing again says nothing new.
+    let n = rig.port.stages.borrow().len();
+    rig.shell.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(rig.port.stages.borrow().len(), n);
+}
+
+#[gpui::test]
+fn a_narrow_window_gets_a_smaller_strip(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    cx.simulate_resize(gpui::size(gpui::px(620.0), gpui::px(700.0)));
+    video(&rig, cx, vec![tile("self", None)]);
+    let row = cx.debug_bounds("call-stage-row").expect("row");
+    assert_eq!(
+        row.size.height,
+        row_height(themes::metrics::LAYOUT_VIDEO_STRIP_HEIGHT)
+    );
+    assert!(row.size.height > gpui::px(0.0));
+    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(700.0)));
+    cx.run_until_parked();
+    let row = cx.debug_bounds("call-stage-row").expect("row");
+    assert_eq!(
+        row.size.height,
+        row_height(themes::metrics::LAYOUT_VIDEO_TILE)
+    );
+}
+
+#[gpui::test]
+fn the_stage_and_each_tile_are_named_for_assistive_technology(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    video(
+        &rig,
+        cx,
+        vec![
+            tile("self", None),
+            tile("s1", Some("u2")),
+            tile("s2", Some("u-gone")),
+            tile("s3", None),
+        ],
+    );
+    let (stage, tiles) = rig
+        .port
+        .described
+        .borrow()
+        .last()
+        .cloned()
+        .expect("described");
+    assert_eq!(stage, "Call video");
+    assert_eq!(
+        tiles,
+        vec![
+            ("self".to_string(), "Your camera".to_string()),
+            ("s1".to_string(), "Ben's camera".to_string()),
+            ("s2".to_string(), "Participant's camera".to_string()),
+            ("s3".to_string(), "Participant's camera".to_string()),
+        ]
+    );
+}
+
+#[gpui::test]
+fn the_camera_control_says_what_it_will_do_and_screen_share_is_not_offered(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = in_call_with_row(cx);
+    let layout = |rig: &Rig, cx: &mut VisualTestContext| {
+        let model = rig
+            .session
+            .read_with(cx, |s, _| s.call_bar_model())
+            .expect("a bar");
+        cx.update(|_, cx| components::call_bar_layout(&model, cx))
+    };
+    let off = layout(&rig, cx).video.expect("video buttons");
+    assert_eq!(off.camera.label, "Start video");
+    assert!(off.camera.enabled && !off.camera.on);
+    // Not offered at all (hidden), so it has no control to press.
+    assert!(off.screen.hidden && !off.screen.enabled);
+    assert!(cx.debug_bounds("call-bar-screen-toggle").is_none());
+    click(cx, "call-bar-camera-toggle");
+    report(
+        &rig,
+        cx,
+        CallReport::Media {
+            mic: true,
+            camera: true,
+        },
+    );
+    let on = layout(&rig, cx).video.expect("video buttons");
+    assert_eq!(on.camera.label, "Stop video");
+    assert!(on.camera.on);
+    assert!(cx.debug_bounds("call-bar-screen-toggle").is_none());
 }

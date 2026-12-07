@@ -417,6 +417,9 @@ pub const LAYOUT_VIDEO_STRIP_HEIGHT: Pixels = px(63.0);
 /// Token `layout.video-screen-min`.
 pub const LAYOUT_VIDEO_SCREEN_MIN: Pixels = px(120.0);
 
+/// Token `layout.video-narrow-width`.
+pub const LAYOUT_VIDEO_NARROW_WIDTH: Pixels = px(640.0);
+
 /// Token `layout.call-window-width`.
 pub const LAYOUT_CALL_WINDOW_WIDTH: Pixels = px(960.0);
 

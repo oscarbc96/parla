@@ -1,4 +1,4 @@
-# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss
+# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
@@ -19,3 +19,7 @@ conversation-not-found = That conversation does not exist, or you are not a memb
 call-failed = The call could not start.
 call-interrupted = The call was interrupted.
 call-dismiss = Close
+call-stage = Call video
+call-camera-self = Your camera
+call-camera-of = { $name }'s camera
+call-camera-peer = Participant's camera

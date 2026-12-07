@@ -40,6 +40,29 @@ pub trait CallPort {
     fn leave(&self, conversation: &ConversationId);
     fn set_mic(&self, on: bool);
     fn set_camera(&self, on: bool);
+    /// Where the app reserved room for the call's video, in window pixels
+    /// (`None`: no room, show nothing). The page puts the video there.
+    fn place_stage(&self, _rect: Option<StageRect>) {}
+    /// What the video is called for assistive technology: the stage, and
+    /// each tile by its id (`self` or a peer's, as in [`VideoTile`]).
+    fn describe_stage(&self, _stage: &str, _tiles: &[(String, String)]) {}
+}
+
+/// The room the app reserves for the call's video, in window pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StageRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// One video on the stage: this device's own (`id` is `self`) or a peer's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoTile {
+    pub id: String,
+    /// The person behind a peer's device, when the module knows it.
+    pub user: Option<String>,
 }
 
 /// The shared handle to a port.
@@ -55,6 +78,8 @@ pub enum CallReport {
     /// The person's microphone or camera is not what the session thinks: the
     /// module turned one off itself (permission refused, device gone).
     Media { mic: bool, camera: bool },
+    /// The tiles on the stage changed (none: nothing to show).
+    Video(Vec<VideoTile>),
     /// The in-page call cannot run here (the module did not load, or the
     /// browser lacks what it needs): the session tries the provider's own
     /// huddle page before it fails.

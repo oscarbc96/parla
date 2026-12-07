@@ -24,7 +24,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, future_to_promise, spawn_local};
 
-use crate::call::{CallId, CallPort, CallReport, CallReporter};
+use crate::call::{CallId, CallPort, CallReport, CallReporter, StageRect};
 use crate::call_bridge::{self, Answer, Frame, StateRelay};
 
 /// One running call: everything the port must undo on leave.
@@ -41,6 +41,11 @@ struct Active {
     keep: Vec<Box<dyn Any>>,
     /// The ids the module last drew, for a relayout on resize.
     tiles: Vec<String>,
+    /// The room the app reserved for the video, when it has.
+    rect: Option<StageRect>,
+    /// What assistive technology reads: the stage, and each tile by its id.
+    stage_label: String,
+    labels: Vec<(String, String)>,
 }
 
 #[derive(Default)]
@@ -147,15 +152,92 @@ impl Inner {
         let (Some(member), Some(stage)) = (member, stage) else {
             return;
         };
-        // An empty stage stays invisible (it keeps its size for the layout).
+        // An empty stage, or one the app has not placed yet, stays hidden.
         let _ = stage.set_attribute("data-tiles", &ids.len().to_string());
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         let json = call_bridge::layout_json(
             &refs,
             f64::from(stage.client_width()),
             f64::from(stage.client_height()),
+            f64::from(f32::from(themes::metrics::SPACE_4)),
+            f64::from(f32::from(themes::metrics::LAYOUT_VIDEO_TILE_WIDTH)),
         );
         call_method(&member, "layout", &[str_js(&json)]);
+        self.apply_labels();
+    }
+
+    /// The app reserved `rect` (window pixels) for the video, or took it back.
+    fn place(&self, rect: Option<StageRect>) {
+        let stage = {
+            let mut g = self.active.borrow_mut();
+            let Some(a) = g.as_mut() else { return };
+            a.rect = rect;
+            a.stage.clone()
+        };
+        let Some(stage) = stage else { return };
+        let style = stage.style();
+        match rect {
+            Some(r) => {
+                for (k, v) in [
+                    ("--call-stage-x", r.x),
+                    ("--call-stage-y", r.y),
+                    ("--call-stage-w", r.width),
+                    ("--call-stage-h", r.height),
+                ] {
+                    let _ = style.set_property(k, &format!("{v}px"));
+                }
+                let _ = stage.set_attribute("data-placed", "");
+            }
+            None => {
+                let _ = stage.remove_attribute("data-placed");
+            }
+        }
+        self.relayout(None);
+    }
+
+    fn describe(&self, stage_label: &str, tiles: &[(String, String)]) {
+        if let Some(a) = self.active.borrow_mut().as_mut() {
+            a.stage_label = stage_label.to_owned();
+            a.labels = tiles.to_vec();
+        }
+        self.apply_labels();
+    }
+
+    /// Names the stage and each video for assistive technology: the module's
+    /// own elements (`...-self` and `...-v-<id>`), found by their ids.
+    fn apply_labels(&self) {
+        let (stage, label, labels) = {
+            let g = self.active.borrow();
+            let Some(a) = g.as_ref() else { return };
+            let Some(stage) = a.stage.clone() else { return };
+            (stage, a.stage_label.clone(), a.labels.clone())
+        };
+        if !label.is_empty() {
+            let _ = stage.set_attribute("aria-label", &label);
+        }
+        let Ok(found) = stage.query_selector_all("canvas, video") else {
+            return;
+        };
+        for i in 0..found.length() {
+            let Some(el) = found
+                .item(i)
+                .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+            else {
+                continue;
+            };
+            let id = el.id();
+            let name = labels.iter().find(|(tile, _)| {
+                if tile == "self" {
+                    id.ends_with("-self")
+                } else {
+                    id.ends_with(&format!("-v-{tile}"))
+                }
+            });
+            if let Some((_, name)) = name {
+                let _ = el.set_attribute("role", "img");
+                let _ = el.set_attribute("aria-label", name);
+            }
+        }
     }
 }
 
@@ -177,6 +259,9 @@ impl CallPort for ModulePort {
             resize: None,
             keep: Vec::new(),
             tiles: Vec::new(),
+            rect: None,
+            stage_label: String::new(),
+            labels: Vec::new(),
         });
         let inner = self.inner.clone();
         let provider = self.provider.clone();
@@ -226,6 +311,14 @@ impl CallPort for ModulePort {
         if let Some(m) = member {
             call_method(&m, "setCamera", &[JsValue::from_bool(on)]);
         }
+    }
+
+    fn place_stage(&self, rect: Option<StageRect>) {
+        self.inner.place(rect);
+    }
+
+    fn describe_stage(&self, stage: &str, tiles: &[(String, String)]) {
+        self.inner.describe(stage, tiles);
     }
 }
 
@@ -279,6 +372,12 @@ async fn start(
         .map_err(|_| Fail::Unavailable)?;
     stage.set_class_name("call-stage");
     let _ = stage.set_attribute("data-tiles", "0");
+    let _ = stage.set_attribute("role", "group");
+    // The tile corner comes from the design scale, not from the page's CSS.
+    let _ = stage.style().set_property(
+        "--call-tile-radius",
+        &format!("{}px", f32::from(themes::metrics::RADIUS_LG)),
+    );
     body.append_child(&stage).map_err(|_| Fail::Unavailable)?;
     if let Some(a) = inner.active.borrow_mut().as_mut() {
         a.stage = Some(stage.clone());
@@ -391,6 +490,7 @@ async fn start(
                 if let Some(state) = relay.on_state(&json) {
                     let ids: Vec<String> =
                         state.video_ids().into_iter().map(str::to_owned).collect();
+                    inner.post(call, CallReport::Video(state.video_tiles()));
                     // After this call returns: the module is not re-entered
                     // from inside its own notification.
                     let inner = inner.clone();
@@ -434,8 +534,7 @@ async fn start(
     let started = start_fn.call2(&JsValue::UNDEFINED, &cfg, &host);
     // Zeroed whether or not the module started.
     key.fill(0, 0, 32);
-    let member =
-        started.map_err(|_| Fail::Broken("the call module refused to start".into()))?;
+    let member = started.map_err(|_| Fail::Broken("the call module refused to start".into()))?;
 
     // Key events reach the module until the call ends.
     let (handle, registration) = AbortHandle::new_pair();

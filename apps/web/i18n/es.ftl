@@ -18,3 +18,7 @@ conversation-not-found = Esa conversación no existe, o no eres miembro de ella.
 call-failed = La llamada no pudo empezar.
 call-interrupted = La llamada se interrumpió.
 call-dismiss = Cerrar
+call-stage = Vídeo de la llamada
+call-camera-self = Tu cámara
+call-camera-of = Cámara de { $name }
+call-camera-peer = Cámara de un participante

@@ -76,22 +76,29 @@ canvas {
   display: block;
 }
 
-/* The call's video: one stage over the app, owned by the call port and removed
-   when the call ends. The module draws its canvases inside it. */
+/* The call's video: one stage, owned by the call port and removed when the
+   call ends. The app reserves a row for it between the timeline and the
+   composer and puts the stage on that row's rectangle (--call-stage-x, -y, -w
+   and -h, in window pixels), so it never covers text. The module draws its
+   tiles inside it, one row, gap and corner from the design scale. Hidden until
+   there is a tile and the app has placed it. */
 .call-stage {
   position: fixed;
-  right: 16px;
-  bottom: 128px;
-  width: min(480px, calc(100vw - 32px));
-  height: min(270px, calc(100vh - 192px));
-  z-index: 10;
+  left: var(--call-stage-x, 0);
+  top: var(--call-stage-y, 0);
+  width: var(--call-stage-w, 0);
+  height: max(var(--call-stage-h, 0px), 1px);
   overflow: hidden;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
 }
-/* No video yet: nothing to show, but the box keeps its size for the layout. */
-.call-stage[data-tiles="0"] {
-  visibility: hidden;
-  pointer-events: none;
+.call-stage[data-tiles="0"],
+.call-stage:not([data-placed]) {
+  display: none;
+}
+/* A tile is letterboxed on the call bar's dark ground in both appearances. */
+.call-stage canvas,
+.call-stage video {
+  box-sizing: border-box;
+  object-fit: contain;
+  background: var(--sb-bg);
+  border-radius: var(--call-tile-radius);
 }

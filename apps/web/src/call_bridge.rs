@@ -21,7 +21,7 @@ use domain::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::call::{CallId, CallReport};
+use crate::call::{CallId, CallReport, VideoTile};
 
 fn b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
@@ -42,6 +42,9 @@ pub struct PeerState {
     pub keys: String,
     #[serde(default)]
     pub video: bool,
+    /// The person behind the device (a user id), when the module knows it.
+    #[serde(default)]
+    pub user: Option<String>,
 }
 
 /// The module's state JSON (`onState`), the part the app reads. Fields it
@@ -87,6 +90,29 @@ impl ModuleState {
             ids.insert(0, "self");
         }
         ids
+    }
+
+    /// The same tiles with whose camera each is: `self` has no user.
+    pub fn video_tiles(&self) -> Vec<VideoTile> {
+        let mut tiles: Vec<VideoTile> = self
+            .peers
+            .iter()
+            .filter(|p| p.video)
+            .map(|p| VideoTile {
+                id: p.id.clone(),
+                user: p.user.clone().filter(|u| !u.is_empty()),
+            })
+            .collect();
+        if self.camera {
+            tiles.insert(
+                0,
+                VideoTile {
+                    id: "self".into(),
+                    user: None,
+                },
+            );
+        }
+        tiles
     }
 }
 
@@ -445,27 +471,29 @@ pub fn rejoin_body(join: &RelayCallJoin) -> Value {
 
 // ----------------------------------------------------------------- layout
 
-/// Where the video goes inside a stage of `width` x `height` CSS pixels: a
-/// grid, as many columns as the square root of the tiles (rounded up). The
-/// module's `layout` takes it as JSON; a tile not listed is hidden.
-pub fn layout_json(ids: &[&str], width: f64, height: f64) -> String {
-    if ids.is_empty() || width <= 0.0 || height <= 0.0 || width.is_nan() || height.is_nan() {
+/// Where the video goes inside a stage of `width` x `height` CSS pixels: one
+/// row, `gap` apart, each tile at most `max_width` wide (a tile is letterboxed
+/// by the page, so only its box is decided here). The module's `layout` takes
+/// it as JSON; a tile not listed is hidden.
+pub fn layout_json(ids: &[&str], width: f64, height: f64, gap: f64, max_width: f64) -> String {
+    if ids.is_empty() || !(width > 0.0 && height > 0.0) {
         return "[]".into();
     }
-    let n = ids.len();
-    let cols = (n as f64).sqrt().ceil() as usize;
-    let rows = n.div_ceil(cols);
-    let (w, h) = (width / cols as f64, height / rows as f64);
+    let n = ids.len() as f64;
+    let w = ((width - gap * (n - 1.0)) / n).min(max_width);
+    if !(w > 0.0) {
+        return "[]".into();
+    }
     let tiles: Vec<Value> = ids
         .iter()
         .enumerate()
         .map(|(i, id)| {
             json!({
                 "id": id,
-                "x": (i % cols) as f64 * w,
-                "y": (i / cols) as f64 * h,
+                "x": i as f64 * (w + gap),
+                "y": 0.0,
                 "width": w,
-                "height": h,
+                "height": height,
             })
         })
         .collect();

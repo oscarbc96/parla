@@ -151,7 +151,13 @@ provider's `CallKeyDelivery`, `rejoin` from `relay_call_join`, the module's
 state becomes `CallReport`s and a callback of an old `CallId` is ignored. A
 module that cannot load reports `Unavailable`; the session then opens the
 provider's `huddle_url` in a new tab, or fails the call. The video is a
-`.call-stage` element the port adds over the canvas and removes on leave.
+`.call-stage` element the port adds and removes on leave. It is not an overlay:
+while there are tiles the app reserves a row between the timeline and the
+composer (height from `layout.video-tile`, or `layout.video-strip-height` below
+`layout.video-narrow-width`), tells the port that row's rectangle from painting
+(`CallPort::place_stage`, once per change) and the port puts the stage on it
+through CSS custom properties. The stage is `role="group"` and each tile is
+named for its person (`describe_stage`); the tiles are one row, letterboxed.
 The `/app/` policy gains the relay's WebTransport origin (the operator's
 address reduced to https scheme, host and port) and nothing else (no `blob:`
 script, no `mediastream:`: streams are attached as objects).

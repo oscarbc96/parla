@@ -211,6 +211,7 @@
     "video-strip-width": { "$value": "112px", "$description": "Width of a camera tile in the strip beside a shared screen." },
     "video-strip-height": { "$value": "63px", "$description": "Height of a camera tile in the strip beside a shared screen (16:9)." },
     "video-screen-min": { "$value": "120px", "$description": "Minimum height of a shared screen in a window-filling video stage." },
+    "video-narrow-width": { "$value": "640px", "$description": "Window width below which the in-page call's video is one strip of small tiles (video-strip-height) instead of full tiles (video-tile)." },
     "call-window-width": { "$value": "960px", "$description": "Default width of the call window that shows a call's video." },
     "call-window-height": { "$value": "600px", "$description": "Default height of the call window that shows a call's video." },
     "call-window-min-width": { "$value": "480px", "$description": "Minimum call window width: a small camera grid and the controls." },
