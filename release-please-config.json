@@ -83,7 +83,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(!@.source)].version"
+          "jsonpath": "$.package[?(!@.source && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version"
         },
         {
           "type": "toml",
