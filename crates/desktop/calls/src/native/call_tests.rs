@@ -213,6 +213,9 @@ fn host_rtc(addr: SocketAddr) -> Rtc {
     rtc
 }
 
+/// Pictures between the host's keyframes (about a second at 15 fps).
+const HOST_GOP: u64 = 15;
+
 /// One section the host sends video on.
 struct HostSend {
     mid: Mid,
@@ -255,7 +258,10 @@ impl HostSend {
             return false;
         };
         let frame = crate::video::test_pattern(self.width, self.height, self.frames);
-        let keyframe = self.frames == 0;
+        // Like a real encoder, a keyframe every GOP: the first one can reach
+        // the client before the section is mapped to its tile (it is dropped
+        // then), and nothing else would let the tile start.
+        let keyframe = self.frames.is_multiple_of(HOST_GOP);
         let Ok(Some(encoded)) = self
             .encoder
             .encode(&frame, self.time * 1_000 / 90, keyframe)
@@ -397,7 +403,10 @@ async fn audio_host() -> AudioHost {
                             let send = sections.entry(*mid).or_insert_with(|| HostSend::new(*mid, id));
                             if send.id != id {
                                 // The section now carries another stream.
+                                let time = send.time;
                                 *send = HostSend::new(*mid, id);
+                                // Same SSRC, so the RTP clock keeps running.
+                                send.time = time;
                             }
                             send.write(&mut rtc, now);
                         }
