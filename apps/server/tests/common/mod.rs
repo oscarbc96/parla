@@ -196,3 +196,15 @@ pub fn role_path(conv: &str, user: &str) -> String {
 pub fn policy_of(e: &ErrorBody) -> &str {
     e.error.detail["policy"].as_str().unwrap_or_default()
 }
+
+/// A stub browser bundle with a call module (the guest join page, S 8.6.10),
+/// for tests that need guest links on: the page is a placeholder.
+pub fn call_client() -> Arc<parla_server::web_client::WebClient> {
+    Arc::new(
+        parla_server::web_client::WebClient::from_files([
+            ("index.html".to_owned(), b"<!doctype html>app".to_vec()),
+            ("call/index.html".to_owned(), b"<!doctype html>".to_vec()),
+        ])
+        .expect("a bundle with a call module"),
+    )
+}

@@ -844,18 +844,6 @@ describe("server release", () => {
       });
     }
   });
-  test("the desktop release also bumps the workspace-versioned entries in the guest page lock", () => {
-    const files = config.packages["."]["extra-files"];
-    const lock = Bun.TOML.parse(read("apps/server/guest-page/Cargo.lock")) as any;
-    for (const name of ["parla_protocol", "parla_call_crypto", "native_call_guest"]) {
-      expect(files).toContainEqual({
-        type: "toml",
-        path: "/apps/server/guest-page/Cargo.lock",
-        jsonpath: `$.package[?(@.name.value == '${name}')].version`,
-      });
-      expect(lock.package.some((p: any) => p.name === name), name).toBe(true);
-    }
-  });
   test("release.yml dispatches release-server.yml only on the server's own tag", () => {
     const rel = workflow("release.yml");
     expect(rel).toContain('select(. == "apps/server")');
@@ -917,7 +905,9 @@ describe("server release", () => {
       expect(up.with.name).toBe("release-server-web");
       // The publish job downloads only the per-target artifacts.
       expect("release-server-web").not.toMatch(/^release-server-.*-linux-gnu$/);
-      expect(wf.jobs.build.needs).toEqual(["guest-page", "web"]);
+      expect(wf.jobs.build.needs).toBe("web");
+      expect(wf.jobs["guest-page"]).toBeUndefined();
+      expect(JSON.stringify(wf)).not.toContain("guest-page");
     });
     test("every target gets the app, builds with it and proves it serves it", () => {
       const build = wf.jobs.build;
@@ -953,6 +943,14 @@ describe("server release", () => {
       expect(src).toContain("PARLA_RELEASE_BUILD");
       expect(src).toContain("rerun-if-env-changed=PARLA_RELEASE_BUILD");
       expect(src).toContain("cargo::warning=the web-client feature found no built client");
+      expect(src).toContain("nor guest call links");
+    });
+    test("build.rs fails the deprecated guest-page alias without a call module or with the old dist variable", () => {
+      const src = read("apps/server/build.rs");
+      expect(src).toContain("CARGO_FEATURE_GUEST_PAGE");
+      expect(src).toContain("rerun-if-env-changed=PARLA_GUEST_PAGE_DIST");
+      expect(src).toMatch(/PARLA_GUEST_PAGE_DIST is gone[^"]*mise run web:build[^"]*--features web-client/);
+      expect(src).toMatch(/guest-page feature needs the call module[^"]*has no call\/index\.html/);
     });
     const tmp = () => mkdtempSync(join(tmpdir(), "server-release-"));
     const dry = (env: Record<string, string>) => {
@@ -964,33 +962,36 @@ describe("server release", () => {
       });
       return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
     };
-    test("release.sh fails without the app build or its SBOM, and builds release with both", () => {
+    test("release.sh fails without the app build, its call module or its SBOM, and builds release with all", () => {
       const dir = tmp();
-      const guest = join(dir, "guest");
       const web = join(dir, "web");
-      mkdirSync(guest, { recursive: true });
       mkdirSync(web, { recursive: true });
-      writeFileSync(join(guest, "index.html"), "x");
       const sbom = join(dir, "web.cdx.json");
       writeFileSync(sbom, "{}");
-      const base = { PARLA_GUEST_PAGE_DIST: guest };
-      const noWeb = dry({ ...base, PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom });
+      const noWeb = dry({ PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom });
       expect(noWeb.code).toBe(1);
       expect(noWeb.err).toContain("no browser app build at " + web);
       writeFileSync(join(web, "index.html"), "x");
-      const noSbom = dry({ ...base, PARLA_WEB_DIST: web });
+      // The guest join page is the app's call module: a release without it fails.
+      const noCall = dry({ PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom });
+      expect(noCall.code).toBe(1);
+      expect(noCall.err).toContain("no call module in the browser app build at " + join(web, "call"));
+      mkdirSync(join(web, "call"), { recursive: true });
+      writeFileSync(join(web, "call/index.html"), "x");
+      const noSbom = dry({ PARLA_WEB_DIST: web });
       expect(noSbom.code).toBe(1);
       expect(noSbom.err).toContain("no browser app SBOM");
-      expect(dry({ ...base, PARLA_WEB_DIST: web, PARLA_WEB_SBOM: join(dir, "nope") }).code).toBe(1);
-      const ok = dry({ ...base, PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom });
+      expect(dry({ PARLA_WEB_DIST: web, PARLA_WEB_SBOM: join(dir, "nope") }).code).toBe(1);
+      const ok = dry({ PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom });
       expect(ok.code).toBe(0);
       expect(ok.out).toContain(`env PARLA_WEB_DIST=${web} PARLA_RELEASE_BUILD=1 cargo build --release --locked -p parla_server`);
-      expect(ok.out).toContain("--features guest-page");
+      expect(ok.out).toContain("--features web-client");
+      expect(ok.out).not.toContain("guest-page");
       expect(ok.out).toMatch(/LICENSE-parla-web/);
       expect(ok.out).toContain("parla-web.cdx.json");
     });
     test("release-smoke.sh passes for an archive whose server serves the app and fails otherwise", () => {
-      const run = (serves: boolean, withLicence = true) => {
+      const run = (serves: boolean, withLicence = true, withCall = true) => {
         const dir = tmp();
         const pkg = join(dir, "pkg/parla-server-1.0.0-x86_64-unknown-linux-gnu");
         mkdirSync(pkg, { recursive: true });
@@ -1005,6 +1006,9 @@ describe("server release", () => {
             if (!serves) return new Response("no", { status: 404 });
             if (p === "/app/") return new Response('<html><script src="assets/parla_web_bg-0123456789abcdef.wasm"></script>', { headers: { "content-type": "text/html" } });
             if (p === "/app/assets/parla_web_bg-0123456789abcdef.wasm") return new Response("w");
+            if (${withCall} && p.startsWith("/call/") && !p.startsWith("/call/assets/"))
+              return new Response('<script type="module" src="assets/main-0123456789abcdef.js"></script>', { headers: { "content-type": "text/html", "content-security-policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'" } });
+            if (${withCall} && p === "/call/assets/main-0123456789abcdef.js") return new Response("j");
             return new Response("no", { status: 404 });
           } });`;
         writeFileSync(join(pkg, "server.js"), js);
@@ -1028,6 +1032,9 @@ describe("server release", () => {
       const none = run(false);
       expect(none.code).toBe(1);
       expect(none.err).toContain("discovery does not advertise web_url");
+      const noCall = run(true, true, false);
+      expect(noCall.code).toBe(1);
+      expect(noCall.err).toContain("GET /call/<code> answered 404");
       const noLicence = run(true, false);
       expect(noLicence.code).toBe(1);
       expect(noLicence.err).toContain("has no LICENSE-parla-web");

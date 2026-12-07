@@ -10,21 +10,19 @@ Parla Server is released on its own, separately from the desktop app.
   never replaces the desktop release as "latest". The desktop updater only
   considers `desktop-v*` tags.
 - A change to a path dependency of the server (`crates/core/protocol`,
-  `crates/core/call_crypto`, `crates/server/*`) or to `apps/server/guest-page` or its
-  shared logic crate (`crates/providers/native/call_guest`) changes
+  `crates/core/call_crypto`, `crates/server/*`) changes
   `apps/server/inputs.sha256`, which makes release-please see a change under
   `apps/server`. The `Stamps` workflow writes it on main after the merge (see
   below); a pull request does not edit or check it.
 - The `release-server` GitHub environment admits only `server-v*` tags.
-- The archives embed the browser app (`--features guest-page` implies
-  `web-client`), including its call module (`apps/web/dist/call`), from which
-  the server serves guest call links; the standalone guest page is only the
-  fallback for a bundle without it. `release-server.yml` builds `apps/web/dist` once in its `web`
+- The archives embed the browser app (`--features web-client`), including its
+  call module (`apps/web/dist/call`), from which the server serves guest call
+  links. `release-server.yml` builds `apps/web/dist` once in its `web`
   job from the tag's own commit (`mise run web:build`, with the app's own
   `apps/web/version.txt` stamped in) and hands it, with the app's CycloneDX SBOM
   from `mise run release:web`, to the build job of each target
   (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `scripts/server/release.sh` fails when
-  `index.html` or the SBOM is missing and sets `PARLA_RELEASE_BUILD=1`, which makes
+  `index.html`, `call/index.html` or the SBOM is missing and sets `PARLA_RELEASE_BUILD=1`, which makes
   `apps/server/build.rs` fail (a dev build only warns and embeds nothing). Each
   archive holds `parla-server`, `LICENSE` (Elastic-2.0), `LICENSE-parla-web`
   (MPL-2.0) and `parla-web.cdx.json`. After the build, `mise run
@@ -33,8 +31,13 @@ Parla Server is released on its own, separately from the desktop app.
   served; no network is used.
 - `apps/web/inputs.sha256` is not part of the server stamp: a web-only change
   does not release the server; the next server release embeds whatever app is on
-  its tag's commit. The release dry run on pull requests watches the workflow and
-  the release scripts and `apps/server/**`, not `apps/web/**`.
+  its tag's commit. The same holds for the call module (`apps/web/call`,
+  `crates/providers/native/call_guest`): a fix there reaches a server release
+  only at the next server release. To force one, land a `fix(server): ...`
+  commit that touches `apps/server/**` (the server's release-please package
+  path, `release-please-config.json`). The release dry run on pull requests
+  watches the workflow, the release scripts and `apps/server/**`, not
+  `apps/web/**`.
 - Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
   `parla_call_crypto` are Apache-2.0 OR MIT; `native_call_guest`, built into the
   embedded guest page, is MPL-2.0 (file-level copyleft, kept in its own files).

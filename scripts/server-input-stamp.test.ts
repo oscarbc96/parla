@@ -1,6 +1,5 @@
 // The server's inputs stamp (scripts/server-input-stamp.ts): the inputs are
-// derived from apps/server's Cargo path dependencies plus the call guest
-// page, the hash follows the content.
+// derived from apps/server's Cargo path dependencies, the hash follows the content.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,16 +29,6 @@ describe("server input stamp", () => {
   test("inputs are the transitive path dependencies ", () => {
     expect(inputDirs(fixture())).toEqual(["crates/deep", "crates/lib"]);
   });
-  test("the guest page's path dependencies are inputs too, the page itself is not", () => {
-    const dir = fixture();
-    const w = (p: string, c: string) => {
-      mkdirSync(join(dir, p, ".."), { recursive: true });
-      writeFileSync(join(dir, p), c);
-    };
-    w("apps/server/guest-page/Cargo.toml", '[package]\nname="g"\n[dependencies]\nshared={path="../../../crates/shared"}\n');
-    w("crates/shared/Cargo.toml", '[package]\nname="shared"\n');
-    expect(inputDirs(dir)).toEqual(["crates/deep", "crates/lib", "crates/shared"]);
-  });
   test("the hash follows an input's content and ignores other crates", () => {
     const dir = fixture();
     const before = stamp(dir);
@@ -54,7 +43,6 @@ describe("server input stamp", () => {
     expect(inputDirs(root)).toEqual([
       "crates/core/call_crypto",
       "crates/core/protocol",
-      "crates/providers/native/call_guest",
       "crates/server/conformance",
       "crates/server/ext",
     ]);

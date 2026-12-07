@@ -1,6 +1,6 @@
-# Parla Server and its guest page: separate Cargo workspaces (apps/server,
-# apps/server/guest-page; the call module and the guest smoke are in apps/web/call), versioned and released independently of the desktop app
-# (release-server.yml). The root CI skips these paths (scripts/changes.ts).
+# Parla Server: its own Cargo workspace (apps/server), versioned and released
+# independently of the desktop app (release-server.yml). The guest call page it
+# serves is the browser app's call module (apps/web/call, built by web:build). The root CI skips these paths (scripts/changes.ts).
 name: Server
 
 on:
@@ -8,11 +8,9 @@ on:
     paths:
       - "apps/server/**"
       - "apps/web/web/**"
-      - "apps/web/call/**"
       - "crates/server/**"
       - "crates/core/protocol/**"
       - "crates/core/call_crypto/**"
-      - "crates/providers/native/call_guest/**"
       - "mise.toml"
       - ".github/actions/setup/**"
       - ".github/workflows/server.yml"
@@ -21,11 +19,9 @@ on:
     paths:
       - "apps/server/**"
       - "apps/web/web/**"
-      - "apps/web/call/**"
       - "crates/server/**"
       - "crates/core/protocol/**"
       - "crates/core/call_crypto/**"
-      - "crates/providers/native/call_guest/**"
       - "mise.toml"
       - ".github/actions/setup/**"
       - ".github/workflows/server.yml"
@@ -55,11 +51,9 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny github:wasm-bindgen/wasm-bindgen"
+          tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny"
           rust-cache-key: server-${{ runner.os }}
       - name: Lint
         run: mise run server:lint
       - name: Test
         run: mise run server:test
-      - name: Guest page compiles for wasm32
-        run: mise run server:guest-page-check

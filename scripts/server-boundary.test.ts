@@ -5,13 +5,12 @@ import { join, relative, resolve } from "node:path";
 const root = join(import.meta.dir, "..");
 // The server workspace and its client-independent crates. Its crates under
 // crates/server and apps/server may depend only on each other and on the two
-// shared core crates (wire types, call crypto). The one other path is the guest page's
-// dependency on the shared guest call logic, which the browser app uses too.
+// shared core crates (wire types, call crypto).
 const dirs = ["apps/server", "crates/server"];
 const roots = dirs.map((d) => join(root, d) + "/");
 
 // Files git tracks or would track under server/ (ignored build output such
-// as target/, the guest page's fetched .upstream/ and its dist/ is skipped).
+// as target/ is skipped).
 const files = Bun.spawnSync(
   ["git", "ls-files", "--cached", "--others", "--exclude-standard", ...dirs],
   { cwd: root },
@@ -53,20 +52,16 @@ describe("server boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("no server Cargo.toml has a path dependency outside the server dirs except the shared protocol and call_crypto crates and the guest page's call_guest", () => {
+  test("no server Cargo.toml has a path dependency outside the server dirs except the shared protocol and call_crypto crates", () => {
     const protocol = join(root, "crates/core/protocol");
     const callCrypto = join(root, "crates/core/call_crypto");
-    const callGuest = join(root, "crates/providers/native/call_guest");
-    const guestPage = join(root, "apps/server/guest-page/Cargo.toml");
     const offenders: string[] = [];
     for (const path of files.filter((p) => p.endsWith("Cargo.toml"))) {
       const manifest = Bun.TOML.parse(readFileSync(path, "utf8")) as unknown;
       for (const dep of paths(manifest)) {
         const target = resolve(path, "..", dep);
         const inside = roots.some((r) => (target + "/").startsWith(r));
-        // The guest page's fetched upstream checkout is ignored build input.
-        const guestLogic = path === guestPage && target === callGuest;
-        if (target !== protocol && target !== callCrypto && !guestLogic && !inside) {
+        if (target !== protocol && target !== callCrypto && !inside) {
           offenders.push(`${relative(root, path)}: path = "${dep}"`);
         }
       }
