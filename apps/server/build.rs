@@ -4,7 +4,9 @@
 //! feature, lists the built browser client (`apps/web/dist`, or
 //! `PARLA_WEB_DIST`) for `web_client::WebClient::embedded`; without a real
 //! `index.html` there it lists nothing and warns, and the server serves no
-//! client. Without the features, nothing.
+//! client; a release build (`PARLA_RELEASE_BUILD` set, as
+//! `scripts/server/release.sh` does) fails instead, so a released server never
+//! ships without the app. Without the features, nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +28,7 @@ fn main() {
 /// at startup (`WebClient::from_files`) fails the build instead.
 fn web_client() {
     println!("cargo::rerun-if-env-changed=PARLA_WEB_DIST");
+    println!("cargo::rerun-if-env-changed=PARLA_RELEASE_BUILD");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
     let wanted = std::env::var_os("PARLA_WEB_DIST")
@@ -68,6 +71,10 @@ fn web_client() {
                 files.push((format!("assets/{name}"), e.path()));
             }
         }
+        _ if std::env::var_os("PARLA_RELEASE_BUILD").is_some_and(|v| !v.is_empty()) => panic!(
+            "a release build needs the built browser client in {} (index.html is missing): run `mise run web:build` first",
+            wanted.display()
+        ),
         _ => println!(
             "cargo::warning=the web-client feature found no built client in {} (index.html is missing): this server will not serve one",
             wanted.display()

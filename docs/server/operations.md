@@ -471,6 +471,9 @@ With the cargo feature `web-client` the server embeds the browser client from
 built without the feature, or with it but without a built `index.html` (the
 build warns, and a bad asset name or type fails it), serves no client: `/app/`
 answers `404` and discovery has no `web_url`. `guest-page` implies `web-client` for one release.
+Release builds (`scripts/server/release.sh`) set `PARLA_RELEASE_BUILD=1`: there a
+missing `index.html` fails the build instead of warning, so a released server
+always embeds the client (docs/server/releases.md).
 
 The page is served with a strict policy: scripts, styles and WebAssembly from
 the server only (`script-src 'self' 'wasm-unsafe-eval'`), connections to the

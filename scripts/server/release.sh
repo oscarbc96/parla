@@ -6,9 +6,15 @@
 #
 # - parla-server in release, --locked, with `--features guest-page` (the
 #   call guest join page, built first by `mise run server:guest-page` into
-#   apps/server/guest-page/dist or PARLA_GUEST_PAGE_DIST);
+#   apps/server/guest-page/dist or PARLA_GUEST_PAGE_DIST), which implies
+#   `web-client`: the browser app, built first by `mise run web:build` into
+#   apps/web/dist or PARLA_WEB_DIST, is embedded too. PARLA_RELEASE_BUILD=1
+#   makes build.rs fail on a missing client instead of warning;
 # - target/release-assets/parla-server-<version>-<target>.tar.gz with the
-#   binary and apps/server/LICENSE in a parla-server-<version>-<target>/ folder;
+#   binary, apps/server/LICENSE and, for the embedded app, the repository
+#   LICENSE (MPL-2.0) as LICENSE-parla-web and its CycloneDX SBOM
+#   (PARLA_WEB_SBOM, made by `mise run release:web`) as parla-web.cdx.json, in
+#   a parla-server-<version>-<target>/ folder;
 # - target/release-assets/parla-server-<version>-<target>.cdx.json, a
 #   CycloneDX SBOM of parla_server with the same features and target.
 #
@@ -40,6 +46,17 @@ if [ ! -f "$dist/index.html" ]; then
   exit 1
 fi
 
+webdist=${PARLA_WEB_DIST:-$repo/apps/web/dist}
+if [ ! -f "$webdist/index.html" ]; then
+  echo "no browser app build at $webdist: run \`mise run web:build\` first (a server release embeds it)" >&2
+  exit 1
+fi
+websbom=${PARLA_WEB_SBOM:-}
+if [ -z "$websbom" ] || [ ! -f "$websbom" ]; then
+  echo "no browser app SBOM (PARLA_WEB_SBOM='$websbom'): \`mise run release:web\` writes one" >&2
+  exit 1
+fi
+
 version=$(awk '
   /^\[(workspace\.)?package\]/ { p = 1; next }
   /^\[/ { p = 0 }
@@ -64,12 +81,15 @@ run() {
 }
 
 run mkdir -p "$out"
-(cd "$server" && run "$CARGO" build --release --locked -p parla_server --bin parla-server --features guest-page --target "$target")
+(cd "$server" && run env PARLA_WEB_DIST="$webdist" PARLA_RELEASE_BUILD=1 \
+  "$CARGO" build --release --locked -p parla_server --bin parla-server --features guest-page --target "$target")
 
 run rm -rf "$stage"
 run mkdir -p "$stage"
 run cp "$targetdir/$target/release/parla-server" "$server/LICENSE" "$stage/"
-run tar -C "$out" -czf "$out/$base.tar.gz" "$base/parla-server" "$base/LICENSE"
+run cp "$repo/LICENSE" "$stage/LICENSE-parla-web"
+run cp "$websbom" "$stage/parla-web.cdx.json"
+run tar -C "$out" -czf "$out/$base.tar.gz" "$base/parla-server" "$base/LICENSE" "$base/LICENSE-parla-web" "$base/parla-web.cdx.json"
 run rm -rf "$stage"
 
 # cargo-cyclonedx has no output directory flag: it writes next to the crate's
