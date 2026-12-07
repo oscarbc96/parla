@@ -54,13 +54,9 @@ pub struct Config {
     pub media: Option<crate::features::MediaConfig>,
     /// The built-in media relay (spec 8.6); `None` leaves it off.
     pub relay: Option<crate::media::RelayConfig>,
-    /// The standalone call guest join page (S 8.6.7): the bundle embedded with
-    /// the `guest-page` feature by default. The call module of
-    /// [`Self::web_client`] is served instead when it has one; with neither,
-    /// guest links are off.
-    pub guest_page: Option<std::sync::Arc<crate::guest_page::GuestPage>>,
     /// The browser client served at `/app/`: the bundle embedded with the
-    /// `web-client` feature by default. `None` serves no client.
+    /// `web-client` feature by default (its call module serves the guest join
+    /// page, S 8.6.7). `None` serves no client and no guest page.
     pub web_client: Option<std::sync::Arc<crate::web_client::WebClient>>,
     /// How long an event socket without an `Authorization` header has to send
     /// its `auth` frame.
@@ -162,7 +158,6 @@ impl Config {
             listen_ips: vec![],
             media: None,
             relay: None,
-            guest_page: crate::guest_page::GuestPage::embedded(),
             web_client: crate::web_client::WebClient::embedded(),
             events_auth_wait: std::time::Duration::from_secs(10),
             push: None,

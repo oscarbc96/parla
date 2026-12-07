@@ -921,34 +921,6 @@ async fn a_missing_file_and_the_slash_redirect_carry_the_security_headers() {
     assert!(r.headers().get("content-security-policy").is_some());
 }
 
-#[tokio::test]
-async fn the_guest_page_is_unchanged() {
-    use parla_server::guest_page::GuestPage;
-    let guest = Arc::new(
-        GuestPage::from_files(vec![(
-            "index.html".to_owned(),
-            b"<!doctype html>guest".to_vec(),
-        )])
-        .unwrap(),
-    );
-    let srv = start_with(move |c| {
-        c.relay = Some(parla_server::media::RelayConfig::default());
-        c.guest_page = Some(guest);
-        c.web_client = Some(bundle());
-    })
-    .await;
-    let r = get(&srv, "/call/AbCdEfGhIjKlMnOpQrStUv").await;
-    r.expect(200);
-    assert_eq!(String::from_utf8_lossy(&r.body), "<!doctype html>guest");
-    let csp = header(&r, "content-security-policy");
-    assert!(
-        csp.contains("script-src 'self' 'wasm-unsafe-eval';"),
-        "{csp}"
-    );
-    assert_eq!(header(&r, "cross-origin-embedder-policy"), "require-corp");
-    get(&srv, "/app/").await.expect(200);
-}
-
 // ------------------------------------------------------ the call module
 
 const CALL_CODE: &str = "AbCdEfGhIjKlMnOpQrStUv";
@@ -995,14 +967,12 @@ fn call_bundle() -> Arc<WebClient> {
     Arc::new(WebClient::from_files(files).expect("a valid bundle with a call module"))
 }
 
-/// A server with the built-in relay and the given bundle, and no standalone
-/// guest page.
+/// A server with the built-in relay and the given bundle.
 async fn call_server(prefix: &str, web: Option<Arc<WebClient>>) -> TestServer {
     TestServer::start_with(Opts {
         prefix: prefix.to_owned(),
         tweak: Box::new(move |c| {
             c.relay = Some(parla_server::media::RelayConfig::default());
-            c.guest_page = None;
             c.web_client = web;
         }),
     })
@@ -1012,6 +982,8 @@ async fn call_server(prefix: &str, web: Option<Arc<WebClient>>) -> TestServer {
 #[tokio::test]
 async fn the_bundles_call_module_serves_the_guest_page_with_the_guest_policy() {
     let srv = call_server("", Some(call_bundle())).await;
+    // The app is served by the same bundle, with its own policy.
+    get(&srv, "/app/").await.expect(200);
     let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
     r.expect(200);
     // The call page, never the app's.
@@ -1125,31 +1097,7 @@ async fn the_relay_address_reaches_the_policy_as_an_origin_only() {
 }
 
 #[tokio::test]
-async fn the_call_page_wins_over_the_standalone_page() {
-    use parla_server::guest_page::GuestPage;
-    let old = Arc::new(
-        GuestPage::from_files(vec![(
-            "index.html".to_owned(),
-            b"<!doctype html>old".to_vec(),
-        )])
-        .unwrap(),
-    );
-    let srv = TestServer::start_with(Opts {
-        tweak: Box::new(move |c| {
-            c.relay = Some(parla_server::media::RelayConfig::default());
-            c.guest_page = Some(old);
-            c.web_client = Some(call_bundle());
-        }),
-        ..Opts::default()
-    })
-    .await;
-    let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
-    r.expect(200);
-    assert_eq!(String::from_utf8_lossy(&r.body), CALL_INDEX);
-}
-
-#[tokio::test]
-async fn a_malformed_code_is_refused_like_the_standalone_page_does() {
+async fn a_malformed_code_is_refused_without_looking_it_up() {
     let srv = call_server("", Some(call_bundle())).await;
     for code in [
         "short",
@@ -1272,7 +1220,7 @@ async fn guest_links_follow_the_page_that_is_served() {
         .await
         .expect(201);
 
-    // A bundle without it and no standalone page: off, and the address says so.
+    // A bundle without it: off, and the address says so.
     let srv = call_server("", Some(bundle())).await;
     let c = caps(&srv).await;
     assert!(c.contains(&"calls_relay".to_owned()), "{c:?}");
@@ -1289,35 +1237,6 @@ async fn guest_links_follow_the_page_that_is_served() {
     let srv = call_server("", None).await;
     let c = caps(&srv).await;
     assert!(!c.contains(&"call_guests".to_owned()), "{c:?}");
-}
-
-#[tokio::test]
-async fn without_a_call_module_the_standalone_page_serves() {
-    use parla_server::guest_page::GuestPage;
-    let old = Arc::new(
-        GuestPage::from_files(vec![
-            ("index.html".to_owned(), b"<!doctype html>old".to_vec()),
-            ("assets/old-0123456789abcdef.js".to_owned(), b"x".to_vec()),
-        ])
-        .unwrap(),
-    );
-    let srv = TestServer::start_with(Opts {
-        tweak: Box::new(move |c| {
-            c.relay = Some(parla_server::media::RelayConfig::default());
-            c.guest_page = Some(old);
-            c.web_client = Some(bundle());
-        }),
-        ..Opts::default()
-    })
-    .await;
-    let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
-    r.expect(200);
-    assert_eq!(String::from_utf8_lossy(&r.body), "<!doctype html>old");
-    get(&srv, "/call/assets/old-0123456789abcdef.js")
-        .await
-        .expect(200);
-    let c = srv.client("alice").await.bootstrap().await.capabilities;
-    assert!(c.contains(&"call_guests".to_owned()), "{c:?}");
 }
 
 #[tokio::test]

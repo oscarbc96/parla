@@ -176,9 +176,12 @@ The `web-client` feature embeds the browser client (`apps/web/dist`; without a b
 
 ## Call guest page
 
-Guest links need the join page, a WebAssembly bundle embedded behind the
-`guest-page` feature: `mise run server:guest-page`, then build with
-`--features guest-page`. Without it the server has no guest links. See
+Guest links need the join page, the call module of the browser client
+bundle (`apps/web/dist/call`): `mise run web:build`, then build with
+`--features web-client`. Without it the server has no guest links (the
+`guest-page` feature is a deprecated alias of `web-client` and goes away next
+release; it fails the build when `PARLA_GUEST_PAGE_DIST` is set or the build has
+no call module). See
 [docs/operations.md](docs/operations.md#guest-links-and-the-join-page).
 
 ## Passkeys

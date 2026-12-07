@@ -47,10 +47,7 @@ const isRust = (f: string) => {
   if (isMarkdown(f) || NOT_RUST_EXACT.has(f)) return false;
   // The native apps and their bridge have their own workflows and jobs.
   if (starts(f, "apps/ios/", "apps/android/", "crates/mobile/")) return false;
-  // The guest page's patches have a twin under apps/web/call, and a repo test pins the two
-  // together: an edit to either runs `mise run test` (which includes test:repo).
-  if (starts(f, "apps/server/guest-page/patches/")) return true;
-  // The server and the guest page are their own workspaces, checked by server.yml.
+  // The server is its own workspace, checked by server.yml.
   if (starts(f, "apps/server/", "crates/server/")) return false;
   if (starts(f, "site/", "docs/", ".agents/", ".claude/")) return false;
   if (starts(f, "scripts/web/")) return true;
@@ -108,12 +105,7 @@ export function prePushTasks(c: Changes, files: string[]): string[] {
   const tasks: string[] = [];
   if (c.rust) tasks.push("test");
   if (c.site && files.some((f) => starts(f, "site/"))) tasks.push("site:verify");
-  if (
-    files.some(
-      (f) =>
-        starts(f, "scripts/", "mise-tasks/", "third_party/") || /^apps\/(web\/call|server\/guest-page)\/patches\//.test(f),
-    )
-  )
+  if (files.some((f) => starts(f, "scripts/", "mise-tasks/", "third_party/") || /^apps\/web\/call\/patches\//.test(f)))
     tasks.push("test:repo");
   return tasks;
 }

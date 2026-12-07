@@ -94,20 +94,25 @@ never to or from a guest.
 A guest link lets a person without an account join one call from
 `<public_url>/call/<code>` in a browser. Guests wait until a member of the call
 admits them. Guest links need the media relay and the join page, a WebAssembly
-bundle built into the server binary behind the `guest-page` cargo feature. A
-server built without it has no guest links: the link address answers `404`
+bundle (the call module of the browser app) built into the server binary
+behind the `web-client` cargo feature. A server built without it has no guest
+links: the link address answers `404`
 with "Guest links are not available on this server".
 
 Building it needs the `wasm32-unknown-unknown` Rust target, `git` and network
 access the first time:
 
 ```sh
-mise run server:guest-page
-cd server && cargo build --release -p parla_server --features guest-page
+mise run web:build
+cd apps/server && cargo build --release -p parla_server --features web-client
 ```
 
-The first command builds the bundle into `apps/server/guest-page/dist` (about
-3 MB), checking every dependency with `cargo deny`; the second embeds it.
+The first command builds the browser app and its call module into
+`apps/web/dist` (the call page is about 3 MB), checking every dependency with
+`cargo deny`; the second embeds them. The old `guest-page` feature is a
+deprecated alias of `web-client` and goes away in the next release; it fails
+the build when `PARLA_GUEST_PAGE_DIST` is set (no longer read) or the build has
+no call module.
 
 What to know when you serve it:
 

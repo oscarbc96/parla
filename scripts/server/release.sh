@@ -4,12 +4,11 @@
 # `mise run release:server -- <target>` by release-server.yml, on a runner
 # of that architecture):
 #
-# - parla-server in release, --locked, with `--features guest-page` (the
-#   call guest join page, built first by `mise run server:guest-page` into
-#   apps/server/guest-page/dist or PARLA_GUEST_PAGE_DIST), which implies
-#   `web-client`: the browser app, built first by `mise run web:build` into
-#   apps/web/dist or PARLA_WEB_DIST, is embedded too. PARLA_RELEASE_BUILD=1
-#   makes build.rs fail on a missing client instead of warning;
+# - parla-server in release, --locked, with `--features web-client`: the
+#   browser app, built first by `mise run web:build` into apps/web/dist or
+#   PARLA_WEB_DIST, is embedded, and with it its call module (dist/call),
+#   which serves the guest join page. PARLA_RELEASE_BUILD=1 makes build.rs
+#   fail on a missing client instead of warning;
 # - target/release-assets/parla-server-<version>-<target>.tar.gz with the
 #   binary, apps/server/LICENSE and, for the embedded app, the repository
 #   LICENSE (MPL-2.0) as LICENSE-parla-web and its CycloneDX SBOM
@@ -40,17 +39,21 @@ server="$repo/apps/server"
 CARGO=${CARGO:-cargo}
 dry=${PARLA_RELEASE_DRY_RUN:-0}
 
-dist=${PARLA_GUEST_PAGE_DIST:-$repo/apps/server/guest-page/dist}
-if [ ! -f "$dist/index.html" ]; then
-  echo "no guest page bundle at $dist: run \`mise run server:guest-page\` first" >&2
-  exit 1
-fi
-
 webdist=${PARLA_WEB_DIST:-$repo/apps/web/dist}
 if [ ! -f "$webdist/index.html" ]; then
   echo "no browser app build at $webdist: run \`mise run web:build\` first (a server release embeds it)" >&2
   exit 1
 fi
+if [ ! -f "$webdist/call/index.html" ]; then
+  echo "no call module in the browser app build at $webdist/call: \`mise run web:build\` makes it (it serves the guest join page)" >&2
+  exit 1
+fi
+callmain=$(find "$webdist/call/assets" -name 'main-*.js' 2>/dev/null | head -n 1)
+if [ -z "$callmain" ]; then
+  echo "the call module in $webdist/call has no assets/main-*.js: \`mise run web:build\` makes it" >&2
+  exit 1
+fi
+echo "embedding the browser app in $webdist (call module: $(basename "$callmain"))" >&2
 websbom=${PARLA_WEB_SBOM:-}
 if [ -z "$websbom" ] || [ ! -f "$websbom" ]; then
   echo "no browser app SBOM (PARLA_WEB_SBOM='$websbom'): \`mise run release:web\` writes one" >&2
@@ -82,7 +85,7 @@ run() {
 
 run mkdir -p "$out"
 (cd "$server" && run env PARLA_WEB_DIST="$webdist" PARLA_RELEASE_BUILD=1 \
-  "$CARGO" build --release --locked -p parla_server --bin parla-server --features guest-page --target "$target")
+  "$CARGO" build --release --locked -p parla_server --bin parla-server --features web-client --target "$target")
 
 run rm -rf "$stage"
 run mkdir -p "$stage"
@@ -96,7 +99,7 @@ run rm -rf "$stage"
 # Cargo.toml under the overridden name, and the file is moved from there.
 bom="$server/$base.cdx.json"
 run rm -f "$bom"
-(cd "$server" && run "$CARGO" cyclonedx --format json --features guest-page --target "$target" --override-filename "$base.cdx")
+(cd "$server" && run "$CARGO" cyclonedx --format json --features web-client --target "$target" --override-filename "$base.cdx")
 run mv "$bom" "$out/$base.cdx.json"
 
 if [ "$dry" != "1" ]; then

@@ -1,12 +1,15 @@
-//! With the `guest-page` feature, lists the built join page
-//! (`apps/server/guest-page/dist`, or `PARLA_GUEST_PAGE_DIST`) for
-//! `guest_page::GuestPage::embedded` to include. With the `web-client`
-//! feature, lists the built browser client (`apps/web/dist`, or
-//! `PARLA_WEB_DIST`) for `web_client::WebClient::embedded`; without a real
-//! `index.html` there it lists nothing and warns, and the server serves no
-//! client; a release build (`PARLA_RELEASE_BUILD` set, as
+//! With the `web-client` feature, lists the built browser client
+//! (`apps/web/dist`, or `PARLA_WEB_DIST`, call module included) for
+//! `web_client::WebClient::embedded`; without a real `index.html` there it
+//! lists nothing and warns, and the server serves no client and no guest call
+//! page; a release build (`PARLA_RELEASE_BUILD` set, as
 //! `scripts/server/release.sh` does) fails instead, so a released server never
-//! ships without the app. Without the features, nothing.
+//! ships without the app (or without its call module). Without the feature, nothing.
+//!
+//! The deprecated `guest-page` feature (an alias of `web-client`) fails
+//! instead of warning: with `PARLA_GUEST_PAGE_DIST` set, or when the build has
+//! no call module (`call/index.html`), so an old command line never builds
+//! green into a server whose `/call/<code>` answers 404.
 
 use std::path::{Path, PathBuf};
 
@@ -18,11 +21,20 @@ const ROOT_FILES: [&str; 2] = ["mic_encoder_worklet.js", "mic_encoder_bg.wasm"];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    if std::env::var_os("CARGO_FEATURE_WEB_CLIENT").is_some() {
-        web_client();
+    println!("cargo::rerun-if-env-changed=PARLA_GUEST_PAGE_DIST");
+    let alias = std::env::var_os("CARGO_FEATURE_GUEST_PAGE").is_some();
+    if std::env::var_os("PARLA_GUEST_PAGE_DIST").is_some() {
+        if alias {
+            panic!(
+                "PARLA_GUEST_PAGE_DIST is gone with the guest-page feature: the guest call page is the call module of the browser app build. Build it with `mise run web:build` (apps/web/dist, or PARLA_WEB_DIST) and build the server with `--features web-client`"
+            );
+        }
+        println!(
+            "cargo::warning=PARLA_GUEST_PAGE_DIST is ignored: the guest call page is the call module of the browser app build (`mise run web:build`, apps/web/dist or PARLA_WEB_DIST)"
+        );
     }
-    if std::env::var_os("CARGO_FEATURE_GUEST_PAGE").is_some() {
-        guest_page();
+    if std::env::var_os("CARGO_FEATURE_WEB_CLIENT").is_some() {
+        web_client(alias);
     }
 }
 
@@ -30,7 +42,7 @@ fn main() {
 /// call module under `call/`), or
 /// nothing while the client is not built. An asset the server would refuse
 /// at startup (`WebClient::from_files`) fails the build instead.
-fn web_client() {
+fn web_client(guest_alias: bool) {
     println!("cargo::rerun-if-env-changed=PARLA_WEB_DIST");
     println!("cargo::rerun-if-env-changed=PARLA_RELEASE_BUILD");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
@@ -74,14 +86,37 @@ fn web_client() {
                 );
                 files.push((format!("assets/{name}"), e.path()));
             }
-            call_module(&dist, &mut files);
+            let has_call = call_module(&dist, &mut files);
+            assert!(
+                has_call || !guest_alias,
+                "the guest-page feature needs the call module of the browser app build, and {} has no call/index.html: run `mise run web:build` and build with `--features web-client`",
+                dist.display()
+            );
+            if !has_call {
+                let release =
+                    std::env::var_os("PARLA_RELEASE_BUILD").is_some_and(|v| !v.is_empty());
+                let msg = format!(
+                    "{} has no call/index.html: this server will not serve guest call links (/call/<code>); run `mise run web:build`",
+                    dist.display()
+                );
+                if release {
+                    panic!(
+                        "a release build needs the call module of the browser app build, and {msg}"
+                    );
+                }
+                println!("cargo::warning=the web-client feature found a built client in {msg}");
+            }
         }
+        _ if guest_alias => panic!(
+            "the guest-page feature needs the call module of the browser app build, and {} has no built client (index.html is missing): run `mise run web:build` and build with `--features web-client`",
+            wanted.display()
+        ),
         _ if std::env::var_os("PARLA_RELEASE_BUILD").is_some_and(|v| !v.is_empty()) => panic!(
             "a release build needs the built browser client in {} (index.html is missing): run `mise run web:build` first",
             wanted.display()
         ),
         _ => println!(
-            "cargo::warning=the web-client feature found no built client in {} (index.html is missing): this server will not serve one",
+            "cargo::warning=the web-client feature found no built client in {} (index.html is missing): this server will not serve one, nor guest call links (/call/<code>)",
             wanted.display()
         ),
     }
@@ -100,11 +135,12 @@ fn web_client() {
 /// Adds the call module of the bundle (`call/index.html`, `call/assets/*`,
 /// `call/root/*`), when `mise run web:build` made one. Only the types the join
 /// page serves (js, wasm, css) and plain names pass; anything else fails the
-/// build, as `GuestPage::from_files` would fail the server.
-fn call_module(dist: &Path, files: &mut Vec<(String, PathBuf)>) {
+/// build, as `GuestPage::from_files` would fail the server. Returns whether
+/// the bundle had a call module.
+fn call_module(dist: &Path, files: &mut Vec<(String, PathBuf)>) -> bool {
     let call = dist.join("call");
     if !call.join("index.html").is_file() {
-        return;
+        return false;
     }
     println!("cargo::rerun-if-changed={}", call.display());
     files.push(("call/index.html".to_owned(), call.join("index.html")));
@@ -144,48 +180,5 @@ fn call_module(dist: &Path, files: &mut Vec<(String, PathBuf)>) {
             files.push((format!("call/{dir}/{name}"), e.path()));
         }
     }
-}
-
-fn guest_page() {
-    println!("cargo::rerun-if-env-changed=PARLA_GUEST_PAGE_DIST");
-    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    let dist = std::env::var_os("PARLA_GUEST_PAGE_DIST")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| manifest.join("guest-page/dist"));
-    let dist = dist.canonicalize().unwrap_or_else(|_| {
-        panic!(
-            "the guest-page feature needs the built join page in {}: run `mise run server:guest-page` first",
-            dist.display()
-        )
-    });
-    println!("cargo::rerun-if-changed={}", dist.display());
-    let mut files = vec![];
-    let index = dist.join("index.html");
-    assert!(index.is_file(), "{} is missing", index.display());
-    files.push(("index.html".to_owned(), index));
-    for dir in ["assets", "root"] {
-        let d = dist.join(dir);
-        println!("cargo::rerun-if-changed={}", d.display());
-        let mut names: Vec<_> = std::fs::read_dir(&d)
-            .unwrap_or_else(|e| panic!("{}: {e}", d.display()))
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_file())
-            .collect();
-        names.sort_by_key(|e| e.file_name());
-        for e in names {
-            let name = e.file_name().to_string_lossy().into_owned();
-            files.push((format!("{dir}/{name}"), e.path()));
-        }
-    }
-    let mut out = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
-    for (name, path) in &files {
-        println!("cargo::rerun-if-changed={}", path.display());
-        out.push_str(&format!(
-            "    ({name:?}, include_bytes!({:?})),\n",
-            path.display().to_string()
-        ));
-    }
-    out.push_str("];\n");
-    let dest = Path::new(&std::env::var("OUT_DIR").expect("out dir")).join("guest_page_files.rs");
-    std::fs::write(dest, out).expect("write the guest page list");
+    true
 }

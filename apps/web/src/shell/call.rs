@@ -1,0 +1,197 @@
+//! The call surfaces of the window: bar, ring banner, failure note, video room.
+
+use super::*;
+
+impl Shell {
+    /// Keeps the call bar in step with the session's call: made when a call
+    /// starts, updated while it runs, dropped when it ends.
+    pub(super) fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
+        let model = self.session.read(cx).call_bar_model();
+        // The guest link shows only in the conversation of the call.
+        let link = self.pane.as_ref().and_then(|p| {
+            let l = i18n::gpui::localizer(cx);
+            let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
+            self.session
+                .read(cx)
+                .guest_link_control(&p.conversation, &say)
+        });
+        match (model, &self.call_bar) {
+            (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| {
+                b.set_model(m, cx);
+                b.set_guest_link(link, cx);
+            }),
+            (Some(m), None) => {
+                let bar = cx.new(|cx| {
+                    let mut b = CallBar::new(m, cx);
+                    b.set_guest_link(link, cx);
+                    b
+                });
+                let session = self.session.clone();
+                let sub = cx.subscribe(&bar, move |_, _, ev: &CallBarEvent, cx| {
+                    session.update(cx, |s, cx| match ev {
+                        CallBarEvent::Leave => s.leave_call(cx),
+                        CallBarEvent::ToggleMute => s.toggle_mic(cx),
+                        CallBarEvent::ToggleCamera => s.toggle_camera(cx),
+                        CallBarEvent::GuestLink => s.press_guest_link(cx),
+                        // No devices, window or screen share in the browser yet.
+                        _ => {}
+                    });
+                });
+                self.call_bar = Some((bar, sub));
+                cx.notify();
+            }
+            (None, Some(_)) => {
+                self.call_bar = None;
+                cx.notify();
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+impl Shell {
+    /// The incoming ring, from the session's state: who calls, Join, Decline.
+    pub(super) fn ring_banner(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let caller = {
+            let s = self.session.read(cx);
+            if s.call_state()
+                != (CallState::Ringing {
+                    conversation: s.state().ring.as_ref()?.conversation.clone(),
+                })
+            {
+                return None;
+            }
+            s.ring_caller()?
+        };
+        let conversation = self
+            .session
+            .read(cx)
+            .state()
+            .ring
+            .as_ref()?
+            .conversation
+            .clone();
+        let (join, decline) = (self.session.clone(), self.session.clone());
+        let banner = ring_banner(
+            &RingBannerData { caller },
+            move |_, _, cx| {
+                let c = conversation.clone();
+                join.update(cx, |s, cx| s.join(c, cx));
+            },
+            move |_, _, cx| decline.update(cx, |s, cx| s.decline_ring(cx)),
+            cx,
+        );
+        Some(
+            div()
+                .flex_none()
+                .px(themes::metrics::SPACE_5)
+                .py(themes::metrics::SPACE_3)
+                .child(banner)
+                .into_any_element(),
+        )
+    }
+
+    /// The call bar while in a call, or the note of a call that failed.
+    pub(super) fn call_row(
+        &self,
+        say: &impl Fn(&str) -> String,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let colors = *cx.theme().colors();
+        if let Some((bar, _)) = &self.call_bar {
+            return Some(
+                div()
+                    .flex_none()
+                    .px(themes::metrics::SPACE_5)
+                    .py(themes::metrics::SPACE_3)
+                    .child(bar.clone())
+                    .into_any_element(),
+            );
+        }
+        let CallState::Failed { interrupted, .. } = self.session.read(cx).call_state() else {
+            return None;
+        };
+        let session = self.session.clone();
+        Some(
+            div()
+                .debug_selector(|| "call-failed".to_string())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(themes::metrics::SPACE_5)
+                .px(themes::metrics::SPACE_5)
+                .py(themes::metrics::SPACE_3)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .child(div().flex_1().child(say(if interrupted {
+                    "call-interrupted"
+                } else {
+                    "call-failed"
+                })))
+                .child(
+                    button(
+                        "call-dismiss",
+                        say("call-dismiss"),
+                        ButtonKind::Secondary,
+                        true,
+                        &colors,
+                    )
+                    .debug_selector(|| "call-dismiss".to_string())
+                    .on_click(move |_, _, cx| session.update(cx, |s, cx| s.leave_call(cx))),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+impl Shell {
+    /// The room for the call's video between the timeline and the composer,
+    /// only while there is video. The page draws the video there, so the app
+    /// tells it where the room is (from painting, once per change) and the
+    /// video never covers text. Below the narrow width the tiles are one
+    /// smaller strip.
+    pub(super) fn video_row(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use themes::metrics as m;
+        if self.session.read(cx).call_video().is_empty() {
+            return None;
+        }
+        let tile = if window.viewport_size().width < m::LAYOUT_VIDEO_NARROW_WIDTH {
+            m::LAYOUT_VIDEO_STRIP_HEIGHT
+        } else {
+            m::LAYOUT_VIDEO_TILE
+        };
+        let session = self.session.clone();
+        let slot = gpui::canvas(
+            move |b, _, cx| {
+                let rect = StageRect {
+                    x: f32::from(b.origin.x),
+                    y: f32::from(b.origin.y),
+                    width: f32::from(b.size.width),
+                    height: f32::from(b.size.height),
+                };
+                session.update(cx, |s, _| s.place_stage(rect));
+            },
+            |_, _, _, _| {},
+        )
+        .size_full();
+        Some(
+            div()
+                .debug_selector(|| "call-stage-row".to_string())
+                .flex_none()
+                .w_full()
+                .h(tile + m::SPACE_4 * 2.0)
+                .p(m::SPACE_4)
+                .child(
+                    div()
+                        .debug_selector(|| "call-stage-slot".to_string())
+                        .size_full()
+                        .child(slot),
+                )
+                .into_any_element(),
+        )
+    }
+}

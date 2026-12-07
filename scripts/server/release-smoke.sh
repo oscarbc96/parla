@@ -8,7 +8,10 @@
 # - the archive carries LICENSE-parla-web and parla-web.cdx.json;
 # - GET /app/ answers 200 with an HTML page;
 # - discovery (/.well-known/parla) advertises web_url and web;
-# - the app's wasm module, named by the page, is served (200).
+# - the app's wasm module, named by the page, is served (200);
+# - GET /call/<code> (any well-formed code) answers 200 with the guest call page:
+#   its hashed main-*.js, the guest script-src 'self' 'wasm-unsafe-eval' policy,
+#   and that asset is served (200).
 #
 # PARLA_SMOKE_PORT (default 18085) is the loopback port; PARLA_SMOKE_WAIT_SECONDS
 # (default 30) how long to wait for the server to answer. Needs curl.
@@ -53,6 +56,7 @@ mkdir -p "$tmp/data"
   PARLA_SERVER_ADDR="127.0.0.1:$port" \
   PARLA_SERVER_PUBLIC_URL="$base" \
   PARLA_SERVER_DATA_DIR="$tmp/data" \
+  PARLA_SERVER_MEDIA_RELAY=true \
   PARLA_SERVER_DEV_TOKENS="alice=smoke-token" \
     exec "$dir/parla-server" >"$tmp/server.log" 2>&1
 ) &
@@ -81,4 +85,15 @@ wasm=$(grep -Eo 'assets/parla_web_bg-[0-9a-f]+\.wasm' "$tmp/app.html" | head -n 
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/app/$wasm") || die "GET /app/$wasm failed"
 [ "$code" = 200 ] || die "GET /app/$wasm answered $code, not 200"
 say "GET /app/$wasm answered 200"
+
+# The guest join page: the app's call module, served for any well-formed code.
+callcode=AbCdEfGhIjKlMnOpQrStUv
+code=$(curl -sS -D "$tmp/call.hdr" -o "$tmp/call.html" -w '%{http_code}' "$base/call/$callcode") || die "GET /call/<code> failed"
+[ "$code" = 200 ] || die "GET /call/<code> answered $code, not 200 (does the archive embed the call module?)"
+grep -qi '^content-security-policy:.*script-src '"'"'self'"'"' '"'"'wasm-unsafe-eval'"'"'' "$tmp/call.hdr" || die "GET /call/<code> has no guest script-src policy: $(cat "$tmp/call.hdr")"
+callmain=$(grep -Eo 'main-[0-9a-f]+\.js' "$tmp/call.html" | head -n 1 || true)
+[ -n "$callmain" ] || die "the call page names no main-*.js"
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/call/assets/$callmain") || die "GET /call/assets/$callmain failed"
+[ "$code" = 200 ] || die "GET /call/assets/$callmain answered $code, not 200"
+say "GET /call/<code> answered 200 with the guest policy, and /call/assets/$callmain is served"
 say "PASS"

@@ -1,4 +1,4 @@
-//! The member device of the guest page smoke test (`mise run
+//! The member device of the guest call smoke test (`mise run
 //! server:guest-page-smoke`; design doc docs/specs/2026-11-27-call-e2ee-design.md,
 //! "D"): a real MLS client on `parla_call_crypto` that starts an encrypted call
 //! over the server's HTTP routes and event socket, creates its group, admits

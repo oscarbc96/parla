@@ -165,7 +165,7 @@ the build script fetches at a pinned tag and patches (`apps/web/call/patches`) i
 plain cargo command in `apps/web/call` (`cargo check --target wasm32-unknown-unknown`).
 The build needs network the first time, runs `cargo deny` for the module and the workers,
 and fails over the `web.call.*` ceilings in `apps/web/tests/perf_budget.toml`.
-`apps/server/guest-page` builds the same glue until it is removed.
+The server serves the guest call page from this module (it embeds `apps/web/dist`, call module included, with its feature `web-client`).
 
 Screenshots of the browser app (evidence for UI changes in `apps/web`): run
 `mise run web:build`, then `mise run web:shots`. It writes PNGs to
@@ -384,16 +384,14 @@ release:signing-mode`, printed in the `macos-package` job summary):
   are set.
 - **adhoc** when neither is.
 
-Parla Server (`apps/server`, with `crates/server/*` and `apps/server/guest-page`) is
+Parla Server (`apps/server`, with `crates/server/*`) is
 a separate Cargo workspace with its own version in `apps/server/version.txt`
 (release-please bumps it with the Release PR; it is not in
 `.release-please-manifest.json` until the first release, which starts at
 0.0.1). release-please cannot watch paths outside a package, so
 `apps/server/inputs.sha256` stamps the git-tracked contents of the server's
 path dependencies (`crates/core/protocol`, `crates/core/call_crypto`,
-`crates/server/*`), `apps/server/guest-page` and the guest logic it shares with the
-browser app (`crates/providers/native/call_guest`): a change to one of them rewrites the
-stamp, so the change touches `apps/server` and releases it. A pull request
+`crates/server/*`): a change to one of them rewrites the stamp, so the change touches `apps/server` and releases it. A pull request
 never edits or checks a stamp (see "Release input stamps" in the browser app paragraph below). `release.yml` dispatches
 `release-server.yml` on the `server-v*` tag; it builds Linux x86_64 and arm64
 and publishes with `--draft=false --latest=false`, so the server never becomes

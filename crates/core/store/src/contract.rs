@@ -80,7 +80,11 @@ macro_rules! contract_cases {
         contiguous_jumped_page_records_no_gap,
         newer_pages_move_then_close_the_hole,
         live_post_unread_survives_a_reload,
-        deleted_unread_mention_is_gone_after_a_reload
+        deleted_unread_mention_is_gone_after_a_reload,
+        writes_land_in_call_order_whatever_the_poll_order,
+        a_dropped_write_future_still_lands,
+        latest_all_ordered_sees_the_applies_already_called,
+        an_echo_and_the_server_copy_in_one_batch_keep_the_client_id
         }
     };
 }
@@ -2253,4 +2257,105 @@ pub async fn vectors_clear_removes_one_workspace(s: &dyn Store, v: &dyn crate::V
     let a = v.vectors_stats(&ws("a"), &sc).await.unwrap();
     assert_eq!((a.indexed, a.total, a.bytes), (0, 1, 0));
     assert_eq!(v.vectors_stats(&ws("b"), &sc).await.unwrap().indexed, 1);
+}
+
+/// A write starts when it is called: call order is write order, whichever
+/// future is polled first.
+pub async fn writes_land_in_call_order_whatever_the_poll_order(s: &dyn Store) {
+    let w = ws("a");
+    let put = s.outbox_put(&w, outbox_item("a", 10, "a"));
+    let remove = s.outbox_remove(&w, &cmid("a"));
+    // The later call is polled first.
+    let (removed, put) = futures::future::join(remove, put).await;
+    removed.unwrap();
+    put.unwrap();
+    assert!(s.outbox(&w).await.unwrap().is_empty());
+    // And the other way round: the remove came first, so the put stays.
+    let remove = s.outbox_remove(&w, &cmid("b"));
+    let put = s.outbox_put(&w, outbox_item("b", 20, "b"));
+    let (put, removed) = futures::future::join(put, remove).await;
+    put.unwrap();
+    removed.unwrap();
+    let ids: Vec<_> = s
+        .outbox(&w)
+        .await
+        .unwrap()
+        .iter()
+        .map(|i| i.id.clone())
+        .collect();
+    assert_eq!(ids, [cmid("b")]);
+}
+
+/// A write whose future is dropped unpolled (or after one poll) still lands.
+pub async fn a_dropped_write_future_still_lands(s: &dyn Store) {
+    let w = ws("a");
+    drop(s.outbox_put(&w, outbox_item("a", 10, "a")));
+    drop(s.apply(
+        &w,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: vec![msg("C1", "1.000000", "kept")],
+        },
+    ));
+    // A later write completes after the dropped ones (writes keep call order).
+    s.outbox_put(&w, outbox_item("b", 20, "b")).await.unwrap();
+    s.apply(
+        &w,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: vec![msg("C1", "2.000000", "after")],
+        },
+    )
+    .await
+    .unwrap();
+    let ids: Vec<_> = s
+        .outbox(&w)
+        .await
+        .unwrap()
+        .iter()
+        .map(|i| i.id.0.to_string())
+        .collect();
+    assert_eq!(ids, ["a", "b"]);
+    let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
+    assert_eq!(tss(&got), ["2.000000", "1.000000"]);
+}
+
+/// `latest_all_ordered` sees every apply made before the call, even when the
+/// applies are not awaited and the read is polled first.
+pub async fn latest_all_ordered_sees_the_applies_already_called(s: &dyn Store) {
+    let w = ws("a");
+    put_conv(s, &w, "C1").await;
+    let apply = s.apply(
+        &w,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: vec![msg("C1", "5.000000", "x")],
+        },
+    );
+    let latest = s.latest_all_ordered(&w);
+    let (latest, applied) = futures::future::join(latest, apply).await;
+    applied.unwrap();
+    assert_eq!(latest.unwrap().get(&cid("C1")), Some(&ts("5.000000")));
+}
+
+/// A local echo (with its client id) and the server copy (without) of one
+/// message in the same batch: the stored row has the server copy's content and
+/// the client id, whichever comes first.
+pub async fn an_echo_and_the_server_copy_in_one_batch_keep_the_client_id(s: &dyn Store) {
+    let w = ws("a");
+    let mut echo = msg("C1", "1.000000", "echo");
+    echo.client_msg_id = Some(cmid("cm1"));
+    put(s, &w, "C1", vec![echo, msg("C1", "1.000000", "server")]).await;
+    let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(&*got[0].text, "server");
+    assert_eq!(got[0].client_msg_id, Some(cmid("cm1")));
+
+    let mut echo = msg("C1", "2.000000", "echo");
+    echo.client_msg_id = Some(cmid("cm2"));
+    put(s, &w, "C1", vec![msg("C1", "2.000000", "server"), echo]).await;
+    let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
+    let two = got.iter().find(|m| m.id.ts == ts("2.000000")).unwrap();
+    assert_eq!(&*two.text, "echo");
+    assert_eq!(two.client_msg_id, Some(cmid("cm2")));
 }

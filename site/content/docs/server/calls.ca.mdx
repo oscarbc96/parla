@@ -105,20 +105,25 @@ Un enllaç de convidat permet a una persona sense compte unir-se a una trucada
 des de `<public_url>/call/<code>` en un navegador. Els convidats esperen fins
 que un membre de la trucada els admet. Els enllaços de convidat necessiten el
 relé de mitjans i la pàgina d'entrada, un paquet de WebAssembly integrat al
-binari del servidor darrere la funcionalitat de cargo `guest-page`. Un servidor
-compilat sense aquesta funcionalitat no té enllaços de convidat: l'adreça de
+binari del servidor (el mòdul de trucades de l'app de navegador) darrere la
+funcionalitat de cargo `web-client`. Un servidor compilat sense aquesta
+funcionalitat no té enllaços de convidat: l'adreça de
 l'enllaç respon `404` amb "Guest links are not available on this server".
 
 Per compilar-la cal l'objectiu de Rust `wasm32-unknown-unknown`, `git` i accés
 a la xarxa la primera vegada:
 
 ```sh
-mise run server:guest-page
-cd server && cargo build --release -p parla_server --features guest-page
+mise run web:build
+cd apps/server && cargo build --release -p parla_server --features web-client
 ```
 
-La primera ordre compila el paquet a `apps/server/guest-page/dist` (uns 3 MB) i
-comprova cada dependència amb `cargo deny`; la segona l'integra.
+La primera ordre compila l'app de navegador i el seu mòdul de trucades a
+`apps/web/dist` (la pàgina de la trucada fa uns 3 MB) i comprova cada
+dependència amb `cargo deny`; la segona els integra. L'antiga funcionalitat
+`guest-page` és un àlies obsolet de `web-client` i desapareixerà a la
+propera versió; fa fallar la compilació si `PARLA_GUEST_PAGE_DIST` està
+definida (ja no es llegeix) o si la compilació no té mòdul de trucades.
 
 Què cal saber quan la serveixes:
 
