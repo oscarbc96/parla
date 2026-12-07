@@ -72,7 +72,7 @@ export function inputDirs(root = ROOT): string[] {
   return [...seen].sort();
 }
 
-function tracked(root: string, dirs: string[]): string[] {
+export function tracked(root: string, dirs: string[]): string[] {
   const r = Bun.spawnSync(["git", "-C", root, "ls-files", "-z", "--", ...dirs]);
   if (r.exitCode !== 0) throw new Error(`git ls-files failed: ${r.stderr.toString()}`);
   return r.stdout
@@ -82,14 +82,18 @@ function tracked(root: string, dirs: string[]): string[] {
     .sort();
 }
 
-/** sha256 over each input file's path and content hash, in path order. */
-export function stamp(root = ROOT): string {
-  const h = createHash("sha256");
-  for (const f of tracked(root, inputDirs(root))) {
+/** sha256 over each file's path and content hash, in the order given. */
+export function hashFiles(root: string, files: string[], h = createHash("sha256")) {
+  for (const f of files) {
     const c = createHash("sha256").update(readFileSync(join(root, f))).digest("hex");
     h.update(`${f}\0${c}\n`);
   }
-  return h.digest("hex");
+  return h;
+}
+
+/** sha256 over each input file's path and content hash, in path order. */
+export function stamp(root = ROOT): string {
+  return hashFiles(root, tracked(root, inputDirs(root))).digest("hex");
 }
 
 if (import.meta.main) {

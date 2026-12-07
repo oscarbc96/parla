@@ -645,6 +645,130 @@ describe("web release", () => {
     expect(rel).toContain('select(. == "apps/web")');
     expect(rel).toContain("web_tag: ${{ steps.web.outputs.web_tag }}");
   });
+  test("release.yml dispatches release-web.yml only on the web app's own tag", () => {
+    const rel = workflow("release.yml");
+    expect(rel).toContain("needs.release-please.outputs.web_tag != ''");
+    expect(rel).toContain('gh workflow run release-web.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
+    expect(rel.slice(0, rel.indexOf("name: Release\n"))).toContain("release-web.yml");
+  });
+  test("has no additional-paths: a stamp file under the package carries the inputs, kept by hk and the tasks", () => {
+    expect(web["additional-paths"]).toBeUndefined();
+    expect(existsSync(join(root, WEB_APP, "inputs.sha256"))).toBe(true);
+    const hk = read("hk.pkl");
+    const step = hk.slice(hk.indexOf('["web_stamp"]'));
+    expect(step).toContain('check = "mise run web:stamp-check"');
+    expect(step).toContain('fix = "mise run web:stamp"');
+    expect(step).toContain('stage = List("apps/web/inputs.sha256")');
+    const tasks = (Bun.TOML.parse(read("mise.toml")) as any).tasks;
+    expect(tasks["web:stamp"].run).toBe("bun scripts/web-input-stamp.ts");
+    expect(tasks["web:stamp-check"].run).toBe("bun scripts/web-input-stamp.ts --check");
+    expect(tasks["release:web"].run).toBe("sh scripts/web/release.sh");
+  });
+  test("release-web.yml builds on PRs without secrets and publishes only from web-v tags in release-web", () => {
+    const text = workflow("release-web.yml");
+    const wf = Bun.YAML.parse(text) as any;
+    expect(wf.permissions).toEqual({});
+    expect(Object.keys(wf.on).sort()).toEqual(["pull_request", "workflow_dispatch"]);
+    // Only the release files: ci.yml's web-build already builds the wasm on every crate PR.
+    expect(wf.on.pull_request.paths).toEqual([
+      ".github/workflows/release-web.yml",
+      "scripts/web/release.sh",
+      "mise-tasks/release/version-check",
+      "mise-tasks/release/sums",
+      "apps/web/version.txt",
+      "apps/web/CHANGELOG.md",
+    ]);
+    const build = wf.jobs.build;
+    expect(build.environment).toBeUndefined();
+    expect(build.permissions).toEqual({ contents: "read" });
+    const runs = build.steps.map((s: any) => s.run ?? "").join("\n");
+    expect(runs).toContain("mise run web:build");
+    expect(runs).toContain('mise run release:version-check -- "$TAG"');
+    expect(build.steps.find((s: any) => s.run?.includes("release:version-check")).if).toBe("startsWith(github.ref, 'refs/tags/web-v')");
+    expect(runs).toContain("mise run release:web");
+    expect(JSON.stringify(build)).not.toContain("secrets.");
+    expect(JSON.stringify(build)).not.toContain("gh release");
+    const publish = wf.jobs.publish;
+    expect(publish.needs).toBe("build");
+    expect(publish.if).toBe("startsWith(github.ref, 'refs/tags/web-v')");
+    expect(publish.environment).toBe("release-web");
+    expect(publish.permissions).toEqual({ contents: "write", "id-token": "write", attestations: "write" });
+    expect(text).toContain("mise run release:sums -- ");
+    expect(text).toContain("actions/attest-build-provenance@");
+    expect(text).toContain("actions/attest-sbom@");
+    expect(text).toContain('gh release upload "$TAG"');
+    expect(text).toContain("--clobber");
+    expect(text).toContain('gh release edit "$TAG" --draft=false --latest=false');
+    // Pinned by SHA, no credentials left in the checkout, no expression inside a run script.
+    for (const job of Object.values<any>(wf.jobs)) {
+      for (const st of job.steps) {
+        if (st.uses) expect(st.uses, st.uses).toMatch(/@[0-9a-f]{40}$/);
+        if (st.uses?.startsWith("actions/checkout")) expect(st.with["persist-credentials"]).toBe(false);
+        if (st.run) expect(st.run, st.run).not.toContain("${{");
+      }
+    }
+  });
+  test("the release-web.yml actions are the same pinned versions release-server.yml uses", () => {
+    const pins = (t: string) => new Set(t.match(/uses: \S+@[0-9a-f]{40} # \S+/g));
+    const server = pins(workflow("release-server.yml"));
+    for (const u of pins(workflow("release-web.yml"))) expect(server.has(u), u).toBe(true);
+  });
+  test("version-check accepts web-v<version> only against apps/web/version.txt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "version-check-web-"));
+    mkdirSync(join(dir, "apps/web"), { recursive: true });
+    const run = (file: string, tag: string) => {
+      writeFileSync(join(dir, "apps/web/version.txt"), file);
+      const p = Bun.spawnSync([join(root, "mise-tasks/release/version-check"), "--", tag], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+    };
+    expect(run("1.2.3\n", "web-v1.2.3").code).toBe(0);
+    expect(run("1.2.3\n", "web-v1.2.4").code).toBe(1);
+    expect(run("1.2.3\n", "web-1.2.3").code).not.toBe(0);
+    expect(run("", "web-v1.2.3").code).toBe(1);
+  });
+  test("release:web packs apps/web/dist reproducibly: sorted, fixed mtime, owner 0, only the dist and the licence", () => {
+    const dir = mkdtempSync(join(tmpdir(), "release-web-"));
+    const dist = join(dir, "dist");
+    mkdirSync(join(dist, "assets"), { recursive: true });
+    writeFileSync(join(dist, "index.html"), "<html></html>");
+    writeFileSync(join(dist, "version.txt"), "1.2.3\n");
+    writeFileSync(join(dist, "assets/b.js"), "b");
+    writeFileSync(join(dist, "assets/a.wasm"), "a");
+    const pack = (out: string) => {
+      const p = Bun.spawnSync(["sh", join(root, "scripts/web/release.sh")], {
+        cwd: root,
+        env: { ...process.env, PARLA_WEB_DIST: dist, PARLA_WEB_RELEASE_OUT: out, PARLA_WEB_RELEASE_VERSION: "1.2.3", PARLA_WEB_SKIP_SBOM: "1" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+    };
+    const a = join(dir, "out-a");
+    const b = join(dir, "out-b");
+    expect(pack(a).code).toBe(0);
+    // Later mtimes on the sources must not change the archive.
+    Bun.spawnSync(["touch", "-t", "203001010000", join(dist, "index.html")]);
+    expect(pack(b).code).toBe(0);
+    const tgz = "parla-web-1.2.3.tar.gz";
+    expect(new Bun.CryptoHasher("sha256").update(readFileSync(join(a, tgz))).digest("hex")).toBe(
+      new Bun.CryptoHasher("sha256").update(readFileSync(join(b, tgz))).digest("hex"),
+    );
+    const list = Bun.spawnSync(["tar", "-tzf", join(a, tgz)]).stdout.toString().split("\n").filter(Boolean).filter((n) => !n.endsWith("/"));
+    expect(list).toEqual([
+      "parla-web-1.2.3/LICENSE",
+      "parla-web-1.2.3/assets/a.wasm",
+      "parla-web-1.2.3/assets/b.js",
+      "parla-web-1.2.3/index.html",
+      "parla-web-1.2.3/version.txt",
+    ]);
+    const verbose = Bun.spawnSync(["tar", "-tvzf", join(a, tgz)]).stdout.toString();
+    expect(verbose).toMatch(/1980/);
+    expect(verbose).toMatch(/-rw-r--r--/);
+    expect(verbose).toMatch(/drwxr-xr-x/);
+    // No dist is an error.
+    const none = Bun.spawnSync(["sh", join(root, "scripts/web/release.sh")], { cwd: root, env: { ...process.env, PARLA_WEB_DIST: join(dir, "nope") }, stdout: "pipe", stderr: "pipe" });
+    expect(none.exitCode).not.toBe(0);
+  });
 });
 
 describe("server release", () => {

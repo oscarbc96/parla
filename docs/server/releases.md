@@ -16,3 +16,35 @@ Parla Server is released on its own, separately from the desktop app.
 - The `release-server` GitHub environment admits only `server-v*` tags.
 - Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
   `parla_call_crypto` are Apache-2.0 OR MIT.
+
+## Browser app
+
+The browser app (`apps/web`) is released on its own too.
+
+- Tag: `web-vX.Y.Z`. Changelog: `apps/web/CHANGELOG.md`. Version:
+  `apps/web/version.txt` only (the `parla_web` crate follows the workspace
+  version); `mise run release:version-check -- web-vX.Y.Z` checks the tag
+  against it.
+- Assets, published by `.github/workflows/release-web.yml`:
+  `parla-web-X.Y.Z.tar.gz` (the `apps/web/dist` build and the licence in a
+  `parla-web-X.Y.Z/` folder, reproducible), `parla-web-X.Y.Z.cdx.json` (SBOM)
+  and `SHA256SUMS`, with build provenance and SBOM attestations.
+- Verify: `shasum -a 256 -c SHA256SUMS` and
+  `gh attestation verify parla-web-X.Y.Z.tar.gz --repo oscarbc96/parla`.
+- Never marked latest, like the server's: only desktop releases are.
+- `apps/web/inputs.sha256` (`mise run web:stamp`, checked by `web:stamp-check`
+  and the `web_stamp` hook step) hashes every input of the wasm build outside
+  `apps/web`: the crates `cargo metadata` lists for `parla_web` on
+  `wasm32-unknown-unknown`, their locked third-party crates, the assets,
+  tokens, the build script, the root manifest's profiles and shared dependency
+  declarations, and the mise toolchain pins. The stamp only makes release-please
+  see a change under `apps/web`; it still cuts a release only for a releasable
+  commit type (`feat`, `fix`, `perf`), so a `chore(deps)` or `refactor` touching
+  an input changes the stamp and releases nothing on its own. A Renovate cargo
+  bump of a dependency the wasm build uses leaves the stamp stale: run
+  `mise run web:stamp` on that PR (CI's lint fails until then). release-please
+  has no `additional-paths` option at the pinned version (v5.0.0), hence the stamp.
+- Order: the first web release PR (`release web 0.0.1`, #343) must merge only
+  after the PR that adds `release-web.yml`, or the tag lands on a commit without
+  the workflow.
+- The `release-web` GitHub environment admits only `web-v*` tags.

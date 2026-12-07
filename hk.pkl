@@ -73,6 +73,16 @@ local steps_all = new Mapping<String, Step> {
     fix = "mise run server:stamp"
     stage = List("apps/server/inputs.sha256")
   }
+  // The browser app releases independently too, and release-please sees only apps/web:
+  // the stamp there hashes every other input of the wasm build, derived from cargo
+  // metadata (scripts/web-input-stamp.ts). The glob is the build's reach; the check
+  // decides what is stale.
+  ["web_stamp"] {
+    glob = List("apps/web/**", "crates/**", "assets/**", "i18n/locales.toml", "Cargo.toml", "Cargo.lock", "docs/design/tokens.css", "scripts/web/**", "scripts/web-input-stamp.ts", "scripts/server-input-stamp.ts", "mise.toml")
+    check = "mise run web:stamp-check"
+    fix = "mise run web:stamp"
+    stage = List("apps/web/inputs.sha256")
+  }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
   // hk when no matching file is staged or listed. No builtin does this.
   ["recon_check"] {

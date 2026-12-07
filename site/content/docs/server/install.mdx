@@ -125,3 +125,22 @@ password or second factor.
 
 `migrate --check` exits `0` when the database is current, `4` when migrations
 are pending and `1` when the database is newer than the binary.
+
+## Browser app releases
+
+The browser app is released on its own, with its own tag, `web-vX.Y.Z`. Each
+release is a GitHub release that carries `parla-web-X.Y.Z.tar.gz` (the built
+app, in a `parla-web-X.Y.Z/` folder), its SBOM `parla-web-X.Y.Z.cdx.json` and
+`SHA256SUMS`, with build and SBOM attestations. It is never marked as the latest
+release, so the desktop updater ignores it.
+
+To verify a download, from the folder that holds the files:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+gh attestation verify parla-web-X.Y.Z.tar.gz --repo oscarbc96/parla
+```
+
+The first line checks the files against `SHA256SUMS`; the second checks the build
+provenance attestation. A server built with `--features web-client` serves the
+contents of that folder (set `PARLA_WEB_DIST` to it when you build the server).

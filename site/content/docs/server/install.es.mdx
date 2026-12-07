@@ -131,3 +131,24 @@ factor.
 `migrate --check` sale con `0` cuando la base de datos está al día, con `4`
 cuando hay migraciones pendientes y con `1` cuando la base de datos es más
 reciente que el binario.
+
+## Versiones de la aplicación de navegador
+
+La aplicación de navegador se publica por separado, con su propia etiqueta,
+`web-vX.Y.Z`. Cada versión es una release de GitHub que incluye
+`parla-web-X.Y.Z.tar.gz` (la aplicación compilada, en una carpeta
+`parla-web-X.Y.Z/`), su SBOM `parla-web-X.Y.Z.cdx.json` y `SHA256SUMS`, con
+atestaciones de compilación y de SBOM. Nunca se marca como la última versión,
+así que el actualizador de escritorio la ignora.
+
+Para verificar una descarga, desde la carpeta que contiene los archivos:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+gh attestation verify parla-web-X.Y.Z.tar.gz --repo oscarbc96/parla
+```
+
+La primera línea comprueba los archivos con `SHA256SUMS`; la segunda comprueba la
+atestación de procedencia de la compilación. Un servidor compilado con
+`--features web-client` sirve el contenido de esa carpeta (indica la ruta en
+`PARLA_WEB_DIST` al compilar el servidor).

@@ -522,6 +522,10 @@ run = "sh ../../scripts/server/webinar-e2e.sh"
 description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first), packed with the server licence into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
 run = "sh scripts/server/release.sh"
 
+[tasks."release:web"]
+description = "Pack the browser app (run web:build first) for release (release-web.yml runs it): apps/web/dist and the licence into target/release-assets/parla-web-<apps/web/version.txt>.tar.gz, reproducible (sorted names, fixed mtime), plus its CycloneDX SBOM <same name>.cdx.json"
+run = "sh scripts/web/release.sh"
+
 [tasks."server:run"]
 description = "Run the Parla server on 127.0.0.1:8085 with the demo organisation (data in target/dev-data) and tokens alice=tok1, bob=tok2 (PARLA_SERVER_ADDR, PARLA_SERVER_DATA_DIR, PARLA_SERVER_PUBLIC_URL, PARLA_SERVER_DEV_TOKENS override)"
 dir = "apps/server"
@@ -535,6 +539,14 @@ run = "bun scripts/server-input-stamp.ts"
 [tasks."server:stamp-check"]
 description = "Fail when apps/server/inputs.sha256 is stale"
 run = "bun scripts/server-input-stamp.ts --check"
+
+[tasks."web:stamp"]
+description = "Rewrite apps/web/inputs.sha256, the hash of every input of the browser app build outside apps/web (the wasm crates from cargo metadata, locked third-party crates, assets, the build script; release-please sees only apps/web; `hk fix` does this on commit)"
+run = "bun scripts/web-input-stamp.ts"
+
+[tasks."web:stamp-check"]
+description = "Fail when apps/web/inputs.sha256 is stale"
+run = "bun scripts/web-input-stamp.ts --check"
 
 [tasks."web:shots"]
 description = "Headless Chrome screenshots of the browser app (sign-in light and dark, unsupported browser light and dark) into target/web-shots; run web:build first"
