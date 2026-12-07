@@ -595,9 +595,11 @@ impl Inner {
     }
 
     /// Messages in time order (newest first unless `oldest`), at most
-    /// [`SEARCH_SCAN_MAX`] looked at per attempt (a cut token walk is
-    /// followed by one plain scan with its own budget, so at most twice in
-    /// all), each kept when `keep` returns a
+    /// [`SEARCH_SCAN_MAX`] rows looked at per walk, and a prefix walk also
+    /// counts the entries of a row already seen against the same budget (so
+    /// it visits at most about twice that many entries). A cut token walk is
+    /// followed by one plain scan with its own budget, so a search visits at
+    /// most about three times the budget in all, each kept when `keep` returns a
     /// score. Rows past the scan budget are not returned: with several
     /// conversation filters the walks share the budget, so the result is cut
     /// at the earliest point a walk stopped at, and what is returned is a
@@ -640,10 +642,22 @@ impl Inner {
                 .walk_messages(&store, ws, q, oldest, caps, None, keep)
                 .await?;
             // An exact walk without a conversation filter returns a true
-            // prefix, so keep it when it is longer (rows only the token walk
-            // can reach, such as old unindexed ones). A prefix walk or a
-            // filtered one is not in time order: the scan answers.
-            if !t.1 && q.conversations.is_empty() && out.len() > plain.len() {
+            // prefix of the answer, and so does the scan: both are prefixes in
+            // the same order, so their union is the longer one (rows only the
+            // token walk can reach, such as old unindexed ones, or rows the
+            // scan spent its budget before). By relevance the union is
+            // returned and the caller ranks it. A prefix walk or a filtered
+            // one is not in time order: the scan answers.
+            if t.1 || !q.conversations.is_empty() {
+                return Ok(plain);
+            }
+            let key = |m: &Message| format!("{}\0{}", m.id.conversation.0, m.id.ts.0);
+            if caps.1.is_some() {
+                let have: HashSet<String> = out.iter().map(|(m, _)| key(m)).collect();
+                let mut all = out;
+                all.extend(plain.into_iter().filter(|(m, _)| !have.contains(&key(m))));
+                Ok(all)
+            } else if out.len() > plain.len() {
                 Ok(out)
             } else {
                 Ok(plain)
