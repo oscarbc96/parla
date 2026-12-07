@@ -395,15 +395,23 @@ struct Live<'a> {
     ws: &'a str,
 }
 
-/// Ends the socket with `code` after the frames already queued for it: a
-/// close asked for after a commit must not overtake the events of that
-/// commit (a client learns its grant or session ended before it is cut). The
-/// flush shares one write timeout, and a slow consumer (full queue) is cut
-/// at once.
+/// Ends the socket with `code` after the frames already queued for it when
+/// the close was requested: a close asked for after a commit must not
+/// overtake the events of that commit (a client learns its grant or session
+/// ended before it is cut). Intake stops first, so a frame delivered after the
+/// request is never sent to a socket being cut. A slow consumer (`4008`, a
+/// full queue) is cut at once.
+///
+/// The whole flush and the close frame share one write timeout: the socket is
+/// dropped at most `write_timeout` after the request, whatever the peer does.
+/// A write that fails or times out ends the flush; the close frame is still
+/// tried within what is left of that deadline, and nothing more is attempted.
 async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_seq: u64, code: u16) {
-    if code != parla_protocol::CLOSE_SLOW_CONSUMER {
-        let budget = out.write_timeout;
-        let flush = async {
+    reg.stop_intake();
+    let budget = out.write_timeout;
+    let flush = code != parla_protocol::CLOSE_SLOW_CONSUMER;
+    let work = async {
+        if flush {
             while let Ok(item) = reg.rx.try_recv() {
                 if let Some(seq) = item.seq {
                     if seq <= last_seq {
@@ -412,16 +420,13 @@ async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_se
                     last_seq = seq;
                 }
                 if !out.send(Message::Text(item.frame)).await {
-                    return false;
+                    break;
                 }
             }
-            true
-        };
-        if !matches!(tokio::time::timeout(budget, flush).await, Ok(true)) {
-            return;
         }
-    }
-    let _ = out.send(close(code)).await;
+        let _ = out.send(close(code)).await;
+    };
+    let _ = tokio::time::timeout(budget, work).await;
 }
 
 async fn live(

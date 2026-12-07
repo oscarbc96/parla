@@ -112,6 +112,13 @@ impl Registration {
     pub fn id(&self) -> u64 {
         self.id
     }
+
+    /// Stops the queue taking frames: what is queued stays readable, a later
+    /// delivery finds the channel closed and the hub prunes the socket (a
+    /// closed queue is a gone socket, not a slow one: no cut, no metric).
+    pub fn stop_intake(&mut self) {
+        self.rx.close();
+    }
 }
 
 impl Drop for Registration {

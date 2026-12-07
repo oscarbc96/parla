@@ -781,3 +781,41 @@ async fn a_forced_close_delivers_the_frames_queued_before_it() {
         "the frame queued before the close was lost: {seen:?}"
     );
 }
+
+#[tokio::test]
+async fn a_socket_being_cut_takes_no_frame_queued_after_the_request() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let org = srv.state.orgs().remove(0).org_id;
+    let key = parla_server::realtime::WsKey {
+        org: org.clone(),
+        ws: a.ws.clone(),
+    };
+    let mut reg = srv
+        .state
+        .fanout
+        .register(key.clone(), srv.storage(), a.user_id.clone(), 0);
+    let ev = |active| Ephemeral::Presence {
+        user: a.user_id.clone(),
+        active,
+    };
+    srv.state.fanout.send_to(&key, reg.id(), &ev(true));
+    srv.state
+        .fanout
+        .close_user(&org, &a.user_id, parla_protocol::CLOSE_TOKEN_REVOKED);
+    // What the socket task does on seeing the request.
+    reg.stop_intake();
+    srv.state.fanout.send_to(&key, reg.id(), &ev(false));
+    let mut got = vec![];
+    while let Ok(o) = reg.rx.try_recv() {
+        got.push(o.frame);
+    }
+    assert_eq!(got.len(), 1, "queued before the request, and only that");
+    assert!(got[0].contains("true"), "{got:?}");
+    // The hub pruned it as gone: no slow-consumer cut came of it.
+    assert_eq!(srv.state.fanout.socket_count(), 0);
+    assert_eq!(
+        *reg.close.borrow(),
+        Some(parla_protocol::CLOSE_TOKEN_REVOKED)
+    );
+}
