@@ -226,6 +226,10 @@ pub struct HeaderActions {
     /// offer Start or Join (nothing while the user is in that huddle or its
     /// call is open); it runs the bar's own action.
     pub huddle: Option<ToggleFn>,
+    /// A second call action beside the huddle one (a webinar to start): the
+    /// host passes it only where it applies and says its label. The desktop
+    /// app passes none, so its header is as before.
+    pub webinar: Option<HeaderAction>,
     /// The clock a direct message peer's local time is shown with; `None`
     /// is the 24-hour clock.
     pub clock: Option<settings::Clock>,
@@ -237,6 +241,14 @@ pub struct HeaderActions {
     /// Main board keeps them in the tab row, past a divider). Built lazily so
     /// the header owns no bookmarks state.
     pub bookmarks: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
+}
+
+/// A header action a host adds, with its words (already in the user's
+/// language).
+#[derive(Clone)]
+pub struct HeaderAction {
+    pub label: gpui::SharedString,
+    pub run: ToggleFn,
 }
 
 /// The views of a conversation under its header.
@@ -352,6 +364,8 @@ fn outlined_button(
         div()
             .id(id)
             .debug_selector(move || id.to_string())
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
             .flex()
             .flex_none()
             .items_center()
@@ -762,6 +776,19 @@ pub fn conversation_header(
                 move |window, cx| join(&id, window, cx),
             )
         });
+    }
+    if let Some(w) = actions.webinar.clone() {
+        let (id, run) = (c.id.clone(), w.run);
+        row = row.child(outlined_button(
+            "header-webinar",
+            w.label.to_string(),
+            Icon::new(IconName::Video)
+                .size(themes::metrics::ICON_SIZE_MD)
+                .color(colors.text_muted)
+                .into_any_element(),
+            colors,
+            move |window, cx| run(&id, window, cx),
+        ));
     }
     if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone()) {
         row = row.child(button(

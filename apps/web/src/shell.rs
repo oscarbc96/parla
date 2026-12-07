@@ -112,16 +112,32 @@ impl Shell {
     /// starts, updated while it runs, dropped when it ends.
     fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
         let model = self.session.read(cx).call_bar_model();
+        // The guest link shows only in the conversation of the call.
+        let link = self.pane.as_ref().and_then(|p| {
+            let l = i18n::gpui::localizer(cx);
+            let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
+            self.session
+                .read(cx)
+                .guest_link_control(&p.conversation, &say)
+        });
         match (model, &self.call_bar) {
-            (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| b.set_model(m, cx)),
+            (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| {
+                b.set_model(m, cx);
+                b.set_guest_link(link, cx);
+            }),
             (Some(m), None) => {
-                let bar = cx.new(|cx| CallBar::new(m, cx));
+                let bar = cx.new(|cx| {
+                    let mut b = CallBar::new(m, cx);
+                    b.set_guest_link(link, cx);
+                    b
+                });
                 let session = self.session.clone();
                 let sub = cx.subscribe(&bar, move |_, _, ev: &CallBarEvent, cx| {
                     session.update(cx, |s, cx| match ev {
                         CallBarEvent::Leave => s.leave_call(cx),
                         CallBarEvent::ToggleMute => s.toggle_mic(cx),
                         CallBarEvent::ToggleCamera => s.toggle_camera(cx),
+                        CallBarEvent::GuestLink => s.press_guest_link(cx),
                         // No devices, window or screen share in the browser yet.
                         _ => {}
                     });
@@ -434,6 +450,15 @@ impl Render for Shell {
                             components::HuddleSource::join_huddle(s, c.clone(), cx)
                         });
                     }));
+                }
+                if s.can_start_webinar(&p.conversation) {
+                    let session = self.session.clone();
+                    actions.webinar = Some(components::HeaderAction {
+                        label: say("start-webinar").into(),
+                        run: std::rc::Rc::new(move |c, _, cx| {
+                            session.update(cx, |s, cx| s.start_webinar(c.clone(), cx));
+                        }),
+                    });
                 }
                 let header = s.state().conversations.get(&p.conversation).map(|c| {
                     components::conversation_header(s, s.state(), c, &theme, &actions, cx)

@@ -24,7 +24,8 @@ mod call_module;
 
 pub use address::{AddressError, normalise_server_address};
 pub use call::{
-    CallId, CallPort, CallReport, CallReporter, CallState, SharedPort, StageRect, VideoTile,
+    CallId, CallPort, CallReport, CallReporter, CallState, GuestLink, SharedPort, StageRect,
+    VideoTile,
 };
 pub use callback::Callback;
 pub use config::{BootConfig, BootError, Mode};

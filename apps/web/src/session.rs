@@ -73,6 +73,16 @@ pub struct WebSession {
     stage_rect: Option<StageRect>,
     /// The huddle the call joined, when the reducer knew it.
     call_huddle: Option<domain::HuddleId>,
+    /// The server's id of the call the join answered, for its guest link.
+    call_remote: Option<Arc<str>>,
+    /// Where the call's guest link is.
+    guest_link: crate::call::GuestLink,
+    /// The made guest link, held for the copy click (a secret: never logged,
+    /// wiped on drop, dropped with the call).
+    guest_secret: Option<domain::SecretText>,
+    /// The user may make guest links in the call: not an attendee of a
+    /// webinar (only its host does).
+    may_invite: bool,
     /// The huddle of the ring a join is answering, read before the reducer
     /// takes the ring (it is gone when `OpenHuddle` runs).
     answered_ring: Option<domain::HuddleId>,
@@ -89,6 +99,9 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         huddles: port && p.huddles,
         relay_calls: port && p.relay_calls,
         call_e2ee: port && p.call_e2ee,
+        // Webinars are relay calls with a stage: they need the same module.
+        call_webinars: port && p.call_webinars && p.relay_calls && p.call_e2ee,
+        call_guests: port && p.call_guests && p.relay_calls && p.call_e2ee,
         ..Capabilities::default()
     }
 }
@@ -169,6 +182,10 @@ impl WebSession {
             call_video: Vec::new(),
             stage_rect: None,
             call_huddle: None,
+            call_remote: None,
+            guest_link: crate::call::GuestLink::Idle,
+            guest_secret: None,
+            may_invite: false,
             answered_ring: None,
         };
         this.bootstrap(cx);
@@ -435,14 +452,15 @@ impl WebSession {
                 })
                 .detach();
             }
-            Effect::OpenHuddle { conversation } => self.open_call(conversation, cx),
+            Effect::OpenHuddle { conversation } => self.open_call(conversation, false, cx),
             // The rest has no view yet (persistence, threads, notifications).
             _ => {}
         }
     }
 
-    /// Asks the provider for the relay join of `c` and hands it to the port.
-    fn open_call(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+    /// Asks the provider for the relay join of `c` (starting a webinar there
+    /// when `webinar`, as its host) and hands it to the port.
+    fn open_call(&mut self, c: ConversationId, webinar: bool, cx: &mut Context<Self>) {
         let Some(port) = self.port.clone() else {
             return;
         };
@@ -466,14 +484,28 @@ impl WebSession {
         cx.notify();
         let p = self.provider.clone();
         cx.spawn(async move |this, cx| {
-            let r = p.relay_call_join(&c).await;
+            let r = if webinar {
+                p.start_webinar(&c, &domain::WebinarStart::default()).await
+            } else {
+                p.relay_call_join(&c).await
+            };
             this.update(cx, |s, cx| {
                 // Left, ended or replaced meanwhile: the join is not wanted.
                 if s.call_id != Some(id) || s.call.active() != Some(&c) {
+                    // The provider made it (the start or join took effect
+                    // there): say we are not in it, unless a newer call is
+                    // already in this conversation.
+                    if r.is_ok() && s.call.active() != Some(&c) {
+                        s.tell_provider_left(&c, cx);
+                    }
                     return;
                 }
                 match r {
                     Ok(join) => {
+                        s.call_remote = Some(join.call_id.clone());
+                        // In a webinar only the host makes guest links.
+                        s.may_invite =
+                            join.signals.is_none() || join.role == domain::CallRole::Host;
                         s.handed = true;
                         port.join(&c, join, id);
                     }
@@ -664,6 +696,10 @@ impl WebSession {
         self.handed = false;
         self.call_id = None;
         self.call_huddle = None;
+        self.call_remote = None;
+        self.guest_link = crate::call::GuestLink::Idle;
+        self.guest_secret = None;
+        self.may_invite = false;
         self.call_video.clear();
         self.stage_rect = None;
     }
@@ -765,6 +801,145 @@ impl WebSession {
             },
             _ => self.call.clone(),
         }
+    }
+
+    /// Where the guest link of the call is.
+    pub fn guest_link(&self) -> crate::call::GuestLink {
+        self.guest_link
+    }
+
+    /// A webinar can be started in `c`: the provider has them, the call
+    /// module is installed, `c` is a channel with no call running and the
+    /// user is in no call.
+    pub fn can_start_webinar(&self, c: &ConversationId) -> bool {
+        self.caps.call_webinars
+            && self.call.active().is_none()
+            && self.state.ring.is_none()
+            && !self.state.huddles.contains_key(c)
+            && self.state.conversations.get(c).is_some_and(|c| {
+                matches!(
+                    c.kind,
+                    domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel
+                )
+            })
+    }
+
+    /// Starts a webinar in `c` and joins it as its host.
+    pub fn start_webinar(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        if self.can_start_webinar(&c) {
+            self.open_call(c, true, cx);
+        }
+    }
+
+    /// A guest link can be made for the call the user is in: the provider
+    /// has them, the call runs and the user may invite (a webinar's host, or
+    /// anyone in a meeting).
+    pub fn can_share_guest_link(&self) -> bool {
+        self.caps.call_guests
+            && self.may_invite
+            && self.call_remote.is_some()
+            && matches!(self.call, CallState::InCall { .. })
+    }
+
+    /// The made guest link is held in memory (tests).
+    pub fn holds_guest_link(&self) -> bool {
+        self.guest_secret.is_some()
+    }
+
+    /// Asks the provider for a guest link of the call and holds it for the
+    /// copy click: the browser only writes the clipboard inside a click, not
+    /// after a network wait. One request at a time.
+    pub fn create_guest_link(&mut self, cx: &mut Context<Self>) {
+        use crate::call::GuestLink;
+        if !self.can_share_guest_link()
+            || matches!(self.guest_link, GuestLink::Creating)
+            || self.guest_secret.is_some()
+        {
+            return;
+        }
+        let (Some(c), Some(call), id) = (
+            self.call.active().cloned(),
+            self.call_remote.clone(),
+            self.call_id,
+        ) else {
+            return;
+        };
+        self.guest_link = GuestLink::Creating;
+        cx.notify();
+        let p = self.provider.clone();
+        cx.spawn(async move |this, cx| {
+            let r = p.call_guest_link(&c, &call).await;
+            this.update(cx, |s, cx| {
+                // The call ended or changed meanwhile: the link is not wanted.
+                if s.call_id != id || s.call_remote.as_deref() != Some(&*call) {
+                    return;
+                }
+                s.guest_link = match r {
+                    Ok(url) => {
+                        s.guest_secret = Some(domain::SecretText::new(url));
+                        GuestLink::Ready
+                    }
+                    Err(e) => {
+                        log::debug!("the guest link was refused: {e}");
+                        log::warn!("the guest link was refused");
+                        GuestLink::Failed
+                    }
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Copies the held guest link to the clipboard. Synchronous, so it runs
+    /// inside the click that asked for it.
+    pub fn copy_guest_link(&mut self, cx: &mut Context<Self>) {
+        use crate::call::GuestLink;
+        if let Some(link) = &self.guest_secret
+            && matches!(self.guest_link, GuestLink::Ready | GuestLink::Copied)
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.expose().to_string()));
+            self.guest_link = GuestLink::Copied;
+            cx.notify();
+        }
+    }
+
+    /// The guest link button's press: copies a made link, else makes one.
+    pub fn press_guest_link(&mut self, cx: &mut Context<Self>) {
+        if self.guest_secret.is_some() {
+            self.copy_guest_link(cx);
+        } else {
+            self.create_guest_link(cx);
+        }
+    }
+
+    /// The guest link button for the call bar of `c`: only in the
+    /// conversation of the call.
+    pub fn guest_link_control(
+        &self,
+        c: &ConversationId,
+        say: &dyn Fn(&str) -> String,
+    ) -> Option<components::GuestLinkControl> {
+        use crate::call::GuestLink;
+        if !self.can_share_guest_link() || self.call.active() != Some(c) {
+            return None;
+        }
+        let (label, note, failed) = match self.guest_link {
+            GuestLink::Idle => ("guest-link-create", None, false),
+            GuestLink::Creating => ("guest-link-create", Some("guest-link-creating"), false),
+            GuestLink::Ready => ("guest-link", Some("guest-link-ready"), false),
+            GuestLink::Copied => ("guest-link", Some("guest-link-copied"), false),
+            GuestLink::Failed => ("guest-link-create", Some("guest-link-failed"), true),
+        };
+        Some(components::GuestLinkControl {
+            label: say(label).into(),
+            enabled: self.guest_link != GuestLink::Creating,
+            note: note.map(|k| components::GuestLinkNote {
+                text: say(k).into(),
+                failed,
+            }),
+        })
     }
 
     /// A call port is installed.
@@ -1052,7 +1227,7 @@ impl components::HuddleSource for WebSession {
                 s.join(c, cx);
             } else if s.caps.huddles {
                 // None runs here: the provider's relay join starts the call.
-                s.open_call(c, cx);
+                s.open_call(c, false, cx);
             }
         });
     }
