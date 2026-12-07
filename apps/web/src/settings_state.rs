@@ -15,6 +15,9 @@ pub struct SettingsState {
     current: WebSettings,
     /// Languages to follow instead of the browser's, for tests.
     os: Option<Vec<String>>,
+    /// The stored value is from a newer Parla: this page keeps its choices in
+    /// memory and leaves the stored value alone.
+    keep_stored: bool,
 }
 
 impl Global for SettingsState {}
@@ -40,6 +43,7 @@ impl SettingsState {
             storage,
             current,
             os,
+            keep_stored: how.is_newer(),
         });
         themes::init(cx, &settings);
         let pref = settings.locale.pref();
@@ -57,6 +61,7 @@ impl SettingsState {
                 storage: Rc::new(MemoryStorage::default()),
                 current: WebSettings::default(),
                 os: None,
+                keep_stored: false,
             });
         }
     }
@@ -79,7 +84,9 @@ impl SettingsState {
         let storage = cx.global::<Self>().storage.clone();
         cx.global_mut::<Self>().current = next.clone();
         Self::apply(cx, &next);
-        if !storage.write(&next.encode()) {
+        if cx.global::<Self>().keep_stored {
+            log::warn!("the stored settings are from a newer Parla: not written over");
+        } else if !storage.write(&next.encode()) {
             log::warn!("the browser would not keep the settings; they last until the page closes");
         }
     }
@@ -88,7 +95,12 @@ impl SettingsState {
     pub fn reload(cx: &mut App) {
         Self::ensure(cx);
         let storage = cx.global::<Self>().storage.clone();
-        let (next, _) = WebSettings::decode(storage.read().as_deref());
+        let (next, how) = WebSettings::decode(storage.read().as_deref());
+        cx.global_mut::<Self>().keep_stored = how.is_newer();
+        if how.is_newer() {
+            // Not ours to read: this page keeps what it has.
+            return;
+        }
         if next == Self::current(cx) {
             return;
         }

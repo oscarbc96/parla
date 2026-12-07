@@ -10,7 +10,7 @@ use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext
 use parla_web::dom::{MemoryStorage, SettingsStorage};
 use parla_web::settings_state::SettingsState;
 use parla_web::web_settings::WebSettings;
-use parla_web::{Shell, WebSession};
+use parla_web::{SettingsPanel, Shell, WebSession};
 use settings::{DesktopNotifications, LocaleSetting, ThemeMode};
 
 fn boot(cx: &mut TestAppContext, storage: &Rc<MemoryStorage>) {
@@ -99,19 +99,26 @@ fn changing_the_language_changes_visible_text_at_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn changing_the_theme_applies_the_theme(cx: &mut TestAppContext) {
+fn the_mode_and_the_theme_are_separate_choices(cx: &mut TestAppContext) {
     let storage = Rc::new(MemoryStorage::default());
     let (_shell, cx) = shell(cx, &storage);
     click(cx, "open-settings");
+    // Following the system: picking a theme fills its slot and keeps the mode.
     click(cx, "settings-theme-parla-dark");
+    let s = stored(&storage);
+    assert_eq!(s.theme.mode, ThemeMode::System);
+    assert_eq!(s.theme.dark, "Parla Dark");
+    // The mode is its own control.
+    click(cx, "settings-theme-mode-dark");
+    assert_eq!(stored(&storage).theme.mode, ThemeMode::Dark);
     let name = cx.update(|_, cx| themes::ActiveTheme::theme(cx).name.to_string());
     assert_eq!(name, "Parla Dark");
-    let s = stored(&storage);
-    assert_eq!(s.theme.mode, ThemeMode::Dark);
+    // A fixed mode follows a theme of the other appearance, as on the desktop.
     click(cx, "settings-theme-parla-light");
-    let name = cx.update(|_, cx| themes::ActiveTheme::theme(cx).name.to_string());
-    assert_eq!(name, "Parla Light");
-    click(cx, "settings-theme-system");
+    let s = stored(&storage);
+    assert_eq!(s.theme.mode, ThemeMode::Light);
+    assert_eq!(s.theme.light, "Parla Light");
+    click(cx, "settings-theme-mode-system");
     assert_eq!(stored(&storage).theme.mode, ThemeMode::System);
 }
 
@@ -134,7 +141,7 @@ fn settings_survive_a_rebuilt_app(cx: &mut TestAppContext) {
         let (_shell, cx) = shell(cx, &storage);
         click(cx, "open-settings");
         click(cx, "settings-language-es");
-        click(cx, "settings-theme-parla-dark");
+        click(cx, "settings-theme-mode-dark");
         click(cx, "settings-notify-all");
     }
     // A reload: new state over the same storage; the language is Spanish
@@ -185,4 +192,256 @@ fn the_close_button_and_a_press_inside_keep_the_panel_as_asked(cx: &mut TestAppC
     shell.read_with(cx, |s, _| assert!(s.settings_panel().is_some()));
     click(cx, "settings-close");
     shell.read_with(cx, |s, _| assert!(s.settings_panel().is_none()));
+}
+
+fn selected(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|_, cx| SettingsPanel::selected_ids(cx))
+}
+
+fn open_with(
+    cx: &mut TestAppContext,
+    start: impl FnOnce(&mut WebSettings),
+) -> (Entity<Shell>, Rc<MemoryStorage>, &mut VisualTestContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let mut s = WebSettings::default();
+    start(&mut s);
+    storage.write(&s.encode());
+    let (shell, cx) = shell_in(cx, &storage);
+    click(cx, "open-settings");
+    (shell, storage, cx)
+}
+
+fn shell_in<'a>(
+    cx: &'a mut TestAppContext,
+    storage: &Rc<MemoryStorage>,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    shell(cx, storage)
+}
+
+#[gpui::test]
+fn the_chosen_values_are_marked_after_a_change(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (_shell, cx) = shell(cx, &storage);
+    click(cx, "open-settings");
+    let now = selected(cx);
+    for id in [
+        "settings-language-system",
+        "settings-theme-mode-system",
+        "settings-notify-mentions",
+        "settings-notify-preview",
+    ] {
+        assert!(now.iter().any(|s| s == id), "{id} in {now:?}");
+    }
+    click(cx, "settings-language-es");
+    click(cx, "settings-theme-mode-dark");
+    click(cx, "settings-notify-none");
+    let now = selected(cx);
+    assert!(now.iter().any(|s| s == "settings-language-es"), "{now:?}");
+    assert!(!now.iter().any(|s| s == "settings-language-system"));
+    assert!(now.iter().any(|s| s == "settings-theme-mode-dark"));
+    assert!(now.iter().any(|s| s == "settings-theme-parla-dark"));
+    assert!(!now.iter().any(|s| s == "settings-theme-parla-light"));
+    assert!(now.iter().any(|s| s == "settings-notify-none"));
+    assert!(!now.iter().any(|s| s == "settings-notify-mentions"));
+}
+
+#[gpui::test]
+fn a_press_on_the_backdrop_closes_the_panel(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (shell, cx) = shell(cx, &storage);
+    click(cx, "open-settings");
+    let panel = cx.debug_bounds("settings-panel").expect("panel drawn");
+    let outside = gpui::point(gpui::px(2.0), panel.origin.y);
+    cx.simulate_mouse_move(outside, None, Modifiers::none());
+    cx.simulate_click(outside, Modifiers::none());
+    draw(cx);
+    shell.read_with(cx, |s, _| assert!(s.settings_panel().is_none()));
+}
+
+#[gpui::test]
+fn focus_returns_to_the_settings_button_on_close(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (shell, cx) = shell(cx, &storage);
+    click(cx, "open-settings");
+    draw(cx);
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    let on_button = shell.update_in(cx, |s, window, _| s.settings_button().is_focused(window));
+    assert!(on_button, "focus is back on the Settings button");
+    // The same after the Close button.
+    click(cx, "open-settings");
+    click(cx, "settings-close");
+    let on_button = shell.update_in(cx, |s, window, _| s.settings_button().is_focused(window));
+    assert!(on_button);
+}
+
+#[gpui::test]
+fn arrow_keys_move_the_selection_and_the_focus_in_a_group(cx: &mut TestAppContext) {
+    let (_shell, storage, cx) = open_with(cx, |_| {});
+    // The focus starts on the selected language (Follow the browser).
+    cx.simulate_keystrokes("right");
+    assert_eq!(stored(&storage).locale, LocaleSetting::Code("en".into()));
+    cx.simulate_keystrokes("down");
+    assert_eq!(stored(&storage).locale, LocaleSetting::Code("es".into()));
+    cx.simulate_keystrokes("left");
+    cx.simulate_keystrokes("left");
+    assert_eq!(stored(&storage).locale, LocaleSetting::System);
+    // Wraps round.
+    cx.simulate_keystrokes("left");
+    assert_eq!(stored(&storage).locale, LocaleSetting::Code("ca".into()));
+    cx.simulate_keystrokes("up");
+    assert_eq!(stored(&storage).locale, LocaleSetting::Code("es".into()));
+}
+
+#[gpui::test]
+fn only_the_selected_item_of_a_group_is_a_tab_stop(cx: &mut TestAppContext) {
+    let (_shell, storage, cx) = open_with(cx, |s| s.theme.mode = ThemeMode::Dark);
+    // One Tab leaves the language group for the mode group, on its selected
+    // item (Dark): Left then moves that, not a language.
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("left");
+    let s = stored(&storage);
+    assert_eq!(s.theme.mode, ThemeMode::Light);
+    assert_eq!(s.locale, LocaleSetting::System);
+}
+
+#[gpui::test]
+fn the_keyboard_reaches_the_notification_controls(cx: &mut TestAppContext) {
+    let (shell, storage, cx) = open_with(cx, |_| {});
+    // language, mode, theme, notify level, preview switch.
+    for _ in 0..3 {
+        cx.simulate_keystrokes("tab");
+    }
+    cx.simulate_keystrokes("right");
+    assert_eq!(
+        stored(&storage).notifications.desktop,
+        DesktopNotifications::None
+    );
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("space");
+    assert!(!stored(&storage).notifications.show_preview);
+    draw(cx);
+    cx.simulate_keystrokes("space");
+    assert!(stored(&storage).notifications.show_preview);
+    draw(cx);
+    cx.simulate_keystrokes("enter");
+    assert!(!stored(&storage).notifications.show_preview, "Enter too");
+    // Escape closes from the switch.
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    shell.read_with(cx, |s, _| assert!(s.settings_panel().is_none()));
+}
+
+#[gpui::test]
+fn escape_closes_from_a_segment(cx: &mut TestAppContext) {
+    let (shell, _storage, cx) = open_with(cx, |_| {});
+    cx.simulate_keystrokes("tab tab tab");
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    shell.read_with(cx, |s, _| assert!(s.settings_panel().is_none()));
+}
+
+#[gpui::test]
+fn the_close_button_stays_reachable_in_a_small_window(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (_shell, cx) = shell(cx, &storage);
+    cx.simulate_resize(gpui::size(gpui::px(360.0), gpui::px(480.0)));
+    click(cx, "open-settings");
+    let panel = cx.debug_bounds("settings-panel").expect("panel drawn");
+    let close = cx.debug_bounds("settings-close").expect("close drawn");
+    assert!(close.bottom() <= gpui::px(480.0), "{close:?}");
+    assert!(close.right() <= gpui::px(360.0), "{close:?}");
+    assert!(panel.right() <= gpui::px(360.0), "{panel:?}");
+    assert!(panel.origin.x >= gpui::px(0.0), "{panel:?}");
+    // The body scrolls: the panel is taller than the room it has.
+    cx.simulate_keystrokes("escape");
+}
+
+#[gpui::test]
+fn the_settings_button_fits_the_sidebar_in_every_language(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (_shell, cx) = shell(cx, &storage);
+    draw(cx);
+    for lang in ["es", "ca", "en"] {
+        cx.update(|_, cx| {
+            SettingsState::update(cx, |s| s.locale = LocaleSetting::Code(lang.into()))
+        });
+        draw(cx);
+        let b = cx.debug_bounds("open-settings").expect("button drawn");
+        let inner = themes::metrics::LAYOUT_SIDEBAR - themes::metrics::SPACE_5 * 2.0;
+        assert!(b.size.width <= inner, "{lang}: {b:?}");
+        assert!(b.right() <= themes::metrics::LAYOUT_SIDEBAR, "{lang}");
+    }
+}
+
+#[gpui::test]
+fn newer_settings_are_not_written_over(cx: &mut TestAppContext) {
+    let newer = r#"{"version":99,"locale":"es","theme":{"mode":"dark"}}"#;
+    let storage = Rc::new(MemoryStorage::default());
+    storage.write(newer);
+    let (_shell, cx) = shell(cx, &storage);
+    click(cx, "open-settings");
+    click(cx, "settings-language-ca");
+    // Applied for this page, not written over what a newer Parla saved.
+    assert_eq!(say(cx, "sign-out"), "Tanca la sessió");
+    assert_eq!(storage.read().as_deref(), Some(newer));
+}
+
+#[gpui::test]
+fn corrupt_settings_are_replaced_by_the_first_change(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    storage.write("{not json");
+    let (_shell, cx) = shell(cx, &storage);
+    click(cx, "open-settings");
+    click(cx, "settings-language-ca");
+    assert_eq!(stored(&storage).locale, LocaleSetting::Code("ca".into()));
+}
+
+#[gpui::test]
+fn settings_cleared_or_corrupted_elsewhere_fall_back_to_defaults(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (_shell, cx) = shell(cx, &storage);
+    click(cx, "open-settings");
+    click(cx, "settings-language-es");
+    assert_eq!(say(cx, "sign-out"), "Cerrar sesión");
+    storage.write("{not json");
+    cx.update(|_, cx| SettingsState::reload(cx));
+    assert_eq!(say(cx, "sign-out"), "Sign out");
+    click(cx, "settings-language-es");
+    storage.write("");
+    cx.update(|_, cx| SettingsState::reload(cx));
+    assert_eq!(say(cx, "sign-out"), "Sign out");
+}
+
+#[gpui::test]
+fn a_stored_theme_that_is_not_registered_falls_back(cx: &mut TestAppContext) {
+    let (_shell, _storage, cx) = open_with(cx, |s| {
+        s.theme.mode = ThemeMode::Dark;
+        s.theme.dark = "Gone Theme".into();
+    });
+    let name = cx.update(|_, cx| themes::ActiveTheme::theme(cx).name.to_string());
+    assert!(!name.is_empty() && name != "Gone Theme");
+    let now = selected(cx);
+    assert!(!now.iter().any(|s| s.contains("gone")), "{now:?}");
+    // Picking a real theme repairs it.
+    click(cx, "settings-theme-parla-dark");
+    let name = cx.update(|_, cx| themes::ActiveTheme::theme(cx).name.to_string());
+    assert_eq!(name, "Parla Dark");
+}
+
+#[gpui::test]
+fn a_page_appearance_change_leaves_a_fixed_mode_alone(cx: &mut TestAppContext) {
+    let (_shell, _storage, cx) = open_with(cx, |s| s.theme.mode = ThemeMode::Dark);
+    cx.update(|_, cx| {
+        SettingsState::follow_appearance(cx, gpui::WindowAppearance::Light);
+    });
+    let name = cx.update(|_, cx| themes::ActiveTheme::theme(cx).name.to_string());
+    assert_eq!(name, "Parla Dark");
+    // And a theme that follows the system does follow it.
+    click(cx, "settings-theme-mode-system");
+    cx.update(|_, cx| {
+        SettingsState::follow_appearance(cx, gpui::WindowAppearance::Light);
+    });
+    let name = cx.update(|_, cx| themes::ActiveTheme::theme(cx).name.to_string());
+    assert_eq!(name, "Parla Light");
 }

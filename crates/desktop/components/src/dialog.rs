@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Pixels, RenderOnce, SharedString, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
+    ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
@@ -117,13 +117,17 @@ impl Dialog {
 }
 
 impl RenderOnce for Dialog {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = *cx.theme().colors();
         let tokens = parla_tokens(cx.theme());
         let label = self.label.clone().or_else(|| self.title.clone());
         let focus = self.focus.clone();
         let next_focus = focus.clone();
         let previous_focus = focus.clone();
+        // Never wider or taller than the window (less a margin): a small
+        // window scrolls the body and keeps the footer in view.
+        let room = window.viewport_size();
+        let margin = metrics::SPACE_8 * 2.0;
         let surface = div()
             .id("parla-dialog")
             // The surface sits over the backdrop, whose press dismisses the
@@ -150,6 +154,8 @@ impl RenderOnce for Dialog {
             .flex()
             .flex_col()
             .w(self.width)
+            .max_w((room.width - margin).max(metrics::SPACE_8))
+            .max_h((room.height - margin).max(metrics::SPACE_8))
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .border_1()
@@ -173,7 +179,15 @@ impl RenderOnce for Dialog {
                         .child(description),
                 )
             })
-            .children(self.body)
+            .children(self.body.map(|body| {
+                div()
+                    .id("parla-dialog-body")
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body)
+            }))
             .children(self.footer);
 
         let backdrop = div()
@@ -215,6 +229,17 @@ impl RenderOnce for Dialog {
                 .into_any_element(),
         }
     }
+}
+
+/// Makes Enter on a control inside a dialog activate that control: the dialog
+/// binds Enter to its confirm action (it closes), which would otherwise take the
+/// key before the control sees it. Use it on a control that is not the
+/// dialog's confirm button; Space needs nothing, the dialog does not bind it.
+pub fn enter_activates<E: gpui::InteractiveElement>(
+    el: E,
+    f: impl Fn(&mut Window, &mut App) + 'static,
+) -> E {
+    el.on_action(move |_: &gpui_base::actions::Confirm, window, cx| f(window, cx))
 }
 
 /// Moves focus one stop and keeps it inside `container`: Base's Root does this

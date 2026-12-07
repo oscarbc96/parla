@@ -13,6 +13,17 @@ pub const STORAGE_KEY: &str = "parla.web.settings";
 /// The layout of the value. Another version is not read (the defaults apply).
 pub const VERSION: u32 = 1;
 
+/// Whether the card or chip of theme `name` is marked: in System mode both
+/// configured themes are, otherwise the one of the fixed appearance (the
+/// desktop's `theme_card_selected`).
+pub fn theme_selected(mode: settings::ThemeMode, light: &str, dark: &str, name: &str) -> bool {
+    match mode {
+        settings::ThemeMode::System => name == light || name == dark,
+        settings::ThemeMode::Light => name == light,
+        settings::ThemeMode::Dark => name == dark,
+    }
+}
+
 /// What the browser keeps; everything else is the app default.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WebSettings {
@@ -32,6 +43,13 @@ pub enum Loaded {
     Corrupt,
     /// A value of another version.
     Version(u32),
+}
+
+impl Loaded {
+    /// A value written by a newer Parla: it is not read, and not written over.
+    pub fn is_newer(self) -> bool {
+        matches!(self, Loaded::Version(v) if v > VERSION)
+    }
 }
 
 impl WebSettings {

@@ -139,6 +139,11 @@ impl Shell {
         cx.notify();
     }
 
+    /// The Settings button's focus handle (focus returns to it when the panel closes).
+    pub fn settings_button(&self) -> &FocusHandle {
+        &self.settings_button
+    }
+
     /// The open settings panel, if any.
     pub fn settings_panel(&self) -> Option<&Entity<SettingsPanel>> {
         self.settings.as_ref().map(|(p, _)| p)

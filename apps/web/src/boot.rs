@@ -140,8 +140,13 @@ async fn run() -> Result<(), JsValue> {
     let (settings_tx, mut settings_rx) = futures::channel::mpsc::unbounded::<()>();
     let on_storage =
         Closure::<dyn FnMut(web_sys::StorageEvent)>::new(move |e: web_sys::StorageEvent| {
-            // `None`: the storage was cleared.
-            if e.key().is_none_or(|k| k == STORAGE_KEY) {
+            // Only this browser's `localStorage` holds the settings (the same
+            // event also reports `sessionStorage` writes); `None` key: cleared.
+            let local = e
+                .storage_area()
+                .zip(web_sys::window().and_then(|w| w.local_storage().ok().flatten()))
+                .is_some_and(|(a, l)| a == l);
+            if local && e.key().is_none_or(|k| k == STORAGE_KEY) {
                 let _ = settings_tx.unbounded_send(());
             }
         });
