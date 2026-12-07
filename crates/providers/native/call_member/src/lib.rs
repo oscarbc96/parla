@@ -8,7 +8,8 @@
 //! socket, reads no clock (every call carries `now`, a monotonic [`std::time::Duration`] on
 //! the driver's own clock), starts no thread and arms no timer: it names the one deadline it
 //! needs and the driver wakes it. So the desktop app and the browser app (wasm32) drive the
-//! same code. [`wire`] maps the protocol's frames, bodies and the HTTP answers (status and body) to and
+//! same code. [`port`] is the seam to a host that does the IO (the browser app's page): its
+//! answers in, the engine's effects out as ordered actions. [`wire`] maps the protocol's frames, bodies and the HTTP answers (status and body) to and
 //! from it.
 //!
 //! What it covers: creating the group or joining it with a key package and a Welcome, applying
@@ -19,6 +20,7 @@
 //! [`Effect::Keys`]. The guest side is `native_call_guest`; both run on `parla_call_crypto`.
 
 pub mod engine;
+pub mod port;
 pub mod wire;
 
 pub use engine::{

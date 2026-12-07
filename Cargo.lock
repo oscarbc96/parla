@@ -6626,6 +6626,7 @@ dependencies = [
  "i18n",
  "jiff",
  "log",
+ "native_call_member",
  "parla_call_crypto",
  "parla_protocol",
  "rcgen",

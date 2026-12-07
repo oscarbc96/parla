@@ -28,6 +28,7 @@ use web_sys::{
 };
 
 use crate::e2ee::{FrameKeys, SenderState};
+mod member; // member hook
 use crate::group::{Action, GuestE2ee, KEYS_WAIT};
 use crate::model::{
     Effect, Event, Model, Phase, Place, Protection, Transport, parse_events, parse_place, refusal,
@@ -188,6 +189,10 @@ pub fn start() {
     console_error_panic_hook::set_once();
     let Some(win) = web_sys::window() else { return };
     let Some(doc) = win.document() else { return };
+    // member hook: only the guest page runs the guest flow
+    if doc.get_element_by_id("s-done").is_none() {
+        return;
+    }
     init_log(&win);
     fill_texts(&doc);
     spawn_local(async move {

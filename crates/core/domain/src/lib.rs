@@ -67,7 +67,7 @@ pub use aggregate::{
 };
 pub use call_keys::{
     CallE2eeJoin, CallKeyDelivery, CallKeyEvent, CallKeyPin, CallRosterDevice, CommitAnswer,
-    CommitsAfter, GroupClaim, OutgoingCommit,
+    CommitsAfter, GroupClaim, KeyFailure, OutgoingCommit,
 };
 pub use call_surface::{
     CallMedia, CallMediaAnswer, CallSurface, MediaCapability, NativeCallJoin, RelayCallJoin,
