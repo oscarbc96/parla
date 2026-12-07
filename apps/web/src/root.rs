@@ -352,8 +352,20 @@ impl WebRoot {
         cx.notify();
     }
 
+    /// The session of the shell, if one is showing.
+    fn shell_session(&self, cx: &Context<Self>) -> Option<Entity<WebSession>> {
+        match &self.phase {
+            Phase::Shell(shell) => Some(shell.read(cx).session().clone()),
+            _ => None,
+        }
+    }
+
     /// The server ended the running session: the dead tokens go, as at start.
     fn session_ended(&mut self, cx: &mut Context<Self>) {
+        // Its tokens are dead: only the call port is told.
+        if let Some(session) = self.shell_session(cx) {
+            session.update(cx, |s, cx| s.session_gone(cx));
+        }
         let Some(ws) = self.workspace.take() else {
             return;
         };
@@ -373,6 +385,10 @@ impl WebRoot {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
+        // The call is left, at the provider too, before the tokens go.
+        let left = self
+            .shell_session(cx)
+            .map(|session| session.update(cx, |s, cx| s.teardown(cx)));
         let Some(ws) = self.workspace.take() else {
             return;
         };
@@ -381,6 +397,9 @@ impl WebRoot {
         self.route = Route::Home;
         cx.emit(RootEvent::Navigated(Route::Home));
         self._task = Some(cx.spawn(async move |this, cx| {
+            if let Some(left) = left {
+                left.await;
+            }
             if let Err(e) = flow.sign_out_account(&ws).await {
                 log::warn!("sign-out: {e}");
             }

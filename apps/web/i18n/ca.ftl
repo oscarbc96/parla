@@ -15,3 +15,6 @@ session-ended = La teva sessió ha acabat. Inicia la sessió de nou per continua
 start-failed = Parla no ha pogut connectar amb el servidor. La teva sessió es conserva.
 try-again = Torna-ho a provar
 conversation-not-found = Aquesta conversa no existeix, o no en ets membre.
+call-failed = La trucada no s'ha pogut iniciar.
+call-interrupted = La trucada s'ha interromput.
+call-dismiss = Tanca

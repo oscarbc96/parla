@@ -68,6 +68,11 @@ tokens are separate from the desktop's. Its event socket signs in with a first
 frame instead of a header, and a server counts failed handshakes without a header per
 address.
 
+The browser client keeps its refresh token and its call identity key in the
+tab's session storage, so a reload renews the session and rejoins encrypted
+calls with the same key. The access token stays in memory. Signing out, or the
+end of the session, wipes both from the tab.
+
 A desktop app renews its access token with the refresh token. Resetting a
 password or second factor, deactivating an account and removing someone from
 their last workspace end their sessions, devices and tokens at once.
