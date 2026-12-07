@@ -5,7 +5,7 @@
 //! (gone with the tab) keeps the refresh token, so a reload renews instead of
 //! signing in again. Nothing here logs or prints a token.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
@@ -47,6 +47,12 @@ impl KeyValue for MemoryKeyValue {
     }
 }
 
+/// The storage name of the call key entry `entry` (what
+/// `native::call_key_entry` gives), apart from every token entry.
+fn call_key_name(entry: &WorkspaceKey) -> String {
+    format!("parla.native.callkey.{}.{}", entry.provider.0, entry.id.0)
+}
+
 fn secret_key(ws: &WorkspaceKey) -> String {
     format!("parla.native.secret.{}.{}", ws.provider.0, ws.id.0)
 }
@@ -58,13 +64,45 @@ fn secret_key(ws: &WorkspaceKey) -> String {
 pub struct WebSecrets {
     kv: Arc<dyn KeyValue>,
     live: Arc<Mutex<HashMap<String, Zeroizing<Vec<u8>>>>>,
+    /// The call key entries wiped by a sign-out of this page and not signed
+    /// in again: no new seed is made for them, so a join in flight cannot
+    /// bring a seed back after the wipe.
+    wiped: Arc<Mutex<HashSet<String>>>,
+    /// Call keys the tab could not keep, for the session of this page.
+    session: SessionKeys,
 }
+
+type SessionKeys = Arc<Mutex<HashMap<String, Zeroizing<Vec<u8>>>>>;
 
 impl WebSecrets {
     pub fn new(kv: Arc<dyn KeyValue>) -> WebSecrets {
         WebSecrets {
             kv,
             live: Arc::default(),
+            wiped: Arc::default(),
+            session: Arc::default(),
+        }
+    }
+
+    /// Keeps the tokens of a new sign-in, which lets a call key be made again
+    /// after a wipe (a token refresh, [`SecretStore::save`], does not).
+    pub async fn save_signed_in(&self, ws: &WorkspaceKey, secret: &[u8]) -> Result<(), String> {
+        self.save(ws, secret).await?;
+        if let Ok(mut w) = self.wiped.lock() {
+            w.remove(&call_key_name(&native::call_key_entry(ws)));
+        }
+        Ok(())
+    }
+
+    /// The store of the call identity keys (`native::NativeAccount::call_keys`):
+    /// its own storage namespace, so no workspace id can alias a token entry.
+    /// It shares the wipe of this value: deleting a workspace's tokens deletes
+    /// its seed.
+    pub fn call_keys(&self) -> WebCallKeys {
+        WebCallKeys {
+            kv: self.kv.clone(),
+            wiped: self.wiped.clone(),
+            session: self.session.clone(),
         }
     }
 
@@ -77,6 +115,13 @@ impl WebSecrets {
             v["refresh"] = serde_json::Value::String(r.to_string());
         }
         Ok(Zeroizing::new(v.to_string()))
+    }
+}
+
+impl std::fmt::Debug for WebSecrets {
+    /// No entry, not even a count: a secret never shows in a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebSecrets").finish_non_exhaustive()
     }
 }
 
@@ -122,6 +167,89 @@ impl SecretStore for WebSecrets {
             m.remove(&key);
         }
         self.kv.remove(&key);
+        // The call identity key of the workspace goes with its tokens, and
+        // none is made again until the next sign-in.
+        let seed = call_key_name(&native::call_key_entry(ws));
+        if let Ok(mut w) = self.wiped.lock() {
+            w.insert(seed.clone());
+        }
+        self.kv.remove(&seed);
+        if let Ok(mut m) = self.session.lock() {
+            m.remove(&seed);
+        }
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// The call identity keys of the tab (`native::SecretStore`, entries from
+/// `native::call_key_entry`), kept as they are in the tab's storage beside the
+/// refresh token. Its `Debug` shows nothing.
+#[derive(Clone)]
+pub struct WebCallKeys {
+    kv: Arc<dyn KeyValue>,
+    wiped: Arc<Mutex<HashSet<String>>>,
+    session: SessionKeys,
+}
+
+impl std::fmt::Debug for WebCallKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebCallKeys").finish_non_exhaustive()
+    }
+}
+
+impl SecretStore for WebCallKeys {
+    fn load<'a>(
+        &'a self,
+        entry: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+        let name = call_key_name(entry);
+        let found = self
+            .kv
+            .get(&name)
+            .map(|s| Zeroizing::new(s.into_bytes()))
+            .or_else(|| {
+                let m = self.session.lock().ok()?;
+                m.get(&name).map(|v| Zeroizing::new(v.to_vec()))
+            });
+        Box::pin(std::future::ready(Ok(found)))
+    }
+
+    fn save<'a>(
+        &'a self,
+        entry: &'a WorkspaceKey,
+        secret: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), String>> {
+        let name = call_key_name(entry);
+        let signed_out = self.wiped.lock().map_or(true, |w| w.contains(&name));
+        let done = if signed_out {
+            // Refused: a sign-out came first.
+            log::warn!("native web: no call identity key is made after a sign-out");
+            Err("signed out".to_string())
+        } else {
+            match std::str::from_utf8(secret) {
+                Ok(text) => {
+                    if self.kv.set(&name, text).is_err() {
+                        // The key lasts for this page's session; a reload
+                        // after it makes another.
+                        log::warn!("native web: the call identity key could not be kept");
+                        if let Ok(mut m) = self.session.lock() {
+                            m.insert(name, Zeroizing::new(secret.to_vec()));
+                        }
+                    }
+                    Ok(())
+                }
+                Err(_) => Err("the secret is not text".to_string()),
+            }
+        };
+        Box::pin(std::future::ready(done))
+    }
+
+    fn delete<'a>(&'a self, entry: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        let name = call_key_name(entry);
+        self.kv.remove(&name);
+        if let Ok(mut m) = self.session.lock() {
+            m.remove(&name);
+        }
         Box::pin(std::future::ready(Ok(())))
     }
 }

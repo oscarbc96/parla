@@ -488,3 +488,72 @@ async fn the_tokens_go_even_when_the_account_row_cannot_be_rewritten() {
         "the refresh token must not outlive a sign-out"
     );
 }
+
+#[tokio::test]
+async fn a_started_provider_keeps_its_call_key_in_the_tab() {
+    let s = server().await;
+    // The server offers encrypted relay calls, so a join asks for the key first.
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path_regex(r"/bootstrap$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "self": "u1", "workspace": {"id": "w1", "name": "Acme"},
+            "conversations": [], "members": [], "epoch": "e", "seq": 0,
+            "capabilities": ["calls_relay", "call_e2ee"]
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "b".repeat(32), "token_type": "Bearer", "expires_in": 3600,
+            "refresh_token": "s".repeat(32)
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/devices/current/call-identity"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&s)
+        .await;
+    let (kv, nav) = (
+        Arc::new(MemoryKeyValue::default()),
+        Arc::new(Nav::default()),
+    );
+    let f = flow(kv.clone(), nav.clone());
+    f.begin(&s.uri().replace("http://", "")).await.unwrap();
+    let state = url::Url::parse(&nav.0.lock().unwrap()[0])
+        .unwrap()
+        .query_pairs()
+        .find(|(n, _)| n == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let answer = format!(
+        "https://chat.example.org/app/callback/?code=the-code&state={state}&iss={}",
+        s.uri()
+    );
+    let c = flow(kv.clone(), nav.clone())
+        .complete(&answer)
+        .await
+        .unwrap();
+
+    // Two page loads, each joining a call: the server sees one key.
+    for _ in 0..2 {
+        let again = flow(kv.clone(), nav.clone());
+        let transport = native::Transport::desktop(tokio::runtime::Handle::current());
+        let p = again.start(&c.key, transport).await.unwrap();
+        let _ =
+            domain::ChatProvider::relay_call_join(&*p, &domain::ConversationId("c1".into())).await;
+    }
+    let keys: Vec<String> = s
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.url.path() == "/v1/devices/current/call-identity")
+        .map(|r| String::from_utf8(r.body).unwrap())
+        .collect();
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    assert_eq!(keys[0], keys[1], "a reload keeps the key");
+}

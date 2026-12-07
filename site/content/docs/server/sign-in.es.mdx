@@ -76,6 +76,12 @@ están separados de los del escritorio. Su socket de eventos inicia sesión con
 una primera trama en lugar de una cabecera, y el servidor cuenta por dirección
 los handshakes sin cabecera que fallan.
 
+El cliente de navegador guarda su token de renovación y su clave de identidad
+de llamadas en el almacenamiento de sesión de la pestaña, así que al recargar
+renueva la sesión y vuelve a unirse a las llamadas cifradas con la misma clave.
+El token de acceso solo vive en memoria. Al cerrar sesión, o al terminar la
+sesión, ambos se borran de la pestaña.
+
 Una aplicación de escritorio renueva su token de acceso con el token de
 renovación. Restablecer una contraseña o un segundo factor, desactivar una
 cuenta y quitar a alguien de su último espacio de trabajo terminan al instante
