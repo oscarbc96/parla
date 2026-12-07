@@ -6651,11 +6651,13 @@ name = "native_call_guest"
 version = "0.0.7"
 dependencies = [
  "base64ct",
+ "fluent-bundle",
  "parla_call_crypto",
  "parla_protocol",
  "protobuf",
  "serde",
  "serde_json",
+ "unic-langid",
  "videocall-types",
 ]
 
@@ -8047,6 +8049,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "web-time",
  "wiremock",
 ]
 

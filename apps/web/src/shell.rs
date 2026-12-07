@@ -4,7 +4,8 @@
 
 use components::controls::{ButtonKind, button};
 use components::{
-    Composer, ComposerEvent, ComposerSource as _, HeaderActions, Sidebar, Timeline, TimelineEvent,
+    CallBar, CallBarEvent, Composer, ComposerEvent, ComposerSource as _, HeaderActions, HuddleBar,
+    RingBannerData, Sidebar, Timeline, TimelineEvent, ring_banner,
 };
 use domain::ConversationId;
 use gpui::{
@@ -13,6 +14,7 @@ use gpui::{
 };
 use themes::{ActiveTheme, parla_tokens};
 
+use crate::call::CallState;
 use crate::route::Route;
 use crate::session::{SessionEvent, WebSession};
 
@@ -30,6 +32,8 @@ struct Pane {
     conversation: ConversationId,
     timeline: Entity<Timeline<WebSession>>,
     composer: Entity<Composer<WebSession>>,
+    /// Draws nothing where the conversation has no live huddle.
+    huddles: Option<Entity<HuddleBar<WebSession>>>,
     _subs: Vec<Subscription>,
 }
 
@@ -44,6 +48,9 @@ pub struct Shell {
     wanted: Option<ConversationId>,
     /// The address named a conversation this workspace does not list.
     not_found: Option<ConversationId>,
+    /// The call bar; exists only while a call is joining or running, so its
+    /// second timer does too.
+    call_bar: Option<(Entity<CallBar>, Subscription)>,
     _subs: Vec<Subscription>,
 }
 
@@ -55,6 +62,7 @@ impl Shell {
         let seen = cx.observe(&session, |this, _, cx| {
             this.resolve(cx);
             this.sync_pane(cx);
+            this.sync_call_bar(cx);
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
@@ -76,6 +84,7 @@ impl Shell {
             ws,
             wanted: None,
             not_found: None,
+            call_bar: None,
             _subs: vec![seen, picked],
         }
     }
@@ -87,6 +96,45 @@ impl Shell {
 
     pub fn session(&self) -> &Entity<WebSession> {
         &self.session
+    }
+
+    /// The huddle bar of the open conversation (only with a call port).
+    pub fn huddle_bar(&self) -> Option<&Entity<HuddleBar<WebSession>>> {
+        self.pane.as_ref().and_then(|p| p.huddles.as_ref())
+    }
+
+    /// The call bar, while a call is joining or running.
+    pub fn call_bar(&self) -> Option<&Entity<CallBar>> {
+        self.call_bar.as_ref().map(|(b, _)| b)
+    }
+
+    /// Keeps the call bar in step with the session's call: made when a call
+    /// starts, updated while it runs, dropped when it ends.
+    fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
+        let model = self.session.read(cx).call_bar_model();
+        match (model, &self.call_bar) {
+            (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| b.set_model(m, cx)),
+            (Some(m), None) => {
+                let bar = cx.new(|cx| CallBar::new(m, cx));
+                let session = self.session.clone();
+                let sub = cx.subscribe(&bar, move |_, _, ev: &CallBarEvent, cx| {
+                    session.update(cx, |s, cx| match ev {
+                        CallBarEvent::Leave => s.leave_call(cx),
+                        CallBarEvent::ToggleMute => s.toggle_mic(cx),
+                        CallBarEvent::ToggleCamera => s.toggle_camera(cx),
+                        // No devices, window or screen share in the browser yet.
+                        _ => {}
+                    });
+                });
+                self.call_bar = Some((bar, sub));
+                cx.notify();
+            }
+            (None, Some(_)) => {
+                self.call_bar = None;
+                cx.notify();
+            }
+            (None, None) => {}
+        }
     }
 
     /// The conversation shown, if any.
@@ -155,6 +203,11 @@ impl Shell {
         let session = self.session.clone();
         let timeline = cx.new(|cx| Timeline::new(session.clone(), c.clone(), clock, cx));
         let composer = cx.new(|cx| Composer::new(session.clone(), c.clone(), cx));
+        // Without a call port there is nothing to join: no bar, no timer.
+        let huddles = session
+            .read(cx)
+            .has_port()
+            .then(|| cx.new(|cx| HuddleBar::new(session.clone(), c.clone(), cx)));
         let mut subs = Vec::new();
         let (s, followed) = (session.clone(), timeline.clone());
         subs.push(
@@ -175,9 +228,105 @@ impl Shell {
             conversation: c.clone(),
             timeline,
             composer,
+            huddles,
             _subs: subs,
         });
         cx.notify();
+    }
+}
+
+impl Shell {
+    /// The incoming ring, from the session's state: who calls, Join, Decline.
+    fn ring_banner(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let caller = {
+            let s = self.session.read(cx);
+            if s.call_state()
+                != (CallState::Ringing {
+                    conversation: s.state().ring.as_ref()?.conversation.clone(),
+                })
+            {
+                return None;
+            }
+            s.ring_caller()?
+        };
+        let conversation = self
+            .session
+            .read(cx)
+            .state()
+            .ring
+            .as_ref()?
+            .conversation
+            .clone();
+        let (join, decline) = (self.session.clone(), self.session.clone());
+        let banner = ring_banner(
+            &RingBannerData { caller },
+            move |_, _, cx| {
+                let c = conversation.clone();
+                join.update(cx, |s, cx| s.join(c, cx));
+            },
+            move |_, _, cx| decline.update(cx, |s, cx| s.decline_ring(cx)),
+            cx,
+        );
+        Some(
+            div()
+                .flex_none()
+                .px(themes::metrics::SPACE_5)
+                .py(themes::metrics::SPACE_3)
+                .child(banner)
+                .into_any_element(),
+        )
+    }
+
+    /// The call bar while in a call, or the note of a call that failed.
+    fn call_row(
+        &self,
+        say: &impl Fn(&str) -> String,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let colors = *cx.theme().colors();
+        if let Some((bar, _)) = &self.call_bar {
+            return Some(
+                div()
+                    .flex_none()
+                    .px(themes::metrics::SPACE_5)
+                    .py(themes::metrics::SPACE_3)
+                    .child(bar.clone())
+                    .into_any_element(),
+            );
+        }
+        let CallState::Failed { interrupted, .. } = self.session.read(cx).call_state() else {
+            return None;
+        };
+        let session = self.session.clone();
+        Some(
+            div()
+                .debug_selector(|| "call-failed".to_string())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(themes::metrics::SPACE_5)
+                .px(themes::metrics::SPACE_5)
+                .py(themes::metrics::SPACE_3)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .child(div().flex_1().child(say(if interrupted {
+                    "call-interrupted"
+                } else {
+                    "call-failed"
+                })))
+                .child(
+                    button(
+                        "call-dismiss",
+                        say("call-dismiss"),
+                        ButtonKind::Secondary,
+                        true,
+                        &colors,
+                    )
+                    .debug_selector(|| "call-dismiss".to_string())
+                    .on_click(move |_, _, cx| session.update(cx, |s, cx| s.leave_call(cx))),
+                )
+                .into_any_element(),
+        )
     }
 }
 
@@ -221,6 +370,9 @@ impl Render for Shell {
             .min_w_0()
             .h_full()
             .bg(colors.editor_background);
+        let ring = self.ring_banner(cx);
+        let call = self.call_row(&say, cx);
+        let main = main.children(ring);
         let main = match &self.pane {
             Some(p) => {
                 let s = self.session.read(cx);
@@ -235,10 +387,12 @@ impl Render for Shell {
                     )
                 });
                 main.children(header)
+                    .children(call)
+                    .children(p.huddles.clone())
                     .child(div().flex_1().min_h_0().child(p.timeline.clone()))
                     .child(p.composer.clone())
             }
-            None => main.child(
+            None => main.children(call).child(
                 div()
                     .flex_1()
                     .flex()

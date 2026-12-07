@@ -2,6 +2,7 @@
 
 mod address;
 mod boot_config;
+mod call;
 mod callback;
 mod root;
 mod route;

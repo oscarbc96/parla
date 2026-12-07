@@ -203,7 +203,7 @@ pub fn parse_events(text: &str) -> Vec<Event> {
 /// How a person is shown: guests always carry "(guest)".
 pub fn label(p: &CallGuestParticipant) -> String {
     if p.guest {
-        format!("{} {}", p.display_name, Text::GuestSuffix.en())
+        format!("{} {}", p.display_name, Text::GuestSuffix.get())
     } else {
         p.display_name.clone()
     }
