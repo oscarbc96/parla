@@ -113,7 +113,7 @@ async fn the_seed_never_appears_in_debug_output() {
     assert!(!b64.is_empty());
     for dump in [format!("{secrets:?}"), format!("{:?}", secrets.call_keys())] {
         assert!(!dump.contains(&b64), "{dump}");
-        assert!(!dump.contains(&format!("{:?}", &*seed)), "{dump}");
+        assert!(!dump.contains(&format!("{:?}", *seed)), "{dump}");
     }
 }
 
