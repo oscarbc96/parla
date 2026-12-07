@@ -395,6 +395,44 @@ struct Live<'a> {
     ws: &'a str,
 }
 
+/// Ends the socket with `code` after the frames already queued for it when
+/// the close was requested: a close asked for after a commit must not
+/// overtake the events of that commit (a client learns its grant or session
+/// ended before it is cut). The hub stops queueing for the socket the moment
+/// the close is requested (even while this task is still writing), so a frame
+/// delivered after the request is never sent. A slow consumer (`4008`, a full
+/// queue) is cut at once.
+///
+/// The flush and the close frame share one write timeout, counted from when
+/// this task sees the request: the socket is dropped at most `write_timeout`
+/// after that, whatever the peer does. A write already in progress when the
+/// request is made is bounded by its own `write_timeout`, and only frames
+/// queued before the request follow it. A write that fails or times out ends
+/// the flush; the close frame is still tried within what is left of that
+/// deadline, and nothing more is attempted.
+async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_seq: u64, code: u16) {
+    reg.stop_intake();
+    let budget = out.write_timeout;
+    let flush = code != parla_protocol::CLOSE_SLOW_CONSUMER;
+    let work = async {
+        if flush {
+            while let Ok(item) = reg.rx.try_recv() {
+                if let Some(seq) = item.seq {
+                    if seq <= last_seq {
+                        continue;
+                    }
+                    last_seq = seq;
+                }
+                if !out.send(Message::Text(item.frame)).await {
+                    break;
+                }
+            }
+        }
+        let _ = out.send(close(code)).await;
+    };
+    let _ = tokio::time::timeout(budget, work).await;
+}
+
 async fn live(
     out: &mut Out<'_>,
     reg: &mut Registration,
@@ -415,7 +453,7 @@ async fn live(
     loop {
         let requested = *reg.close.borrow();
         if let Some(code) = requested {
-            let _ = out.send(close(code)).await;
+            flush_then_close(out, reg, last_seq, code).await;
             return;
         }
         // The token's expiry is one more deadline of this socket (no tick).

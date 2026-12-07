@@ -742,3 +742,111 @@ async fn the_marks_of_a_write_are_carried_by_its_commit() {
     assert_eq!(c.ended_access[0].0, bob);
     assert!(!c.ended_access[0].1.is_empty());
 }
+
+#[tokio::test]
+async fn a_forced_close_delivers_the_frames_queued_before_it() {
+    // One runtime thread and no await between the two calls: the socket task
+    // sees the frame in its queue and the close request together.
+    let srv = TestServer::start().await;
+    let (a, b) = (srv.client("alice").await, srv.client("bob").await);
+    let mut w = a.live().await;
+    w.send_text(&json!({"type": "presence_subscribe", "users": [b.user_id]}).to_string())
+        .await;
+    assert!(matches!(
+        w.next(Duration::from_secs(5)).await,
+        Got::Frame(ServerFrame::Ephemeral(Ephemeral::Presence { .. }))
+    ));
+    let org = srv.state.orgs().remove(0).org_id;
+    srv.state.fanout.deliver_presence(&org, &b.user_id, false);
+    srv.state
+        .fanout
+        .close_user(&org, &a.user_id, parla_protocol::CLOSE_TOKEN_REVOKED);
+    let mut seen = vec![];
+    loop {
+        match w.next(Duration::from_secs(5)).await {
+            Got::Frame(f) => seen.push(f),
+            Got::Close(c) => {
+                assert_eq!(c, Some(parla_protocol::CLOSE_TOKEN_REVOKED));
+                break;
+            }
+            Got::Ping => {}
+            other => panic!("expected a close, got {other:?}"),
+        }
+    }
+    assert!(
+        seen.iter().any(|f| matches!(
+            f,
+            ServerFrame::Ephemeral(Ephemeral::Presence { active: false, .. })
+        )),
+        "the frame queued before the close was lost: {seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_socket_with_a_closed_queue_is_pruned_without_a_cut() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let org = srv.state.orgs().remove(0).org_id;
+    let key = parla_server::realtime::WsKey {
+        org: org.clone(),
+        ws: a.ws.clone(),
+    };
+    let mut reg = srv
+        .state
+        .fanout
+        .register(key.clone(), srv.storage(), a.user_id.clone(), 0);
+    let ev = |active| Ephemeral::Presence {
+        user: a.user_id.clone(),
+        active,
+    };
+    srv.state.fanout.send_to(&key, reg.id(), &ev(true));
+    // A closed queue (the socket task ended its intake) is a gone socket.
+    reg.stop_intake();
+    srv.state.fanout.send_to(&key, reg.id(), &ev(false));
+    let mut got = vec![];
+    while let Ok(o) = reg.rx.try_recv() {
+        got.push(o.frame);
+    }
+    assert_eq!(got.len(), 1, "queued before the close, and only that");
+    assert!(got[0].contains("true"), "{got:?}");
+    // The hub pruned it as gone: no slow-consumer cut came of it.
+    assert_eq!(srv.state.fanout.socket_count(), 0);
+    assert_eq!(*reg.close.borrow(), None);
+}
+
+#[tokio::test]
+async fn a_close_requested_through_the_hub_stops_queueing_at_once() {
+    let srv = TestServer::start().await;
+    let a = srv.client("alice").await;
+    let org = srv.state.orgs().remove(0).org_id;
+    let key = parla_server::realtime::WsKey {
+        org: org.clone(),
+        ws: a.ws.clone(),
+    };
+    let mut reg = srv
+        .state
+        .fanout
+        .register(key.clone(), srv.storage(), a.user_id.clone(), 0);
+    let ev = |active| Ephemeral::Presence {
+        user: a.user_id.clone(),
+        active,
+    };
+    srv.state.fanout.send_to(&key, reg.id(), &ev(true));
+    srv.state
+        .fanout
+        .close_user(&org, &a.user_id, parla_protocol::CLOSE_TOKEN_REVOKED);
+    // The socket task is parked: nothing calls stop_intake. Later frames,
+    // by id and by user, must not be queued.
+    srv.state.fanout.send_to(&key, reg.id(), &ev(false));
+    srv.state.fanout.deliver_presence(&org, &a.user_id, false);
+    let mut got = vec![];
+    while let Ok(o) = reg.rx.try_recv() {
+        got.push(o.frame);
+    }
+    assert_eq!(
+        got.len(),
+        1,
+        "only what was queued before the request: {got:?}"
+    );
+    assert!(got[0].contains("true"), "{got:?}");
+}

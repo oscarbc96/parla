@@ -15,7 +15,7 @@ use common::adm::{pat_client, uid};
 use common::auth::*;
 use common::auto::*;
 use common::db::{sql_exec, sql_one};
-use common::http::{Client, Opts, TestServer};
+use common::http::{Client, Got, Opts, TestServer};
 use common::smtp::{FakeSmtp, mail_cfg};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
@@ -2114,6 +2114,47 @@ async fn an_admin_second_factor_reset_publishes_the_revoked_grant_event() {
         .find(|f| f.to_string().contains("app_grant_revoked"))
         .unwrap_or_else(|| panic!("no app_grant_revoked frame in {seen:?}"));
     assert!(hit.to_string().contains(&gid), "{hit}");
+}
+
+#[tokio::test]
+async fn the_grant_event_of_a_write_that_ends_access_arrives_before_the_close() {
+    let srv = start().await;
+    give_password(&srv, "bob", GOOD_PASSWORD);
+    let a = srv.client("alice").await;
+    let bob = sign_in(&srv, "bob", GOOD_PASSWORD).await;
+    let gid = grant_for(&srv, &a, &bob.user_id).await;
+    let c = bob.client(&srv).await;
+    let mut ev = c.live().await;
+    a.post_json(
+        &a.wpath(&format!(
+            "/admin/members/{}/reset-second-factor",
+            bob.user_id
+        )),
+        &json!({}),
+    )
+    .await
+    .expect(204);
+    let mut heard = false;
+    loop {
+        match ev.next(std::time::Duration::from_secs(5)).await {
+            Got::Frame(f) => {
+                heard |= {
+                    let j = serde_json::to_string(&f).unwrap();
+                    j.contains("app_grant_revoked") && j.contains(&gid)
+                }
+            }
+            Got::Ping => {}
+            Got::Close(code) => {
+                assert_eq!(code, Some(parla_protocol::CLOSE_TOKEN_REVOKED));
+                break;
+            }
+            other => panic!("expected a close, got {other:?}"),
+        }
+    }
+    assert!(
+        heard,
+        "the socket was closed before the grant event reached it"
+    );
 }
 
 #[tokio::test]

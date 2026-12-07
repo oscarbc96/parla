@@ -530,7 +530,13 @@ the issuer behaves as follows. A server MAY be stricter, never looser.
   timing.
 - **Sockets.** Revoking a device closes its sockets with `4003`. A socket
   opened with an access token closes with `4001` when that token expires,
-  without the client having to send anything.
+  without the client having to send anything. When the server forces a close
+  (such as `4003`), the frames already queued for that socket when the close
+  is requested are sent first, best effort within the write timeout; frames
+  queued later are not, because the server stops queueing for the socket as
+  soon as the close is requested. This does not apply to `4008`, which cuts a
+  slow consumer at once, nor to `4001` on token expiry, nor to the closes for
+  an expired guest or a rate limit: those close without a flush.
 
 ### 5.8 Sessions and account security
 

@@ -391,7 +391,14 @@ no-referrer`, i no contenen cap script ni cap recurs de tercers.
   temps de resposta.
 - **Sòcols.** Revocar un dispositiu tanca els seus sòcols amb `4003`. Un sòcol
   obert amb un testimoni d'accés es tanca amb `4001` quan aquest testimoni caduca,
-  sense que el client hagi d'enviar res.
+  sense que el client hagi d'enviar res. Quan el servidor força un tancament
+  (com `4003`), les trames que ja eren a la cua d'aquest sòcol quan se
+  sol·licita el tancament s'envien primer, en la mesura del possible dins del
+  temps màxim d'escriptura; les que s'encuen després no, perquè el servidor deixa
+  d'encuar per a aquest sòcol tan bon punt se sol·licita el tancament. No
+  s'aplica a `4008`, que talla d'immediat un consumidor lent, ni a `4001` per
+  caducitat del testimoni, ni als tancaments per convidat caducat o per límit
+  de freqüència: aquests tanquen sense buidar la cua.
 
 ## 5.8 Sessions i seguretat del compte [#sessions-and-account-security]
 
