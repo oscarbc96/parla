@@ -6664,6 +6664,9 @@ version = "0.0.7"
 dependencies = [
  "base64ct",
  "native_call_guest",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
  "parla_call_crypto",
  "parla_protocol",
  "protobuf",

@@ -7,7 +7,11 @@ use base64ct::{Base64UrlUnpadded, Encoding};
 use parla_call_crypto::SUITE_NAME;
 use parla_protocol as p;
 
-use crate::engine::{CommitsAfter, Input, OutgoingCommit, RosterDevice};
+use std::time::Duration;
+
+use crate::engine::{
+    CommitAnswer, CommitsAfter, GroupClaim, Input, OutgoingCommit, RequestFailure, RosterDevice,
+};
 
 /// Base64url without padding, as the server writes it.
 pub fn b64(bytes: &[u8]) -> String {
@@ -16,7 +20,7 @@ pub fn b64(bytes: &[u8]) -> String {
 
 /// Strict base64url without padding.
 pub fn unb64(s: &str) -> Option<Vec<u8>> {
-    Base64UrlUnpadded::decode_vec(s.trim()).ok()
+    Base64UrlUnpadded::decode_vec(s).ok()
 }
 
 /// The group id of a join answer's `e2ee` object: `None` for a suite this build does not
@@ -126,4 +130,84 @@ pub fn commits_input(page: &p::CallE2eeCommits) -> Input {
         }
     }
     Input::Commits(CommitsAfter::Commits(out))
+}
+
+/// The longest wait a `429` may ask for; the server's own is a second or a few.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+
+fn error_info(body: &[u8]) -> Option<p::ErrorInfo> {
+    serde_json::from_slice::<p::ErrorBody>(body)
+        .ok()
+        .map(|b| b.error)
+}
+
+/// The epoch of a `409`'s `detail` (the group moved on, or another device created it);
+/// `None` for the `409` of a call with no group yet.
+fn conflict_epoch(body: &[u8]) -> Option<u64> {
+    error_info(body)?.detail.get("epoch")?.as_u64()
+}
+
+/// How a refused request is told to the engine: `429` waits `detail.retry_after_s`;
+/// `400`, `403`, `404`, `409` (no group), `410`, `413` and `422` are for good; a dropped
+/// connection (`status` 0), `401` (the driver refreshes its token), `408` and `5xx` pass.
+pub fn failure_of(status: u16, body: &[u8]) -> RequestFailure {
+    match status {
+        429 => {
+            let secs = error_info(body)
+                .and_then(|e| e.detail.get("retry_after_s").and_then(|v| v.as_f64()))
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .unwrap_or(1.0);
+            RequestFailure::RateLimited {
+                retry_after: Duration::try_from_secs_f64(secs)
+                    .unwrap_or(MAX_RETRY_AFTER)
+                    .min(MAX_RETRY_AFTER),
+            }
+        }
+        400 | 403 | 404 | 409 | 410 | 413 | 422 => RequestFailure::Permanent,
+        _ => RequestFailure::Transient,
+    }
+}
+
+/// The answer of `POST /e2ee/commits`: `204` accepted, `409` with `detail.epoch` a lost
+/// race, anything else a failure.
+pub fn commit_result(status: u16, body: &[u8]) -> Input {
+    match status {
+        204 => Input::CommitAnswer(CommitAnswer::Accepted),
+        409 => match conflict_epoch(body) {
+            Some(epoch) => Input::CommitAnswer(CommitAnswer::Moved { epoch }),
+            None => Input::CommitFailed(RequestFailure::Permanent),
+        },
+        _ => Input::CommitFailed(failure_of(status, body)),
+    }
+}
+
+/// The answer of `GET /e2ee/commits?after=`: `200` a page, `410` too old, anything else a
+/// failure (a page that does not parse is a transient one).
+pub fn fetch_result(status: u16, body: &[u8]) -> Input {
+    match status {
+        200 => match serde_json::from_slice::<p::CallE2eeCommits>(body) {
+            Ok(page) => commits_input(&page),
+            Err(_) => Input::FetchFailed(RequestFailure::Transient),
+        },
+        410 => Input::Commits(CommitsAfter::Gone),
+        _ => Input::FetchFailed(failure_of(status, body)),
+    }
+}
+
+/// The answer of `POST /e2ee/group`: `204` created (or already this device's), `409` with
+/// `detail.epoch` another device has it, anything else a failure.
+pub fn claim_result(status: u16, body: &[u8]) -> Input {
+    match status {
+        204 => Input::GroupClaimed(GroupClaim::Created),
+        409 => match conflict_epoch(body) {
+            Some(epoch) => Input::GroupClaimed(GroupClaim::Taken { epoch }),
+            None => Input::ClaimFailed(RequestFailure::Permanent),
+        },
+        _ => Input::ClaimFailed(failure_of(status, body)),
+    }
+}
+
+/// The answer of `POST /e2ee/key-packages`: nothing to tell on `202`, else a failure.
+pub fn key_package_result(status: u16, body: &[u8]) -> Option<Input> {
+    (status != 202).then(|| Input::KeyPackageFailed(failure_of(status, body)))
 }

@@ -1,8 +1,19 @@
 //! A test call: a hub that plays the server (the MLS delivery service of design doc
-//! section 6: it orders commits by epoch compare-and-set, keeps the last few, routes key
-//! packages, Welcomes and commits) and drives member engines and a `native_call_guest`
-//! guest through it, with a clock the test moves. Frames are sealed and opened through the
-//! guest crate's `FrameKeys`, so a member and a guest are checked against each other.
+//! section 6 and `apps/server`'s `e2ee.rs` and `http/calls.rs`) and drives member engines and
+//! a `native_call_guest` guest through it, with a clock the test moves. Frames are sealed and
+//! opened through the guest crate's `FrameKeys`, so a member and a guest are checked against
+//! each other.
+//!
+//! Where the server decides, the hub decides the same way: the group is created at the first
+//! join with a server-chosen id, a commit goes to every roster device but its author (the
+//! devices it welcomes included) and then the Welcome to the named ones (unknown names are
+//! dropped), a commit is refused for a bad MLS header, an author off the roster or an epoch
+//! that moved, key packages are refused off the roster or with a key that is not the
+//! registered one and are limited to five, then one per twelve seconds, per device, `410`
+//! comes only for an `after` older than the first commit kept, and every answer goes through
+//! the same status mapping the drivers use (`native_call_member::wire`). A test can make the
+//! server fail (`*_faults`), lose an answer, hold answers back so frames overtake them, or
+//! deliver the roster after the key frames.
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, VecDeque};
@@ -11,19 +22,20 @@ use std::time::Duration;
 
 use native_call_guest::e2ee::{FrameKeys, Refusal};
 use native_call_guest::group::{Action, GuestE2ee, b64, unb64};
+use native_call_member::wire;
 use native_call_member::{
-    CommitAnswer, CommitsAfter, Config, Effect, Failure, GroupClaim, Input, MemberState,
-    OutgoingCommit, Phase, RosterDevice, step,
+    CommitAnswer, Config, Effect, Failure, Input, MemberState, OutgoingCommit, Phase, RosterDevice,
+    UnknownLeaf, step,
 };
-use parla_call_crypto::{CallContext, DeviceKey, RosterLeaf};
-use parla_protocol::CallGuestFrame;
+use parla_call_crypto::{CallContext, CallGroup, DeviceKey};
+use parla_protocol::{CallE2eeCommitEntry, CallE2eeCommits, CallGuestFrame};
 use protobuf::{Message, MessageField};
+use serde_json::json;
 use videocall_types::protos::media_packet::media_packet::MediaType;
 use videocall_types::protos::media_packet::{AudioMetadata, MediaPacket};
 use videocall_types::protos::packet_wrapper::PacketWrapper;
 use videocall_types::protos::packet_wrapper::packet_wrapper::PacketType;
 
-pub const GROUP: [u8; 16] = *b"0123456789abcdef";
 pub const CALL: &str = "ca_1";
 pub const SERVER: &str = "https://chat.example.org";
 pub const ORG: &str = "org_1";
@@ -40,6 +52,32 @@ pub fn secs(s: u64) -> Duration {
     Duration::from_secs(s)
 }
 
+/// The error body of the server, with the `detail` it carries.
+pub fn error_body(code: &str, detail: serde_json::Value) -> Vec<u8> {
+    serde_json::to_vec(&json!({ "error": { "code": code, "message": "x", "detail": detail } }))
+        .unwrap()
+}
+
+/// What the server does to a request instead of what it should.
+#[derive(Clone, Debug)]
+pub enum Fault {
+    /// Answers with this status and body.
+    Status(u16, Vec<u8>),
+    /// Does the work and loses the answer: the driver sees a dropped connection.
+    LostAnswer,
+}
+
+pub fn status(code: u16) -> Fault {
+    Fault::Status(code, Vec::new())
+}
+
+pub fn rate_limited(retry_after_s: u64) -> Fault {
+    Fault::Status(
+        429,
+        error_body("rate_limited", json!({ "retry_after_s": retry_after_s })),
+    )
+}
+
 pub struct Member {
     pub user: String,
     pub device: String,
@@ -47,12 +85,20 @@ pub struct Member {
     pub keys: Rc<FrameKeys>,
     /// The epochs whose keys the engine handed out, in order.
     pub key_epochs: Vec<u64>,
-    pub unknown: Vec<RosterLeaf>,
+    pub unknown: Vec<UnknownLeaf>,
     pub removed: bool,
     pub failed: Vec<Failure>,
+    pub rejoining: usize,
+    pub key_changed: Vec<(String, String)>,
     pub wake: Option<Duration>,
     /// Inputs are dropped and wake-ups never fire: a device that went quiet.
     pub silent: bool,
+    /// The key packages the device sent, newest last.
+    pub sent_key_packages: Vec<Vec<u8>>,
+    /// The fetches it asked for, as the `after` of each.
+    pub fetches: Vec<u64>,
+    key_package_tokens_ms: u64,
+    key_package_last: Duration,
 }
 
 pub struct Guest {
@@ -67,6 +113,9 @@ pub struct Hub {
     pub clock: Rc<Cell<Duration>>,
     pub epoch: u64,
     created: bool,
+    creator: Option<usize>,
+    /// Chosen by the server at the first join.
+    pub group_id: Vec<u8>,
     pub history: Vec<(u64, Vec<u8>)>,
     /// How many accepted commits the "server" keeps.
     pub retain: usize,
@@ -77,17 +126,38 @@ pub struct Hub {
     /// Commits posted while set wait in `held` until `release`.
     pub hold: bool,
     held: Vec<(usize, OutgoingCommit)>,
+    /// Answers wait in `held_answers` until `release_answers`: frames overtake them.
+    pub hold_answers: bool,
+    held_answers: Vec<(usize, Input)>,
+    /// Roster updates wait until `deliver_rosters`: key frames overtake them.
+    pub roster_late: bool,
+    late_rosters: Vec<(usize, Vec<RosterDevice>)>,
     /// A dishonest server keeps sending commits to a removed device.
     pub deliver_to_removed: bool,
     pub posted: Vec<(usize, OutgoingCommit)>,
+    pub commit_faults: VecDeque<Fault>,
+    pub fetch_faults: VecDeque<Fault>,
+    pub key_package_faults: VecDeque<Fault>,
+    pub claim_faults: VecDeque<Fault>,
+    /// The answers the server gave to commits, by status.
+    pub commit_statuses: Vec<u16>,
+    /// When each commit was posted.
+    pub post_times: Vec<Duration>,
 }
+
+/// The server's key package bucket: five, then one in twelve seconds.
+const KP_BURST_MS: u64 = 5 * 12_000;
+const KP_TOKEN_MS: u64 = 12_000;
 
 impl Hub {
     pub fn new() -> Self {
+        let key = DeviceKey::generate().unwrap();
         Hub {
             clock: Rc::new(Cell::new(secs(100))),
             epoch: 0,
             created: false,
+            creator: None,
+            group_id: key.public_key()[..16].to_vec(),
             history: vec![],
             retain: 16,
             roster: vec![],
@@ -96,8 +166,18 @@ impl Hub {
             queue: VecDeque::new(),
             hold: false,
             held: vec![],
+            hold_answers: false,
+            held_answers: vec![],
+            roster_late: false,
+            late_rosters: vec![],
             deliver_to_removed: false,
             posted: vec![],
+            commit_faults: VecDeque::new(),
+            fetch_faults: VecDeque::new(),
+            key_package_faults: VecDeque::new(),
+            claim_faults: VecDeque::new(),
+            commit_statuses: vec![],
+            post_times: vec![],
         }
     }
 
@@ -112,21 +192,41 @@ impl Hub {
 
     /// A member device joins: it is on the roster, then begins. The first claims the group.
     pub fn join(&mut self, user: &str, device: &str) -> usize {
+        let claim = !self.created && self.members.is_empty();
+        self.join_with(user, device, claim, false)
+    }
+
+    /// Like `join`, choosing whether the device claims the group and whether the call is a
+    /// webinar.
+    pub fn join_with(&mut self, user: &str, device: &str, claim: bool, webinar: bool) -> usize {
         let key = DeviceKey::generate().unwrap();
         self.roster.push(RosterDevice {
             user: user.into(),
             device: device.into(),
             identity_key: Some(key.public_key().to_vec()),
         });
-        let claim = !self.created && self.members.is_empty();
+        self.add_member(user, device, key, claim, webinar)
+    }
+
+    /// A device that is not (yet) on the roster begins: for the tests of a device the server
+    /// never admitted.
+    pub fn add_member(
+        &mut self,
+        user: &str,
+        device: &str,
+        key: DeviceKey,
+        claim: bool,
+        webinar: bool,
+    ) -> usize {
         let state = MemberState::new(Config {
             device: key,
             user_id: user.into(),
             device_id: device.into(),
             context: context(),
-            group_id: GROUP.to_vec(),
+            group_id: self.group_id.clone(),
             claim_group: claim,
             rekey_every: Some(secs(3600)),
+            webinar,
         })
         .unwrap();
         let keys = self.frame_keys();
@@ -139,27 +239,59 @@ impl Hub {
             unknown: vec![],
             removed: false,
             failed: vec![],
+            rejoining: 0,
+            key_changed: vec![],
             wake: None,
             silent: false,
+            sent_key_packages: vec![],
+            fetches: vec![],
+            key_package_tokens_ms: KP_BURST_MS,
+            key_package_last: self.now(),
         });
         let i = self.members.len() - 1;
-        self.push_roster();
+        // The server creates the group at the first join, with an id of its own.
+        if !self.created {
+            self.created = true;
+            self.creator = Some(i);
+        }
+        // The join answer carries the roster; the others hear of it from `call_updated`.
+        self.queue
+            .push_back((i, Input::Roster(self.roster.clone())));
+        self.push_roster_except(i);
         self.queue.push_back((i, Input::Begin));
         self.settle();
         i
     }
 
     pub fn push_roster(&mut self) {
-        for i in 0..self.members.len() {
-            self.queue
-                .push_back((i, Input::Roster(self.roster.clone())));
+        self.push_roster_except(usize::MAX);
+    }
+
+    fn push_roster_except(&mut self, skip: usize) {
+        for i in (0..self.members.len()).filter(|i| *i != skip) {
+            if self.roster_late {
+                self.late_rosters.push((i, self.roster.clone()));
+            } else {
+                self.queue
+                    .push_back((i, Input::Roster(self.roster.clone())));
+            }
         }
+    }
+
+    /// Delivers the roster updates held back by `roster_late`.
+    pub fn deliver_rosters(&mut self) {
+        self.roster_late = false;
+        for (i, r) in std::mem::take(&mut self.late_rosters) {
+            self.queue.push_back((i, Input::Roster(r)));
+        }
+        self.settle();
     }
 
     /// A guest is admitted: it sends its key package and joins.
     pub fn join_guest(&mut self, id: &str) {
         let keys = self.frame_keys();
-        let (session, actions) = GuestE2ee::start(id, CALL, SERVER, &GROUP, keys.clone()).unwrap();
+        let (session, actions) =
+            GuestE2ee::start(id, CALL, SERVER, &self.group_id, keys.clone()).unwrap();
         self.guest = Some(Guest {
             id: id.into(),
             session,
@@ -181,7 +313,7 @@ impl Hub {
                         panic!("a guest sends only key packages here");
                     };
                     let kp = unb64(&key_package).unwrap();
-                    let (_, key) = parla_call_crypto::CallGroup::validate_key_package(&kp).unwrap();
+                    let (_, key) = CallGroup::validate_key_package(&kp).unwrap();
                     let id = self.guest.as_ref().unwrap().id.clone();
                     let device = format!("guest:{id}");
                     self.roster.retain(|r| r.device != device);
@@ -219,6 +351,14 @@ impl Hub {
         self.settle();
     }
 
+    fn on_roster(&self, i: usize) -> bool {
+        let m = &self.members[i];
+        self.roster
+            .iter()
+            .any(|r| r.device == m.device && r.user == m.user)
+    }
+
+    /// A key package reaches every roster device but its sender (the server's fan-out).
     fn broadcast_key_package(
         &mut self,
         from: Option<usize>,
@@ -227,7 +367,7 @@ impl Hub {
         kp: Vec<u8>,
     ) {
         for j in 0..self.members.len() {
-            if Some(j) != from {
+            if Some(j) != from && self.on_roster(j) {
                 self.queue.push_back((
                     j,
                     Input::KeyPackage {
@@ -260,6 +400,7 @@ impl Hub {
     /// Moves the clock, firing the wake-ups that fall due on the way.
     pub fn advance(&mut self, by: Duration) {
         let end = self.now() + by;
+        let mut fired = 0;
         loop {
             let next = self
                 .members
@@ -270,6 +411,8 @@ impl Hub {
                 .min();
             match next {
                 Some((w, i)) if w <= end => {
+                    fired += 1;
+                    assert!(fired < 2_000, "wake-ups do not stop: a hot loop");
                     self.clock.set(w.max(self.now()));
                     self.members[i].wake = None;
                     self.queue.push_back((i, Input::Wake));
@@ -281,26 +424,47 @@ impl Hub {
         self.clock.set(end);
     }
 
+    /// An answer to a request: now, or held back with `hold_answers`.
+    fn answer(&mut self, i: usize, input: Input) {
+        if self.hold_answers {
+            self.held_answers.push((i, input));
+        } else {
+            self.queue.push_back((i, input));
+        }
+    }
+
+    /// Delivers the answers held back, after whatever frames came meanwhile.
+    pub fn release_answers(&mut self) {
+        self.hold_answers = false;
+        for (i, input) in std::mem::take(&mut self.held_answers) {
+            self.queue.push_back((i, input));
+        }
+        self.settle();
+    }
+
     fn apply(&mut self, i: usize, fx: Vec<Effect>) {
         for e in fx {
             match e {
                 Effect::ClaimGroup { group_id } => {
-                    assert_eq!(group_id, GROUP);
-                    let answer = if self.created {
-                        GroupClaim::Taken { epoch: self.epoch }
-                    } else {
-                        self.created = true;
-                        GroupClaim::Created
+                    assert_eq!(group_id, self.group_id);
+                    let input = match self.claim_faults.pop_front() {
+                        Some(Fault::Status(code, body)) => wire::claim_result(code, &body),
+                        Some(Fault::LostAnswer) => {
+                            Input::ClaimFailed(native_call_member::RequestFailure::Transient)
+                        }
+                        None if !self.created || self.creator == Some(i) => {
+                            self.created = true;
+                            self.creator = Some(i);
+                            wire::claim_result(204, &[])
+                        }
+                        None => wire::claim_result(
+                            409,
+                            &error_body("conflict", json!({ "epoch": self.epoch })),
+                        ),
                     };
-                    self.queue.push_back((i, Input::GroupClaimed(answer)));
+                    self.answer(i, input);
                 }
-                Effect::SendKeyPackage(kp) => {
-                    let (user, device) = {
-                        let m = &self.members[i];
-                        (m.user.clone(), m.device.clone())
-                    };
-                    self.broadcast_key_package(Some(i), &user, &device, kp);
-                }
+                Effect::SendKeyPackage(kp) => self.post_key_package(i, kp),
                 Effect::PostCommit(c) => {
                     if self.hold {
                         self.held.push((i, c));
@@ -309,29 +473,21 @@ impl Hub {
                     }
                 }
                 Effect::FetchCommits { after } => {
-                    let kept: Vec<_> = self
-                        .history
-                        .iter()
-                        .rev()
-                        .take(self.retain)
-                        .rev()
-                        .cloned()
-                        .collect();
-                    let answer = if after >= self.epoch {
-                        CommitsAfter::Commits(vec![])
-                    } else if kept.first().is_some_and(|c| c.0 <= after) {
-                        CommitsAfter::Commits(kept.into_iter().filter(|c| c.0 >= after).collect())
-                    } else {
-                        CommitsAfter::Gone
-                    };
-                    self.queue.push_back((i, Input::Commits(answer)));
+                    self.members[i].fetches.push(after);
+                    let input = self.fetch(i, after);
+                    self.answer(i, input);
                 }
                 Effect::Keys(k) => {
                     let m = &mut self.members[i];
+                    m.removed = false;
                     m.key_epochs.push(k.epoch());
                     m.keys.install(*k).unwrap();
                 }
                 Effect::UnknownDevices(leaves) => self.members[i].unknown = leaves,
+                Effect::Rejoining => self.members[i].rejoining += 1,
+                Effect::DeviceKeyChanged { user, device } => {
+                    self.members[i].key_changed.push((user, device))
+                }
                 Effect::Removed => self.members[i].removed = true,
                 Effect::Failed(f) => self.members[i].failed.push(f),
                 Effect::Wake(t) => self.members[i].wake = t,
@@ -339,25 +495,167 @@ impl Hub {
         }
     }
 
+    /// `POST /e2ee/key-packages`.
+    fn post_key_package(&mut self, i: usize, kp: Vec<u8>) {
+        let (user, device) = {
+            let m = &mut self.members[i];
+            m.sent_key_packages.push(kp.clone());
+            (m.user.clone(), m.device.clone())
+        };
+        let fault = self.key_package_faults.pop_front();
+        match fault {
+            Some(Fault::Status(code, body)) => {
+                if let Some(input) = wire::key_package_result(code, &body) {
+                    self.answer(i, input);
+                }
+                return;
+            }
+            Some(Fault::LostAnswer) => {
+                self.answer(
+                    i,
+                    Input::KeyPackageFailed(native_call_member::RequestFailure::Transient),
+                );
+                return;
+            }
+            None => {}
+        }
+        let refuse = |hub: &mut Hub, code: u16, body: Vec<u8>| {
+            let input = wire::key_package_result(code, &body).expect("a refusal");
+            hub.answer(i, input);
+        };
+        let Some(entry) = self
+            .roster
+            .iter()
+            .find(|r| r.user == user && r.device == device)
+            .cloned()
+        else {
+            return refuse(self, 403, error_body("forbidden", json!({})));
+        };
+        let Ok((identity, key)) = CallGroup::validate_key_package(&kp) else {
+            return refuse(self, 400, error_body("invalid_request", json!({})));
+        };
+        if identity.to_string() != format!("{user}/{device}")
+            || entry.identity_key.as_deref() != Some(key.as_slice())
+        {
+            return refuse(self, 400, error_body("invalid_request", json!({})));
+        }
+        // The bucket: five, then one in twelve seconds.
+        let now = self.now();
+        {
+            let m = &mut self.members[i];
+            let gained = now.saturating_sub(m.key_package_last).as_millis() as u64;
+            m.key_package_last = m.key_package_last.max(now);
+            m.key_package_tokens_ms = (m.key_package_tokens_ms + gained).min(KP_BURST_MS);
+            if m.key_package_tokens_ms < KP_TOKEN_MS {
+                let wait = (KP_TOKEN_MS - m.key_package_tokens_ms).div_ceil(1000);
+                return refuse(
+                    self,
+                    429,
+                    error_body("rate_limited", json!({ "retry_after_s": wait })),
+                );
+            }
+            m.key_package_tokens_ms -= KP_TOKEN_MS;
+        }
+        if !self.created {
+            return refuse(self, 409, error_body("conflict", json!({})));
+        }
+        self.broadcast_key_package(Some(i), &user, &device, kp);
+    }
+
+    /// `GET /e2ee/commits?after=`.
+    fn fetch(&mut self, i: usize, after: u64) -> Input {
+        match self.fetch_faults.pop_front() {
+            Some(Fault::Status(code, body)) => return wire::fetch_result(code, &body),
+            Some(Fault::LostAnswer) => {
+                return Input::FetchFailed(native_call_member::RequestFailure::Transient);
+            }
+            None => {}
+        }
+        if !self.on_roster(i) {
+            return wire::fetch_result(403, &error_body("forbidden", json!({})));
+        }
+        let kept: Vec<_> = self
+            .history
+            .iter()
+            .rev()
+            .take(self.retain)
+            .rev()
+            .cloned()
+            .collect();
+        if kept.first().is_some_and(|c| after < c.0) {
+            return wire::fetch_result(410, &error_body("gone", json!({})));
+        }
+        let page = CallE2eeCommits {
+            commits: kept
+                .into_iter()
+                .filter(|c| c.0 >= after)
+                .map(|(epoch, bytes)| CallE2eeCommitEntry {
+                    epoch,
+                    commit: wire::b64(&bytes),
+                })
+                .collect(),
+        };
+        wire::fetch_result(200, &serde_json::to_vec(&page).unwrap())
+    }
+
     /// The server's side of `POST /e2ee/commits`.
     fn post(&mut self, from: usize, c: OutgoingCommit) {
         self.posted.push((from, c.clone()));
-        if c.epoch != self.epoch {
-            self.queue.push_back((
-                from,
-                Input::CommitAnswer(CommitAnswer::Moved { epoch: self.epoch }),
-            ));
+        self.post_times.push(self.now());
+        let fault = self.commit_faults.pop_front();
+        if let Some(Fault::Status(code, body)) = &fault {
+            self.commit_statuses.push(*code);
+            let input = wire::commit_result(*code, body);
+            self.answer(from, input);
             return;
         }
-        self.accept(Some(from), c);
+        let lost = matches!(fault, Some(Fault::LostAnswer));
+        let (code, body) = self.judge(from, &c);
+        self.commit_statuses.push(code);
+        if code == 204 {
+            self.accept(Some(from), c, !lost);
+        }
+        if !(code == 204 && !lost) {
+            let input = if lost && code == 204 {
+                Input::CommitFailed(native_call_member::RequestFailure::Transient)
+            } else {
+                wire::commit_result(code, &body)
+            };
+            self.answer(from, input);
+        }
     }
 
-    fn accept(&mut self, from: Option<usize>, c: OutgoingCommit) {
+    /// The server's checks, in its order: the MLS header, the author, the epoch.
+    fn judge(&self, from: usize, c: &OutgoingCommit) -> (u16, Vec<u8>) {
+        let bad = || (400, error_body("invalid_request", json!({})));
+        let Some(h) = header(&c.commit) else {
+            return bad();
+        };
+        if h.wire_format != 2 || h.content_type != 3 || h.epoch != c.epoch {
+            return bad();
+        }
+        if h.group_id != self.group_id {
+            return bad();
+        }
+        if !self.on_roster(from) {
+            return (403, error_body("forbidden", json!({})));
+        }
+        if c.epoch != self.epoch {
+            return (409, error_body("conflict", json!({ "epoch": self.epoch })));
+        }
+        (204, vec![])
+    }
+
+    fn accept(&mut self, from: Option<usize>, c: OutgoingCommit, answer: bool) {
         self.epoch += 1;
         self.history.push((c.epoch, c.commit.clone()));
+        // Every roster device but the author gets the commit, the welcomed ones too, then
+        // the Welcome to those named that are on the roster.
         for j in 0..self.members.len() {
-            let named = c.welcome_to.contains(&self.members[j].device);
-            if Some(j) != from && !named {
+            if Some(j) == from {
+                continue;
+            }
+            if self.on_roster(j) || self.deliver_to_removed {
                 self.queue.push_back((
                     j,
                     Input::Commit {
@@ -366,7 +664,10 @@ impl Hub {
                     },
                 ));
             }
-            if named {
+        }
+        for j in 0..self.members.len() {
+            let named = c.welcome_to.contains(&self.members[j].device);
+            if named && self.on_roster(j) {
                 self.queue.push_back((
                     j,
                     Input::Welcome {
@@ -386,9 +687,8 @@ impl Hub {
             };
             self.guest_actions(actions);
         }
-        if let Some(from) = from {
-            self.queue
-                .push_back((from, Input::CommitAnswer(CommitAnswer::Accepted)));
+        if let (Some(from), true) = (from, answer) {
+            self.answer(from, Input::CommitAnswer(CommitAnswer::Accepted));
         }
     }
 
@@ -402,6 +702,7 @@ impl Hub {
                 welcome: None,
                 welcome_to: vec![],
             },
+            false,
         );
         self.settle();
     }
@@ -449,9 +750,14 @@ impl Hub {
         self.settle();
     }
 
-    pub fn retry(&mut self, i: usize) {
-        self.queue.push_back((i, Input::Retry));
+    /// Any input to one device, delivered now.
+    pub fn send(&mut self, i: usize, input: Input) {
+        self.queue.push_back((i, input));
         self.settle();
+    }
+
+    pub fn retry(&mut self, i: usize) {
+        self.send(i, Input::Retry);
     }
 
     pub fn held_by(&self) -> Vec<usize> {
@@ -460,8 +766,7 @@ impl Hub {
 
     /// Tells a device its connection came back: frames may have been missed.
     pub fn resync(&mut self, i: usize) {
-        self.queue.push_back((i, Input::Resync));
-        self.settle();
+        self.send(i, Input::Resync);
     }
 
     /// Every device that holds keys: members still in the group and the guest, if secured.
@@ -532,6 +837,50 @@ impl Hub {
         assert_eq!(codes.len(), 1, "safety codes {codes:?}");
         epochs.into_iter().next().unwrap()
     }
+}
+
+/// The clear part of an MLS private message, as the server parses it.
+pub struct Header {
+    pub wire_format: u16,
+    pub group_id: Vec<u8>,
+    pub epoch: u64,
+    pub content_type: u8,
+}
+
+fn varint(buf: &[u8], at: &mut usize) -> Option<usize> {
+    let first = *buf.get(*at)?;
+    let (len, mut v) = match first >> 6 {
+        0 => (1, usize::from(first & 0x3f)),
+        1 => (2, usize::from(first & 0x3f)),
+        2 => (4, usize::from(first & 0x3f)),
+        _ => return None,
+    };
+    for b in buf.get(*at + 1..*at + len)? {
+        v = (v << 8) | usize::from(*b);
+    }
+    *at += len;
+    Some(v)
+}
+
+/// The server's `parse_message_header`: version 1, a private message, group id, epoch, type.
+pub fn header(raw: &[u8]) -> Option<Header> {
+    let u16_at = |at: usize| Some(u16::from_be_bytes(raw.get(at..at + 2)?.try_into().ok()?));
+    if u16_at(0)? != 1 {
+        return None;
+    }
+    let wire_format = u16_at(2)?;
+    let mut at = 4;
+    let n = varint(raw, &mut at)?;
+    let group_id = raw.get(at..at + n)?.to_vec();
+    at += n;
+    let epoch = u64::from_be_bytes(raw.get(at..at + 8)?.try_into().ok()?);
+    let content_type = *raw.get(at + 8)?;
+    Some(Header {
+        wire_format,
+        group_id,
+        epoch,
+        content_type,
+    })
 }
 
 pub fn audio(seq: u64, data: &[u8]) -> MediaPacket {

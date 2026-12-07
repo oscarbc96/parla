@@ -8,7 +8,8 @@
 //! socket, reads no clock (every call carries `now`, a monotonic [`std::time::Duration`] on
 //! the driver's own clock), starts no thread and arms no timer: it names the one deadline it
 //! needs and the driver wakes it. So the desktop app and the browser app (wasm32) drive the
-//! same code. [`wire`] maps the protocol's frames and bodies to and from it.
+//! same code. [`wire`] maps the protocol's frames, bodies and the HTTP answers (status and body) to and
+//! from it.
 //!
 //! What it covers: creating the group or joining it with a key package and a Welcome, applying
 //! other devices' commits (catching up from the commits route after a gap, a reconnect or
@@ -21,6 +22,8 @@ pub mod engine;
 pub mod wire;
 
 pub use engine::{
-    BATCH_WAIT, CommitAnswer, CommitsAfter, Config, Effect, Failure, GroupClaim, Input,
-    MAX_ADDS_PER_COMMIT, MemberState, OutgoingCommit, Phase, REKEY_INTERVAL, RosterDevice, step,
+    BATCH_WAIT, CommitAnswer, CommitsAfter, Config, ConfigError, Effect, Failure, GroupClaim,
+    Input, JOIN_RESEND, JOIN_TIMEOUT, MAX_ADDS_PER_COMMIT, MAX_BUFFERED, MAX_JOINS, MAX_PENDING,
+    MemberState, OutgoingCommit, Phase, REKEY_INTERVAL, RequestFailure, RosterDevice, UnknownLeaf,
+    step,
 };

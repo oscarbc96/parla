@@ -76,9 +76,19 @@ nothing below that names them is built. What is built, and where:
   committer when it is first in order among the devices still on the roster:
   adds batched 200 ms after the first key package, removes at once, an unknown
   leaf removed after five seconds, failover to the next device every three
-  seconds, and an hourly re-key of its own leaf. Its `wire` module maps the
-  protocol's key frames and bodies to its inputs. The desktop call engine and
-  the browser app will drive it; neither does yet.
+  seconds, and an hourly re-key of its own leaf. A leaf whose credential is no
+  Parla identity counts as an unknown device and goes the same way. Every
+  request has an exit: failed requests are retried with a doubling wait (a
+  minute at most, the server's `retry_after_s` when it gives one), a refusal
+  that cannot change (`400`, `403`, `404`, `413`) ends in `Failed`, a join with
+  no Welcome gives up after 30 seconds, and the key packages it sends follow the
+  server's own bucket (five, then one every twelve seconds). Its `wire` module
+  maps the protocol's key frames and bodies, and the HTTP answers, to its
+  inputs. Webinars are not covered yet: the engine adds an attendee's key
+  package only when `Config::webinar` is set, and without a roster entry for the
+  attendee the roster check removes the leaf after five seconds, so the attendee
+  rule below is not implemented in this crate. The desktop call engine and the
+  browser app will drive it; neither does yet.
 
 ### Webinars
 

@@ -159,3 +159,117 @@ fn a_page_of_commits_is_an_input_and_a_broken_one_is_a_gap() {
         Input::Commits(CommitsAfter::Gone)
     );
 }
+
+fn err(code: &str, detail: serde_json::Value) -> Vec<u8> {
+    serde_json::to_vec(&json!({ "error": { "code": code, "message": "m", "detail": detail } }))
+        .unwrap()
+}
+
+#[test]
+fn http_answers_map_to_inputs() {
+    use native_call_member::wire::{
+        claim_result, commit_result, failure_of, fetch_result, key_package_result,
+    };
+    use native_call_member::{CommitAnswer, CommitsAfter, GroupClaim, RequestFailure};
+    use std::time::Duration;
+    assert_eq!(
+        commit_result(204, &[]),
+        Input::CommitAnswer(CommitAnswer::Accepted)
+    );
+    assert_eq!(
+        commit_result(409, &err("conflict", json!({ "epoch": 7 }))),
+        Input::CommitAnswer(CommitAnswer::Moved { epoch: 7 })
+    );
+    // A 409 with no epoch is not a lost race: nothing to fetch, nothing to retry.
+    assert_eq!(
+        commit_result(409, &err("conflict", json!({}))),
+        Input::CommitFailed(RequestFailure::Permanent)
+    );
+    for code in [400, 403, 404, 413] {
+        assert_eq!(failure_of(code, &[]), RequestFailure::Permanent, "{code}");
+    }
+    for code in [500, 502, 503, 504] {
+        assert_eq!(failure_of(code, &[]), RequestFailure::Transient, "{code}");
+    }
+    assert_eq!(
+        failure_of(429, &err("rate_limited", json!({ "retry_after_s": 7 }))),
+        RequestFailure::RateLimited {
+            retry_after: Duration::from_secs(7)
+        }
+    );
+    // No hint, or a silly one: one second, at most a minute.
+    assert_eq!(
+        failure_of(429, &[]),
+        RequestFailure::RateLimited {
+            retry_after: Duration::from_secs(1)
+        }
+    );
+    assert_eq!(
+        failure_of(429, &err("rate_limited", json!({ "retry_after_s": 1e12 }))),
+        RequestFailure::RateLimited {
+            retry_after: Duration::from_secs(60)
+        }
+    );
+    assert_eq!(fetch_result(410, &[]), Input::Commits(CommitsAfter::Gone));
+    assert_eq!(
+        fetch_result(200, b"not json"),
+        Input::FetchFailed(RequestFailure::Transient)
+    );
+    assert_eq!(
+        fetch_result(403, &[]),
+        Input::FetchFailed(RequestFailure::Permanent)
+    );
+    assert_eq!(
+        claim_result(204, &[]),
+        Input::GroupClaimed(GroupClaim::Created)
+    );
+    assert_eq!(
+        claim_result(409, &err("conflict", json!({ "epoch": 2 }))),
+        Input::GroupClaimed(GroupClaim::Taken { epoch: 2 })
+    );
+    assert_eq!(
+        claim_result(503, &[]),
+        Input::ClaimFailed(RequestFailure::Transient)
+    );
+    assert_eq!(key_package_result(202, &[]), None);
+    assert_eq!(
+        key_package_result(403, &[]),
+        Some(Input::KeyPackageFailed(RequestFailure::Permanent))
+    );
+}
+
+#[test]
+fn base64_is_strict_like_the_servers() {
+    assert_eq!(unb64("AQID"), Some(vec![1, 2, 3]));
+    assert_eq!(unb64(" AQID"), None, "no whitespace");
+    assert_eq!(unb64("AQID\n"), None);
+    assert_eq!(unb64("AQI="), None, "no padding");
+    assert_eq!(unb64("AQ+/"), None, "the url alphabet");
+}
+
+#[test]
+fn a_zero_rekey_interval_is_refused() {
+    use native_call_member::{Config, ConfigError, MemberState};
+    use parla_call_crypto::{CallContext, DeviceKey};
+    use std::time::Duration;
+    let cfg = |rekey_every| Config {
+        device: DeviceKey::generate().unwrap(),
+        user_id: "u_a".into(),
+        device_id: "de_a".into(),
+        context: CallContext {
+            org_id: "o".into(),
+            call_id: "c".into(),
+            server_url: "https://x".into(),
+        },
+        group_id: vec![0; 16],
+        claim_group: true,
+        rekey_every,
+        webinar: false,
+    };
+    assert!(matches!(
+        MemberState::new(cfg(Some(Duration::ZERO))),
+        Err(ConfigError::ZeroRekey)
+    ));
+    assert!(MemberState::new(cfg(Some(Duration::from_secs(1)))).is_ok());
+    assert!(MemberState::new(cfg(None)).is_ok());
+}

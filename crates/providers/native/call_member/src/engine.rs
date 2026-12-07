@@ -25,7 +25,8 @@
 //!   sends a key package and joins from the Welcome, buffering commits that come first.
 //! - **Following** (5.4, 5.5): applies each commit made in its epoch, fetches the missing ones
 //!   after a gap or a reconnect, and joins again with a new key package when they are gone
-//!   (`410`) or do not apply, at most four times a minute (the server takes five).
+//!   (`410`) or do not apply, as the server's key package bucket allows (five, then one every
+//!   twelve seconds, one kept for a person's Retry).
 //! - **Committing** (5.3): the committer is the lowest leaf of a member device still on the
 //!   roster. It waits 200 ms after the first pending key package to batch joins, removes a
 //!   device that left at once, removes a leaf of no roster entry after 5 seconds (7.2) and
@@ -33,6 +34,12 @@
 //!   change is not committed within 3 seconds the next device in leaf order commits it, and
 //!   so on round the order. A commit that loses the epoch race is dropped and the winner's
 //!   applied. Each device re-keys its own leaf every hour.
+//! - **Failing**: every request has an exit. A failed request is retried with a doubling
+//!   wait (3 s to a minute, or the server's `retry_after_s`); a refusal for good ends in
+//!   [`Effect::Failed`]; a claim or join with no answer ends after [`JOIN_TIMEOUT`]; a
+//!   commit that was posted stays staged until the answer or the fetch after a `409`
+//!   shows whether the server took it. Key packages follow the server's bucket (burst
+//!   five, one more every twelve seconds, kept per device across joins).
 //! - **Checking** (7.2): a key package is added only if its key is the roster entry's
 //!   (or, for a device not on the roster, the key the server vouched for).
 //!
@@ -54,14 +61,23 @@ pub use parla_call_crypto::committer::BATCH_WAIT;
 pub const MAX_ADDS_PER_COMMIT: usize = 50;
 /// How often a device re-keys its own leaf (design doc 5.3).
 pub const REKEY_INTERVAL: Duration = Duration::from_secs(3600);
-/// Key packages the engine sends by itself per [`REJOIN_WINDOW`], after the first (the
-/// server takes five a minute, one is left for [`Input::Retry`]).
-const AUTO_REJOINS: usize = 4;
-const REJOIN_WINDOW: Duration = Duration::from_secs(60);
+/// How long a join or a group claim may wait for its answer before the engine gives up
+/// (the guest side waits as long for its first keys).
+pub const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a device waits for its Welcome before it sends a fresh key package.
+pub const JOIN_RESEND: Duration = Duration::from_secs(10);
+/// Key packages out at once, each of which a Welcome may name.
+pub const MAX_JOINS: usize = 4;
+/// Key packages sent again within one join, after the first.
+const MAX_RESENDS: u32 = 2;
+/// The wait after a failed request, doubling up to the cap.
+const BACKOFF_BASE: Duration = Duration::from_secs(3);
+const BACKOFF_CAP: Duration = Duration::from_secs(60);
+
 /// Commits kept while waiting for a Welcome (the server keeps sixteen).
-const MAX_BUFFERED: usize = 16;
+pub const MAX_BUFFERED: usize = 16;
 /// Key packages kept waiting to be added, and for how long (the server drops them at 60 s).
-const MAX_PENDING: usize = 256;
+pub const MAX_PENDING: usize = 256;
 const PENDING_TTL: Duration = Duration::from_secs(60);
 
 /// What the engine needs to start.
@@ -80,6 +96,11 @@ pub struct Config {
     pub claim_group: bool,
     /// How often to re-key this device's own leaf; `None` never.
     pub rekey_every: Option<Duration>,
+    /// True for a webinar call: a key package of a device that is not on the roster is
+    /// added when the server vouches for its key (an attendee, design doc 7.2). Off for a
+    /// plain meeting, where such a package is refused. Webinars are not covered yet: with
+    /// this on, the added leaf has no roster entry and is removed after the grace period.
+    pub webinar: bool,
 }
 
 /// One device of the call's roster.
@@ -129,6 +150,19 @@ pub enum CommitsAfter {
     Gone,
 }
 
+/// Why a request did not get an answer the engine can use, as the driver (or
+/// [`crate::wire`]) classifies it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestFailure {
+    /// No answer, a dropped connection, `5xx`: try again after a back-off.
+    Transient,
+    /// `429`: try again after `retry_after`.
+    RateLimited { retry_after: Duration },
+    /// `400`, `403`, `404`, `409` without an epoch (no group), `413`, `422`: asking again
+    /// will not help.
+    Permanent,
+}
+
 /// What happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
@@ -156,11 +190,16 @@ pub enum Input {
         welcome: Vec<u8>,
     },
     CommitAnswer(CommitAnswer),
-    /// The commit could not be posted (no answer, an error other than `409`).
-    CommitFailed,
+    /// The commit could not be posted (no answer, or an error other than `409` with an
+    /// epoch), and why.
+    CommitFailed(RequestFailure),
     Commits(CommitsAfter),
-    /// The commits could not be fetched.
-    FetchFailed,
+    /// The commits could not be fetched, and why.
+    FetchFailed(RequestFailure),
+    /// The key package could not be posted, and why.
+    KeyPackageFailed(RequestFailure),
+    /// The group could not be claimed (an error other than `409` with an epoch), and why.
+    ClaimFailed(RequestFailure),
     /// The event socket came back: frames may have been missed.
     Resync,
     /// The deadline of the last [`Effect::Wake`] passed.
@@ -177,12 +216,19 @@ pub enum Input {
 pub enum Failure {
     /// No group or key package could be made.
     CreateFailed,
-    /// A Welcome that does not open for this call, group and server: its key package is
-    /// spent. [`Input::Retry`] sends another.
+    /// A Welcome that names the last key package this device has out but does not open for
+    /// this call, group and server: that key package is spent. [`Input::Retry`] sends
+    /// another. A Welcome that names none of the key packages is not for this device (or
+    /// is stale) and is ignored.
     WelcomeRefused,
     /// Joining again was needed more often than the server allows; the group state is kept
     /// as it was.
     TooManyRejoins,
+    /// No Welcome (or group claim answer) within [`JOIN_TIMEOUT`]. [`Input::Retry`] tries
+    /// again.
+    JoinTimedOut,
+    /// The server refused a request for good (not a member, no group, too large).
+    Rejected,
 }
 
 /// What the driver does.
@@ -204,13 +250,49 @@ pub enum Effect {
     Keys(Box<EpochKeys>),
     /// The leaves with no roster entry now, shown with a warning (7.2). Sent when the set
     /// changes, empty when it clears.
-    UnknownDevices(Vec<RosterLeaf>),
+    UnknownDevices(Vec<UnknownLeaf>),
+    /// This device is joining the group again with a new key package: show it.
+    Rejoining,
+    /// A roster device's call identity key is not the one it had: its leaf is replaced
+    /// and the person should be warned (design doc 7.1).
+    DeviceKeyChanged {
+        user: String,
+        device: String,
+    },
     /// This device's leaf was removed: it gets no keys again; clear the frame keys.
     Removed,
     Failed(Failure),
     /// Arm the one timer for this deadline (replacing any other), or cancel it.
     Wake(Option<Duration>),
 }
+
+/// A leaf of the group no roster entry matches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownLeaf {
+    pub leaf: u32,
+    /// `None` when the credential is not a Parla identity at all.
+    pub identity: Option<Identity>,
+    pub signature_key: Vec<u8>,
+}
+
+/// Why [`MemberState::new`] refused.
+#[derive(Debug)]
+pub enum ConfigError {
+    Identity(IdentityError),
+    /// `rekey_every` was `Some(Duration::ZERO)`: it would re-key in a loop.
+    ZeroRekey,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConfigError::Identity(e) => write!(f, "{e}"),
+            ConfigError::ZeroRekey => write!(f, "rekey_every must not be zero"),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
 
 /// Where the engine is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,12 +326,51 @@ struct PendingKp {
 
 /// A leaf of the group as the roster check sees it.
 struct Seen {
-    identity: Identity,
+    /// `None` when the credential is not a Parla identity.
+    identity: Option<Identity>,
     key: Vec<u8>,
     /// Has it been on the roster since it was added?
     matched: bool,
     /// Since when it is not (a device that left, or one never known).
     unmatched_since: Option<Duration>,
+    /// Has the person been told its roster key changed?
+    key_warned: bool,
+}
+
+/// A commit staged and posted, kept until the server's answer (or the fetch that follows a
+/// lost one) says whether it is the group's next epoch.
+struct Inflight {
+    out: OutgoingCommit,
+    /// The key packages it adds.
+    added: Vec<Vec<u8>>,
+    /// Posted, answer awaited.
+    awaiting: bool,
+    /// When to post it again after a failure.
+    repost_at: Option<Duration>,
+}
+
+/// The server's key package bucket for this device: five, then one every twelve seconds.
+struct Bucket {
+    tokens_ms: u64,
+    last: Duration,
+}
+
+const BUCKET_TOKEN_MS: u64 = 12_000;
+const BUCKET_BURST_MS: u64 = 5 * BUCKET_TOKEN_MS;
+
+impl Bucket {
+    /// Takes one token, leaving `reserve` whole tokens; false when there is not one.
+    fn take(&mut self, now: Duration, reserve: u64) -> bool {
+        let gained = u64::try_from(now.saturating_sub(self.last).as_millis()).unwrap_or(u64::MAX);
+        self.last = self.last.max(now);
+        self.tokens_ms = self.tokens_ms.saturating_add(gained).min(BUCKET_BURST_MS);
+        if self.tokens_ms >= (1 + reserve) * BUCKET_TOKEN_MS {
+            self.tokens_ms -= BUCKET_TOKEN_MS;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// A device's call state.
@@ -260,31 +381,46 @@ pub struct MemberState {
     group_id: Vec<u8>,
     claim_group: bool,
     rekey_every: Option<Duration>,
+    webinar: bool,
     phase: Phase,
     group: Option<Box<CallGroup>>,
-    join: Option<PendingJoin>,
+    /// The key packages out, newest last (at most [`MAX_JOINS`]); a Welcome may name any.
+    joins: Vec<PendingJoin>,
     roster: Option<Vec<RosterDevice>>,
     pending: Vec<PendingKp>,
     seen: BTreeMap<u32, Seen>,
     reported: Vec<(u32, Vec<u8>)>,
     /// Commits that came before the Welcome, as `(epoch, bytes)`.
     buffered: VecDeque<(u64, Vec<u8>)>,
-    /// Times the key packages went out within [`REJOIN_WINDOW`].
-    key_packages: VecDeque<Duration>,
+    bucket: Option<Bucket>,
     fetching: bool,
     refetch: bool,
-    /// Devices a staged commit is adding, while its answer is awaited.
-    inflight: Option<Vec<String>>,
+    inflight: Option<Inflight>,
+    /// The epoch a `409` said the group is at.
+    moved_to: Option<u64>,
     next_rekey: Option<Duration>,
-    /// No commit before this (a refused commit is retried after the failover time).
+    /// No commit or fetch before this (after a failure, with a back-off).
     blocked_until: Option<Duration>,
+    /// Consecutive failures, for the back-off.
+    fails: u32,
+    /// When the claim or the join began, and the last key package went out.
+    join_started: Duration,
+    kp_sent: Duration,
+    resends: u32,
+    /// When a failed claim or key package goes out again.
+    retry_at: Option<Duration>,
+    last_now: Duration,
     armed: Option<Duration>,
 }
 
 impl MemberState {
     /// A device that has not started; send [`Input::Begin`].
-    pub fn new(cfg: Config) -> Result<Self, IdentityError> {
-        let identity = Identity::member(&cfg.user_id, &cfg.device_id)?;
+    pub fn new(cfg: Config) -> Result<Self, ConfigError> {
+        if cfg.rekey_every == Some(Duration::ZERO) {
+            return Err(ConfigError::ZeroRekey);
+        }
+        let identity =
+            Identity::member(&cfg.user_id, &cfg.device_id).map_err(ConfigError::Identity)?;
         Ok(MemberState {
             device: cfg.device,
             identity,
@@ -292,20 +428,28 @@ impl MemberState {
             group_id: cfg.group_id,
             claim_group: cfg.claim_group,
             rekey_every: cfg.rekey_every,
+            webinar: cfg.webinar,
             phase: Phase::Idle,
             group: None,
-            join: None,
+            joins: Vec::new(),
             roster: None,
             pending: Vec::new(),
             seen: BTreeMap::new(),
             reported: Vec::new(),
             buffered: VecDeque::new(),
-            key_packages: VecDeque::new(),
+            bucket: None,
             fetching: false,
             refetch: false,
             inflight: None,
+            moved_to: None,
             next_rekey: None,
             blocked_until: None,
+            fails: 0,
+            join_started: Duration::ZERO,
+            kp_sent: Duration::ZERO,
+            resends: 0,
+            retry_at: None,
+            last_now: Duration::ZERO,
             armed: None,
         })
     }
@@ -325,6 +469,22 @@ impl MemberState {
             .as_ref()
             .filter(|g| g.is_active())
             .map(|g| g.safety_code())
+    }
+
+    /// Key packages waiting to be added (at most [`MAX_PENDING`]).
+    pub fn pending_len(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Commits kept for after the Welcome (at most [`MAX_BUFFERED`]).
+    pub fn buffered_len(&self) -> usize {
+        self.buffered.len()
+    }
+
+    /// Key packages this device has out, whose Welcome it would take (at most
+    /// [`MAX_JOINS`]).
+    pub fn joins_len(&self) -> usize {
+        self.joins.len()
     }
 
     /// The group's leaves, while in it.
@@ -353,32 +513,58 @@ impl std::fmt::Debug for MemberState {
     }
 }
 
+/// The wait after the `n`th failure in a row: 3 s, doubling, at most a minute.
+fn backoff(n: u32) -> Duration {
+    BACKOFF_BASE
+        .saturating_mul(1u32 << n.saturating_sub(1).min(5))
+        .min(BACKOFF_CAP)
+}
+
+/// When to try again after `kind` failed, the `n`th time in a row.
+fn delay(kind: RequestFailure, n: u32) -> Duration {
+    match kind {
+        RequestFailure::RateLimited { retry_after } => {
+            retry_after.clamp(Duration::from_secs(1), BACKOFF_CAP)
+        }
+        _ => backoff(n),
+    }
+}
+
 /// One step: what happened at `now`, and what to do about it.
 pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
+    // A clock that went back is held where it was.
+    let now = now.max(s.last_now);
+    s.last_now = now;
     let mut fx = Vec::new();
     match input {
         Input::Leave => leave(s),
         Input::Retry => {
-            if matches!(s.phase, Phase::Joining | Phase::Active | Phase::Failed) {
-                start_join(s, now, &mut fx);
+            if matches!(
+                s.phase,
+                Phase::Joining | Phase::Active | Phase::Failed | Phase::Removed
+            ) {
+                start_join(s, now, true, &mut fx);
             }
         }
         Input::Begin => {
             if s.phase == Phase::Idle {
                 if s.claim_group {
                     s.phase = Phase::Claiming;
+                    s.join_started = now;
+                    s.retry_at = None;
+                    s.fails = 0;
                     fx.push(Effect::ClaimGroup {
                         group_id: s.group_id.clone(),
                     });
                 } else {
-                    start_join(s, now, &mut fx);
+                    start_join(s, now, true, &mut fx);
                 }
             }
         }
         Input::GroupClaimed(claim) => {
             if s.phase == Phase::Claiming {
                 match claim {
-                    GroupClaim::Taken { .. } => start_join(s, now, &mut fx),
+                    GroupClaim::Taken { .. } => start_join(s, now, true, &mut fx),
                     GroupClaim::Created => {
                         match CallGroup::create(
                             &s.device,
@@ -389,7 +575,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
                             Ok(g) => {
                                 s.group = Some(Box::new(g));
                                 s.phase = Phase::Active;
-                                s.next_rekey = s.rekey_every.map(|d| now + d);
+                                s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
                                 entered(s, now, &mut fx);
                             }
                             Err(_) => {
@@ -404,7 +590,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         Input::Roster(devices) => {
             s.roster = Some(devices);
             if s.phase == Phase::Active {
-                refresh_seen(s, now);
+                refresh_seen(s, now, &mut fx);
                 report_unknown(s, &mut fx);
             }
         }
@@ -421,60 +607,81 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
                 }
                 s.buffered.push_back((epoch, commit));
             }
-            Phase::Active => {
-                // A commit for the epoch this device is committing in won the race.
-                if s.inflight.is_some() && s.epoch() == Some(epoch) {
-                    drop_staged(s);
-                }
-                apply_commit(s, now, epoch, &commit, false, &mut fx);
-            }
+            Phase::Active => apply_commit(s, now, epoch, &commit, false, &mut fx),
             _ => {}
         },
         Input::Welcome { welcome, .. } => welcome_in(s, now, &welcome, &mut fx),
         Input::CommitAnswer(answer) => {
-            if s.phase == Phase::Active
-                && let Some(added) = s.inflight.take()
-            {
+            if s.phase == Phase::Active && s.inflight.as_ref().is_some_and(|i| i.awaiting) {
                 match answer {
-                    CommitAnswer::Accepted => accepted(s, now, added, &mut fx),
+                    CommitAnswer::Accepted => {
+                        if let Some(i) = s.inflight.take() {
+                            accepted(s, now, &i.added, &mut fx);
+                        }
+                    }
                     CommitAnswer::Moved { epoch } => {
-                        discard_staged(s);
+                        // The staged commit stays until the fetch says whether the
+                        // winner was this very commit (a lost `204`) or another.
+                        if let Some(i) = s.inflight.as_mut() {
+                            i.awaiting = false;
+                            i.repost_at = None;
+                        }
+                        s.moved_to = Some(epoch);
                         if s.epoch().is_some_and(|e| e < epoch) {
                             request_fetch(s, &mut fx);
                         } else {
-                            s.blocked_until = Some(now + FAILOVER);
+                            drop_staged(s);
+                            s.fails = s.fails.saturating_add(1);
+                            s.blocked_until = Some(now.saturating_add(backoff(s.fails)));
                         }
                     }
                 }
             }
         }
-        Input::CommitFailed => {
-            if s.inflight.take().is_some() {
-                discard_staged(s);
-                s.blocked_until = Some(now + FAILOVER);
+        Input::CommitFailed(kind) => {
+            if s.phase == Phase::Active && s.inflight.as_ref().is_some_and(|i| i.awaiting) {
+                if kind == RequestFailure::Permanent {
+                    fail(s, Failure::Rejected, &mut fx);
+                } else {
+                    s.fails = s.fails.saturating_add(1);
+                    if let Some(i) = s.inflight.as_mut() {
+                        i.awaiting = false;
+                        i.repost_at = Some(now.saturating_add(delay(kind, s.fails)));
+                    }
+                }
             }
         }
         Input::Commits(page) => {
             s.fetching = false;
             if s.phase == Phase::Active {
                 match page {
-                    CommitsAfter::Gone => auto_rejoin(s, now, &mut fx),
+                    CommitsAfter::Gone => {
+                        drop_staged(s);
+                        auto_rejoin(s, now, &mut fx);
+                    }
                     CommitsAfter::Commits(list) => {
+                        let any = !list.is_empty();
                         for (epoch, bytes) in list {
                             if s.phase != Phase::Active {
                                 break;
                             }
                             apply_commit(s, now, epoch, &bytes, true, &mut fx);
                         }
+                        fetched(s, now, any, &mut fx);
                     }
                 }
             }
         }
-        Input::FetchFailed => {
+        Input::FetchFailed(kind) => {
             if s.fetching {
                 s.fetching = false;
-                s.refetch = true;
-                s.blocked_until = Some(now + FAILOVER);
+                if kind == RequestFailure::Permanent {
+                    fail(s, Failure::Rejected, &mut fx);
+                } else {
+                    s.fails = s.fails.saturating_add(1);
+                    s.refetch = true;
+                    s.blocked_until = Some(now.saturating_add(delay(kind, s.fails)));
+                }
             }
         }
         Input::Resync => match s.phase {
@@ -482,6 +689,26 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
             Phase::Joining => auto_rejoin(s, now, &mut fx),
             _ => {}
         },
+        Input::KeyPackageFailed(kind) => {
+            if s.phase == Phase::Joining {
+                if kind == RequestFailure::Permanent {
+                    fail(s, Failure::Rejected, &mut fx);
+                } else {
+                    s.fails = s.fails.saturating_add(1);
+                    s.retry_at = Some(now.saturating_add(delay(kind, s.fails)));
+                }
+            }
+        }
+        Input::ClaimFailed(kind) => {
+            if s.phase == Phase::Claiming {
+                if kind == RequestFailure::Permanent {
+                    fail(s, Failure::Rejected, &mut fx);
+                } else {
+                    s.fails = s.fails.saturating_add(1);
+                    s.retry_at = Some(now.saturating_add(delay(kind, s.fails)));
+                }
+            }
+        }
         Input::Wake => s.armed = None,
     }
     settle(s, now, &mut fx);
@@ -491,78 +718,140 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
 fn leave(s: &mut MemberState) {
     s.phase = Phase::Left;
     s.group = None;
-    s.join = None;
+    s.joins.clear();
     s.pending.clear();
     s.buffered.clear();
     s.inflight = None;
+    s.fetching = false;
+    s.refetch = false;
+    s.retry_at = None;
 }
 
-/// A fresh key package of this device's key: `Joining`, whatever it was in before.
-fn start_join(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
+/// Gives up until [`Input::Retry`]: the staged commit is dropped, the group state kept.
+fn fail(s: &mut MemberState, why: Failure, fx: &mut Vec<Effect>) {
+    drop_staged(s);
+    s.phase = Phase::Failed;
+    s.fetching = false;
+    s.refetch = false;
+    s.retry_at = None;
+    s.joins.clear();
+    fx.push(Effect::Failed(why));
+}
+
+/// A key package of this device's key, as the server's bucket allows (`reserve` whole
+/// tokens stay for a person's Retry). False when the budget is spent.
+fn send_key_package(
+    s: &mut MemberState,
+    now: Duration,
+    reserve: u64,
+    fx: &mut Vec<Effect>,
+) -> bool {
+    let bucket = s.bucket.get_or_insert(Bucket {
+        tokens_ms: BUCKET_BURST_MS,
+        last: now,
+    });
+    if !bucket.take(now, reserve) {
+        return false;
+    }
     match PendingJoin::new(&s.device, s.identity.clone()) {
         Ok((pending, kp)) => {
-            s.join = Some(pending);
-            s.group = None;
-            s.phase = Phase::Joining;
-            s.buffered.clear();
-            s.inflight = None;
-            s.fetching = false;
-            s.refetch = false;
-            s.seen.clear();
-            s.reported.clear();
-            s.key_packages.push_back(now);
+            if s.joins.len() == MAX_JOINS {
+                s.joins.remove(0);
+            }
+            s.joins.push(pending);
+            s.kp_sent = now;
             fx.push(Effect::SendKeyPackage(kp));
         }
-        Err(_) => {
-            s.phase = Phase::Failed;
-            fx.push(Effect::Failed(Failure::CreateFailed));
+        Err(_) => fail(s, Failure::CreateFailed, fx),
+    }
+    true
+}
+
+/// A fresh key package: `Joining`, whatever it was in before. `manual` is a person's
+/// choice (or the first join), which may spend the last token.
+fn start_join(s: &mut MemberState, now: Duration, manual: bool, fx: &mut Vec<Effect>) {
+    let from_group = s.phase == Phase::Active;
+    let prior = (s.phase, s.group.take());
+    s.phase = Phase::Joining;
+    s.buffered.clear();
+    s.inflight = None;
+    s.fetching = false;
+    s.refetch = false;
+    s.moved_to = None;
+    s.fails = 0;
+    s.retry_at = None;
+    s.resends = 0;
+    s.join_started = now;
+    if send_key_package(s, now, u64::from(!manual), fx) {
+        if from_group {
+            fx.push(Effect::Rejoining);
         }
+        s.seen.clear();
+        s.reported.clear();
+    } else {
+        // The server would refuse another: back to where it was, in a phase a Retry leaves.
+        s.phase = prior.0;
+        s.group = prior.1;
+        rejoin_refused(s, fx);
+    }
+}
+
+/// The key package budget is spent: stop, once, with the state as it was.
+fn rejoin_refused(s: &mut MemberState, fx: &mut Vec<Effect>) {
+    if s.phase != Phase::Failed {
+        fail(s, Failure::TooManyRejoins, fx);
     }
 }
 
 /// Joins again by itself, if the server's rate allows it.
 fn auto_rejoin(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
-    while s
-        .key_packages
-        .front()
-        .is_some_and(|t| now.saturating_sub(*t) >= REJOIN_WINDOW)
-    {
-        s.key_packages.pop_front();
-    }
-    if s.key_packages.len() > AUTO_REJOINS {
-        fx.push(Effect::Failed(Failure::TooManyRejoins));
-        return;
-    }
-    start_join(s, now, fx);
+    start_join(s, now, false, fx);
+}
+
+fn timed_out(s: &mut MemberState, fx: &mut Vec<Effect>) {
+    fail(s, Failure::JoinTimedOut, fx);
 }
 
 fn welcome_in(s: &mut MemberState, now: Duration, welcome: &[u8], fx: &mut Vec<Effect>) {
     if s.phase != Phase::Joining {
         return;
     }
-    let Some(pending) = s.join.take() else {
-        return;
-    };
-    match pending.join(welcome, &s.group_id, &s.context) {
-        Ok(group) => {
-            s.group = Some(Box::new(group));
-            s.phase = Phase::Active;
-            s.key_packages.clear();
-            s.next_rekey = s.rekey_every.map(|d| now + d);
-            entered(s, now, fx);
-            let mut buffered: Vec<_> = s.buffered.drain(..).collect();
-            buffered.sort_by_key(|(e, _)| *e);
-            for (epoch, bytes) in buffered {
-                if s.phase != Phase::Active {
-                    break;
-                }
-                apply_commit(s, now, epoch, &bytes, false, fx);
+    let mut keep = Vec::new();
+    let mut spent = false;
+    let mut joined = None;
+    for p in std::mem::take(&mut s.joins) {
+        match p.join_keeping(welcome, &s.group_id, &s.context) {
+            Ok(group) => {
+                joined = Some(group);
+                break;
             }
+            Err(refused) => match refused.pending {
+                Some(p) => keep.push(p),
+                None => spent = true,
+            },
         }
-        Err(_) => {
-            s.phase = Phase::Failed;
-            fx.push(Effect::Failed(Failure::WelcomeRefused));
+    }
+    if let Some(group) = joined {
+        s.group = Some(Box::new(group));
+        s.phase = Phase::Active;
+        s.retry_at = None;
+        s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
+        entered(s, now, fx);
+        let mut buffered: Vec<_> = s.buffered.drain(..).collect();
+        buffered.sort_by_key(|(e, _)| *e);
+        for (epoch, bytes) in buffered {
+            if s.phase != Phase::Active {
+                break;
+            }
+            apply_commit(s, now, epoch, &bytes, false, fx);
         }
+        return;
+    }
+    // A Welcome that names none of our key packages is a stale or foreign one: ignored.
+    s.joins = keep;
+    if spent && s.joins.is_empty() {
+        s.phase = Phase::Failed;
+        fx.push(Effect::Failed(Failure::WelcomeRefused));
     }
 }
 
@@ -576,7 +865,7 @@ fn apply_commit(
     from_fetch: bool,
     fx: &mut Vec<Effect>,
 ) {
-    let Some(group) = s.group.as_mut() else {
+    let Some(group) = s.group.as_ref() else {
         return;
     };
     let current = group.epoch();
@@ -591,6 +880,20 @@ fn apply_commit(
         }
         return;
     }
+    if let Some(i) = s.inflight.as_ref() {
+        if i.out.commit == bytes {
+            // The commit the server took is the one staged here: its answer was lost.
+            if let Some(i) = s.inflight.take() {
+                accepted(s, now, &i.added, fx);
+            }
+            return;
+        }
+        // Another commit won this epoch.
+        drop_staged(s);
+    }
+    let Some(group) = s.group.as_mut() else {
+        return;
+    };
     match group.process_commit(bytes) {
         Ok(outcome) if outcome.removed_self => removed(s, fx),
         Ok(_) => entered(s, now, fx),
@@ -598,8 +901,33 @@ fn apply_commit(
     }
 }
 
+/// A page of commits was applied: what is left of a staged commit or a `409`.
+fn fetched(s: &mut MemberState, now: Duration, any: bool, fx: &mut Vec<Effect>) {
+    if s.phase != Phase::Active {
+        return;
+    }
+    if s.inflight.as_ref().is_some_and(|i| !i.awaiting) {
+        // Not in the page: it did not make it.
+        drop_staged(s);
+    }
+    match (s.moved_to, s.epoch()) {
+        (Some(m), Some(e)) if e < m => {
+            if any {
+                s.refetch = true;
+            } else {
+                // The server says it is ahead and has nothing to give: join again.
+                s.moved_to = None;
+                auto_rejoin(s, now, fx);
+            }
+        }
+        _ => s.moved_to = None,
+    }
+}
+
 fn request_fetch(s: &mut MemberState, fx: &mut Vec<Effect>) {
     if s.fetching {
+        // Something new was seen meanwhile: ask again after this answer.
+        s.refetch = true;
         return;
     }
     if let Some(epoch) = s.epoch() {
@@ -612,28 +940,26 @@ fn request_fetch(s: &mut MemberState, fx: &mut Vec<Effect>) {
 fn removed(s: &mut MemberState, fx: &mut Vec<Effect>) {
     s.phase = Phase::Removed;
     s.group = None;
-    s.join = None;
+    s.joins.clear();
     s.pending.clear();
     s.buffered.clear();
     s.inflight = None;
     s.fetching = false;
+    s.refetch = false;
     fx.push(Effect::Removed);
 }
 
 /// The staged commit lost: dropped, the group stays in its epoch.
-fn discard_staged(s: &mut MemberState) {
-    if let Some(g) = s.group.as_mut() {
+fn drop_staged(s: &mut MemberState) {
+    if s.inflight.take().is_some()
+        && let Some(g) = s.group.as_mut()
+    {
         let _ = g.discard_commit();
     }
 }
 
-fn drop_staged(s: &mut MemberState) {
-    s.inflight = None;
-    discard_staged(s);
-}
-
 /// The staged commit was accepted: its epoch is this device's now.
-fn accepted(s: &mut MemberState, now: Duration, added: Vec<String>, fx: &mut Vec<Effect>) {
+fn accepted(s: &mut MemberState, now: Duration, added: &[Vec<u8>], fx: &mut Vec<Effect>) {
     let Some(g) = s.group.as_mut() else {
         return;
     };
@@ -641,8 +967,8 @@ fn accepted(s: &mut MemberState, now: Duration, added: Vec<String>, fx: &mut Vec
         auto_rejoin(s, now, fx);
         return;
     }
-    s.pending.retain(|p| !added.contains(&p.device));
-    s.next_rekey = s.rekey_every.map(|d| now + d);
+    s.pending.retain(|p| !added.contains(&p.bytes));
+    s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
     entered(s, now, fx);
 }
 
@@ -654,11 +980,10 @@ fn entered(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     if let Ok(keys) = group.epoch_keys() {
         fx.push(Effect::Keys(Box::new(keys)));
     }
-    let group = s.group.as_ref().expect("checked above");
     s.pending
         .retain(|p| !group.contains_key_package(&p.bytes).unwrap_or(false));
-    s.fetching = false;
-    refresh_seen(s, now);
+    s.fails = 0;
+    refresh_seen(s, now, fx);
     report_unknown(s, fx);
 }
 
@@ -684,7 +1009,8 @@ fn roster_entries(s: &MemberState) -> Vec<RosterEntry> {
 }
 
 /// Compares the group's leaves with the roster, remembering since when a leaf has none.
-fn refresh_seen(s: &mut MemberState, now: Duration) {
+/// A leaf whose credential is no Parla identity never matches.
+fn refresh_seen(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     if s.roster.is_none() {
         return;
     }
@@ -694,19 +1020,17 @@ fn refresh_seen(s: &mut MemberState, now: Duration) {
     let entries = roster_entries(s);
     let own = group.own_leaf();
     let mut seen = BTreeMap::new();
-    for l in group.roster().into_iter().filter(|l| l.leaf != own) {
-        let on = entries
-            .iter()
-            .any(|e| e.identity == l.identity && e.identity_key == l.signature_key);
+    let mut fresh = |leaf: u32, identity: Option<Identity>, key: Vec<u8>, on: bool| {
         let mut e = s
             .seen
-            .remove(&l.leaf)
-            .filter(|e| e.identity == l.identity && e.key == l.signature_key)
+            .remove(&leaf)
+            .filter(|e| e.identity == identity && e.key == key)
             .unwrap_or(Seen {
-                identity: l.identity.clone(),
-                key: l.signature_key.clone(),
+                identity: identity.clone(),
+                key: key.clone(),
                 matched: false,
                 unmatched_since: None,
+                key_warned: false,
             });
         if on {
             e.matched = true;
@@ -714,22 +1038,51 @@ fn refresh_seen(s: &mut MemberState, now: Duration) {
         } else if e.unmatched_since.is_none() {
             e.unmatched_since = Some(now);
         }
+        e
+    };
+    for l in group.roster().into_iter().filter(|l| l.leaf != own) {
+        let on = entries
+            .iter()
+            .any(|e| e.identity == l.identity && e.identity_key == l.signature_key);
+        let mut e = fresh(
+            l.leaf,
+            Some(l.identity.clone()),
+            l.signature_key.clone(),
+            on,
+        );
+        // A roster device that registered another key: its leaf goes, the person is told.
+        if !on
+            && e.matched
+            && !e.key_warned
+            && entries
+                .iter()
+                .any(|x| x.identity == l.identity && x.identity_key != l.signature_key)
+        {
+            e.key_warned = true;
+            if let Identity::Member { user_id, device_id } = &l.identity {
+                fx.push(Effect::DeviceKeyChanged {
+                    user: user_id.clone(),
+                    device: device_id.clone(),
+                });
+            }
+        }
         seen.insert(l.leaf, e);
+    }
+    for (leaf, key) in group.foreign_leaves() {
+        seen.insert(leaf, fresh(leaf, None, key, false));
     }
     s.seen = seen;
 }
 
 fn report_unknown(s: &mut MemberState, fx: &mut Vec<Effect>) {
-    let Some(group) = s.group.as_ref() else {
-        return;
-    };
-    let unknown: Vec<RosterLeaf> = group
-        .roster()
-        .into_iter()
-        .filter(|l| {
-            s.seen
-                .get(&l.leaf)
-                .is_some_and(|e| e.unmatched_since.is_some())
+    let unknown: Vec<UnknownLeaf> = s
+        .seen
+        .iter()
+        .filter(|(_, e)| e.unmatched_since.is_some())
+        .map(|(leaf, e)| UnknownLeaf {
+            leaf: *leaf,
+            identity: e.identity.clone(),
+            signature_key: e.key.clone(),
         })
         .collect();
     let key: Vec<(u32, Vec<u8>)> = unknown
@@ -750,9 +1103,10 @@ fn key_package_in(
     key_package: Vec<u8>,
     vouched: Option<Vec<u8>>,
 ) {
-    let Some(group) = s.group.as_ref() else {
+    // While the group claim is out a package is kept for the group it will make.
+    if !matches!(s.phase, Phase::Active | Phase::Claiming) {
         return;
-    };
+    }
     let Ok((identity, key)) = CallGroup::validate_key_package(&key_package) else {
         return;
     };
@@ -763,7 +1117,9 @@ fn key_package_in(
     if named.ok().as_ref() != Some(&identity) || identity == s.identity {
         return;
     }
-    if group.contains_key_package(&key_package).unwrap_or(true) {
+    if let Some(group) = s.group.as_ref()
+        && group.contains_key_package(&key_package).unwrap_or(true)
+    {
         return;
     }
     s.pending.retain(|p| p.device != device);
@@ -781,7 +1137,7 @@ fn key_package_in(
     });
 }
 
-/// Is this key package's key the one the roster (or the server, off the roster) names?
+/// Is this key package's key the one the roster (or, in a webinar, the server) names?
 fn authorised(s: &MemberState, p: &PendingKp) -> bool {
     let Some(roster) = &s.roster else {
         return false;
@@ -791,7 +1147,7 @@ fn authorised(s: &MemberState, p: &PendingKp) -> bool {
         .find(|d| d.device == p.device && d.user == p.user)
     {
         Some(d) => d.identity_key.as_deref() == Some(p.key.as_slice()),
-        None => p.vouched.as_deref() == Some(p.key.as_slice()),
+        None => s.webinar && p.vouched.as_deref() == Some(p.key.as_slice()),
     }
 }
 
@@ -821,7 +1177,7 @@ fn work(s: &MemberState) -> Work {
             } else {
                 UNKNOWN_DEVICE_GRACE
             };
-            w.removes.push((*leaf, since + grace));
+            w.removes.push((*leaf, since.saturating_add(grace)));
         }
     }
     let leaves = group.roster();
@@ -830,7 +1186,7 @@ fn work(s: &MemberState) -> Work {
         if !authorised(s, p) {
             continue;
         }
-        let due = p.since + BATCH_WAIT;
+        let due = p.since.saturating_add(BATCH_WAIT);
         w.adds.push((i, due));
         // A device that joined again replaces its old leaf in the same commit.
         for l in leaves
@@ -845,56 +1201,119 @@ fn work(s: &MemberState) -> Work {
     w
 }
 
-/// After every step: commit what this device is the one to commit, and arm the one deadline.
+/// After every step: the deadlines that passed, the commit this device is the one to make,
+/// and the one deadline to arm.
 fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     let mut wake: Option<Duration> = None;
-    if s.phase == Phase::Active && s.inflight.is_none() && !s.fetching {
-        s.pending
-            .retain(|p| now.saturating_sub(p.since) < PENDING_TTL);
-        if let Some(b) = s.blocked_until {
-            if now >= b {
-                s.blocked_until = None;
+    match s.phase {
+        Phase::Claiming => {
+            let deadline = s.join_started.saturating_add(JOIN_TIMEOUT);
+            if now >= deadline {
+                timed_out(s, fx);
             } else {
-                wake = min_of(wake, b);
-            }
-        }
-        if s.blocked_until.is_none() && s.refetch {
-            request_fetch(s, fx);
-        }
-        if s.blocked_until.is_none() && !s.fetching {
-            for _ in 0..3 {
-                match committer_turn(s, now) {
-                    Turn::Now => {
-                        if commit(s, now, fx) {
-                            break;
-                        }
-                    }
-                    Turn::At(t) => {
-                        wake = min_of(wake, t);
-                        break;
-                    }
-                    Turn::Never => break,
+                if s.retry_at.is_some_and(|t| now >= t) {
+                    s.retry_at = None;
+                    fx.push(Effect::ClaimGroup {
+                        group_id: s.group_id.clone(),
+                    });
                 }
+                wake = min_of(Some(deadline), s.retry_at.unwrap_or(deadline));
             }
-            if s.inflight.is_none()
-                && !s.fetching
-                && let Some(due) = s.next_rekey
-            {
-                if now >= due {
-                    rekey(s, now, fx);
+        }
+        Phase::Joining => {
+            let deadline = s.join_started.saturating_add(JOIN_TIMEOUT);
+            if now >= deadline {
+                timed_out(s, fx);
+            } else {
+                let resend_at = s.kp_sent.saturating_add(JOIN_RESEND);
+                let send = if s.retry_at.is_some_and(|t| now >= t) {
+                    s.retry_at = None;
+                    true
+                } else if s.retry_at.is_none() && s.resends < MAX_RESENDS && now >= resend_at {
+                    s.resends += 1;
+                    true
                 } else {
-                    wake = min_of(wake, due);
+                    false
+                };
+                if send {
+                    send_key_package(s, now, 1, fx);
+                }
+                wake = Some(deadline);
+                if let Some(t) = s.retry_at {
+                    wake = min_of(wake, t);
+                } else if s.resends < MAX_RESENDS {
+                    wake = min_of(wake, s.kp_sent.saturating_add(JOIN_RESEND));
                 }
             }
         }
-    }
-    if s.inflight.is_some() || s.fetching || s.phase != Phase::Active {
-        wake = None;
+        Phase::Active => wake = settle_active(s, now, fx),
+        _ => {}
     }
     if wake != s.armed {
         s.armed = wake;
         fx.push(Effect::Wake(wake));
     }
+}
+
+fn settle_active(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> Option<Duration> {
+    let mut wake: Option<Duration> = None;
+    s.pending
+        .retain(|p| now.saturating_sub(p.since) < PENDING_TTL);
+    if s.blocked_until.is_some_and(|b| now >= b) {
+        s.blocked_until = None;
+    }
+    if s.blocked_until.is_none() && s.refetch {
+        request_fetch(s, fx);
+    }
+    if !s.fetching {
+        match s.inflight.as_ref().map(|i| (i.awaiting, i.repost_at)) {
+            // A failed post goes out again, the same commit.
+            Some((false, Some(t))) => {
+                if now >= t {
+                    if let Some(i) = s.inflight.as_mut() {
+                        i.awaiting = true;
+                        i.repost_at = None;
+                        fx.push(Effect::PostCommit(i.out.clone()));
+                    }
+                } else {
+                    wake = min_of(wake, t);
+                }
+            }
+            Some(_) => {}
+            None if s.blocked_until.is_none() => {
+                for _ in 0..MAX_PENDING + 2 {
+                    match committer_turn(s, now) {
+                        Turn::Now => {
+                            if commit(s, now, fx) {
+                                break;
+                            }
+                        }
+                        Turn::At(t) => {
+                            wake = min_of(wake, t);
+                            break;
+                        }
+                        Turn::Never => break,
+                    }
+                }
+                if s.inflight.is_none()
+                    && s.blocked_until.is_none()
+                    && let Some(due) = s.next_rekey
+                {
+                    if now >= due {
+                        rekey(s, now, fx);
+                    } else {
+                        wake = min_of(wake, due);
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+    // Last, so a back-off set above is not missed.
+    if let Some(b) = s.blocked_until {
+        wake = min_of(wake, b);
+    }
+    wake
 }
 
 fn min_of(a: Option<Duration>, b: Duration) -> Option<Duration> {
@@ -932,102 +1351,191 @@ fn committer_turn(s: &MemberState, now: Duration) -> Turn {
         .flatten()
         .filter_map(roster_identity)
         .collect();
-    let order = committer::order(&committer::leaves(&group.roster()), &roster_ids);
-    let Some(me) = order.iter().position(|l| *l == group.own_leaf()) else {
+    // A leaf the roster does not vouch for (its key is not the registered one) is no
+    // committer, whatever identity it claims.
+    let own = group.own_leaf();
+    let usable: Vec<RosterLeaf> = group
+        .roster()
+        .into_iter()
+        .filter(|l| {
+            l.leaf == own
+                || s.seen
+                    .get(&l.leaf)
+                    .is_some_and(|e| e.unmatched_since.is_none())
+        })
+        .collect();
+    let order = committer::order(&committer::leaves(&usable), &roster_ids);
+    let Some(me) = order.iter().position(|l| *l == own) else {
         return Turn::Never;
     };
     let n = order.len();
     let first = if now < base {
         0
     } else {
-        ((now - base).as_millis() / FAILOVER.as_millis()) as usize
+        let rounds = (now - base).as_millis() / FAILOVER.as_millis();
+        usize::try_from(rounds).unwrap_or(usize::MAX).min(1 << 24)
     };
     let k = (first..first + n)
         .find(|k| k % n == me)
         .expect("a full round contains every position");
-    let due = base + FAILOVER * k as u32;
+    let wait = FAILOVER.saturating_mul(u32::try_from(k).unwrap_or(u32::MAX));
+    let due = base.saturating_add(wait);
     if due <= now { Turn::Now } else { Turn::At(due) }
 }
 
-/// Stages and posts the commit of everything due. False when nothing could be staged (the
-/// key packages that would not stage are dropped, or the commit is retried later).
+/// Whether a key package stages as a commit of its own (the staged commit is dropped).
+fn stages_alone(group: &mut CallGroup, key_package: &[u8]) -> bool {
+    match group.commit_changes(&[], &[key_package.to_vec()]) {
+        Ok(_) => {
+            let _ = group.discard_commit();
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Stages and posts the commit of everything due. False when nothing was staged but the
+/// key packages that would not stage were dropped (the caller asks again); true when a
+/// commit is out or a retry is set.
 fn commit(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> bool {
     let w = work(s);
-    let adds: Vec<usize> = w
+    let Some(group) = s.group.as_ref() else {
+        return false;
+    };
+    let leaves = group.roster();
+    let mut chosen: Vec<usize> = w
         .adds
         .iter()
         .filter(|(_, t)| *t <= now)
         .map(|(i, _)| *i)
         .take(MAX_ADDS_PER_COMMIT)
         .collect();
-    let mut removes: Vec<u32> = w
+    let unmatched: Vec<u32> = w
         .removes
         .iter()
         .filter(|(leaf, t)| {
             *t <= now
-                // A replaced leaf only goes with the add that replaces it.
-                && (s.seen.get(leaf).is_some_and(|e| e.unmatched_since.is_some())
-                    || adds.iter().any(|i| {
-                        s.group.as_ref().is_some_and(|g| {
-                            g.roster().iter().any(|l| {
-                                l.leaf == *leaf && l.identity == s.pending[*i].identity
-                            })
-                        })
-                    }))
+                && s.seen
+                    .get(leaf)
+                    .is_some_and(|e| e.unmatched_since.is_some())
         })
         .map(|(leaf, _)| *leaf)
         .collect();
-    removes.sort_unstable();
-    removes.dedup();
-    if adds.is_empty() && removes.is_empty() {
-        return false;
-    }
-    let bytes: Vec<Vec<u8>> = adds.iter().map(|i| s.pending[*i].bytes.clone()).collect();
-    let devices: Vec<String> = adds.iter().map(|i| s.pending[*i].device.clone()).collect();
-    let Some(group) = s.group.as_mut() else {
-        return false;
+    let identities: Vec<Identity> = s.pending.iter().map(|p| p.identity.clone()).collect();
+    // A replaced leaf only goes with the add that replaces it.
+    let removes_for = |chosen: &[usize]| -> Vec<u32> {
+        let mut r = unmatched.clone();
+        for (leaf, t) in &w.removes {
+            if *t <= now
+                && chosen.iter().any(|i| {
+                    leaves
+                        .iter()
+                        .any(|l| l.leaf == *leaf && l.identity == identities[*i])
+                })
+            {
+                r.push(*leaf);
+            }
+        }
+        r.sort_unstable();
+        r.dedup();
+        r
     };
-    match group.commit_changes(&removes, &bytes) {
-        Ok(c) => {
-            s.inflight = Some(devices.clone());
-            fx.push(Effect::PostCommit(OutgoingCommit {
-                epoch: c.epoch,
-                commit: c.commit,
-                welcome: c.welcome,
-                welcome_to: devices,
-            }));
-            true
+    let mut dropped: Vec<usize> = Vec::new();
+    let mut posted = None;
+    loop {
+        let removes = removes_for(&chosen);
+        if chosen.is_empty() && removes.is_empty() {
+            break;
         }
-        Err(_) if !adds.is_empty() => {
-            // Packages that cannot be added never will be: drop them, commit the rest.
-            let mut i = 0;
-            s.pending.retain(|_| {
-                let drop = adds.contains(&i);
-                i += 1;
-                !drop
-            });
-            false
-        }
-        Err(_) => {
-            s.blocked_until = Some(now + FAILOVER);
-            true
+        let bytes: Vec<Vec<u8>> = chosen.iter().map(|i| s.pending[*i].bytes.clone()).collect();
+        let Some(group) = s.group.as_mut() else {
+            return false;
+        };
+        match group.commit_changes(&removes, &bytes) {
+            Ok(c) => {
+                let devices = chosen
+                    .iter()
+                    .map(|i| s.pending[*i].device.clone())
+                    .collect();
+                posted = Some((
+                    OutgoingCommit {
+                        epoch: c.epoch,
+                        commit: c.commit,
+                        welcome: c.welcome,
+                        welcome_to: devices,
+                    },
+                    bytes,
+                ));
+                break;
+            }
+            Err(_) if chosen.is_empty() => {
+                s.fails = s.fails.saturating_add(1);
+                s.blocked_until = Some(now.saturating_add(backoff(s.fails)));
+                break;
+            }
+            Err(_) => {
+                // Find the packages that cannot be added; if each stages alone the batch
+                // is what fails (a key two of them share): commit one at a time.
+                let offenders: Vec<usize> = chosen
+                    .iter()
+                    .copied()
+                    .filter(|i| !stages_alone(group, &s.pending[*i].bytes))
+                    .collect();
+                if !offenders.is_empty() {
+                    chosen.retain(|i| !offenders.contains(i));
+                    dropped.extend(offenders);
+                } else if chosen.len() > 1 {
+                    chosen.truncate(1);
+                } else {
+                    dropped.append(&mut chosen);
+                }
+            }
         }
     }
+    let mut i = 0;
+    s.pending.retain(|_| {
+        let drop = dropped.contains(&i);
+        i += 1;
+        !drop
+    });
+    if let Some((out, added)) = posted {
+        fx.push(Effect::PostCommit(out.clone()));
+        s.inflight = Some(Inflight {
+            out,
+            added,
+            awaiting: true,
+            repost_at: None,
+        });
+        return true;
+    }
+    // A retry is set (true), or only unusable packages went (false: ask again).
+    s.blocked_until.is_some()
 }
 
-/// The hourly re-key of this device's own leaf.
+/// The hourly re-key of this device's own leaf. The next one is set when it is accepted.
 fn rekey(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
-    s.next_rekey = s.rekey_every.map(|d| now + d);
     let Some(group) = s.group.as_mut() else {
         return;
     };
-    if let Ok(c) = group.commit_update() {
-        s.inflight = Some(Vec::new());
-        fx.push(Effect::PostCommit(OutgoingCommit {
-            epoch: c.epoch,
-            commit: c.commit,
-            welcome: None,
-            welcome_to: Vec::new(),
-        }));
+    match group.commit_update() {
+        Ok(c) => {
+            let out = OutgoingCommit {
+                epoch: c.epoch,
+                commit: c.commit,
+                welcome: None,
+                welcome_to: Vec::new(),
+            };
+            fx.push(Effect::PostCommit(out.clone()));
+            s.inflight = Some(Inflight {
+                out,
+                added: Vec::new(),
+                awaiting: true,
+                repost_at: None,
+            });
+        }
+        Err(_) => {
+            s.fails = s.fails.saturating_add(1);
+            s.blocked_until = Some(now.saturating_add(backoff(s.fails)));
+        }
     }
 }

@@ -281,6 +281,27 @@ impl PendingJoin {
             .map_err(|e| e.1)
     }
 
+    /// Joins from a Welcome like [`PendingJoin::join`], but a refusal gives the waiting
+    /// state back while its key package is unused (the Welcome was for another key package
+    /// or did not parse), so a device with several key packages out can try each. The
+    /// state is `None` when the Welcome named this key package: it is spent.
+    pub fn join_keeping(
+        self,
+        welcome: &[u8],
+        group_id: &[u8],
+        context: &CallContext,
+    ) -> Result<CallGroup, Box<WelcomeRefused>> {
+        self.join_checking(welcome, group_id, &ContextCheck::Exact(context))
+            .map_err(|e| {
+                let (pending, error) = *e;
+                let unused = !pending.named_in(welcome);
+                Box::new(WelcomeRefused {
+                    error,
+                    pending: unused.then_some(pending),
+                })
+            })
+    }
+
     /// Joins as a guest (design doc section 7.5): the same checks as
     /// [`PendingJoin::join`], except that of the `parla_call` extension only the call id
     /// and the server URL are compared, since a guest has no way to learn the
@@ -466,6 +487,17 @@ impl CallGroup {
     pub fn validate_key_package(bytes: &[u8]) -> Result<(Identity, Vec<u8>), MlsError> {
         let kp = parse_key_package(&OpenMlsRustCrypto::default(), bytes)?;
         let leaf = kp.leaf_node();
+        // The group requires the `parla_call` extension of every leaf (section 5.2): a
+        // package that does not list it cannot be added.
+        if !leaf
+            .capabilities()
+            .extensions()
+            .contains(&ExtensionType::Unknown(PARLA_CALL_EXTENSION))
+        {
+            return Err(MlsError::WrongGroup(
+                "key package lacks the parla_call capability",
+            ));
+        }
         Ok((
             identity_of(leaf.credential())?,
             leaf.signature_key().as_slice().to_vec(),
@@ -685,6 +717,20 @@ impl CallGroup {
             })
             .collect();
         out.sort_by_key(|l| l.leaf);
+        out
+    }
+
+    /// The leaves whose credential is not a Parla identity, as `(leaf, signature key)`.
+    /// [`CallGroup::roster`] skips them; a member device can commit such an add, so a
+    /// caller that checks the roster must treat each as an unknown device.
+    pub fn foreign_leaves(&self) -> Vec<(u32, Vec<u8>)> {
+        let mut out: Vec<(u32, Vec<u8>)> = self
+            .group
+            .members()
+            .filter(|m| identity_of(&m.credential).is_err())
+            .map(|m| (m.index.u32(), m.signature_key))
+            .collect();
+        out.sort_by_key(|l| l.0);
         out
     }
 

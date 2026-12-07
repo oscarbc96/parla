@@ -2,7 +2,7 @@
 //! the roster, leave (design doc sections 5.3 to 5.5 and 7.2). The hub in `support` plays
 //! the server; the members are `native_call_member` engines, the guest is `native_call_guest`.
 
-use native_call_member::{Failure, Phase};
+use native_call_member::Phase;
 use parla_call_crypto::{CallGroup, DeviceKey, Identity, PendingJoin};
 
 use crate::support::*;
@@ -224,9 +224,12 @@ fn a_commit_far_ahead_is_fetched_not_guessed() {
 #[test]
 fn a_member_whose_commits_are_gone_joins_again_and_replaces_its_old_leaf() {
     let mut hub = two_members();
-    hub.retain = 0;
+    // The server keeps one commit; Bob misses two.
+    hub.retain = 1;
     hub.members[1].silent = true;
     hub.join("u_carol", "de_c");
+    hub.advance(secs(1));
+    hub.join("u_dave", "de_d");
     hub.advance(secs(1));
     hub.members[1].silent = false;
     hub.resync(1);
@@ -235,7 +238,7 @@ fn a_member_whose_commits_are_gone_joins_again_and_replaces_its_old_leaf() {
     assert_eq!(hub.members[1].state.phase(), Phase::Active);
     let epoch = hub.assert_one_epoch();
     assert!(epoch >= 3);
-    assert_eq!(hub.assert_keys_match(), 3);
+    assert_eq!(hub.assert_keys_match(), 4);
     // Bob has one leaf, not two.
     let leaves = hub.members[0].state.leaves();
     assert_eq!(
@@ -285,7 +288,7 @@ fn an_unknown_device_is_reported_and_removed_after_five_seconds() {
     hub.deliver_key_package(0, "u_bob", "de_b", kp, None);
     hub.advance(secs(1));
     let welcome = hub.posted[0].1.welcome.clone().unwrap();
-    let mut bob = pending.join(&welcome, &GROUP, &context()).unwrap();
+    let mut bob = pending.join(&welcome, &hub.group_id, &context()).unwrap();
     // Bob (on the roster) commits the add of a stranger: the server does not stop him.
     let stranger = DeviceKey::generate().unwrap();
     let (_p, skp) =
@@ -294,7 +297,14 @@ fn an_unknown_device_is_reported_and_removed_after_five_seconds() {
     bob.confirm_commit().unwrap();
     hub.accept_foreign(c.commit, c.epoch);
     assert_eq!(hub.members[0].unknown.len(), 1, "reported at once");
-    assert_eq!(hub.members[0].unknown[0].identity.to_string(), "u_eve/de_e");
+    assert_eq!(
+        hub.members[0].unknown[0]
+            .identity
+            .as_ref()
+            .unwrap()
+            .to_string(),
+        "u_eve/de_e"
+    );
     let epoch = hub.members[0].state.epoch().unwrap();
     hub.advance(secs(4));
     assert_eq!(hub.members[0].state.epoch(), Some(epoch), "not yet");
@@ -316,21 +326,6 @@ fn the_committer_rekeys_its_own_leaf_every_hour() {
     assert_eq!(hub.assert_one_epoch(), epoch);
     hub.advance(secs(2));
     assert!(hub.assert_one_epoch() > epoch);
-    assert_eq!(hub.assert_keys_match(), 2);
-}
-
-#[test]
-fn a_refused_welcome_fails_and_retry_asks_again() {
-    let mut hub = Hub::new();
-    hub.join("u_alice", "de_a");
-    hub.join("u_bob", "de_b");
-    // A Welcome of another call: the engine refuses it and says so.
-    hub.deliver_welcome(1, 0, vec![1, 2, 3]);
-    assert_eq!(hub.members[1].failed, vec![Failure::WelcomeRefused]);
-    assert_eq!(hub.members[1].state.phase(), Phase::Failed);
-    hub.retry(1);
-    hub.advance(secs(1));
-    assert_eq!(hub.members[1].state.phase(), Phase::Active);
     assert_eq!(hub.assert_keys_match(), 2);
 }
 
