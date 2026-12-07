@@ -1,12 +1,11 @@
 // The browser app's inputs stamp (scripts/web-input-stamp.ts): the inputs are
 // derived from `cargo metadata` for wasm32 (workspace crates and third-party
 // locks the parla_web build compiles), the hash follows the content and
-// ignores dist, target and the workspace version, and the committed stamp is
-// current.
+// ignores dist, target and the workspace version.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildConfig, extraPaths, graphFromMetadata, inputDirs, lockEntries, stamp, STAMP } from "./web-input-stamp";
+import { buildConfig, extraPaths, graphFromMetadata, inputDirs, lockEntries, stamp } from "./web-input-stamp";
 
 const root = join(import.meta.dir, "..");
 // The first `cargo metadata` on a cold CI machine downloads every crate.
@@ -91,9 +90,4 @@ describe("web input stamp", () => {
     expect(Object.keys(c.task).some((k) => k.includes("binaryen"))).toBe(true);
     expect(JSON.stringify(c)).not.toContain('"version":"' + (Bun.TOML.parse(readFileSync(join(root, "Cargo.toml"), "utf8")) as any).workspace.package.version + '","');
   });
-  test("the committed stamp is current (run scripts/web-input-stamp.ts to refresh)", async () => {
-    const have = Bun.file(join(root, STAMP));
-    expect(have.size).toBeGreaterThan(0);
-    expect(await have.text()).toBe(`${stamp(root)}\n`);
-  }, COLD);
 });

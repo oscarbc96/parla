@@ -1,0 +1,81 @@
+# Keeps the release input stamps current on main, so a pull request never edits
+# or checks them. release-please sees a change only under a component's own
+# directory, and the browser app, the server and the mobile apps build from code
+# elsewhere; each carries a stamp file (apps/web/inputs.sha256,
+# apps/server/inputs.sha256, apps/{ios,android}/bridge.sha256), a hash of those
+# inputs. Written by every pull request the stamp conflicted with its neighbours
+# and went stale when two merged together; written here, once per push to main,
+# it cannot.
+#
+# Each push to main recomputes the stamps and, per component whose stamp
+# changed, makes one commit through the GitHub API (createCommitOnBranch, so
+# GitHub signs it) as the CI GitHub App. The commit is a Conventional Commit
+# with the strongest type of the commits that changed the inputs since the last
+# restamp (scripts/release-stamps.ts), so release-please releases the component
+# for the right reason. When main moved on in the meantime the API refuses the
+# commit (expectedHeadOid) and the run ends quietly: the newer push runs this
+# again and recomputes everything. The commit touches only stamp files and a
+# run on it plans nothing, so there is no loop.
+# Not triggered by pull requests: the token exists only on pushes to main.
+name: Stamps
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: stamps
+  cancel-in-progress: false
+
+jobs:
+  stamps:
+    name: stamps
+    if: github.repository == 'oscarbc96/parla'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # cargo metadata (the browser app's inputs) and bun (the scripts).
+      - name: Set up tools
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: rust bun
+          cache: true
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      # No secret here: the plan is computed from the checked-out main alone.
+      - name: Plan
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: bun scripts/release-stamps.ts plan --head "$HEAD_SHA" --out "$RUNNER_TEMP/stamps-plan.json"
+      - name: Summary
+        id: plan
+        run: |
+          echo "count=$(jq length "$RUNNER_TEMP/stamps-plan.json")" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Stamp commits'
+            echo
+            jq -r 'if length == 0 then "None: every stamp is current." else .[] | "- `\(.headline)`" end' "$RUNNER_TEMP/stamps-plan.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Mint the CI app token
+        id: app
+        if: steps.plan.outputs.count != '0'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.PARLA_CI_APP_ID }}
+          private-key: ${{ secrets.PARLA_CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Commit the stamps
+        if: steps.plan.outputs.count != '0'
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          HEAD_SHA: ${{ github.sha }}
+        run: bun scripts/release-stamps.ts apply --plan "$RUNNER_TEMP/stamps-plan.json" --head "$HEAD_SHA"

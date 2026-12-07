@@ -53,8 +53,6 @@ jobs:
           rust: "true"
           tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny"
           rust-cache-key: server-${{ runner.os }}
-      - name: Input stamp is current
-        run: mise run server:stamp-check
       - name: Lint
         run: mise run server:lint
       - name: Test

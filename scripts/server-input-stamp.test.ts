@@ -1,11 +1,11 @@
 // The server's inputs stamp (scripts/server-input-stamp.ts): the inputs are
 // derived from apps/server's Cargo path dependencies plus the call guest
-// page, the hash follows the content, and the committed stamp is current.
+// page, the hash follows the content.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inputDirs, stamp, STAMP } from "./server-input-stamp";
+import { inputDirs, stamp } from "./server-input-stamp";
 
 const root = join(import.meta.dir, "..");
 
@@ -47,10 +47,5 @@ describe("server input stamp", () => {
       "crates/server/conformance",
       "crates/server/ext",
     ]);
-  });
-  test("the committed stamp is current (run scripts/server-input-stamp.ts to refresh)", () => {
-    const have = Bun.file(join(root, STAMP));
-    expect(have.size).toBeGreaterThan(0);
-    return have.text().then((t) => expect(t).toBe(`${stamp(root)}\n`));
   });
 });

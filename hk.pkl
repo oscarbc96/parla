@@ -55,34 +55,6 @@ local steps_all = new Mapping<String, Step> {
     glob = List("site/public/shots/**", "crates/desktop/ui_testing/baselines/**", "scripts/site-shots*")
     check = "mise run site:check-shots"
   }
-  // The apps carry a hash of the shared bridge (apps/*/bridge.sha256) so
-  // release-please releases them when it changes (scripts/mobile-bridge-stamp.ts,
-  // pinned by scripts/mobile-bridge-stamp.test.ts). `hk fix` and the pre-commit
-  // hook rewrite the stamps. No builtin does this.
-  ["mobile_bridge_stamp"] {
-    glob = List("crates/mobile/ffi/**", "crates/core/settings/**", "crates/core/i18n/**", "assets/settings/default.json", "assets/settings/initial_user_settings.jsonc", "i18n/locales.toml", "apps/*/bridge.sha256")
-    check = "mise run mobile:bridge-stamp -- --check"
-    fix = "mise run mobile:bridge-stamp"
-    stage = List("apps/ios/bridge.sha256", "apps/android/bridge.sha256")
-  }
-  // The server releases independently, and release-please sees only apps/server:
-  // the stamp there hashes every other input of the server build (scripts/server-input-stamp.ts).
-  ["server_stamp"] {
-    glob = List("apps/server/**", "crates/server/**", "crates/core/protocol/**", "crates/core/call_crypto/**", "scripts/server-input-stamp.ts")
-    check = "mise run server:stamp-check"
-    fix = "mise run server:stamp"
-    stage = List("apps/server/inputs.sha256")
-  }
-  // The browser app releases independently too, and release-please sees only apps/web:
-  // the stamp there hashes every other input of the wasm build, derived from cargo
-  // metadata (scripts/web-input-stamp.ts). The glob is the build's reach; the check
-  // decides what is stale.
-  ["web_stamp"] {
-    glob = List("apps/web/**", "crates/**", "assets/**", "i18n/locales.toml", "Cargo.toml", "Cargo.lock", "docs/design/tokens.css", "scripts/web/**", "scripts/web-input-stamp.ts", "scripts/server-input-stamp.ts", "mise.toml")
-    check = "mise run web:stamp-check"
-    fix = "mise run web:stamp"
-    stage = List("apps/web/inputs.sha256")
-  }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
   // hk when no matching file is staged or listed. No builtin does this.
   ["recon_check"] {

@@ -6,9 +6,10 @@
  * reads assets, the design tokens and the build script from elsewhere.
  * `apps/web/inputs.sha256` is a hash of all of them, so a change to any input
  * changes a file under apps/web and release-please releases the web app.
+ * The stamp is written on main by the stamps workflow (scripts/release-stamps.ts),
+ * never in a pull request.
  *
  *   bun scripts/web-input-stamp.ts            rewrite the stamp
- *   bun scripts/web-input-stamp.ts --check    fail when the stamp is stale
  *   bun scripts/web-input-stamp.ts --list     print the inputs
  *
  * The crates are derived, not listed: `cargo metadata` for wasm32-unknown-unknown
@@ -21,7 +22,7 @@
  * honest by scripts/web-input-stamp.test.ts). Never apps/web/dist or target.
  * Tested by scripts/web-input-stamp.test.ts.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { hashFiles, tracked } from "./server-input-stamp";
 
@@ -162,18 +163,7 @@ if (import.meta.main) {
     const g = graphFromMetadata(metadata(ROOT));
     console.log([...g.dirs, ...extraPaths(), ...g.external.map((e) => `crate ${e}`)].join("\n"));
   } else {
-    const want = `${stamp()}\n`;
-    const file = join(ROOT, STAMP);
-    if (arg === "--check") {
-      const have = existsSync(file) ? readFileSync(file, "utf8") : "";
-      if (have !== want) {
-        console.error(`${STAMP} is stale: run \`mise run web:stamp\` and commit it`);
-        process.exit(1);
-      }
-      console.log(`${STAMP} is current`);
-    } else {
-      writeFileSync(file, want);
-      console.log(`wrote ${relative(process.cwd(), file) || STAMP}`);
-    }
+    writeFileSync(join(ROOT, STAMP), `${stamp()}\n`);
+    console.log(`wrote ${STAMP}`);
   }
 }

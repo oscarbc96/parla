@@ -114,8 +114,11 @@ bridge (`crates/mobile/ffi`, `crates/core/settings`, `crates/core/i18n` and the 
 settings and locale files) is stamped into both apps: `apps/ios/bridge.sha256`
 and `apps/android/bridge.sha256` hold one hash of the tracked bridge inputs. A
 bridge change changes the hash, which touches both apps and releases them.
-`mise run mobile:bridge-stamp` rewrites the stamps (the `hk` pre-commit hook
-does it when bridge files are staged) and `mise run lint` fails a stale one.
+The `Stamps` workflow rewrites the stamps on main after a bridge change (one
+signed commit as the CI GitHub App, typed after the commits that changed the
+bridge so release-please releases for the right reason; see
+`docs/server/releases.md`). A pull request does not edit or check them.
+`mise run mobile:bridge-stamp` remains for the workflow and local inspection.
 
 Neither app is in
 `.release-please-manifest.json`: release-please treats them as new packages and

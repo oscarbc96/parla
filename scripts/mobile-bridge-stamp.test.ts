@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { $ } from "bun";
-import { STAMP_FILES, bridgeInputs, checkStamps, computeStamp, writeStamps } from "./mobile-bridge-stamp";
+import { STAMP_FILES, bridgeInputs, computeStamp, stampContents, writeStamps } from "./mobile-bridge-stamp";
 
 const root = join(import.meta.dir, "..");
 
@@ -43,15 +43,6 @@ describe("mobile bridge stamp", () => {
     );
   });
 
-  test("the hk step globs cover every derived input", async () => {
-    const hk = readFileSync(join(root, "hk.pkl"), "utf8");
-    const step = hk.slice(hk.indexOf('["mobile_bridge_stamp"]'));
-    const globs = [...step.slice(0, step.indexOf("}")).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    const inputs = await bridgeInputs(root);
-    for (const c of inputs.crates) expect(globs, c).toContain(`${c}/**`);
-    for (const f of inputs.files) expect(globs, f).toContain(f);
-  });
-
   test("a temp repo derives crates through path dependencies and ignores other crates", async () => {
     const dir = fixture();
     await gitInit(dir);
@@ -60,25 +51,18 @@ describe("mobile bridge stamp", () => {
     expect(inputs.files).toEqual(["assets/a.json"]);
   });
 
-  test("both apps carry the same stamp and the repo's stamps are current", async () => {
-    const stamp = await computeStamp(root);
-    expect(STAMP_FILES).toEqual(["apps/ios/bridge.sha256", "apps/android/bridge.sha256"]);
-    const lines = STAMP_FILES.map((f) => readFileSync(join(root, f), "utf8").split("\n").filter((l) => !l.startsWith("#") && l));
-    expect(lines[0]).toEqual([stamp]);
-    expect(lines[1]).toEqual([stamp]);
-    expect(await checkStamps(root)).toEqual([]);
-  });
-
-  test("a stale stamp fails the check until it is rewritten", async () => {
+  test("both apps get the same stamp content, which follows the bridge", async () => {
     const dir = fixture();
     await gitInit(dir);
-    expect((await checkStamps(dir)).length).toBe(2);
+    expect(STAMP_FILES).toEqual(["apps/ios/bridge.sha256", "apps/android/bridge.sha256"]);
+    const before = await stampContents(dir);
+    expect(Object.keys(before)).toEqual(STAMP_FILES);
+    expect(before[STAMP_FILES[0]]).toBe(before[STAMP_FILES[1]]);
+    expect(before[STAMP_FILES[0]]).toContain(await computeStamp(dir));
     await writeStamps(dir);
-    expect(await checkStamps(dir)).toEqual([]);
+    expect(readFileSync(join(dir, STAMP_FILES[1]), "utf8")).toBe(before[STAMP_FILES[1]]);
     writeFileSync(join(dir, "crates/core/settings/src/lib.rs"), "pub fn g() {}\n");
-    expect((await checkStamps(dir)).length).toBe(2);
-    await writeStamps(dir);
-    expect(await checkStamps(dir)).toEqual([]);
+    expect((await stampContents(dir))[STAMP_FILES[0]]).not.toBe(before[STAMP_FILES[0]]);
   });
 
   test("untracked files and unrelated crates do not move the stamp", async () => {

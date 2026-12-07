@@ -322,8 +322,8 @@ a separate Cargo workspace with its own version in `apps/server/version.txt`
 `apps/server/inputs.sha256` stamps the git-tracked contents of the server's
 path dependencies (`crates/core/protocol`, `crates/core/call_crypto`,
 `crates/server/*`) and `apps/server/guest-page`: a change to one of them rewrites the
-stamp (`mise run server:stamp`, run by the `server_stamp` hook step), so the
-change touches `apps/server` and releases it. `release.yml` dispatches
+stamp, so the change touches `apps/server` and releases it. A pull request
+never edits or checks a stamp (see "Release input stamps" in the browser app paragraph below). `release.yml` dispatches
 `release-server.yml` on the `server-v*` tag; it builds Linux x86_64 and arm64
 and publishes with `--draft=false --latest=false`, so the server never becomes
 the "latest" release the desktop updater reads (it ignores `server-v*` tags).
@@ -332,16 +332,32 @@ The browser app (`apps/web`) works the same way, with `web-vX.Y.Z` and its versi
 in `apps/web/version.txt`. `apps/web/inputs.sha256` stamps what the wasm build
 compiles outside `apps/web`, derived from `cargo metadata` (the workspace crates
 `parla_web` depends on, their locked third-party crates, assets, tokens, the
-build script; `mise run web:stamp`, run by the `web_stamp` hook step), so a change
-to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
+build script), so a change to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
 `web-v*` tag (the `release-web` environment admits only `web-v*`): it builds with
 `mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`),
 and publishes it with its SBOM, `SHA256SUMS` and attestations, never as latest.
 The stamp only lets release-please see the change: a release is still cut only for
 a releasable commit type (`feat`, `fix`, `perf`), so a `chore(deps)` or `refactor`
-touching an input releases nothing by itself. A Renovate cargo bump the wasm build
-uses leaves the stamp stale: run `mise run web:stamp` on that PR. The first web
+touching an input releases nothing by itself. The first web
 release PR must merge only after the PR that adds `release-web.yml`.
+
+**Release input stamps.** The stamps (`apps/web/inputs.sha256`, `apps/server/inputs.sha256`,
+`apps/ios/bridge.sha256`, `apps/android/bridge.sha256`) are written by the
+`Stamps` workflow on main, never by a pull request: do not run
+`mise run web:stamp`, `server:stamp` or `mobile:bridge-stamp` for a PR (they
+remain for the workflow and for local inspection), do not commit a stamp edit,
+and lint does not check one. This includes Renovate bumps. After every push to
+main the workflow recomputes the stamps and, per component whose stamp changed,
+makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
+is a Conventional Commit scoped to the component (`fix(web): ...`) with the
+strongest type among the commits that changed its inputs since the last restamp
+(breaking, then `feat`, `fix`, `perf`; `chore` when none releases), the summary
+of the one commit that decided it, and the others listed in the body, so
+release-please releases the component for the right reason and the changelog
+reads like the change. Commits that already touch the component's own
+directory are not repeated. If main moves on during a run, the run ends and the
+newer push redoes it. A PR that still carries a stamp edit from before: restore
+the file from main (`git checkout origin/main -- <stamp files>`) when rebasing.
 
 macOS does not trust a self-signed or ad hoc signature: users approve the first
 open. On macOS 15 or later that means opening Parla once, then System Settings >

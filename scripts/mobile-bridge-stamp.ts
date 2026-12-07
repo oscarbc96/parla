@@ -8,10 +8,12 @@
  * change changes the hash, which touches both apps and releases them.
  *
  *   mobile:bridge-stamp            rewrite the stamps
- *   mobile:bridge-stamp -- --check fail when a stamp is stale
+ *
+ * The stamps are written on main by the stamps workflow (scripts/release-stamps.ts),
+ * never in a pull request.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { $ } from "bun";
 import { repoRoot } from "./lib";
@@ -74,35 +76,23 @@ export async function computeStamp(root: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/** The stamp files and their content (the same hash in both apps). */
+export async function stampContents(root: string): Promise<Record<string, string>> {
+  const body = `${HEADER}${await computeStamp(root)}\n`;
+  return Object.fromEntries(STAMP_FILES.map((f) => [f, body]));
+}
+
 export async function writeStamps(root: string): Promise<void> {
-  const stamp = await computeStamp(root);
-  for (const f of STAMP_FILES) {
+  for (const [f, body] of Object.entries(await stampContents(root))) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
-    writeFileSync(join(root, f), `${HEADER}${stamp}\n`);
+    writeFileSync(join(root, f), body);
   }
 }
 
-/** The stamp files that are missing or out of date. */
-export async function checkStamps(root: string): Promise<string[]> {
-  const stamp = await computeStamp(root);
-  return STAMP_FILES.filter((f) => {
-    const p = join(root, f);
-    return !existsSync(p) || readFileSync(p, "utf8") !== `${HEADER}${stamp}\n`;
-  });
-}
-
-async function main(argv: string[]): Promise<number> {
-  const root = repoRoot();
-  if (argv.includes("--check")) {
-    const stale = await checkStamps(root);
-    if (stale.length === 0) return 0;
-    console.error(`stale mobile bridge stamp: ${stale.join(", ")}`);
-    console.error("The shared bridge changed. Run `mise run mobile:bridge-stamp` and commit the result.");
-    return 1;
-  }
-  await writeStamps(root);
+async function main(): Promise<number> {
+  await writeStamps(repoRoot());
   for (const f of STAMP_FILES) console.log(`wrote ${f}`);
   return 0;
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+if (import.meta.main) process.exit(await main());
