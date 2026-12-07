@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 use domain::ChatProvider;
 
+use crate::dom::LocalStorage;
+use crate::settings_state::SettingsState;
+use crate::web_settings::STORAGE_KEY;
 use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
 /// `sessionStorage` key the boot script leaves the OAuth answer's query in.
@@ -132,25 +135,39 @@ async fn run() -> Result<(), JsValue> {
     window.add_event_listener_with_callback("hashchange", on_hash.as_ref().unchecked_ref())?;
     on_hash.forget();
 
+    // Another tab changed the settings: the browser tells this one through the
+    // `storage` event (it never fires in the tab that wrote).
+    let (settings_tx, mut settings_rx) = futures::channel::mpsc::unbounded::<()>();
+    let on_storage =
+        Closure::<dyn FnMut(web_sys::StorageEvent)>::new(move |e: web_sys::StorageEvent| {
+            // `None`: the storage was cleared.
+            if e.key().is_none_or(|k| k == STORAGE_KEY) {
+                let _ = settings_tx.unbounded_send(());
+            }
+        });
+    window.add_event_listener_with_callback("storage", on_storage.as_ref().unchecked_ref())?;
+    on_storage.forget();
+
     gpui_platform::single_threaded_web().run(move |cx| {
         if let Err(error) = cx.text_system().add_fonts(fonts) {
             log::error!("could not load the fonts: {error:#}");
         }
-        let settings = settings::Settings::default();
-        themes::init(cx, &settings);
-        i18n::gpui::init(
+        // The settings the browser kept: the theme and the language apply from the
+        // first frame (the page's own storage; nothing leaves the browser).
+        SettingsState::start(
             cx,
+            Rc::new(LocalStorage),
             &[components::catalog(), native::catalog(), crate::catalog()],
-            i18n::LocalePref::System,
+            None,
         );
         components::init(cx);
         let opened = cx.open_window(WindowOptions::default(), move |window, cx| {
             window
                 .observe_window_appearance(move |window, cx| {
-                    themes::follow_appearance(cx, window.appearance(), &settings);
+                    SettingsState::follow_appearance(cx, window.appearance());
                 })
                 .detach();
-            themes::follow_appearance(cx, window.appearance(), &settings::Settings::default());
+            SettingsState::follow_appearance(cx, window.appearance());
             let root = cx.new(|cx| WebRoot::new(config, flow, starter, cx));
             root.update(cx, |root, cx| {
                 root.set_route(initial, cx);
@@ -161,6 +178,19 @@ async fn run() -> Result<(), JsValue> {
             })
             .detach();
             let weak = root.downgrade();
+            let weak_root = root.downgrade();
+            cx.spawn(async move |cx| {
+                use futures::StreamExt as _;
+                while settings_rx.next().await.is_some() {
+                    if weak_root
+                        .update(cx, |_, cx| SettingsState::reload(cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
             cx.spawn(async move |cx| {
                 use futures::StreamExt as _;
                 while let Some(route) = routes_rx.next().await {

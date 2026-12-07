@@ -126,6 +126,9 @@ impl RenderOnce for Dialog {
         let previous_focus = focus.clone();
         let surface = div()
             .id("parla-dialog")
+            // The surface sits over the backdrop, whose press dismisses the
+            // dialog: keep presses on the surface from falling through to it.
+            .occlude()
             .key_context(CONTEXT)
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;

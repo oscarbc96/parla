@@ -17,6 +17,7 @@ use themes::{ActiveTheme, parla_tokens};
 use crate::call::{CallState, StageRect};
 use crate::route::Route;
 use crate::session::{SessionEvent, WebSession};
+use crate::settings_panel::{SettingsPanel, SettingsPanelEvent};
 
 mod call;
 mod pane;
@@ -55,6 +56,10 @@ pub struct Shell {
     restore_focus: Option<FocusHandle>,
     /// Keeps Escape reaching the window while a slot is open.
     focus: FocusHandle,
+    /// The settings panel, while it is open.
+    settings: Option<(Entity<SettingsPanel>, Subscription)>,
+    /// The Settings button: the keyboard focus goes back to it when the panel closes.
+    settings_button: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -93,6 +98,8 @@ impl Shell {
             overlay: None,
             restore_focus: None,
             focus: cx.focus_handle(),
+            settings: None,
+            settings_button: cx.focus_handle().tab_stop(true),
             _subs: vec![seen, picked],
         }
     }
@@ -129,6 +136,33 @@ impl Shell {
                 }
             }
         }
+        cx.notify();
+    }
+
+    /// The open settings panel, if any.
+    pub fn settings_panel(&self) -> Option<&Entity<SettingsPanel>> {
+        self.settings.as_ref().map(|(p, _)| p)
+    }
+
+    /// Opens the settings panel (a second call keeps the one that is open) and
+    /// moves the keyboard focus into it.
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.is_some() {
+            return;
+        }
+        let panel = cx.new(SettingsPanel::new);
+        let sub = cx.subscribe_in(
+            &panel,
+            window,
+            |this, _, SettingsPanelEvent::Close, window, cx| {
+                this.settings = None;
+                window.focus(&this.settings_button, cx);
+                cx.notify();
+            },
+        );
+        let first = panel.read(cx).focus_handle().clone();
+        window.focus(&first, cx);
+        self.settings = Some((panel, sub));
         cx.notify();
     }
 
@@ -259,6 +293,20 @@ impl Render for Shell {
             &colors,
         )
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ShellEvent::SignOut)));
+        let open_settings = button(
+            "open-settings",
+            say("settings"),
+            ButtonKind::Secondary,
+            true,
+            &colors,
+        )
+        .debug_selector(|| "open-settings".to_string())
+        .track_focus(&self.settings_button);
+        let this = cx.entity();
+        let open_settings =
+            components::controls::on_activate_app(open_settings, move |window, cx| {
+                this.update(cx, |s, cx| s.open_settings(window, cx))
+            });
         let sidebar = div()
             .w(themes::metrics::LAYOUT_SIDEBAR)
             .h_full()
@@ -275,6 +323,10 @@ impl Render for Shell {
                     .p(themes::metrics::SPACE_5)
                     .border_t_1()
                     .border_color(tokens.sidebar_border)
+                    .flex()
+                    .flex_col()
+                    .gap(themes::metrics::SPACE_4)
+                    .child(open_settings)
                     .child(sign_out),
             );
         let main = div()
@@ -391,5 +443,6 @@ impl Render for Shell {
             .child(main)
             .children(side)
             .children(overlay)
+            .children(self.settings.as_ref().map(|(p, _)| p.clone()))
     }
 }
