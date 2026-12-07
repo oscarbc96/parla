@@ -39,22 +39,74 @@ fn emoji() -> EmojiRef {
 #[test]
 fn not_a_round_trip_goes_back_to_the_host() {
     let r = rig(50);
-    for e in [
+    let local = domain::LocalSchedule {
+        id: domain::ScheduleId("s1".into()),
+        conversation: cid("c1"),
+        thread: None,
+        text: "later".into(),
+        files: Vec::new(),
+        post_at: 10,
+        created_ms: 5,
+        state: domain::LocalScheduleState::Pending,
+    };
+    let reminder = domain::Reminder {
+        id: domain::ReminderId("r1".into()),
+        text: "tea".into(),
+        due: Some(1),
+        recurring: false,
+        interval_secs: 0,
+        completed: false,
+        fired: true,
+        for_user: uid("u1"),
+        link: None,
+        snoozed_until: None,
+    };
+    let ring = domain::Ring {
+        conversation: cid("c1"),
+        huddle: domain::HuddleId("h1".into()),
+        from: uid("u2"),
+        since: std::time::Instant::now(),
+    };
+    let host_run = [
+        Effect::Persist(PersistOp::DeleteConversation(cid("c1"))),
+        Effect::ConfirmGone(vec![cid("c1")]),
         Effect::MarkRead {
             conversation: cid("c1"),
             ts: ts("1.0"),
         },
-        Effect::Persist(PersistOp::DeleteConversation(cid("c1"))),
-        Effect::WakeAt(None),
+        Effect::Outbox(domain::OutboxOp::Remove(cmid("m1"))),
+        Effect::MaybeNotify {
+            conversation: cid("c1"),
+            message: mid("c1", "1.0"),
+        },
         Effect::Reload(cid("c1")),
-    ] {
+        Effect::SendLocal(local),
+        Effect::AskLate(vec![domain::ScheduleId("s1".into())]),
+        Effect::RetryOutbox { after_secs: 3 },
+        Effect::WakeAt(None),
+        Effect::ReminderDue(reminder),
+        Effect::StartRing(ring),
+        Effect::StopRing {
+            conversation: cid("c1"),
+            reason: domain::RingEnd::Cancelled,
+        },
+        Effect::OpenHuddle {
+            conversation: cid("c1"),
+        },
+        Effect::SendTyping {
+            conversation: cid("c1"),
+            thread: None,
+        },
+        Effect::TypingWakeAt(None),
+        Effect::Changed(domain::Changed::Members),
+    ];
+    for e in host_run {
+        let sent = format!("{e:?}");
         let back = r.runner.start(e).err().expect("handed back");
-        assert!(matches!(
-            back,
-            Effect::MarkRead { .. } | Effect::Persist(_) | Effect::WakeAt(None) | Effect::Reload(_)
-        ));
+        assert_eq!(format!("{back:?}"), sent);
     }
     assert_eq!(r.fake.request_count(), 0);
+    assert!(r.fake.calls().is_empty());
 }
 
 #[test]
@@ -135,10 +187,11 @@ fn history_first_page_ok_and_failed() {
     assert_eq!(r.fake.request_count(), 1);
 
     r.fake.fail_next(Op::History, err());
-    let Settled::Input(Input::HistoryFailed(c)) = r.run(e) else {
+    let Settled::InputFailed { input, error } = r.run(e) else {
         panic!("not failed");
     };
-    assert_eq!(c, cid("c1"));
+    assert!(matches!(input, Input::HistoryFailed(c) if c == cid("c1")));
+    assert_eq!(error, Some(err()));
 }
 
 #[test]
@@ -427,4 +480,305 @@ fn user_groups_ok() {
     };
     assert!(all.is_empty());
     assert!(r.fake.calls().is_empty());
+}
+
+/// A provider that accepts every write the table below makes.
+fn open() -> Rig {
+    rig_with(
+        50,
+        domain::Capabilities {
+            scheduled_send: true,
+            reminders: true,
+            status: true,
+            presence: true,
+            presence_watch: true,
+            open_direct: true,
+            dnd: true,
+            huddles: true,
+            pins: true,
+            saved: true,
+            bookmarks: true,
+            thread_follow: true,
+            notify_prefs: true,
+            channel_admin: true,
+            conversation_stars: true,
+            thread_inbox: true,
+            member_lookup: true,
+            conversation_lookup: true,
+            ..Default::default()
+        },
+    )
+}
+
+fn prefs() -> domain::ConversationPrefs {
+    domain::ConversationPrefs {
+        level: domain::NotifyLevel::default(),
+        muted: true,
+    }
+}
+
+#[test]
+fn every_call_reaches_the_provider_as_that_call() {
+    let sched = domain::ScheduledMessage {
+        id: domain::ScheduleId("s1".into()),
+        conversation: cid("c1"),
+        thread: None,
+        text: "t".into(),
+        post_at: 9,
+    };
+    let table: Vec<(ProviderCall, Call)> = vec![
+        (
+            ProviderCall::Schedule {
+                conversation: cid("c1"),
+                thread: Some(ts("1.0")),
+                text: "hi".into(),
+                post_at: 9,
+            },
+            Call::Schedule {
+                conversation: cid("c1"),
+                thread: Some(ts("1.0")),
+                text: "hi".into(),
+                post_at: 9,
+            },
+        ),
+        (
+            ProviderCall::DeleteScheduled(sched),
+            Call::DeleteScheduled(domain::ScheduleId("s1".into())),
+        ),
+        (
+            ProviderCall::AddReminder {
+                text: "tea".into(),
+                when: "in 5".into(),
+                user: Some(uid("u2")),
+            },
+            Call::AddReminder {
+                text: "tea".into(),
+                when: "in 5".into(),
+                user: Some(uid("u2")),
+            },
+        ),
+        (
+            ProviderCall::CompleteReminder(domain::ReminderId("r1".into())),
+            Call::CompleteReminder(domain::ReminderId("r1".into())),
+        ),
+        (
+            ProviderCall::DeleteReminder(domain::ReminderId("r1".into())),
+            Call::DeleteReminder(domain::ReminderId("r1".into())),
+        ),
+        (ProviderCall::SetStatus(None), Call::SetStatus(None)),
+        (
+            ProviderCall::SetPresence(domain::PresenceSetting::Away),
+            Call::SetPresence(domain::PresenceSetting::Away),
+        ),
+        (
+            ProviderCall::WatchPresence(vec![uid("u2")]),
+            Call::WatchPresence(vec![uid("u2")]),
+        ),
+        (
+            ProviderCall::OpenDirect(uid("u2")),
+            Call::OpenDirect(uid("u2")),
+        ),
+        (ProviderCall::Snooze(30), Call::Snooze(30)),
+        (ProviderCall::EndSnooze, Call::EndSnooze),
+        (
+            ProviderCall::SetNotifyPrefs {
+                conversation: cid("c1"),
+                prefs: prefs(),
+            },
+            Call::SetNotifyPrefs {
+                conversation: cid("c1"),
+                prefs: prefs(),
+            },
+        ),
+        (
+            ProviderCall::DeclineHuddle {
+                conversation: cid("c1"),
+                id: domain::HuddleId("h1".into()),
+            },
+            Call::DeclineHuddle {
+                conversation: cid("c1"),
+                id: domain::HuddleId("h1".into()),
+            },
+        ),
+        (
+            ProviderCall::SetPinned {
+                id: mid("c1", "1.0"),
+                pinned: true,
+            },
+            Call::SetPinned {
+                id: mid("c1", "1.0"),
+                pinned: true,
+            },
+        ),
+        (
+            ProviderCall::SetSaved {
+                id: mid("c1", "1.0"),
+                saved: true,
+            },
+            Call::SetSaved {
+                id: mid("c1", "1.0"),
+                saved: true,
+            },
+        ),
+        (
+            ProviderCall::AddBookmark {
+                conversation: cid("c1"),
+                title: "t".into(),
+                link: "https://example.test".into(),
+            },
+            Call::AddBookmark {
+                conversation: cid("c1"),
+                title: "t".into(),
+                link: "https://example.test".into(),
+            },
+        ),
+        (
+            ProviderCall::RemoveBookmark {
+                conversation: cid("c1"),
+                id: domain::BookmarkId("b1".into()),
+            },
+            Call::RemoveBookmark {
+                conversation: cid("c1"),
+                id: domain::BookmarkId("b1".into()),
+            },
+        ),
+        (
+            ProviderCall::SetThreadFollowed {
+                root: mid("c1", "1.0"),
+                follow: true,
+                last_read: Some(ts("2.0")),
+            },
+            Call::SetThreadFollowed {
+                root: mid("c1", "1.0"),
+                follow: true,
+            },
+        ),
+        (
+            ProviderCall::SetConversationStarred {
+                conversation: cid("c1"),
+                starred: true,
+            },
+            Call::SetConversationStarred {
+                conversation: cid("c1"),
+                starred: true,
+            },
+        ),
+    ];
+    for (call, expected) in table {
+        let r = open();
+        let label = format!("{call:?}");
+        let Settled::Input(Input::CallFinished { result, .. }) = r.run(Effect::Call(call)) else {
+            panic!("{label}: not settled with an input");
+        };
+        assert!(result.is_ok(), "{label}: {result:?}");
+        assert_eq!(r.fake.calls(), vec![expected], "{label}");
+    }
+}
+
+#[test]
+fn every_admin_call_reaches_the_provider_as_that_call() {
+    use domain::AdminCall;
+    let table = vec![
+        AdminCall::Create {
+            name: "new".into(),
+            private: true,
+        },
+        AdminCall::Join(cid("c1")),
+        AdminCall::Leave(cid("c1")),
+        AdminCall::Archive(cid("c1")),
+        AdminCall::Rename {
+            conversation: cid("c1"),
+            name: "renamed".into(),
+        },
+        AdminCall::SetTopic {
+            conversation: cid("c1"),
+            topic: "topic".into(),
+        },
+        AdminCall::SetPurpose {
+            conversation: cid("c1"),
+            purpose: "purpose".into(),
+        },
+        AdminCall::Invite {
+            conversation: cid("c1"),
+            users: vec![uid("u2")],
+        },
+    ];
+    for a in table {
+        let r = open();
+        let label = format!("{a:?}");
+        let Settled::Input(Input::CallFinished { call, result }) =
+            r.run(Effect::Call(ProviderCall::Admin(a.clone())))
+        else {
+            panic!("{label}: not settled with an input");
+        };
+        assert!(matches!(call, ProviderCall::Admin(_)), "{label}");
+        assert!(result.is_ok(), "{label}: {result:?}");
+        assert_eq!(r.fake.calls(), vec![Call::Admin(a)], "{label}");
+    }
+
+    // A failing admin write comes back as the error, whatever its kind.
+    let r = open();
+    r.fake.fail_next(Op::Admin, err());
+    let Settled::Input(Input::CallFinished { result, .. }) = r.run(Effect::Call(
+        ProviderCall::Admin(AdminCall::Join(cid("c1"))),
+    )) else {
+        panic!("not settled with an input");
+    };
+    assert_eq!(result.unwrap_err(), err());
+}
+
+#[test]
+fn every_load_asks_the_provider_once_and_answers_as_that_load() {
+    let table: Vec<(Load, &str)> = vec![
+        (Load::Scheduled, "Scheduled("),
+        (Load::Reminders, "Reminders("),
+        (Load::Dnd, "Dnd("),
+        (Load::DndUsers(vec![uid("u2")]), "DndUsers("),
+        (Load::NotifyPrefs, "NotifyPrefs("),
+        (Load::Profile(uid("u1")), "Profile("),
+        (Load::Huddles, "Huddles("),
+        (Load::Pins(cid("c1")), "Pins("),
+        (Load::Bookmarks(cid("c1")), "Bookmarks("),
+        (Load::Saved { cursor: None }, "Saved("),
+        (Load::ThreadInbox { cursor: None }, "ThreadInbox("),
+        (Load::Message(mid("c1", "1.0")), "Message("),
+        (Load::Conversation(cid("c1")), "Conversation("),
+        (Load::Members(vec![uid("u1")]), "Members {"),
+        (
+            Load::ConversationMembers(cid("c1")),
+            "ConversationMembers {",
+        ),
+    ];
+    for (load, prefix) in table {
+        let r = open();
+        let label = format!("{load:?}");
+        let setup = r.fake.clone();
+        setup.set_profile(domain::Profile {
+            user: uid("u1"),
+            display_name: "Ann".into(),
+            real_name: "Ann".into(),
+            title: None,
+            pronouns: None,
+            tz: None,
+            status: None,
+            email: None,
+            phone: None,
+            fields: Vec::new(),
+            image: None,
+            is_bot: false,
+            deleted: false,
+        });
+        setup.add_member(domain::test_support::member("u1", "Ann"));
+        setup.add_lookup_member(domain::test_support::member("u2", "Bo"));
+        setup.add_conversation(domain::test_support::conv("c1", "general"));
+        setup.add_messages(&cid("c1"), vec![msg("c1", "1.0", "a")]);
+        let before = r.fake.request_count();
+        let Settled::Input(Input::Loaded(result)) = r.run(Effect::Load(load)) else {
+            panic!("{label}: not settled with a load");
+        };
+        let loaded = result.unwrap_or_else(|(_, e)| panic!("{label}: {e:?}"));
+        let shown = format!("{loaded:?}");
+        assert!(shown.starts_with(prefix), "{label}: {shown}");
+        assert!(r.fake.request_count() > before, "{label}");
+    }
 }

@@ -14,6 +14,16 @@ use crate::{calls, messages, window};
 pub enum Settled {
     /// Feed this to the reducer.
     Input(Input),
+    /// The round trip failed and the reducer wants to hear it: feed `input`
+    /// (`Input::HistoryFailed`, `Input::NewerFailed`). `error` is the
+    /// provider's, for the host to log; `None` means out of reach (the
+    /// provider answered, but with nothing that serves), which for
+    /// `FetchNewer` also lets the host jump to the latest messages when the
+    /// window is stuck behind it.
+    InputFailed {
+        input: Input,
+        error: Option<ProviderError>,
+    },
     /// A write with no answer that went through.
     Done,
     /// The round trip failed and the reducer needs no answer; the host logs
@@ -36,8 +46,13 @@ pub struct Runner {
 
 impl Runner {
     /// Starts `e` when it is a pure provider round trip. `Err(e)` hands any
-    /// other effect back: the host runs it (timers, persistence, notices, and
-    /// the read marker, whose coalescing is the host's).
+    /// other effect back, unchanged: the host runs it. That is `Persist`,
+    /// `Outbox`, `ConfirmGone` (it reads the store and the host's drafts),
+    /// `MarkRead` (the host coalesces it), `Reload`, `SendLocal` (the host
+    /// stages the files and settles the schedule), `AskLate`, `RetryOutbox`,
+    /// `WakeAt`, `TypingWakeAt` and `SendTyping` (timers and fire-and-forget),
+    /// `MaybeNotify`, `ReminderDue`, `StartRing`, `StopRing`, `OpenHuddle` and
+    /// `Changed` (the shell's own state).
     // The effect comes back as it went in, unboxed: hosts match on it.
     #[allow(clippy::result_large_err)]
     pub fn start(&self, e: Effect) -> Result<BoxFuture<'static, Settled>, Effect> {
@@ -62,7 +77,10 @@ impl Runner {
                 match messages::history(&*p, &conversation, before.clone(), page).await {
                     Ok(page) => Settled::Input(Input::HistoryLoaded { conversation, page }),
                     // A failed first page shows the timeline's retry state.
-                    Err(_) if first => Settled::Input(Input::HistoryFailed(conversation)),
+                    Err(e) if first => Settled::InputFailed {
+                        input: Input::HistoryFailed(conversation),
+                        error: Some(e),
+                    },
                     Err(e) => failed(
                         Effect::FetchHistory {
                             conversation,
@@ -197,20 +215,22 @@ impl Runner {
                             after,
                             page,
                         }),
-                        Ok(None) => Settled::Failed {
-                            effect: Effect::FetchNewer {
+                        // Out of reach: the reducer clears its in-flight mark
+                        // and the host may jump to the latest messages.
+                        Ok(None) => Settled::InputFailed {
+                            input: Input::NewerFailed {
                                 conversation,
                                 after,
                             },
                             error: None,
                         },
-                        Err(e) => failed(
-                            Effect::FetchNewer {
+                        Err(e) => Settled::InputFailed {
+                            input: Input::NewerFailed {
                                 conversation,
                                 after,
                             },
-                            e,
-                        ),
+                            error: Some(e),
+                        },
                     }
                 }
                 .boxed()

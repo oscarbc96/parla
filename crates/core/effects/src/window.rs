@@ -52,7 +52,9 @@ pub async fn around(
     }
     match p.history_around(&t.conversation, &t.ts, page).await {
         Ok(found) if held.is_none() || found.messages.iter().any(|m| m.id.ts == t.ts) => Ok(found),
-        Ok(_) => held.ok_or(ProviderError::Other(String::new())),
+        // The provider's page lacks the target: the held page (`held` is set,
+        // the first arm took every other `Ok`) serves.
+        Ok(found) => Ok(held.unwrap_or(found)),
         Err(e) => held.ok_or(e),
     }
 }

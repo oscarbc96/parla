@@ -64,7 +64,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `scripts/site-shots.config.json` changes; `mise run site:check-shots`
   (part of `mise run lint`) fails on a stale image.
 - Performance budgets are hard limits. Changes to hot paths
-  (`domain`, `store`, `store_sqlite`, `store_rows`, `components`, `parla`, `calls`,
+  (`domain`, `store`, `store_sqlite`, `store_rows`, `effects`, `components`, `parla`, `calls`,
   `i18n`, provider realtime, markup and provider source, the perf budget
   file) run `mise run test:perf` and `mise run perf:suite` (3 runs of idle,
   scroll, scroll-input; waits for a quiet machine; `target/perf/suite.md`;
