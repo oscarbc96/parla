@@ -83,37 +83,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(!@.source && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version"
-        },
-        {
-          "type": "toml",
-          "path": "/apps/server/Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'parla_protocol')].version"
-        },
-        {
-          "type": "toml",
-          "path": "/apps/server/Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'parla_call_crypto')].version"
-        },
-        {
-          "type": "toml",
-          "path": "/apps/web/call/Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'parla_protocol')].version"
-        },
-        {
-          "type": "toml",
-          "path": "/apps/web/call/Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'parla_call_crypto')].version"
-        },
-        {
-          "type": "toml",
-          "path": "/apps/web/call/Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'native_call_guest')].version"
-        },
-        {
-          "type": "toml",
-          "path": "/apps/web/call/Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'native_call_member')].version"
+          "jsonpath": "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version"
         }
       ]
     },

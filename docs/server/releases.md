@@ -4,6 +4,10 @@ Parla Server is released on its own, separately from the desktop app.
 
 - Tag: `server-vX.Y.Z`. Changelog: `apps/server/CHANGELOG.md`. Version:
   `apps/server/version.txt` and `apps/server/Cargo.toml`.
+  The crates it shares with the desktop workspace (`parla_protocol`,
+  `parla_call_crypto`) are fixed at `0.0.0`, so a desktop release never edits
+  `apps/server/Cargo.lock`; only `parla_server`, `parla_server_ext` and
+  `parla_conformance` move with a server release.
 - Assets: Linux x86_64 and arm64 archives with checksums, provenance and SBOM
   attestations, published by `.github/workflows/release-server.yml`.
 - The release is published as a non-latest, non-draft GitHub release, so it

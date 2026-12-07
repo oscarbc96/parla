@@ -2893,7 +2893,7 @@ dependencies = [
 
 [[package]]
 name = "parla_call_crypto"
-version = "0.0.7"
+version = "0.0.0"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "parla_protocol"
-version = "0.0.7"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
