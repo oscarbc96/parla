@@ -31,12 +31,7 @@ fn opts_with(cfg: RelayConfig) -> Opts {
     Opts {
         tweak: Box::new(move |c| {
             c.relay = Some(cfg.clone());
-            let page = parla_server::guest_page::GuestPage::from_files([(
-                "index.html".to_owned(),
-                b"<!doctype html>".to_vec(),
-            )])
-            .expect("a page");
-            c.guest_page = Some(std::sync::Arc::new(page));
+            c.web_client = Some(common::call_client());
         }),
         ..Opts::default()
     }

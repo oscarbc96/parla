@@ -15,7 +15,7 @@ Owner: people without the desktop app can work in a Parla Server workspace from 
 - It ships in two places:
   1. served by the server itself;
   2. hosted on the marketing site (`site/`), where the user types a server address.
-- It absorbs the call guest page (`apps/server/guest-page`). The guest "join call" becomes a route of the web client, and the old page is removed at parity.
+- It absorbs the call guest page (`apps/server/guest-page`). The guest "join call" becomes a route of the web client, and the old page is removed at parity (done: `apps/server/guest-page` is gone and its glue lives in `apps/web/call`; see 8).
 
 ## 2. Key question: can the GPUI desktop UI run in a browser?
 
@@ -132,7 +132,7 @@ scripts/web/build.sh          bundle build (mise run web:build)
 
 ### 5.5 Serving the bundle
 
-- Feature `web-client` replaces `guest-page` (alias for one release). `build.rs` embeds `apps/web/dist`.
+- Feature `web-client` replaces `guest-page` (the alias stays for one release, then goes). `build.rs` embeds `apps/web/dist`.
 - `src/web_client.rs` (generalised from `guest_page.rs`): `/app/`, `/app/callback/`, `/app/assets/*` (hashed, immutable), `/call/<code>` (phase 2).
 - Strict CSP (`script-src 'self' 'wasm-unsafe-eval'`, `frame-ancestors 'none'`, ...), COOP same-origin, no-referrer, nosniff.
 
@@ -153,7 +153,7 @@ scripts/web/build.sh          bundle build (mise run web:build)
 ## 8. Guest page absorption (phase 2)
 
 - `apps/server/guest-page/src/{model,webinar,group,support}.rs` move to `crates/providers/native/call_guest`; `strings.rs` becomes en/es/ca catalogs; videocall glue moves to `apps/web/call`; `guest-page.sh` folds into `scripts/web/build.sh`.
-- Parity gate: the browser smoke (`server:guest-page-smoke`, which drives the guests on the app build's `/call/<code>`) passes on the new route; then one PR removes `apps/server/guest-page`. `server:guest-page-interop` is not a gate: it never ran on main and is removed.
+- Parity gate: the browser smoke (`server:guest-page-smoke`, which drives the guests on the app build's `/call/<code>`) passes on the new route; then one PR removes `apps/server/guest-page`. Status 2026-12-07: done. The directory, `scripts/server/guest-page.sh`, the `server:guest-page`, `-prepare` and `-check` tasks and the server's `GuestPage` embed (`Config::guest_page`) are removed; the server serves guest call links from the call module of the embedded `apps/web/dist`, and releases build with `--features web-client`. `server:guest-page-interop` is not a gate: it never ran on main and is removed.
 
 ## 9. Build and bundle
 

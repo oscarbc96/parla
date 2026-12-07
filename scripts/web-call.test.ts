@@ -1,8 +1,9 @@
 // The call module of the browser app (apps/web/call, package parla_web_call): its
 // own cargo workspace, the build script that emits apps/web/dist/call, and the
-// places that must know about it. The old guest page (apps/server/guest-page) stays
-// until its removal (design 8), so the two copies of what they share must not drift.
+// places that must know about it. It is the only copy of the guest call page: the
+// standalone page the server used to build (apps/server/guest-page) is gone.
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -42,13 +43,32 @@ describe("apps/web/call", () => {
     expect(m.patch["crates-io"]["videocall-client"].path).toBe(".upstream/videocall-client");
   });
 
-  test("the glue, the patch and the page are there; the old copies are untouched twins", () => {
+  test("the glue, the patches and the page are there, the patches byte for byte", () => {
     for (const f of ["src/lib.rs", "src/web/mod.rs", "web/index.html", "web/style.css", "patches/0001-frame-crypto-hook.patch", ".cargo/config.toml", ".gitignore"]) {
       expect(existsSync(join(root, "apps/web/call", f)), f).toBe(true);
     }
-    // Until B6 removes the old page, the patch is the same bytes.
-    expect(read("apps/web/call/patches/0001-frame-crypto-hook.patch")).toBe(read("apps/server/guest-page/patches/0001-frame-crypto-hook.patch"));
+    // The patches are applied to the upstream source verbatim (hk leaves them alone): any edit is
+    // deliberate and updates these digests with the patch.
+    const sha = (f: string) => createHash("sha256").update(readFileSync(join(root, "apps/web/call/patches", f))).digest("hex");
+    expect(readdirSync(join(root, "apps/web/call/patches")).sort()).toEqual(["0001-frame-crypto-hook.patch", "0002-pcm-worklet-from-a-file.patch"]);
+    expect(sha("0001-frame-crypto-hook.patch")).toBe("d69c9e7b574bfa4188a61b31d700645778a8b3dc6600e0a8498cd5a223fd17bb");
+    expect(sha("0002-pcm-worklet-from-a-file.patch")).toBe("b81defedf877dc4182763b7e47d213fe0dca70318e58e8786b7d9bc6ec51749e");
     expect(read("apps/web/call/.gitignore")).toContain(".upstream/");
+  });
+
+  test("the member driver is the glue's own hook: two tagged lines in the page glue, the driver in its own file", () => {
+    const glue = read("apps/web/call/src/web/mod.rs");
+    expect(glue).toContain("mod member; // member hook");
+    expect(glue).toContain('get_element_by_id("s-done").is_none()');
+    expect(existsSync(join(root, "apps/web/call/src/web/member.rs"))).toBe(true);
+  });
+
+  test("there is no standalone guest page left in the server", () => {
+    expect(existsSync(join(root, "apps/server/guest-page"))).toBe(false);
+    expect(existsSync(join(root, "scripts/server/guest-page.sh"))).toBe(false);
+    const mise = Object.keys(toml("mise.toml").tasks);
+    expect(mise.filter((t) => /^server:guest-page(-prepare|-check)?$/.test(t))).toEqual([]);
+    expect(toml("apps/server/Cargo.toml").features["guest-page"]).toEqual(["web-client"]);
   });
 });
 
@@ -93,68 +113,19 @@ describe("the member driver of the call module", () => {
   });
 });
 
-describe("the two copies of the guest page glue do not drift", () => {
-  const A = "apps/server/guest-page";
-  const B = "apps/web/call";
-  // The browser app's copy carries two tagged hook lines for the member driver
-  // (`src/web/member.rs`, which the guest page does not have): the module declaration and the
-  // guard that keeps the guest flow to the guest page. Everything else is the same bytes.
-  const unhooked = (src: string) =>
-    src
-      .replace(/^mod member; \/\/ member hook\n/m, "")
-      .replace(/^[ \t]*\/\/ member hook:[^\n]*\n[ \t]*if doc\.get_element_by_id\("s-done"\)\.is_none\(\) \{\n[ \t]*return;\n[ \t]*\}\n/m, "");
-  test("the glue, the page, the cargo config and the patches are the same bytes", () => {
-    for (const f of ["src/web/mod.rs", "web/index.html", "web/style.css", ".cargo/config.toml", "patches/0001-frame-crypto-hook.patch", "patches/0002-pcm-worklet-from-a-file.patch"]) {
-      const mine = f === "src/web/mod.rs" ? unhooked(read(`${B}/${f}`)) : read(`${B}/${f}`);
-      expect(mine, f).toBe(read(`${A}/${f}`));
-    }
-    // The hook is exactly those two lines, and the member driver is only in the app's copy.
-    expect(read(`${B}/src/web/mod.rs`)).toContain("mod member; // member hook");
-    expect(read(`${B}/src/web/mod.rs`)).toContain('get_element_by_id("s-done").is_none()');
-    expect(existsSync(join(root, A, "src/web/member.rs"))).toBe(false);
-    expect(existsSync(join(root, B, "src/web/member.rs"))).toBe(true);
-    const patches = (d: string) => readdirSync(join(root, d, "patches")).sort();
-    expect(patches(B)).toEqual(patches(A));
-    for (const f of patches(B)) expect(read(`${B}/patches/${f}`), f).toBe(read(`${A}/patches/${f}`));
-  });
-
-  test("Cargo.lock is the same apart from the package's own name, its position and the member driver's crates", () => {
-    // The member driver is the app copy's own: its engine crate and the dependencies the
-    // package takes for it (the other two are in both locks already, through the guest).
-    const memberOnly = ["native_call_member"];
-    const memberDeps = new Set([...memberOnly, "parla_call_crypto", "zeroize"]);
-    const strip = (f: string, own: string) => {
-      const all = (toml(f).package as any[]).filter((p) => !memberOnly.includes(p.name));
-      const ownEntry = all.find((p) => p.name === own);
-      expect(ownEntry, own).toBeDefined();
-      const bare = { ...ownEntry, name: "", dependencies: (ownEntry.dependencies ?? []).filter((d: string) => !memberDeps.has(d)) };
-      return {
-        rest: all.filter((p) => p !== ownEntry).map((p) => JSON.stringify(p)).sort(),
-        own: JSON.stringify(bare),
-      };
-    };
-    expect(strip(`${B}/Cargo.lock`, "parla_web_call")).toEqual(strip(`${A}/Cargo.lock`, "parla_guest_page"));
-  });
-
-  test("deny.toml is the same apart from comments and the advisory reasons' wording", () => {
-    const norm = (f: string) => {
-      const t = toml(f);
-      t.advisories.ignore = t.advisories.ignore.map((i: any) => (typeof i === "string" ? i : i.id));
-      return t;
-    };
-    expect(norm(`${B}/deny.toml`)).toEqual(norm(`${A}/deny.toml`));
-  });
-});
-
 describe("web build of the call module", () => {
   const web = read("scripts/web/build.sh");
-  const old = read("scripts/server/guest-page.sh");
 
-  test("keeps the upstream pins of the guest page build exactly", () => {
-    for (const k of ["REV", "UPSTREAM", "WASM_BINDGEN", "BINARYEN", "CLIENT_CRATE", "CLIENT_SHA256"]) {
-      expect(pinned(web, k), k).toBe(pinned(old, k));
-      expect(pinned(web, k), k).toBeTruthy();
-    }
+  test("pins the upstream of the call module exactly", () => {
+    const pins: Record<string, string> = {
+      REV: "8011b395d598a78c14efe791190aa906ae675c17",
+      UPSTREAM: "https://github.com/security-union/videocall-rs.git",
+      WASM_BINDGEN: "0.2.130",
+      BINARYEN: "133",
+      CLIENT_CRATE: "https://static.crates.io/crates/videocall-client/videocall-client-6.0.1.crate",
+      CLIENT_SHA256: "6c0a22b196c7f7462f475820e1082c54a37a8364bd9d4bb6ad46dc3bbd589c2c",
+    };
+    for (const [k, v] of Object.entries(pins)) expect(pinned(web, k), k).toBe(v);
   });
 
   test("runs cargo deny on the call workspace and on the upstream workers, and the same upstream steps", () => {
@@ -167,8 +138,35 @@ describe("web build of the call module", () => {
     expect(web).toContain("pin anyhow 1.0.100 1.0.105");
     expect(web).toContain("pin serde_json 1.0.145 1.0.157");
     expect(web).toContain("matomo");
+  });
+
+  test("binaryen is one exact version, the same in the script and in mise, and checked against the installed wasm-opt", () => {
+    const mise = toml("mise.toml");
+    const tool = mise.tasks["web:build"].tools["aqua:WebAssembly/binaryen"];
+    expect(tool).toMatch(/^\d+(\.\d+){0,3}$/);
+    expect(tool).toBe(pinned(web, "BINARYEN")!.replace(/#.*/, ""));
+    // Not a Homebrew or system install: the installed wasm-opt must report the pinned version.
+    expect(web).toContain("wasm-opt --version");
+    expect(web).toMatch(/\[ "\$have_opt" = "\$BINARYEN" \]/);
+  });
+
+  test("every wasm of the call module and its workers gets a wasm-opt -Oz pass with the features wasm-bindgen emits", () => {
     expect(web).toContain("wasm-opt -Oz");
-    expect(web).toContain("--enable-call-indirect-overlong");
+    expect(web).toMatch(/for f in "\$call_work"\/bg\/\*\.wasm/);
+    const loop = web.slice(web.indexOf('for f in "$call_work"/bg/*.wasm'));
+    const pass = loop.slice(0, loop.indexOf("done"));
+    for (const flag of [
+      "--enable-bulk-memory",
+      "--enable-bulk-memory-opt",
+      "--enable-call-indirect-overlong",
+      "--enable-multivalue",
+      "--enable-mutable-globals",
+      "--enable-nontrapping-float-to-int",
+      "--enable-reference-types",
+      "--enable-sign-ext",
+    ]) {
+      expect(pass, flag).toContain(flag);
+    }
   });
 
   test("emits dist/call with hashed assets, and the deny skip switch covers it", () => {
@@ -202,10 +200,10 @@ describe("what must know about the call module", () => {
       .map((p) => p.name as string)
       .filter((name) => !files.some((f) => f.path === `/${lockPath}` && f.jsonpath === `$.package[?(@.name.value == '${name}')].version`));
 
-  test("every workspace-versioned path package in the call and guest page locks is bumped by the release config", () => {
+  test("every workspace-versioned path package in the call module's lock is bumped by the release config", () => {
     const version = toml("Cargo.toml").workspace.package.version as string;
     const files = JSON.parse(read("release-please-config.json")).packages["."]["extra-files"];
-    for (const lock of ["apps/web/call/Cargo.lock", "apps/server/guest-page/Cargo.lock"]) {
+    for (const lock of ["apps/web/call/Cargo.lock"]) {
       expect(uncovered(lock, version, files), lock).toEqual([]);
     }
   });
@@ -281,7 +279,6 @@ describe("the guest call smoke", () => {
   const mise = toml("mise.toml").tasks;
   test("runs from apps/web/call/smoke against the app build, with the system's Chrome", () => {
     for (const f of ["smoke.ts", "package.json", "bun.lock"]) expect(existsSync(join(root, "apps/web/call/smoke", f)), f).toBe(true);
-    expect(existsSync(join(root, "apps/server/guest-page/smoke"))).toBe(false);
     const task = mise["server:guest-page-smoke"];
     expect(task.depends).toContain("web:build");
     const sh = read("scripts/server/guest-page-smoke.sh");
@@ -303,12 +300,18 @@ describe("the guest call smoke", () => {
     expect(smoke).toContain("no console error or failed request");
     expect(smoke).not.toContain("SMOKE_INTEROP");
   });
-  test("both call pages name an icon, so no page asks for /favicon.ico", () => {
-    for (const f of ["apps/web/call/web/index.html", "apps/server/guest-page/web/index.html"]) {
-      expect(read(f)).toContain('<link rel="icon" href="data:,">');
-    }
+  test("the call page names an icon, so no page asks for /favicon.ico", () => {
+    expect(read("apps/web/call/web/index.html")).toContain('<link rel="icon" href="data:,">');
   });
-  test("the server workflow watches the call module", () => {
-    expect(read(".github/workflows/server.yml")).toContain('"apps/web/call/**"');
+  test("the web-build job of ci.yml covers the call module; the server workflow, which compiles neither it nor call_guest, does not watch them", async () => {
+    const { classify } = await import("./changes");
+    expect(classify(["apps/web/call/src/lib.rs"]).rust).toBe(true);
+    expect(classify(["crates/providers/native/call_guest/src/lib.rs"]).rust).toBe(true);
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    expect(ci.jobs["web-build"].if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(ci.jobs["web-build"].steps.some((st: any) => st.run === "mise run web:build")).toBe(true);
+    const server = read(".github/workflows/server.yml");
+    expect(server).not.toContain("apps/web/call/**");
+    expect(server).not.toContain("call_guest/**");
   });
 });
