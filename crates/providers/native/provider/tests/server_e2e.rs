@@ -1033,7 +1033,7 @@ async fn upload_sends_a_file_in_three_steps_and_download_and_fetch_read_it_back(
             &general,
             None,
             vec![domain::Upload {
-                path: src.clone(),
+                source: domain::UploadSource::Path(src.clone()),
                 name: "notes.txt".into(),
                 mime: "text/plain".into(),
                 size: 23,
@@ -1107,7 +1107,7 @@ async fn search_finds_messages_files_and_conversations() {
             &general,
             None,
             vec![domain::Upload {
-                path: f,
+                source: domain::UploadSource::Path(f),
                 name: "budget.txt".into(),
                 mime: "text/plain".into(),
                 size: 7,

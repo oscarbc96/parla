@@ -360,3 +360,46 @@ async fn upload_of_a_snippet_sends_its_snippet_type() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn upload_of_bytes_sends_the_buffer_and_its_length() {
+    let api = MockServer::start().await;
+    let files = MockServer::start().await;
+    let upload_url = format!("{}/upload/v1/EXAMPLE", files.uri());
+    let body = fixture("get_upload_url.json").replace(
+        "https://files.example.test/upload/v1/EXAMPLEUPLOADTOKEN",
+        &upload_url,
+    );
+    Mock::given(method("POST"))
+        .and(path("/api/files.getUploadURLExternal"))
+        .and(|r: &Request| has(r, "filename", "a.txt") && has(r, "length", "13"))
+        .respond_with(json(body))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/upload/v1/EXAMPLE"))
+        .and(wiremock::matchers::body_bytes(b"from a buffer".as_slice()))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&files)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.completeUploadExternal"))
+        .respond_with(json(fixture("complete_upload.json")))
+        .mount(&api)
+        .await;
+    client_for(&api, &[&files])
+        .upload_contents(
+            "C0000001",
+            None,
+            &[(
+                slack_api::UploadContent::Bytes(&std::sync::Arc::from(&b"from a buffer"[..])),
+                "a.txt",
+                None,
+            )],
+            None,
+        )
+        .await
+        .unwrap();
+}

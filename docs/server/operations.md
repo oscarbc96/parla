@@ -375,7 +375,17 @@ in the server binary. A server built without it has no guest links: no
 the address answers `404` with "Guest links are not available on this
 server".
 
-Building it needs the `wasm32-unknown-unknown` Rust target, `git` and network
+The page comes from the browser app bundle when that bundle carries the call
+module: `mise run web:build` writes it to `apps/web/dist/call`
+(`index.html`, content-hashed `assets/`, and `root/` with the two microphone
+files), and the `web-client` feature embeds it, so a server with the app has
+guest links without the separate build below. The routes, the policy and the
+`call_guests` capability are the same either way. The standalone build below
+(`guest-page`) is the fallback for a bundle without a call module; when both
+are present the bundle's call module is served. The call page never loads the
+app's own module, and `/call/assets/` serves only the call module's files.
+
+Building the standalone page needs the `wasm32-unknown-unknown` Rust target, `git` and network
 access the first time:
 
 ```sh
@@ -475,6 +485,10 @@ With the cargo feature `web-client` the server embeds the browser client from
 built without the feature, or with it but without a built `index.html` (the
 build warns, and a bad asset name or type fails it), serves no client: `/app/`
 answers `404` and discovery has no `web_url`. `guest-page` implies `web-client` for one release.
+When the bundle has a `call/` directory (`index.html`, `assets/*.{js,wasm,css}`,
+`root/mic_encoder_*`), the build embeds it too (a bad name or type fails the
+build) and it serves the guest join page at `/call/<code>`; see "Guest links and
+the join page".
 Release builds (`scripts/server/release.sh`) set `PARLA_RELEASE_BUILD=1`: there a
 missing `index.html` fails the build instead of warning, so a released server
 always embeds the client (docs/server/releases.md).

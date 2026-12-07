@@ -215,3 +215,30 @@ fn reconnect_now_is_recorded() {
     f.reconnect_now();
     assert!(f.calls().iter().any(|c| matches!(c, Call::ReconnectNow)));
 }
+
+#[test]
+fn an_upload_from_bytes_reports_its_size_and_hides_its_contents() {
+    let u = domain::Upload::from_bytes(b"secret-body".to_vec(), "a.txt", "text/plain");
+    assert_eq!(u.size, 11);
+    assert_eq!(u.path(), None);
+    assert_eq!(u.source.bytes().map(|b| b.len()), Some(11));
+    let shown = format!("{u:?}");
+    assert!(shown.contains("11 bytes"), "{shown}");
+    assert!(!shown.contains("secret"), "{shown}");
+    let p = domain::Upload::from_path("/tmp/a.txt", "a.txt", "text/plain", 3).with_filetype("rust");
+    assert_eq!(p.path(), Some(std::path::Path::new("/tmp/a.txt")));
+    assert_eq!(p.filetype.as_deref(), Some("rust"));
+}
+
+#[test]
+fn the_fake_records_an_upload_from_bytes() {
+    let f = fake();
+    let up = domain::Upload::from_bytes(vec![1u8, 2, 3], "b.bin", "application/octet-stream");
+    block_on(f.upload(&cid("c1"), None, vec![up.clone()], Some("hi"), cmid("x"))).unwrap();
+    let calls = f.calls();
+    let Some(Call::Upload { files, .. }) = calls.iter().find(|c| matches!(c, Call::Upload { .. }))
+    else {
+        panic!("no upload recorded");
+    };
+    assert_eq!(files, &vec![up]);
+}

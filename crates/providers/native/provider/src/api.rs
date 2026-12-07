@@ -304,7 +304,20 @@ impl Api {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<crate::http::Response, (ProviderError, Option<u16>)> {
-        let net = |e| (net(e), None);
+        self.send_full(method, path, body)
+            .await
+            .map_err(|(e, status, _)| (e, status))
+    }
+
+    /// As [`send_status`](Api::send_status), with the refusal's body too (empty for a
+    /// network failure), for the routes whose error `detail` carries state (a `409`'s epoch).
+    async fn send_full(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<crate::http::Response, (ProviderError, Option<u16>, Vec<u8>)> {
+        let net = |e| (net(e), None, Vec::new());
         let mut retried = false;
         let mut renewed = false;
         if self.creds.access().is_empty() {
@@ -312,7 +325,10 @@ impl Api {
             // refresh token, and the server answers an empty bearer with
             // `unauthenticated`): renew before the first call.
             renewed = true;
-            self.creds.renew("").await.map_err(|e| (e, None))?;
+            self.creds
+                .renew("")
+                .await
+                .map_err(|e| (e, None, Vec::new()))?;
         }
         loop {
             let used = self.creds.access();
@@ -334,7 +350,12 @@ impl Api {
             if status.as_u16() == 401 && !renewed && is_expired(&bytes) {
                 // The access token ran out: renew it once and send again.
                 renewed = true;
-                if self.creds.renew(&used).await.map_err(|e| (e, None))? {
+                if self
+                    .creds
+                    .renew(&used)
+                    .await
+                    .map_err(|e| (e, None, Vec::new()))?
+                {
                     continue;
                 }
             }
@@ -343,7 +364,7 @@ impl Api {
                     retried = true;
                     self.rt.sleep(wait).await;
                 }
-                _ => return Err((err, Some(status.as_u16()))),
+                _ => return Err((err, Some(status.as_u16()), bytes)),
             }
         }
     }
@@ -362,6 +383,32 @@ impl Api {
             None => None,
         };
         self.send_status(method, path, body.as_ref()).await
+    }
+
+    /// Sends `path` and tells the HTTP status and body of the answer, success or refusal
+    /// (status 0 and an empty body for a network failure or a request that could not be
+    /// made): for the routes whose answers the caller maps itself. A `401` for an expired
+    /// token is renewed and sent again first, as everywhere.
+    pub async fn send_raw(
+        &self,
+        method: Method,
+        path: &str,
+        b: Option<&impl Serialize>,
+    ) -> (u16, Vec<u8>) {
+        let body = match b {
+            Some(b) => match Self::body(b) {
+                Ok(v) => Some(v),
+                Err(_) => return (0, Vec::new()),
+            },
+            None => None,
+        };
+        match self.send_full(method, path, body.as_ref()).await {
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                (status, resp.bytes().await.unwrap_or_default())
+            }
+            Err((_, status, body)) => (status.unwrap_or(0), body),
+        }
     }
 
     fn body<T: Serialize>(b: &T) -> Result<serde_json::Value, ProviderError> {
@@ -457,7 +504,7 @@ impl Api {
     pub async fn put_target(
         &self,
         t: &p::UploadTarget,
-        body: Vec<u8>,
+        body: impl Into<crate::http::Body>,
     ) -> Result<(), ProviderError> {
         let method = Method::from_bytes(t.method.as_bytes())
             .map_err(|_| ProviderError::Other("bad upload method".into()))?;

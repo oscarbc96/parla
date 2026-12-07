@@ -54,8 +54,10 @@ pub struct Config {
     pub media: Option<crate::features::MediaConfig>,
     /// The built-in media relay (spec 8.6); `None` leaves it off.
     pub relay: Option<crate::media::RelayConfig>,
-    /// The call guest join page (S 8.6.7): the bundle embedded with the
-    /// `guest-page` feature by default. `None` turns guest links off.
+    /// The standalone call guest join page (S 8.6.7): the bundle embedded with
+    /// the `guest-page` feature by default. The call module of
+    /// [`Self::web_client`] is served instead when it has one; with neither,
+    /// guest links are off.
     pub guest_page: Option<std::sync::Arc<crate::guest_page::GuestPage>>,
     /// The browser client served at `/app/`: the bundle embedded with the
     /// `web-client` feature by default. `None` serves no client.

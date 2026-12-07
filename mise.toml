@@ -541,7 +541,7 @@ env = { CARGO_TARGET_DIR = "../../../target/guest-page-check" }
 run = "cargo check --locked --target wasm32-unknown-unknown"
 
 [tasks."server:guest-page-smoke"]
-description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/server/guest-page/smoke/out). The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
+description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/server/guest-page/smoke/out). The server also serves the bundle's call page when apps/web/dist/call exists, and the smoke exercises that page then. The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
 dir = "apps/server"
 run = "sh ../../scripts/server/guest-page-smoke.sh"
 
@@ -588,6 +588,6 @@ description = "Rewrite apps/web/inputs.sha256, the hash of every input of the br
 run = "bun scripts/web-input-stamp.ts"
 
 [tasks."web:shots"]
-description = "Headless Chrome screenshots of the browser app (sign-in light and dark, unsupported browser light and dark) into target/web-shots; run web:build first"
+description = "Headless Chrome screenshots of the browser app into target/web-shots: sign-in and unsupported browser, and signed-in channel list, history, composer and typed message from a local fixture server (PARLA_SERVER_BIN, else apps/server/target/{debug,release}/parla-server), light and dark; run web:build first"
 depends = ["web:build"]
 run = "bun scripts/web-shots.ts"

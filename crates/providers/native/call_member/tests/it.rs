@@ -1,5 +1,7 @@
 mod calls;
+mod driver;
 mod faults;
+mod port;
 mod recovery;
 mod rogue;
 mod support;

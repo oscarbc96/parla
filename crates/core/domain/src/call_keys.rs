@@ -4,6 +4,7 @@
 //! MLS messages the engine makes and reads, the provider only carries them.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -95,23 +96,32 @@ pub enum CommitsAfter {
     Gone,
 }
 
+/// Why a key delivery request got no answer the engine can use, as the provider classifies
+/// it (the engine backs off, waits or gives up from this, not from a provider error).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyFailure {
+    /// No answer, a dropped connection or a server error: try again after a back-off.
+    Transient,
+    /// The provider asked to wait.
+    RateLimited { retry_after: Duration },
+    /// A refusal that asking again does not change (not a member, no group, too large).
+    Permanent,
+}
+
 /// The provider's side of a call's key distribution. Futures are `'static`
 /// so the engine can run them on its own thread.
 pub trait CallKeyDelivery: Send + Sync {
     /// Claims the creation of the group.
-    fn create_group(&self) -> BoxFuture<'static, Result<GroupClaim, ProviderError>>;
+    fn create_group(&self) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>>;
     /// Sends this device's key package to the group's members.
-    fn send_key_package(
-        &self,
-        key_package: Vec<u8>,
-    ) -> BoxFuture<'static, Result<(), ProviderError>>;
+    fn send_key_package(&self, key_package: Vec<u8>) -> BoxFuture<'static, Result<(), KeyFailure>>;
     /// Posts a commit; at most one per epoch is accepted.
     fn send_commit(
         &self,
         commit: OutgoingCommit,
-    ) -> BoxFuture<'static, Result<CommitAnswer, ProviderError>>;
+    ) -> BoxFuture<'static, Result<CommitAnswer, KeyFailure>>;
     /// The accepted commits made in `epoch` or later.
-    fn commits_after(&self, epoch: u64) -> BoxFuture<'static, Result<CommitsAfter, ProviderError>>;
+    fn commits_after(&self, epoch: u64) -> BoxFuture<'static, Result<CommitsAfter, KeyFailure>>;
     /// The call's key events from now on. Taken once; later calls get an
     /// empty stream.
     fn events(&self) -> BoxStream<'static, CallKeyEvent>;

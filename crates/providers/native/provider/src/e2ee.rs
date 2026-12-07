@@ -12,11 +12,13 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use domain::{
     CallKeyDelivery, CallKeyEvent, CallRosterDevice, CallSignal, CommitAnswer, CommitsAfter,
-    GroupClaim, OutgoingCommit, ProviderError,
+    GroupClaim, KeyFailure, OutgoingCommit, ProviderError,
 };
 use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
+use native_call_member::wire;
+use native_call_member::{self as member, Input, RequestFailure};
 use parla_protocol as p;
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
@@ -255,79 +257,114 @@ struct Group<'a> {
 
 impl Delivery {
     /// Runs `f` on the provider's runtime (its HTTP pool lives there).
-    fn spawn<T: Send + 'static>(
+    fn spawn<T: Send + 'static, E: Send + 'static>(
         &self,
-        f: impl std::future::Future<Output = Result<T, ProviderError>>
-        + crate::send::MaybeSend
-        + 'static,
-    ) -> BoxFuture<'static, Result<T, ProviderError>> {
+        lost: E,
+        f: impl std::future::Future<Output = Result<T, E>> + crate::send::MaybeSend + 'static,
+    ) -> BoxFuture<'static, Result<T, E>> {
         let done = crate::runtime::run_on(&self.rt, f);
         Box::pin(crate::send::sendable(async move {
-            done.await
-                .unwrap_or_else(|| Err(ProviderError::Other("call keys: task ended".into())))
+            // A task that ended without an answer is a lost request.
+            done.await.unwrap_or(Err(lost))
         }))
     }
 }
 
+/// The engine's classification of a failed request as the domain's.
+fn failure(f: RequestFailure) -> KeyFailure {
+    match f {
+        RequestFailure::Transient => KeyFailure::Transient,
+        RequestFailure::RateLimited { retry_after } => KeyFailure::RateLimited { retry_after },
+        RequestFailure::Permanent => KeyFailure::Permanent,
+    }
+}
+
+/// What the group claim's answer means (`status` 0: no answer).
+fn claim_of(status: u16, body: &[u8]) -> Result<GroupClaim, KeyFailure> {
+    match wire::claim_result(status, body) {
+        Input::GroupClaimed(member::GroupClaim::Created) => Ok(GroupClaim::Created),
+        Input::GroupClaimed(member::GroupClaim::Taken { epoch }) => Ok(GroupClaim::Taken { epoch }),
+        Input::ClaimFailed(f) => Err(failure(f)),
+        _ => Err(KeyFailure::Transient),
+    }
+}
+
+/// What the answer to a commit post means: the server's epoch on a lost race.
+fn commit_of(status: u16, body: &[u8]) -> Result<CommitAnswer, KeyFailure> {
+    match wire::commit_result(status, body) {
+        Input::CommitAnswer(member::CommitAnswer::Accepted) => Ok(CommitAnswer::Accepted),
+        Input::CommitAnswer(member::CommitAnswer::Moved { epoch }) => {
+            Ok(CommitAnswer::Moved { epoch })
+        }
+        Input::CommitFailed(f) => Err(failure(f)),
+        _ => Err(KeyFailure::Transient),
+    }
+}
+
+/// What the answer to the commits fetch means.
+fn commits_of(status: u16, body: &[u8]) -> Result<CommitsAfter, KeyFailure> {
+    match wire::fetch_result(status, body) {
+        Input::Commits(member::CommitsAfter::Commits(c)) => Ok(CommitsAfter::Commits(c)),
+        Input::Commits(member::CommitsAfter::Gone) => Ok(CommitsAfter::Gone),
+        Input::FetchFailed(f) => Err(failure(f)),
+        _ => Err(KeyFailure::Transient),
+    }
+}
+
 impl CallKeyDelivery for Delivery {
-    fn create_group(&self) -> BoxFuture<'static, Result<GroupClaim, ProviderError>> {
+    fn create_group(&self) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>> {
         let (api, path, id) = (
             self.api.clone(),
             p::paths::call_e2ee_group(&self.api.workspace, &self.call),
             b64(&self.group_id),
         );
-        self.spawn(async move {
-            match api
-                .send_json(Method::POST, &path, Some(&Group { group_id: &id }))
-                .await
-            {
-                Ok(_) => Ok(GroupClaim::Created),
-                Err((_, Some(409))) => Ok(GroupClaim::Taken { epoch: 0 }),
-                Err((e, _)) => Err(e),
-            }
+        self.spawn(KeyFailure::Transient, async move {
+            let (status, body) = api
+                .send_raw(Method::POST, &path, Some(&Group { group_id: &id }))
+                .await;
+            claim_of(status, &body)
         })
     }
 
-    fn send_key_package(&self, kp: Vec<u8>) -> BoxFuture<'static, Result<(), ProviderError>> {
+    fn send_key_package(&self, kp: Vec<u8>) -> BoxFuture<'static, Result<(), KeyFailure>> {
         let (api, path) = (
             self.api.clone(),
             p::paths::call_e2ee_key_packages(&self.api.workspace, &self.call),
         );
-        self.spawn(async move {
+        self.spawn(KeyFailure::Transient, async move {
             let body = p::CallE2eeKeyPackage {
                 key_package: b64(&kp),
             };
-            api.send_json(Method::POST, &path, Some(&body))
-                .await
-                .map(|_| ())
-                .map_err(|(e, _)| e)
+            let (status, answer) = api.send_raw(Method::POST, &path, Some(&body)).await;
+            match wire::key_package_result(status, &answer) {
+                None => Ok(()),
+                Some(Input::KeyPackageFailed(f)) => Err(failure(f)),
+                Some(_) => Err(KeyFailure::Transient),
+            }
         })
     }
 
     fn send_commit(
         &self,
         c: OutgoingCommit,
-    ) -> BoxFuture<'static, Result<CommitAnswer, ProviderError>> {
+    ) -> BoxFuture<'static, Result<CommitAnswer, KeyFailure>> {
         let (api, path) = (
             self.api.clone(),
             p::paths::call_e2ee_commits(&self.api.workspace, &self.call),
         );
-        self.spawn(async move {
+        self.spawn(KeyFailure::Transient, async move {
             let body = p::CallE2eeCommit {
                 epoch: c.epoch,
                 commit: b64(&c.commit),
                 welcome: c.welcome.as_deref().map(b64),
                 welcome_to: c.welcome_to.iter().map(|w| w.to_string()).collect(),
             };
-            match api.send_json(Method::POST, &path, Some(&body)).await {
-                Ok(_) => Ok(CommitAnswer::Accepted),
-                Err((_, Some(409))) => Ok(CommitAnswer::Moved { epoch: c.epoch + 1 }),
-                Err((e, _)) => Err(e),
-            }
+            let (status, answer) = api.send_raw(Method::POST, &path, Some(&body)).await;
+            commit_of(status, &answer)
         })
     }
 
-    fn commits_after(&self, epoch: u64) -> BoxFuture<'static, Result<CommitsAfter, ProviderError>> {
+    fn commits_after(&self, epoch: u64) -> BoxFuture<'static, Result<CommitsAfter, KeyFailure>> {
         let (api, path) = (
             self.api.clone(),
             format!(
@@ -335,48 +372,38 @@ impl CallKeyDelivery for Delivery {
                 p::paths::call_e2ee_commits(&self.api.workspace, &self.call)
             ),
         );
-        self.spawn(async move {
-            match api.send_json(Method::GET, &path, None::<&()>).await {
-                Ok(r) => {
-                    let page: p::CallE2eeCommits = crate::api::decode(r).await?;
-                    let mut out = Vec::with_capacity(page.commits.len());
-                    for c in page.commits {
-                        let bytes = unb64(&c.commit).ok_or_else(|| {
-                            ProviderError::Other("a commit is not base64url".into())
-                        })?;
-                        out.push((c.epoch, bytes));
-                    }
-                    Ok(CommitsAfter::Commits(out))
-                }
-                Err((_, Some(410))) => Ok(CommitsAfter::Gone),
-                Err((e, _)) => Err(e),
-            }
+        self.spawn(KeyFailure::Transient, async move {
+            let (status, body) = api.send_raw(Method::GET, &path, None::<&()>).await;
+            commits_of(status, &body)
         })
     }
 
     /// The webinar's attendees, every page (user ids, `guest:<id>`).
     fn audience(&self) -> BoxFuture<'static, Result<Vec<Arc<str>>, ProviderError>> {
         let (api, call) = (self.api.clone(), self.call.clone());
-        self.spawn(async move {
-            let mut out: Vec<Arc<str>> = Vec::new();
-            let mut cursor: Option<String> = None;
-            for _ in 0..crate::webinar::MAX_AUDIENCE_PAGES {
-                let path = crate::webinar::attendees_path(
-                    &api.workspace,
-                    &call,
-                    cursor.as_deref(),
-                    crate::webinar::ATTENDEES_PAGE,
-                );
-                let page: domain::CallAttendeePage =
-                    api.get::<crate::webinar::Attendees>(&path).await?.into();
-                out.extend(page.items.into_iter().map(|a| Arc::from(a.user)));
-                match page.next_cursor {
-                    Some(c) => cursor = Some(c),
-                    None => return Ok(out),
+        self.spawn(
+            ProviderError::Other("call keys: task ended".into()),
+            async move {
+                let mut out: Vec<Arc<str>> = Vec::new();
+                let mut cursor: Option<String> = None;
+                for _ in 0..crate::webinar::MAX_AUDIENCE_PAGES {
+                    let path = crate::webinar::attendees_path(
+                        &api.workspace,
+                        &call,
+                        cursor.as_deref(),
+                        crate::webinar::ATTENDEES_PAGE,
+                    );
+                    let page: domain::CallAttendeePage =
+                        api.get::<crate::webinar::Attendees>(&path).await?.into();
+                    out.extend(page.items.into_iter().map(|a| Arc::from(a.user)));
+                    match page.next_cursor {
+                        Some(c) => cursor = Some(c),
+                        None => return Ok(out),
+                    }
                 }
-            }
-            Ok(out)
-        })
+                Ok(out)
+            },
+        )
     }
 
     fn events(&self) -> BoxStream<'static, CallKeyEvent> {
@@ -469,4 +496,140 @@ fn random_seed() -> Result<Zeroizing<[u8; 32]>, ProviderError> {
     let mut seed = Zeroizing::new([0u8; 32]);
     getrandom::fill(&mut *seed).map_err(|e| ProviderError::Other(format!("random: {e}")))?;
     Ok(seed)
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod tests {
+    use super::*;
+    use crate::auth::{Credentials, Tokens};
+    use serde_json::json;
+    use std::time::Duration;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn delivery(s: &MockServer) -> Delivery {
+        let creds = Arc::new(Credentials::new(
+            Tokens {
+                access: "a".repeat(32),
+                refresh: None,
+                expires_in: None,
+                device_id: None,
+                user_id: None,
+            },
+            None,
+            None,
+        ));
+        Delivery {
+            api: Api::new(crate::http::Client::new(), &s.uri(), creds, "w1".into()),
+            rt: Arc::new(crate::desktop::CurrentRuntime),
+            call: "ca_1".into(),
+            group_id: vec![1; 16],
+            events: Mutex::new(None),
+        }
+    }
+
+    fn refusal(status: u16, detail: serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(status).set_body_json(
+            json!({ "error": { "code": "conflict", "message": "x", "detail": detail } }),
+        )
+    }
+
+    fn commit(epoch: u64) -> OutgoingCommit {
+        OutgoingCommit {
+            epoch,
+            commit: vec![1],
+            welcome: None,
+            welcome_to: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_taken_claim_carries_the_servers_epoch() {
+        let s = MockServer::start().await;
+        let group = p::paths::call_e2ee_group("w1", "ca_1");
+        Mock::given(method("POST"))
+            .and(path(group))
+            .respond_with(refusal(409, json!({ "epoch": 6 })))
+            .mount(&s)
+            .await;
+        let got = delivery(&s).create_group().await;
+        assert_eq!(got, Ok(GroupClaim::Taken { epoch: 6 }));
+    }
+
+    #[tokio::test]
+    async fn a_lost_commit_race_carries_the_servers_epoch() {
+        let s = MockServer::start().await;
+        let commits = p::paths::call_e2ee_commits("w1", "ca_1");
+        Mock::given(method("POST"))
+            .and(path(commits))
+            .respond_with(refusal(409, json!({ "epoch": 9 })))
+            .mount(&s)
+            .await;
+        // Not the epoch the commit was made in plus one: the group may have moved further.
+        let got = delivery(&s).send_commit(commit(3)).await;
+        assert_eq!(got, Ok(CommitAnswer::Moved { epoch: 9 }));
+    }
+
+    #[tokio::test]
+    async fn refusals_are_typed_not_collapsed() {
+        let s = MockServer::start().await;
+        let group = p::paths::call_e2ee_group("w1", "ca_1");
+        let kps = p::paths::call_e2ee_key_packages("w1", "ca_1");
+        let commits = p::paths::call_e2ee_commits("w1", "ca_1");
+        // A conflict with no epoch is the call having no group: for good.
+        Mock::given(method("POST"))
+            .and(path(group))
+            .respond_with(refusal(409, json!({})))
+            .mount(&s)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(kps))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&s)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(commits))
+            .respond_with(refusal(429, json!({ "retry_after_s": 5 })))
+            .mount(&s)
+            .await;
+        let d = delivery(&s);
+        assert_eq!(d.create_group().await, Err(KeyFailure::Permanent));
+        assert_eq!(
+            d.send_key_package(vec![1]).await,
+            Err(KeyFailure::Transient)
+        );
+        assert_eq!(
+            d.send_commit(commit(0)).await,
+            Err(KeyFailure::RateLimited {
+                retry_after: Duration::from_secs(5)
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn commits_after_reads_a_page_and_a_gone() {
+        let s = MockServer::start().await;
+        let commits = p::paths::call_e2ee_commits("w1", "ca_1");
+        Mock::given(method("GET"))
+            .and(path(commits.clone()))
+            .and(query_param("after", "2"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "commits": [{ "epoch": 2, "commit": "AQID" }] })),
+            )
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(commits))
+            .and(query_param("after", "0"))
+            .respond_with(ResponseTemplate::new(410))
+            .mount(&s)
+            .await;
+        let d = delivery(&s);
+        assert_eq!(
+            d.commits_after(2).await,
+            Ok(CommitsAfter::Commits(vec![(2, vec![1, 2, 3])]))
+        );
+        assert_eq!(d.commits_after(0).await, Ok(CommitsAfter::Gone));
+    }
 }

@@ -52,26 +52,85 @@ describe("apps/web/call", () => {
   });
 });
 
+describe("the member driver of the call module", () => {
+  const src = read("apps/web/call/src/web/member.rs");
+  test("exports the member call and keeps the access token on the host's side", () => {
+    expect(src).toContain('js_name = memberStart');
+    for (const m of ["roster", "keyPackage", "commit", "welcome", "resync", "setMic", "setCamera", "layout", "retry", "leave"]) {
+      expect(src, m).toMatch(new RegExp(`(pub fn ${m.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase())}\\b|js_name = ${m}\\b)`));
+    }
+    // The host makes the requests; nothing here knows a bearer token or a header.
+    expect(src).not.toMatch(/authorization|bearer|access_token|Headers/i);
+    // The key is zeroed once copied, and no secret is formatted into a log line.
+    expect(src).toContain("Zeroizing");
+    expect(src).not.toMatch(/log::\w+!\([^)]*\{(key|seed|ticket)/i);
+  });
+  test("starts no timer of its own at load and ends every one on leave", () => {
+    expect(src).not.toContain("wasm_bindgen(start)");
+    for (const t of ["wake", "deadline", "connect_wait", "tick"]) expect(src, t).toMatch(new RegExp(`self\\.${t}\\.(take|replace)\\(`));
+  });
+  test("is glue only: the decisions are the driver's, with their tests in call_member", () => {
+    // Request deadlines, the link, rejoins and where a Retry goes are tested on the host in
+    // crates/providers/native/call_member/tests/driver.rs; none is decided here.
+    expect(src).toContain("native_call_member::driver");
+    expect(src).not.toMatch(/MAX_REJOINS|Link::|Host::Retry|Host::Leave|\.rejoins\b|asking_rejoin/);
+    expect(read("crates/providers/native/call_member/tests/it.rs")).toContain("mod driver;");
+  });
+  test("calls the host only from a task of its own, never from a handler", () => {
+    // The host's callbacks run in `emit` (state) and `tell_media`, which only `flush` calls, from
+    // a spawned task; a host that calls `leave` or `setMic` from them finds nothing borrowed.
+    const count = (re: RegExp) => (src.match(re) ?? []).length;
+    expect(count(/"onState"/g)).toBe(1);
+    expect(count(/"setMedia"/g)).toBe(1);
+    expect(count(/self\.emit\(\)/g) + count(/m\.emit\(\)/g)).toBe(1);
+    expect(count(/\.tell_media\(\)/g)).toBe(1);
+    expect(src).toMatch(/fn flush\([^)]*\)[\s\S]*?Notify::State => self\.emit\(\)[\s\S]*?Notify::Media => self\.tell_media\(\)/);
+  });
+  test("a refused cfg never quotes its values", () => {
+    // Errors given to the host are fixed texts: no serde or key error text is passed on.
+    expect(src).not.toMatch(/JsValue::from_str\(&(e\.to_string|format!)/);
+    expect(src).not.toMatch(/map_err\(\|e\|/);
+  });
+});
+
 describe("the two copies of the guest page glue do not drift", () => {
   const A = "apps/server/guest-page";
   const B = "apps/web/call";
+  // The browser app's copy carries two tagged hook lines for the member driver
+  // (`src/web/member.rs`, which the guest page does not have): the module declaration and the
+  // guard that keeps the guest flow to the guest page. Everything else is the same bytes.
+  const unhooked = (src: string) =>
+    src
+      .replace(/^mod member; \/\/ member hook\n/m, "")
+      .replace(/^[ \t]*\/\/ member hook:[^\n]*\n[ \t]*if doc\.get_element_by_id\("s-done"\)\.is_none\(\) \{\n[ \t]*return;\n[ \t]*\}\n/m, "");
   test("the glue, the page, the cargo config and the patches are the same bytes", () => {
     for (const f of ["src/web/mod.rs", "web/index.html", "web/style.css", ".cargo/config.toml", "patches/0001-frame-crypto-hook.patch"]) {
-      expect(read(`${B}/${f}`), f).toBe(read(`${A}/${f}`));
+      const mine = f === "src/web/mod.rs" ? unhooked(read(`${B}/${f}`)) : read(`${B}/${f}`);
+      expect(mine, f).toBe(read(`${A}/${f}`));
     }
+    // The hook is exactly those two lines, and the member driver is only in the app's copy.
+    expect(read(`${B}/src/web/mod.rs`)).toContain("mod member; // member hook");
+    expect(read(`${B}/src/web/mod.rs`)).toContain('get_element_by_id("s-done").is_none()');
+    expect(existsSync(join(root, A, "src/web/member.rs"))).toBe(false);
+    expect(existsSync(join(root, B, "src/web/member.rs"))).toBe(true);
     const patches = (d: string) => readdirSync(join(root, d, "patches")).sort();
     expect(patches(B)).toEqual(patches(A));
     for (const f of patches(B)) expect(read(`${B}/patches/${f}`), f).toBe(read(`${A}/patches/${f}`));
   });
 
-  test("Cargo.lock is the same apart from the package's own name and its position", () => {
+  test("Cargo.lock is the same apart from the package's own name, its position and the member driver's crates", () => {
+    // The member driver is the app copy's own: its engine crate and the dependencies the
+    // package takes for it (the other two are in both locks already, through the guest).
+    const memberOnly = ["native_call_member"];
+    const memberDeps = new Set([...memberOnly, "parla_call_crypto", "zeroize"]);
     const strip = (f: string, own: string) => {
-      const pkgs = (toml(f).package as any[]).map((p) => JSON.stringify(p));
-      const ownEntry = (toml(f).package as any[]).find((p) => p.name === own);
+      const all = (toml(f).package as any[]).filter((p) => !memberOnly.includes(p.name));
+      const ownEntry = all.find((p) => p.name === own);
       expect(ownEntry, own).toBeDefined();
+      const bare = { ...ownEntry, name: "", dependencies: (ownEntry.dependencies ?? []).filter((d: string) => !memberDeps.has(d)) };
       return {
-        rest: pkgs.filter((p) => p !== JSON.stringify(ownEntry)).sort(),
-        own: JSON.stringify({ ...ownEntry, name: "" }),
+        rest: all.filter((p) => p !== ownEntry).map((p) => JSON.stringify(p)).sort(),
+        own: JSON.stringify(bare),
       };
     };
     expect(strip(`${B}/Cargo.lock`, "parla_web_call")).toEqual(strip(`${A}/Cargo.lock`, "parla_guest_page"));

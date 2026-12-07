@@ -926,7 +926,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if !planned.accepted.is_empty() {
             let c = self.conversation.clone();
             let thread = self.thread_ts();
-            let ok = planned.accepted.into_iter().map(|u| u.path).collect();
+            let n = planned.accepted.len();
+            let ok: Vec<std::path::PathBuf> = planned
+                .accepted
+                .into_iter()
+                .filter_map(|u| u.path().map(std::path::Path::to_path_buf))
+                .collect();
+            debug_assert_eq!(ok.len(), n, "a planned upload is always a path");
             self.session.update(cx, |s, cx| s.stage(c, thread, ok, cx));
         }
         cx.notify();

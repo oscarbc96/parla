@@ -205,7 +205,7 @@ fn oversize_upload_refused() {
     let missing = dir.path().join("nope");
     let p = plan(&[ok.clone(), big, missing]);
     assert_eq!(p.accepted.len(), 1);
-    assert_eq!(p.accepted[0].path, ok);
+    assert_eq!(p.accepted[0].path(), Some(ok.as_path()));
     assert_eq!(&*p.accepted[0].name, "ok.txt");
     assert_eq!(p.accepted[0].size, 2);
     assert_eq!(p.refused.len(), 2);
