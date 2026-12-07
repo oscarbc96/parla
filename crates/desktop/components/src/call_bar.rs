@@ -1435,7 +1435,7 @@ impl Render for CallBar {
                     .bg(tokens.sidebar_background)
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(if n.failed {
-                        error
+                        tokens.danger_text
                     } else {
                         tokens.sidebar_muted
                     })
