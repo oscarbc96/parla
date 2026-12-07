@@ -208,6 +208,93 @@ async fn a_conversation_filter_searches_that_conversation_to_the_end_of_its_hist
 }
 
 #[wasm_bindgen_test]
+async fn a_search_cut_short_by_its_budget_returns_a_prefix_in_the_requested_order() {
+    for oldest in [false, true] {
+        let name = unique_name("rules-search-budget");
+        let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+        let w = ws();
+        // `a` is entirely newer than `b`: a walk that spends the shared budget
+        // on both leaves the merged list without the rest of `a`.
+        s.apply(&w, put_batch("a", 1_000..=1_029, "x"))
+            .await
+            .unwrap();
+        s.apply(&w, put_batch("b", 1..=30, "x")).await.unwrap();
+        let q = domain::SearchQuery {
+            conversations: vec![
+                ConversationId(Arc::from("a")),
+                ConversationId(Arc::from("b")),
+            ],
+            sort: if oldest {
+                domain::SearchSort::Oldest
+            } else {
+                domain::SearchSort::Newest
+            },
+            ..Default::default()
+        };
+        let ids =
+            |v: &[domain::MessageHit]| v.iter().map(|h| h.message.id.clone()).collect::<Vec<_>>();
+        let full = ids(&s.search_filtered(&w, &q, 100).await.unwrap());
+        assert_eq!(full.len(), 60);
+        s.set_search_scan_max(24);
+        let cut = ids(&s.search_filtered(&w, &q, 100).await.unwrap());
+        assert!(!cut.is_empty() && cut.len() < full.len(), "{}", cut.len());
+        assert_eq!(cut, full[..cut.len()], "oldest: {oldest}");
+        drop(s);
+        IdbStore::delete_database(&name).await.unwrap();
+    }
+}
+
+fn file(id: &str) -> domain::FileRef {
+    domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from("a.bin"),
+        title: None,
+        mime: Arc::from("application/octet-stream"),
+        size: 1,
+        kind: domain::FileKind::Other,
+        thumbs: Arc::from([]),
+        animated: [].into(),
+        download: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        lines: None,
+        ext: domain::ProviderExt::none(),
+    }
+}
+
+#[wasm_bindgen_test]
+async fn a_deleted_file_is_tombstoned_in_every_message_that_carries_it() {
+    let name = unique_name("rules-file-deleted");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    let w = ws();
+    let mut batch = put_batch("c1", 1..=700, "x");
+    if let PersistOp::Messages { messages, .. } = &mut batch {
+        for (i, m) in messages.iter_mut().enumerate() {
+            m.files = Arc::from([file(if i == 5 { "keep" } else { "gone" })]);
+        }
+    }
+    s.apply(&w, batch).await.unwrap();
+    s.apply(
+        &w,
+        PersistOp::FileDeleted(domain::FileId(Arc::from("gone"))),
+    )
+    .await
+    .unwrap();
+    let got = s
+        .messages_before(&w, &ConversationId(Arc::from("c1")), None, 1_000)
+        .await
+        .unwrap();
+    assert_eq!(got.len(), 700);
+    for m in &got {
+        let kept = m.files[0].id.0.as_ref() == "keep";
+        assert_eq!(m.files[0].tombstone, !kept, "{:?}", m.id);
+    }
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
 async fn a_relevance_search_returns_the_best_few_of_many_matches() {
     let name = unique_name("rules-relevance");
     let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();

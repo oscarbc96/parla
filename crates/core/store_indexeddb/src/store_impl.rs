@@ -8,10 +8,11 @@
 //!
 //! The eager rule: a method starts its operation when it is called, not when
 //! its future is first polled. [`IdbStore::run`] spawns the operation on the
-//! local executor in call order, and the executor runs tasks first-in first-out,
-//! so each operation opens its transaction (the first thing it does, before any
-//! await) in call order; IndexedDB runs transactions with overlapping scope in
-//! creation order. The returned future only awaits the result, so polling in
+//! local executor (`spawn_local`) in call order, and the executor runs tasks
+//! first-in first-out, so each operation opens its transaction (the first
+//! thing it does, before any await) on the next microtask, in call order, not
+//! inside the call itself; IndexedDB runs transactions with overlapping scope
+//! in creation order. The returned future only awaits the result, so polling in
 //! another order, or dropping it, changes nothing about what is written.
 
 use std::cell::{Cell, RefCell};
@@ -41,7 +42,7 @@ use crate::rows;
 use crate::schema::{STEPS, Step};
 use crate::search::Matcher;
 
-/// Most rows a text search looks at (newest first), over all the conversations
+/// Most rows a text search looks at (in the requested order), over all the conversations
 /// it reads. A token index replaces the scan; until then this bounds the time
 /// of one search. Memory is bounded by the result size, not by this.
 pub const SEARCH_SCAN_MAX: usize = 20_000;
@@ -67,6 +68,8 @@ struct Inner {
     /// fails.
     #[cfg(feature = "test-support")]
     fail_after_puts: Cell<Option<usize>>,
+    /// Rows one search looks at ([`SEARCH_SCAN_MAX`]; a test seam lowers it).
+    search_scan_max: Cell<usize>,
 }
 
 /// The browser store. One per database; cheap to share behind an `Arc`.
@@ -94,6 +97,7 @@ impl IdbStore {
                 codec,
                 #[cfg(feature = "test-support")]
                 fail_after_puts: Cell::new(None),
+                search_scan_max: Cell::new(SEARCH_SCAN_MAX),
             })),
         })
     }
@@ -118,6 +122,7 @@ impl IdbStore {
     }
 
     /// The raw database, for tests that inspect or seed it.
+    #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn raw_db(&self) -> IdbDatabase {
         self.inner.conn.db.clone()
@@ -128,6 +133,13 @@ impl IdbStore {
     #[doc(hidden)]
     pub fn fail_after_puts(&self, n: usize) {
         self.inner.fail_after_puts.set(Some(n));
+    }
+
+    /// Test seam: lowers the number of rows one search looks at.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_search_scan_max(&self, n: usize) {
+        self.inner.search_scan_max.set(n);
     }
 
     /// Starts the operation now (see the module notes) and returns the future
@@ -576,7 +588,10 @@ impl Inner {
 
     /// Messages in time order (newest first unless `oldest`), at most
     /// [`SEARCH_SCAN_MAX`] looked at in all, each kept when `keep` returns a
-    /// score. Without a conversation filter the walk is the workspace-wide
+    /// score. Rows past the scan budget are not returned: with several
+    /// conversation filters the walks share the budget, so the result is cut
+    /// at the earliest point a walk stopped at, and what is returned is a
+    /// prefix of the full answer in the requested order. Without a conversation filter the walk is the workspace-wide
     /// `recent` index; with one, a range of each conversation's own rows (so a
     /// quiet conversation is searched to the end of its history, not through
     /// everyone else's newer messages).
@@ -636,6 +651,11 @@ impl Inner {
             let store = tx.store("messages")?;
             let keep = Rc::new(RefCell::new(keep));
             let looked = Rc::new(Cell::new(0usize));
+            let budget = self.search_scan_max.get();
+            // The walks that stopped on the budget: the most restrictive row
+            // (in the requested order) one of them stopped at without having
+            // looked at it. Nothing past it is certain to be complete.
+            let frontier: Rc<RefCell<Option<MessageTs>>> = Rc::default();
             let best: Rc<RefCell<Vec<(Message, f64)>>> = Rc::default();
             let walks = ranges
                 .iter()
@@ -648,14 +668,34 @@ impl Inner {
                             .map_err(err)?
                             .open_cursor_with_range_and_direction(range.as_ref(), dir)
                     };
-                    let (codec, keep, looked, best) = (
+                    let (codec, keep, looked, best, frontier) = (
                         self.codec.clone(),
                         keep.clone(),
                         looked.clone(),
                         best.clone(),
+                        frontier.clone(),
                     );
                     scan(open, cap, move |c| {
-                        if looked.get() >= SEARCH_SCAN_MAX {
+                        if looked.get() >= budget {
+                            if many {
+                                let at =
+                                    c.key().ok().and_then(|k| key_ts(&k)).ok_or_else(|| {
+                                        StoreError::Other(
+                                            "indexeddb: search cursor key".to_string(),
+                                        )
+                                    })?;
+                                let mut f = frontier.borrow_mut();
+                                // Newest first: the walk that got least far is
+                                // the one at the highest time; oldest first, the
+                                // lowest.
+                                let further = f.as_ref().is_none_or(|cur| {
+                                    let o = ts_order(&at, cur);
+                                    if oldest { o.is_lt() } else { o.is_gt() }
+                                });
+                                if further {
+                                    *f = Some(at);
+                                }
+                            }
                             return Ok(Visit::Stop);
                         }
                         looked.set(looked.get() + 1);
@@ -692,6 +732,15 @@ impl Inner {
                     let o = by_newest(&a.0, &b.0);
                     if oldest { o.reverse() } else { o }
                 });
+                // A walk that ran out of budget saw only part of its range, and
+                // the walks share the budget: keep what lies before the
+                // earliest point one of them stopped at (a true prefix).
+                if let Some(at) = frontier.borrow().as_ref() {
+                    out.retain(|(m, _)| {
+                        let o = ts_order(&m.id.ts, at);
+                        if oldest { o.is_lt() } else { o.is_gt() }
+                    });
+                }
                 out.truncate(cap);
             }
             Ok(out)
@@ -761,6 +810,13 @@ impl Inner {
             })
             .collect())
     }
+}
+
+/// Ascending time order of two timestamps, as [`by_newest`] reversed.
+fn ts_order(a: &MessageTs, b: &MessageTs) -> std::cmp::Ordering {
+    ts_key(a)
+        .total_cmp(&ts_key(b))
+        .then_with(|| ts_text(a).cmp(&ts_text(b)))
 }
 
 /// Newest first; equal times by the text of the timestamp then the
@@ -1033,14 +1089,27 @@ impl Inner {
                 let store = tx.store("messages")?;
                 let ix = store.index(js::IX_FILE_ID).map_err(err)?;
                 let key: JsValue = js::key(ws, [js::s(&file.0)]).into();
-                let held = items(request(ix.get_all_with_key(&key))?.await?);
-                for row in held {
-                    let mut files = store_rows::decode_files(Read(&row).bytes("fi"), &self.codec)?;
-                    if domain::tombstone_file(&mut files, &file) {
-                        set_bytes(&row, "fi", store_rows::encode_files(&files, &self.codec)?);
-                        put(&store, &row)?;
-                    }
-                }
+                let range = IdbKeyRange::only(&key).map_err(err)?;
+                // A cursor, one row in memory at a time, however many messages
+                // carry the file; each row is rewritten from the visit.
+                let (codec, rows_store, file) = (self.codec.clone(), store.clone(), file.clone());
+                scan::<()>(
+                    ix.open_cursor_with_range(range.as_ref()),
+                    usize::MAX,
+                    move |c| {
+                        let row = c
+                            .unchecked_ref::<web_sys::IdbCursorWithValue>()
+                            .value()
+                            .map_err(err)?;
+                        let mut files = store_rows::decode_files(Read(&row).bytes("fi"), &codec)?;
+                        if domain::tombstone_file(&mut files, &file) {
+                            set_bytes(&row, "fi", store_rows::encode_files(&files, &codec)?);
+                            put(&rows_store, &row)?;
+                        }
+                        Ok(Visit::Skip)
+                    },
+                )?
+                .await?;
             }
             PersistOp::LocalSchedulePut(l) => {
                 put(&tx.store("schedules")?, &rows::encode_schedule(ws, &l)?)?;

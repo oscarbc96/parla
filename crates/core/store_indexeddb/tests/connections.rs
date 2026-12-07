@@ -105,3 +105,42 @@ fn no_usable_indexeddb_is_unavailable_not_closed() {
         StoreError::Migration(_)
     ));
 }
+
+#[wasm_bindgen_test]
+async fn an_open_dropped_before_it_settles_closes_the_late_connection() {
+    use futures::FutureExt;
+    let name = unique_name("conn-dropped-open");
+    // Polled once (the request is issued), then dropped before the browser
+    // answers: the late success has nobody to go to.
+    assert!(
+        IdbStore::open(&name, Arc::new(NoExtCodec))
+            .now_or_never()
+            .is_none()
+    );
+    // A second open of the name is answered after the first one's success.
+    stubborn(&name).await.close();
+    // A leaked connection would block the delete.
+    IdbStore::delete_database(&name)
+        .await
+        .expect("no connection is left open");
+}
+
+#[wasm_bindgen_test]
+async fn a_blocked_answer_releases_its_handlers_when_the_request_ends() {
+    let name = unique_name("conn-blocked-release");
+    drop(IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap());
+    let held = stubborn(&name).await;
+    let before = store_indexeddb::live_request_handlers();
+    let err = IdbStore::delete_database(&name)
+        .await
+        .err()
+        .expect("blocked");
+    assert!(is_blocked(&err), "{err:?}");
+    // The abandoned request still holds its handlers: its events still come.
+    assert!(store_indexeddb::live_request_handlers() > before);
+    // The other connection goes: the deletion finishes and lets go.
+    held.close();
+    stubborn(&name).await.close();
+    assert_eq!(store_indexeddb::live_request_handlers(), before);
+    IdbStore::delete_database(&name).await.unwrap();
+}

@@ -25,14 +25,23 @@ mod search;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod store_impl;
 
-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    feature = "test-support"
+))]
 #[doc(hidden)]
 pub use idb::map_open_js as map_open_js_error;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub use idb::{BLOCKED, UNAVAILABLE, is_blocked, is_unavailable, map_js_error};
-/// The transaction and request plumbing, for the tests of its rules.
-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+/// The transaction and request plumbing, for the tests of its rules. Only with
+/// the `test-support` feature: it is not part of the store's API.
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    feature = "test-support"
+))]
 #[doc(hidden)]
-pub use idb::{Tx, begin, request};
+pub use idb::{Tx, begin, live_request_handlers, request};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub use store_impl::{IdbStore, LIST_MAX, SEARCH_SCAN_MAX};

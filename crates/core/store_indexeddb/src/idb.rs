@@ -328,28 +328,93 @@ impl Drop for Conn {
     }
 }
 
+/// Where an abandoned request's closures wait for its last event: they cannot
+/// go with the caller (its events still arrive), and the terminal event takes
+/// them out and drops them, so a request never keeps a handler for good.
+type Parked = Rc<RefCell<Option<Vec<Box<dyn Any>>>>>;
+
+/// The shared state of one open or delete request's handlers.
+#[derive(Clone, Default)]
+struct Life {
+    parked: Parked,
+    /// Its terminal event (success or error) has arrived.
+    ended: Rc<Cell<bool>>,
+}
+
+impl Life {
+    /// Called by a terminal event handler: the request is over, so unhook it
+    /// and drop the parked closures once the running handler has returned
+    /// (a closure is not dropped while it runs).
+    fn end(&self, req: &IdbOpenDbRequest) {
+        self.ended.set(true);
+        req.set_onsuccess(None);
+        req.set_onerror(None);
+        req.set_onblocked(None);
+        req.set_onupgradeneeded(None);
+        if let Some(h) = self.parked.borrow_mut().take() {
+            wasm_bindgen_futures::spawn_local(async move { drop(h) });
+        }
+    }
+}
+
 /// The handlers of one open or delete request. They are released once the
 /// request has settled; a request that is abandoned (blocked, or the caller
-/// went away) keeps its handlers for good, because its events still arrive.
+/// went away) leaves them parked until its terminal event.
 struct Handlers {
     req: IdbOpenDbRequest,
     keep: Vec<Box<dyn Any>>,
     settled: bool,
+    life: Life,
+    abandoned: Rc<Cell<bool>>,
 }
 
 impl Drop for Handlers {
     fn drop(&mut self) {
-        if self.settled {
+        if self.settled || self.life.ended.get() {
             self.req.set_onsuccess(None);
             self.req.set_onerror(None);
             self.req.set_onblocked(None);
             self.req.set_onupgradeneeded(None);
         } else {
-            for h in self.keep.drain(..) {
-                std::mem::forget(h);
-            }
+            // The caller is gone (or the request is blocked) and the request is
+            // still live: whatever it yields late is undone, and its closures
+            // stay until its last event.
+            self.abandoned.set(true);
+            *self.life.parked.borrow_mut() = Some(std::mem::take(&mut self.keep));
         }
     }
+}
+
+// Test seam: how many open or delete requests still hold their handlers.
+#[cfg(feature = "test-support")]
+thread_local! {
+    static LIVE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Test seam: counts a request whose handlers are alive until it is dropped.
+#[cfg(feature = "test-support")]
+struct Live;
+
+#[cfg(feature = "test-support")]
+impl Live {
+    fn new() -> Self {
+        LIVE.with(|c| c.set(c.get() + 1));
+        Live
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for Live {
+    fn drop(&mut self) {
+        LIVE.with(|c| c.set(c.get() - 1));
+    }
+}
+
+/// Test seam: the open or delete requests that still hold their handlers (a
+/// settled request holds none; a blocked one holds them until its own end).
+#[cfg(feature = "test-support")]
+pub fn live_request_handlers() -> usize {
+    LIVE.with(Cell::get)
 }
 
 /// Waits for an open or delete request: its result, its error, or the answer
@@ -363,27 +428,30 @@ async fn settle(
 ) -> Result<JsValue, StoreError> {
     let (s, rx) = oneshot::channel();
     let s: Sender<JsValue> = Rc::new(RefCell::new(Some(s)));
+    let life = Life::default();
     let ok = {
-        let (s, r, ab) = (s.clone(), req.clone(), abandoned.clone());
+        let (s, r, ab, life) = (s.clone(), req.clone(), abandoned.clone(), life.clone());
         Closure::<dyn FnMut(Event)>::new(move |_| {
             let result = r.result().map_err(|e| map_open_js(&e));
             if ab.get() {
                 if let Some(db) = result.ok().and_then(|d| d.dyn_into::<IdbDatabase>().ok()) {
                     db.close();
                 }
-                return;
+            } else {
+                send(&s, result);
             }
-            send(&s, result);
+            life.end(&r);
         })
     };
     let err = {
-        let (s, r) = (s.clone(), req.clone());
+        let (s, r, life) = (s.clone(), req.clone(), life.clone());
         Closure::<dyn FnMut(Event)>::new(move |_| {
             let e = match r.error() {
                 Ok(Some(e)) => map_open_name(&e.name()),
                 _ => StoreError::Other("indexeddb: error".to_string()),
             };
             send(&s, Err(e));
+            life.end(&r);
         })
     };
     let blocked = {
@@ -401,10 +469,14 @@ async fn settle(
         Box::new(err),
         Box::new(blocked),
     ]);
+    #[cfg(feature = "test-support")]
+    keep.push(Box::new(Live::new()));
     let mut handlers = Handlers {
         req: req.clone(),
         keep,
         settled: false,
+        life,
+        abandoned: abandoned.clone(),
     };
     let r = rx.await.unwrap_or(Err(StoreError::Closed));
     handlers.settled = !matches!(&r, Err(e) if is_blocked(e));
@@ -414,7 +486,10 @@ async fn settle(
 /// Opens `name` at the version of `steps`, running the steps from the stored
 /// version on when it is older. A database newer than `steps` is refused; one
 /// that another connection keeps from upgrading answers [`BLOCKED`] (the
-/// upgrade is then cancelled); no IndexedDB at all answers [`UNAVAILABLE`].
+/// upgrade is then cancelled); no IndexedDB at all answers [`UNAVAILABLE`]. A
+/// step that fails aborts the upgrade, so the database stays as it was. If the
+/// caller drops the future before it settles, a connection that opens late is
+/// closed and a late upgrade is aborted.
 pub async fn open(name: &str, steps: &'static [Step]) -> Result<Conn, StoreError> {
     let version =
         u32::try_from(steps.len()).map_err(|_| StoreError::Other("too many steps".into()))?;
@@ -425,6 +500,7 @@ pub async fn open(name: &str, steps: &'static [Step]) -> Result<Conn, StoreError
     let abandoned: Rc<Cell<bool>> = Rc::default();
     let upgrade = {
         let (open, failed, abandoned) = (open.clone(), failed.clone(), abandoned.clone());
+        let name = name.to_string();
         Closure::<dyn FnMut(IdbVersionChangeEvent)>::new(move |ev: IdbVersionChangeEvent| {
             let tx = open.transaction();
             let db = open
@@ -447,9 +523,23 @@ pub async fn open(name: &str, steps: &'static [Step]) -> Result<Conn, StoreError
                 return abort(StoreError::Other(BLOCKED.to_string()));
             }
             let (Some(db), Some(tx)) = (&db, &tx) else {
-                return abort(StoreError::Other(
+                // A browser always hands the upgrade its transaction, so this
+                // does not happen. Without it nothing can be aborted and the
+                // version bump would stay with no stores behind it: a database
+                // that was just created (version 0) holds nothing, so it is
+                // deleted; an existing one is only closed, and keeps the bumped
+                // version.
+                let fresh = ev.old_version() < 1.0;
+                abort(StoreError::Other(
                     "indexeddb: upgrade without a transaction".to_string(),
                 ));
+                if fresh {
+                    let name = name.clone();
+                    wasm_bindgen_futures::spawn_local(async move {
+                        let _ = delete(&name).await;
+                    });
+                }
+                return;
             };
             let from = ev.old_version() as usize;
             let up = Upgrade { db, tx };
