@@ -934,3 +934,320 @@ async fn the_guest_page_is_unchanged() {
     assert_eq!(header(&r, "cross-origin-embedder-policy"), "require-corp");
     get(&srv, "/app/").await.expect(200);
 }
+
+// ------------------------------------------------------ the call module
+
+const CALL_CODE: &str = "AbCdEfGhIjKlMnOpQrStUv";
+const CALL_INDEX: &str = "<!doctype html><title></title><script type=\"module\" src=\"assets/main-0123456789abcdef.js\"></script>";
+const CALL_JS: &str = "import init from './call-glue.js';";
+const CALL_WASM: &[u8] = b"\0asm\x01\0\0\0";
+
+/// The files the build puts in `dist/call`, under `call/`.
+fn call_files() -> Vec<(String, Vec<u8>)> {
+    vec![
+        ("call/index.html".to_owned(), CALL_INDEX.as_bytes().to_vec()),
+        (
+            "call/assets/main-0123456789abcdef.js".to_owned(),
+            CALL_JS.as_bytes().to_vec(),
+        ),
+        (
+            "call/assets/parla_web_call_bg-0123456789abcdef.wasm".to_owned(),
+            CALL_WASM.to_vec(),
+        ),
+        (
+            "call/assets/style-0123456789abcdef.css".to_owned(),
+            b"body{}".to_vec(),
+        ),
+        (
+            "call/root/mic_encoder_worklet.js".to_owned(),
+            b"class W{}".to_vec(),
+        ),
+        (
+            "call/root/mic_encoder_bg.wasm".to_owned(),
+            CALL_WASM.to_vec(),
+        ),
+    ]
+}
+
+fn call_bundle() -> Arc<WebClient> {
+    let mut files = vec![
+        ("index.html".to_owned(), INDEX.as_bytes().to_vec()),
+        (
+            "assets/app-0123456789abcdef.js".to_owned(),
+            JS.as_bytes().to_vec(),
+        ),
+    ];
+    files.extend(call_files());
+    Arc::new(WebClient::from_files(files).expect("a valid bundle with a call module"))
+}
+
+/// A server with the built-in relay and the given bundle, and no standalone
+/// guest page.
+async fn call_server(prefix: &str, web: Option<Arc<WebClient>>) -> TestServer {
+    TestServer::start_with(Opts {
+        prefix: prefix.to_owned(),
+        tweak: Box::new(move |c| {
+            c.relay = Some(parla_server::media::RelayConfig::default());
+            c.guest_page = None;
+            c.web_client = web;
+        }),
+    })
+    .await
+}
+
+#[tokio::test]
+async fn the_bundles_call_module_serves_the_guest_page_with_the_guest_policy() {
+    let srv = call_server("", Some(call_bundle())).await;
+    let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
+    r.expect(200);
+    // The call page, never the app's.
+    assert_eq!(String::from_utf8_lossy(&r.body), CALL_INDEX);
+    assert!(header(&r, "content-type").starts_with("text/html"));
+    assert_eq!(header(&r, "cache-control"), "no-store");
+    assert_eq!(header(&r, "x-frame-options"), "DENY");
+    assert_eq!(header(&r, "cross-origin-opener-policy"), "same-origin");
+    assert_eq!(header(&r, "cross-origin-embedder-policy"), "require-corp");
+    assert_eq!(header(&r, "referrer-policy"), "no-referrer");
+    assert_eq!(header(&r, "x-content-type-options"), "nosniff");
+    assert!(r.headers.get("set-cookie").is_none());
+    let perms = header(&r, "permissions-policy");
+    assert!(perms.contains("camera=(self)") && perms.contains("microphone=(self)"));
+    let csp = header(&r, "content-security-policy");
+    for want in [
+        "default-src 'none'",
+        "script-src 'self' 'wasm-unsafe-eval' blob:;",
+        "worker-src 'self';",
+        "style-src 'self'",
+        "frame-ancestors 'none'",
+        "form-action 'none'",
+        "base-uri 'none'",
+    ] {
+        assert!(csp.contains(want), "{want} in {csp}");
+    }
+    assert!(!csp.contains("unsafe-inline"), "{csp}");
+    let connect = csp
+        .split(';')
+        .map(str::trim)
+        .find(|d| d.starts_with("connect-src"))
+        .expect("connect-src");
+    // Not the app's `'self'`: only the guest routes, the media and the assets.
+    assert!(!connect.contains("'self'"), "{connect}");
+    assert!(connect.contains("/v1/call-guests/"), "{connect}");
+    assert!(connect.contains("/call/assets/"), "{connect}");
+    // It never names the app.
+    assert!(!csp.contains("/app/"), "{csp}");
+    assert!(!String::from_utf8_lossy(&r.body).contains("/app/"));
+}
+
+#[tokio::test]
+async fn the_call_page_wins_over_the_standalone_page() {
+    use parla_server::guest_page::GuestPage;
+    let old = Arc::new(
+        GuestPage::from_files(vec![(
+            "index.html".to_owned(),
+            b"<!doctype html>old".to_vec(),
+        )])
+        .unwrap(),
+    );
+    let srv = TestServer::start_with(Opts {
+        tweak: Box::new(move |c| {
+            c.relay = Some(parla_server::media::RelayConfig::default());
+            c.guest_page = Some(old);
+            c.web_client = Some(call_bundle());
+        }),
+        ..Opts::default()
+    })
+    .await;
+    let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
+    r.expect(200);
+    assert_eq!(String::from_utf8_lossy(&r.body), CALL_INDEX);
+}
+
+#[tokio::test]
+async fn a_malformed_code_is_refused_like_the_standalone_page_does() {
+    let srv = call_server("", Some(call_bundle())).await;
+    for code in [
+        "short",
+        "not.a.code",
+        "AbCdEfGhIjKlMnOpQrStU",
+        "AbCdEfGhIjKlMnOpQrStUvW",
+        "AbCdEfGhIjKlMnOpQr%20tUv",
+    ] {
+        let r = get(&srv, &format!("/call/{code}")).await;
+        r.expect(404);
+        assert_eq!(header(&r, "cache-control"), "no-store", "{code}");
+        assert!(r.body.is_empty(), "{code}");
+    }
+}
+
+#[tokio::test]
+async fn call_assets_are_typed_immutable_and_confined_to_the_call_module() {
+    let srv = call_server("", Some(call_bundle())).await;
+    for (path, ty) in [
+        (
+            "/call/assets/main-0123456789abcdef.js",
+            "text/javascript; charset=utf-8",
+        ),
+        (
+            "/call/assets/parla_web_call_bg-0123456789abcdef.wasm",
+            "application/wasm",
+        ),
+        (
+            "/call/assets/style-0123456789abcdef.css",
+            "text/css; charset=utf-8",
+        ),
+    ] {
+        let r = get(&srv, path).await;
+        r.expect(200);
+        assert_eq!(header(&r, "content-type"), ty, "{path}");
+        assert_eq!(
+            header(&r, "cache-control"),
+            "public, max-age=31536000, immutable",
+            "{path}"
+        );
+        assert_eq!(header(&r, "cross-origin-embedder-policy"), "require-corp");
+        assert!(header(&r, "content-security-policy").contains("default-src 'none'"));
+        assert!(r.headers.get("set-cookie").is_none());
+    }
+    // The microphone files keep their names: revalidated.
+    for path in ["/mic_encoder_worklet.js", "/mic_encoder_bg.wasm"] {
+        let r = get(&srv, path).await;
+        r.expect(200);
+        assert_eq!(header(&r, "cache-control"), "no-cache", "{path}");
+        assert_eq!(header(&r, "cross-origin-embedder-policy"), "require-corp");
+    }
+    let etag = header(&get(&srv, "/mic_encoder_bg.wasm").await, "etag").to_owned();
+    let again = reqwest::Client::new()
+        .get(format!("{}/mic_encoder_bg.wasm", srv.base))
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status().as_u16(), 304);
+    // Unknown names, traversal and the app's own files are not found here.
+    for path in [
+        "/call/assets/nope-0123456789abcdef.js",
+        "/call/assets/..%2Findex.html",
+        "/call/assets/..%2F..%2Fapp%2Fassets%2Fapp-0123456789abcdef.js",
+        "/call/assets/%2e%2e%2fapp-0123456789abcdef.js",
+        "/call/assets/app-0123456789abcdef.js",
+        "/call/assets/index.html",
+        "/call/root/mic_encoder_bg.wasm",
+    ] {
+        get(&srv, path).await.expect(404);
+    }
+    // The app is served as before, from its own address.
+    get(&srv, ASSET).await.expect(200);
+}
+
+#[tokio::test]
+async fn the_call_page_and_its_policy_follow_the_path_prefix() {
+    let srv = call_server("/parla", Some(call_bundle())).await;
+    let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
+    r.expect(200);
+    let csp = header(&r, "content-security-policy");
+    assert!(csp.contains("/parla/v1/call-guests/"), "{csp}");
+    assert!(csp.contains("/parla/call/assets/"), "{csp}");
+}
+
+#[tokio::test]
+async fn guest_links_follow_the_page_that_is_served() {
+    async fn caps(srv: &TestServer) -> Vec<String> {
+        srv.client("alice").await.bootstrap().await.capabilities
+    }
+    // A bundle with the call module: guest links work without the old page.
+    let srv = call_server("", Some(call_bundle())).await;
+    let c = caps(&srv).await;
+    assert!(c.contains(&"call_guests".to_owned()), "{c:?}");
+    let g = srv.client("alice").await;
+    let conv = g.conversation("general").await;
+    let call = g.call_start(&conv.id, &json!({})).await;
+    call.expect(201);
+    let id = call.json()["call"]["id"].as_str().unwrap().to_owned();
+    g.wpost(&format!("/calls/{id}/guest-links"), &json!({}))
+        .await
+        .expect(201);
+
+    // A bundle without it and no standalone page: off, and the address says so.
+    let srv = call_server("", Some(bundle())).await;
+    let c = caps(&srv).await;
+    assert!(c.contains(&"calls_relay".to_owned()), "{c:?}");
+    assert!(!c.contains(&"call_guests".to_owned()), "{c:?}");
+    let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
+    r.expect(404);
+    assert!(String::from_utf8_lossy(&r.body).contains("not available"));
+    get(&srv, "/mic_encoder_bg.wasm").await.expect(404);
+    get(&srv, "/call/assets/main-0123456789abcdef.js")
+        .await
+        .expect(404);
+
+    // No bundle at all: the same.
+    let srv = call_server("", None).await;
+    let c = caps(&srv).await;
+    assert!(!c.contains(&"call_guests".to_owned()), "{c:?}");
+}
+
+#[tokio::test]
+async fn without_a_call_module_the_standalone_page_serves() {
+    use parla_server::guest_page::GuestPage;
+    let old = Arc::new(
+        GuestPage::from_files(vec![
+            ("index.html".to_owned(), b"<!doctype html>old".to_vec()),
+            ("assets/old-0123456789abcdef.js".to_owned(), b"x".to_vec()),
+        ])
+        .unwrap(),
+    );
+    let srv = TestServer::start_with(Opts {
+        tweak: Box::new(move |c| {
+            c.relay = Some(parla_server::media::RelayConfig::default());
+            c.guest_page = Some(old);
+            c.web_client = Some(bundle());
+        }),
+        ..Opts::default()
+    })
+    .await;
+    let r = get(&srv, &format!("/call/{CALL_CODE}")).await;
+    r.expect(200);
+    assert_eq!(String::from_utf8_lossy(&r.body), "<!doctype html>old");
+    get(&srv, "/call/assets/old-0123456789abcdef.js")
+        .await
+        .expect(200);
+    let c = srv.client("alice").await.bootstrap().await.capabilities;
+    assert!(c.contains(&"call_guests".to_owned()), "{c:?}");
+}
+
+#[tokio::test]
+async fn a_call_module_must_be_whole_and_plain() {
+    let base = || {
+        vec![
+            ("index.html".to_owned(), INDEX.as_bytes().to_vec()),
+            ("call/index.html".to_owned(), CALL_INDEX.as_bytes().to_vec()),
+        ]
+    };
+    assert!(WebClient::from_files(base()).unwrap().call_page().is_some());
+    assert!(
+        WebClient::from_files(vec![("index.html".to_owned(), INDEX.as_bytes().to_vec())])
+            .unwrap()
+            .call_page()
+            .is_none()
+    );
+    // Files without the page, a path out of the module, a type or a root
+    // file it does not serve, a stray file.
+    for bad in [
+        "call/assets/a.js",
+        "call/assets/../x.js",
+        "call/assets/a.png",
+        "call/assets/.hidden.js",
+        "call/root/other.js",
+        "call/secret.txt",
+        "call/index.html/x",
+    ] {
+        let mut files = if bad == "call/assets/a.js" {
+            vec![("index.html".to_owned(), INDEX.as_bytes().to_vec())]
+        } else {
+            base()
+        };
+        files.push((bad.to_owned(), b"x".to_vec()));
+        assert!(WebClient::from_files(files).is_err(), "{bad}");
+    }
+}

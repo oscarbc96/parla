@@ -10,6 +10,12 @@
 //! serves no client: no `web_url`, no `web` in discovery, and these addresses
 //! answer `404`.
 //!
+//! A bundle that also carries the call module (`call/index.html`,
+//! `call/assets/*`, `call/root/*`, built by `mise run web:build`) serves the
+//! guest join page from it: `<public_url>/call/<code>` and its files, through
+//! [`crate::guest_page`] (same policy, same routes). The call page never loads
+//! the app module. Without those files the guest page of `guest-page` serves.
+//!
 //! The page loads only its own scripts, styles and WebAssembly and talks only
 //! to this server (the API and its event socket): the policy names nothing
 //! else, there is no inline script, and nothing may frame it.
@@ -24,6 +30,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use bytes::Bytes;
 
+use crate::guest_page::GuestPage;
 use crate::http::extract::{OrgOnly, P};
 use crate::state::AppState;
 use crate::web_client_names::{content_type, plain_name};
@@ -34,11 +41,13 @@ struct Asset {
     etag: HeaderValue,
 }
 
-/// A built client: `index.html`, `assets/<name>` and optionally
-/// `version.txt` (reported in discovery, never served).
+/// A built client: `index.html`, `assets/<name>`, optionally `version.txt`
+/// (reported in discovery, never served) and the call module under `call/`
+/// (`index.html`, `assets/<name>`, `root/<name>`).
 pub struct WebClient {
     index: Bytes,
     assets: HashMap<String, Asset>,
+    call: Option<Arc<GuestPage>>,
     version: Option<String>,
 }
 
@@ -46,6 +55,7 @@ impl std::fmt::Debug for WebClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WebClient")
             .field("assets", &self.assets.len())
+            .field("call", &self.call.is_some())
             .field("version", &self.version)
             .finish()
     }
@@ -57,6 +67,7 @@ impl WebClient {
         files: impl IntoIterator<Item = (String, impl Into<Bytes>)>,
     ) -> Result<Self, String> {
         let (mut index, mut version, mut assets) = (None, None, HashMap::new());
+        let mut call: Vec<(String, Bytes)> = vec![];
         for (name, body) in files {
             let body = body.into();
             if name == "index.html" {
@@ -64,6 +75,8 @@ impl WebClient {
             } else if name == "version.txt" {
                 let v = String::from_utf8_lossy(&body).trim().to_owned();
                 version = (!v.is_empty() && v.len() <= 64).then_some(v);
+            } else if let Some(n) = name.strip_prefix("call/") {
+                call.push((n.to_owned(), body));
             } else if let Some(n) = name.strip_prefix("assets/").filter(|n| plain_name(n)) {
                 let content_type =
                     content_type(n).ok_or_else(|| format!("{name}: unknown file type"))?;
@@ -82,9 +95,17 @@ impl WebClient {
                 return Err(format!("{name}: not a file of the web client"));
             }
         }
+        let call = if call.is_empty() {
+            None
+        } else {
+            Some(Arc::new(
+                GuestPage::from_files(call).map_err(|e| format!("call/{e}"))?,
+            ))
+        };
         Ok(Self {
             index: index.ok_or("index.html is missing")?,
             assets,
+            call,
             version,
         })
     }
@@ -139,6 +160,12 @@ impl WebClient {
             .replace("@BASE@", &escape(&base))
             .replace("@PATH@", &escape(path));
         Bytes::from(page)
+    }
+
+    /// The call module of the bundle, when it carries one: what serves the
+    /// guest join page.
+    pub fn call_page(&self) -> Option<&Arc<GuestPage>> {
+        self.call.as_ref()
     }
 
     /// The bundle's version, when it states one.

@@ -52,6 +52,8 @@ fn with_page(prefix: &str) -> Opts {
         tweak: Box::new(move |cfg| {
             cfg.relay = Some(RelayConfig::default());
             cfg.guest_page = Some(p);
+            // The standalone page, not the call module of a local bundle.
+            cfg.web_client = None;
         }),
     }
 }
@@ -61,6 +63,7 @@ fn without_page() -> Opts {
         tweak: Box::new(|cfg| {
             cfg.relay = Some(RelayConfig::default());
             cfg.guest_page = None;
+            cfg.web_client = None;
         }),
         ..Opts::default()
     }
