@@ -641,7 +641,7 @@ describe("web release", () => {
     expect(web["initial-version"]).toBe("0.0.1");
     expect(web["version-file"]).toBe("version.txt");
     expect(existsSync(join(root, WEB_APP, "CHANGELOG.md"))).toBe(true);
-    expect(read(join(WEB_APP, "version.txt")).trim()).toBe(web["initial-version"]);
+    expect(read(join(WEB_APP, "version.txt")).trim()).toBe(manifest[WEB_APP]);
   });
   test("release.yml exposes the web tag only when the web app released", () => {
     const rel = workflow("release.yml");
