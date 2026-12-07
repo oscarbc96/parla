@@ -172,6 +172,37 @@ enum Builder {
     },
 }
 
+/// A request body: owned, or shared with its holder (an upload held in memory).
+pub enum Body {
+    Owned(Vec<u8>),
+    Shared(Arc<[u8]>),
+}
+
+impl Body {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Owned(v) => v.len(),
+            Self::Shared(a) => a.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl From<Vec<u8>> for Body {
+    fn from(v: Vec<u8>) -> Self {
+        Self::Owned(v)
+    }
+}
+
+impl From<Arc<[u8]>> for Body {
+    fn from(a: Arc<[u8]>) -> Self {
+        Self::Shared(a)
+    }
+}
+
 /// A call being put together.
 pub struct RequestBuilder(Builder);
 
@@ -216,15 +247,26 @@ impl RequestBuilder {
             .body(s.finish().into_bytes())
     }
 
-    pub fn body(self, body: Vec<u8>) -> Self {
-        match self.0 {
-            Builder::Reqwest(r) => RequestBuilder(Builder::Reqwest(r.body(body))),
-            Builder::Fetch {
-                fetch,
-                mut req,
-                error,
-            } => {
-                req.body = Some(body);
+    pub fn body(self, body: impl Into<Body>) -> Self {
+        match (self.0, body.into()) {
+            (Builder::Reqwest(r), Body::Owned(v)) => RequestBuilder(Builder::Reqwest(r.body(v))),
+            // Shared, not copied: reqwest sends straight from the `Arc`.
+            (Builder::Reqwest(r), Body::Shared(a)) => {
+                RequestBuilder(Builder::Reqwest(r.body(bytes::Bytes::from_owner(a))))
+            }
+            (
+                Builder::Fetch {
+                    fetch,
+                    mut req,
+                    error,
+                },
+                body,
+            ) => {
+                // The browser transport takes an owned buffer.
+                req.body = Some(match body {
+                    Body::Owned(v) => v,
+                    Body::Shared(a) => a.to_vec(),
+                });
                 RequestBuilder(Builder::Fetch { fetch, req, error })
             }
         }

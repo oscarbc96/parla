@@ -38,6 +38,7 @@ case!(
     equivalent_timestamps_are_one_message,
     wipe_removes_one_workspace_only,
     local_schedules_round_trip_ordered,
+    local_schedule_refuses_an_upload_held_in_memory,
     local_notify_prefs_round_trip_and_default_deletes,
     local_notify_extras_round_trip_and_default_deletes,
     local_starred_round_trip_and_unstar_deletes,

@@ -31,7 +31,7 @@ fn sid(s: &str) -> ScheduleId {
 
 fn files() -> Vec<Upload> {
     vec![Upload {
-        path: PathBuf::from("/tmp/parla-test-report.pdf"),
+        source: domain::UploadSource::Path(PathBuf::from("/tmp/parla-test-report.pdf")),
         name: Arc::from("report.pdf"),
         mime: Arc::from("application/pdf"),
         size: 10,

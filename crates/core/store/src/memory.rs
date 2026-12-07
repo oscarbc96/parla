@@ -140,6 +140,17 @@ impl Store for MemoryStore {
         if let Some(f) = self.faulted() {
             return f;
         }
+        // The same rule as the sqlite store: a scheduled upload is a file on disk.
+        if let PersistOp::LocalSchedulePut(l) = &op
+            && l.files.iter().any(|u| u.path().is_none())
+        {
+            return async {
+                Err(StoreError::Other(
+                    "a scheduled upload must be a file on disk".into(),
+                ))
+            }
+            .boxed();
+        }
         let r = self.with(ws, |w| match op {
             PersistOp::Conversations(cs) => {
                 for c in cs {

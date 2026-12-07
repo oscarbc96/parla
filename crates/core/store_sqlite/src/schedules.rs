@@ -28,17 +28,23 @@ enum StateRow {
 }
 
 pub(crate) fn put_schedule(c: &Connection, l: &LocalSchedule) -> Result<(), StoreError> {
+    // Only files on disk are kept: in-memory content is not written to the row.
     let files: Vec<UploadRow> = l
         .files
         .iter()
-        .map(|u| UploadRow {
-            path: u.path.clone(),
-            name: u.name.to_string(),
-            mime: u.mime.to_string(),
-            size: u.size,
-            filetype: u.filetype.as_deref().map(str::to_string),
+        .map(|u| {
+            Ok(UploadRow {
+                path: u
+                    .path()
+                    .ok_or_else(|| other("a scheduled upload must be a file on disk"))?
+                    .to_path_buf(),
+                name: u.name.to_string(),
+                mime: u.mime.to_string(),
+                size: u.size,
+                filetype: u.filetype.as_deref().map(str::to_string),
+            })
         })
-        .collect();
+        .collect::<Result<_, StoreError>>()?;
     let files = if files.is_empty() {
         None
     } else {
@@ -108,7 +114,7 @@ pub(crate) fn load_schedules(c: &Connection) -> Result<Vec<LocalSchedule>, Store
             files: files
                 .into_iter()
                 .map(|u| Upload {
-                    path: u.path,
+                    source: domain::UploadSource::Path(u.path),
                     name: Arc::from(u.name),
                     mime: Arc::from(u.mime),
                     size: u.size,
