@@ -301,6 +301,10 @@ run = 'bun --bun "$(mise where npm:renovate)/node_modules/renovate/dist/config-v
 description = "Fail colour literals and off-scale px values on added UI lines: lint:design -- [--base <ref>]"
 run = "bun scripts/design-check.ts"
 
+[tasks."lint:stamps"]
+description = "Fail when a pull request edits a release input stamp (the Stamps workflow writes them on main): lint:stamps -- [--base <ref>]"
+run = "bun scripts/stamp-check.ts"
+
 [tasks.lint]
 description = "Run every hk check on all files except clippy (mise run clippy)"
 run = [
@@ -565,20 +569,12 @@ env = { PARLA_SERVER_DEV_TOKENS = "alice=tok1,bob=tok2", PARLA_SERVER_DATA_DIR =
 run = "cargo run -p parla_server"
 
 [tasks."server:stamp"]
-description = "Rewrite apps/server/inputs.sha256, the hash of every input of the server build outside apps/server (release-please sees only apps/server; `hk fix` does this on commit)"
+description = "Rewrite apps/server/inputs.sha256, the hash of every input of the server build outside apps/server (release-please sees only apps/server; the stamps workflow writes it on main, never a pull request)"
 run = "bun scripts/server-input-stamp.ts"
 
-[tasks."server:stamp-check"]
-description = "Fail when apps/server/inputs.sha256 is stale"
-run = "bun scripts/server-input-stamp.ts --check"
-
 [tasks."web:stamp"]
-description = "Rewrite apps/web/inputs.sha256, the hash of every input of the browser app build outside apps/web (the wasm crates from cargo metadata, locked third-party crates, assets, the build script; release-please sees only apps/web; `hk fix` does this on commit)"
+description = "Rewrite apps/web/inputs.sha256, the hash of every input of the browser app build outside apps/web (the wasm crates from cargo metadata, locked third-party crates, assets, the build script; release-please sees only apps/web; the stamps workflow writes it on main, never a pull request)"
 run = "bun scripts/web-input-stamp.ts"
-
-[tasks."web:stamp-check"]
-description = "Fail when apps/web/inputs.sha256 is stale"
-run = "bun scripts/web-input-stamp.ts --check"
 
 [tasks."web:shots"]
 description = "Headless Chrome screenshots of the browser app (sign-in light and dark, unsupported browser light and dark) into target/web-shots; run web:build first"

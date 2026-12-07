@@ -128,7 +128,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   versioned and released on its own (`server-vX.Y.Z`, `apps/server/CHANGELOG.md`,
   `release-server.yml`); the desktop release excludes those paths.
   `apps/server/inputs.sha256` stamps the git-tracked inputs of a server
-  release (`mise run server:stamp`; `lint` checks it). Server tasks are
+  release; the `Stamps` workflow rewrites it on main (a pull request never
+  edits or checks it, see CONTRIBUTING.md). Server tasks are
   `mise run server:*`; docs are in `docs/server/`.
 - Provider-agnostic: the core (`crates/core`, `crates/desktop`, `crates/tools`,
   ...) is neutral; Slack is only the first provider.
