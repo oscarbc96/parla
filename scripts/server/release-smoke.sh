@@ -53,7 +53,7 @@ mkdir -p "$tmp/data"
   PARLA_SERVER_ADDR="127.0.0.1:$port" \
   PARLA_SERVER_PUBLIC_URL="$base" \
   PARLA_SERVER_DATA_DIR="$tmp/data" \
-  PARLA_SERVER_DEV_TOKENS="smoke=smoke-token" \
+  PARLA_SERVER_DEV_TOKENS="alice=smoke-token" \
     exec "$dir/parla-server" >"$tmp/server.log" 2>&1
 ) &
 pid=$!
