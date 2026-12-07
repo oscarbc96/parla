@@ -2596,6 +2596,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "effects"
+version = "0.0.7"
+dependencies = [
+ "domain",
+ "futures",
+ "settings",
+ "store",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7954,6 +7964,7 @@ dependencies = [
  "components",
  "dirs 7.0.0",
  "domain",
+ "effects",
  "embed-resource",
  "futures",
  "gpui-fast",

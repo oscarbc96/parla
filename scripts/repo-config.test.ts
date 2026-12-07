@@ -559,6 +559,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     "domain",
     "store",
     "store_rows",
+    "effects",
     "settings",
     "i18n",
     "themes",

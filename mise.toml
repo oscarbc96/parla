@@ -198,6 +198,7 @@ for spec in \
   "domain" \
   "store" \
   "store_rows" \
+  "effects" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
@@ -221,6 +222,7 @@ for spec in \
   "domain" \
   "store" \
   "store_rows" \
+  "effects" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \

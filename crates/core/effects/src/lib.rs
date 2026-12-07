@@ -1,0 +1,24 @@
+//! The provider round trips of a workspace session, shared by every host.
+//!
+//! A host (the desktop app, the browser app) runs the [`Effect`]s the reducer
+//! emits. Most of them are plain round trips: ask the provider, feed one
+//! [`Input`] back. They live here as plain async functions with no spawn, no
+//! timer and no clock, so each host keeps its own executor, bookkeeping and
+//! notifications and only the calls are shared.
+//!
+//! [`Runner::start`] runs any round-trip effect and says how it [`Settled`];
+//! the per-arm functions ([`call`], [`send`], [`around`], ...) are what a host
+//! with its own bookkeeping around one arm calls directly.
+
+mod calls;
+mod messages;
+mod runner;
+mod window;
+
+pub use calls::{call, load};
+pub use messages::{
+    between, custom_emoji, delete, edit, history, mark_thread_read, react, replies, reply, send,
+    user_groups,
+};
+pub use runner::{Runner, Settled};
+pub use window::{around, newer};
