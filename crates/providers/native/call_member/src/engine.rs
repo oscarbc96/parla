@@ -416,10 +416,7 @@ pub struct MemberState {
     phase: Phase,
     group: Option<Box<CallGroup>>,
     /// The key packages out, newest last (at most [`MAX_JOINS`]); a Welcome may name any.
-    joins: Vec<PendingJoin>,
-    /// Until when the key packages left after a Welcome may still be named by another
-    /// (the server drops a key package after a minute).
-    joins_until: Option<Duration>,
+    joins: Vec<OutJoin>,
     /// Welcomes naming a key package that did not open, in this join.
     bad_welcomes: u32,
     /// Removed from the group while key packages were out: waiting for a Welcome that
@@ -477,7 +474,6 @@ impl MemberState {
             phase: Phase::Idle,
             group: None,
             joins: Vec::new(),
-            joins_until: None,
             bad_welcomes: 0,
             removal_wait: false,
             keys_live: false,
@@ -536,6 +532,11 @@ impl MemberState {
     /// [`MAX_JOINS`]).
     pub fn joins_len(&self) -> usize {
         self.joins.len()
+    }
+
+    /// When each key package still out was made (the engine's clock), oldest first.
+    pub fn join_births(&self) -> Vec<Duration> {
+        self.joins.iter().map(|j| j.born).collect()
     }
 
     /// The group's leaves, while in it.
@@ -754,7 +755,8 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
             _ => {}
         },
         Input::KeyPackageFailed(kind) => {
-            if s.phase == Phase::Joining {
+            // A failure while waiting out a removal is for a key package already out.
+            if s.phase == Phase::Joining && !s.removal_wait {
                 if kind == RequestFailure::Permanent {
                     fail(s, Failure::Rejected, &mut fx);
                 } else {
@@ -787,7 +789,6 @@ fn leave(s: &mut MemberState) {
     s.phase = Phase::Left;
     s.group = None;
     s.joins.clear();
-    s.joins_until = None;
     s.removal_wait = false;
     s.pending.clear();
     s.buffered.clear();
@@ -805,9 +806,14 @@ fn fail(s: &mut MemberState, why: Failure, fx: &mut Vec<Effect>) {
     s.refetch = false;
     s.retry_at = None;
     s.joins.clear();
-    s.joins_until = None;
     s.removal_wait = false;
     fx.push(Effect::Failed(why));
+}
+
+/// A key package this device sent that no Welcome has used yet, and when it was made.
+struct OutJoin {
+    join: PendingJoin,
+    born: Duration,
 }
 
 /// A key package of this device's key, as the server's bucket allows (`reserve` whole
@@ -830,7 +836,10 @@ fn send_key_package(
             if s.joins.len() == MAX_JOINS {
                 s.joins.remove(0);
             }
-            s.joins.push(pending);
+            s.joins.push(OutJoin {
+                join: pending,
+                born: now,
+            });
             s.kp_sent = now;
             fx.push(Effect::SendKeyPackage(kp));
         }
@@ -873,7 +882,6 @@ fn start_join(s: &mut MemberState, now: Duration, manual: bool, fx: &mut Vec<Eff
     s.resends = 0;
     s.bad_welcomes = 0;
     s.removal_wait = false;
-    s.joins_until = None;
     s.join_started = now;
     send_key_package(s, now, u64::from(!manual), fx);
     if from_group {
@@ -910,8 +918,9 @@ fn welcome_in(s: &mut MemberState, now: Duration, welcome: &[u8], fx: &mut Vec<E
     let mut unopened = false;
     let mut joined = None;
     let mut rest = std::mem::take(&mut s.joins).into_iter();
-    for p in rest.by_ref() {
-        match p.join_keeping(welcome, &s.group_id, &s.context) {
+    for out in rest.by_ref() {
+        let born = out.born;
+        match out.join.join_keeping(welcome, &s.group_id, &s.context) {
             Ok(group) => {
                 joined = Some(group);
                 break;
@@ -919,7 +928,7 @@ fn welcome_in(s: &mut MemberState, now: Duration, welcome: &[u8], fx: &mut Vec<E
             Err(refused) => {
                 unopened |= refused.named && refused.pending.is_some();
                 match refused.pending {
-                    Some(p) => keep.push(p),
+                    Some(join) => keep.push(OutJoin { join, born }),
                     None => spent = true,
                 }
             }
@@ -935,7 +944,6 @@ fn welcome_in(s: &mut MemberState, now: Duration, welcome: &[u8], fx: &mut Vec<E
         s.retry_at = None;
         s.bad_welcomes = 0;
         s.removal_wait = false;
-        s.joins_until = (!s.joins.is_empty()).then(|| now.saturating_add(PENDING_TTL));
         s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
         entered(s, now, fx);
         let mut buffered: Vec<_> = s.buffered.drain(..).collect();
@@ -1089,7 +1097,6 @@ fn removed_by_commit(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     s.retry_at = None;
     s.resends = MAX_RESENDS;
     s.bad_welcomes = 0;
-    s.joins_until = None;
     s.removal_wait = true;
     s.join_started = now;
     s.seen.clear();
@@ -1101,7 +1108,6 @@ fn removed(s: &mut MemberState, fx: &mut Vec<Effect>) {
     s.phase = Phase::Removed;
     s.group = None;
     s.removal_wait = false;
-    s.joins_until = None;
     s.joins.clear();
     s.pending.clear();
     s.buffered.clear();
@@ -1368,6 +1374,13 @@ fn work(s: &MemberState) -> Work {
 /// and the one deadline to arm.
 fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     let mut wake: Option<Duration> = None;
+    // Each key package out lives from its own birth, whatever joins came after it.
+    s.joins.retain(|j| now.saturating_sub(j.born) < PENDING_TTL);
+    let expiry = s
+        .joins
+        .iter()
+        .map(|j| j.born.saturating_add(PENDING_TTL))
+        .min();
     match s.phase {
         Phase::Claiming => {
             let deadline = s.join_started.saturating_add(JOIN_TIMEOUT);
@@ -1416,6 +1429,15 @@ fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
         Phase::Active => wake = settle_active(s, now, fx),
         _ => {}
     }
+    if s.phase == Phase::Joining && s.removal_wait && s.joins.is_empty() {
+        removed(s, fx);
+    }
+    if let Some(e) = expiry {
+        wake = min_of(wake, e);
+    }
+    if matches!(s.phase, Phase::Removed | Phase::Failed | Phase::Left) {
+        wake = None;
+    }
     if wake != s.armed {
         s.armed = wake;
         fx.push(Effect::Wake(wake));
@@ -1426,14 +1448,6 @@ fn settle_active(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> Op
     let mut wake: Option<Duration> = None;
     s.pending
         .retain(|p| now.saturating_sub(p.since) < PENDING_TTL);
-    if let Some(until) = s.joins_until {
-        if now >= until {
-            s.joins.clear();
-            s.joins_until = None;
-        } else {
-            wake = min_of(wake, until);
-        }
-    }
     if s.blocked_until.is_some_and(|b| now >= b) {
         s.blocked_until = None;
     }

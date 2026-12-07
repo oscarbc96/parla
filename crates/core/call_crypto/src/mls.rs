@@ -405,15 +405,17 @@ impl PendingJoin {
             .values
             .read()
             .ok()
-            .map(|values| values.clone());
+            .map(|values| StorageBackup(values.clone()));
         let staged =
             match StagedWelcome::new_from_welcome(&self.provider, &join_config(), welcome, None) {
                 Ok(staged) => staged,
                 Err(e) => {
-                    if let (Some(backup), Ok(mut values)) =
+                    if let (Some(mut backup), Ok(mut values)) =
                         (backup, self.provider.storage().values.write())
                     {
-                        *values = backup;
+                        let mut replaced =
+                            std::mem::replace(&mut *values, std::mem::take(&mut backup.0));
+                        zeroize_map(&mut replaced);
                         *restored = true;
                     }
                     return Err(invalid(e));
@@ -437,6 +439,24 @@ impl PendingJoin {
             return Err(MlsError::WrongGroup("own leaf has another identity"));
         }
         Ok(group)
+    }
+}
+
+/// A copy of the key store taken before a Welcome is tried: it holds private keys, so it is
+/// wiped when dropped (restored or not).
+struct StorageBackup(std::collections::HashMap<Vec<u8>, Vec<u8>>);
+
+impl Drop for StorageBackup {
+    fn drop(&mut self) {
+        zeroize_map(&mut self.0);
+    }
+}
+
+fn zeroize_map(map: &mut std::collections::HashMap<Vec<u8>, Vec<u8>>) {
+    use zeroize::Zeroize;
+    for (mut key, mut value) in map.drain() {
+        key.zeroize();
+        value.zeroize();
     }
 }
 

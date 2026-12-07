@@ -309,3 +309,73 @@ fn pages_of_old_commits_while_the_server_is_ahead_back_off_then_rejoin() {
     );
     assert!(hub.members[0].fetches.len() >= 2);
 }
+
+#[test]
+fn a_leftover_join_expires_on_its_own_birth_under_repeated_forced_rejoins() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.hold = true;
+    hub.join("u_bob", "de_b");
+    hub.resync(1);
+    hub.members[0].silent = true;
+    hub.release(&[0]);
+    hub.members[0].silent = false;
+    hub.advance(secs(1));
+    assert_eq!(hub.members[1].state.phase(), Phase::Active);
+    let oldest = hub.members[1].state.join_births();
+    assert_eq!(oldest.len(), 1);
+    let born = oldest[0];
+    // A hostile committer forces a rejoin every 13 s; each sends a new key package.
+    for _ in 0..6 {
+        hub.advance(secs(13));
+        if hub.members[1].state.phase() == Phase::Active {
+            hub.send(1, Input::Commits(CommitsAfter::Gone));
+        } else {
+            hub.resync(1);
+        }
+    }
+    assert!(hub.now() > born + secs(60));
+    let births = hub.members[1].state.join_births();
+    assert!(!births.is_empty());
+    assert!(
+        births.iter().all(|b| *b > born),
+        "the old join is gone: {births:?} vs {born:?}"
+    );
+}
+
+#[test]
+fn a_stray_key_package_failure_during_a_removal_wait_changes_nothing() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.hold = true;
+    hub.join("u_bob", "de_b");
+    hub.resync(1);
+    hub.release(&[0]);
+    hub.advance(secs(1));
+    hub.deliver_to_removed = true;
+    hub.roster.remove(1);
+    hub.push_roster();
+    hub.settle();
+    hub.advance(secs(2));
+    assert_eq!(hub.members[1].state.phase(), Phase::Joining);
+    let sent = hub.members[1].sent_key_packages.len();
+    let now = hub.now();
+    let fx = step(
+        &mut hub.members[1].state,
+        now,
+        Input::KeyPackageFailed(RequestFailure::Transient),
+    );
+    assert_eq!(sends(&fx), 0);
+    let fx = step(
+        &mut hub.members[1].state,
+        now + secs(60),
+        Input::KeyPackageFailed(RequestFailure::Permanent),
+    );
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::Failed(Failure::Rejected)))
+    );
+    hub.advance(JOIN_TIMEOUT + secs(1));
+    assert_eq!(hub.members[1].sent_key_packages.len(), sent);
+    assert_eq!(hub.members[1].state.phase(), Phase::Removed);
+}
