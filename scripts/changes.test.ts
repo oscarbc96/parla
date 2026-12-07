@@ -32,6 +32,12 @@ describe("classify", () => {
       expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
     }
   });
+  test("a patch-only edit under either copy of the guest page patches runs the Rust tests and the repo tests", () => {
+    for (const f of ["apps/web/call/patches/0001-frame-crypto-hook.patch", "apps/server/guest-page/patches/0001-frame-crypto-hook.patch"]) {
+      expect(classify([f]).rust, f).toBe(true);
+      expect(tasks([f]), f).toEqual(["test", "test:repo"]);
+    }
+  });
   test("catalogs and the lockfile reach both sides", () => {
     expect(classify(["crates/desktop/components/i18n/en.ftl"])).toMatchObject({ rust: true, site: true });
     expect(classify(["Cargo.lock"])).toMatchObject({ rust: true, deps: ["rust"] });

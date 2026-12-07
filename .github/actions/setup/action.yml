@@ -31,6 +31,13 @@ inputs:
       builds a subset of what another job with the same key builds (the ui
       job restores the test job's entry for its OS).
     default: "true"
+  rust-cache-web-call:
+    description: >-
+      Also cache the browser app's call module workspace (apps/web/call, built
+      by `mise run web:build` into target/web-call-wasm), keyed by its own
+      Cargo.lock. Only the web-build job needs it; other jobs leave it off so
+      their cache entries stay the same.
+    default: "false"
   vulkan:
     description: >-
       Install Mesa's software Vulkan driver (lavapipe), for the headless
@@ -200,6 +207,17 @@ runs:
           . -> target
           plugins/client -> target/build
           plugins/client -> target/test
+        cache-bin: "false"
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}
+    # The call module of the browser app is its own workspace (own Cargo.lock),
+    # built into target/web-call-wasm: a second entry keyed by that lock, so
+    # the module is not rebuilt cold each run. Same save rule as above.
+    - name: Cache Cargo (call module)
+      if: inputs.rust == 'true' && inputs.rust-cache-web-call == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.rust-cache-key }}-call
+        workspaces: apps/web/call -> ../../../target/web-call-wasm
         cache-bin: "false"
         save-if: ${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}
     # Keyed by the lock file only: the packages depend on nothing else, and

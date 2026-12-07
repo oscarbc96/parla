@@ -109,6 +109,21 @@
           "type": "toml",
           "path": "/apps/server/guest-page/Cargo.lock",
           "jsonpath": "$.package[?(@.name.value == 'native_call_guest')].version"
+        },
+        {
+          "type": "toml",
+          "path": "/apps/web/call/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'parla_protocol')].version"
+        },
+        {
+          "type": "toml",
+          "path": "/apps/web/call/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'parla_call_crypto')].version"
+        },
+        {
+          "type": "toml",
+          "path": "/apps/web/call/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'native_call_guest')].version"
         }
       ]
     },

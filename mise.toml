@@ -233,9 +233,14 @@ done
 """
 
 [tasks."web:build"]
-description = "Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client (PARLA_WEB_MODE=embedded|site, PARLA_WEB_SKIP_DENY=1 skips cargo deny; design: docs/specs/2026-12-05-web-client-design.md section 9)"
+description = "Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client, and the call module (apps/web/call, its own workspace, on the upstream videocall-client; fetched at its pinned tag) into dist/call (PARLA_WEB_MODE=embedded|site, PARLA_WEB_SKIP_DENY=1 skips cargo deny, PARLA_WEB_CALL_PROFILE=dev a debug call module; design: docs/specs/2026-12-05-web-client-design.md section 9)"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/binaryen" = "133" }
 run = "sh scripts/web/build.sh"
+
+[tasks."web:call-prepare"]
+description = "Fetch the upstream source and patch videocall-client for the browser app's call module (apps/web/call/.upstream), without building; needed once before plain cargo commands in apps/web/call"
+tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
+run = "sh scripts/web/build.sh --call-prepare"
 
 [tasks."web:serve"]
 description = "Preview: build the browser app, then run Parla Server with --features web-client on 127.0.0.1:8085 (dev tokens alice=tok1,bob=tok2, data in apps/server/target/dev-data); open http://127.0.0.1:8085/app/ (PARLA_SERVER_ADDR changes the port)"

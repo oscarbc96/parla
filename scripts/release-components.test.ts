@@ -669,6 +669,7 @@ describe("web release", () => {
     expect(wf.on.pull_request.paths).toEqual([
       ".github/workflows/release-web.yml",
       "scripts/web/release.sh",
+      "scripts/web/merge-sbom.ts",
       "mise-tasks/release/version-check",
       "mise-tasks/release/sums",
       "apps/web/version.txt",
@@ -722,6 +723,15 @@ describe("web release", () => {
     expect(run("1.2.3\n", "web-1.2.3").code).not.toBe(0);
     expect(run("", "web-v1.2.3").code).toBe(1);
   });
+  test("release:web's SBOM covers the app and the call module, merged into the one file the attestations and the server archive use", () => {
+    const sh = read("scripts/web/release.sh");
+    expect(sh).toContain("--manifest-path apps/web/Cargo.toml");
+    expect(sh).toContain("--manifest-path apps/web/call/Cargo.toml");
+    expect(sh).toContain("bun scripts/web/merge-sbom.ts");
+    // Unchanged names: the workflows and the server release read this one file.
+    expect(sh).toContain('"$out/$base.cdx.json"');
+    expect(workflow("release-web.yml")).toContain("parla-web-${{ env.VERSION }}.cdx.json");
+  });
   test("release:web packs apps/web/dist reproducibly: sorted, fixed mtime, owner 0, only the dist and the licence", () => {
     const dir = mkdtempSync(join(tmpdir(), "release-web-"));
     const dist = join(dir, "dist");
@@ -730,10 +740,22 @@ describe("web release", () => {
     writeFileSync(join(dist, "version.txt"), "1.2.3\n");
     writeFileSync(join(dist, "assets/b.js"), "b");
     writeFileSync(join(dist, "assets/a.wasm"), "a");
-    const pack = (out: string) => {
+    // The call module (apps/web/call) is part of the dist, in a folder of its own.
+    mkdirSync(join(dist, "call/assets"), { recursive: true });
+    mkdirSync(join(dist, "call/root"), { recursive: true });
+    writeFileSync(join(dist, "call/index.html"), "<html></html>");
+    writeFileSync(join(dist, "call/assets/c.wasm"), "c");
+    writeFileSync(join(dist, "call/root/mic_encoder_worklet.js"), "m");
+    // The upstream checkout the call module is built from ships the licences of its worker and worklet files.
+    const upstream = join(dir, "upstream");
+    mkdirSync(join(upstream, "neteq"), { recursive: true });
+    writeFileSync(join(upstream, "LICENSE-APACHE"), "apache text\n");
+    writeFileSync(join(upstream, "LICENSE-MIT"), "mit text\n");
+    writeFileSync(join(upstream, "neteq/LICENSE-WEBRTC"), "webrtc text\n");
+    const pack = (out: string, up: string = upstream) => {
       const p = Bun.spawnSync(["sh", join(root, "scripts/web/release.sh")], {
         cwd: root,
-        env: { ...process.env, PARLA_WEB_DIST: dist, PARLA_WEB_RELEASE_OUT: out, PARLA_WEB_RELEASE_VERSION: "1.2.3", PARLA_WEB_SKIP_SBOM: "1" },
+        env: { ...process.env, PARLA_WEB_DIST: dist, PARLA_WEB_RELEASE_OUT: out, PARLA_WEB_RELEASE_VERSION: "1.2.3", PARLA_WEB_SKIP_SBOM: "1", PARLA_WEB_CALL_UPSTREAM_DIR: up },
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -752,8 +774,14 @@ describe("web release", () => {
     const list = Bun.spawnSync(["tar", "-tzf", join(a, tgz)]).stdout.toString().split("\n").filter(Boolean).filter((n) => !n.endsWith("/"));
     expect(list).toEqual([
       "parla-web-1.2.3/LICENSE",
+      "parla-web-1.2.3/LICENSE-neteq-WebRTC",
+      "parla-web-1.2.3/LICENSE-videocall-rs-Apache-2.0",
+      "parla-web-1.2.3/LICENSE-videocall-rs-MIT",
       "parla-web-1.2.3/assets/a.wasm",
       "parla-web-1.2.3/assets/b.js",
+      "parla-web-1.2.3/call/assets/c.wasm",
+      "parla-web-1.2.3/call/index.html",
+      "parla-web-1.2.3/call/root/mic_encoder_worklet.js",
       "parla-web-1.2.3/index.html",
       "parla-web-1.2.3/version.txt",
     ]);
@@ -761,6 +789,16 @@ describe("web release", () => {
     expect(verbose).toMatch(/1980/);
     expect(verbose).toMatch(/-rw-r--r--/);
     expect(verbose).toMatch(/drwxr-xr-x/);
+    // The licence texts are the upstream's own bytes.
+    const unpacked = join(dir, "unpacked");
+    mkdirSync(unpacked);
+    Bun.spawnSync(["tar", "-xzf", join(a, tgz), "-C", unpacked]);
+    expect(readFileSync(join(unpacked, "parla-web-1.2.3/LICENSE-neteq-WebRTC"), "utf8")).toBe("webrtc text\n");
+    expect(readFileSync(join(unpacked, "parla-web-1.2.3/LICENSE-videocall-rs-MIT"), "utf8")).toBe("mit text\n");
+    // A call module without its upstream licence texts is not packed.
+    const lacking = pack(join(dir, "out-c"), join(dir, "no-upstream"));
+    expect(lacking.code).not.toBe(0);
+    expect(lacking.out).toContain("LICENSE-APACHE");
     // No dist is an error.
     const none = Bun.spawnSync(["sh", join(root, "scripts/web/release.sh")], { cwd: root, env: { ...process.env, PARLA_WEB_DIST: join(dir, "nope") }, stdout: "pipe", stderr: "pipe" });
     expect(none.exitCode).not.toBe(0);
