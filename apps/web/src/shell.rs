@@ -98,12 +98,12 @@ impl Shell {
         &self.session
     }
 
-    /// The call bar, while a call is joining or running.
     /// The huddle bar of the open conversation (only with a call port).
     pub fn huddle_bar(&self) -> Option<&Entity<HuddleBar<WebSession>>> {
         self.pane.as_ref().and_then(|p| p.huddles.as_ref())
     }
 
+    /// The call bar, while a call is joining or running.
     pub fn call_bar(&self) -> Option<&Entity<CallBar>> {
         self.call_bar.as_ref().map(|(b, _)| b)
     }

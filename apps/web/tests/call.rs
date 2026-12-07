@@ -312,8 +312,11 @@ fn without_a_port_nothing_of_a_call_is_drawn_or_armed(cx: &mut TestAppContext) {
     rig.session.read_with(cx, |s, _| {
         assert_eq!(s.call_state(), CallState::Idle);
         assert!(!s.ring_timer_armed());
-        assert!(s.state().huddles.is_empty() && s.state().ring.is_none());
+        // The header's "HUDDLE LIVE" pill still reads the live huddle, as on main.
+        assert!(s.state().huddles.contains_key(&cid("c1")));
+        assert!(s.state().ring.is_none());
     });
+    assert!(cx.debug_bounds("header-huddle-live").is_some());
 }
 
 #[gpui::test]
@@ -394,10 +397,23 @@ fn teardown_leaves_the_call_for_the_port_and_the_provider(cx: &mut TestAppContex
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
     report(&rig, cx, CallReport::Connected);
-    rig.session.update(cx, |s, cx| s.teardown(cx));
+    // Sign-out waits for the provider's leave before the tokens go.
+    let done = rig.session.update(cx, |s, cx| s.teardown(cx));
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    cx.foreground_executor().block_test(done);
+    assert_eq!(provider_left(&rig), 1);
+}
+
+#[gpui::test]
+fn an_ended_session_tells_only_the_port(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.session.update(cx, |s, cx| s.session_gone(cx));
     cx.run_until_parked();
     assert_eq!(left(&rig), vec!["c1".to_string()]);
-    assert_eq!(provider_left(&rig), 1);
+    assert_eq!(provider_left(&rig), 0);
     assert_eq!(state(&rig, cx), CallState::Idle);
 }
 
@@ -589,4 +605,57 @@ fn join_is_not_offered_on_other_huddles_during_a_call(cx: &mut TestAppContext) {
     assert_eq!(offer(&rig, cx), None);
     rig.session.update(cx, |s, cx| s.leave_call(cx));
     assert_eq!(offer(&rig, cx), Some(HuddleAction::Join));
+}
+
+#[gpui::test]
+fn a_huddle_gone_while_offline_ends_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.fake.set_huddles(Vec::new());
+    rig.fake
+        .push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
+}
+
+#[gpui::test]
+fn a_listed_huddle_keeps_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.fake.set_huddles(vec![huddle("c1")]);
+    rig.fake
+        .push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+}
+
+#[gpui::test]
+fn a_call_answered_from_a_ring_knows_its_huddle(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    // The ring comes before any update of the huddle itself.
+    rig.fake.push_event(ProviderEvent::HuddleRing {
+        conversation: cid("d1"),
+        huddle: HuddleId("h1".into()),
+        from: uid("u2"),
+    });
+    cx.run_until_parked();
+    click(cx, "ring-join");
+    report(&rig, cx, CallReport::Connected);
+    rig.fake.push_event(ProviderEvent::HuddleEnded {
+        conversation: cid("d1"),
+        id: HuddleId("other".into()),
+        ended: 10,
+    });
+    cx.run_until_parked();
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+    rig.fake.push_event(ProviderEvent::HuddleEnded {
+        conversation: cid("d1"),
+        id: HuddleId("h1".into()),
+        ended: 11,
+    });
+    cx.run_until_parked();
+    assert_eq!(state(&rig, cx), CallState::Idle);
 }

@@ -17,13 +17,14 @@ use domain::{
 use gpui::{App, Context, EventEmitter, SharedString, WeakEntity};
 use settings::SidebarSettings;
 
-use futures::StreamExt as _;
+use futures::{FutureExt as _, StreamExt as _};
 
 use crate::call::{CallId, CallReport, CallReporter, CallState, SharedPort};
 
 /// Messages asked for at a time.
 const HISTORY_PAGE: u32 = 50;
 /// Messages the timeline holds.
+const EVENT_BATCH: usize = 64;
 const WINDOW: usize = 200;
 
 /// What the session tells the window around it.
@@ -67,6 +68,9 @@ pub struct WebSession {
     handed: bool,
     /// The huddle the call joined, when the reducer knew it.
     call_huddle: Option<domain::HuddleId>,
+    /// The huddle of the ring a join is answering, read before the reducer
+    /// takes the ring (it is gone when `OpenHuddle` runs).
+    answered_ring: Option<domain::HuddleId>,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -84,15 +88,11 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
     }
 }
 
-/// Huddle and ring events: the call module's, ignored without a port.
-fn is_huddle_event(ev: &ProviderEvent) -> bool {
+/// Ring events: the call module's, ignored without a port.
+fn is_ring_event(ev: &ProviderEvent) -> bool {
     matches!(
         ev,
-        ProviderEvent::HuddleUpdated(_)
-            | ProviderEvent::HuddleEnded { .. }
-            | ProviderEvent::HuddleRing { .. }
-            | ProviderEvent::HuddleRingCancelled { .. }
-            | ProviderEvent::InHuddle { .. }
+        ProviderEvent::HuddleRing { .. } | ProviderEvent::HuddleRingCancelled { .. }
     )
 }
 
@@ -162,24 +162,35 @@ impl WebSession {
             call_id: None,
             handed: false,
             call_huddle: None,
+            answered_ring: None,
         };
         this.bootstrap(cx);
         let mut events = this.provider.events();
         cx.spawn(async move |this, cx| {
             while let Some(ev) = events.next().await {
-                let again = matches!(ev, ProviderEvent::Connected { reconnect: true });
-                let ended = matches!(ev, ProviderEvent::SessionExpired);
+                // Whatever is already waiting goes in the same update.
+                let mut batch = vec![ev];
+                while batch.len() < EVENT_BATCH
+                    && let Some(Some(more)) = events.next().now_or_never()
+                {
+                    batch.push(more);
+                }
                 let alive = this
                     .update(cx, |s, cx| {
-                        if ended {
-                            cx.emit(SessionEvent::Ended);
-                        }
-                        s.apply(Input::Provider(ev), cx);
-                        if again {
-                            // What came while the socket was away.
-                            s.bootstrap(cx);
-                            if let Some(c) = s.selected.clone() {
-                                s.fetch_history(c, None, cx);
+                        s.clock(cx);
+                        for ev in batch {
+                            let again = matches!(ev, ProviderEvent::Connected { reconnect: true });
+                            let ended = matches!(ev, ProviderEvent::SessionExpired);
+                            if ended {
+                                cx.emit(SessionEvent::Ended);
+                            }
+                            s.apply(Input::Provider(ev), cx);
+                            if again {
+                                // What came while the socket was away.
+                                s.bootstrap(cx);
+                                if let Some(c) = s.selected.clone() {
+                                    s.fetch_history(c, None, cx);
+                                }
                             }
                         }
                     })
@@ -271,36 +282,62 @@ impl WebSession {
         );
     }
 
-    fn apply(&mut self, input: Input, cx: &mut Context<Self>) {
-        if let Input::Provider(ev) = &input
-            && (is_huddle_event(ev) || matches!(ev, ProviderEvent::Connected { .. }))
-            && self.port.is_some()
-        {
-            // One wall and one monotonic read per call event, no timer.
-            let unix = components::now(cx).as_second();
-            let mono = web_time::Instant::now();
-            for e in reduce(&mut self.state, Input::Clock { unix, mono }) {
-                self.run_effect(e, cx);
-            }
-        }
-        // Huddles and rings are the call module's: without a port the web
-        // client neither shows nor tracks them.
-        if self.port.is_none() && matches!(&input, Input::Provider(ev) if is_huddle_event(ev)) {
+    /// With a port, the reducer's clock moves once per batch of provider
+    /// events: rings and typing read it, and it would go stale between the
+    /// events that carry no time of their own. No timer: it only moves with
+    /// an event.
+    fn clock(&mut self, cx: &mut Context<Self>) {
+        if self.port.is_none() {
             return;
         }
+        let unix = components::now(cx).as_second();
+        let mono = web_time::Instant::now();
+        for e in reduce(&mut self.state, Input::Clock { unix, mono }) {
+            self.run_effect(e, cx);
+        }
+    }
+
+    fn apply(&mut self, input: Input, cx: &mut Context<Self>) {
+        // Rings belong to the call module: without a port there is none (the
+        // live huddles still reach the reducer, as the header's pill reads them).
+        if self.port.is_none() && matches!(&input, Input::Provider(ev) if is_ring_event(ev)) {
+            return;
+        }
+        self.answered_ring = match &input {
+            Input::JoinHuddle(c) => self
+                .state
+                .ring
+                .as_ref()
+                .filter(|r| r.conversation == *c)
+                .map(|r| r.huddle.clone()),
+            _ => None,
+        };
         let ended = match &input {
             Input::Provider(ProviderEvent::HuddleEnded {
                 conversation, id, ..
             }) => Some((conversation.clone(), id.clone())),
             _ => None,
         };
+        let listed = matches!(&input, Input::Loaded(Ok(domain::Loaded::Huddles(_))));
         for e in reduce(&mut self.state, input) {
             self.run_effect(e, cx);
         }
+        self.answered_ring = None;
         // The huddle of the call is over: the call is too.
         if let Some((c, id)) = ended
             && self.call.active() == Some(&c)
             && self.call_huddle.as_ref().is_none_or(|h| *h == id)
+        {
+            self.finish_call(true, cx);
+        }
+        // The list of live huddles no longer has it (it ended while offline).
+        if listed
+            && let Some(c) = self.call.active().cloned()
+            && self
+                .state
+                .huddles
+                .get(&c)
+                .is_none_or(|h| self.call_huddle.as_ref().is_some_and(|id| *id != h.id))
         {
             self.finish_call(true, cx);
         }
@@ -415,13 +452,7 @@ impl WebSession {
             .huddles
             .get(&c)
             .map(|h| h.id.clone())
-            .or_else(|| {
-                self.state
-                    .ring
-                    .as_ref()
-                    .filter(|r| r.conversation == c)
-                    .map(|r| r.huddle.clone())
-            });
+            .or_else(|| self.answered_ring.take());
         self.call = CallState::Joining {
             conversation: c.clone(),
         };
@@ -557,12 +588,34 @@ impl WebSession {
         cx.notify();
     }
 
-    /// The session is going away (sign-out, an ended session): leaves the
-    /// call and drops the ring's timer. Dropping the session still lets the
-    /// port go of its call, but only this can tell the provider.
-    pub fn teardown(&mut self, cx: &mut Context<Self>) {
-        self.leave_call(cx);
+    /// Sign-out: the port lets go of the call now; the returned future tells
+    /// the provider and is awaited before the tokens go (it ends with the
+    /// request's own timeout). Dropping the session alone only frees the port.
+    pub fn teardown(&mut self, cx: &mut Context<Self>) -> futures::future::BoxFuture<'static, ()> {
+        let left = self.call.active().cloned();
+        self.leave_call_quietly(cx);
+        let p = self.provider.clone();
+        async move {
+            if let Some(c) = left
+                && let Err(e) = p.leave_huddle(&c).await
+            {
+                log::debug!("leave huddle failed: {e}");
+            }
+        }
+        .boxed()
+    }
+
+    /// The server ended the session: its tokens are dead, so only the port is
+    /// told.
+    pub fn session_gone(&mut self, cx: &mut Context<Self>) {
+        self.leave_call_quietly(cx);
+    }
+
+    fn leave_call_quietly(&mut self, cx: &mut Context<Self>) {
+        self.forget_call();
+        self.call = CallState::Idle;
         self.ring_timer = None;
+        cx.notify();
     }
 
     /// Joins the huddle or answers the ring of `c`.
