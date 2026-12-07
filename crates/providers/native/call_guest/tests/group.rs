@@ -414,3 +414,31 @@ fn garbage_on_the_socket_is_ignored() {
     let e = guest.epoch().unwrap();
     assert!(!sent_key_package(&guest.commit(e, &b64(b"junk"))).is_empty());
 }
+
+/// A Welcome that names `kp` but does not open: the last byte flipped.
+fn junk_welcome(alice: &mut CallGroup, kp: &[u8]) -> String {
+    let commit = alice.commit_add(&[kp.to_vec()]).unwrap();
+    alice.discard_commit().unwrap();
+    let mut welcome = commit.welcome.unwrap();
+    if let Some(last) = welcome.last_mut() {
+        *last ^= 0xff;
+    }
+    b64(&welcome)
+}
+
+#[test]
+fn a_junk_welcome_naming_the_key_package_is_taken_a_few_times_only() {
+    let mut alice = member();
+    let (mut guest, kp, _) = started();
+    // One junk Welcome does not cost the key package: a real one still opens.
+    assert!(guest.welcome(1, &junk_welcome(&mut alice, &kp)).is_empty());
+    assert!(secured(&welcome(&mut alice, &mut guest, &kp)));
+    // Repeated junk ends the wait: the guest is spent until Retry.
+    let mut alice = member();
+    let (mut guest, kp, _) = started();
+    for _ in 0..native_call_guest::group::MAX_BAD_WELCOMES {
+        assert!(guest.welcome(1, &junk_welcome(&mut alice, &kp)).is_empty());
+    }
+    assert!(welcome(&mut alice, &mut guest, &kp).is_empty());
+    assert!(guest.epoch().is_none());
+}

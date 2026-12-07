@@ -35,6 +35,9 @@ use crate::e2ee::{FrameKeys, KeySource};
 /// How long after admission the page waits for its first keys before it
 /// gives up on the call (it has sent nothing by then).
 pub const KEYS_WAIT: Duration = Duration::from_secs(30);
+/// Welcomes naming the waiting key package that do not open, taken before the guest stops
+/// waiting for one (anyone on the socket can send them).
+pub const MAX_BAD_WELCOMES: u8 = 3;
 /// Automatic rejoins per [`REJOIN_WINDOW`]; one of the server's five key
 /// packages a minute stays for the guest's own Retry.
 pub const AUTO_REJOINS: u8 = 4;
@@ -119,6 +122,8 @@ pub struct GuestE2ee {
     secured: bool,
     /// Times of the automatic rejoins within [`REJOIN_WINDOW`].
     rejoins: VecDeque<Duration>,
+    /// Welcomes that named the waiting key package and did not open.
+    bad_welcomes: u8,
 }
 
 impl GuestE2ee {
@@ -147,6 +152,7 @@ impl GuestE2ee {
             keys,
             secured: false,
             rejoins: VecDeque::new(),
+            bad_welcomes: 0,
         };
         Ok((session, vec![Action::Send(key_package_frame(&kp))]))
     }
@@ -207,13 +213,20 @@ impl GuestE2ee {
                 out
             }
             Err(refused) => {
-                // A Welcome for another device (an older key package of this
-                // page's) leaves this one waiting. One that named this package
-                // but is for another call or server used it up: nothing more is
-                // sent on the server's word; the page's wait for keys ends the
-                // call unless the guest retries.
+                // A Welcome for another device leaves this key package waiting.
+                // One that named it but did not open (junk anyone can send)
+                // leaves it waiting too, up to MAX_BAD_WELCOMES. One that
+                // used it up (another call or server) or the last bad one
+                // ends the wait: nothing more is sent on the server's word;
+                // the page's wait for keys ends the call unless the guest
+                // retries.
                 if let Some(p) = refused.pending {
-                    self.join = Join::Pending(Box::new(p));
+                    if refused.named {
+                        self.bad_welcomes = self.bad_welcomes.saturating_add(1);
+                    }
+                    if self.bad_welcomes < MAX_BAD_WELCOMES {
+                        self.join = Join::Pending(Box::new(p));
+                    }
                 }
                 vec![]
             }
@@ -299,6 +312,7 @@ impl GuestE2ee {
     /// package of the same identity key.
     fn new_key_package(&mut self) -> Vec<Action> {
         self.buffered.clear();
+        self.bad_welcomes = 0;
         match PendingJoin::new(&self.device, self.identity.clone()) {
             Ok((pending, kp)) => {
                 self.join = Join::Pending(Box::new(pending));
