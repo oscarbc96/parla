@@ -67,25 +67,21 @@ impl Render for SettingsPanel {
         let hairline = parla_tokens(&theme).border_subtle;
         let thumb = parla_tokens(&theme).switch_thumb;
         let l = i18n::gpui::localizer(cx);
-        let say = |id: &str| -> SharedString {
-            l.text(&i18n::LocalizedText::new("web", id))
-                .into_owned()
-                .into()
-        };
+        let say = |text: i18n::LocalizedText| -> SharedString { l.text(&text).into_owned().into() };
         let now = SettingsState::current(cx);
 
-        let heading = |id: &str| {
+        let heading = |text: i18n::LocalizedText| {
             div()
                 .text_size(metrics::FONT_SIZE_MD)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(colors.text)
-                .child(say(id))
+                .child(say(text))
         };
-        let help = |id: &str| {
+        let help = |text: i18n::LocalizedText| {
             div()
                 .text_size(metrics::FONT_SIZE_XS)
                 .text_color(subtle)
-                .child(say(id))
+                .child(say(text))
         };
         let section = |first: bool, body: Div| {
             let d = div()
@@ -110,7 +106,7 @@ impl Render for SettingsPanel {
         let mut languages = vec![act(
             segment(
                 "settings-language-system",
-                say("settings-language-system"),
+                say(i18n::LocalizedText::new("web", "settings-language-system")),
                 now.locale == LocaleSetting::System,
                 &colors,
             )
@@ -136,12 +132,18 @@ impl Render for SettingsPanel {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_4)
-                .child(heading("settings-language"))
-                .child(help("settings-language-help"))
+                .child(heading(i18n::LocalizedText::new(
+                    "web",
+                    "settings-language",
+                )))
+                .child(help(i18n::LocalizedText::new(
+                    "web",
+                    "settings-language-help",
+                )))
                 .child(
                     segmented_group(
                         "settings-language",
-                        say("settings-language"),
+                        say(i18n::LocalizedText::new("web", "settings-language")),
                         languages,
                         &colors,
                     )
@@ -155,7 +157,7 @@ impl Render for SettingsPanel {
         let mut themes_row = vec![act(
             chip(
                 "settings-theme-system",
-                say("settings-theme-system"),
+                say(i18n::LocalizedText::new("web", "settings-theme-system")),
                 following,
                 &colors,
                 parla_tokens(&theme).accent_soft_text,
@@ -199,13 +201,13 @@ impl Render for SettingsPanel {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_4)
-                .child(heading("settings-theme"))
-                .child(help("settings-theme-help"))
+                .child(heading(i18n::LocalizedText::new("web", "settings-theme")))
+                .child(help(i18n::LocalizedText::new("web", "settings-theme-help")))
                 .child(
                     div()
                         .id("settings-theme")
                         .role(gpui::Role::RadioGroup)
-                        .aria_label(say("settings-theme"))
+                        .aria_label(say(i18n::LocalizedText::new("web", "settings-theme")))
                         .flex()
                         .flex_wrap()
                         .gap(metrics::SPACE_3)
@@ -214,7 +216,7 @@ impl Render for SettingsPanel {
         );
 
         // Notifications: what the settings model has; nothing is delivered yet.
-        let level = |id: &'static str, text: &str, value: DesktopNotifications| {
+        let level = |id: &'static str, text: i18n::LocalizedText, value: DesktopNotifications| {
             act(
                 segment(id, say(text), now.notifications.desktop == value, &colors),
                 move |_, cx| SettingsState::update(cx, |s| s.notifications.desktop = value),
@@ -224,7 +226,10 @@ impl Render for SettingsPanel {
         let preview = act(
             switch("settings-notify-preview", preview_on, &colors, thumb)
                 .role(gpui::Role::Switch)
-                .aria_label(say("settings-notify-preview"))
+                .aria_label(say(i18n::LocalizedText::new(
+                    "web",
+                    "settings-notify-preview",
+                )))
                 .aria_toggled(if preview_on {
                     gpui::Toggled::True
                 } else {
@@ -242,26 +247,32 @@ impl Render for SettingsPanel {
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_4)
-                .child(heading("settings-notifications"))
-                .child(help("settings-notifications-help"))
+                .child(heading(i18n::LocalizedText::new(
+                    "web",
+                    "settings-notifications",
+                )))
+                .child(help(i18n::LocalizedText::new(
+                    "web",
+                    "settings-notifications-help",
+                )))
                 .child(
                     segmented_group(
                         "settings-notify",
-                        say("settings-notifications"),
+                        say(i18n::LocalizedText::new("web", "settings-notifications")),
                         [
                             level(
                                 "settings-notify-all",
-                                "settings-notify-all",
+                                i18n::LocalizedText::new("web", "settings-notify-all"),
                                 DesktopNotifications::All,
                             ),
                             level(
                                 "settings-notify-mentions",
-                                "settings-notify-mentions",
+                                i18n::LocalizedText::new("web", "settings-notify-mentions"),
                                 DesktopNotifications::Mentions,
                             ),
                             level(
                                 "settings-notify-none",
-                                "settings-notify-none",
+                                i18n::LocalizedText::new("web", "settings-notify-none"),
                                 DesktopNotifications::None,
                             ),
                         ],
@@ -271,8 +282,11 @@ impl Render for SettingsPanel {
                     .flex_wrap(),
                 )
                 .child(settings_row(
-                    say("settings-notify-preview"),
-                    Some(say("settings-notify-preview-help")),
+                    say(i18n::LocalizedText::new("web", "settings-notify-preview")),
+                    Some(say(i18n::LocalizedText::new(
+                        "web",
+                        "settings-notify-preview-help",
+                    ))),
                     preview,
                     &colors,
                     subtle,
@@ -282,7 +296,7 @@ impl Render for SettingsPanel {
         let this = cx.entity();
         let close = button(
             "settings-close",
-            say("settings-close"),
+            say(i18n::LocalizedText::new("web", "settings-close")),
             ButtonKind::Primary,
             true,
             &colors,
@@ -294,8 +308,8 @@ impl Render for SettingsPanel {
         let on_close = cx.entity();
         Dialog::new(cx)
             .open(true)
-            .title(say("settings"))
-            .description(say("settings-kept-here"))
+            .title(say(i18n::LocalizedText::new("web", "settings")))
+            .description(say(i18n::LocalizedText::new("web", "settings-kept-here")))
             .width(metrics::LAYOUT_DIALOG_LG)
             .body(
                 div()

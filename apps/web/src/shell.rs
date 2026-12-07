@@ -295,7 +295,8 @@ impl Render for Shell {
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ShellEvent::SignOut)));
         let open_settings = button(
             "open-settings",
-            say("settings"),
+            l.text(&i18n::LocalizedText::new("web", "settings"))
+                .into_owned(),
             ButtonKind::Secondary,
             true,
             &colors,
