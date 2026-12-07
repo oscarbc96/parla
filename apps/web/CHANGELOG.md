@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.2](https://github.com/oscarbc96/parla/compare/web-v0.0.1...web-v0.0.2) (2026-12-07)
+
+
+### Features
+
+* **web:** change language, theme and notification settings ([#376](https://github.com/oscarbc96/parla/issues/376)) ([683a58c](https://github.com/oscarbc96/parla/commit/683a58c3455c19835ff5c8acb7812919282ef044))
+* **web:** host webinars and share guest links from the browser ([#372](https://github.com/oscarbc96/parla/issues/372)) ([3fcd1ad](https://github.com/oscarbc96/parla/commit/3fcd1ad7d9c99270883130b2405e6551916b2abf))
+* **web:** join and start calls from the browser ([#363](https://github.com/oscarbc96/parla/issues/363)) ([b12f79e](https://github.com/oscarbc96/parla/commit/b12f79e4d06bb2b253fff0b8bff115c13839c6b2))
+
+
+### Fixes
+
+* **server:** load guest call scripts only from the server's own files ([#368](https://github.com/oscarbc96/parla/issues/368)) ([ece5d57](https://github.com/oscarbc96/parla/commit/ece5d57a5127b1dff4b8289cae6121356279e518))
+
 ## 0.0.1 (2026-12-07)
 
 
