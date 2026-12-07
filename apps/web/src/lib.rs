@@ -20,7 +20,7 @@ mod sign_in;
 mod boot;
 
 pub use address::{AddressError, normalise_server_address};
-pub use call::{CallPort, CallReport, CallReporter, CallState, SharedPort};
+pub use call::{CallId, CallPort, CallReport, CallReporter, CallState, SharedPort};
 pub use callback::Callback;
 pub use config::{BootConfig, BootError, Mode};
 pub use root::{Resume, RootEvent, Started, Starter, WebRoot};

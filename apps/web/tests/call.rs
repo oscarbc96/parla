@@ -10,12 +10,14 @@ use domain::{
     Capabilities, ChatProvider, ConversationKind, Huddle, HuddleId, ProviderEvent, RelayCallJoin,
 };
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use parla_web::{CallPort, CallReport, CallReporter, CallState, Shell, WebSession};
+use parla_web::{CallId, CallPort, CallReport, CallReporter, CallState, Route, Shell, WebSession};
 
 #[derive(Default)]
 struct FakePort {
-    joins: RefCell<Vec<(String, RelayCallJoin)>>,
+    joins: RefCell<Vec<(String, RelayCallJoin, CallId)>>,
     leaves: RefCell<Vec<String>>,
+    mics: RefCell<Vec<bool>>,
+    cameras: RefCell<Vec<bool>>,
     reporter: RefCell<Option<CallReporter>>,
 }
 
@@ -23,16 +25,20 @@ impl CallPort for FakePort {
     fn bind(&self, reporter: CallReporter) {
         *self.reporter.borrow_mut() = Some(reporter);
     }
-    fn join(&self, conversation: &domain::ConversationId, join: RelayCallJoin) {
+    fn join(&self, conversation: &domain::ConversationId, join: RelayCallJoin, call: CallId) {
         self.joins
             .borrow_mut()
-            .push((conversation.0.to_string(), join));
+            .push((conversation.0.to_string(), join, call));
     }
     fn leave(&self, conversation: &domain::ConversationId) {
         self.leaves.borrow_mut().push(conversation.0.to_string());
     }
-    fn set_mic(&self, _: bool) {}
-    fn set_camera(&self, _: bool) {}
+    fn set_mic(&self, on: bool) {
+        self.mics.borrow_mut().push(on);
+    }
+    fn set_camera(&self, on: bool) {
+        self.cameras.borrow_mut().push(on);
+    }
 }
 
 fn huddle(c: &str) -> Huddle {
@@ -47,16 +53,15 @@ fn huddle(c: &str) -> Huddle {
     }
 }
 
-fn fake(with_caps: bool) -> Arc<FakeProvider> {
-    let mut p = FakeProvider::new("w1", uid("u1"));
-    if with_caps {
-        p = p.with_capabilities(Capabilities {
-            huddles: true,
-            relay_calls: true,
-            call_e2ee: true,
-            ..Capabilities::default()
-        });
-    }
+/// The provider has the call capabilities whether or not a port is installed:
+/// only the port decides what the web client offers.
+fn fake() -> Arc<FakeProvider> {
+    let p = FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
+        huddles: true,
+        relay_calls: true,
+        call_e2ee: true,
+        ..Capabilities::default()
+    });
     p.add_member(member("u1", "Ana"));
     p.add_member(member("u2", "Ben"));
     p.add_conversation(conv("c1", "general"));
@@ -81,7 +86,7 @@ fn rig(cx: &mut TestAppContext, with_port: bool) -> (Rig, &mut VisualTestContext
         components::init(cx);
         i18n::gpui::add_catalog(cx, parla_web::catalog());
     });
-    let fake = fake(with_port);
+    let fake = fake();
     let port = Rc::new(FakePort::default());
     let provider: Arc<dyn ChatProvider> = fake.clone();
     let p: Option<Rc<dyn CallPort>> = with_port.then(|| port.clone() as Rc<dyn CallPort>);
@@ -111,6 +116,61 @@ fn ring(rig: &Rig, cx: &mut VisualTestContext) {
         from: uid("u2"),
     });
     cx.run_until_parked();
+}
+
+/// The id of the call the port was last handed.
+fn last_call(rig: &Rig) -> CallId {
+    rig.port.joins.borrow().last().expect("a join").2
+}
+
+fn report_for(rig: &Rig, cx: &mut VisualTestContext, call: CallId, r: CallReport) {
+    let reporter = rig.port.reporter.borrow().clone().expect("bound");
+    cx.update(|_, cx| reporter.report(call, r, cx));
+    cx.run_until_parked();
+}
+
+fn report(rig: &Rig, cx: &mut VisualTestContext, r: CallReport) {
+    report_for(rig, cx, last_call(rig), r);
+}
+
+fn live(rig: &Rig, cx: &mut VisualTestContext, c: &str) {
+    rig.fake.push_event(ProviderEvent::HuddleUpdated(huddle(c)));
+    cx.run_until_parked();
+}
+
+fn open_c1(rig: &Rig, cx: &mut VisualTestContext) {
+    rig.shell.update(cx, |s, cx| {
+        s.set_route(
+            &Route::Conversation {
+                ws: "w1".into(),
+                conv: "c1".into(),
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+}
+
+fn join_c1(rig: &Rig, cx: &mut VisualTestContext) {
+    live(rig, cx, "c1");
+    rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+}
+
+fn left(rig: &Rig) -> Vec<String> {
+    rig.port.leaves.borrow().clone()
+}
+
+fn provider_left(rig: &Rig) -> usize {
+    rig.fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::LeaveHuddle(_)))
+        .count()
+}
+
+fn state(rig: &Rig, cx: &mut VisualTestContext) -> CallState {
+    rig.session.read_with(cx, |s, _| s.call_state())
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -164,9 +224,7 @@ fn join_asks_the_provider_and_hands_the_join_to_the_port(cx: &mut TestAppContext
         assert!(matches!(s.call_state(), CallState::Joining { .. }))
     });
     // The port reports the call is up.
-    let r = rig.port.reporter.borrow().clone().expect("bound");
-    cx.update(|_, cx| r.report(CallReport::Connected, cx));
-    cx.run_until_parked();
+    report(&rig, cx, CallReport::Connected);
     rig.session.read_with(cx, |s, _| {
         assert!(matches!(s.call_state(), CallState::InCall { .. }))
     });
@@ -178,9 +236,7 @@ fn leave_tells_port_and_provider(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     ring(&rig, cx);
     click(cx, "ring-join");
-    let r = rig.port.reporter.borrow().clone().expect("bound");
-    cx.update(|_, cx| r.report(CallReport::Connected, cx));
-    cx.run_until_parked();
+    report(&rig, cx, CallReport::Connected);
     rig.session.update(cx, |s, cx| s.leave_call(cx));
     cx.run_until_parked();
     assert_eq!(*rig.port.leaves.borrow(), vec!["d1".to_string()]);
@@ -222,9 +278,7 @@ fn no_timer_while_idle(cx: &mut TestAppContext) {
     cx.run_until_parked();
     rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
     cx.run_until_parked();
-    let r = rig.port.reporter.borrow().clone().expect("bound");
-    cx.update(|_, cx| r.report(CallReport::Connected, cx));
-    cx.run_until_parked();
+    report(&rig, cx, CallReport::Connected);
     cx.update(|_, _| {});
     assert_eq!(bar(&rig, cx), Some(true));
     // Left: nothing runs.
@@ -237,14 +291,29 @@ fn no_timer_while_idle(cx: &mut TestAppContext) {
 #[gpui::test]
 fn without_a_port_call_capabilities_stay_off(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, false);
+    // The provider has them (see `fake`); the port is what turns them on.
+    assert!(rig.fake.capabilities().huddles && rig.fake.capabilities().relay_calls);
     rig.session.read_with(cx, |s, _| {
         let c = &s.state().caps;
         assert!(!c.huddles && !c.relay_calls && !c.call_e2ee && !c.call_surface);
     });
+}
+
+#[gpui::test]
+fn without_a_port_nothing_of_a_call_is_drawn_or_armed(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, false);
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
     ring(&rig, cx);
     assert!(cx.debug_bounds("ring-banner").is_none());
-    rig.session
-        .read_with(cx, |s, _| assert_eq!(s.call_state(), CallState::Idle));
+    assert!(cx.debug_bounds("huddle-bar").is_none());
+    assert!(cx.debug_bounds("huddle-join").is_none());
+    assert!(rig.shell.read_with(cx, |s, _| s.huddle_bar().is_none()));
+    rig.session.read_with(cx, |s, _| {
+        assert_eq!(s.call_state(), CallState::Idle);
+        assert!(!s.ring_timer_armed());
+        assert!(s.state().huddles.is_empty() && s.state().ring.is_none());
+    });
 }
 
 #[gpui::test]
@@ -266,4 +335,258 @@ fn an_unanswered_ring_times_out(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("ring-banner").is_none());
     assert!(!rig.session.read_with(cx, |s, _| s.ring_timer_armed()));
+}
+
+#[gpui::test]
+fn the_huddle_bar_and_its_timer_exist_only_with_a_port(cx: &mut TestAppContext) {
+    let (with, cx) = rig(cx, true);
+    open_c1(&with, cx);
+    assert!(with.shell.read_with(cx, |s, _| s.huddle_bar().is_some()));
+    // No live huddle: nothing drawn and no timer.
+    assert_eq!(
+        with.shell
+            .read_with(cx, |s, cx| s.huddle_bar().map(|b| b.read(cx).timer_armed())),
+        Some(false)
+    );
+    live(&with, cx, "c1");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("huddle-bar").is_some());
+    assert_eq!(
+        with.shell
+            .read_with(cx, |s, cx| s.huddle_bar().map(|b| b.read(cx).timer_armed())),
+        Some(true)
+    );
+}
+
+#[gpui::test]
+fn a_huddle_ending_mid_call_tells_the_port_and_the_provider(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.fake.push_event(ProviderEvent::HuddleEnded {
+        conversation: cid("c1"),
+        id: HuddleId("h1".into()),
+        ended: 10,
+    });
+    cx.run_until_parked();
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
+    assert_eq!(provider_left(&rig), 1);
+}
+
+#[gpui::test]
+fn another_huddle_ending_does_not_end_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.fake.push_event(ProviderEvent::HuddleEnded {
+        conversation: cid("c1"),
+        id: HuddleId("other".into()),
+        ended: 10,
+    });
+    cx.run_until_parked();
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+    assert!(left(&rig).is_empty());
+}
+
+#[gpui::test]
+fn teardown_leaves_the_call_for_the_port_and_the_provider(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    rig.session.update(cx, |s, cx| s.teardown(cx));
+    cx.run_until_parked();
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
+    assert_eq!(provider_left(&rig), 1);
+    assert_eq!(state(&rig, cx), CallState::Idle);
+}
+
+#[gpui::test]
+fn dropping_the_session_mid_call_still_tells_the_port(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let fake = fake();
+    let port = Rc::new(FakePort::default());
+    let (provider, p): (Arc<dyn ChatProvider>, Rc<dyn CallPort>) = (fake.clone(), port.clone());
+    let session = cx.new(|cx| WebSession::start_with_port(provider, Some(p), cx));
+    cx.run_until_parked();
+    fake.push_event(ProviderEvent::Connected { reconnect: false });
+    fake.push_event(ProviderEvent::HuddleUpdated(huddle("c1")));
+    cx.run_until_parked();
+    session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    assert_eq!(port.joins.borrow().len(), 1);
+    drop(session);
+    cx.update(|_| {});
+    cx.run_until_parked();
+    assert_eq!(*port.leaves.borrow(), vec!["c1".to_string()]);
+}
+
+#[gpui::test]
+fn the_provider_listing_huddles_on_connect_is_read(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    // A listed huddle shows; a reconnect with an empty list drops the ended one.
+    rig.fake.set_huddles(vec![huddle("c1")]);
+    rig.fake
+        .push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    rig.session.read_with(cx, |s, _| {
+        assert!(s.state().huddles.contains_key(&cid("c1")))
+    });
+    rig.fake.set_huddles(Vec::new());
+    rig.fake
+        .push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    rig.session
+        .read_with(cx, |s, _| assert!(s.state().huddles.is_empty()));
+}
+
+#[gpui::test]
+fn a_late_report_of_an_old_call_is_ignored(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    let old = last_call(&rig);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    live(&rig, cx, "d1");
+    rig.session.update(cx, |s, cx| s.join(cid("d1"), cx));
+    cx.run_until_parked();
+    assert_ne!(old, last_call(&rig));
+    report_for(&rig, cx, old, CallReport::Connected);
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+    report_for(&rig, cx, old, CallReport::Ended);
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+    report(&rig, cx, CallReport::Connected);
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+}
+
+#[gpui::test]
+fn leave_and_rejoin_before_the_answer_joins_the_port_once(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    // Join, leave and join again with no answer in between.
+    rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    assert_eq!(rig.port.joins.borrow().len(), 1);
+    // The port never got the first call, so it is not told to leave it.
+    assert!(left(&rig).is_empty());
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+}
+
+#[gpui::test]
+fn leaving_while_the_join_is_pending_does_not_reach_the_port(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert!(rig.port.joins.borrow().is_empty());
+    assert!(left(&rig).is_empty());
+    assert_eq!(state(&rig, cx), CallState::Idle);
+}
+
+#[gpui::test]
+fn a_refused_join_fails_the_call_with_the_join_message(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    rig.fake.fail_next(
+        domain::test_support::Op::RelayCallJoin,
+        domain::ProviderError::Network("no".into()),
+    );
+    open_c1(&rig, cx);
+    rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        state(&rig, cx),
+        CallState::Failed {
+            conversation: cid("c1"),
+            interrupted: false
+        }
+    );
+    assert!(rig.port.joins.borrow().is_empty());
+    assert!(cx.debug_bounds("call-failed").is_some());
+    // Dismissing it never reaches the port, which never had the call.
+    click(cx, "call-dismiss");
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    assert!(left(&rig).is_empty());
+}
+
+#[gpui::test]
+fn a_failure_mid_call_is_an_interruption_and_leaves_the_provider(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    report(&rig, cx, CallReport::Failed("boom".into()));
+    assert_eq!(
+        state(&rig, cx),
+        CallState::Failed {
+            conversation: cid("c1"),
+            interrupted: true
+        }
+    );
+    assert_eq!(provider_left(&rig), 1);
+    // Dismissing tells the port, which had the call.
+    open_c1(&rig, cx);
+    click(cx, "call-dismiss");
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
+    assert_eq!(state(&rig, cx), CallState::Idle);
+}
+
+#[gpui::test]
+fn the_port_ending_the_call_goes_idle_and_leaves_the_provider(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    report(&rig, cx, CallReport::Ended);
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    assert_eq!(provider_left(&rig), 1);
+    // The port ended it itself: it is not told again.
+    assert!(left(&rig).is_empty());
+}
+
+#[gpui::test]
+fn a_second_ring_during_a_call_does_not_replace_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    ring(&rig, cx);
+    assert!(cx.debug_bounds("ring-banner").is_none());
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+    assert_eq!(rig.port.joins.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn mic_and_camera_toggles_reach_the_port(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    // Not in the call yet: nothing to toggle.
+    rig.session.update(cx, |s, cx| s.toggle_mic(cx));
+    assert!(rig.port.mics.borrow().is_empty());
+    report(&rig, cx, CallReport::Connected);
+    rig.session.update(cx, |s, cx| {
+        s.toggle_mic(cx);
+        s.toggle_mic(cx);
+        s.toggle_camera(cx);
+    });
+    assert_eq!(*rig.port.mics.borrow(), vec![false, true]);
+    assert_eq!(*rig.port.cameras.borrow(), vec![true]);
+}
+
+#[gpui::test]
+fn join_is_not_offered_on_other_huddles_during_a_call(cx: &mut TestAppContext) {
+    use components::{HuddleAction, huddle_action};
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "d1");
+    let offer = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.session
+            .read_with(cx, |s, cx| huddle_action(s, &cid("d1"), cx))
+    };
+    assert_eq!(offer(&rig, cx), Some(HuddleAction::Join));
+    join_c1(&rig, cx);
+    assert_eq!(offer(&rig, cx), None);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    assert_eq!(offer(&rig, cx), Some(HuddleAction::Join));
 }

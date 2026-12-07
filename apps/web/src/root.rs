@@ -352,8 +352,17 @@ impl WebRoot {
         cx.notify();
     }
 
+    /// Leaves a running call before the session goes away.
+    fn end_call(&self, cx: &mut Context<Self>) {
+        if let Phase::Shell(shell) = &self.phase {
+            let session = shell.read(cx).session().clone();
+            session.update(cx, |s, cx| s.teardown(cx));
+        }
+    }
+
     /// The server ended the running session: the dead tokens go, as at start.
     fn session_ended(&mut self, cx: &mut Context<Self>) {
+        self.end_call(cx);
         let Some(ws) = self.workspace.take() else {
             return;
         };
@@ -373,6 +382,7 @@ impl WebRoot {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.end_call(cx);
         let Some(ws) = self.workspace.take() else {
             return;
         };

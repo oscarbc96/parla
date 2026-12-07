@@ -11,6 +11,11 @@ use gpui::{App, WeakEntity};
 
 use crate::session::WebSession;
 
+/// One call of the session. Each join gets a new id, and a report names the
+/// call it is about, so a late report of an old call cannot touch a new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CallId(pub(crate) u64);
+
 /// What the call module does for the session. It runs in the page, so it is
 /// not `Send`.
 pub trait CallPort {
@@ -18,8 +23,9 @@ pub trait CallPort {
     /// progress.
     fn bind(&self, reporter: CallReporter);
     /// Joins the call of `conversation` with the join the provider issued.
-    /// The port reports [`CallReport::Connected`] when media flows.
-    fn join(&self, conversation: &ConversationId, join: RelayCallJoin);
+    /// The port reports [`CallReport::Connected`] (with `call`) when media
+    /// flows.
+    fn join(&self, conversation: &ConversationId, join: RelayCallJoin, call: CallId);
     /// Leaves the call of `conversation`.
     fn leave(&self, conversation: &ConversationId);
     fn set_mic(&self, on: bool);
@@ -36,7 +42,8 @@ pub enum CallReport {
     Connected,
     /// The call ended on the port's side (the relay closed it for good).
     Ended,
-    /// The call could not start or broke.
+    /// The call could not start or broke. The text is for the port's own
+    /// logs; the session shows a fixed message.
     Failed(String),
 }
 
@@ -45,8 +52,11 @@ pub enum CallReport {
 pub struct CallReporter(pub(crate) WeakEntity<WebSession>);
 
 impl CallReporter {
-    pub fn report(&self, report: CallReport, cx: &mut App) {
-        self.0.update(cx, |s, cx| s.call_reported(report, cx)).ok();
+    /// Reports on `call`; a report of a call that is over is ignored.
+    pub fn report(&self, call: CallId, report: CallReport, cx: &mut App) {
+        self.0
+            .update(cx, |s, cx| s.call_reported(call, report, cx))
+            .ok();
     }
 }
 
@@ -72,6 +82,8 @@ pub enum CallState {
     /// The join or the call failed; the bar offers to dismiss it.
     Failed {
         conversation: ConversationId,
+        /// The call was up and broke (not a join that never started).
+        interrupted: bool,
     },
 }
 

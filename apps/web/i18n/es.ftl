@@ -16,4 +16,5 @@ start-failed = Parla no pudo conectar con el servidor. Tu sesión se conserva.
 try-again = Reintentar
 conversation-not-found = Esa conversación no existe, o no eres miembro de ella.
 call-failed = La llamada no pudo empezar.
+call-interrupted = La llamada se interrumpió.
 call-dismiss = Cerrar

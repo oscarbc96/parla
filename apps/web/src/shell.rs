@@ -33,7 +33,7 @@ struct Pane {
     timeline: Entity<Timeline<WebSession>>,
     composer: Entity<Composer<WebSession>>,
     /// Draws nothing where the conversation has no live huddle.
-    huddles: Entity<HuddleBar<WebSession>>,
+    huddles: Option<Entity<HuddleBar<WebSession>>>,
     _subs: Vec<Subscription>,
 }
 
@@ -99,6 +99,11 @@ impl Shell {
     }
 
     /// The call bar, while a call is joining or running.
+    /// The huddle bar of the open conversation (only with a call port).
+    pub fn huddle_bar(&self) -> Option<&Entity<HuddleBar<WebSession>>> {
+        self.pane.as_ref().and_then(|p| p.huddles.as_ref())
+    }
+
     pub fn call_bar(&self) -> Option<&Entity<CallBar>> {
         self.call_bar.as_ref().map(|(b, _)| b)
     }
@@ -198,7 +203,11 @@ impl Shell {
         let session = self.session.clone();
         let timeline = cx.new(|cx| Timeline::new(session.clone(), c.clone(), clock, cx));
         let composer = cx.new(|cx| Composer::new(session.clone(), c.clone(), cx));
-        let huddles = cx.new(|cx| HuddleBar::new(session.clone(), c.clone(), cx));
+        // Without a call port there is nothing to join: no bar, no timer.
+        let huddles = session
+            .read(cx)
+            .has_port()
+            .then(|| cx.new(|cx| HuddleBar::new(session.clone(), c.clone(), cx)));
         let mut subs = Vec::new();
         let (s, followed) = (session.clone(), timeline.clone());
         subs.push(
@@ -285,7 +294,7 @@ impl Shell {
                     .into_any_element(),
             );
         }
-        let CallState::Failed { .. } = self.session.read(cx).call_state() else {
+        let CallState::Failed { interrupted, .. } = self.session.read(cx).call_state() else {
             return None;
         };
         let session = self.session.clone();
@@ -300,7 +309,11 @@ impl Shell {
                 .py(themes::metrics::SPACE_3)
                 .text_size(themes::metrics::FONT_SIZE_SM)
                 .text_color(colors.text)
-                .child(div().flex_1().child(say("call-failed")))
+                .child(div().flex_1().child(say(if interrupted {
+                    "call-interrupted"
+                } else {
+                    "call-failed"
+                })))
                 .child(
                     button(
                         "call-dismiss",
@@ -309,6 +322,7 @@ impl Shell {
                         true,
                         &colors,
                     )
+                    .debug_selector(|| "call-dismiss".to_string())
                     .on_click(move |_, _, cx| session.update(cx, |s, cx| s.leave_call(cx))),
                 )
                 .into_any_element(),
@@ -374,7 +388,7 @@ impl Render for Shell {
                 });
                 main.children(header)
                     .children(call)
-                    .child(p.huddles.clone())
+                    .children(p.huddles.clone())
                     .child(div().flex_1().min_h_0().child(p.timeline.clone()))
                     .child(p.composer.clone())
             }

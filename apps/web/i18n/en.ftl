@@ -1,4 +1,4 @@
-# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-dismiss
+# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
@@ -17,4 +17,5 @@ start-failed = Parla could not reach the server. Your session is kept.
 try-again = Try again
 conversation-not-found = That conversation does not exist, or you are not a member of it.
 call-failed = The call could not start.
+call-interrupted = The call was interrupted.
 call-dismiss = Close

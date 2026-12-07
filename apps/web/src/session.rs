@@ -19,7 +19,7 @@ use settings::SidebarSettings;
 
 use futures::StreamExt as _;
 
-use crate::call::{CallReport, CallReporter, CallState, SharedPort};
+use crate::call::{CallId, CallReport, CallReporter, CallState, SharedPort};
 
 /// Messages asked for at a time.
 const HISTORY_PAGE: u32 = 50;
@@ -58,6 +58,15 @@ pub struct WebSession {
     call: CallState,
     /// The one-shot for the ring's deadline; exists only while it rings.
     ring_timer: Option<gpui::Task<()>>,
+    /// The last call id handed out; each join gets the next.
+    last_call: u64,
+    /// The call the state above is about; a stale report or join answer names
+    /// another and is dropped.
+    call_id: Option<CallId>,
+    /// The port was handed the call (so it is the port's to leave).
+    handed: bool,
+    /// The huddle the call joined, when the reducer knew it.
+    call_huddle: Option<domain::HuddleId>,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -73,6 +82,18 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         call_e2ee: port && p.call_e2ee,
         ..Capabilities::default()
     }
+}
+
+/// Huddle and ring events: the call module's, ignored without a port.
+fn is_huddle_event(ev: &ProviderEvent) -> bool {
+    matches!(
+        ev,
+        ProviderEvent::HuddleUpdated(_)
+            | ProviderEvent::HuddleEnded { .. }
+            | ProviderEvent::HuddleRing { .. }
+            | ProviderEvent::HuddleRingCancelled { .. }
+            | ProviderEvent::InHuddle { .. }
+    )
 }
 
 fn client_id() -> ClientMsgId {
@@ -95,6 +116,14 @@ fn now_pair(cx: &App) -> (MessageTs, i64) {
 }
 
 impl EventEmitter<SessionEvent> for WebSession {}
+
+impl Drop for WebSession {
+    /// A backstop for the port only: the provider cannot be told from here
+    /// (see `teardown`).
+    fn drop(&mut self) {
+        self.forget_call();
+    }
+}
 
 impl WebSession {
     /// Starts on `provider`: reads the bootstrap and follows its events.
@@ -129,6 +158,10 @@ impl WebSession {
             port,
             call: CallState::Idle,
             ring_timer: None,
+            last_call: 0,
+            call_id: None,
+            handed: false,
+            call_huddle: None,
         };
         this.bootstrap(cx);
         let mut events = this.provider.events();
@@ -239,28 +272,37 @@ impl WebSession {
     }
 
     fn apply(&mut self, input: Input, cx: &mut Context<Self>) {
-        // One wall and one monotonic read per batch of provider events, no timer.
-        if matches!(input, Input::Provider(_)) {
+        if let Input::Provider(ev) = &input
+            && (is_huddle_event(ev) || matches!(ev, ProviderEvent::Connected { .. }))
+            && self.port.is_some()
+        {
+            // One wall and one monotonic read per call event, no timer.
             let unix = components::now(cx).as_second();
             let mono = web_time::Instant::now();
             for e in reduce(&mut self.state, Input::Clock { unix, mono }) {
                 self.run_effect(e, cx);
             }
         }
+        // Huddles and rings are the call module's: without a port the web
+        // client neither shows nor tracks them.
+        if self.port.is_none() && matches!(&input, Input::Provider(ev) if is_huddle_event(ev)) {
+            return;
+        }
         let ended = match &input {
-            Input::Provider(ProviderEvent::HuddleEnded { conversation, .. }) => {
-                Some(conversation.clone())
-            }
+            Input::Provider(ProviderEvent::HuddleEnded {
+                conversation, id, ..
+            }) => Some((conversation.clone(), id.clone())),
             _ => None,
         };
         for e in reduce(&mut self.state, input) {
             self.run_effect(e, cx);
         }
         // The huddle of the call is over: the call is too.
-        if let Some(c) = ended
+        if let Some((c, id)) = ended
             && self.call.active() == Some(&c)
+            && self.call_huddle.as_ref().is_none_or(|h| *h == id)
         {
-            self.finish_call(cx);
+            self.finish_call(true, cx);
         }
         cx.notify();
     }
@@ -337,6 +379,18 @@ impl WebSession {
                 .detach();
             }
             Effect::StopRing { .. } => self.ring_timer = None,
+            Effect::Load(domain::Load::Huddles) => {
+                let p = self.provider.clone();
+                cx.spawn(async move |this, cx| {
+                    let r = p
+                        .huddles()
+                        .await
+                        .map(domain::Loaded::Huddles)
+                        .map_err(|e| (domain::Load::Huddles, e));
+                    this.update(cx, |s, cx| s.apply(Input::Loaded(r), cx)).ok();
+                })
+                .detach();
+            }
             Effect::OpenHuddle { conversation } => self.open_call(conversation, cx),
             // The rest has no view yet (persistence, threads, notifications).
             _ => {}
@@ -348,12 +402,26 @@ impl WebSession {
         let Some(port) = self.port.clone() else {
             return;
         };
-        if matches!(
-            self.call,
-            CallState::Joining { .. } | CallState::InCall { .. }
-        ) {
+        if self.call.active().is_some() {
             return;
         }
+        // A failed call still held by the port is let go first.
+        self.forget_call();
+        self.last_call += 1;
+        let id = CallId(self.last_call);
+        self.call_id = Some(id);
+        self.call_huddle = self
+            .state
+            .huddles
+            .get(&c)
+            .map(|h| h.id.clone())
+            .or_else(|| {
+                self.state
+                    .ring
+                    .as_ref()
+                    .filter(|r| r.conversation == c)
+                    .map(|r| r.huddle.clone())
+            });
         self.call = CallState::Joining {
             conversation: c.clone(),
         };
@@ -362,15 +430,22 @@ impl WebSession {
         cx.spawn(async move |this, cx| {
             let r = p.relay_call_join(&c).await;
             this.update(cx, |s, cx| {
-                // Left or ended meanwhile: the join is not wanted any more.
-                if s.call.active() != Some(&c) {
+                // Left, ended or replaced meanwhile: the join is not wanted.
+                if s.call_id != Some(id) || s.call.active() != Some(&c) {
                     return;
                 }
                 match r {
-                    Ok(join) => port.join(&c, join),
+                    Ok(join) => {
+                        s.handed = true;
+                        port.join(&c, join, id);
+                    }
                     Err(e) => {
-                        log::warn!("the call join was refused: {e}");
-                        s.call = CallState::Failed { conversation: c };
+                        log::debug!("the call join was refused: {e}");
+                        log::warn!("the call join was refused");
+                        s.call = CallState::Failed {
+                            conversation: c,
+                            interrupted: false,
+                        };
                         cx.notify();
                     }
                 }
@@ -380,8 +455,16 @@ impl WebSession {
         .detach();
     }
 
-    /// What the call port reports.
-    pub(crate) fn call_reported(&mut self, report: CallReport, cx: &mut Context<Self>) {
+    /// What the call port reports about `call`.
+    pub(crate) fn call_reported(
+        &mut self,
+        call: CallId,
+        report: CallReport,
+        cx: &mut Context<Self>,
+    ) {
+        if self.call_id != Some(call) {
+            return;
+        }
         let Some(c) = self.call.active().cloned() else {
             return;
         };
@@ -397,11 +480,17 @@ impl WebSession {
                     cx.notify();
                 }
             }
-            CallReport::Ended => self.finish_call(cx),
-            CallReport::Failed(e) => {
-                log::warn!("the call failed: {e}");
+            // The port ended it itself: it is not told again.
+            CallReport::Ended => self.finish_call(false, cx),
+            CallReport::Failed(_) => {
+                // The text is the port's own; it is not logged here.
+                log::warn!("the call failed");
+                let interrupted = matches!(self.call, CallState::InCall { .. });
                 self.tell_provider_left(&c, cx);
-                self.call = CallState::Failed { conversation: c };
+                self.call = CallState::Failed {
+                    conversation: c,
+                    interrupted,
+                };
                 cx.notify();
             }
         }
@@ -417,35 +506,63 @@ impl WebSession {
         .detach();
     }
 
-    /// The call is over on the port's side (or its huddle ended): tells the
-    /// provider and goes idle.
-    fn finish_call(&mut self, cx: &mut Context<Self>) {
+    /// The conversation of the call, while the port holds one for it.
+    fn held_conversation(&self) -> Option<&ConversationId> {
+        match &self.call {
+            CallState::Joining { conversation }
+            | CallState::InCall { conversation, .. }
+            | CallState::Failed { conversation, .. } => Some(conversation),
+            _ => None,
+        }
+    }
+
+    /// Lets the port go of a call it was handed, once.
+    fn forget_call(&mut self) {
+        if self.handed
+            && let (Some(port), Some(c)) = (&self.port, self.held_conversation())
+        {
+            port.leave(c);
+        }
+        self.handed = false;
+        self.call_id = None;
+        self.call_huddle = None;
+    }
+
+    /// The call is over on the port's side or its huddle ended: tells the
+    /// provider (and the port, unless it ended the call itself) and goes idle.
+    fn finish_call(&mut self, tell_port: bool, cx: &mut Context<Self>) {
         if let Some(c) = self.call.active().cloned() {
+            if !tell_port {
+                self.handed = false;
+            }
+            self.forget_call();
             self.tell_provider_left(&c, cx);
         }
         self.call = CallState::Idle;
         cx.notify();
     }
 
-    /// Leaves the call (or dismisses a failed one): tells the port and the
-    /// provider.
+    /// Leaves the call (or dismisses a failed one): tells the port, if it was
+    /// handed the call, and the provider.
     pub fn leave_call(&mut self, cx: &mut Context<Self>) {
         match self.call.clone() {
             CallState::Joining { conversation } | CallState::InCall { conversation, .. } => {
-                if let Some(port) = &self.port {
-                    port.leave(&conversation);
-                }
+                self.forget_call();
                 self.tell_provider_left(&conversation, cx);
             }
-            CallState::Failed { conversation } => {
-                if let Some(port) = &self.port {
-                    port.leave(&conversation);
-                }
-            }
+            CallState::Failed { .. } => self.forget_call(),
             _ => return,
         }
         self.call = CallState::Idle;
         cx.notify();
+    }
+
+    /// The session is going away (sign-out, an ended session): leaves the
+    /// call and drops the ring's timer. Dropping the session still lets the
+    /// port go of its call, but only this can tell the provider.
+    pub fn teardown(&mut self, cx: &mut Context<Self>) {
+        self.leave_call(cx);
+        self.ring_timer = None;
     }
 
     /// Joins the huddle or answers the ring of `c`.
@@ -486,6 +603,11 @@ impl WebSession {
             },
             _ => self.call.clone(),
         }
+    }
+
+    /// A call port is installed.
+    pub fn has_port(&self) -> bool {
+        self.port.is_some()
     }
 
     /// The ring's deadline timer is armed (tests).
@@ -755,9 +877,10 @@ impl components::HuddleSource for WebSession {
     fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.join(c, cx));
     }
-    // A huddle is joined where it runs; starting one is not offered yet.
-    fn in_call_here(&self, c: &ConversationId, _: &App) -> bool {
-        self.call.active() == Some(c)
+    // A huddle is joined where it runs; starting one is not offered yet. While
+    // a call runs (or joins) no other Join is offered: one call at a time.
+    fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
+        self.call.active().is_some()
     }
 }
 
