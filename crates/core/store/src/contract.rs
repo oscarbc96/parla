@@ -16,6 +16,144 @@ fn ws(id: &str) -> WorkspaceKey {
     WorkspaceKey::new("fake", id)
 }
 
+// Every case is an `async fn` over the store under test and never blocks, so
+// any executor can drive it. These macros name the cases for a test crate; the
+// crate picks the executor and builds the store with an (async) factory.
+//
+//   contract_tests!(#[tokio::test], make);                      // async test fns
+//   contract_tests!(#[wasm_bindgen_test], make);                // browser
+//   contract_tests!(#[test], run = futures::executor::block_on, make);
+//
+// `make` is `async fn() -> S` where `&*S` coerces to `&dyn Store`.
+
+/// Calls `$cb!{ $($pre)* ; case, case, ... }` with every store case name.
+#[macro_export]
+macro_rules! contract_cases {
+    ($cb:path, $($pre:tt)*) => {
+        $cb! { $($pre)* ;
+        channel_window_hides_unbroadcast_replies,
+        thread_returns_root_then_replies_ascending,
+        thread_ignores_unrelated_messages_and_keeps_limit,
+        replace_message_updates_in_place,
+        replace_without_client_msg_id_keeps_the_stored_one,
+        reactions_replace_whole_set,
+        thread_summary_updates_root,
+        gaps_add_and_close_split,
+        latest_all_lists_each_conversation,
+        latest_all_ignores_unbroadcast_replies,
+        outbox_round_trip_ordered,
+        drafts_put_and_blank_deletes,
+        search_finds_plain_text,
+        edit_updates_search_text,
+        message_lookup_by_ts,
+        messages_by_ids_keep_order_skip_missing_and_chunk,
+        equivalent_timestamps_are_one_message,
+        drafts_keep_the_latest_edit_time,
+        drafts_treat_equal_thread_timestamps_as_one,
+        sidebar_collapsed_round_trip_and_expand_deletes,
+        last_open_round_trip_replace_and_clear,
+        wipe_removes_one_workspace_only,
+        local_schedules_round_trip_ordered,
+        local_notify_prefs_round_trip_and_default_deletes,
+        local_notify_extras_round_trip_and_default_deletes,
+        local_starred_round_trip_and_unstar_deletes,
+        messages_after_ascending_excludes_replies,
+        recent_emoji_most_recent_first_capped,
+        search_filtered_by_author_conversation_and_dates,
+        search_filtered_empty_text_lists_newest,
+        search_filtered_sorts_by_time,
+        search_filtered_has_file,
+        wipe_clears_local_schedules_and_recent_emoji,
+        local_reminders_round_trip_and_wipe,
+        user_groups_replace_whole_set_per_workspace_and_wipe,
+        conversation_files_newest_first,
+        conversation_files_pages_are_bounded,
+        conversation_files_ties_never_skip,
+        unparsable_ts_messages_stay_distinct,
+        read_marker_at_latest_clears_stored_counts,
+        thread_mentions_survive_a_reload_and_a_read_marker,
+        read_marker_below_latest_keeps_stored_counts,
+        mark_unread_survives_a_reload,
+        jumped_page_below_history_records_the_hole,
+        jumped_page_above_history_records_the_hole,
+        contiguous_jumped_page_records_no_gap,
+        newer_pages_move_then_close_the_hole,
+        live_post_unread_survives_a_reload,
+        deleted_unread_mention_is_gone_after_a_reload
+        }
+    };
+}
+
+/// Calls `$cb!{ $($pre)* ; case, ... }` with every vector-index case name.
+#[macro_export]
+macro_rules! vector_contract_cases {
+    ($cb:path, $($pre:tt)*) => {
+        $cb! { $($pre)* ;
+        vectors_round_trip_newest_first,
+        vectors_model_change_rebuilds,
+        vectors_pending_resumes_after_a_cursor,
+        vectors_cap_bounds_the_index,
+        vectors_cap_holds_after_deletes_reputs_and_clear,
+        vectors_follow_edits_and_deletes,
+        vectors_clear_removes_one_workspace
+        }
+    };
+}
+
+/// One test per store case. See the module notes for the three forms.
+#[macro_export]
+macro_rules! contract_tests {
+    (#[$attr:meta], $make:expr) => {
+        $crate::contract_cases!($crate::__contract_gen, @async $attr, store, $make);
+    };
+    (#[$attr:meta], run = $run:expr, $make:expr) => {
+        $crate::contract_cases!($crate::__contract_gen, @sync $attr, store, $run, $make);
+    };
+}
+
+/// One test per vector-index case; the store under test is also the index.
+#[macro_export]
+macro_rules! vector_contract_tests {
+    (#[$attr:meta], $make:expr) => {
+        $crate::vector_contract_cases!($crate::__contract_gen, @async $attr, vectors, $make);
+    };
+    (#[$attr:meta], run = $run:expr, $make:expr) => {
+        $crate::vector_contract_cases!($crate::__contract_gen, @sync $attr, vectors, $run, $make);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __contract_gen {
+    (@async $attr:meta, $kind:ident, $make:expr ; $($name:ident),* $(,)?) => {$(
+        #[$attr]
+        async fn $name() {
+            let s = ($make)().await;
+            $crate::__contract_call!($kind, $name, s).await;
+        }
+    )*};
+    (@sync $attr:meta, $kind:ident, $run:expr, $make:expr ; $($name:ident),* $(,)?) => {$(
+        #[$attr]
+        fn $name() {
+            ($run)(async {
+                let s = ($make)().await;
+                $crate::__contract_call!($kind, $name, s).await;
+            });
+        }
+    )*};
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __contract_call {
+    (store, $name:ident, $s:ident) => {
+        $crate::contract::$name(&*$s)
+    };
+    (vectors, $name:ident, $s:ident) => {
+        $crate::contract::$name(&*$s, &*$s)
+    };
+}
+
 async fn put(s: &dyn Store, w: &WorkspaceKey, c: &str, messages: Vec<Message>) {
     s.apply(
         w,
