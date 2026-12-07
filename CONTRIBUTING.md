@@ -123,12 +123,12 @@ The shell has no provider wiring yet.
 Screenshots of the browser app (evidence for UI changes in `apps/web`): run
 `mise run web:build`, then `mise run web:shots`. It writes PNGs to
 `target/web-shots/` (never commit them): `sign-in-*` and `unsupported-*`, and
-from a fixture server `signed-in-*` (channel list, history and composer), each in light and dark at
-1280x800.
+from a fixture server `signed-in-*` (channel list, history and composer) and `signed-in-composer-*`
+(a typed message), each in light and dark at 1280x800.
 The fixture server is a local Parla Server binary (`PARLA_SERVER_BIN`, else
 `apps/server/target/{debug,release}/parla-server`; build one in `apps/server`
 once, the `web-client` feature is not needed) started on a free loopback port
-with an empty temp data directory and two dev tokens, so it seeds its demo
+with an empty data directory under `target/web-shots/` and a minimal environment (no `PARLA_SERVER_*` from your shell) and two dev tokens, so it seeds its demo
 workspace (alice, bob, carol; `general`, `random`, `leads`). The script adds a
 few messages to `general` through the API, then seeds the tab's
 `sessionStorage` over the browser protocol the way the app stores a session

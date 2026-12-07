@@ -66,6 +66,22 @@ export const fixtureMessages: FixtureMessage[] = [
   { as: "bob", text: "Will do. Anything else for the agenda?" },
 ];
 
+/** Text typed into the composer for the composer shot. */
+export const composerText = "Sounds good, I will review the notes before it ships.";
+
+/** Variables a fixture server may inherit; every other one (notably PARLA_SERVER_*) is dropped. */
+export const INHERITED_ENV = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "USER"] as const;
+
+/** The fixture server's environment: a few neutral variables plus what the run sets, nothing else. */
+export function fixtureEnv(parent: Record<string, string | undefined>, set: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const k of INHERITED_ENV) {
+    const v = parent[k];
+    if (v !== undefined) env[k] = v;
+  }
+  return { ...env, ...set };
+}
+
 export const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",

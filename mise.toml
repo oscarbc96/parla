@@ -577,6 +577,6 @@ description = "Rewrite apps/web/inputs.sha256, the hash of every input of the br
 run = "bun scripts/web-input-stamp.ts"
 
 [tasks."web:shots"]
-description = "Headless Chrome screenshots of the browser app into target/web-shots: sign-in and unsupported browser, and signed-in channel list, history and composer from a local fixture server (PARLA_SERVER_BIN, else apps/server/target/{debug,release}/parla-server), light and dark; run web:build first"
+description = "Headless Chrome screenshots of the browser app into target/web-shots: sign-in and unsupported browser, and signed-in channel list, history, composer and typed message from a local fixture server (PARLA_SERVER_BIN, else apps/server/target/{debug,release}/parla-server), light and dark; run web:build first"
 depends = ["web:build"]
 run = "bun scripts/web-shots.ts"

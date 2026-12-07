@@ -6,11 +6,11 @@
 // WebGPU and WebGL shows, light and dark.
 //
 // Signed in (a fixture server): a local Parla Server started with two dev
-// tokens (alice, bob) on an empty temp data directory, which seeds its demo
+// tokens (alice, bob), a minimal environment and an empty data directory under target/web-shots, which seeds its demo
 // workspace (alice, bob, carol; general, random, leads). The script adds a few
 // messages to general through the public API, then opens the app with the
 // session seeded into sessionStorage the way the app stores it (no form, no
-// test-only route), and captures the channel list, history and composer, light and dark. The page is the worktree's
+// test-only route), and captures the channel list, history and composer, and a typed message, light and dark. The page is the worktree's
 // apps/web/dist, handed to Chrome for /app/ requests (so the shots always show
 // the dist you just built, not what the server binary embedded); everything
 // else (API, events) goes to the server. The server binary is
@@ -18,14 +18,15 @@
 // need not embed the web client). Message times are the run's clock and the
 // ids are random: the layout is the same from run to run, the clock text is not.
 import { mkdirSync, existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   DEV_TOKENS,
   contentType,
   devTokensEnv,
   distPath,
+  composerText,
   fillIndex,
+  fixtureEnv,
   fixtureMessages,
   seedScript,
   settled,
@@ -39,6 +40,30 @@ const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/M
 if (!existsSync(join(dist, "index.html"))) throw new Error("run `mise run web:build` first");
 if (!existsSync(chrome)) throw new Error(`Chrome not found at ${chrome}; set CHROME`);
 mkdirSync(out, { recursive: true });
+
+// Cleanup: every step guarded so one failure does not skip the rest; also run on SIGINT/SIGTERM.
+const cleanups: Array<() => unknown> = [];
+let cleaning: Promise<void> | null = null;
+function cleanup(): Promise<void> {
+  return (cleaning ??= (async () => {
+    for (const step of cleanups.splice(0).reverse()) {
+      try {
+        await step();
+      } catch {}
+    }
+  })());
+}
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => void cleanup().finally(() => process.exit(sig === "SIGINT" ? 130 : 143)));
+}
+const withTimeout = <T>(p: Promise<T>, ms: number, what: string): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${what}: timed out after ${ms} ms`)), ms);
+    p.then(
+      (v) => (clearTimeout(t), resolve(v)),
+      (e) => (clearTimeout(t), reject(e)),
+    );
+  });
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -54,6 +79,8 @@ const server = Bun.serve({
     return new Response(Bun.file(join(dist, path)), { headers: { "content-type": contentType(path) } });
   },
 });
+
+cleanups.push(() => server.stop(true));
 
 // Chrome DevTools protocol over one WebSocket: emulate the colour scheme and
 // the language, hide WebGPU and WebGL from the page for the unsupported shot,
@@ -74,35 +101,84 @@ const proc = Bun.spawn(
   ],
   { stdout: "ignore", stderr: "pipe" },
 );
-const endpoint = await (async () => {
-  const reader = proc.stderr.getReader();
-  let text = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) throw new Error("Chrome exited: " + text);
-    text += new TextDecoder().decode(value);
-    const m = text.match(/DevTools listening on (ws:\/\/\S+)/);
-    if (m) return m[1];
-  }
-})();
-const browser = new WebSocket(endpoint);
-await new Promise((r) => (browser.onopen = r));
+cleanups.push(() => proc.kill());
+
 let nextId = 1;
-const waiting = new Map<number, (v: any) => void>();
+type Pending = { method: string; resolve: (v: any) => void; reject: (e: Error) => void; timer: Timer };
+const waiting = new Map<number, Pending>();
 const events = new Set<(m: any) => void>();
-browser.onmessage = (e) => {
-  const m = JSON.parse(String(e.data));
-  if (m.id !== undefined) waiting.get(m.id)?.(m);
-  else for (const f of events) f(m);
+let browser: WebSocket;
+const failAll = (why: string) => {
+  for (const [id, p] of waiting) {
+    clearTimeout(p.timer);
+    p.reject(new Error(`${p.method}: ${why}`));
+    waiting.delete(id);
+  }
 };
 const send = (method: string, params: object = {}, sessionId?: string) =>
   new Promise<any>((resolve, reject) => {
     const id = nextId++;
-    waiting.set(id, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
-    browser.send(JSON.stringify({ id, method, params, sessionId }));
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      reject(new Error(`${method}: no answer from Chrome in 30 s`));
+    }, 30_000);
+    waiting.set(id, { method, resolve, reject, timer });
+    try {
+      browser.send(JSON.stringify({ id, method, params, sessionId }));
+    } catch (e) {
+      clearTimeout(timer);
+      waiting.delete(id);
+      reject(e as Error);
+    }
   });
 
-type Page = { at: (m: string, p?: object) => Promise<any>; close: () => Promise<void> };
+async function connectChrome() {
+  const endpoint = await withTimeout(
+    (async () => {
+      const reader = proc.stderr.getReader();
+      let text = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("Chrome exited: " + text);
+        text += new TextDecoder().decode(value);
+        const m = text.match(/DevTools listening on (ws:\/\/\S+)/);
+        if (m) return m[1]!;
+      }
+    })(),
+    30_000,
+    "Chrome DevTools endpoint",
+  );
+  browser = new WebSocket(endpoint);
+  cleanups.push(() => browser.close());
+  await withTimeout(
+    new Promise<void>((resolve, reject) => {
+      browser.onopen = () => resolve();
+      browser.onerror = () => reject(new Error("the DevTools socket failed to open"));
+    }),
+    30_000,
+    "DevTools socket",
+  );
+  browser.onerror = () => failAll("the DevTools socket failed");
+  browser.onclose = () => failAll("the DevTools socket closed");
+  browser.onmessage = (e) => {
+    const m = JSON.parse(String(e.data));
+    if (m.id !== undefined) {
+      const p = waiting.get(m.id);
+      if (!p) return;
+      waiting.delete(m.id);
+      clearTimeout(p.timer);
+      if (m.error) p.reject(new Error(`${p.method}: ${m.error.message}`));
+      else p.resolve(m.result);
+    } else for (const f of events) f(m);
+  };
+}
+
+type Page = {
+  at: (m: string, p?: object) => Promise<any>;
+  /** Listens to this tab's events only; removed when the tab closes. */
+  on: (f: (m: any) => void) => void;
+  close: () => Promise<void>;
+};
 
 /** A tab at 1280x800 with the colour scheme and language emulated. */
 async function openTab(scheme: "light" | "dark"): Promise<Page> {
@@ -115,7 +191,23 @@ async function openTab(scheme: "light" | "dark"): Promise<Page> {
   await at("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
   await at("Emulation.setUserAgentOverride", { userAgent: "Chrome", acceptLanguage: "en-US" });
   await at("Page.enable");
-  return { at, close: () => send("Target.closeTarget", { targetId }) };
+  const mine = new Set<(m: any) => void>();
+  const on = (f: (m: any) => void) => {
+    const g = (m: any) => {
+      if (m.sessionId === sessionId) f(m);
+    };
+    mine.add(g);
+    events.add(g);
+  };
+  return {
+    at,
+    on,
+    close: async () => {
+      for (const g of mine) events.delete(g);
+      mine.clear();
+      await send("Target.closeTarget", { targetId });
+    },
+  };
 }
 
 async function save(page: Page, name: string) {
@@ -159,7 +251,10 @@ async function signedOutShot(name: string, scheme: "light" | "dark", supported: 
 
 const serverBin = (() => {
   const given = process.env.PARLA_SERVER_BIN;
-  if (given) return existsSync(given) ? given : null;
+  if (given) {
+    if (!existsSync(given)) throw new Error(`PARLA_SERVER_BIN is set but the path is missing: ${given}`);
+    return given;
+  }
   for (const profile of ["debug", "release"]) {
     const p = join(root, "apps/server/target", profile, "parla-server");
     if (existsSync(p)) return p;
@@ -176,47 +271,66 @@ async function freePort(): Promise<number> {
 
 type Fixture = { origin: string; token: string; workspace: string; general: string; entries: Record<string, string> };
 
-/** Starts the fixture server and seeds the conversation; `stop` ends it. */
-async function startFixture(): Promise<{ fixture: Fixture; stop: () => void }> {
+/**
+ * Starts the fixture server and seeds the conversation; `stop` ends it. It gets a
+ * minimal environment, never the caller's: an exported PARLA_SERVER_CONFIG or a
+ * storage URL must not point the fixture at a real store.
+ */
+async function startFixture(): Promise<{ fixture: Fixture; stop: () => Promise<void> }> {
   if (!serverBin) {
     throw new Error(
       "no Parla Server binary: set PARLA_SERVER_BIN, or build one (`cargo build -p parla_server` in apps/server; the web-client feature is not needed)",
     );
   }
-  const data = mkdtempSync(join(tmpdir(), "parla-web-shots-"));
+  const data = mkdtempSync(join(out, "fixture-"));
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const proc = Bun.spawn([serverBin], {
     cwd: data,
-    env: {
-      ...process.env,
+    env: fixtureEnv(process.env, {
       PARLA_SERVER_DEV_TOKENS: devTokensEnv(),
       PARLA_SERVER_DATA_DIR: join(data, "data"),
       PARLA_SERVER_ADDR: `127.0.0.1:${port}`,
       PARLA_SERVER_PUBLIC_URL: origin,
       PARLA_SERVER_LOG_LEVEL: "warn",
-    },
+    }),
     stdout: "ignore",
-    stderr: "ignore",
+    stderr: "pipe",
   });
-  const stop = () => {
-    proc.kill();
+  let stderr = "";
+  void (async () => {
+    const dec = new TextDecoder();
+    try {
+      for await (const chunk of proc.stderr) stderr = (stderr + dec.decode(chunk)).slice(-2000);
+    } catch {}
+  })();
+  let exited: number | null = null;
+  void proc.exited.then((code) => (exited = code));
+  const stop = async () => {
+    try {
+      proc.kill();
+      const done = await Promise.race([proc.exited.then(() => true), Bun.sleep(5000).then(() => false)]);
+      if (!done) proc.kill("SIGKILL");
+    } catch {}
     rmSync(data, { recursive: true, force: true });
   };
+  cleanups.push(stop);
   try {
     const call = async (token: string, path: string, init: RequestInit = {}) => {
       const r = await fetch(origin + path, {
         ...init,
+        signal: AbortSignal.timeout(15_000),
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       });
       if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
       return r.json() as Promise<any>;
     };
-    // Ready when the server answers (it opens its store first); bounded.
+    // Ready when the server answers (it opens its store first); bounded, and it must stay up.
     const ready = Date.now() + 30_000;
     for (;;) {
-      if (await fetch(origin + "/.well-known/parla").then((r) => r.ok, () => false)) break;
-      if (Date.now() > ready) throw new Error("the fixture server did not start");
+      if (exited !== null) throw new Error(`the fixture server exited (${exited}) before it was ready: ${stderr.trim()}`);
+      if (await fetch(origin + "/.well-known/parla", { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)) break;
+      if (Date.now() > ready) throw new Error(`the fixture server did not start: ${stderr.trim()}`);
       await Bun.sleep(100);
     }
     const token = DEV_TOKENS.alice;
@@ -234,7 +348,7 @@ async function startFixture(): Promise<{ fixture: Fixture; stop: () => void }> {
     const entries = storageEntries({ address: origin, session, token });
     return { fixture: { origin, token, workspace, general, entries }, stop };
   } catch (e) {
-    stop();
+    await stop();
     throw e;
   }
 }
@@ -256,19 +370,19 @@ async function openSignedIn(f: Fixture, scheme: "light" | "dark"): Promise<Page>
     }
     if (m.method === "Network.loadingFinished" && asked.has(m.params.requestId)) historyDone = true;
   };
-  events.add(watch);
+  page.on(watch);
   // A panic in the app stops its window drawing: fail with its message instead of
   // capturing the loader.
   let panic: string | null = null;
   await page.at("Runtime.enable");
-  events.add((m) => {
+  page.on((m) => {
     if (m.method !== "Runtime.consoleAPICalled") return;
     const text = m.params.args.map((a: any) => a.value ?? a.description ?? "").join(" ");
     if (text.includes("panicked at")) panic ??= text.split("\n").slice(0, 2).join(" ").slice(0, 300);
   });
   if (process.env.WEB_SHOTS_DEBUG) {
     await page.at("Log.enable");
-    events.add((m) => {
+    page.on((m) => {
       if (m.method === "Runtime.consoleAPICalled") console.log("console:", m.params.args.map((a: any) => a.value ?? a.description).join(" ").slice(0, 400));
       if (m.method === "Log.entryAdded") console.log("log:", m.params.entry.text, m.params.entry.url ?? "");
       if (m.method === "Network.requestWillBeSent") console.log("req:", m.params.request.method, m.params.request.url);
@@ -297,7 +411,7 @@ async function openSignedIn(f: Fixture, scheme: "light" | "dark"): Promise<Page>
       })
       .catch(() => {});
   };
-  events.add(serve);
+  page.on(serve);
   await page.at("Page.addScriptToEvaluateOnNewDocument", { source: seedScript(f.entries) });
   await page.at("Page.navigate", { url: `${f.origin}/app/#/w/${f.workspace}/c/${f.general}` });
 
@@ -335,22 +449,34 @@ async function signedInShots(f: Fixture) {
   for (const scheme of ["light", "dark"] as const) {
     const list = await openSignedIn(f, scheme);
     await save(list, `signed-in-${scheme}`);
+    // GPUI on the web takes input through a hidden textarea, once the document has focus.
+    await list.at("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await list.at("Page.bringToFront");
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await list.at("Input.dispatchMouseEvent", { type, x: 780, y: 724, button: "left", clickCount: 1 });
+    }
+    await Bun.sleep(300);
+    for (const ch of composerText) {
+      await list.at("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch });
+      await list.at("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
+    }
+    await Bun.sleep(500);
+    await settle(list, Date.now() + 30_000, async (why) => {
+      throw new Error(`signed-in ${scheme} composer: ${why}`);
+    });
+    await save(list, `signed-in-composer-${scheme}`);
     await list.close();
   }
 }
 
-let stopFixture: (() => void) | null = null;
 try {
+  await connectChrome();
   await signedOutShot("sign-in-light", "light", true);
   await signedOutShot("sign-in-dark", "dark", true);
   await signedOutShot("unsupported-dark", "dark", false);
   await signedOutShot("unsupported-light", "light", false);
   const started = await startFixture();
-  stopFixture = started.stop;
   await signedInShots(started.fixture);
 } finally {
-  stopFixture?.();
-  browser.close();
-  proc.kill();
-  server.stop();
+  await cleanup();
 }
