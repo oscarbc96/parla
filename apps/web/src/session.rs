@@ -77,6 +77,12 @@ pub struct WebSession {
     call_remote: Option<Arc<str>>,
     /// Where the call's guest link is.
     guest_link: crate::call::GuestLink,
+    /// The made guest link, held for the copy click (a secret: never logged,
+    /// wiped on drop, dropped with the call).
+    guest_secret: Option<domain::SecretText>,
+    /// The user may make guest links in the call: not an attendee of a
+    /// webinar (only its host does).
+    may_invite: bool,
     /// The huddle of the ring a join is answering, read before the reducer
     /// takes the ring (it is gone when `OpenHuddle` runs).
     answered_ring: Option<domain::HuddleId>,
@@ -95,6 +101,7 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         call_e2ee: port && p.call_e2ee,
         // Webinars are relay calls with a stage: they need the same module.
         call_webinars: port && p.call_webinars && p.relay_calls && p.call_e2ee,
+        call_guests: port && p.call_guests && p.relay_calls && p.call_e2ee,
         ..Capabilities::default()
     }
 }
@@ -177,6 +184,8 @@ impl WebSession {
             call_huddle: None,
             call_remote: None,
             guest_link: crate::call::GuestLink::Idle,
+            guest_secret: None,
+            may_invite: false,
             answered_ring: None,
         };
         this.bootstrap(cx);
@@ -483,11 +492,20 @@ impl WebSession {
             this.update(cx, |s, cx| {
                 // Left, ended or replaced meanwhile: the join is not wanted.
                 if s.call_id != Some(id) || s.call.active() != Some(&c) {
+                    // The provider made it (the start or join took effect
+                    // there): say we are not in it, unless a newer call is
+                    // already in this conversation.
+                    if r.is_ok() && s.call.active() != Some(&c) {
+                        s.tell_provider_left(&c, cx);
+                    }
                     return;
                 }
                 match r {
                     Ok(join) => {
                         s.call_remote = Some(join.call_id.clone());
+                        // In a webinar only the host makes guest links.
+                        s.may_invite =
+                            join.signals.is_none() || join.role == domain::CallRole::Host;
                         s.handed = true;
                         port.join(&c, join, id);
                     }
@@ -680,6 +698,8 @@ impl WebSession {
         self.call_huddle = None;
         self.call_remote = None;
         self.guest_link = crate::call::GuestLink::Idle;
+        self.guest_secret = None;
+        self.may_invite = false;
         self.call_video.clear();
         self.stage_rect = None;
     }
@@ -753,7 +773,15 @@ impl WebSession {
         self.apply(Input::DeclineRing, cx);
     }
 
+    /// "Copied" does not outlast the next thing done in the call.
+    fn settle_guest_link(&mut self) {
+        if self.guest_link == crate::call::GuestLink::Copied {
+            self.guest_link = crate::call::GuestLink::Ready;
+        }
+    }
+
     pub fn toggle_mic(&mut self, cx: &mut Context<Self>) {
+        self.settle_guest_link();
         if let CallState::InCall { mic, .. } = &mut self.call {
             *mic = !*mic;
             if let Some(p) = &self.port {
@@ -764,6 +792,7 @@ impl WebSession {
     }
 
     pub fn toggle_camera(&mut self, cx: &mut Context<Self>) {
+        self.settle_guest_link();
         if let CallState::InCall { camera, .. } = &mut self.call {
             *camera = !*camera;
             if let Some(p) = &self.port {
@@ -796,11 +825,12 @@ impl WebSession {
             && self.call.active().is_none()
             && self.state.ring.is_none()
             && !self.state.huddles.contains_key(c)
-            && self
-                .state
-                .conversations
-                .get(c)
-                .is_some_and(|c| c.kind == domain::ConversationKind::Channel)
+            && self.state.conversations.get(c).is_some_and(|c| {
+                matches!(
+                    c.kind,
+                    domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel
+                )
+            })
     }
 
     /// Starts a webinar in `c` and joins it as its host.
@@ -810,18 +840,30 @@ impl WebSession {
         }
     }
 
-    /// A guest link can be made for the call the user is in.
+    /// A guest link can be made for the call the user is in: the provider
+    /// has them, the call runs and the user may invite (a webinar's host, or
+    /// anyone in a meeting).
     pub fn can_share_guest_link(&self) -> bool {
-        self.caps.call_webinars
+        self.caps.call_guests
+            && self.may_invite
             && self.call_remote.is_some()
             && matches!(self.call, CallState::InCall { .. })
     }
 
-    /// Asks the provider for a guest link of the call and copies it to the
-    /// clipboard. One request at a time.
+    /// The made guest link is held in memory (tests).
+    pub fn holds_guest_link(&self) -> bool {
+        self.guest_secret.is_some()
+    }
+
+    /// Asks the provider for a guest link of the call and holds it for the
+    /// copy click: the browser only writes the clipboard inside a click, not
+    /// after a network wait. One request at a time.
     pub fn create_guest_link(&mut self, cx: &mut Context<Self>) {
         use crate::call::GuestLink;
-        if !self.can_share_guest_link() || self.guest_link == GuestLink::Creating {
+        if !self.can_share_guest_link()
+            || matches!(self.guest_link, GuestLink::Creating)
+            || self.guest_secret.is_some()
+        {
             return;
         }
         let (Some(c), Some(call), id) = (
@@ -843,8 +885,8 @@ impl WebSession {
                 }
                 s.guest_link = match r {
                     Ok(url) => {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                        GuestLink::Copied
+                        s.guest_secret = Some(domain::SecretText::new(url));
+                        GuestLink::Ready
                     }
                     Err(e) => {
                         log::debug!("the guest link was refused: {e}");
@@ -857,6 +899,56 @@ impl WebSession {
             .ok();
         })
         .detach();
+    }
+
+    /// Copies the held guest link to the clipboard. Synchronous, so it runs
+    /// inside the click that asked for it.
+    pub fn copy_guest_link(&mut self, cx: &mut Context<Self>) {
+        use crate::call::GuestLink;
+        if let Some(link) = &self.guest_secret
+            && matches!(self.guest_link, GuestLink::Ready | GuestLink::Copied)
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.expose().to_string()));
+            self.guest_link = GuestLink::Copied;
+            cx.notify();
+        }
+    }
+
+    /// The guest link button's press: copies a made link, else makes one.
+    pub fn press_guest_link(&mut self, cx: &mut Context<Self>) {
+        if self.guest_secret.is_some() {
+            self.copy_guest_link(cx);
+        } else {
+            self.create_guest_link(cx);
+        }
+    }
+
+    /// The guest link button for the call bar of `c`: only in the
+    /// conversation of the call.
+    pub fn guest_link_control(
+        &self,
+        c: &ConversationId,
+        say: &dyn Fn(&str) -> String,
+    ) -> Option<components::GuestLinkControl> {
+        use crate::call::GuestLink;
+        if !self.can_share_guest_link() || self.call.active() != Some(c) {
+            return None;
+        }
+        let (label, note, failed) = match self.guest_link {
+            GuestLink::Idle => ("guest-link-create", None, false),
+            GuestLink::Creating => ("guest-link-create", Some("guest-link-creating"), false),
+            GuestLink::Ready => ("guest-link", Some("guest-link-ready"), false),
+            GuestLink::Copied => ("guest-link", Some("guest-link-copied"), false),
+            GuestLink::Failed => ("guest-link-create", Some("guest-link-failed"), true),
+        };
+        Some(components::GuestLinkControl {
+            label: say(label).into(),
+            enabled: self.guest_link != GuestLink::Creating,
+            note: note.map(|k| components::GuestLinkNote {
+                text: say(k).into(),
+                failed,
+            }),
+        })
     }
 
     /// A call port is installed.

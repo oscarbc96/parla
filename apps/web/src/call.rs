@@ -27,12 +27,13 @@ impl CallId {
 }
 
 /// Where the guest link of the user's call is: nothing asked, on its way,
-/// copied to the clipboard, or refused.
+/// made and held for the copy click, copied to the clipboard, or refused.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GuestLink {
     #[default]
     Idle,
     Creating,
+    Ready,
     Copied,
     Failed,
 }

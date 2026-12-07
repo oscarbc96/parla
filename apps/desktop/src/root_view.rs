@@ -6728,6 +6728,7 @@ fn header_actions(
                 for_huddle.update(cx, |s, cx| components::HuddleSource::join_huddle(s, id, cx));
             }) as components::ToggleFn,
         ),
+        webinar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {
             session.update(cx, |s, cx| {
                 if s.state().conversations.contains_key(&id) {

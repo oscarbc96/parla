@@ -71,17 +71,21 @@ fn huddle(c: &str) -> Huddle {
 
 /// The provider has the call capabilities whether or not a port is installed:
 /// only the port decides what the web client offers.
-fn fake(webinars: bool) -> Arc<FakeProvider> {
+fn fake(webinars: bool, guests: bool) -> Arc<FakeProvider> {
     let p = FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
         huddles: true,
         relay_calls: true,
         call_e2ee: true,
         call_webinars: webinars,
+        call_guests: guests,
         ..Capabilities::default()
     });
     p.add_member(member("u1", "Ana"));
     p.add_member(member("u2", "Ben"));
     p.add_conversation(conv("c1", "general"));
+    let mut private = conv("p1", "private");
+    private.kind = ConversationKind::PrivateChannel;
+    p.add_conversation(private);
     let mut d = conv("d1", "Ben");
     d.kind = ConversationKind::Direct;
     d.peer = Some(uid("u2"));
@@ -106,12 +110,21 @@ fn rig_with(
     with_port: bool,
     webinars: bool,
 ) -> (Rig, &mut VisualTestContext) {
+    rig_caps(cx, with_port, webinars, webinars)
+}
+
+fn rig_caps(
+    cx: &mut TestAppContext,
+    with_port: bool,
+    webinars: bool,
+    guests: bool,
+) -> (Rig, &mut VisualTestContext) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
         i18n::gpui::add_catalog(cx, parla_web::catalog());
     });
-    let fake = fake(webinars);
+    let fake = fake(webinars, guests);
     let port = Rc::new(FakePort::default());
     let provider: Arc<dyn ChatProvider> = fake.clone();
     let p: Option<Rc<dyn CallPort>> = with_port.then(|| port.clone() as Rc<dyn CallPort>);
@@ -474,7 +487,7 @@ fn dropping_the_session_mid_call_still_tells_the_port(cx: &mut TestAppContext) {
         themes::init_default(cx);
         components::init(cx);
     });
-    let fake = fake(false);
+    let fake = fake(false, false);
     let port = Rc::new(FakePort::default());
     let (provider, p): (Arc<dyn ChatProvider>, Rc<dyn CallPort>) = (fake.clone(), port.clone());
     let session = cx.new(|cx| WebSession::start_with_port(provider, Some(p), cx));
@@ -981,8 +994,18 @@ fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| cx.read_from_clipboard().and_then(|i| i.text()))
 }
 
+const LINK: &str = "https://chat.example.test/call/call-c1-guest";
+
 fn guest_link(rig: &Rig, cx: &mut VisualTestContext) -> GuestLink {
     rig.session.read_with(cx, |s, _| s.guest_link())
+}
+
+fn guest_calls(rig: &Rig) -> usize {
+    rig.fake
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::CallGuestLink(_)))
+        .count()
 }
 
 fn webinar_calls(rig: &Rig) -> usize {
@@ -993,20 +1016,47 @@ fn webinar_calls(rig: &Rig) -> usize {
         .count()
 }
 
+fn open(rig: &Rig, cx: &mut VisualTestContext, conv: &str) {
+    rig.shell.update(cx, |s, cx| {
+        s.set_route(
+            &Route::Conversation {
+                ws: "w1".into(),
+                conv: conv.into(),
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+}
+
 /// A webinar the user started in `c1`, up.
 fn hosting(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
-    click(cx, "start-webinar");
+    click(cx, "header-webinar");
     report(&rig, cx, CallReport::Connected);
     (rig, cx)
+}
+
+/// The user hosting, with a guest link made and held.
+fn with_link(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = hosting(cx);
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_link(&rig, cx), GuestLink::Ready);
+    (rig, cx)
+}
+
+fn bar_model(rig: &Rig, cx: &mut VisualTestContext) -> Option<components::GuestLinkControl> {
+    rig.shell.read_with(cx, |s, cx| {
+        s.call_bar().and_then(|b| b.read(cx).guest_link().cloned())
+    })
 }
 
 #[gpui::test]
 fn start_webinar_asks_the_provider_and_hands_the_host_join_to_the_port(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
-    click(cx, "start-webinar");
+    click(cx, "header-webinar");
     let calls = rig.fake.calls();
     assert!(
         calls.iter().any(|c| matches!(
@@ -1026,7 +1076,36 @@ fn start_webinar_asks_the_provider_and_hands_the_host_join_to_the_port(cx: &mut 
     assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
     assert!(rig.shell.read_with(cx, |s, _| s.call_bar().is_some()));
     // One call at a time: no second start while it runs.
-    assert!(cx.debug_bounds("start-webinar").is_none());
+    assert!(cx.debug_bounds("header-webinar").is_none());
+}
+
+#[gpui::test]
+fn the_webinar_entry_is_in_the_header_not_in_a_row_of_its_own(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    assert!(cx.debug_bounds("webinar-row").is_none());
+    let huddle = cx.debug_bounds("header-huddle").expect("huddle");
+    let webinar = cx.debug_bounds("header-webinar").expect("webinar");
+    assert!((huddle.center().y - webinar.center().y).abs() < gpui::px(2.0));
+    let _ = rig;
+}
+
+#[gpui::test]
+fn a_double_click_on_start_a_webinar_starts_one_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    rig.fake.hold(domain::test_support::Op::Webinar);
+    click(cx, "header-webinar");
+    // Asked and waiting: the entry is gone, so a second click has nothing to hit.
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+    assert!(cx.debug_bounds("header-webinar").is_none());
+    rig.session
+        .update(cx, |s, cx| s.start_webinar(cid("c1"), cx));
+    cx.run_until_parked();
+    assert_eq!(webinar_calls(&rig), 1);
+    rig.fake.release();
+    cx.run_until_parked();
+    assert_eq!(rig.port.joins.borrow().len(), 1);
 }
 
 #[gpui::test]
@@ -1037,7 +1116,7 @@ fn a_refused_webinar_shows_the_failure_and_hands_nothing_to_the_port(cx: &mut Te
         domain::test_support::Op::Webinar,
         domain::ProviderError::NotAllowed("no".into()),
     );
-    click(cx, "start-webinar");
+    click(cx, "header-webinar");
     assert_eq!(webinar_calls(&rig), 0);
     assert!(rig.port.joins.borrow().is_empty());
     assert!(matches!(
@@ -1050,33 +1129,95 @@ fn a_refused_webinar_shows_the_failure_and_hands_nothing_to_the_port(cx: &mut Te
     assert!(cx.debug_bounds("call-failed").is_some());
     click(cx, "call-dismiss");
     assert_eq!(state(&rig, cx), CallState::Idle);
-    assert!(cx.debug_bounds("start-webinar").is_some());
+    assert!(cx.debug_bounds("header-webinar").is_some());
+}
+
+#[gpui::test]
+fn leaving_while_a_webinar_starts_ends_it_and_hands_nothing_to_the_port(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    rig.fake.hold(domain::test_support::Op::Webinar);
+    click(cx, "header-webinar");
+    assert_eq!(webinar_calls(&rig), 1);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    assert_eq!(provider_left(&rig), 1);
+    // The start answers after the user left: nobody is left to host it.
+    rig.fake.release();
+    cx.run_until_parked();
+    assert!(rig.port.joins.borrow().is_empty());
+    assert_eq!(
+        provider_left(&rig),
+        2,
+        "the provider is told to leave again"
+    );
+    assert_eq!(state(&rig, cx), CallState::Idle);
+}
+
+#[gpui::test]
+fn leaving_while_a_join_is_pending_leaves_the_call_again(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    live(&rig, cx, "c1");
+    rig.fake.hold(domain::test_support::Op::RelayCallJoin);
+    rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    rig.fake.release();
+    cx.run_until_parked();
+    assert!(rig.port.joins.borrow().is_empty());
+    assert_eq!(provider_left(&rig), 2);
+}
+
+#[gpui::test]
+fn a_stale_answer_does_not_leave_a_newer_call_in_the_conversation(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    rig.fake.hold(domain::test_support::Op::Webinar);
+    click(cx, "header-webinar");
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    // A new call in the same conversation, answered at once.
+    live(&rig, cx, "c1");
+    rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    assert_eq!(rig.port.joins.borrow().len(), 1);
+    rig.fake.release();
+    cx.run_until_parked();
+    assert_eq!(provider_left(&rig), 1, "only the first leave");
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+    assert_eq!(rig.port.joins.borrow().len(), 1);
 }
 
 #[gpui::test]
 fn without_the_webinar_capability_no_entry_is_offered(cx: &mut TestAppContext) {
-    let (rig, cx) = rig_with(cx, true, false);
+    let (rig, cx) = rig_caps(cx, true, false, false);
     open_c1(&rig, cx);
-    assert!(cx.debug_bounds("start-webinar").is_none());
+    assert!(cx.debug_bounds("header-webinar").is_none());
     // The ordinary call is still there.
     assert!(cx.debug_bounds("header-huddle").is_some());
     click(cx, "header-huddle");
     report(&rig, cx, CallReport::Connected);
-    assert!(cx.debug_bounds("guest-link").is_none());
+    assert!(rig.shell.read_with(cx, |s, _| s.call_bar().is_some()));
+    assert!(cx.debug_bounds("call-bar").is_some());
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
     rig.session.update(cx, |s, cx| {
         s.start_webinar(cid("c1"), cx);
         s.create_guest_link(cx);
     });
     cx.run_until_parked();
     assert_eq!(webinar_calls(&rig), 0);
+    assert_eq!(guest_calls(&rig), 0);
     assert_eq!(guest_link(&rig, cx), GuestLink::Idle);
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
 }
 
 #[gpui::test]
 fn without_a_port_no_webinar_is_offered(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, false);
     open_c1(&rig, cx);
-    assert!(cx.debug_bounds("start-webinar").is_none());
+    assert!(cx.debug_bounds("header-webinar").is_none());
     rig.session
         .update(cx, |s, cx| s.start_webinar(cid("c1"), cx));
     cx.run_until_parked();
@@ -1086,18 +1227,18 @@ fn without_a_port_no_webinar_is_offered(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_direct_message_offers_no_webinar(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
-    rig.shell.update(cx, |s, cx| {
-        s.set_route(
-            &Route::Conversation {
-                ws: "w1".into(),
-                conv: "d1".into(),
-            },
-            cx,
-        )
-    });
-    cx.run_until_parked();
+    open(&rig, cx, "d1");
     assert!(cx.debug_bounds("header-huddle").is_some());
-    assert!(cx.debug_bounds("start-webinar").is_none());
+    assert!(cx.debug_bounds("header-webinar").is_none());
+}
+
+#[gpui::test]
+fn a_private_channel_offers_the_webinar(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open(&rig, cx, "p1");
+    assert!(cx.debug_bounds("header-webinar").is_some());
+    click(cx, "header-webinar");
+    assert_eq!(webinar_calls(&rig), 1);
 }
 
 #[gpui::test]
@@ -1105,70 +1246,236 @@ fn a_running_call_in_the_conversation_is_joined_not_replaced_by_a_webinar(cx: &m
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
     live(&rig, cx, "c1");
-    assert!(cx.debug_bounds("start-webinar").is_none());
+    assert!(cx.debug_bounds("header-webinar").is_none());
 }
 
 #[gpui::test]
-fn the_guest_link_is_created_and_copied(cx: &mut TestAppContext) {
+fn the_guest_link_is_made_first_and_copied_by_a_second_click(cx: &mut TestAppContext) {
     let (rig, cx) = hosting(cx);
     assert_eq!(guest_link(&rig, cx), GuestLink::Idle);
-    assert!(cx.debug_bounds("guest-link-status").is_none());
-    click(cx, "guest-link");
-    let calls = rig.fake.calls();
-    assert!(
-        calls
-            .iter()
-            .any(|c| matches!(c, Call::CallGuestLink(k) if k == "call-c1")),
-        "{calls:?}"
-    );
-    assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
     assert_eq!(
-        clipboard(cx).as_deref(),
-        Some("https://chat.example.test/call/call-c1-guest")
+        bar_model(&rig, cx).expect("the control").label,
+        "Create guest link"
     );
-    assert!(cx.debug_bounds("guest-link-status").is_some());
+    // The first click only makes the link: nothing may reach the clipboard
+    // after the network wait, where the browser would refuse it.
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_calls(&rig), 1);
+    assert_eq!(guest_link(&rig, cx), GuestLink::Ready);
+    assert_eq!(clipboard(cx), None);
+    assert_eq!(
+        bar_model(&rig, cx).expect("the control").label,
+        "Copy guest link"
+    );
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_some());
+    // The second click copies it inside the click, with no request.
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_calls(&rig), 1);
+    assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
+    assert_eq!(clipboard(cx).as_deref(), Some(LINK));
+}
+
+#[gpui::test]
+fn copied_does_not_stay_for_the_rest_of_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = with_link(cx);
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
+    // The next thing the person does in the call clears it; the link is still
+    // held and can be copied again.
+    click(cx, "call-bar-mute");
+    assert_eq!(guest_link(&rig, cx), GuestLink::Ready);
+    assert_eq!(guest_calls(&rig), 1);
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
+}
+
+#[gpui::test]
+fn a_double_click_on_the_guest_link_button_makes_one_link(cx: &mut TestAppContext) {
+    let (rig, cx) = hosting(cx);
+    rig.fake.hold(domain::test_support::Op::Webinar);
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_link(&rig, cx), GuestLink::Creating);
+    let control = bar_model(&rig, cx).expect("the control");
+    assert!(!control.enabled, "the button is disabled while it waits");
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_calls(&rig), 1);
+    rig.fake.release();
+    cx.run_until_parked();
+    assert_eq!(guest_calls(&rig), 1);
+    assert_eq!(guest_link(&rig, cx), GuestLink::Ready);
+    assert!(bar_model(&rig, cx).expect("the control").enabled);
 }
 
 #[gpui::test]
 fn a_guest_link_is_offered_only_in_a_call(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
-    assert!(cx.debug_bounds("guest-link").is_none());
+    assert!(cx.debug_bounds("call-bar").is_none());
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
     rig.session.update(cx, |s, cx| s.create_guest_link(cx));
     cx.run_until_parked();
-    assert!(
-        !rig.fake
-            .calls()
-            .iter()
-            .any(|c| matches!(c, Call::CallGuestLink(_)))
-    );
+    assert_eq!(guest_calls(&rig), 0);
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
+    // Joining is not in it yet.
+    click(cx, "header-webinar");
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
 }
 
 #[gpui::test]
-fn a_refused_guest_link_says_so_and_copies_nothing(cx: &mut TestAppContext) {
+fn the_guest_link_shows_only_in_the_conversation_of_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = hosting(cx);
+    assert!(cx.debug_bounds("call-bar-guest-link").is_some());
+    open(&rig, cx, "d1");
+    assert!(
+        cx.debug_bounds("call-bar").is_some(),
+        "the bar follows the call"
+    );
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+    assert!(bar_model(&rig, cx).is_none());
+    open_c1(&rig, cx);
+    assert!(cx.debug_bounds("call-bar-guest-link").is_some());
+}
+
+#[gpui::test]
+fn a_refused_guest_link_says_so_and_holds_nothing(cx: &mut TestAppContext) {
     let (rig, cx) = hosting(cx);
     rig.fake.fail_next(
         domain::test_support::Op::Webinar,
         domain::ProviderError::NotAllowed("no".into()),
     );
-    click(cx, "guest-link");
+    click(cx, "call-bar-guest-link");
     assert_eq!(guest_link(&rig, cx), GuestLink::Failed);
     assert_eq!(clipboard(cx), None);
-    assert!(cx.debug_bounds("guest-link-status").is_some());
+    let note = bar_model(&rig, cx).and_then(|c| c.note).expect("a note");
+    assert!(note.failed);
+    assert_eq!(note.text, "The guest link could not be made.");
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_some());
     // The call goes on, and a retry works.
     assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
-    click(cx, "guest-link");
-    assert_eq!(guest_link(&rig, cx), GuestLink::Copied);
-    assert!(clipboard(cx).is_some());
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_link(&rig, cx), GuestLink::Ready);
+    click(cx, "call-bar-guest-link");
+    assert_eq!(clipboard(cx).as_deref(), Some(LINK));
+}
+
+#[gpui::test]
+fn a_guest_link_answered_after_the_call_ended_holds_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = hosting(cx);
+    rig.fake.hold(domain::test_support::Op::Webinar);
+    click(cx, "call-bar-guest-link");
+    assert_eq!(guest_link(&rig, cx), GuestLink::Creating);
+    rig.session.update(cx, |s, cx| s.leave_call(cx));
+    cx.run_until_parked();
+    rig.fake.release();
+    cx.run_until_parked();
+    assert_eq!(guest_link(&rig, cx), GuestLink::Idle);
+    assert!(!rig.session.read_with(cx, |s, _| s.holds_guest_link()));
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
+    assert_eq!(clipboard(cx), None);
+}
+
+fn assert_link_gone(rig: &Rig, cx: &mut VisualTestContext) {
+    assert_eq!(guest_link(rig, cx), GuestLink::Idle);
+    assert!(!rig.session.read_with(cx, |s, _| s.holds_guest_link()));
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
 }
 
 #[gpui::test]
 fn leaving_the_call_forgets_the_guest_link(cx: &mut TestAppContext) {
-    let (rig, cx) = hosting(cx);
-    click(cx, "guest-link");
+    let (rig, cx) = with_link(cx);
+    assert!(rig.session.read_with(cx, |s, _| s.holds_guest_link()));
     rig.session.update(cx, |s, cx| s.leave_call(cx));
     cx.run_until_parked();
-    assert_eq!(guest_link(&rig, cx), GuestLink::Idle);
-    assert!(cx.debug_bounds("guest-link").is_none());
-    assert!(cx.debug_bounds("guest-link-status").is_none());
+    assert_link_gone(&rig, cx);
+}
+
+#[gpui::test]
+fn the_remote_huddle_ending_forgets_the_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = with_link(cx);
+    rig.fake.push_event(ProviderEvent::HuddleEnded {
+        conversation: cid("c1"),
+        id: HuddleId("h1".into()),
+        ended: 10,
+    });
+    cx.run_until_parked();
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    assert_link_gone(&rig, cx);
+}
+
+#[gpui::test]
+fn the_call_ending_on_the_port_forgets_the_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = with_link(cx);
+    report(&rig, cx, CallReport::Ended);
+    assert_link_gone(&rig, cx);
+}
+
+#[gpui::test]
+fn a_failed_call_forgets_the_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = with_link(cx);
+    report(&rig, cx, CallReport::Failed("boom".into()));
+    assert!(matches!(state(&rig, cx), CallState::Failed { .. }));
+    assert_link_gone(&rig, cx);
+}
+
+#[gpui::test]
+fn teardown_forgets_the_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = with_link(cx);
+    let done = rig.session.update(cx, |s, cx| s.teardown(cx));
+    assert_link_gone(&rig, cx);
+    cx.foreground_executor().block_test(done);
+}
+
+#[gpui::test]
+fn a_gone_session_forgets_the_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = with_link(cx);
+    rig.session.update(cx, |s, cx| s.session_gone(cx));
+    cx.run_until_parked();
+    assert_link_gone(&rig, cx);
+}
+
+#[gpui::test]
+fn a_non_host_of_a_webinar_is_offered_no_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    // Joining a webinar as an attendee: the server leaves guests to the host.
+    rig.fake.set_relay_role(domain::CallRole::Attendee);
+    click(cx, "header-huddle");
+    report(&rig, cx, CallReport::Connected);
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+    assert!(cx.debug_bounds("call-bar").is_some());
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+    assert!(!rig.session.read_with(cx, |s, _| s.can_share_guest_link()));
+    rig.session.update(cx, |s, cx| s.create_guest_link(cx));
+    cx.run_until_parked();
+    assert_eq!(guest_calls(&rig), 0);
+}
+
+#[gpui::test]
+fn a_member_of_a_meeting_can_make_a_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    live(&rig, cx, "c1");
+    click(cx, "header-huddle");
+    report(&rig, cx, CallReport::Connected);
+    assert!(cx.debug_bounds("call-bar-guest-link").is_some());
+}
+
+#[gpui::test]
+fn without_the_guest_capability_a_webinar_has_no_guest_link(cx: &mut TestAppContext) {
+    let (rig, cx) = rig_caps(cx, true, true, false);
+    open_c1(&rig, cx);
+    click(cx, "header-webinar");
+    report(&rig, cx, CallReport::Connected);
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+    assert!(cx.debug_bounds("call-bar").is_some());
+    assert!(cx.debug_bounds("call-bar-guest-link").is_none());
+    assert!(!rig.session.read_with(cx, |s, _| s.can_share_guest_link()));
+    rig.session.update(cx, |s, cx| s.create_guest_link(cx));
+    cx.run_until_parked();
+    assert_eq!(guest_calls(&rig), 0);
+    assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
 }

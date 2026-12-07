@@ -25,6 +25,8 @@ pub struct Capabilities {
     /// Webinars can be started and run (`ChatProvider::start_webinar` and
     /// the role, attendee, hand and question methods after it).
     pub call_webinars: bool,
+    /// Guest links can be made for a call (`ChatProvider::call_guest_link`).
+    pub call_guests: bool,
     pub custom_emoji: bool,
     pub canvases: bool,
     pub lists: bool,

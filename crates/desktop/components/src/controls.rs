@@ -49,7 +49,10 @@ pub fn button(
     enabled: bool,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
-    button_frame(id, kind, enabled, colors).child(label.into())
+    let label = label.into();
+    button_frame(id, kind, enabled, colors)
+        .aria_label(label.clone())
+        .child(label)
 }
 
 /// A [`button`] without its label, for one that carries icons too.
@@ -69,6 +72,7 @@ pub fn button_frame(
     };
     div()
         .id(id)
+        .role(gpui::Role::Button)
         .flex()
         .items_center()
         .justify_center()
