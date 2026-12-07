@@ -177,3 +177,54 @@ fn an_address_that_comes_before_the_bootstrap_waits_for_it(cx: &mut TestAppConte
     cx.run_until_parked();
     shell.read_with(cx, |s, _| assert_eq!(s.conversation(), Some(&cid("c1"))));
 }
+
+/// A view that draws one marker, for the side and overlay slots.
+struct Marker(&'static str);
+
+impl gpui::Render for Marker {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::prelude::*;
+        let id = self.0;
+        gpui::div()
+            .debug_selector(move || id.to_string())
+            .size(themes::metrics::LAYOUT_SIDEBAR)
+    }
+}
+
+fn open_slots(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    let side = cx.new(|_| Marker("side-marker"));
+    let over = cx.new(|_| Marker("overlay-marker"));
+    shell.update_in(cx, |s, window, cx| {
+        s.set_side(Some(side.into()), window, cx);
+        s.set_overlay(Some(over.into()), window, cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_side_panel_and_the_overlay_draw_when_set(cx: &mut TestAppContext) {
+    let (shell, cx, _) = shell(cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("side-marker").is_none());
+    assert!(cx.debug_bounds("overlay-marker").is_none());
+    open_slots(&shell, cx);
+    assert!(cx.debug_bounds("side-marker").is_some());
+    assert!(cx.debug_bounds("overlay-marker").is_some());
+}
+
+#[gpui::test]
+fn escape_closes_the_overlay_first_then_the_side_panel(cx: &mut TestAppContext) {
+    let (shell, cx, _) = shell(cx);
+    open_slots(&shell, cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("overlay-marker").is_none());
+    assert!(cx.debug_bounds("side-marker").is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("side-marker").is_none());
+}

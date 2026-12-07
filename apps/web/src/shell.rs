@@ -9,8 +9,8 @@ use components::{
 };
 use domain::ConversationId;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Subscription, Window, div,
-    prelude::*,
+    AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
+    Subscription, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, parla_tokens};
 
@@ -47,6 +47,12 @@ pub struct Shell {
     /// The call bar; exists only while a call is joining or running, so its
     /// second timer does too.
     call_bar: Option<(Entity<CallBar>, Subscription)>,
+    /// A panel beside the conversation (a thread, a profile); none yet.
+    side: Option<AnyView>,
+    /// A view over the whole window (a switcher, a dialog); none yet.
+    overlay: Option<AnyView>,
+    /// Keeps Escape reaching the window while a slot is open.
+    focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -81,7 +87,61 @@ impl Shell {
             wanted: None,
             not_found: None,
             call_bar: None,
+            side: None,
+            overlay: None,
+            focus: cx.focus_handle(),
             _subs: vec![seen, picked],
+        }
+    }
+
+    /// Shows `view` beside the conversation, or closes the panel.
+    pub fn set_side(&mut self, view: Option<AnyView>, window: &mut Window, cx: &mut Context<Self>) {
+        self.side = view;
+        self.take_focus(window, cx);
+        cx.notify();
+    }
+
+    /// Shows `view` over the window, or closes it.
+    pub fn set_overlay(
+        &mut self,
+        view: Option<AnyView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.overlay = view;
+        self.take_focus(window, cx);
+        cx.notify();
+    }
+
+    /// With a slot open, focus is somewhere inside the window so that Escape
+    /// reaches it; focus already inside (the composer) stays.
+    fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if (self.side.is_some() || self.overlay.is_some())
+            && !self.focus.contains_focused(window, cx)
+        {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// Escape closes the overlay first, then the side panel.
+    fn escape(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.overlay.take().is_none() && self.side.take().is_none() {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// What the timeline asks of the window. Each event is named so that a
+    /// new one cannot pass unseen; threads and the delete confirmation arrive
+    /// with their panels.
+    fn on_timeline_event(&mut self, ev: &TimelineEvent, _cx: &mut Context<Self>) {
+        match ev {
+            TimelineEvent::EditRequested { .. } => {}
+            TimelineEvent::DeleteRequested { .. } => {}
+            TimelineEvent::DeleteCancelled => {}
+            TimelineEvent::OpenThread(_) => {}
+            TimelineEvent::OpenInNewWindow(_) => {}
         }
     }
 
@@ -261,6 +321,41 @@ impl Render for Shell {
                 )
             }
         };
-        div().size_full().flex().child(sidebar).child(main)
+        let side = self.side.clone().map(|v| {
+            div()
+                .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                .h_full()
+                .flex_none()
+                .border_l_1()
+                .border_color(colors.border)
+                .bg(colors.surface_background)
+                .child(v)
+        });
+        let overlay = self.overlay.clone().map(|v| {
+            div()
+                .absolute()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(tokens.bg_overlay)
+                .child(v)
+        });
+        div()
+            .id("shell")
+            .key_context("Shell")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if ev.keystroke.key == "escape" && this.escape(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .relative()
+            .size_full()
+            .flex()
+            .child(sidebar)
+            .child(main)
+            .children(side)
+            .children(overlay)
     }
 }
