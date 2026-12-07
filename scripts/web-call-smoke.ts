@@ -86,8 +86,21 @@ async function member(handle: string, token: string, userId: string) {
   const at = (m: string, p: object = {}) => send(m, p, sessionId);
   const fetched: string[] = [];
   const console_: string[] = [];
+  // The page's session and the sessions of its workers and worklets, so a
+  // policy violation inside one is seen too.
+  const sessions = new Set<string>([sessionId]);
+  const attach = (sid: string) =>
+    send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid).catch(() => {});
   listeners.push((m) => {
-    if (m.sessionId !== sessionId) return;
+    if (m.method === "Target.attachedToTarget" && sessions.has(m.sessionId)) {
+      const child: string = m.params.sessionId;
+      sessions.add(child);
+      for (const d of ["Log.enable", "Runtime.enable"]) send(d, {}, child).catch(() => {});
+      attach(child);
+      send("Runtime.runIfWaitingForDebugger", {}, child).catch(() => {});
+      return;
+    }
+    if (!sessions.has(m.sessionId)) return;
     if (m.method === "Network.requestWillBeSent") fetched.push(m.params.request.url);
     if (m.method === "Network.webSocketCreated") fetched.push(m.params.url);
     if (m.method === "Runtime.consoleAPICalled" && m.params.type !== "info") {
@@ -100,6 +113,7 @@ async function member(handle: string, token: string, userId: string) {
   await at("Page.enable");
   await at("Runtime.enable");
   await at("Network.enable");
+  await attach(sessionId);
   await at("Emulation.setLocaleOverride", { locale: "en-US" });
   await at("Emulation.setUserAgentOverride", { userAgent: "Chrome", acceptLanguage: "en-US" });
   await at("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
@@ -184,7 +198,7 @@ try {
   // Both turn the camera on (Chrome's fake device): the stage shows tiles.
   for (const m of [a, b]) await click(m, CAMERA_AT.x, CAMERA_AT.y);
   for (const m of [a, b]) {
-    await waitFor(m, "no video tile after the camera was turned on", async () => ((await stage(m))?.tiles ?? 0) > 0);
+    await waitFor(m, "fewer than two tiles (own and the peer's) after both cameras were turned on", async () => ((await stage(m))?.tiles ?? 0) >= 2);
     console.log(`${m.handle}: stage`, await stage(m));
   }
   await Bun.sleep(3000);
@@ -198,7 +212,7 @@ try {
     console.log(`${m.handle}: left, stage removed`);
   }
   const errors = (m: any) =>
-    m.console_.filter((l: string) => /error|exception|violates|refused/i.test(l) && !/409/.test(l));
+    m.console_.filter((l: string) => /error|exception|violates|refused/i.test(l) && !/\b409\b.*e2ee\/group/.test(l));
   for (const m of [a, b]) {
     const bad = errors(m);
     if (bad.length) fail(`${m.handle}: console errors\n${bad.join("\n")}`);

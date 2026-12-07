@@ -183,8 +183,9 @@ pub fn available(st: &AppState) -> Option<&Arc<WebClient>> {
 /// site only, WebAssembly allowed, connections to this site and its event
 /// socket (`'self'` does not cover `ws:` everywhere), the media relay's
 /// WebTransport address when it is on another origin (a call, which the lazy
-/// call module at `<prefix>/call/assets/` makes from the page), local media
-/// streams for the camera, nothing that frames or submits. No inline script,
+/// call module at `<prefix>/call/assets/` makes from the page), nothing that
+/// frames or submits. Streams are attached with `srcObject`, which no source
+/// list covers. No inline script,
 /// no `eval`, no `blob:` script.
 fn csp(st: &AppState, org: &str) -> String {
     let public = st.public_url(org);
@@ -197,15 +198,42 @@ fn csp(st: &AppState, org: &str) -> String {
         .features
         .relay()
         .and_then(|r| r.webtransport_base(&public))
+        .and_then(|b| https_origin(&b))
     {
         connect.push_str(&format!(" {wt}/v1/media/"));
     }
     format!(
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; \
          style-src 'self'; img-src 'self' blob: data:; font-src 'self'; \
-         media-src 'self' blob: mediastream:; manifest-src 'self'; connect-src {connect}; \
+         media-src 'self' blob:; manifest-src 'self'; connect-src {connect}; \
          frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
     )
+}
+
+/// The origin (scheme, host, port) of an operator-set https address, for a
+/// policy source: nothing else of the value reaches the header. `None` when it
+/// is not an https URL with a plain host name or IP address.
+fn https_origin(addr: &str) -> Option<String> {
+    let u = url::Url::parse(addr.trim()).ok()?;
+    if u.scheme() != "https" {
+        return None;
+    }
+    let host = match u.host()? {
+        url::Host::Domain(d)
+            if !d.is_empty()
+                && d.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.')) =>
+        {
+            d.to_owned()
+        }
+        url::Host::Domain(_) => return None,
+        url::Host::Ipv4(a) => a.to_string(),
+        url::Host::Ipv6(a) => format!("[{a}]"),
+    };
+    Some(match u.port() {
+        Some(p) => format!("https://{host}:{p}"),
+        None => format!("https://{host}"),
+    })
 }
 
 fn common(h: &mut HeaderMap, csp: &str) {

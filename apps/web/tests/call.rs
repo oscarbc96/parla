@@ -570,9 +570,12 @@ fn a_failure_mid_call_is_an_interruption_and_leaves_the_provider(cx: &mut TestAp
         }
     );
     assert_eq!(provider_left(&rig), 1);
-    // Dismissing tells the port, which had the call.
+    // The failed module is torn down at once (mic, camera, stage), not when
+    // the failure is dismissed.
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
     open_c1(&rig, cx);
     click(cx, "call-dismiss");
+    // Dismissing does not tell the port again.
     assert_eq!(left(&rig), vec!["c1".to_string()]);
     assert_eq!(state(&rig, cx), CallState::Idle);
 }
@@ -585,8 +588,9 @@ fn the_port_ending_the_call_goes_idle_and_leaves_the_provider(cx: &mut TestAppCo
     report(&rig, cx, CallReport::Ended);
     assert_eq!(state(&rig, cx), CallState::Idle);
     assert_eq!(provider_left(&rig), 1);
-    // The port ended it itself: it is not told again.
-    assert!(left(&rig).is_empty());
+    // The module ended it, but the mic and the stage live until the port
+    // lets go: the port is told so it tears the module down.
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
 }
 
 #[gpui::test]

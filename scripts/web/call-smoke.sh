@@ -17,7 +17,8 @@ set -eu
 
 PORT=${PARLA_SMOKE_PORT:-8096}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-target=${PARLA_SMOKE_TARGET_DIR:-$repo/apps/server/target/web-call-smoke}
+default_target=$repo/apps/server/target/web-call-smoke
+target=${PARLA_SMOKE_TARGET_DIR:-$default_target}
 out=${PARLA_SMOKE_OUT:-$repo/target/web-call-smoke}
 say() { printf 'web-call-smoke: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
@@ -31,7 +32,8 @@ pid=
 cleanup() {
   [ -z "$pid" ] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
   rm -rf "$tmp"
-  [ -n "${PARLA_SMOKE_KEEP_TARGET:-}" ] || rm -rf "$target"
+  # Only the default path is ours to delete; a caller's directory is kept.
+  [ -n "${PARLA_SMOKE_KEEP_TARGET:-}" ] || [ "$target" != "$default_target" ] || rm -rf "$target"
 }
 trap cleanup EXIT INT TERM
 

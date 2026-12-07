@@ -431,10 +431,11 @@ async fn start(
         .ok()
         .and_then(|f| f.dyn_into().ok())
         .ok_or(Fail::Unavailable)?;
-    let member = start_fn
-        .call2(&JsValue::UNDEFINED, &cfg, &host)
-        .map_err(|_| Fail::Broken("the call module refused to start".into()))?;
+    let started = start_fn.call2(&JsValue::UNDEFINED, &cfg, &host);
+    // Zeroed whether or not the module started.
     key.fill(0, 0, 32);
+    let member =
+        started.map_err(|_| Fail::Broken("the call module refused to start".into()))?;
 
     // Key events reach the module until the call ends.
     let (handle, registration) = AbortHandle::new_pair();

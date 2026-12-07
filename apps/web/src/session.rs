@@ -511,8 +511,9 @@ impl WebSession {
                     cx.notify();
                 }
             }
-            // The port ended it itself: it is not told again.
-            CallReport::Ended => self.finish_call(false, cx),
+            // The module ended it, but its mic, camera and stage live until the
+            // port lets go: it is told too (teardown is idempotent).
+            CallReport::Ended => self.finish_call(true, cx),
             CallReport::Media { mic, camera } => {
                 if let CallState::InCall {
                     mic: m, camera: c, ..
@@ -542,6 +543,9 @@ impl WebSession {
                 // The text is the port's own; it is not logged here.
                 log::warn!("the call failed");
                 let interrupted = matches!(self.call, CallState::InCall { .. });
+                // The failed module is torn down now, not when the failure is
+                // dismissed: the mic, camera and stage must not outlive it.
+                self.forget_call();
                 self.tell_provider_left(&c, cx);
                 self.call = CallState::Failed {
                     conversation: c,
