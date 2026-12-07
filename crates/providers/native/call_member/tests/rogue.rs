@@ -3,7 +3,7 @@
 //! the group's capability, a Welcome of another group) and for commits the server accepts
 //! but no member can apply.
 
-use native_call_member::{Failure, Phase};
+use native_call_member::{Failure, JOIN_RESEND, MAX_BAD_WELCOMES, Phase};
 use openmls::prelude::tls_codec::Deserialize as _;
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
@@ -378,4 +378,123 @@ fn in_a_webinar_a_vouched_attendee_is_added_but_webinars_are_not_covered_yet() {
     // No roster entry stands for it, so the roster check removes it after the grace.
     hub.advance(secs(6));
     assert_eq!(hub.members[0].state.members(), 1);
+}
+
+#[test]
+fn an_honest_rejoin_lands_in_a_batch_with_a_package_that_cannot_be_added() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    let carol_key = DeviceKey::generate().unwrap();
+    hub.roster.push(native_call_member::RosterDevice {
+        user: "u_carol".into(),
+        device: "de_c".into(),
+        identity_key: Some(carol_key.public_key().to_vec()),
+    });
+    // Mallory's package, signed with Carol's key, is made before the key moves into Carol.
+    let (_m, bad) = Raw::with_key_package(&carol_key, b"u_mal/de_m", true);
+    let carol_public = carol_key.public_key().to_vec();
+    hub.add_member("u_carol", "de_c", carol_key, false, false);
+    hub.join("u_bob", "de_b");
+    hub.advance(secs(2));
+    assert_eq!(hub.assert_keys_match(), 3);
+    // Mallory registered Carol's key: her package repeats a signature key the group
+    // already holds, so it never stages, alone or in a batch.
+    hub.roster.push(native_call_member::RosterDevice {
+        user: "u_mal".into(),
+        device: "de_m".into(),
+        identity_key: Some(carol_public),
+    });
+    hub.push_roster();
+    hub.settle();
+    hub.deliver_key_package(0, "u_mal", "de_m", bad, None);
+    // Bob joins again (his old leaf is still in the group) in the same batch.
+    hub.retry(1);
+    hub.advance(secs(3));
+    assert_eq!(hub.members[1].state.phase(), Phase::Active);
+    assert_eq!(hub.assert_keys_match(), 3);
+    assert_eq!(hub.assert_one_epoch(), hub.epoch);
+    let bobs = hub.members[0]
+        .state
+        .leaves()
+        .iter()
+        .filter(|l| l.identity.to_string() == "u_bob/de_b")
+        .count();
+    assert_eq!(bobs, 1, "the rejoin replaced his old leaf");
+    assert_eq!(hub.members[0].state.pending_len(), 0);
+}
+
+/// A Welcome that parses and names the key packages but does not open.
+fn junk_welcome_for(kps: &[Vec<u8>]) -> Vec<u8> {
+    let eve_key = DeviceKey::generate().unwrap();
+    let mut eve = Raw::own_group(
+        &eve_key,
+        &Identity::member("u_eve", "de_e").unwrap(),
+        &[7; 16],
+    );
+    let (_commit, mut welcome) = eve.commit_add(kps);
+    if let Some(last) = welcome.last_mut() {
+        *last ^= 0xff;
+    }
+    welcome
+}
+
+#[test]
+fn a_junk_welcome_naming_our_key_package_does_not_spend_it() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.hold = true;
+    hub.join("u_bob", "de_b");
+    hub.advance(secs(1));
+    let kp = hub.members[1].sent_key_packages[0].clone();
+    hub.deliver_welcome(1, 1, junk_welcome_for(&[kp]));
+    assert!(
+        hub.members[1].failed.is_empty(),
+        "{:?}",
+        hub.members[1].failed
+    );
+    assert_eq!(hub.members[1].state.phase(), Phase::Joining);
+    assert_eq!(hub.members[1].state.joins_len(), 1);
+    hub.release(&[0]);
+    assert_eq!(hub.members[1].state.phase(), Phase::Active);
+    assert_eq!(hub.assert_keys_match(), 2);
+}
+
+#[test]
+fn a_junk_welcome_naming_every_key_package_leaves_the_join_able_to_take_a_real_one() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.hold = true;
+    hub.join("u_bob", "de_b");
+    hub.advance(JOIN_RESEND + secs(1));
+    let kps = hub.members[1].sent_key_packages.clone();
+    assert_eq!(kps.len(), 2);
+    // One junk Welcome per package (a single Welcome cannot add two leaves with one key).
+    for kp in &kps {
+        hub.deliver_welcome(1, 1, junk_welcome_for(std::slice::from_ref(kp)));
+    }
+    assert!(
+        hub.members[1].failed.is_empty(),
+        "{:?}",
+        hub.members[1].failed
+    );
+    assert_eq!(hub.members[1].state.joins_len(), 2);
+    hub.release(&[0]);
+    hub.advance(secs(5));
+    assert_eq!(hub.members[1].state.phase(), Phase::Active);
+    assert_eq!(hub.assert_keys_match(), 2);
+}
+
+#[test]
+fn junk_welcomes_are_bounded() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.hold = true;
+    hub.join("u_bob", "de_b");
+    hub.advance(secs(1));
+    let kp = hub.members[1].sent_key_packages[0].clone();
+    for _ in 0..MAX_BAD_WELCOMES {
+        hub.deliver_welcome(1, 1, junk_welcome_for(std::slice::from_ref(&kp)));
+    }
+    assert_eq!(hub.members[1].failed, vec![Failure::WelcomeRefused]);
+    assert_eq!(hub.members[1].state.phase(), Phase::Failed);
 }

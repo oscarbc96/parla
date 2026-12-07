@@ -2,8 +2,10 @@
 //! loop runs forever (design doc section 6, the guest's own deadline is 30 s).
 
 use native_call_member::{
-    CommitsAfter, Failure, Input, JOIN_TIMEOUT, MAX_BUFFERED, MAX_PENDING, Phase, RequestFailure,
+    CommitsAfter, Failure, Input, JOIN_TIMEOUT, MAX_BUFFERED, MAX_PENDING, Phase,
 };
+
+use parla_call_crypto::{DeviceKey, Identity, PendingJoin};
 
 use crate::support::*;
 
@@ -92,9 +94,17 @@ fn a_fetch_that_fails_is_retried_with_a_cap_and_a_refused_fetch_fails() {
 #[test]
 fn a_moved_answer_followed_by_an_empty_page_does_not_spin() {
     let mut hub = pair();
-    hub.send(0, Input::CommitFailed(RequestFailure::Transient));
-    hub.send(0, Input::Commits(CommitsAfter::Commits(vec![])));
+    // The server's `409` says the group is three epochs ahead and the page that follows has
+    // nothing: one rejoin, not a fetch loop.
+    let ahead = hub.epoch + 3;
+    hub.commit_faults.push_back(Fault::Status(
+        409,
+        error_body("conflict", serde_json::json!({ "epoch": ahead })),
+    ));
+    hub.join("u_carol", "de_c");
     hub.advance(secs(120));
+    assert!(hub.commit_statuses.contains(&409), "Moved was sent");
+    assert_eq!(hub.members[0].rejoining, 1);
     assert!(
         hub.members[0].fetches.len() < 12,
         "{:?}",
@@ -113,7 +123,7 @@ fn rejoining_too_often_stops_with_one_failure_and_a_coherent_phase() {
     let n = hub.members[1]
         .failed
         .iter()
-        .filter(|f| **f == Failure::TooManyRejoins)
+        .filter(|f| matches!(f, Failure::TooManyRejoins { .. }))
         .count();
     assert_eq!(n, 1, "said once: {:?}", hub.members[1].failed);
     // A later gap does not say it again, and the phase is one a Retry can leave.
@@ -122,7 +132,7 @@ fn rejoining_too_often_stops_with_one_failure_and_a_coherent_phase() {
     let n = hub.members[1]
         .failed
         .iter()
-        .filter(|f| **f == Failure::TooManyRejoins)
+        .filter(|f| matches!(f, Failure::TooManyRejoins { .. }))
         .count();
     assert_eq!(n, 1);
     assert_ne!(hub.members[1].state.phase(), Phase::Idle);
@@ -211,17 +221,15 @@ fn a_gap_seen_while_fetching_is_fetched_after() {
 #[test]
 fn the_waiting_queues_are_bounded() {
     let mut hub = pair();
-    // Many key packages for devices that never register: kept up to a limit.
+    // Many valid key packages for devices that are not on the roster: kept up to a limit.
     for n in 0..(MAX_PENDING + 20) {
-        hub.deliver_key_package(
-            0,
-            &format!("u_{n}"),
-            "de_x",
-            vec![1, 2, 3],
-            Some(vec![0; 32]),
-        );
+        let user = format!("u_{n}");
+        let key = DeviceKey::generate().unwrap();
+        let device = format!("de_{n}");
+        let (_p, kp) = PendingJoin::new(&key, Identity::member(&user, &device).unwrap()).unwrap();
+        hub.deliver_key_package(0, &user, &device, kp, None);
     }
-    assert!(hub.members[0].state.pending_len() <= MAX_PENDING);
+    assert_eq!(hub.members[0].state.pending_len(), MAX_PENDING);
     // Commits ahead of a Welcome are buffered, up to a limit.
     let mut hub = Hub::new();
     hub.join("u_alice", "de_a");
@@ -230,7 +238,7 @@ fn the_waiting_queues_are_bounded() {
     for n in 0..(MAX_BUFFERED + 10) as u64 {
         hub.deliver(1, 1 + n, vec![0; 40]);
     }
-    assert!(hub.members[1].state.buffered_len() <= MAX_BUFFERED);
+    assert_eq!(hub.members[1].state.buffered_len(), MAX_BUFFERED);
 }
 
 #[test]

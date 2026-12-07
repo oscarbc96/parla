@@ -23,7 +23,7 @@ pub mod wire;
 
 pub use engine::{
     BATCH_WAIT, CommitAnswer, CommitsAfter, Config, ConfigError, Effect, Failure, GroupClaim,
-    Input, JOIN_RESEND, JOIN_TIMEOUT, MAX_ADDS_PER_COMMIT, MAX_BUFFERED, MAX_JOINS, MAX_PENDING,
-    MemberState, OutgoingCommit, Phase, REKEY_INTERVAL, RequestFailure, RosterDevice, UnknownLeaf,
-    step,
+    Input, JOIN_RESEND, JOIN_TIMEOUT, MAX_ADDS_PER_COMMIT, MAX_BAD_WELCOMES, MAX_BUFFERED,
+    MAX_JOINS, MAX_PENDING, MemberState, OutgoingCommit, Phase, REKEY_INTERVAL, RequestFailure,
+    RosterDevice, UnknownLeaf, step,
 };

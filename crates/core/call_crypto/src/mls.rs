@@ -231,9 +231,12 @@ pub struct WelcomeRefused {
     /// Why.
     pub error: MlsError,
     /// The waiting state, when its key package is still unused (the Welcome was for
-    /// someone else, or did not parse): it can take another Welcome. `None` when the
-    /// Welcome named this key package and its private keys are gone with it.
+    /// someone else, did not parse, or named it but did not open): it can take another
+    /// Welcome. `None` when the Welcome named this key package, opened, and was refused
+    /// after that: its private keys are gone with it.
     pub pending: Option<PendingJoin>,
+    /// Whether the Welcome had a secret for this key package.
+    pub named: bool,
 }
 
 impl PendingJoin {
@@ -293,11 +296,13 @@ impl PendingJoin {
     ) -> Result<CallGroup, Box<WelcomeRefused>> {
         self.join_checking(welcome, group_id, &ContextCheck::Exact(context))
             .map_err(|e| {
-                let (pending, error) = *e;
-                let unused = !pending.named_in(welcome);
+                let (pending, error, restored) = *e;
+                let named = pending.named_in(welcome);
+                let unused = !named || restored;
                 Box::new(WelcomeRefused {
                     error,
                     pending: unused.then_some(pending),
+                    named,
                 })
             })
     }
@@ -319,6 +324,7 @@ impl PendingJoin {
             return Err(Box::new(WelcomeRefused {
                 error: MlsError::WrongGroup("a member checks the whole context"),
                 pending: Some(self),
+                named: false,
             }));
         }
         self.join_checking(
@@ -330,13 +336,16 @@ impl PendingJoin {
             },
         )
         .map_err(|e| {
-            let (pending, error) = *e;
+            let (pending, error, restored) = *e;
             // openmls deletes the key package as soon as it stages a Welcome naming
-            // it, whatever the checks after that say.
-            let unused = !pending.named_in(welcome);
+            // it, whatever the checks after that say; a Welcome that did not even open
+            // is given it back.
+            let named = pending.named_in(welcome);
+            let unused = !named || restored;
             Box::new(WelcomeRefused {
                 error,
                 pending: unused.then_some(pending),
+                named,
             })
         })
     }
@@ -360,15 +369,16 @@ impl PendingJoin {
         welcome: &[u8],
         group_id: &[u8],
         context: &ContextCheck<'_>,
-    ) -> Result<CallGroup, Box<(Self, MlsError)>> {
-        match self.try_join(welcome, group_id, context) {
+    ) -> Result<CallGroup, Box<(Self, MlsError, bool)>> {
+        let mut restored = false;
+        match self.try_join(welcome, group_id, context, &mut restored) {
             Ok(group) => Ok(CallGroup {
                 provider: self.provider,
                 group,
                 signer: self.signer,
                 identity: self.identity,
             }),
-            Err(e) => Err(Box::new((self, e))),
+            Err(e) => Err(Box::new((self, e, restored))),
         }
     }
 
@@ -377,6 +387,7 @@ impl PendingJoin {
         welcome: &[u8],
         group_id: &[u8],
         context: &ContextCheck<'_>,
+        restored: &mut bool,
     ) -> Result<MlsGroup, MlsError> {
         let message = MlsMessageIn::tls_deserialize_exact(welcome).map_err(invalid)?;
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
@@ -385,8 +396,29 @@ impl PendingJoin {
         if welcome.ciphersuite() != MLS_CIPHERSUITE {
             return Err(MlsError::WrongGroup("cipher suite"));
         }
-        let staged = StagedWelcome::new_from_welcome(&self.provider, &join_config(), welcome, None)
-            .map_err(invalid)?;
+        // openmls spends a key package the moment a Welcome names it. One that then does
+        // not open (the secrets do not decrypt, the group info does not verify) is junk:
+        // anyone can send it, so it must not cost the key package.
+        let backup = self
+            .provider
+            .storage()
+            .values
+            .read()
+            .ok()
+            .map(|values| values.clone());
+        let staged =
+            match StagedWelcome::new_from_welcome(&self.provider, &join_config(), welcome, None) {
+                Ok(staged) => staged,
+                Err(e) => {
+                    if let (Some(backup), Ok(mut values)) =
+                        (backup, self.provider.storage().values.write())
+                    {
+                        *values = backup;
+                        *restored = true;
+                    }
+                    return Err(invalid(e));
+                }
+            };
         let ctx = staged.group_context();
         if ctx.group_id().as_slice() != group_id {
             return Err(MlsError::WrongGroup("group id"));

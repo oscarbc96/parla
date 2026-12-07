@@ -13,8 +13,13 @@
 //!   [`Input::GroupClaimed`], [`Effect::PostCommit`] with [`Input::CommitAnswer`] or
 //!   [`Input::CommitFailed`], [`Effect::FetchCommits`] with [`Input::Commits`] or
 //!   [`Input::FetchFailed`] (a request left unanswered keeps the engine waiting);
-//! - installs every [`Effect::Keys`] in its frame keys, and clears them on
-//!   [`Effect::Removed`];
+//! - installs every [`Effect::Keys`] in its frame keys, and drops them on
+//!   [`Effect::ClearKeys`]. That effect comes whenever the device holds keys and its phase is
+//!   no longer [`Phase::Active`]: on `Rejoining`, `Removed`, `Failed` and `Left`, and while a
+//!   removed device waits in `Joining` for a Welcome. `Rejoining`, `Removed` and `Failed`
+//!   carry no keys themselves: only `ClearKeys` does, and no key-bearing effect stays valid
+//!   after it. Use a reset that a later epoch can install again (`FrameKeys::reset`), not
+//!   the terminal `FrameKeys::clear`, until the call is over;
 //! - arms one timer for the latest [`Effect::Wake`] (`None` cancels it) and sends
 //!   [`Input::Wake`] when it fires; `now` is any monotonic [`Duration`], the same clock for
 //!   every call.
@@ -68,6 +73,11 @@ pub const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
 pub const JOIN_RESEND: Duration = Duration::from_secs(10);
 /// Key packages out at once, each of which a Welcome may name.
 pub const MAX_JOINS: usize = 4;
+/// Welcomes naming a key package that do not open, taken within one join.
+pub const MAX_BAD_WELCOMES: u32 = 3;
+/// Pages of old commits taken, while the server says the group is ahead, before the device
+/// joins again.
+const MAX_STALE_PAGES: u32 = 3;
 /// Key packages sent again within one join, after the first.
 const MAX_RESENDS: u32 = 2;
 /// The wait after a failed request, doubling up to the cap.
@@ -221,9 +231,12 @@ pub enum Failure {
     /// another. A Welcome that names none of the key packages is not for this device (or
     /// is stale) and is ignored.
     WelcomeRefused,
-    /// Joining again was needed more often than the server allows; the group state is kept
-    /// as it was.
-    TooManyRejoins,
+    /// Joining again was needed more often than the server allows (or [`Input::Retry`] came
+    /// with no key package left in the budget); the group state is kept as it was.
+    TooManyRejoins {
+        /// When the key package budget has one for [`Input::Retry`] (the engine's clock).
+        retry_at: Duration,
+    },
     /// No Welcome (or group claim answer) within [`JOIN_TIMEOUT`]. [`Input::Retry`] tries
     /// again.
     JoinTimedOut,
@@ -251,7 +264,8 @@ pub enum Effect {
     /// The leaves with no roster entry now, shown with a warning (7.2). Sent when the set
     /// changes, empty when it clears.
     UnknownDevices(Vec<UnknownLeaf>),
-    /// This device is joining the group again with a new key package: show it.
+    /// This device is joining the group again with a new key package: show it. Its frame
+    /// keys are dropped by the [`Effect::ClearKeys`] of the same step.
     Rejoining,
     /// A roster device's call identity key is not the one it had: its leaf is replaced
     /// and the person should be warned (design doc 7.1).
@@ -259,7 +273,12 @@ pub enum Effect {
         user: String,
         device: String,
     },
-    /// This device's leaf was removed: it gets no keys again; clear the frame keys.
+    /// Every [`Effect::Keys`] before this one is no longer valid: drop the frame keys (a reset
+    /// that a newer epoch installs over, not a terminal clear). Sent once each time the
+    /// device leaves [`Phase::Active`] while holding keys.
+    ClearKeys,
+    /// This device's leaf was removed and no Welcome is coming: it gets no keys unless it
+    /// joins again ([`Input::Retry`]). The step also carries [`Effect::ClearKeys`].
     Removed,
     Failed(Failure),
     /// Arm the one timer for this deadline (replacing any other), or cancel it.
@@ -361,15 +380,27 @@ const BUCKET_BURST_MS: u64 = 5 * BUCKET_TOKEN_MS;
 impl Bucket {
     /// Takes one token, leaving `reserve` whole tokens; false when there is not one.
     fn take(&mut self, now: Duration, reserve: u64) -> bool {
-        let gained = u64::try_from(now.saturating_sub(self.last).as_millis()).unwrap_or(u64::MAX);
-        self.last = self.last.max(now);
-        self.tokens_ms = self.tokens_ms.saturating_add(gained).min(BUCKET_BURST_MS);
-        if self.tokens_ms >= (1 + reserve) * BUCKET_TOKEN_MS {
+        if self.peek(now, reserve) {
             self.tokens_ms -= BUCKET_TOKEN_MS;
             true
         } else {
             false
         }
+    }
+
+    /// Whether [`Bucket::take`] would succeed, taking nothing.
+    fn peek(&mut self, now: Duration, reserve: u64) -> bool {
+        let gained = u64::try_from(now.saturating_sub(self.last).as_millis()).unwrap_or(u64::MAX);
+        self.last = self.last.max(now);
+        self.tokens_ms = self.tokens_ms.saturating_add(gained).min(BUCKET_BURST_MS);
+        self.tokens_ms >= (1 + reserve) * BUCKET_TOKEN_MS
+    }
+
+    /// When a whole token is there (a person's Retry), as of the last refill.
+    fn next_token_at(&self) -> Duration {
+        self.last.saturating_add(Duration::from_millis(
+            BUCKET_TOKEN_MS.saturating_sub(self.tokens_ms),
+        ))
     }
 }
 
@@ -386,6 +417,20 @@ pub struct MemberState {
     group: Option<Box<CallGroup>>,
     /// The key packages out, newest last (at most [`MAX_JOINS`]); a Welcome may name any.
     joins: Vec<PendingJoin>,
+    /// Until when the key packages left after a Welcome may still be named by another
+    /// (the server drops a key package after a minute).
+    joins_until: Option<Duration>,
+    /// Welcomes naming a key package that did not open, in this join.
+    bad_welcomes: u32,
+    /// Removed from the group while key packages were out: waiting for a Welcome that
+    /// names one, and [`Phase::Removed`] when none comes.
+    removal_wait: bool,
+    /// Frame keys were handed out and not yet cleared.
+    keys_live: bool,
+    /// The group claim has not been answered: [`Input::Retry`] claims again.
+    claim_open: bool,
+    /// Pages in a row that did not move this device on while the server is ahead.
+    stale_pages: u32,
     roster: Option<Vec<RosterDevice>>,
     pending: Vec<PendingKp>,
     seen: BTreeMap<u32, Seen>,
@@ -432,6 +477,12 @@ impl MemberState {
             phase: Phase::Idle,
             group: None,
             joins: Vec::new(),
+            joins_until: None,
+            bad_welcomes: 0,
+            removal_wait: false,
+            keys_live: false,
+            claim_open: false,
+            stale_pages: 0,
             roster: None,
             pending: Vec::new(),
             seen: BTreeMap::new(),
@@ -539,7 +590,16 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
     match input {
         Input::Leave => leave(s),
         Input::Retry => {
-            if matches!(
+            if s.phase == Phase::Failed && s.claim_open {
+                // No group is known: claim it again rather than send a key package.
+                s.phase = Phase::Claiming;
+                s.join_started = now;
+                s.retry_at = None;
+                s.fails = 0;
+                fx.push(Effect::ClaimGroup {
+                    group_id: s.group_id.clone(),
+                });
+            } else if matches!(
                 s.phase,
                 Phase::Joining | Phase::Active | Phase::Failed | Phase::Removed
             ) {
@@ -550,6 +610,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
             if s.phase == Phase::Idle {
                 if s.claim_group {
                     s.phase = Phase::Claiming;
+                    s.claim_open = true;
                     s.join_started = now;
                     s.retry_at = None;
                     s.fails = 0;
@@ -563,6 +624,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         }
         Input::GroupClaimed(claim) => {
             if s.phase == Phase::Claiming {
+                s.claim_open = false;
                 match claim {
                     GroupClaim::Taken { .. } => start_join(s, now, true, &mut fx),
                     GroupClaim::Created => {
@@ -661,13 +723,15 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
                     }
                     CommitsAfter::Commits(list) => {
                         let any = !list.is_empty();
+                        let before = s.epoch();
                         for (epoch, bytes) in list {
                             if s.phase != Phase::Active {
                                 break;
                             }
                             apply_commit(s, now, epoch, &bytes, true, &mut fx);
                         }
-                        fetched(s, now, any, &mut fx);
+                        let progressed = s.epoch() != before;
+                        fetched(s, now, any, progressed, &mut fx);
                     }
                 }
             }
@@ -712,6 +776,10 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         Input::Wake => s.armed = None,
     }
     settle(s, now, &mut fx);
+    if s.keys_live && s.phase != Phase::Active {
+        s.keys_live = false;
+        fx.push(Effect::ClearKeys);
+    }
     fx
 }
 
@@ -719,6 +787,8 @@ fn leave(s: &mut MemberState) {
     s.phase = Phase::Left;
     s.group = None;
     s.joins.clear();
+    s.joins_until = None;
+    s.removal_wait = false;
     s.pending.clear();
     s.buffered.clear();
     s.inflight = None;
@@ -735,6 +805,8 @@ fn fail(s: &mut MemberState, why: Failure, fx: &mut Vec<Effect>) {
     s.refetch = false;
     s.retry_at = None;
     s.joins.clear();
+    s.joins_until = None;
+    s.removal_wait = false;
     fx.push(Effect::Failed(why));
 }
 
@@ -767,40 +839,57 @@ fn send_key_package(
     true
 }
 
+/// Whether the server's bucket would take another key package now.
+fn budget_allows(s: &mut MemberState, now: Duration, manual: bool) -> bool {
+    let bucket = s.bucket.get_or_insert(Bucket {
+        tokens_ms: BUCKET_BURST_MS,
+        last: now,
+    });
+    bucket.peek(now, u64::from(!manual))
+}
+
 /// A fresh key package: `Joining`, whatever it was in before. `manual` is a person's
 /// choice (or the first join), which may spend the last token.
 fn start_join(s: &mut MemberState, now: Duration, manual: bool, fx: &mut Vec<Effect>) {
+    if !budget_allows(s, now, manual) {
+        // The server would refuse another. A join that is waiting is left alone; anything
+        // else stops, once, with the state as it was.
+        if s.phase != Phase::Joining {
+            rejoin_refused(s, fx);
+        }
+        return;
+    }
     let from_group = s.phase == Phase::Active;
-    let prior = (s.phase, s.group.take());
+    s.group = None;
     s.phase = Phase::Joining;
     s.buffered.clear();
     s.inflight = None;
     s.fetching = false;
     s.refetch = false;
     s.moved_to = None;
+    s.stale_pages = 0;
     s.fails = 0;
     s.retry_at = None;
     s.resends = 0;
+    s.bad_welcomes = 0;
+    s.removal_wait = false;
+    s.joins_until = None;
     s.join_started = now;
-    if send_key_package(s, now, u64::from(!manual), fx) {
-        if from_group {
-            fx.push(Effect::Rejoining);
-        }
-        s.seen.clear();
-        s.reported.clear();
-    } else {
-        // The server would refuse another: back to where it was, in a phase a Retry leaves.
-        s.phase = prior.0;
-        s.group = prior.1;
-        rejoin_refused(s, fx);
+    send_key_package(s, now, u64::from(!manual), fx);
+    if from_group {
+        fx.push(Effect::Rejoining);
     }
+    s.seen.clear();
+    s.reported.clear();
 }
 
-/// The key package budget is spent: stop, once, with the state as it was.
+/// The key package budget is spent: stop, saying when a Retry can work.
 fn rejoin_refused(s: &mut MemberState, fx: &mut Vec<Effect>) {
-    if s.phase != Phase::Failed {
-        fail(s, Failure::TooManyRejoins, fx);
-    }
+    let retry_at = s
+        .bucket
+        .as_ref()
+        .map_or(s.last_now, |b| b.next_token_at().max(s.last_now));
+    fail(s, Failure::TooManyRejoins { retry_at }, fx);
 }
 
 /// Joins again by itself, if the server's rate allows it.
@@ -818,23 +907,35 @@ fn welcome_in(s: &mut MemberState, now: Duration, welcome: &[u8], fx: &mut Vec<E
     }
     let mut keep = Vec::new();
     let mut spent = false;
+    let mut unopened = false;
     let mut joined = None;
-    for p in std::mem::take(&mut s.joins) {
+    let mut rest = std::mem::take(&mut s.joins).into_iter();
+    for p in rest.by_ref() {
         match p.join_keeping(welcome, &s.group_id, &s.context) {
             Ok(group) => {
                 joined = Some(group);
                 break;
             }
-            Err(refused) => match refused.pending {
-                Some(p) => keep.push(p),
-                None => spent = true,
-            },
+            Err(refused) => {
+                unopened |= refused.named && refused.pending.is_some();
+                match refused.pending {
+                    Some(p) => keep.push(p),
+                    None => spent = true,
+                }
+            }
         }
     }
+    // The key packages not used stay: another commit may add one of them (a resent
+    // package replaces this device's leaf), and its Welcome then names it.
+    keep.extend(rest);
+    s.joins = keep;
     if let Some(group) = joined {
         s.group = Some(Box::new(group));
         s.phase = Phase::Active;
         s.retry_at = None;
+        s.bad_welcomes = 0;
+        s.removal_wait = false;
+        s.joins_until = (!s.joins.is_empty()).then(|| now.saturating_add(PENDING_TTL));
         s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
         entered(s, now, fx);
         let mut buffered: Vec<_> = s.buffered.drain(..).collect();
@@ -847,11 +948,17 @@ fn welcome_in(s: &mut MemberState, now: Duration, welcome: &[u8], fx: &mut Vec<E
         }
         return;
     }
-    // A Welcome that names none of our key packages is a stale or foreign one: ignored.
-    s.joins = keep;
+    // A Welcome that names none of our key packages is a stale or foreign one: ignored. One
+    // that names one and does not open leaves it usable, a few times.
+    if unopened {
+        s.bad_welcomes = s.bad_welcomes.saturating_add(1);
+        if s.bad_welcomes >= MAX_BAD_WELCOMES {
+            fail(s, Failure::WelcomeRefused, fx);
+            return;
+        }
+    }
     if spent && s.joins.is_empty() {
-        s.phase = Phase::Failed;
-        fx.push(Effect::Failed(Failure::WelcomeRefused));
+        fail(s, Failure::WelcomeRefused, fx);
     }
 }
 
@@ -895,15 +1002,21 @@ fn apply_commit(
         return;
     };
     match group.process_commit(bytes) {
-        Ok(outcome) if outcome.removed_self => removed(s, fx),
+        Ok(outcome) if outcome.removed_self => removed_by_commit(s, now, fx),
         Ok(_) => entered(s, now, fx),
         Err(_) => auto_rejoin(s, now, fx),
     }
 }
 
-/// A page of commits was applied: what is left of a staged commit or a `409`.
-fn fetched(s: &mut MemberState, now: Duration, any: bool, fx: &mut Vec<Effect>) {
+/// A page of commits was applied: what is left of a staged commit or a `409`. `progressed`
+/// is whether the page moved this device to a newer epoch.
+fn fetched(s: &mut MemberState, now: Duration, any: bool, progressed: bool, fx: &mut Vec<Effect>) {
     if s.phase != Phase::Active {
+        return;
+    }
+    if s.refetch {
+        // Something newer was seen while this page was out (a `409`, a frame): the page
+        // asked for after it decides, not this one.
         return;
     }
     if s.inflight.as_ref().is_some_and(|i| !i.awaiting) {
@@ -912,15 +1025,33 @@ fn fetched(s: &mut MemberState, now: Duration, any: bool, fx: &mut Vec<Effect>) 
     }
     match (s.moved_to, s.epoch()) {
         (Some(m), Some(e)) if e < m => {
-            if any {
-                s.refetch = true;
-            } else {
+            if !any {
                 // The server says it is ahead and has nothing to give: join again.
                 s.moved_to = None;
+                s.stale_pages = 0;
                 auto_rejoin(s, now, fx);
+            } else if progressed {
+                s.stale_pages = 0;
+                s.refetch = true;
+            } else {
+                // Commits that do not move this device on: ask again a few times, slowly,
+                // then join again.
+                s.stale_pages += 1;
+                if s.stale_pages >= MAX_STALE_PAGES {
+                    s.moved_to = None;
+                    s.stale_pages = 0;
+                    auto_rejoin(s, now, fx);
+                } else {
+                    s.fails = s.fails.saturating_add(1);
+                    s.blocked_until = Some(now.saturating_add(backoff(s.fails)));
+                    s.refetch = true;
+                }
             }
         }
-        _ => s.moved_to = None,
+        _ => {
+            s.moved_to = None;
+            s.stale_pages = 0;
+        }
     }
 }
 
@@ -937,9 +1068,40 @@ fn request_fetch(s: &mut MemberState, fx: &mut Vec<Effect>) {
     }
 }
 
+/// This device's leaf was removed by a commit. With key packages still out the commit may
+/// be the one that replaces its leaf by a resent package, whose Welcome follows: wait for
+/// it (no new key package) and end removed when none comes.
+fn removed_by_commit(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
+    if s.joins.is_empty() {
+        removed(s, fx);
+        return;
+    }
+    s.group = None;
+    s.phase = Phase::Joining;
+    s.pending.clear();
+    s.buffered.clear();
+    s.inflight = None;
+    s.fetching = false;
+    s.refetch = false;
+    s.moved_to = None;
+    s.stale_pages = 0;
+    s.fails = 0;
+    s.retry_at = None;
+    s.resends = MAX_RESENDS;
+    s.bad_welcomes = 0;
+    s.joins_until = None;
+    s.removal_wait = true;
+    s.join_started = now;
+    s.seen.clear();
+    s.reported.clear();
+    fx.push(Effect::Rejoining);
+}
+
 fn removed(s: &mut MemberState, fx: &mut Vec<Effect>) {
     s.phase = Phase::Removed;
     s.group = None;
+    s.removal_wait = false;
+    s.joins_until = None;
     s.joins.clear();
     s.pending.clear();
     s.buffered.clear();
@@ -978,6 +1140,7 @@ fn entered(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
         return;
     };
     if let Ok(keys) = group.epoch_keys() {
+        s.keys_live = true;
         fx.push(Effect::Keys(Box::new(keys)));
     }
     s.pending
@@ -1223,7 +1386,11 @@ fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
         Phase::Joining => {
             let deadline = s.join_started.saturating_add(JOIN_TIMEOUT);
             if now >= deadline {
-                timed_out(s, fx);
+                if s.removal_wait {
+                    removed(s, fx);
+                } else {
+                    timed_out(s, fx);
+                }
             } else {
                 let resend_at = s.kp_sent.saturating_add(JOIN_RESEND);
                 let send = if s.retry_at.is_some_and(|t| now >= t) {
@@ -1259,6 +1426,14 @@ fn settle_active(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> Op
     let mut wake: Option<Duration> = None;
     s.pending
         .retain(|p| now.saturating_sub(p.since) < PENDING_TTL);
+    if let Some(until) = s.joins_until {
+        if now >= until {
+            s.joins.clear();
+            s.joins_until = None;
+        } else {
+            wake = min_of(wake, until);
+        }
+    }
     if s.blocked_until.is_some_and(|b| now >= b) {
         s.blocked_until = None;
     }
@@ -1384,8 +1559,10 @@ fn committer_turn(s: &MemberState, now: Duration) -> Turn {
 }
 
 /// Whether a key package stages as a commit of its own (the staged commit is dropped).
-fn stages_alone(group: &mut CallGroup, key_package: &[u8]) -> bool {
-    match group.commit_changes(&[], &[key_package.to_vec()]) {
+/// `removes` are the leaves the real commit would remove with it (the old leaf of a device
+/// that joined again), or the group refuses the package for repeating that leaf's key.
+fn stages_alone(group: &mut CallGroup, removes: &[u32], key_package: &[u8]) -> bool {
+    match group.commit_changes(removes, &[key_package.to_vec()]) {
         Ok(_) => {
             let _ = group.discard_commit();
             true
@@ -1479,7 +1656,7 @@ fn commit(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) -> bool {
                 let offenders: Vec<usize> = chosen
                     .iter()
                     .copied()
-                    .filter(|i| !stages_alone(group, &s.pending[*i].bytes))
+                    .filter(|i| !stages_alone(group, &removes_for(&[*i]), &s.pending[*i].bytes))
                     .collect();
                 if !offenders.is_empty() {
                     chosen.retain(|i| !offenders.contains(i));

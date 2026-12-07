@@ -394,6 +394,18 @@ impl Hub {
             }
             let fx = step(&mut m.state, self.clock.get(), input);
             self.apply(i, fx);
+            // The driver contract: only a device in the group holds frame keys.
+            let m = &self.members[i];
+            if m.state.phase() != Phase::Active {
+                assert_eq!(
+                    m.keys.epoch(),
+                    None,
+                    "{}/{} is {:?} but still holds frame keys",
+                    m.user,
+                    m.device,
+                    m.state.phase()
+                );
+            }
         }
     }
 
@@ -437,6 +449,15 @@ impl Hub {
     pub fn release_answers(&mut self) {
         self.hold_answers = false;
         for (i, input) in std::mem::take(&mut self.held_answers) {
+            self.queue.push_back((i, input));
+        }
+        self.settle();
+    }
+
+    /// Delivers the answers held back, last first: a later answer overtakes an earlier one.
+    pub fn release_answers_reversed(&mut self) {
+        self.hold_answers = false;
+        for (i, input) in std::mem::take(&mut self.held_answers).into_iter().rev() {
             self.queue.push_back((i, input));
         }
         self.settle();
@@ -488,6 +509,7 @@ impl Hub {
                 Effect::DeviceKeyChanged { user, device } => {
                     self.members[i].key_changed.push((user, device))
                 }
+                Effect::ClearKeys => self.members[i].keys.reset(),
                 Effect::Removed => self.members[i].removed = true,
                 Effect::Failed(f) => self.members[i].failed.push(f),
                 Effect::Wake(t) => self.members[i].wake = t,

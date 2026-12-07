@@ -183,10 +183,24 @@ struct State {
     /// Set by [`FrameKeys::clear`]: no epoch is installed again, since its
     /// send keys would restart their counters at 0 and reuse nonces.
     closed: bool,
+    /// The newest epoch held before the keys were dropped ([`FrameKeys::reset`]).
+    floor: Option<u64>,
     /// Per stamped sender, bounded by [`MAX_HEALTH`].
     health: BTreeMap<Vec<u8>, Health>,
     opened: u64,
     refused: u64,
+}
+
+impl State {
+    fn drop_keys(&mut self) {
+        // An epoch up to the last one held is never installed again: its send keys would
+        // start their counters at 0 again and reuse nonces.
+        self.floor = self.floor.max(self.store.current_epoch());
+        self.senders = Default::default();
+        self.store.clear();
+        self.held = PendingQueue::new();
+        self.health.clear();
+    }
 }
 
 impl FrameKeys {
@@ -259,6 +273,7 @@ impl FrameKeys {
             || state
                 .store
                 .current_epoch()
+                .max(state.floor)
                 .is_some_and(|cur| keys.epoch() <= cur)
         {
             return Err(KeyError::StaleEpoch);
@@ -287,10 +302,15 @@ impl FrameKeys {
     pub fn clear(&self) {
         let mut state = self.state.borrow_mut();
         state.closed = true;
-        state.senders = Default::default();
-        state.store.clear();
-        state.held = PendingQueue::new();
-        state.health.clear();
+        state.drop_keys();
+    }
+
+    /// Deletes every key and held frame like [`FrameKeys::clear`], but not for good: the
+    /// device is out of the group for now (it is joining again) and a later
+    /// [`FrameKeys::install`] of a newer epoch (the one it joins) is accepted. Sealing and
+    /// opening are refused until then.
+    pub fn reset(&self) {
+        self.state.borrow_mut().drop_keys();
     }
 
     /// The next time [`FrameKeys::expire`] has work: previous epoch keys or
