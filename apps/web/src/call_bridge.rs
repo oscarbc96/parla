@@ -481,7 +481,7 @@ pub fn layout_json(ids: &[&str], width: f64, height: f64, gap: f64, max_width: f
     }
     let n = ids.len() as f64;
     let w = ((width - gap * (n - 1.0)) / n).min(max_width);
-    if !(w > 0.0) {
+    if w.is_nan() || w <= 0.0 {
         return "[]".into();
     }
     let tiles: Vec<Value> = ids

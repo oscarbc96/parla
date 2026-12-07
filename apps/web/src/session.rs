@@ -627,10 +627,10 @@ impl WebSession {
     /// The shell shows no row for the video (the pane closed mid-call): the
     /// page takes the stage back, once. Opening a conversation places it again.
     pub fn clear_stage(&mut self) {
-        if self.stage_rect.take().is_some() {
-            if let Some(p) = &self.port {
-                p.place_stage(None);
-            }
+        if self.stage_rect.take().is_some()
+            && let Some(p) = &self.port
+        {
+            p.place_stage(None);
         }
     }
 

@@ -15,6 +15,9 @@ use parla_web::{
     WebSession,
 };
 
+/// One recorded `describe` call of the fake port.
+type Described = (String, Vec<(String, String)>);
+
 #[derive(Default)]
 struct FakePort {
     joins: RefCell<Vec<(String, RelayCallJoin, CallId)>>,
@@ -23,7 +26,7 @@ struct FakePort {
     cameras: RefCell<Vec<bool>>,
     reporter: RefCell<Option<CallReporter>>,
     stages: RefCell<Vec<Option<StageRect>>>,
-    described: RefCell<Vec<(String, Vec<(String, String)>)>>,
+    described: RefCell<Vec<Described>>,
 }
 
 impl CallPort for FakePort {

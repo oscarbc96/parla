@@ -66,7 +66,7 @@ If files on the UI list changed but nothing renders differently, add a line
 
 <!--
 Required with numbers when a hot path or a budget changes (domain, store,
-store_sqlite, components, parla, calls, provider realtime/markup source,
+store_sqlite, store_rows, components, parla, calls, provider realtime/markup source,
 perf_budget.toml). Give the `mise run test:perf` result and, for budget rows,
 before and after values against the budgets in `perf_budget.toml`, e.g.
 "allocations/event 41 -> 38 (ceiling 49); idle RSS 52 MB -> 52 MB (budget 60)".

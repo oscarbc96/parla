@@ -273,7 +273,7 @@ describe("ci matrices", () => {
     expect(ci.jobs.deny).toBeUndefined();
     expect(ci.jobs.test.name).toBe("test-${{ matrix.os }}");
     expect(ci.jobs.deps.name).toBe("deps-${{ matrix.ecosystem }}");
-    expect(ci.jobs["ci-ok"].needs).toEqual(["changes", "lint", "deps", "test", "ui", "site", "web-check", "web-build"]);
+    expect(ci.jobs["ci-ok"].needs).toEqual(["changes", "lint", "deps", "test", "ui", "site", "web-check", "web-test-browser", "web-build"]);
     expect(read(".github/workflows/ci.yml")).not.toContain("cargo-deny");
   });
 
@@ -558,6 +558,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     "parla_call_crypto",
     "domain",
     "store",
+    "store_rows",
     "settings",
     "i18n",
     "themes",
@@ -594,6 +595,27 @@ describe("web build (wasm32-unknown-unknown)", () => {
     expect(setup.with.rust).toBe("true");
     expect(setup.with["rust-cache-key"]).toBe("web-check");
     for (const s of job.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
+  });
+
+  test("web:test-browser runs the wasm tests in headless Chrome with the pinned runner; ci.yml gates a job on it", () => {
+    const t = mise.tasks["web:test-browser"];
+    expect(t.run).toBe("sh scripts/web/test-browser.sh");
+    expect(t.tools["github:wasm-bindgen/wasm-bindgen"]).toBe("0.2.130");
+    const script = read("scripts/web/test-browser.sh");
+    expect(script).toContain("WASM_BINDGEN=0.2.130");
+    expect(script).toContain("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner");
+    expect(script).toContain("cargo test --locked --target");
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    const job = ci.jobs["web-test-browser"];
+    expect(job.needs).toBe("changes");
+    expect(job.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(job.steps.some((s: any) => s.run === "mise run web:test-browser")).toBe(true);
+    const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("web-test-browser");
+    for (const s of job.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
+    // The wasm-bindgen-test crate is the release that goes with the pinned wasm-bindgen.
+    const cargo = read("crates/providers/native/web/Cargo.toml");
+    expect(cargo).toContain('wasm-bindgen-test = "=0.3.80"');
   });
 
   test("default features of the gated crates stay what the desktop app expects", () => {

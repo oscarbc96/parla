@@ -197,6 +197,7 @@ for spec in \
   "parla_call_crypto" \
   "domain" \
   "store" \
+  "store_rows" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
@@ -219,6 +220,7 @@ for spec in \
   "parla_call_crypto" \
   "domain" \
   "store" \
+  "store_rows" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
@@ -237,6 +239,11 @@ done
 description = "Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client, and the call module (apps/web/call, its own workspace, on the upstream videocall-client; fetched at its pinned tag) into dist/call (PARLA_WEB_MODE=embedded|site, PARLA_WEB_SKIP_DENY=1 skips cargo deny, PARLA_WEB_CALL_PROFILE=dev a debug call module; design: docs/specs/2026-12-05-web-client-design.md section 9)"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/binaryen" = "133" }
 run = "sh scripts/web/build.sh"
+
+[tasks."web:test-browser"]
+description = "Run the wasm-bindgen tests of the browser-side crates (today native_web: the real sessionStorage) in headless Chrome with wasm-bindgen-test-runner; needs Chrome (CHROME=<path> overrides) and a chromedriver of its major version (CHROMEDRIVER=<path> or PATH; PARLA_FETCH_CHROMEDRIVER=1 installs it through mise)"
+tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
+run = "sh scripts/web/test-browser.sh"
 
 [tasks."web:call-prepare"]
 description = "Fetch the upstream source and patch videocall-client for the browser app's call module (apps/web/call/.upstream), without building; needed once before plain cargo commands in apps/web/call"
