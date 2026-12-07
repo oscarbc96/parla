@@ -5,12 +5,13 @@
 //! cycling inside the dialog even when the window root is ours rather than
 //! Base's `Root`.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Pixels, RenderOnce, SharedString, Styled as _, Window, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, Bounds, Context, Div, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Pixels, RenderOnce, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
 };
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
@@ -23,6 +24,100 @@ pub enum DialogKind {
 }
 
 const CONTEXT: &str = "ParlaDialog";
+
+/// The scroll state of a dialog body that a caller keeps across renders: it
+/// shows a cue while content is below the fold, and scrolls a focused control
+/// into view (the arrow keys of a group and Tab both call
+/// [`BodyScroll::reveal_focused`]).
+#[derive(Clone, Default)]
+pub struct BodyScroll {
+    /// Repaints the view that owns the dialog (a retained view replays its last
+    /// paint until it is told to draw again).
+    notify: Option<Notify>,
+    handle: ScrollHandle,
+    /// The controls that can take focus in the body, with where each was last
+    /// painted. One entry per focus handle, so it is as long as the controls.
+    items: Rc<RefCell<Vec<Tracked>>>,
+    /// Whether the last paint found content below the fold: what the cue
+    /// shows. A paint that finds it changed asks the view to draw again.
+    shown: Rc<Cell<bool>>,
+}
+
+impl BodyScroll {
+    /// A scroll state whose changes repaint the view `cx` belongs to.
+    pub fn new<T: 'static>(cx: &Context<T>) -> Self {
+        let weak = cx.entity().downgrade();
+        Self {
+            notify: Some(Rc::new(move |cx: &mut App| {
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            })),
+            ..Self::default()
+        }
+    }
+
+    fn changed(&self, cx: &mut App) {
+        if let Some(notify) = &self.notify {
+            notify(cx);
+        }
+    }
+
+    /// Records where `el` is painted so it can be scrolled to while `focus` is
+    /// focused.
+    pub fn track(&self, el: Stateful<Div>, focus: &FocusHandle) -> Stateful<Div> {
+        let mut items = self.items.borrow_mut();
+        let cell = match items.iter().find(|(h, _)| h == focus) {
+            Some((_, cell)) => cell.clone(),
+            None => {
+                let cell = Rc::new(Cell::new(Bounds::default()));
+                items.push((focus.clone(), cell.clone()));
+                cell
+            }
+        };
+        el.child(
+            canvas(move |bounds, _, _| cell.set(bounds), |_, (), _, _| {})
+                .absolute()
+                .size_full(),
+        )
+    }
+
+    /// Scrolls the least that shows the focused tracked control.
+    pub fn reveal_focused(&self, window: &mut Window, cx: &mut App) {
+        let view = self.handle.bounds();
+        let max = self.handle.max_offset();
+        let Some(bounds) = self
+            .items
+            .borrow()
+            .iter()
+            .find(|(h, _)| h.is_focused(window))
+            .map(|(_, c)| c.get())
+        else {
+            return;
+        };
+        let mut offset = self.handle.offset();
+        if bounds.top() < view.top() {
+            offset.y += view.top() - bounds.top();
+        } else if bounds.bottom() > view.bottom() {
+            offset.y -= bounds.bottom() - view.bottom();
+        } else {
+            return;
+        }
+        offset.y = offset.y.min(Pixels::ZERO).max(-max.y);
+        self.handle.set_offset(offset);
+        self.changed(cx);
+        window.refresh();
+    }
+
+    /// Whether content is below the visible part of the body.
+    fn more_below(&self) -> bool {
+        let max = self.handle.max_offset().y;
+        max > Pixels::ZERO && self.handle.offset().y > -max
+    }
+}
+
+/// A focusable control of the body and where it was last painted.
+type Tracked = (FocusHandle, Rc<Cell<Bounds<Pixels>>>);
+
+type Notify = Rc<dyn Fn(&mut App)>;
 
 type CloseHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -37,6 +132,7 @@ pub struct Dialog {
     label: Option<SharedString>,
     body: Option<AnyElement>,
     footer: Option<AnyElement>,
+    scroll: Option<BodyScroll>,
     width: Pixels,
     on_close: Option<CloseHandler>,
 }
@@ -52,6 +148,7 @@ impl Dialog {
             label: None,
             body: None,
             footer: None,
+            scroll: None,
             width: metrics::LAYOUT_DIALOG_MD,
             on_close: None,
         }
@@ -99,6 +196,12 @@ impl Dialog {
         self
     }
 
+    /// Keeps the body's scroll state in `scroll` (see [`BodyScroll`]).
+    pub fn scroll(mut self, scroll: &BodyScroll) -> Self {
+        self.scroll = Some(scroll.clone());
+        self
+    }
+
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = width;
         self
@@ -117,15 +220,44 @@ impl Dialog {
 }
 
 impl RenderOnce for Dialog {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = *cx.theme().colors();
         let tokens = parla_tokens(cx.theme());
         let label = self.label.clone().or_else(|| self.title.clone());
         let focus = self.focus.clone();
         let next_focus = focus.clone();
         let previous_focus = focus.clone();
+        let tab_scroll = self.scroll.clone();
+        // Never wider or taller than the window (less a margin): a small
+        // window scrolls the body and keeps the footer in view.
+        let room = window.viewport_size();
+        let margin = metrics::SPACE_8 * 2.0;
+        let more = self.scroll.as_ref().is_some_and(|s| s.shown.get());
+        // Measured after the body is laid out and painted: when the answer
+        // differs from what this draw showed (first layout, a scroll, a
+        // resize), the view draws again. Nothing runs while it stays the same.
+        let measure = self.scroll.clone().map(|scroll| {
+            canvas(
+                |_, _, _| {},
+                move |_, (), window, cx| {
+                    let now = scroll.more_below();
+                    if now != scroll.shown.replace(now) {
+                        let scroll = scroll.clone();
+                        window.defer(cx, move |_, cx| scroll.changed(cx));
+                    }
+                },
+            )
+            .absolute()
+            .w(gpui::px(0.0))
+            .h(gpui::px(0.0))
+        });
+        let hairline = colors.border;
         let surface = div()
             .id("parla-dialog")
+            .debug_selector(|| "parla-dialog".to_string())
+            // The surface sits over the backdrop, whose press dismisses the
+            // dialog: keep presses on the surface from falling through to it.
+            .occlude()
             .key_context(CONTEXT)
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
@@ -142,11 +274,16 @@ impl RenderOnce for Dialog {
                 } else {
                     cycle_focus(window, cx, &next_focus, true);
                 }
+                if let Some(scroll) = &tab_scroll {
+                    scroll.reveal_focused(window, cx);
+                }
                 cx.stop_propagation();
             })
             .flex()
             .flex_col()
             .w(self.width)
+            .max_w((room.width - margin).max(metrics::SPACE_8))
+            .max_h((room.height - margin).max(metrics::SPACE_8))
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .border_1()
@@ -170,7 +307,32 @@ impl RenderOnce for Dialog {
                         .child(description),
                 )
             })
-            .children(self.body)
+            .children(self.body.map(|body| {
+                div()
+                    .id("parla-dialog-body")
+                    .debug_selector(|| "parla-dialog-body".to_string())
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .when_some(self.scroll.as_ref(), |this, scroll| {
+                        this.track_scroll(&scroll.handle)
+                    })
+                    .child(body)
+            }))
+            .children(measure)
+            // A hairline over the footer while more content is below the fold.
+            .when(more, |this| {
+                this.child(
+                    div()
+                        .id("parla-dialog-more")
+                        .debug_selector(|| "parla-dialog-more".to_string())
+                        .h(gpui::px(1.0))
+                        .w_full()
+                        .flex_none()
+                        .bg(hairline),
+                )
+            })
             .children(self.footer);
 
         let backdrop = div()
@@ -212,6 +374,17 @@ impl RenderOnce for Dialog {
                 .into_any_element(),
         }
     }
+}
+
+/// Makes Enter on a control inside a dialog activate that control: the dialog
+/// binds Enter to its confirm action (it closes), which would otherwise take the
+/// key before the control sees it. Use it on a control that is not the
+/// dialog's confirm button; Space needs nothing, the dialog does not bind it.
+pub fn enter_activates<E: gpui::InteractiveElement>(
+    el: E,
+    f: impl Fn(&mut Window, &mut App) + 'static,
+) -> E {
+    el.on_action(move |_: &gpui_base::actions::Confirm, window, cx| f(window, cx))
 }
 
 /// Moves focus one stop and keeps it inside `container`: Base's Root does this
