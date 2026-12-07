@@ -1,0 +1,65 @@
+//! What the timeline reads.
+
+use super::*;
+
+impl TimelineSource for WebSession {
+    fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
+        self.state.windows.get(c)
+    }
+    fn member(&self, u: &UserId) -> Option<&Member> {
+        self.state.members.get(u)
+    }
+    fn self_user(&self) -> Option<&UserId> {
+        self.state.self_user.as_ref()
+    }
+    fn capabilities(&self) -> &Capabilities {
+        &self.caps
+    }
+    fn offline(&self) -> bool {
+        self.state.connection == domain::Connection::Offline
+    }
+    fn session_expired(&self) -> bool {
+        self.state.session == domain::Session::Expired
+    }
+    fn history_failed(&self, c: &ConversationId) -> bool {
+        self.history_failed.contains(c)
+    }
+    fn retry_history(&mut self, c: ConversationId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            if s.history_failed.contains(&c) {
+                s.fetch_history(c, None, cx);
+            }
+        });
+    }
+    fn load_older(&mut self, c: ConversationId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.load_older_page(c, cx));
+    }
+    fn retry_send(&mut self, id: ClientMsgId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::Retry(id), cx));
+    }
+    fn discard_send(&mut self, id: ClientMsgId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::Discard(id), cx));
+    }
+    fn edit(&mut self, id: MessageId, text: String, cx: &mut App) {
+        self.call(cx, move |p| {
+            Box::pin(async move { p.edit(&id, &text).await })
+        });
+    }
+    fn delete(&mut self, id: MessageId, cx: &mut App) {
+        self.call(cx, move |p| Box::pin(async move { p.delete(&id).await }));
+    }
+    fn react(&mut self, id: MessageId, emoji: EmojiRef, add: bool, cx: &mut App) {
+        self.call(cx, move |p| {
+            Box::pin(async move { p.react(&id, &emoji, add).await })
+        });
+    }
+    fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
+        Vec::new()
+    }
+    fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
+        self.state.conversations.get(id)
+    }
+    fn workspace_state(&self) -> Option<&WorkspaceState> {
+        Some(&self.state)
+    }
+}
