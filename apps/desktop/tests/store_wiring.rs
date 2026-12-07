@@ -203,6 +203,11 @@ async fn a_channel_the_provider_still_has_is_kept_when_the_listing_lacks_it(
     settle_until(cx, |cx| {
         s1.read_with(cx, |s, _| s.state().conversations.len() == 2)
     });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
     drop(s1);
     db.shutdown();
     e.provider.hide_from_bootstrap(cid("C2"));
@@ -248,6 +253,11 @@ async fn a_gone_channel_with_an_unsent_message_is_kept(cx: &mut TestAppContext) 
     settle_until(cx, |_| {
         store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
     });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
     drop(s1);
     db.shutdown();
     e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
@@ -255,6 +265,11 @@ async fn a_gone_channel_with_an_unsent_message_is_kept(cx: &mut TestAppContext) 
     e.provider.add_member(member("u1", "Me"));
     let db = sqlite(&e);
     let s2 = start(cx, &e, &db);
+    // The bootstrap (which leaves C2 out) must have landed, or the check
+    // below passes before the removal could have happened.
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.sync_progress().directory.is_some())
+    });
     settle(cx);
     s2.read_with(cx, |s, _| {
         assert!(s.state().conversations.contains_key(&cid("C2")))
@@ -292,6 +307,11 @@ async fn removing_two_adjacent_channels_never_opens_the_other_removed_one(cx: &m
     let s1 = start(cx, &e, &db);
     settle_until(cx, |cx| {
         s1.read_with(cx, |s, _| s.state().conversations.len() == 4)
+    });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 4)
     });
     drop(s1);
     db.shutdown();
@@ -347,6 +367,11 @@ async fn a_gone_channel_with_a_saved_draft_is_kept(cx: &mut TestAppContext) {
     settle_until(cx, |_| {
         store_read(block(db.drafts(&ws()))).is_some_and(|d| d.len() == 1)
     });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
     drop(s1);
     db.shutdown();
     e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
@@ -354,6 +379,11 @@ async fn a_gone_channel_with_a_saved_draft_is_kept(cx: &mut TestAppContext) {
     e.provider.add_member(member("u1", "Me"));
     let db = sqlite(&e);
     let s2 = start(cx, &e, &db);
+    // The bootstrap (which leaves C2 out) must have landed, or the check
+    // below passes before the removal could have happened.
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.sync_progress().directory.is_some())
+    });
     settle(cx);
     s2.read_with(cx, |s, _| {
         assert!(s.state().conversations.contains_key(&cid("C2")))
