@@ -268,7 +268,7 @@ impl WebSignIn {
         account.client_id = Some(row.client_id.unwrap_or_else(|| CLIENT_ID.to_owned()));
         // The call identity key is kept in the tab beside the tokens, so a
         // reload keeps it.
-        account.call_keys = Some(Arc::new(self.secrets.clone()));
+        account.call_keys = Some(Arc::new(self.secrets.call_keys()));
         let (secrets, key) = (self.secrets.clone(), ws.clone());
         account.on_tokens_async = Some(Arc::new(move |t: native::auth::Tokens| {
             let (secrets, key) = (secrets.clone(), key.clone());

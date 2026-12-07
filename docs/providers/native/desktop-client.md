@@ -66,7 +66,8 @@ nothing below that names them is built. What is built, and where:
   `domain::CallKeyEvent`s, and `Delivery`, the `domain::CallKeyDelivery` over
   the group, key package and commit routes. It only carries bytes.
   The browser client (`native_web`) keeps that key in the tab's session
-  storage, beside its refresh token (`WebSecrets`), and wipes it with the tokens.
+  storage, beside its refresh token (`WebCallKeys`, its own storage namespace
+  apart from the tokens), and wipes it with the tokens.
 - `crates/providers/native/call_guest` (`native_call_guest`): the guest's side of
   the group, for the browser guest page.
 - `crates/providers/native/call_member` (`native_call_member`): the signed-in

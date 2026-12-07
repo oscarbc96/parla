@@ -5,7 +5,7 @@
 //! (gone with the tab) keeps the refresh token, so a reload renews instead of
 //! signing in again. Nothing here logs or prints a token.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
@@ -47,6 +47,12 @@ impl KeyValue for MemoryKeyValue {
     }
 }
 
+/// The storage name of the call key entry `entry` (what
+/// `native::call_key_entry` gives), apart from every token entry.
+fn call_key_name(entry: &WorkspaceKey) -> String {
+    format!("parla.native.callkey.{}.{}", entry.provider.0, entry.id.0)
+}
+
 fn secret_key(ws: &WorkspaceKey) -> String {
     format!("parla.native.secret.{}.{}", ws.provider.0, ws.id.0)
 }
@@ -58,6 +64,10 @@ fn secret_key(ws: &WorkspaceKey) -> String {
 pub struct WebSecrets {
     kv: Arc<dyn KeyValue>,
     live: Arc<Mutex<HashMap<String, Zeroizing<Vec<u8>>>>>,
+    /// The call key entries wiped by a sign-out of this page and not signed
+    /// in again: no new seed is made for them, so a join in flight cannot
+    /// bring a seed back after the wipe.
+    wiped: Arc<Mutex<HashSet<String>>>,
 }
 
 impl WebSecrets {
@@ -65,6 +75,18 @@ impl WebSecrets {
         WebSecrets {
             kv,
             live: Arc::default(),
+            wiped: Arc::default(),
+        }
+    }
+
+    /// The store of the call identity keys (`native::NativeAccount::call_keys`):
+    /// its own storage namespace, so no workspace id can alias a token entry.
+    /// It shares the wipe of this value: deleting a workspace's tokens deletes
+    /// its seed.
+    pub fn call_keys(&self) -> WebCallKeys {
+        WebCallKeys {
+            kv: self.kv.clone(),
+            wiped: self.wiped.clone(),
         }
     }
 
@@ -86,14 +108,6 @@ impl std::fmt::Debug for WebSecrets {
         f.debug_struct("WebSecrets").finish_non_exhaustive()
     }
 }
-
-/// Whether `ws` is the call identity entry of a workspace
-/// (`native::call_key_entry`), which is kept as it is, not as tokens.
-fn is_call_key(ws: &WorkspaceKey) -> bool {
-    ws.id.0.ends_with(CALL_KEY_SUFFIX)
-}
-
-const CALL_KEY_SUFFIX: &str = "#call-identity";
 
 impl SecretStore for WebSecrets {
     fn load<'a>(
@@ -118,15 +132,16 @@ impl SecretStore for WebSecrets {
         // The stored form is JSON text (`native::encode_tokens`).
         let key = secret_key(ws);
         let done = match std::str::from_utf8(secret) {
-            // The call identity key: the tab's storage keeps it as it is,
-            // as it keeps the refresh token, and it goes with the tokens.
-            Ok(text) if is_call_key(ws) => self.kv.set(&key, text),
             Ok(_) => Self::persisted(secret).and_then(|text| {
                 self.kv.set(&key, &text)?;
                 self.live
                     .lock()
                     .map_err(|_| "storage unavailable".to_string())?
                     .insert(key, Zeroizing::new(secret.to_vec()));
+                // A new sign-in: a seed may be made again.
+                if let Ok(mut w) = self.wiped.lock() {
+                    w.remove(&call_key_name(&native::call_key_entry(ws)));
+                }
                 Ok(())
             }),
             Err(_) => Err("the secret is not text".to_string()),
@@ -140,10 +155,64 @@ impl SecretStore for WebSecrets {
             m.remove(&key);
         }
         self.kv.remove(&key);
-        // The call identity key of the workspace goes with its tokens.
-        if !is_call_key(ws) {
-            self.kv.remove(&secret_key(&native::call_key_entry(ws)));
+        // The call identity key of the workspace goes with its tokens, and
+        // none is made again until the next sign-in.
+        let seed = call_key_name(&native::call_key_entry(ws));
+        if let Ok(mut w) = self.wiped.lock() {
+            w.insert(seed.clone());
         }
+        self.kv.remove(&seed);
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// The call identity keys of the tab (`native::SecretStore`, entries from
+/// `native::call_key_entry`), kept as they are in the tab's storage beside the
+/// refresh token. Its `Debug` shows nothing.
+#[derive(Clone)]
+pub struct WebCallKeys {
+    kv: Arc<dyn KeyValue>,
+    wiped: Arc<Mutex<HashSet<String>>>,
+}
+
+impl std::fmt::Debug for WebCallKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebCallKeys").finish_non_exhaustive()
+    }
+}
+
+impl SecretStore for WebCallKeys {
+    fn load<'a>(
+        &'a self,
+        entry: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+        let found = self
+            .kv
+            .get(&call_key_name(entry))
+            .map(|s| Zeroizing::new(s.into_bytes()));
+        Box::pin(std::future::ready(Ok(found)))
+    }
+
+    fn save<'a>(
+        &'a self,
+        entry: &'a WorkspaceKey,
+        secret: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), String>> {
+        let name = call_key_name(entry);
+        let signed_out = self.wiped.lock().map_or(true, |w| w.contains(&name));
+        let done = if signed_out {
+            Err("signed out".to_string())
+        } else {
+            match std::str::from_utf8(secret) {
+                Ok(text) => self.kv.set(&name, text),
+                Err(_) => Err("the secret is not text".to_string()),
+            }
+        };
+        Box::pin(std::future::ready(done))
+    }
+
+    fn delete<'a>(&'a self, entry: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        self.kv.remove(&call_key_name(entry));
         Box::pin(std::future::ready(Ok(())))
     }
 }

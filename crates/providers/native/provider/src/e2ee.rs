@@ -21,7 +21,7 @@ use parla_protocol as p;
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 use tokio::sync::mpsc;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::api::Api;
 use crate::runtime::Runtime;
@@ -431,32 +431,37 @@ pub fn key_entry(ws: &WorkspaceKey) -> WorkspaceKey {
 
 impl IdentityStore {
     /// This device's key: the stored one for `device`, else a new one (kept
-    /// when there is a store).
+    /// when there is a store, and used for this session even when the store
+    /// cannot keep it).
     pub async fn load_or_create(&self, device: &str) -> Result<Zeroizing<[u8; 32]>, ProviderError> {
         if let Some((store, ws)) = &self.secrets
             && let Ok(Some(bytes)) = store.load(ws).await
-            && let Ok(k) = serde_json::from_slice::<StoredKey>(&bytes)
-            && k.v == 1
-            && k.device == device
-            && let Some(seed) = unb64(&k.seed)
-            && let Ok(seed) = <[u8; 32]>::try_from(seed.as_slice())
+            && let Ok(mut k) = serde_json::from_slice::<StoredKey>(&bytes)
         {
-            return Ok(Zeroizing::new(seed));
+            let seed = (k.v == 1 && k.device == device)
+                .then(|| unb64(&k.seed))
+                .flatten()
+                .map(Zeroizing::new)
+                .and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok());
+            k.seed.zeroize();
+            if let Some(seed) = seed {
+                return Ok(Zeroizing::new(seed));
+            }
         }
         let key = random_seed()?;
         if let Some((store, ws)) = &self.secrets {
-            let stored = Zeroizing::new(
-                serde_json::to_vec(&StoredKey {
-                    v: 1,
-                    device: device.to_owned(),
-                    seed: b64(&*key),
-                })
-                .map_err(|e| ProviderError::Other(e.to_string()))?,
-            );
-            store
-                .save(ws, &stored)
-                .await
-                .map_err(ProviderError::Other)?;
+            let mut stored = StoredKey {
+                v: 1,
+                device: device.to_owned(),
+                seed: b64(&*key),
+            };
+            let json = serde_json::to_vec(&stored).map(Zeroizing::new);
+            stored.seed.zeroize();
+            let json = json.map_err(|e| ProviderError::Other(e.to_string()))?;
+            if store.save(ws, &json).await.is_err() {
+                // The key lasts for this session; the next one makes another.
+                log::warn!("native calls: the call identity key could not be kept");
+            }
         }
         Ok(key)
     }

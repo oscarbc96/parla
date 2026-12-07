@@ -37,7 +37,7 @@ pub use frame::{
 };
 pub use request::{HttpRequest, HttpResponse, REDIRECT_MODE, RequestError};
 pub use sign_in::{PendingSignIn, WebSignIn};
-pub use storage::{KeyValue, MemoryKeyValue, WebAccount, WebAccounts, WebSecrets};
+pub use storage::{KeyValue, MemoryKeyValue, WebAccount, WebAccounts, WebCallKeys, WebSecrets};
 pub use time::timer_ms;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
