@@ -21,6 +21,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, normalize } from "node:path";
+import { rejectUnknownFlags } from "./lib";
 
 const ROOT = join(import.meta.dir, "..");
 export const APP = "apps/server";
@@ -98,6 +99,7 @@ export function stamp(root = ROOT): string {
 }
 
 if (import.meta.main) {
+  rejectUnknownFlags(process.argv.slice(2), ["--list"], "server-input-stamp");
   const arg = process.argv[2];
   if (arg === "--list") {
     console.log(inputDirs().join("\n"));

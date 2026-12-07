@@ -2,7 +2,7 @@
 # or checks them. release-please sees a change only under a component's own
 # directory, and the browser app, the server and the mobile apps build from code
 # elsewhere; each carries a stamp file (apps/web/inputs.sha256,
-# apps/server/inputs.sha256, apps/{ios,android}/bridge.sha256), a hash of those
+# apps/server/inputs.sha256, apps/{ios,android}/bridge.sha256, restamped separately), a hash of those
 # inputs. Written by every pull request the stamp conflicted with its neighbours
 # and went stale when two merged together; written here, once per push to main,
 # it cannot.
@@ -15,7 +15,7 @@
 # for the right reason. When main moved on in the meantime the API refuses the
 # commit (expectedHeadOid) and the run ends quietly: the newer push runs this
 # again and recomputes everything. The commit touches only stamp files and a
-# run on it plans nothing, so there is no loop.
+# run on it finds every stamp current and plans nothing, so there is no loop.
 # Not triggered by pull requests: the token exists only on pushes to main.
 name: Stamps
 
@@ -70,6 +70,7 @@ jobs:
         if: steps.plan.outputs.count != '0'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
+          # app-id is deprecated in v3.4.0 for client-id; only PARLA_CI_APP_ID exists as a variable.
           app-id: ${{ vars.PARLA_CI_APP_ID }}
           private-key: ${{ secrets.PARLA_CI_APP_PRIVATE_KEY }}
           permission-contents: write

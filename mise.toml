@@ -280,6 +280,10 @@ run = 'bun --bun "$(mise where npm:renovate)/node_modules/renovate/dist/config-v
 description = "Fail colour literals and off-scale px values on added UI lines: lint:design -- [--base <ref>]"
 run = "bun scripts/design-check.ts"
 
+[tasks."lint:stamps"]
+description = "Fail when a pull request edits a release input stamp (the Stamps workflow writes them on main): lint:stamps -- [--base <ref>]"
+run = "bun scripts/stamp-check.ts"
+
 [tasks.lint]
 description = "Run every hk check on all files except clippy (mise run clippy)"
 run = [

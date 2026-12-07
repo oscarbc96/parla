@@ -40,3 +40,11 @@ export function arg(argv: string[], name: string): string | undefined {
 export const has = (argv: string[], name: string) => argv.includes(name);
 
 export const inRepo = (...p: string[]) => join(repoRoot(), ...p);
+
+/** Exit 2 with a message when `argv` has an option outside `allowed` (a silently ignored flag, such as --check, would run the default action). */
+export function rejectUnknownFlags(argv: string[], allowed: string[], script: string): void {
+  const bad = argv.find((a) => !allowed.includes(a));
+  if (bad === undefined) return;
+  console.error(`${script}: unknown option ${bad}${allowed.length ? ` (allowed: ${allowed.join(", ")})` : " (it takes no options)"}`);
+  process.exit(2);
+}

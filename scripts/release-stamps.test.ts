@@ -2,16 +2,20 @@
 // Commit a restamp is written as, so release-please releases the right
 // component for the right reason, and the GitHub API commit chain.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  STAMP_MARKER,
   applyPlan,
   buildMessage,
   commitsSince,
-  onlyStampFiles,
+  components,
   parseSubject,
+  planFor,
+  releasableTypes,
   type Commit,
+  type Component,
   type PlanEntry,
 } from "./release-stamps";
 
@@ -36,31 +40,56 @@ describe("buildMessage", () => {
     expect(m.headline).toBe("fix(web): stop a double send (#344)");
     expect(m.body).toContain("- 1234567 fix(core): stop a double send (#344)");
   });
+  test("the releasable types come from release-please-config.json, hidden ones excluded", () => {
+    const cfg = JSON.parse(readFileSync(join(import.meta.dir, "../release-please-config.json"), "utf8"));
+    expect([...releasableTypes(cfg)].sort()).toEqual(["docs", "feat", "fix", "perf", "revert"]);
+    expect([...releasableTypes({ "changelog-sections": [{ type: "x", section: "X" }, { type: "y", section: "Y", hidden: true }] })]).toEqual(["x"]);
+  });
+  test("rank: breaking > feat > fix > perf > revert > other visible types > hidden", () => {
+    const type = (subjects: string[]) => buildMessage("web", subjects.map((s) => c(s))).headline.split("(")[0];
+    expect(type(["docs(x): a", "revert(x): b"])).toBe("revert");
+    expect(type(["revert(x): a", "perf(x): b"])).toBe("perf");
+    expect(type(["refactor(x): a", "docs(x): b"])).toBe("docs");
+    expect(buildMessage("web", [c("docs(x): a"), c("refactor(x): b")]).headline).toBe("docs(web): a");
+  });
   test("the strongest type wins: breaking > feat > fix > perf > other", () => {
     const type = (subjects: string[]) => buildMessage("web", subjects.map((s) => c(s))).headline.split("(")[0];
     expect(type(["chore(x): a", "perf(x): b", "fix(x): c"])).toBe("fix");
     expect(type(["fix(x): c", "feat(x): d", "perf(x): b"])).toBe("feat");
     expect(buildMessage("web", [c("fix(x): c"), c("feat(x)!: d")]).headline).toStartWith("feat(web)!:");
     expect(type(["perf(x): b", "docs(x): a"])).toBe("perf");
+    expect(type(["chore(x)!: b", "feat(x): a"])).toBe("chore");
   });
   test("a BREAKING CHANGE note in a body makes it breaking", () => {
     const m = buildMessage("server", [c("fix(core): a", "BREAKING CHANGE: the wire changed")]);
     expect(m.headline).toStartWith("fix(server)!:");
   });
   test("nothing releasable is a chore", () => {
-    expect(buildMessage("web", [c("docs(x): a"), c("refactor(y): b")]).headline).toBe(
+    expect(buildMessage("web", [c("ci(x): a"), c("refactor(y): b")]).headline).toBe(
       "chore(web): pick up 2 changes from shared code",
     );
     expect(buildMessage("web", []).headline).toBe("chore(web): refresh the release inputs stamp");
   });
   test("several at the strongest type: a generic summary, every subject in the body", () => {
     const m = buildMessage("web", [c("fix(a): one"), c("fix(b): two"), c("chore(c): three")]);
-    expect(m.headline).toBe("fix(web): pick up 3 changes from shared code");
+    expect(m.headline).toBe("fix(web): pick up 2 changes from shared code");
     for (const s of ["fix(a): one", "fix(b): two", "chore(c): three"]) expect(m.body).toContain(s);
   });
-  test("exactly one at the strongest type keeps its summary", () => {
-    const m = buildMessage("web", [c("feat(a): add the thing"), c("fix(b): two")]);
+  test("the single releasable commit keeps its summary, whatever else is listed", () => {
+    const m = buildMessage("web", [c("feat(a): add the thing"), c("chore(b): two")]);
     expect(m.headline).toBe("feat(web): add the thing");
+  });
+  test("a releasable commit is not lost when a breaking non-release type wins", () => {
+    const m = buildMessage("web", [c("chore(x)!: drop it"), c("fix(y): real fix")]);
+    expect(m.headline).toBe("chore(web)!: pick up 2 changes from shared code");
+    expect(m.body).toContain("fix(y): real fix");
+    expect(buildMessage("web", [c("chore(x)!: drop it"), c("refactor: z")]).headline).toBe("chore(web)!: drop it");
+    expect(buildMessage("web", [c("feat(a): add"), c("fix(b): two")]).headline).toBe("feat(web): pick up 2 changes from shared code");
+  });
+  test("weak commits (whole-repo manifests) never title the release", () => {
+    const w = (subject: string): Commit => ({ ...c(subject), weak: true });
+    expect(buildMessage("web", [w("feat(x): unrelated")]).headline).toBe("chore(web): pick up 1 change from shared code");
+    expect(buildMessage("web", [w("feat(x): unrelated"), c("fix(y): real")]).headline).toBe("fix(web): real");
   });
   test("body lines never read as conventional commits or footers to release-please", () => {
     const m = buildMessage("web", [c("fix(a): one"), c("feat(b): two")]);
@@ -106,20 +135,113 @@ describe("commitsSince", () => {
     const got = commitsSince(dir, { stampFiles: ["app/stamp"], ownPaths: ["app"], inputPaths: ["lib"] });
     expect(got.map((x) => x.subject)).toEqual(["perf(lib): second", "fix(lib): first"]);
   });
-  test("onlyStampFiles tells a stamp-only head commit from a normal one", () => {
+  const repo = () => {
     const dir = mkdtempSync(join(tmpdir(), "stamps-"));
-    const sh = (...a: string[]) =>
-      Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+    const sh = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+      return r.stdout.toString().trim();
+    };
+    const put = (p: string, t: string) => {
+      mkdirSync(dirname(join(dir, p)), { recursive: true });
+      writeFileSync(join(dir, p), t);
+    };
+    sh("init", "-q");
+    return { dir, sh, put };
+  };
+  test("the base is the last stamp commit written by the workflow, not a human edit of the stamp", () => {
+    const { dir, sh, put } = repo();
+    put("lib/a.txt", "1");
+    put("app/stamp", "s");
+    sh("add", "-A");
+    sh("commit", "-qm", "chore: init");
+    put("lib/a.txt", "2");
+    sh("commit", "-qam", "fix(lib): pending");
+    put("app/stamp", "s2");
+    sh("commit", "-qam", "chore: stamp", "-m", `${STAMP_MARKER} of the app release matches main.`);
+    put("lib/a.txt", "3");
+    sh("commit", "-qam", "feat(lib): after the bot");
+    put("lib/a.txt", "4");
+    put("app/stamp", "human");
+    sh("commit", "-qam", "chore(lib): a human stamp edit");
+    const got = commitsSince(dir, { stampFiles: ["app/stamp"], ownPaths: ["app"], inputPaths: ["lib"] });
+    // The human edit touches the component itself, so it is left out; the pending commit before it is not lost.
+    expect(got.map((x) => x.subject)).toEqual(["feat(lib): after the bot"]);
+  });
+  test("commits touching only weak paths come back marked weak", () => {
+    const { dir, sh, put } = repo();
+    put("lib/a.txt", "1");
+    put("Cargo.lock", "1");
+    put("app/stamp", "s");
+    sh("add", "-A");
+    sh("commit", "-qm", "chore: init");
+    put("Cargo.lock", "2");
+    sh("commit", "-qam", "feat(other): lock churn");
+    put("lib/a.txt", "2");
+    sh("commit", "-qam", "fix(lib): real");
+    put("lib/a.txt", "3");
+    put("Cargo.lock", "3");
+    sh("commit", "-qam", "perf(lib): both");
+    const got = commitsSince(dir, { stampFiles: ["app/stamp"], ownPaths: ["app"], inputPaths: ["lib"], weakPaths: ["Cargo.lock"] });
+    expect(got.map((x) => [x.subject, !!x.weak])).toEqual([
+      ["perf(lib): both", false],
+      ["fix(lib): real", false],
+      ["feat(other): lock churn", true],
+    ]);
+  });
+});
+
+describe("components", () => {
+  test("ios and android are separate, each with its own stamp and own paths", async () => {
+    const all = await components();
+    const by = Object.fromEntries(all.map((x) => [x.name, x]));
+    expect(by.mobile).toBeUndefined();
+    expect(by.ios.ownPaths).toEqual(["apps/ios"]);
+    expect(by.ios.stampFiles).toEqual(["apps/ios/bridge.sha256"]);
+    expect(by.android.ownPaths).toEqual(["apps/android"]);
+    expect(by.android.stampFiles).toEqual(["apps/android/bridge.sha256"]);
+  });
+  test("the web inputs keep the whole-repo manifests weak, not strong", async () => {
+    const web = (await components()).find((x) => x.name === "web")!;
+    expect(web.weakPaths).toEqual(["Cargo.toml", "Cargo.lock", "mise.toml"]);
+    expect(await web.inputPaths(join(import.meta.dir, ".."))).not.toContain("Cargo.lock");
+  });
+});
+
+describe("planFor", () => {
+  const setup = (stamp: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "stamps-"));
+    const sh = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
     sh("init", "-q");
     mkdirSync(join(dir, "app"));
-    writeFileSync(join(dir, "app/stamp"), "1");
-    writeFileSync(join(dir, "x.txt"), "1");
+    mkdirSync(join(dir, "lib"));
+    writeFileSync(join(dir, "lib/a.txt"), "1");
+    writeFileSync(join(dir, "app/stamp"), "old\n");
     sh("add", "-A");
-    sh("commit", "-qm", "a");
-    expect(onlyStampFiles(dir, "HEAD", ["app/stamp"])).toBe(false);
-    writeFileSync(join(dir, "app/stamp"), "2");
-    sh("commit", "-qam", "b");
-    expect(onlyStampFiles(dir, "HEAD", ["app/stamp"])).toBe(true);
+    sh("commit", "-qm", "fix(lib): a");
+    writeFileSync(join(dir, "app/stamp"), stamp);
+    sh("commit", "-qam", "chore: stamp");
+    const comp: Component = {
+      name: "app",
+      ownPaths: ["app"],
+      stampFiles: ["app/stamp"],
+      inputPaths: async () => ["lib"],
+      contents: async () => ({ "app/stamp": "fresh\n" }),
+    };
+    return { dir, comp };
+  };
+  test("a head that touched only stamp files plans nothing once the stamp is current: no loop", async () => {
+    const { dir, comp } = setup("fresh\n");
+    expect(await planFor(dir, [comp])).toEqual([]);
+  });
+  test("a stamp-only head with a stale stamp (a human edit) is still restamped", async () => {
+    const { dir, comp } = setup("human edit\n");
+    const got = await planFor(dir, [comp]);
+    expect(got.map((e) => e.component)).toEqual(["app"]);
+    expect(got[0].files).toEqual({ "app/stamp": "fresh\n" });
   });
 });
 
@@ -190,5 +312,20 @@ describe("stamps.yml", () => {
     expect(steps[i].if).toContain("steps.plan.outputs.count");
     // No step before the mint sees a secret.
     expect(JSON.stringify(steps.slice(0, i))).not.toContain("secrets.");
+  });
+});
+
+describe("the stamp scripts reject an unknown flag", () => {
+  const dir = join(import.meta.dir, "..");
+  for (const script of ["web-input-stamp", "server-input-stamp", "mobile-bridge-stamp"]) {
+    test(`${script} --check exits non-zero with a message and writes nothing`, () => {
+      const r = Bun.spawnSync(["bun", `scripts/${script}.ts`, "--check"], { cwd: dir });
+      expect(r.exitCode).not.toBe(0);
+      expect(r.stderr.toString()).toContain("unknown option --check");
+      expect(r.stdout.toString()).not.toContain("wrote");
+    });
+  }
+  test("mobile:bridge-stamp does not forward its arguments", () => {
+    expect(readFileSync(join(dir, "mise-tasks/mobile/bridge-stamp"), "utf8")).not.toContain('"$@"');
   });
 });

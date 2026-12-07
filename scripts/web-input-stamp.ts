@@ -24,6 +24,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { rejectUnknownFlags } from "./lib";
 import { hashFiles, tracked } from "./server-input-stamp";
 
 const ROOT = join(import.meta.dir, "..");
@@ -158,6 +159,7 @@ export function stamp(root = ROOT): string {
 }
 
 if (import.meta.main) {
+  rejectUnknownFlags(process.argv.slice(2), ["--list"], "web-input-stamp");
   const arg = process.argv[2];
   if (arg === "--list") {
     const g = graphFromMetadata(metadata(ROOT));

@@ -17,7 +17,8 @@
  *       make them on main through the GitHub API (createCommitOnBranch, so
  *       GitHub signs them); GITHUB_TOKEN and GITHUB_REPOSITORY from the env
  *
- * release-please releases only for feat, fix, perf and breaking commits, so a
+ * release-please releases for the types its config shows in the changelog
+ * (release-please-config.json, not hidden) and for breaking commits, so a
  * restamp is written as a Conventional Commit carrying the strongest type of
  * the commits that changed the inputs since the last restamp, scoped to the
  * component. Tested by scripts/release-stamps.test.ts.
@@ -30,7 +31,12 @@ export interface Commit {
   sha: string;
   subject: string;
   body: string;
+  /** Touched only a whole-repo manifest (Cargo.lock, mise.toml), never the component's own inputs: listed, never releasable. */
+  weak?: boolean;
 }
+
+/** A plain sentence in every stamp commit body (not a footer, so release-please ignores it); marks the workflow's own commits. */
+export const STAMP_MARKER = "Written by the stamps workflow after a push to main";
 
 export interface PlanEntry {
   component: string;
@@ -52,77 +58,90 @@ export function parseSubject(subject: string): Parsed | null {
   return m ? { type: m[1], scope: m[2] ?? "", breaking: m[3] === "!", summary: m[4] } : null;
 }
 
-const TYPE_RANK: Record<string, number> = { feat: 3, fix: 2, perf: 1 };
+/** Commit types release-please lists in the changelog (not hidden), in config order. */
+export function releasableTypes(config: { "changelog-sections"?: { type: string; hidden?: boolean }[] }): string[] {
+  return (config["changelog-sections"] ?? []).filter((x) => !x.hidden).map((x) => x.type);
+}
 
-/** Breaking beats every type, then feat > fix > perf; anything else (or unparsable) is 0. */
-function rank(c: Commit): { score: number; parsed: Parsed | null } {
+const CONFIG = JSON.parse(readFileSync(join(import.meta.dir, "..", "release-please-config.json"), "utf8"));
+const RELEASABLE = new Set(releasableTypes(CONFIG));
+/** feat > fix > perf > revert, then every other visible type; hidden types rank 0. */
+const TYPE_RANK: Record<string, number> = { feat: 5, fix: 4, perf: 3, revert: 2 };
+const OTHER_VISIBLE = 1;
+
+/** Breaking beats every type, then feat > fix > perf > revert > other visible types; hidden or unparsable is 0. */
+function rank(c: Commit): { score: number; releasable: boolean; parsed: Parsed | null } {
   const parsed = parseSubject(c.subject);
-  if (!parsed) return { score: 0, parsed };
+  if (!parsed || c.weak) return { score: 0, releasable: false, parsed };
   const breaking = parsed.breaking || /^BREAKING[ -]CHANGE:/m.test(c.body);
-  return { score: (breaking ? 10 : 0) + (TYPE_RANK[parsed.type] ?? 0), parsed: { ...parsed, breaking } };
+  const typed = RELEASABLE.has(parsed.type) ? (TYPE_RANK[parsed.type] ?? OTHER_VISIBLE) : 0;
+  return { score: (breaking ? 10 : 0) + typed, releasable: breaking || typed > 0, parsed: { ...parsed, breaking } };
 }
 
 /**
  * The Conventional Commit for a restamp of `component`. The headline carries
  * the strongest type among `commits` (chore when none is releasable) and, when
- * exactly one commit has it, that commit's summary; otherwise a generic one.
+ * that is the only releasable commit, its summary; otherwise a generic one
+ * counting the releasable commits.
  * The body lists every commit as `- <sha> <subject>`, which release-please
  * reads as neither a commit nor a footer, and ends with a plain sentence.
  */
 export function buildMessage(component: string, commits: Commit[]): { headline: string; body: string } {
   const ranked = commits.map((c) => ({ c, ...rank(c) }));
-  const top = Math.max(0, ...ranked.map((r) => r.score));
-  const winners = top > 0 ? ranked.filter((r) => r.score === top) : [];
+  const releasable = ranked.filter((r) => r.releasable);
+  const top = releasable.reduce((m, r) => (r.score > m.score ? r : m), releasable[0]);
+  const plural = (n: number) => `pick up ${n} ${n === 1 ? "change" : "changes"} from shared code`;
   let headline: string;
-  if (winners.length === 0) {
+  if (!top) {
     headline =
       commits.length === 0
         ? `chore(${component}): refresh the release inputs stamp`
-        : `chore(${component}): pick up ${commits.length} ${commits.length === 1 ? "change" : "changes"} from shared code`;
+        : `chore(${component}): ${plural(commits.length)}`;
   } else {
-    const p = winners[0].parsed!;
-    const bang = top >= 10 ? "!" : "";
-    const summary = winners.length === 1 ? p.summary : `pick up ${commits.length} changes from shared code`;
+    const p = top.parsed!;
+    const bang = top.score >= 10 ? "!" : "";
+    const summary = releasable.length === 1 ? p.summary : plural(releasable.length);
     headline = `${p.type}(${component})${bang}: ${summary}`;
   }
   const lines = commits.map((c) => `- ${c.sha.slice(0, 7)} ${c.subject}`);
   const body = [
     lines.length ? `Changes to code the ${component} release builds from:\n\n${lines.join("\n")}` : "",
-    `Written by the stamps workflow after a push to main, so the release input stamp of the ${component} release matches main.`,
+    `${STAMP_MARKER}, so the release input stamp of the ${component} release matches main.`,
   ]
     .filter(Boolean)
     .join("\n\n");
   return { headline, body };
 }
 
-/** The commits since the last change to the stamp that touched the inputs and not the component's own files. */
+/**
+ * The commits since the last restamp that touched the inputs and not the
+ * component's own files. The base is the last commit that touched the stamp and
+ * carries STAMP_MARKER (the workflow's own), so a human edit of a stamp cannot
+ * hide pending changes; with no such commit, the last one that touched it.
+ * `weakPaths` commits (whole-repo manifests) come back flagged `weak`.
+ */
 export function commitsSince(
   root: string,
-  c: { stampFiles: string[]; ownPaths: string[]; inputPaths: string[] },
+  c: { stampFiles: string[]; ownPaths: string[]; inputPaths: string[]; weakPaths?: string[] },
 ): Commit[] {
-  const base = git(["log", "-1", "--format=%H", "--", ...c.stampFiles], { cwd: root }).trim();
+  const last = (extra: string[]) => git(["log", "-1", "--format=%H", ...extra, "--", ...c.stampFiles], { cwd: root }).trim();
+  const base = last(["--fixed-strings", `--grep=${STAMP_MARKER}`]) || last([]);
   const range = base ? [`${base}..HEAD`] : ["-n", "20", "HEAD"];
   const log = (paths: string[], fmt: string) =>
     git(["log", `--format=${fmt}`, ...range, "--", ...paths], { cwd: root });
   const own = new Set(log(c.ownPaths, "%H").split("\n").filter(Boolean));
-  return log(c.inputPaths, "%H%x1f%s%x1f%b%x1e")
+  const strong = new Set(log(c.inputPaths, "%H").split("\n").filter(Boolean));
+  const paths = [...c.inputPaths, ...(c.weakPaths ?? [])];
+  return log(paths, "%H%x1f%s%x1f%b%x1e")
     .split("\x1e")
     .map((r) => r.replace(/^\n/, ""))
     .filter(Boolean)
     .map((r) => {
       const [sha, subject, body = ""] = r.split("\x1f");
-      return { sha, subject, body: body.trim() };
+      return { sha, subject, body: body.trim(), ...(strong.has(sha) ? {} : { weak: true }) };
     })
     // release-please's own release commits bump versions the stamps ignore.
     .filter((x) => !own.has(x.sha) && !/^chore(\([^)]*\))?: release /.test(x.subject));
-}
-
-/** True when `rev` changed files and every one is a stamp file (the workflow's own commit). */
-export function onlyStampFiles(root: string, rev: string, stampFiles: string[]): boolean {
-  const files = git(["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", rev], { cwd: root })
-    .split("\n")
-    .filter(Boolean);
-  return files.length > 0 && files.every((f) => stampFiles.includes(f));
 }
 
 export interface Component {
@@ -130,20 +149,33 @@ export interface Component {
   ownPaths: string[];
   stampFiles: string[];
   inputPaths(root: string): Promise<string[]>;
+  /** Whole-repo manifests the stamp also hashes: a commit touching only these never titles a release. */
+  weakPaths?: string[];
   contents(root: string): Promise<Record<string, string>>;
 }
 
-async function components(): Promise<Component[]> {
+export async function components(): Promise<Component[]> {
   // Imported late: the web stamp needs cargo only when it is computed.
   const web = await import("./web-input-stamp");
   const server = await import("./server-input-stamp");
   const mobile = await import("./mobile-bridge-stamp");
+  const ios = "apps/ios/bridge.sha256";
+  const android = "apps/android/bridge.sha256";
+  const bridgeInputs = async (root: string) => {
+    const i = await mobile.bridgeInputs(root);
+    return [...i.crates, ...i.files];
+  };
+  const only = (file: string) => async (root: string) => {
+    const all = await mobile.stampContents(root);
+    return { [file]: all[file] };
+  };
   return [
     {
       name: "web",
       ownPaths: [web.APP],
       stampFiles: [web.STAMP],
-      inputPaths: async (root) => [...web.inputDirs(root), ...web.extraPaths(root), "Cargo.toml", "Cargo.lock", "mise.toml"],
+      inputPaths: async (root) => [...web.inputDirs(root), ...web.extraPaths(root)],
+      weakPaths: ["Cargo.toml", "Cargo.lock", "mise.toml"],
       contents: async (root) => ({ [web.STAMP]: `${web.stamp(root)}\n` }),
     },
     {
@@ -153,40 +185,39 @@ async function components(): Promise<Component[]> {
       inputPaths: async (root) => server.inputDirs(root),
       contents: async (root) => ({ [server.STAMP]: `${server.stamp(root)}\n` }),
     },
-    {
-      name: "mobile",
-      ownPaths: ["apps/ios", "apps/android"],
-      stampFiles: mobile.STAMP_FILES,
-      inputPaths: async (root) => {
-        const i = await mobile.bridgeInputs(root);
-        return [...i.crates, ...i.files];
-      },
-      contents: async (root) => mobile.stampContents(root),
-    },
+    // One component per app: a commit touching the bridge and only one app
+    // still releases the other.
+    { name: "ios", ownPaths: ["apps/ios"], stampFiles: [ios], inputPaths: bridgeInputs, contents: only(ios) },
+    { name: "android", ownPaths: ["apps/android"], stampFiles: [android], inputPaths: bridgeInputs, contents: only(android) },
   ];
 }
 
-/** The commits to make: one per component whose stamp is stale, none after the workflow's own commit. */
+/**
+ * The commits to make: one per component whose stamp is stale. No guard on a
+ * stamp-only head: a current stamp plans nothing, which is what ends the loop
+ * after the workflow's own commit, and a stale one (a human edit) is fixed.
+ */
 export async function plan(root: string): Promise<PlanEntry[]> {
-  const all = await components();
-  if (onlyStampFiles(root, "HEAD", all.flatMap((c) => c.stampFiles))) return [];
+  return planFor(root, await components());
+}
+
+export async function planFor(root: string, all: Component[]): Promise<PlanEntry[]> {
   const out: PlanEntry[] = [];
   for (const c of all) {
     const want = await c.contents(root);
-    const stale = Object.fromEntries(
-      Object.entries(want).filter(([f, text]) => {
-        try {
-          return readFileSync(join(root, f), "utf8") !== text;
-        } catch {
-          return true;
-        }
-      }),
-    );
-    if (Object.keys(stale).length === 0) continue;
+    const stale = Object.entries(want).some(([f, text]) => {
+      try {
+        return readFileSync(join(root, f), "utf8") !== text;
+      } catch {
+        return true;
+      }
+    });
+    if (!stale) continue;
     const commits = commitsSince(root, {
       stampFiles: c.stampFiles,
       ownPaths: c.ownPaths,
       inputPaths: await c.inputPaths(root),
+      weakPaths: c.weakPaths,
     });
     out.push({ component: c.name, ...buildMessage(c.name, commits), files: want });
   }

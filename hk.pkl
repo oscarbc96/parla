@@ -68,6 +68,13 @@ local steps_all = new Mapping<String, Step> {
     glob = List("crates/desktop/components/src/**/*.rs", "apps/desktop/src/**/*.rs")
     check = "mise run lint:design"
   }
+  // Stamps are written on main by the Stamps workflow, never in a pull request
+  // (scripts/stamp-check.ts compares with the merge base, so main and the
+  // workflow's own commits pass). No builtin does this.
+  ["release_stamps"] {
+    glob = List("apps/web/inputs.sha256", "apps/server/inputs.sha256", "apps/ios/bridge.sha256", "apps/android/bridge.sha256")
+    check = "mise run lint:stamps"
+  }
   // renovate.json passes Renovate's validator (strict: no pending migrations).
   ["renovate"] {
     glob = List("renovate.json")

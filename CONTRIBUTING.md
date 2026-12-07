@@ -337,27 +337,32 @@ build script), so a change to a shared crate releases it. `release.yml` dispatch
 `mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`),
 and publishes it with its SBOM, `SHA256SUMS` and attestations, never as latest.
 The stamp only lets release-please see the change: a release is still cut only for
-a releasable commit type (`feat`, `fix`, `perf`), so a `chore(deps)` or `refactor`
-touching an input releases nothing by itself. The first web
+a releasable commit type (the visible `changelog-sections` of
+`release-please-config.json`: `feat`, `fix`, `perf`, `docs`, `revert`, or any
+breaking commit), so a `chore(deps)` or `refactor` touching an input releases
+nothing by itself. The first web
 release PR must merge only after the PR that adds `release-web.yml`.
 
 **Release input stamps.** The stamps (`apps/web/inputs.sha256`, `apps/server/inputs.sha256`,
 `apps/ios/bridge.sha256`, `apps/android/bridge.sha256`) are written by the
 `Stamps` workflow on main, never by a pull request: do not run
 `mise run web:stamp`, `server:stamp` or `mobile:bridge-stamp` for a PR (they
-remain for the workflow and for local inspection), do not commit a stamp edit,
-and lint does not check one. This includes Renovate bumps. After every push to
+remain for the workflow and for local inspection), do not commit a stamp edit
+(`mise run lint:stamps`, part of `mise run lint` and CI, fails a PR that touches one). This includes Renovate bumps. After every push to
 main the workflow recomputes the stamps and, per component whose stamp changed,
 makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
 is a Conventional Commit scoped to the component (`fix(web): ...`) with the
-strongest type among the commits that changed its inputs since the last restamp
-(breaking, then `feat`, `fix`, `perf`; `chore` when none releases), the summary
-of the one commit that decided it, and the others listed in the body, so
+strongest type among the commits that changed its inputs since the last
+restamp commit the workflow wrote (breaking, then `feat`, `fix`, `perf`,
+`revert`, the other visible types; `chore` when none releases), the summary of
+the commit when it is the only releasable one (else "pick up N changes from
+shared code"), and every commit listed in the body, so
 release-please releases the component for the right reason and the changelog
 reads like the change. Commits that already touch the component's own
 directory are not repeated. If main moves on during a run, the run ends and the
-newer push redoes it. A PR that still carries a stamp edit from before: restore
-the file from main (`git checkout origin/main -- <stamp files>`) when rebasing.
+newer push redoes it. iOS and Android are restamped separately. A PR that still
+carries a stamp edit from before: restore the file from main
+(`git checkout origin/main -- <stamp files>`), which `lint:stamps` tells you too.
 
 macOS does not trust a self-signed or ad hoc signature: users approve the first
 open. On macOS 15 or later that means opening Parla once, then System Settings >

@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { $ } from "bun";
-import { repoRoot } from "./lib";
+import { rejectUnknownFlags, repoRoot } from "./lib";
 
 export const STAMP_FILES = ["apps/ios/bridge.sha256", "apps/android/bridge.sha256"];
 
@@ -90,6 +90,7 @@ export async function writeStamps(root: string): Promise<void> {
 }
 
 async function main(): Promise<number> {
+  rejectUnknownFlags(process.argv.slice(2), [], "mobile-bridge-stamp");
   await writeStamps(repoRoot());
   for (const f of STAMP_FILES) console.log(`wrote ${f}`);
   return 0;
