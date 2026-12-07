@@ -410,9 +410,9 @@ MLS session and the frame encryption glue) is the crate
 What the page is allowed to do:
 
 - Its Content-Security-Policy allows scripts only from this server (plus
-  WebAssembly, and `blob:` for the audio worklets the library and the Safari
-  capture polyfill build; workers load from the server only), no
-  inline script, and connections only to the guest routes, the media relay
+  WebAssembly; the audio worklets, the workers and the Safari capture
+  polyfill all load from the server's files, so `blob:` is not a script
+  source), no inline script, and connections only to the guest routes, the media relay
   (WebSocket and, when on, WebTransport) and its own assets, not to the rest
   of the origin. It sets no cookie and its requests send none, so the
   sign-in cookie (`HttpOnly`, on the same path) is out of its reach.
@@ -469,10 +469,13 @@ What the binary does:
 `mise run server:conformance` builds without the feature, so its two guest
 checks are skipped there; they run against a server built with it.
 
-`mise run server:guest-page-smoke` (outside the default gates; needs the
-bundle) starts a server with the page and the relay on a temporary data
-directory and drives headless Chromium through Playwright (bun, and
-Playwright's own Chromium, downloaded once): two admitted guests must see
+`mise run server:guest-page-smoke` (outside the default gates; it builds the
+browser app first) starts a server with the app embedded (`--features
+web-client`) and the relay on a temporary data directory and drives the
+system's Chrome (`CHROME` overrides the macOS default; nothing is downloaded)
+through Playwright (bun) on `/call/<code>` as the app build serves it: the
+page's policy must have no `blob:` script and a policy violation of a page or
+worker fails the run; two admitted guests must see
 each other's video drawn and decode each other's audio, a denied guest is
 told so, and leaving and the call's end show their messages.
 `SMOKE_VERBOSE=1` prints every console line of the pages and their workers.

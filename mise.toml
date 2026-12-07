@@ -545,14 +545,9 @@ env = { CARGO_TARGET_DIR = "../../../target/guest-page-check" }
 run = "cargo check --locked --target wasm32-unknown-unknown"
 
 [tasks."server:guest-page-smoke"]
-description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/server/guest-page/smoke/out). The server also serves the bundle's call page when apps/web/dist/call exists, and the smoke exercises that page then. The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
+description = "Smoke-test the call guest route in headless Chrome (the system's, CHROME overrides the macOS default; Playwright's npm package through bun, no browser download), outside the default gates: builds the server with --features web-client (the browser app embedded) and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call on /call/<code> as the app build serves it (apps/web/dist/call, built first by web:build): two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending; the page's policy has no blob: script and any policy violation of a page or worker fails the run (screenshots and logs in target/guest-page-smoke). The server is built into its own target directory, apps/server/target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
+depends = ["web:build"]
 dir = "apps/server"
-run = "sh ../../scripts/server/guest-page-smoke.sh"
-
-[tasks."server:guest-page-interop"]
-description = "The call encryption interoperability test (design doc 2026-11-27-call-e2ee-design.md 11.3), outside the default gates: the guest page smoke call with the real desktop engine as the member (interop_member, an example of the native provider crate on calls' RelayCall, MLS driver and synthetic devices, built with --features calls/video and $CARGO, default cargo). It admits two browser guests and denies a third; checks both guests and the desktop decrypt each other (audio both ways, video both ways), no frame refused, one safety code on all three, a new epoch and code when a guest leaves, the relay dropping a plain packet and every receiver refusing a forged one (needs `mise run server:guest-page` and `mise run deps:libvpx` first)"
-dir = "apps/server"
-env = { PARLA_SMOKE_INTEROP = "1" }
 run = "sh ../../scripts/server/guest-page-smoke.sh"
 
 [tasks."server:control-e2e"]

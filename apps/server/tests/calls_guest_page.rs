@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common::http::{Client, Opts, Resp, TestServer};
 use parla_server::guest_page::GuestPage;
-use parla_server::media::RelayConfig;
+use parla_server::media::{RelayConfig, WtConfig};
 use serde_json::json;
 
 /// A code of the shape the server makes (128 bits in base64url).
@@ -100,7 +100,6 @@ async fn the_page_is_served_with_a_strict_policy_and_no_cookie() {
     let host = o.trim_start_matches("http://");
     for want in [
         "default-src 'none'",
-        "script-src 'self' 'wasm-unsafe-eval' blob:",
         "style-src 'self'",
         "frame-ancestors 'none'",
         "form-action 'none'",
@@ -109,6 +108,20 @@ async fn the_page_is_served_with_a_strict_policy_and_no_cookie() {
         assert!(csp.contains(want), "{want} missing from {csp}");
     }
     assert!(!csp.contains("unsafe-inline"), "{csp}");
+    // Scripts, worklets and workers all come from this site's files: no `blob:`
+    // (the PCM worklet is a file, patch 0002 of the call module).
+    let directive = |name: &str| {
+        csp.split(';')
+            .map(str::trim)
+            .find(|d| d.split(' ').next() == Some(name))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(
+        directive("script-src"),
+        "script-src 'self' 'wasm-unsafe-eval'"
+    );
+    assert_eq!(directive("worker-src"), "worker-src 'self'");
     // Only the guest routes, the media and the page's own assets: never the
     // whole origin, so the page cannot reach routes an account cookie opens.
     let connect = csp
@@ -128,6 +141,65 @@ async fn the_page_is_served_with_a_strict_policy_and_no_cookie() {
     assert!(!connect.contains("'self'"), "{connect}");
     let perms = header(&r, "permissions-policy");
     assert!(perms.contains("camera=(self)") && perms.contains("microphone=(self)"));
+}
+
+/// The guest call page's `connect-src` with the relay's WebTransport address
+/// set to `url`.
+async fn call_connect_src(url: &str) -> (TestServer, String) {
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (cert_file, key_file) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+    std::fs::write(&cert_file, cert.pem()).unwrap();
+    std::fs::write(&key_file, signing_key.serialize_pem()).unwrap();
+    let url = url.to_owned();
+    let p = page();
+    let srv = TestServer::start_with(Opts {
+        tweak: Box::new(move |cfg| {
+            cfg.relay = Some(RelayConfig {
+                webtransport: Some(WtConfig {
+                    listen: "127.0.0.1:0".parse().unwrap(),
+                    cert_file,
+                    key_file,
+                    url,
+                }),
+                ..RelayConfig::default()
+            });
+            cfg.guest_page = Some(p);
+            cfg.web_client = None;
+        }),
+        ..Opts::default()
+    })
+    .await;
+    let r = Client::raw(&srv.base, "")
+        .get(&format!("/call/{CODE}"))
+        .await;
+    r.expect(200);
+    let connect = header(&r, "content-security-policy")
+        .split(';')
+        .map(str::trim)
+        .find(|d| d.starts_with("connect-src"))
+        .expect("connect-src")
+        .to_owned();
+    drop(dir);
+    (srv, connect)
+}
+
+#[tokio::test]
+async fn the_relay_address_reaches_the_call_page_policy_as_an_origin_only() {
+    // A path and a query never get into the header; the port stays.
+    let (_srv, connect) = call_connect_src("https://calls.example.org:4433/x?a=b").await;
+    assert!(
+        connect.ends_with(" https://calls.example.org:4433/v1/media/"),
+        "{connect}"
+    );
+    assert!(
+        !connect.contains("/x") && !connect.contains("a=b"),
+        "{connect}"
+    );
+    // Not an https address: left out, never repaired.
+    let (_srv, connect) = call_connect_src("http://calls.example.org:4433").await;
+    assert!(!connect.contains("calls.example.org"), "{connect}");
 }
 
 #[tokio::test]
@@ -303,11 +375,11 @@ async fn the_page_is_isolated_from_what_it_opens() {
         "content-security-policy",
     )
     .to_owned();
-    // Workers load from this site only; the upstream audio worklet is a
-    // Blob module, which `script-src` (not `worker-src`) governs.
+    // Workers load from this site only, and so do the worklets (files, patch
+    // 0002 of the call module), which `script-src` governs: no `blob:`.
     assert!(csp.contains("worker-src 'self';"), "{csp}");
     assert!(
-        csp.contains("script-src 'self' 'wasm-unsafe-eval' blob:;"),
+        csp.contains("script-src 'self' 'wasm-unsafe-eval';"),
         "{csp}"
     );
 }

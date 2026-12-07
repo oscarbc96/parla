@@ -154,7 +154,7 @@ scripts/web/build.sh          bundle build (mise run web:build)
 ## 8. Guest page absorption (phase 2)
 
 - `apps/server/guest-page/src/{model,webinar,group,support}.rs` move to `crates/providers/native/call_guest`; `strings.rs` becomes en/es/ca catalogs; videocall glue moves to `apps/web/call`; `guest-page.sh` folds into `scripts/web/build.sh`.
-- Parity gate: `server:guest-page-smoke` and `server:guest-page-interop` pass on the new route; then one PR removes `apps/server/guest-page`.
+- Parity gate: the browser smoke (`server:guest-page-smoke`, which drives the guests on the app build's `/call/<code>`) passes on the new route; then one PR removes `apps/server/guest-page`. `server:guest-page-interop` is not a gate: it never ran on main and is removed.
 
 ## 9. Build and bundle
 

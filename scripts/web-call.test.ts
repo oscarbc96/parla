@@ -276,3 +276,39 @@ describe("docs of the call module", () => {
     expect(read("CONTRIBUTING.md").replace(/\s+/g, " ")).toMatch(/web:serve[^.]*(needs|requires) (the )?network on (its|the) first run/);
   });
 });
+
+describe("the guest call smoke", () => {
+  const mise = toml("mise.toml").tasks;
+  test("runs from apps/web/call/smoke against the app build, with the system's Chrome", () => {
+    for (const f of ["smoke.ts", "package.json", "bun.lock"]) expect(existsSync(join(root, "apps/web/call/smoke", f)), f).toBe(true);
+    expect(existsSync(join(root, "apps/server/guest-page/smoke"))).toBe(false);
+    const task = mise["server:guest-page-smoke"];
+    expect(task.depends).toContain("web:build");
+    const sh = read("scripts/server/guest-page-smoke.sh");
+    expect(sh).toContain("apps/web/call/smoke");
+    expect(sh).toContain("--features web-client");
+    expect(sh).not.toContain("--features guest-page");
+    expect(sh).not.toContain("playwright install");
+    expect(read("apps/web/call/smoke/smoke.ts")).toContain("executablePath");
+  });
+  test("the interop task is gone (its example does not exist)", () => {
+    expect(mise["server:guest-page-interop"]).toBeUndefined();
+    expect(existsSync(join(root, "crates/providers/native/provider/examples/interop_member.rs"))).toBe(false);
+    expect(read("scripts/server/guest-page-smoke.sh")).not.toContain("interop_member");
+  });
+  test("the smoke fails on a console error, a failed request and a policy violation", () => {
+    const smoke = read("apps/web/call/smoke/smoke.ts");
+    expect(smoke).toContain("securitypolicyviolation");
+    expect(smoke).toContain("requestfailed");
+    expect(smoke).toContain("no console error or failed request");
+    expect(smoke).not.toContain("SMOKE_INTEROP");
+  });
+  test("both call pages name an icon, so no page asks for /favicon.ico", () => {
+    for (const f of ["apps/web/call/web/index.html", "apps/server/guest-page/web/index.html"]) {
+      expect(read(f)).toContain('<link rel="icon" href="data:,">');
+    }
+  });
+  test("the server workflow watches the call module", () => {
+    expect(read(".github/workflows/server.yml")).toContain('"apps/web/call/**"');
+  });
+});
