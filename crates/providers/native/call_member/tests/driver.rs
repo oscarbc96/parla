@@ -367,7 +367,10 @@ fn retry_after_keys_that_did_not_install_joins_the_group_again() {
     d.keys_installed(false);
     assert_eq!(d.view().e2ee, "failed");
     let cmds = d.retry(secs(20));
-    assert!(cmds.iter().any(|c| matches!(c, Cmd::ResetKeys)), "keys reset");
+    assert!(
+        cmds.iter().any(|c| matches!(c, Cmd::ResetKeys)),
+        "keys reset"
+    );
     assert!(
         asks(&cmds)
             .iter()
