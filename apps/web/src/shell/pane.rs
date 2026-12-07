@@ -46,7 +46,6 @@ impl Shell {
                 }
             }),
         );
-        // Threads and delete confirmation arrive with their panels.
         subs.push(cx.subscribe(&timeline, |this, _, ev: &TimelineEvent, cx| {
             this.on_timeline_event(ev, cx)
         }));

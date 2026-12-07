@@ -4,6 +4,13 @@
 //! same; the effects the web client has no view for yet are dropped. Huddles
 //! and rings are kept when a call port is installed (see [`crate::call`]).
 
+mod calls;
+mod composer;
+mod effects;
+mod huddles;
+mod sidebar;
+mod timeline;
+
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
@@ -368,10 +375,3 @@ impl WebSession {
         cx.notify();
     }
 }
-
-mod calls;
-mod composer;
-mod effects;
-mod huddles;
-mod sidebar;
-mod timeline;

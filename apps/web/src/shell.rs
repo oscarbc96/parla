@@ -50,7 +50,9 @@ pub struct Shell {
     /// A panel beside the conversation (a thread, a profile); none yet.
     side: Option<AnyView>,
     /// A view over the whole window (a switcher, a dialog); none yet.
-    overlay: Option<AnyView>,
+    overlay: Option<(AnyView, FocusHandle)>,
+    /// What had focus before the overlay opened, given back when it closes.
+    restore_focus: Option<FocusHandle>,
     /// Keeps Escape reaching the window while a slot is open.
     focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -89,6 +91,7 @@ impl Shell {
             call_bar: None,
             side: None,
             overlay: None,
+            restore_focus: None,
             focus: cx.focus_handle(),
             _subs: vec![seen, picked],
         }
@@ -101,31 +104,51 @@ impl Shell {
         cx.notify();
     }
 
-    /// Shows `view` over the window, or closes it.
+    /// Shows `view` over the window, or closes it. `focus` is the view's own
+    /// focus handle: it takes focus while open, and what had focus before gets
+    /// it back on close.
     pub fn set_overlay(
         &mut self,
-        view: Option<AnyView>,
+        view: Option<(AnyView, FocusHandle)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.overlay = view;
-        self.take_focus(window, cx);
+        match view {
+            Some((v, focus)) => {
+                if self.overlay.is_none() {
+                    self.restore_focus = window.focused(cx);
+                }
+                window.focus(&focus, cx);
+                self.overlay = Some((v, focus));
+            }
+            None => {
+                if self.overlay.take().is_some()
+                    && let Some(prev) = self.restore_focus.take()
+                {
+                    window.focus(&prev, cx);
+                }
+            }
+        }
         cx.notify();
     }
 
-    /// With a slot open, focus is somewhere inside the window so that Escape
-    /// reaches it; focus already inside (the composer) stays.
+    /// With the panel open, focus is somewhere inside the window so that
+    /// Escape reaches it; focus already set (the composer) stays. (The root
+    /// is not tracked yet at this point, so `contains_focused` cannot tell.)
     fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if (self.side.is_some() || self.overlay.is_some())
-            && !self.focus.contains_focused(window, cx)
-        {
+        if self.side.is_some() && window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
         }
     }
 
-    /// Escape closes the overlay first, then the side panel.
-    fn escape(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.overlay.take().is_none() && self.side.take().is_none() {
+    /// Escape closes the overlay first, then the side panel; with neither
+    /// open it is not ours.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.overlay.is_some() {
+            self.set_overlay(None, window, cx);
+            return true;
+        }
+        if self.side.take().is_none() {
             return false;
         }
         cx.notify();
@@ -164,6 +187,12 @@ impl Shell {
         self.call_bar.as_ref().map(|(b, _)| b)
     }
 
+    /// The composer of the open conversation.
+    pub fn composer(&self) -> Option<&Entity<Composer<WebSession>>> {
+        self.pane.as_ref().map(|p| &p.composer)
+    }
+
+    /// The conversation shown, if any.
     pub fn conversation(&self) -> Option<&ConversationId> {
         self.pane.as_ref().map(|p| &p.conversation)
     }
@@ -331,22 +360,27 @@ impl Render for Shell {
                 .bg(colors.surface_background)
                 .child(v)
         });
-        let overlay = self.overlay.clone().map(|v| {
+        let overlay = self.overlay.clone().map(|(v, _)| {
             div()
+                .id("shell-scrim")
                 .absolute()
-                .size_full()
+                .inset_0()
+                .occlude()
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(tokens.bg_overlay)
                 .child(v)
         });
+        let open = self.side.is_some() || self.overlay.is_some();
         div()
             .id("shell")
             .key_context("Shell")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                if ev.keystroke.key == "escape" && this.escape(cx) {
+            // Tracked only while a slot is open: a tracked root takes focus
+            // on a click in blank space, which would blur the composer.
+            .when(open, |d| d.track_focus(&self.focus))
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "escape" && this.escape(window, cx) {
                     cx.stop_propagation();
                 }
             }))
