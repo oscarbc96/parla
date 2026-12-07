@@ -17,7 +17,9 @@ Parla Server is released on its own, separately from the desktop app.
   below); a pull request does not edit or check it.
 - The `release-server` GitHub environment admits only `server-v*` tags.
 - The archives embed the browser app (`--features guest-page` implies
-  `web-client`). `release-server.yml` builds `apps/web/dist` once in its `web`
+  `web-client`), including its call module (`apps/web/dist/call`), from which
+  the server serves guest call links; the standalone guest page is only the
+  fallback for a bundle without it. `release-server.yml` builds `apps/web/dist` once in its `web`
   job from the tag's own commit (`mise run web:build`, with the app's own
   `apps/web/version.txt` stamped in) and hands it, with the app's CycloneDX SBOM
   from `mise run release:web`, to the build job of each target

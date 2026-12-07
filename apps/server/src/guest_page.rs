@@ -3,6 +3,9 @@
 //! (`apps/server/guest-page`), its hashed assets under `/call/assets/`, and the
 //! two files the upstream library fetches from fixed root paths.
 //!
+//! The page of the browser bundle's call module (`web_client`, `call/`) is
+//! served when there is one; this standalone build is the fallback.
+//!
 //! The bundle is embedded with the cargo feature `guest-page`; an embedder
 //! (or a test) may hand its own to [`crate::Config::guest_page`]. Without a
 //! page, guest links are off: no `call_guests` capability, `422 unsupported`
@@ -138,10 +141,16 @@ impl GuestPage {
 }
 
 /// The page, when guest links can work on this server: the built-in relay
-/// carries the media and a page is there to join with.
+/// carries the media and a page is there to join with. The call module of the
+/// served browser bundle comes first; the standalone page is the fallback for
+/// a bundle without one.
 pub fn available(st: &AppState) -> Option<&Arc<GuestPage>> {
     st.features.relay()?;
-    st.config.guest_page.as_ref()
+    st.config
+        .web_client
+        .as_ref()
+        .and_then(|c| c.call_page())
+        .or(st.config.guest_page.as_ref())
 }
 
 fn code_shape(code: &str) -> bool {
