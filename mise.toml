@@ -519,8 +519,12 @@ dir = "apps/server"
 run = "sh ../../scripts/server/webinar-e2e.sh"
 
 [tasks."release:server"]
-description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first), packed with the server licence into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
+description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first) with the browser app embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
 run = "sh scripts/server/release.sh"
+
+[tasks."release:server-smoke"]
+description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, and the app's wasm is served"
+run = "sh scripts/server/release-smoke.sh"
 
 [tasks."release:web"]
 description = "Pack the browser app (run web:build first) for release (release-web.yml runs it): apps/web/dist and the licence into target/release-assets/parla-web-<apps/web/version.txt>.tar.gz, reproducible (sorted names, fixed mtime), plus its CycloneDX SBOM <same name>.cdx.json"

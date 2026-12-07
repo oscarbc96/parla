@@ -150,3 +150,9 @@ La primera línia comprova els fitxers amb `SHA256SUMS`; la segona comprova
 l'atestació de procedència de la compilació. Un servidor compilat amb
 `--features web-client` serveix el contingut d'aquesta carpeta (indica'n la ruta
 a `PARLA_WEB_DIST` en compilar el servidor).
+
+Els arxius de les versions del servidor ja inclouen l'aplicació de navegador:
+un `parla-server` publicat la serveix a `<public_url>/app/` i l'anuncia en el
+descobriment, amb la llicència de l'aplicació (`LICENSE-parla-web`) i el seu
+SBOM (`parla-web.cdx.json`) a l'arxiu. Una versió només de l'aplicació web no
+genera una versió nova del servidor.

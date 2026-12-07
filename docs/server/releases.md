@@ -14,6 +14,23 @@ Parla Server is released on its own, separately from the desktop app.
   `apps/server/inputs.sha256` (`mise run server:stamp`), which makes
   release-please see a change under `apps/server`.
 - The `release-server` GitHub environment admits only `server-v*` tags.
+- The archives embed the browser app (`--features guest-page` implies
+  `web-client`). `release-server.yml` builds `apps/web/dist` once in its `web`
+  job from the tag's own commit (`mise run web:build`, with the app's own
+  `apps/web/version.txt` stamped in) and hands it, with the app's CycloneDX SBOM
+  from `mise run release:web`, to the build job of each target
+  (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `scripts/server/release.sh` fails when
+  `index.html` or the SBOM is missing and sets `PARLA_RELEASE_BUILD=1`, which makes
+  `apps/server/build.rs` fail (a dev build only warns and embeds nothing). Each
+  archive holds `parla-server`, `LICENSE` (Elastic-2.0), `LICENSE-parla-web`
+  (MPL-2.0) and `parla-web.cdx.json`. After the build, `mise run
+  release:server-smoke` starts the built binary on loopback and asserts
+  `GET /app/` is 200, discovery announces `web_url` and `web`, and the wasm is
+  served; no network is used.
+- `apps/web/inputs.sha256` is not part of the server stamp: a web-only change
+  does not release the server; the next server release embeds whatever app is on
+  its tag's commit. The release dry run on pull requests watches the workflow and
+  the release scripts and `apps/server/**`, not `apps/web/**`.
 - Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
   `parla_call_crypto` are Apache-2.0 OR MIT.
 
