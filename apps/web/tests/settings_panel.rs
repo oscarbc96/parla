@@ -607,3 +607,45 @@ fn the_dialog_size_follows_the_viewport(cx: &mut TestAppContext) {
         "{c:?}"
     );
 }
+
+#[gpui::test]
+fn the_cue_shows_at_a_phone_size_without_extra_frames(cx: &mut TestAppContext) {
+    // The size of the real narrow screenshot, drawn only as `click` draws.
+    let storage = Rc::new(MemoryStorage::default());
+    let (_shell, cx) = shell(cx, &storage);
+    cx.simulate_resize(gpui::size(gpui::px(360.0), gpui::px(640.0)));
+    click(cx, "open-settings");
+    let body = cx.debug_bounds("parla-dialog-body").expect("body drawn");
+    let content = cx.debug_bounds("settings-panel").expect("content drawn");
+    assert!(
+        body.size.height < content.size.height,
+        "content is below the fold"
+    );
+    assert!(cx.debug_bounds("parla-dialog-more").is_some(), "cue shows");
+}
+
+#[gpui::test]
+fn the_cue_follows_the_room_the_body_has(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (_shell, cx) = shell(cx, &storage);
+    cx.simulate_resize(gpui::size(gpui::px(1280.0), gpui::px(1200.0)));
+    click(cx, "open-settings");
+    assert!(
+        cx.debug_bounds("parla-dialog-more").is_none(),
+        "all fits: no cue"
+    );
+    cx.simulate_resize(gpui::size(gpui::px(360.0), gpui::px(640.0)));
+    draw(cx);
+    draw(cx);
+    assert!(
+        cx.debug_bounds("parla-dialog-more").is_some(),
+        "squeezed: cue"
+    );
+    cx.simulate_resize(gpui::size(gpui::px(1280.0), gpui::px(1200.0)));
+    draw(cx);
+    draw(cx);
+    assert!(
+        cx.debug_bounds("parla-dialog-more").is_none(),
+        "room again: no cue"
+    );
+}

@@ -38,8 +38,9 @@ pub struct BodyScroll {
     /// The controls that can take focus in the body, with where each was last
     /// painted. One entry per focus handle, so it is as long as the controls.
     items: Rc<RefCell<Vec<Tracked>>>,
-    /// The one redraw asked for after the first layout, to place the cue.
-    primed: Rc<Cell<bool>>,
+    /// Whether the last paint found content below the fold: what the cue
+    /// shows. A paint that finds it changed asks the view to draw again.
+    shown: Rc<Cell<bool>>,
 }
 
 impl BodyScroll {
@@ -231,13 +232,26 @@ impl RenderOnce for Dialog {
         // window scrolls the body and keeps the footer in view.
         let room = window.viewport_size();
         let margin = metrics::SPACE_8 * 2.0;
-        let more = self.scroll.as_ref().is_some_and(BodyScroll::more_below);
-        if let Some(scroll) = self.scroll.clone().filter(|s| !s.primed.replace(true)) {
-            // The body has not been laid out yet: draw once more (once) so the
-            // cue can tell whether there is content below.
-            window.defer(cx, move |_, cx| scroll.changed(cx));
-        }
-        let hairline = tokens.border_subtle;
+        let more = self.scroll.as_ref().is_some_and(|s| s.shown.get());
+        // Measured after the body is laid out and painted: when the answer
+        // differs from what this draw showed (first layout, a scroll, a
+        // resize), the view draws again. Nothing runs while it stays the same.
+        let measure = self.scroll.clone().map(|scroll| {
+            canvas(
+                |_, _, _| {},
+                move |_, (), window, cx| {
+                    let now = scroll.more_below();
+                    if now != scroll.shown.replace(now) {
+                        let scroll = scroll.clone();
+                        window.defer(cx, move |_, cx| scroll.changed(cx));
+                    }
+                },
+            )
+            .absolute()
+            .w(gpui::px(0.0))
+            .h(gpui::px(0.0))
+        });
+        let hairline = colors.border;
         let surface = div()
             .id("parla-dialog")
             .debug_selector(|| "parla-dialog".to_string())
@@ -306,6 +320,7 @@ impl RenderOnce for Dialog {
                     })
                     .child(body)
             }))
+            .children(measure)
             // A hairline over the footer while more content is below the fold.
             .when(more, |this| {
                 this.child(
