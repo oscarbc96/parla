@@ -37,7 +37,7 @@ pub use bookmarks::BookmarkRaw;
 pub use client::{ClientConfig, DEFAULT_USER_AGENT, WebClient};
 pub use dnd::DndRaw;
 pub use error::{AUTH_ERRORS, ApiError};
-pub use files::{FileHosts, is_file_host};
+pub use files::{FileHosts, UploadContent, is_file_host};
 pub use huddles::{Capability, HISTORY_LIMIT, Huddles, Room, RoomsJoin};
 pub use inbox::{InboxPage, InboxRaw};
 pub use limit::RateLimits;

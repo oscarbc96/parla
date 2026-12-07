@@ -24,6 +24,8 @@ license = "MPL-2.0"
 # `=` pins, bumped together by hand (GPUI Fast and GPUI Base).
 # Package renames keep our code on the names `gpui` and `gpui_platform`.
 [workspace.dependencies]
+# Shared, reference-counted request bodies (no second copy of an upload).
+bytes = "1"
 log = "0.4"
 gpui = { package = "gpui-fast", version = "=0.1.19", default-features = false, features = ["font-kit"] }
 gpui_platform = { package = "gpui-fast-platform", version = "=0.1.19", default-features = false, features = ["font-kit"] }

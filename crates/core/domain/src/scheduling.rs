@@ -21,6 +21,8 @@ pub const MAX_AHEAD_DAYS: i64 = 120;
 /// A local schedule overdue by more than this asks before sending.
 pub const LATE_AFTER_SECS: i64 = 300;
 
+const MEMORY_UPLOAD_NOT_SCHEDULABLE: &str =
+    "a file held in memory cannot be scheduled; attach it from disk";
 const MAY_HAVE_SENT: &str = "may have been sent; check before retrying";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +179,15 @@ pub(crate) fn schedule_send(state: &mut WorkspaceState, a: SendArgs, fx: &mut Ve
             post_at: a.post_at,
         }));
     } else {
+        // A scheduled upload must be re-readable later, so only files on disk
+        // are kept. Content held in memory is refused, never the text.
+        let before = a.files.len();
+        let files: Vec<Upload> = a.files.into_iter().filter(|u| u.path().is_some()).collect();
+        let st = if files.len() == before {
+            LocalScheduleState::Pending
+        } else {
+            LocalScheduleState::Failed(MEMORY_UPLOAD_NOT_SCHEDULABLE.to_string())
+        };
         add_local(
             state,
             LocalSchedule {
@@ -184,10 +195,10 @@ pub(crate) fn schedule_send(state: &mut WorkspaceState, a: SendArgs, fx: &mut Ve
                 conversation: a.conversation,
                 thread: a.thread,
                 text: a.text,
-                files: a.files,
+                files,
                 post_at: a.post_at,
                 created_ms: a.now_ms,
-                state: LocalScheduleState::Pending,
+                state: st,
             },
             fx,
         );

@@ -822,14 +822,20 @@ impl SlackProvider {
         text: Option<String>,
         id: ClientMsgId,
     ) -> Result<Message, ProviderError> {
-        let paths: Vec<(&std::path::Path, &str, Option<&str>)> = files
+        let paths: Vec<(slack_api::UploadContent<'_>, &str, Option<&str>)> = files
             .iter()
-            .map(|u| (u.path.as_path(), &*u.name, u.filetype.as_deref()))
+            .map(|u| {
+                let content = match &u.source {
+                    domain::UploadSource::Path(p) => slack_api::UploadContent::Path(p),
+                    domain::UploadSource::Bytes(b) => slack_api::UploadContent::Bytes(b),
+                };
+                (content, &*u.name, u.filetype.as_deref())
+            })
             .collect();
         let done = self
             .sh
             .client
-            .upload_files(
+            .upload_contents(
                 &c.0,
                 thread.as_ref().map(|t| &*t.0),
                 &paths,

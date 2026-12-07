@@ -47,7 +47,7 @@ fn send(s: &mut WorkspaceState, id: &str, files: Vec<Upload>, post_at: i64) -> V
 }
 fn upload() -> Upload {
     Upload {
-        path: PathBuf::from("/x/a.png"),
+        source: domain::UploadSource::Path(PathBuf::from("/x/a.png")),
         name: Arc::from("a.png"),
         mime: Arc::from("image/png"),
         size: 1,
@@ -218,6 +218,24 @@ fn files_schedule_locally() {
             .any(|e| matches!(e, Effect::Persist(PersistOp::LocalSchedulePut(_))))
     );
     assert_eq!(wake(&fx), Some(Some(5_000)));
+}
+
+#[test]
+fn an_upload_held_in_memory_is_never_scheduled_but_the_text_is_kept() {
+    let mut s = state();
+    let mem = Upload::from_bytes(vec![1u8, 2], "m.bin", "application/octet-stream");
+    let fx = send(&mut s, "l1", vec![upload(), mem], 5_000);
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Call(_))));
+    assert_eq!(s.local_schedules.len(), 1);
+    let l = &s.local_schedules[0];
+    assert!(matches!(l.state, LocalScheduleState::Failed(_)));
+    assert_eq!(&*l.text, "later");
+    assert!(l.files.iter().all(|u| u.path().is_some()));
+    for e in &fx {
+        if let Effect::Persist(PersistOp::LocalSchedulePut(p)) = e {
+            assert!(p.files.iter().all(|u| u.path().is_some()));
+        }
+    }
 }
 
 #[test]
