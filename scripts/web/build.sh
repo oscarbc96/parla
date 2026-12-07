@@ -121,7 +121,8 @@ call_prepare() {
 }
 
 # Patch releases over upstream's lockfile, for advisories fixed since that
-# tag (anyhow RUSTSEC-2026-0190, crossbeam-epoch RUSTSEC-2026-0204, a yanked
+# tag (anyhow RUSTSEC-2026-0190, crossbeam-epoch RUSTSEC-2026-0204, serde_json
+# RUSTSEC-2026-0649 and RUSTSEC-2026-0650, a yanked
 # spin); the same versions as the module's own lockfile.
 pin() {
   if grep -A1 "^name = \"$1\"\$" "$up/Cargo.lock" | grep -qx "version = \"$2\""; then
@@ -137,6 +138,7 @@ call_adjust_upstream() {
   pin anyhow 1.0.100 1.0.105
   pin crossbeam-epoch 0.9.18 0.9.21
   pin spin 0.9.8 0.9.9
+  pin serde_json 1.0.145 1.0.157
   if grep -q '"matomo-logger/worker",' "$up/neteq/Cargo.toml"; then
     sed -i.bak '/"matomo-logger\/worker",/d' "$up/neteq/Cargo.toml"
     rm -f "$up/neteq/Cargo.toml.bak"

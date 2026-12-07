@@ -566,6 +566,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     "native",
     "native_web",
     "native_call_guest",
+    "native_call_member",
   ];
 
   test("rust installs the wasm32-unknown-unknown target", () => {

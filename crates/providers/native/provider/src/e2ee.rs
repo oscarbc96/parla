@@ -2,8 +2,8 @@
 //! call identity key, the routing of the event socket's key frames to the
 //! running call, and the key delivery (`domain::CallKeyDelivery`) over the
 //! group, key package and commit routes. The server is the MLS delivery
-//! service; this module only carries bytes. MLS itself runs in the call
-//! engine (`calls::relay::mls`).
+//! service; this module only carries bytes. MLS itself runs in the member
+//! engine (`native_call_member`), driven by the call engine.
 
 use std::sync::{Arc, Mutex};
 

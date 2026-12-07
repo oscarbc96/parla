@@ -101,7 +101,8 @@ fi
 [ "${1:-}" = "--prepare" ] && { say "prepared $lib"; exit 0; }
 
 # Patch releases over upstream's lockfile, for advisories fixed since that
-# tag (anyhow RUSTSEC-2026-0190, crossbeam-epoch RUSTSEC-2026-0204, a yanked
+# tag (anyhow RUSTSEC-2026-0190, crossbeam-epoch RUSTSEC-2026-0204, serde_json
+# RUSTSEC-2026-0649 and RUSTSEC-2026-0650, a yanked
 # spin); the same versions as the page's own lockfile.
 pin() {
   if grep -A1 "^name = \"$1\"\$" "$up/Cargo.lock" | grep -qx "version = \"$2\""; then
@@ -111,6 +112,7 @@ pin() {
 pin anyhow 1.0.100 1.0.105
 pin crossbeam-epoch 0.9.18 0.9.21
 pin spin 0.9.8 0.9.9
+pin serde_json 1.0.145 1.0.157
 
 # No analytics on the guest page: upstream's `web` feature of `neteq` turns on
 # `matomo-logger/worker` (a log bridge to Matomo, which also evaluates code at
