@@ -175,8 +175,10 @@ fn storage_that_throws_still_applies_in_memory(cx: &mut TestAppContext) {
 fn a_change_made_in_another_tab_is_picked_up(cx: &mut TestAppContext) {
     let storage = Rc::new(MemoryStorage::default());
     let (_shell, cx) = shell(cx, &storage);
-    let mut other = WebSettings::default();
-    other.locale = LocaleSetting::Code("ca".into());
+    let other = WebSettings {
+        locale: LocaleSetting::Code("ca".into()),
+        ..WebSettings::default()
+    };
     storage.write(&other.encode());
     cx.update(|_, cx| SettingsState::reload(cx));
     assert_eq!(say(cx, "sign-out"), "Tanca la sessió");

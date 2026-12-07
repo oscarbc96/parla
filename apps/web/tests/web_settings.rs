@@ -6,8 +6,10 @@ use parla_web::web_settings::{Loaded, STORAGE_KEY, VERSION, WebSettings, setting
 use settings::{DesktopNotifications, LocaleSetting, ThemeMode};
 
 fn changed() -> WebSettings {
-    let mut s = WebSettings::default();
-    s.locale = LocaleSetting::Code("ca".into());
+    let mut s = WebSettings {
+        locale: LocaleSetting::Code("ca".into()),
+        ..WebSettings::default()
+    };
     s.theme.mode = ThemeMode::Dark;
     s.theme.dark = "Parla High Contrast Dark".into();
     s.notifications.desktop = DesktopNotifications::None;
