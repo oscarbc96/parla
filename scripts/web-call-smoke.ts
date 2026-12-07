@@ -114,6 +114,9 @@ async function member(handle: string, token: string, userId: string) {
   await at("Runtime.enable");
   await at("Network.enable");
   await attach(sessionId);
+  // Both pages count as focused and visible: a page in the background is not
+  // painted, and the app places the call stage from painting.
+  await at("Emulation.setFocusEmulationEnabled", { enabled: true });
   await at("Emulation.setLocaleOverride", { locale: "en-US" });
   await at("Emulation.setUserAgentOverride", { userAgent: "Chrome", acceptLanguage: "en-US" });
   await at("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
@@ -169,10 +172,10 @@ try {
       })())`,
     }).then((r: any) => JSON.parse(r.result.value) as { tiles: number; media: number; placed: boolean } | null);
   const urls = (m: any, re: RegExp) => m.fetched.filter((u: string) => re.test(u));
-  const waitFor = async (m: any, what: string, ok: () => Promise<boolean> | boolean, ms = 30_000) => {
+  const waitFor = async (m: any, what: string, ok: () => Promise<boolean> | boolean, ms = 30_000, seen?: () => Promise<unknown>) => {
     const end = Date.now() + ms;
     while (!(await ok())) {
-      if (Date.now() > end) fail(`${m.handle}: ${what}`);
+      if (Date.now() > end) fail(`${m.handle}: ${what}${seen ? ` (saw ${JSON.stringify(await seen())})` : ""}`);
       await Bun.sleep(250);
     }
   };
@@ -201,7 +204,7 @@ try {
     await waitFor(m, "fewer than two tiles, two videos (own and the peer's) or an unplaced stage after both cameras were turned on", async () => {
       const s = await stage(m);
       return (s?.tiles ?? 0) >= 2 && s!.media >= 2 && s!.placed;
-    });
+    }, 30_000, () => stage(m));
     console.log(`${m.handle}: stage`, await stage(m));
   }
   await Bun.sleep(3000);
