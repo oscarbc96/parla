@@ -207,7 +207,8 @@ describe("components", () => {
     const web = (await components()).find((x) => x.name === "web")!;
     expect(web.weakPaths).toEqual(["Cargo.toml", "Cargo.lock", "mise.toml"]);
     expect(await web.inputPaths(join(import.meta.dir, ".."))).not.toContain("Cargo.lock");
-  });
+    // A cold `cargo metadata` (CI) takes far longer than bun's 5 s default.
+  }, 600_000);
 });
 
 describe("planFor", () => {
