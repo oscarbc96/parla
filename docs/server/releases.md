@@ -10,7 +10,8 @@ Parla Server is released on its own, separately from the desktop app.
   never replaces the desktop release as "latest". The desktop updater only
   considers `desktop-v*` tags.
 - A change to a path dependency of the server (`crates/core/protocol`,
-  `crates/core/call_crypto`, `crates/server/*`) or to `apps/server/guest-page` changes
+  `crates/core/call_crypto`, `crates/server/*`) or to `apps/server/guest-page` or its
+  shared logic crate (`crates/providers/native/call_guest`) changes
   `apps/server/inputs.sha256` (`mise run server:stamp`), which makes
   release-please see a change under `apps/server`.
 - The `release-server` GitHub environment admits only `server-v*` tags.
@@ -32,7 +33,8 @@ Parla Server is released on its own, separately from the desktop app.
   its tag's commit. The release dry run on pull requests watches the workflow and
   the release scripts and `apps/server/**`, not `apps/web/**`.
 - Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
-  `parla_call_crypto` are Apache-2.0 OR MIT.
+  `parla_call_crypto` are Apache-2.0 OR MIT; `native_call_guest`, built into the
+  embedded guest page, is MPL-2.0 (file-level copyleft, kept in its own files).
 
 ## Browser app
 

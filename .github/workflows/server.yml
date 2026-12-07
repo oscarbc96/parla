@@ -11,6 +11,7 @@ on:
       - "crates/server/**"
       - "crates/core/protocol/**"
       - "crates/core/call_crypto/**"
+      - "crates/providers/native/call_guest/**"
       - "mise.toml"
       - ".github/actions/setup/**"
       - ".github/workflows/server.yml"
@@ -22,6 +23,7 @@ on:
       - "crates/server/**"
       - "crates/core/protocol/**"
       - "crates/core/call_crypto/**"
+      - "crates/providers/native/call_guest/**"
       - "mise.toml"
       - ".github/actions/setup/**"
       - ".github/workflows/server.yml"
@@ -51,7 +53,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny"
+          tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny github:wasm-bindgen/wasm-bindgen"
           rust-cache-key: server-${{ runner.os }}
       - name: Input stamp is current
         run: mise run server:stamp-check
@@ -59,3 +61,5 @@ jobs:
         run: mise run server:lint
       - name: Test
         run: mise run server:test
+      - name: Guest page compiles for wasm32
+        run: mise run server:guest-page-check

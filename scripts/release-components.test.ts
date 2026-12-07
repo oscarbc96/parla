@@ -811,6 +811,18 @@ describe("server release", () => {
       });
     }
   });
+  test("the desktop release also bumps the workspace-versioned entries in the guest page lock", () => {
+    const files = config.packages["."]["extra-files"];
+    const lock = Bun.TOML.parse(read("apps/server/guest-page/Cargo.lock")) as any;
+    for (const name of ["parla_protocol", "parla_call_crypto", "native_call_guest"]) {
+      expect(files).toContainEqual({
+        type: "toml",
+        path: "/apps/server/guest-page/Cargo.lock",
+        jsonpath: `$.package[?(@.name.value == '${name}')].version`,
+      });
+      expect(lock.package.some((p: any) => p.name === name), name).toBe(true);
+    }
+  });
   test("release.yml dispatches release-server.yml only on the server's own tag", () => {
     const rel = workflow("release.yml");
     expect(rel).toContain('select(. == "apps/server")');

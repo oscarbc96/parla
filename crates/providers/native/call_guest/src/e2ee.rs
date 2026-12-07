@@ -1,8 +1,8 @@
 //! Frame encryption on the guest page (design doc
 //! `docs/specs/2026-11-27-call-e2ee-design.md`, "D", sections 4 and 8.2).
 //!
-//! [`FrameKeys`] is what the patched `videocall-client` calls through its
-//! `FrameCrypto` hook: it seals `MediaPacket.data` after encoding and opens
+//! [`FrameKeys`] is what the page's `FrameCrypto` hook for the patched
+//! `videocall-client` calls: it seals `MediaPacket.data` after encoding and opens
 //! it after the packet is parsed, with the SFrame keys of `call_crypto`.
 //! The clear fields of the packet (D§4.2) are authenticated through the
 //! `parla-m1` metadata, rebuilt from the parsed fields on both sides (D§4.3).
@@ -14,7 +14,7 @@
 //! exactly when the guest socket's `admitted` frame says the call is
 //! encrypted ([`crate::group::security`]); then there is no clear fallback.
 //!
-//! Plain Rust and tested on the host; only the hook's trait impl is wasm32.
+//! Plain Rust and tested on the host; the hook's trait impl is in the page.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -398,33 +398,6 @@ impl std::fmt::Debug for FrameKeys {
             .field("epoch", &self.epoch())
             .field("held", &self.held())
             .finish_non_exhaustive()
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl videocall_client::crypto::FrameCrypto for FrameKeys {
-    fn seal(
-        &self,
-        sender: &[u8],
-        packet: &MediaPacket,
-    ) -> Result<Vec<u8>, videocall_client::crypto::FrameCryptoError> {
-        FrameKeys::seal(self, sender, packet).map_err(hook_error)
-    }
-
-    fn open(
-        &self,
-        packet: &PacketWrapper,
-        media: &MediaPacket,
-    ) -> Result<Vec<u8>, videocall_client::crypto::FrameCryptoError> {
-        FrameKeys::open(self, packet, media).map_err(hook_error)
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn hook_error(r: Refusal) -> videocall_client::crypto::FrameCryptoError {
-    match r {
-        Refusal::Held => videocall_client::crypto::FrameCryptoError::Held,
-        Refusal::Refused => videocall_client::crypto::FrameCryptoError::Refused,
     }
 }
 

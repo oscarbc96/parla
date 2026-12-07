@@ -890,6 +890,14 @@ fn run(app: &Rc<App>, e: Effect) {
 /// (none: every frame refused, nothing sent, nothing played; D 11.4).
 struct PageCrypto(Rc<RefCell<Option<Rc<FrameKeys>>>>);
 
+/// The hook's error for a refusal of the frame keys.
+fn hook_error(r: crate::e2ee::Refusal) -> videocall_client::crypto::FrameCryptoError {
+    match r {
+        crate::e2ee::Refusal::Held => videocall_client::crypto::FrameCryptoError::Held,
+        crate::e2ee::Refusal::Refused => videocall_client::crypto::FrameCryptoError::Refused,
+    }
+}
+
 impl videocall_client::crypto::FrameCrypto for PageCrypto {
     fn seal(
         &self,
@@ -897,7 +905,7 @@ impl videocall_client::crypto::FrameCrypto for PageCrypto {
         packet: &videocall_types::protos::media_packet::MediaPacket,
     ) -> Result<Vec<u8>, videocall_client::crypto::FrameCryptoError> {
         match self.0.borrow().as_ref() {
-            Some(k) => videocall_client::crypto::FrameCrypto::seal(&**k, sender, packet),
+            Some(k) => k.seal(sender, packet).map_err(hook_error),
             None => Err(videocall_client::crypto::FrameCryptoError::Refused),
         }
     }
@@ -908,7 +916,7 @@ impl videocall_client::crypto::FrameCrypto for PageCrypto {
         media: &videocall_types::protos::media_packet::MediaPacket,
     ) -> Result<Vec<u8>, videocall_client::crypto::FrameCryptoError> {
         match self.0.borrow().as_ref() {
-            Some(k) => videocall_client::crypto::FrameCrypto::open(&**k, packet, media),
+            Some(k) => k.open(packet, media).map_err(hook_error),
             None => Err(videocall_client::crypto::FrameCryptoError::Refused),
         }
     }

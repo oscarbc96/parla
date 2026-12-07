@@ -204,6 +204,7 @@ for spec in \
   "components --no-default-features" \
   "native --no-default-features" \
   "native_web" \
+  "native_call_guest" \
   "parla_web"; do
   echo "== wasm32: $spec"
   # shellcheck disable=SC2086 # the spec is `crate [flags]`
@@ -496,6 +497,13 @@ description = "Fetch the upstream source and patch videocall-client for the gues
 dir = "apps/server"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
 run = "sh ../../scripts/server/guest-page.sh --prepare"
+
+[tasks."server:guest-page-check"]
+description = "Check that the call guest page (apps/server/guest-page) compiles for wasm32 against the shared guest logic crate, locked, without the release build: fetches and patches the upstream source first. Its target directory is target/guest-page-check, under the root target that CI caches"
+depends = ["server:guest-page-prepare"]
+dir = "apps/server/guest-page"
+env = { CARGO_TARGET_DIR = "../../../target/guest-page-check" }
+run = "cargo check --locked --target wasm32-unknown-unknown"
 
 [tasks."server:guest-page-smoke"]
 description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/server/guest-page/smoke/out). The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
