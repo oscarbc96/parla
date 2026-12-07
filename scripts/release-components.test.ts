@@ -29,8 +29,10 @@ const MOBILE_APPS = ["apps/ios", "apps/android"];
 // The server is one too: a new package (absent from the manifest, first release 0.0.1).
 const SERVER_APP = "apps/server";
 // So is the browser app (apps/web): tag web-vX.Y.Z, never the latest release.
+// It has been released, so it is in the manifest like the desktop app.
 const WEB_APP = "apps/web";
-const NEW_PACKAGES = [...MOBILE_APPS, SERVER_APP, WEB_APP];
+// Not released yet: absent from the manifest, they start at `initial-version`.
+const NEW_PACKAGES = [...MOBILE_APPS, SERVER_APP];
 
 // The bridge inputs, derived by the stamp script (mobile-bridge-stamp.test.ts).
 const { crates: BRIDGE_CRATES, files: BRIDGE_FILES } = await bridgeInputs(root);
@@ -109,9 +111,9 @@ describe("release-please components", () => {
   test("one Release PR per component: the desktop app, every plugin, both mobile apps, the server and the web app", () => {
     expect(PLUGINS.length).toBeGreaterThan(0);
     expect(config["separate-pull-requests"]).toBe(true);
-    const expected = [".", ...NEW_PACKAGES, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
+    const expected = [".", ...NEW_PACKAGES, WEB_APP, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
     expect(Object.keys(config.packages).sort()).toEqual(expected);
-    // The apps are new packages: absent from the manifest, they start at
+    // The unreleased apps are new packages: absent from the manifest, they start at
     // `initial-version` with no compare link to a release that never existed.
     expect(Object.keys(manifest).sort()).toEqual(expected.filter((p) => !NEW_PACKAGES.includes(p)));
     for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
