@@ -121,7 +121,6 @@ on the first run: it fetches the pinned upstream videocall client (a GitHub
 fetch and its crates.io package, into the gitignored `apps/web/call/.upstream`)
 for the call module; later runs reuse it. Re-run it after a change: the server embeds the dist
 when it compiles. `mise run web:check` checks the shared crates for wasm32.
-The shell has no provider wiring yet.
 
 `apps/web/call` is the call module (package `parla_web_call`): the browser videocall
 glue on the shared guest logic (`crates/providers/native/call_guest`), built by the same
@@ -135,6 +134,29 @@ plain cargo command in `apps/web/call` (`cargo check --target wasm32-unknown-unk
 The build needs network the first time, runs `cargo deny` for the module and the workers,
 and fails over the `web.call.*` ceilings in `apps/web/tests/perf_budget.toml`.
 `apps/server/guest-page` builds the same glue until it is removed.
+
+Screenshots of the browser app (evidence for UI changes in `apps/web`): run
+`mise run web:build`, then `mise run web:shots`. It writes PNGs to
+`target/web-shots/` (never commit them): `sign-in-*` and `unsupported-*`, and
+from a fixture server `signed-in-*` (channel list, history and composer) and `signed-in-composer-*`
+(a typed message), each in light and dark at 1280x800.
+The fixture server is a local Parla Server binary (`PARLA_SERVER_BIN`, else
+`apps/server/target/{debug,release}/parla-server`; build one in `apps/server`
+once, the `web-client` feature is not needed) started on a free loopback port
+with an empty data directory under `target/web-shots/` and a minimal environment (no `PARLA_SERVER_*` from your shell) and two dev tokens, so it seeds its demo
+workspace (alice, bob, carol; `general`, `random`, `leads`). The script adds a
+few messages to `general` through the API, then seeds the tab's
+`sessionStorage` over the browser protocol the way the app stores a session
+(no form, no extra server route) and opens `general`. Chrome serves the
+`apps/web/dist` you built for `/app/`, so the shots show your build, not what
+the server binary embedded. The script waits for the loader to leave, the
+channel history to load and the canvas to stop changing, and fails on an app
+panic. Message times are the run's clock; layout and text are otherwise the
+same from run to run. `WEB_SHOTS_DEBUG=1` prints the page's console and
+requests. The script starts its own headless Chrome with
+`--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests`:
+the page and the fixture server are both loopback, and Chrome would otherwise
+block the app's event socket. The flags apply to that Chrome only.
 
 ## Translations
 
