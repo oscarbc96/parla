@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use components::SidebarSource;
+use components::{SidebarSource, TimelineSource};
 use domain::test_support::{Call, FakeProvider, cid, conv, member, msg, uid};
 use domain::{ChatProvider, ProviderEvent};
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -227,4 +227,142 @@ fn a_conversation_the_workspace_lacks_is_known_after_the_bootstrap(cx: &mut Test
         assert!(s.knows(&cid("c1")));
         assert!(!s.knows(&cid("nope")));
     });
+}
+
+fn sends(p: &FakeProvider, text: &str) -> usize {
+    p.calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Send { text: t, .. } if t == text))
+        .count()
+}
+
+fn last_state(
+    s: &Entity<WebSession>,
+    cx: &TestAppContext,
+    c: &str,
+) -> Vec<(String, domain::DeliveryState)> {
+    s.read_with(cx, |s, _| {
+        s.state()
+            .windows
+            .get(&cid(c))
+            .map(|w| {
+                w.messages()
+                    .iter()
+                    .map(|m| (m.text.to_string(), m.state.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+#[gpui::test]
+fn a_send_lost_to_the_network_goes_again_on_its_own(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    p.fail_next(
+        domain::test_support::Op::Send,
+        domain::ProviderError::Network("down".into()),
+    );
+    s.update(cx, |s, cx| s.send(cid("c1"), "again".into(), cx));
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "again"), 0, "the failed call is not recorded");
+    // The outbox arms one retry timer; it fires once and the send goes out.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(10));
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "again"), 1, "retried");
+    let rows = last_state(&s, cx, "c1");
+    let mine: Vec<_> = rows.iter().filter(|(t, _)| t == "again").collect();
+    assert_eq!(mine.len(), 1, "one row, no duplicate: {rows:?}");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(120));
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "again"), 1, "nothing more is sent");
+}
+
+#[gpui::test]
+fn a_send_lost_while_offline_goes_out_when_the_connection_returns(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    p.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    s.update(cx, |s, cx| s.send(cid("c1"), "later".into(), cx));
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "later"), 0, "held while offline");
+    let rows = last_state(&s, cx, "c1");
+    assert!(
+        rows.iter()
+            .any(|(t, d)| t == "later" && matches!(d, domain::DeliveryState::Pending)),
+        "{rows:?}"
+    );
+    p.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "later"), 1);
+    let rows = last_state(&s, cx, "c1");
+    assert_eq!(
+        rows.iter().filter(|(t, _)| t == "later").count(),
+        1,
+        "{rows:?}"
+    );
+}
+
+#[gpui::test]
+fn a_refused_send_can_be_retried_and_not_duplicated(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    p.fail_next(
+        domain::test_support::Op::Send,
+        domain::ProviderError::NotAllowed("no".into()),
+    );
+    s.update(cx, |s, cx| s.send(cid("c1"), "retry me".into(), cx));
+    cx.run_until_parked();
+    let id = s
+        .read_with(cx, |s, _| {
+            s.state().windows[&cid("c1")]
+                .messages()
+                .iter()
+                .find(|m| matches!(m.state, domain::DeliveryState::Failed(_)))
+                .and_then(|m| m.client_msg_id.clone())
+        })
+        .expect("failed row");
+    s.update(cx, |s, cx| TimelineSource::retry_send(s, id.clone(), cx));
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "retry me"), 1);
+    let rows = last_state(&s, cx, "c1");
+    let mine: Vec<_> = rows.iter().filter(|(t, _)| t == "retry me").collect();
+    assert_eq!(mine.len(), 1, "{rows:?}");
+    assert!(!matches!(mine[0].1, domain::DeliveryState::Failed(_)));
+}
+
+#[gpui::test]
+fn a_failed_send_can_be_discarded(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    p.fail_next(
+        domain::test_support::Op::Send,
+        domain::ProviderError::NotAllowed("no".into()),
+    );
+    s.update(cx, |s, cx| s.send(cid("c1"), "drop me".into(), cx));
+    cx.run_until_parked();
+    let id = s
+        .read_with(cx, |s, _| {
+            s.state().windows[&cid("c1")]
+                .messages()
+                .iter()
+                .find(|m| matches!(m.state, domain::DeliveryState::Failed(_)))
+                .and_then(|m| m.client_msg_id.clone())
+        })
+        .expect("failed row");
+    s.update(cx, |s, cx| TimelineSource::discard_send(s, id, cx));
+    cx.run_until_parked();
+    assert!(!texts(&s, cx, "c1").iter().any(|t| t == "drop me"));
+    assert_eq!(sends(&p, "drop me"), 0);
 }
