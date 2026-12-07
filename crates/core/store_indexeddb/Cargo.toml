@@ -1,0 +1,66 @@
+[package]
+name = "store_indexeddb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Browser store: the Store trait on IndexedDB (wasm32 only; an empty crate on a host)"
+autotests = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# The `Store` methods the shared contract suite needs (`latest_ts`, `wipe`).
+test-support = ["store/test-support"]
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# The crate is empty on a host, so its dependencies are wasm32 only.
+domain = { path = "../domain" }
+store = { path = "../store" }
+settings = { path = "../settings", default-features = false }
+futures.workspace = true
+store_rows = { path = "../store_rows" }
+# Exact pins that match the root lockfile and the wasm-bindgen CLI (as apps/web).
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.107"
+send_wrapper = { version = "0.6", features = ["futures"] }
+web-sys = { version = "=0.3.107", features = [
+  "DomException",
+  "DomStringList",
+  "Event",
+  "IdbCursor",
+  "IdbCursorDirection",
+  "IdbCursorWithValue",
+  "IdbDatabase",
+  "IdbFactory",
+  "IdbIndex",
+  "IdbIndexParameters",
+  "IdbKeyRange",
+  "IdbObjectStore",
+  "IdbObjectStoreParameters",
+  "IdbOpenDbRequest",
+  "IdbRequest",
+  "IdbTransaction",
+  "IdbTransactionMode",
+  "IdbVersionChangeEvent",
+] }
+
+[dev-dependencies]
+store_indexeddb = { path = ".", features = ["test-support"] }
+store = { path = "../store", features = ["test-support"] }
+domain = { path = "../domain", features = ["test-support"] }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+# Browser tests (tests/browser), run by `mise run web:test-browser`. The version
+# is the one released with the workspace's `wasm-bindgen =0.2.130`.
+wasm-bindgen-test = "=0.3.80"
+web-sys = { version = "=0.3.107", features = ["DomStringList"] }

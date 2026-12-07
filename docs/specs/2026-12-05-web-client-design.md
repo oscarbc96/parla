@@ -60,7 +60,8 @@ Static analysis; PR 1.0 turns it into a CI check (`mise run web:check`, a `cargo
 | `domain` | builds, panics at run time | `std::time::Instant::now()` panics on wasm32-unknown-unknown; pulls `settings` | `web_time::Instant` |
 | `store` (trait + `MemoryStore`) | as `domain` | through `domain` and `settings` | none; `MemoryStore` is the phase 1 store |
 | `store_rows` | builds | none (serde mirrors of the stored row format, no database) | none |
-| `store_sqlite` | no | sqlcipher, OpenSSL, files | not on the web; IndexedDB `Store` later (phase 4) |
+| `store_sqlite` | no | sqlcipher, OpenSSL, files | not on the web; `store_indexeddb` is its browser counterpart |
+| `store_indexeddb` | builds (empty on the host) | none; web-sys IndexedDB only on wasm32 | the browser `Store`; see `docs/store-indexeddb.md` |
 | `settings` | with problems | `notify` PollWatcher thread, `dirs`, `std::fs` | default feature `fs` holds files and watching; web uses a `localStorage` source |
 | `i18n` | with care | `rust-embed` reads disk in debug; `sys-locale` needs `js` | `rust-embed/debug-embed`, `sys-locale/js` on wasm |
 | `themes` | builds | `include_bytes!` fonts add 2 MB | load fonts as fetched assets on wasm |
