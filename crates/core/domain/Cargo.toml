@@ -32,4 +32,5 @@ zeroize.workspace = true
 web-time.workspace = true
 
 [dev-dependencies]
+toml.workspace = true
 domain = { path = ".", features = ["test-support"] }
