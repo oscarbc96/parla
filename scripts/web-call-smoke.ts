@@ -86,7 +86,7 @@ async function member(handle: string, token: string, userId: string) {
   const at = (m: string, p: object = {}) => send(m, p, sessionId);
   const fetched: string[] = [];
   const console_: string[] = [];
-  // The page's session and the sessions of its workers and worklets, so a
+  // The page's session and the sessions of its workers, so a
   // policy violation inside one is seen too.
   const sessions = new Set<string>([sessionId]);
   const attach = (sid: string) =>
@@ -165,9 +165,9 @@ try {
       returnByValue: true,
       expression: `JSON.stringify((() => {
         const s = document.querySelector(".call-stage");
-        return s && { tiles: Number(s.dataset.tiles), media: s.querySelectorAll("video, canvas").length };
+        return s && { tiles: Number(s.dataset.tiles), media: s.querySelectorAll("video, canvas").length, placed: s.hasAttribute("data-placed") };
       })())`,
-    }).then((r: any) => JSON.parse(r.result.value) as { tiles: number; media: number } | null);
+    }).then((r: any) => JSON.parse(r.result.value) as { tiles: number; media: number; placed: boolean } | null);
   const urls = (m: any, re: RegExp) => m.fetched.filter((u: string) => re.test(u));
   const waitFor = async (m: any, what: string, ok: () => Promise<boolean> | boolean, ms = 30_000) => {
     const end = Date.now() + ms;
@@ -198,7 +198,10 @@ try {
   // Both turn the camera on (Chrome's fake device): the stage shows tiles.
   for (const m of [a, b]) await click(m, CAMERA_AT.x, CAMERA_AT.y);
   for (const m of [a, b]) {
-    await waitFor(m, "fewer than two tiles (own and the peer's) after both cameras were turned on", async () => ((await stage(m))?.tiles ?? 0) >= 2);
+    await waitFor(m, "fewer than two tiles, two videos (own and the peer's) or an unplaced stage after both cameras were turned on", async () => {
+      const s = await stage(m);
+      return (s?.tiles ?? 0) >= 2 && s!.media >= 2 && s!.placed;
+    });
     console.log(`${m.handle}: stage`, await stage(m));
   }
   await Bun.sleep(3000);

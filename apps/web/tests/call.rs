@@ -828,6 +828,28 @@ fn the_app_reserves_a_row_only_while_there_is_video(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn closing_the_pane_mid_call_takes_the_stage_back_and_reopening_places_it(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    video(&rig, cx, vec![tile("self", None)]);
+    cx.run_until_parked();
+    assert!(matches!(rig.port.stages.borrow().last(), Some(Some(_))));
+    rig.shell.update(cx, |s, cx| s.set_route(&Route::Home, cx));
+    cx.run_until_parked();
+    // The call goes on, the row is gone: the page must not keep the video
+    // over the empty state.
+    assert!(cx.debug_bounds("call-stage-row").is_none());
+    assert_eq!(rig.port.stages.borrow().last(), Some(&None));
+    // Told once, not on every frame.
+    let n = rig.port.stages.borrow().len();
+    rig.shell.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(rig.port.stages.borrow().len(), n);
+    open_c1(&rig, cx);
+    cx.run_until_parked();
+    assert!(matches!(rig.port.stages.borrow().last(), Some(Some(_))));
+}
+
+#[gpui::test]
 fn the_page_is_told_where_the_row_is(cx: &mut TestAppContext) {
     let (rig, cx) = in_call_with_row(cx);
     video(&rig, cx, vec![tile("self", None), tile("s1", Some("u2"))]);

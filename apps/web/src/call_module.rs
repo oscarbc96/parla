@@ -41,8 +41,6 @@ struct Active {
     keep: Vec<Box<dyn Any>>,
     /// The ids the module last drew, for a relayout on resize.
     tiles: Vec<String>,
-    /// The room the app reserved for the video, when it has.
-    rect: Option<StageRect>,
     /// What assistive technology reads: the stage, and each tile by its id.
     stage_label: String,
     labels: Vec<(String, String)>,
@@ -169,9 +167,8 @@ impl Inner {
     /// The app reserved `rect` (window pixels) for the video, or took it back.
     fn place(&self, rect: Option<StageRect>) {
         let stage = {
-            let mut g = self.active.borrow_mut();
-            let Some(a) = g.as_mut() else { return };
-            a.rect = rect;
+            let g = self.active.borrow();
+            let Some(a) = g.as_ref() else { return };
             a.stage.clone()
         };
         let Some(stage) = stage else { return };
@@ -226,13 +223,7 @@ impl Inner {
                 continue;
             };
             let id = el.id();
-            let name = labels.iter().find(|(tile, _)| {
-                if tile == "self" {
-                    id.ends_with("-self")
-                } else {
-                    id.ends_with(&format!("-v-{tile}"))
-                }
-            });
+            let name = labels.iter().find(|(tile, _)| tile_element_id(&id, tile));
             if let Some((_, name)) = name {
                 let _ = el.set_attribute("role", "img");
                 let _ = el.set_attribute("aria-label", name);
@@ -259,7 +250,6 @@ impl CallPort for ModulePort {
             resize: None,
             keep: Vec::new(),
             tiles: Vec::new(),
-            rect: None,
             stage_label: String::new(),
             labels: Vec::new(),
         });
@@ -522,15 +512,16 @@ async fn start(
     // The config: the join's JSON, the device key as bytes (zeroed by the
     // module once copied) and the stage.
     let cfg = js_sys::JSON::parse(&cfg_json.to_string()).map_err(|_| Fail::Unavailable)?;
+    // Looked up before the key is copied: no exit path leaves it unzeroed.
+    let start_fn: Function = Reflect::get(&glue, &str_js("memberStart"))
+        .ok()
+        .and_then(|f| f.dyn_into().ok())
+        .ok_or(Fail::Unavailable)?;
     let key = Uint8Array::new_with_length(32);
     key.copy_from(&e2ee.device_key[..]);
     let _ = Reflect::set(&cfg, &str_js("deviceKey"), &key);
     let _ = Reflect::set(&cfg, &str_js("mount"), &stage);
 
-    let start_fn: Function = Reflect::get(&glue, &str_js("memberStart"))
-        .ok()
-        .and_then(|f| f.dyn_into().ok())
-        .ok_or(Fail::Unavailable)?;
     let started = start_fn.call2(&JsValue::UNDEFINED, &cfg, &host);
     // Zeroed whether or not the module started.
     key.fill(0, 0, 32);
@@ -599,5 +590,24 @@ async fn start(
             stage.remove();
             Ok(())
         }
+    }
+}
+
+/// Whether `id` is the id the module gave the element of `tile`:
+/// `parla-call-<seq>-self` or `parla-call-<seq>-v-<tile>`, exactly.
+fn tile_element_id(id: &str, tile: &str) -> bool {
+    let Some(rest) = id.strip_prefix("parla-call-") else {
+        return false;
+    };
+    let Some((seq, tail)) = rest.split_once('-') else {
+        return false;
+    };
+    if seq.is_empty() || !seq.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    if tile == "self" {
+        tail == "self"
+    } else {
+        tail.strip_prefix("v-") == Some(tile)
     }
 }

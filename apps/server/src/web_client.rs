@@ -212,7 +212,7 @@ fn csp(st: &AppState, org: &str) -> String {
 
 /// The origin (scheme, host, port) of an operator-set https address, for a
 /// policy source: nothing else of the value reaches the header. `None` when it
-/// is not an https URL with a plain host name or IP address.
+/// is not an https URL with a plain host name or IPv4 address.
 fn https_origin(addr: &str) -> Option<String> {
     let u = url::Url::parse(addr.trim()).ok()?;
     if u.scheme() != "https" {
@@ -228,7 +228,8 @@ fn https_origin(addr: &str) -> Option<String> {
         }
         url::Host::Domain(_) => return None,
         url::Host::Ipv4(a) => a.to_string(),
-        url::Host::Ipv6(a) => format!("[{a}]"),
+        // A bracketed address is not a valid CSP host source.
+        url::Host::Ipv6(_) => return None,
     };
     Some(match u.port() {
         Some(p) => format!("https://{host}:{p}"),
@@ -333,4 +334,23 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/app/", get(page))
         .route("/app/callback/", get(page))
         .route("/app/assets/{file}", get(hashed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::https_origin;
+
+    #[test]
+    fn a_policy_origin_is_https_with_a_name_or_ipv4_host() {
+        assert_eq!(
+            https_origin("https://media.example.com:4433/v1/x").as_deref(),
+            Some("https://media.example.com:4433")
+        );
+        assert_eq!(
+            https_origin("https://203.0.113.7/").as_deref(),
+            Some("https://203.0.113.7")
+        );
+        assert_eq!(https_origin("http://media.example.com/"), None);
+        assert_eq!(https_origin("https://[2001:db8::1]:4433/"), None);
+    }
 }

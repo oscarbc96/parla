@@ -455,19 +455,25 @@ impl Render for Shell {
                             .child(p.composer.clone()),
                     )
             }
-            None => main.children(call).child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(colors.text_muted)
-                    .child(say(if self.not_found.is_some() {
-                        "conversation-not-found"
-                    } else {
-                        "pick-a-conversation"
-                    })),
-            ),
+            None => {
+                // No pane, so no row for a video that goes on: take the stage back.
+                if !self.session.read(cx).call_video().is_empty() {
+                    self.session.update(cx, |s, _| s.clear_stage());
+                }
+                main.children(call).child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.text_muted)
+                        .child(say(if self.not_found.is_some() {
+                            "conversation-not-found"
+                        } else {
+                            "pick-a-conversation"
+                        })),
+                )
+            }
         };
         div().size_full().flex().child(sidebar).child(main)
     }

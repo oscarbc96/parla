@@ -94,7 +94,8 @@ canvas {
 .call-stage:not([data-placed]) {
   display: none;
 }
-/* A tile is letterboxed on the call bar's dark ground in both appearances. */
+/* A tile is letterboxed on the sidebar ground: dark in the default themes,
+   light in high-contrast light (every theme block defines --sb-bg). */
 .call-stage canvas,
 .call-stage video {
   box-sizing: border-box;
