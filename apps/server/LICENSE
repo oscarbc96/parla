@@ -3,7 +3,10 @@ Copyright 2026 Oscar Blanco
 
 The contents of this directory (server/) are licensed under the Elastic
 Licence 2.0, below. The licensor is Oscar Blanco. The wire protocol crate
-(parla_protocol) is not under this licence: it is Apache-2.0 OR MIT.
+(parla_protocol) and the call crypto crate (parla_call_crypto) are not under this
+licence: they are Apache-2.0 OR MIT. The guest call logic crate (native_call_guest,
+the join page's flow and frame encryption glue, built into the server's embedded guest
+page) is MPL-2.0, under its own licence, not this one.
 
 Elastic License 2.0
 

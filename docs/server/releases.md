@@ -16,7 +16,8 @@ Parla Server is released on its own, separately from the desktop app.
   release-please see a change under `apps/server`.
 - The `release-server` GitHub environment admits only `server-v*` tags.
 - Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
-  `parla_call_crypto` are Apache-2.0 OR MIT.
+  `parla_call_crypto` are Apache-2.0 OR MIT; `native_call_guest`, built into the
+  embedded guest page, is MPL-2.0 (file-level copyleft, kept in its own files).
 
 ## Browser app
 

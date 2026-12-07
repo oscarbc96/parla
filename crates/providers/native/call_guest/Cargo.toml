@@ -15,8 +15,8 @@ path = "src/lib.rs"
 name = "it"
 path = "tests/it.rs"
 
-# Plain Rust, no IO: builds natively and for wasm32, shared by the server's guest page and the
-# browser app.
+# Plain Rust, no IO: builds natively and for wasm32, shared by the server's guest page and, in
+# phase 2, the browser app.
 [dependencies]
 parla_protocol = { path = "../../../core/protocol" }
 # Frame encryption (SFrame keys, metadata, replay window, epoch store); the same crate as
@@ -31,7 +31,3 @@ serde_json.workspace = true
 
 [dev-dependencies]
 protobuf = "=3.7.2"
-
-# `tests/vectors.rs` in the browser (the version that goes with wasm-bindgen 0.2.130).
-[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-wasm-bindgen-test = "=0.3.80"

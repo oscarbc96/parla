@@ -122,7 +122,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `Cargo.lock`, `deny.toml`, `.config/nextest.toml`), `crates/server/*` are its
   libraries (`ext`, `conformance`) and `apps/server/guest-page` is the browser guest
   page (its own wasm workspace; its IO-free logic is
-  `crates/providers/native/call_guest`, in the root workspace, shared with the browser app). The wire `protocol` and `call_crypto` crates
+  `crates/providers/native/call_guest`, in the root workspace, shared so the browser app can use it). The wire `protocol` and `call_crypto` crates
   live in `crates/core` (root workspace, Apache-2.0 OR MIT) and the server
   depends on them by path. The server is Elastic-2.0, not MPL-2.0, and is
   versioned and released on its own (`server-vX.Y.Z`, `apps/server/CHANGELOG.md`,

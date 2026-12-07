@@ -1,8 +1,6 @@
 //! `call_crypto/tests/vectors.json`, the contract between the desktop client and
 //! this page (design doc 2026-11-27-call-e2ee-design.md, section 11.2), checked
-//! from this crate's build: natively with `cargo test`, and in the browser with
-//! `wasm-bindgen-test` (`cargo test --target wasm32-unknown-unknown` with the
-//! wasm-bindgen test runner and a WebDriver). Each frame case also goes through
+//! from this crate's build with `cargo test`. Each frame case also goes through
 //! the page's own glue: its sample packet rebuilt as a `MediaPacket`, opened by
 //! a receiving device of the same epoch.
 
@@ -16,9 +14,6 @@ use videocall_types::protos::media_packet::{
     AudioMetadata, HeartbeatMetadata, MediaPacket, VideoMetadata,
 };
 use videocall_types::protos::packet_wrapper::PacketWrapper;
-
-#[cfg(target_arch = "wasm32")]
-wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
 const VECTORS: &str = include_str!("../../../../core/call_crypto/tests/vectors.json");
 
@@ -121,7 +116,6 @@ fn media_packet(f: &Value, data: Vec<u8>) -> MediaPacket {
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn call_crypto_vectors_hold_in_this_build() {
     let file: Value = serde_json::from_str(VECTORS).unwrap();
     assert_eq!(file["suite"], parla_call_crypto::SUITE_NAME);

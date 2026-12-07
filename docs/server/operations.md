@@ -395,7 +395,7 @@ another directory. The bundle is about 3 MB.
 The page's logic that needs no browser (the join flow, the webinar state, the
 MLS session and the frame encryption glue) is the crate
 `crates/providers/native/call_guest`, in the root workspace, where its tests run
-(`mise run test`); the browser app uses the same crate.
+(`mise run test`); it is shared so the browser app can use it too.
 
 What the page is allowed to do:
 

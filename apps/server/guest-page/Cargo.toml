@@ -29,7 +29,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # The IO-free guest logic (flow, webinar, MLS group, frame encryption glue, strings, support
-# check), shared with the browser app; re-exported from `src/lib.rs`.
+# check), shared so the browser app can use it; re-exported from `src/lib.rs`.
 native_call_guest = { path = "../../../crates/providers/native/call_guest" }
 parla_protocol = { path = "../../../crates/core/protocol" }
 # The wire types the relay pins.
