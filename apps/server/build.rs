@@ -4,7 +4,7 @@
 //! lists nothing and warns, and the server serves no client and no guest call
 //! page; a release build (`PARLA_RELEASE_BUILD` set, as
 //! `scripts/server/release.sh` does) fails instead, so a released server never
-//! ships without the app. Without the feature, nothing.
+//! ships without the app (or without its call module). Without the feature, nothing.
 //!
 //! The deprecated `guest-page` feature (an alias of `web-client`) fails
 //! instead of warning: with `PARLA_GUEST_PAGE_DIST` set, or when the build has
@@ -23,9 +23,14 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-env-changed=PARLA_GUEST_PAGE_DIST");
     let alias = std::env::var_os("CARGO_FEATURE_GUEST_PAGE").is_some();
-    if alias && std::env::var_os("PARLA_GUEST_PAGE_DIST").is_some() {
-        panic!(
-            "PARLA_GUEST_PAGE_DIST is gone with the guest-page feature: the guest call page is the call module of the browser app build. Build it with `mise run web:build` (apps/web/dist, or PARLA_WEB_DIST) and build the server with `--features web-client`"
+    if std::env::var_os("PARLA_GUEST_PAGE_DIST").is_some() {
+        if alias {
+            panic!(
+                "PARLA_GUEST_PAGE_DIST is gone with the guest-page feature: the guest call page is the call module of the browser app build. Build it with `mise run web:build` (apps/web/dist, or PARLA_WEB_DIST) and build the server with `--features web-client`"
+            );
+        }
+        println!(
+            "cargo::warning=PARLA_GUEST_PAGE_DIST is ignored: the guest call page is the call module of the browser app build (`mise run web:build`, apps/web/dist or PARLA_WEB_DIST)"
         );
     }
     if std::env::var_os("CARGO_FEATURE_WEB_CLIENT").is_some() {
@@ -87,6 +92,20 @@ fn web_client(guest_alias: bool) {
                 "the guest-page feature needs the call module of the browser app build, and {} has no call/index.html: run `mise run web:build` and build with `--features web-client`",
                 dist.display()
             );
+            if !has_call {
+                let release =
+                    std::env::var_os("PARLA_RELEASE_BUILD").is_some_and(|v| !v.is_empty());
+                let msg = format!(
+                    "{} has no call/index.html: this server will not serve guest call links (/call/<code>); run `mise run web:build`",
+                    dist.display()
+                );
+                if release {
+                    panic!(
+                        "a release build needs the call module of the browser app build, and {msg}"
+                    );
+                }
+                println!("cargo::warning=the web-client feature found a built client in {msg}");
+            }
         }
         _ if guest_alias => panic!(
             "the guest-page feature needs the call module of the browser app build, and {} has no built client (index.html is missing): run `mise run web:build` and build with `--features web-client`",

@@ -485,7 +485,7 @@ With the cargo feature `web-client` the server embeds the browser client from
 `/app/assets/`. Discovery then announces `web_url` and `web.version`. A server
 built without the feature, or with it but without a built `index.html` (the
 build warns, and a bad asset name or type fails it), serves no client: `/app/`
-answers `404` and discovery has no `web_url`. The cargo feature `guest-page` is a deprecated alias of `web-client` and goes away in the next release; it fails the build when `PARLA_GUEST_PAGE_DIST` is set (gone: build the app with `mise run web:build`) or when the build has no `call/index.html`, where plain `web-client` only warns.
+answers `404` and discovery has no `web_url`. The cargo feature `guest-page` is a deprecated alias of `web-client` and goes away in the next release; it fails the build when `PARLA_GUEST_PAGE_DIST` is set (gone: build the app with `mise run web:build`) or when the build has no `call/index.html`, where plain `web-client` only warns (a release build, `PARLA_RELEASE_BUILD`, fails on a client without `call/index.html` too). With plain `web-client`, `PARLA_GUEST_PAGE_DIST` is ignored with a warning.
 When the bundle has a `call/` directory (`index.html`, `assets/*.{js,wasm,css}`,
 `root/mic_encoder_*`), the build embeds it too (a bad name or type fails the
 build) and it serves the guest join page at `/call/<code>`; see "Guest links and

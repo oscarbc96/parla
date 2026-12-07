@@ -49,7 +49,11 @@ if [ ! -f "$webdist/call/index.html" ]; then
   exit 1
 fi
 callmain=$(find "$webdist/call/assets" -name 'main-*.js' 2>/dev/null | head -n 1)
-echo "embedding the browser app in $webdist (call module: $(basename "${callmain:-no main-*.js}"))" >&2
+if [ -z "$callmain" ]; then
+  echo "the call module in $webdist/call has no assets/main-*.js: \`mise run web:build\` makes it" >&2
+  exit 1
+fi
+echo "embedding the browser app in $webdist (call module: $(basename "$callmain"))" >&2
 websbom=${PARLA_WEB_SBOM:-}
 if [ -z "$websbom" ] || [ ! -f "$websbom" ]; then
   echo "no browser app SBOM (PARLA_WEB_SBOM='$websbom'): \`mise run release:web\` writes one" >&2

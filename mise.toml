@@ -544,7 +544,7 @@ description = "Build one Parla server release for a Linux target (release:server
 run = "sh scripts/server/release.sh"
 
 [tasks."release:server-smoke"]
-description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, and the app's wasm is served"
+description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, the app's wasm is served, and (media relay on) GET /call/<code> is 200 with the guest script policy and its call module main-*.js is served"
 run = "sh scripts/server/release-smoke.sh"
 
 [tasks."release:web"]

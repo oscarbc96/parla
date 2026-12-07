@@ -926,12 +926,12 @@ describe("server release", () => {
           if (st.run) expect(st.run, st.run).not.toContain("${{");
         }
     });
-    test("the PR dry run watches its own files, not every web change", () => {
+    test("the PR dry run watches the web side that feeds the embedded call page", () => {
       const paths: string[] = wf.on.pull_request.paths;
       expect(paths).toContain("scripts/server/release-smoke.sh");
       expect(paths).toContain("scripts/server/release.sh");
       expect(paths).toContain("apps/server/**");
-      expect(paths.filter((p) => p.startsWith("apps/web") || p.startsWith("scripts/web"))).toEqual([]);
+      for (const p of ["apps/web/**", "scripts/web/**", "crates/providers/native/call_guest/**", "mise.toml"]) expect(paths).toContain(p);
     });
     test("a web-only change does not re-release the server: the stamp does not cover apps/web", () => {
       const dirs = inputDirs();
@@ -951,6 +951,32 @@ describe("server release", () => {
       expect(src).toContain("rerun-if-env-changed=PARLA_GUEST_PAGE_DIST");
       expect(src).toMatch(/PARLA_GUEST_PAGE_DIST is gone[^"]*mise run web:build[^"]*--features web-client/);
       expect(src).toMatch(/guest-page feature needs the call module[^"]*has no call\/index\.html/);
+    });
+    test("build.rs fails a release build on a client without a call module and warns otherwise; warns on an ignored PARLA_GUEST_PAGE_DIST", () => {
+      const src = read("apps/server/build.rs");
+      expect(src).toMatch(/PARLA_RELEASE_BUILD[\s\S]*has no call\/index\.html/);
+      expect(src).toContain("cargo::warning=the web-client feature found a built client in");
+      expect(src).toContain("cargo::warning=PARLA_GUEST_PAGE_DIST is ignored");
+    });
+    test("release.sh fails when the call module has no main-*.js", () => {
+      const dir = mkdtempSync(join(tmpdir(), "server-release-"));
+      const web = join(dir, "web");
+      mkdirSync(join(web, "call/assets"), { recursive: true });
+      writeFileSync(join(web, "index.html"), "x");
+      writeFileSync(join(web, "call/index.html"), "x");
+      const sbom = join(dir, "web.cdx.json");
+      writeFileSync(sbom, "{}");
+      const p = Bun.spawnSync(["sh", join(root, "scripts/server/release.sh"), "--", "x86_64-unknown-linux-gnu"], {
+        cwd: root,
+        env: { PATH: process.env.PATH!, PARLA_RELEASE_DRY_RUN: "1", PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(p.exitCode).toBe(1);
+      expect(p.stderr.toString()).toContain("has no assets/main-*.js");
+    });
+    test("the smoke starts the server with the media relay (the guest page needs it)", () => {
+      expect(read("scripts/server/release-smoke.sh")).toContain("PARLA_SERVER_MEDIA_RELAY=true");
     });
     const tmp = () => mkdtempSync(join(tmpdir(), "server-release-"));
     const dry = (env: Record<string, string>) => {
@@ -976,8 +1002,9 @@ describe("server release", () => {
       const noCall = dry({ PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom });
       expect(noCall.code).toBe(1);
       expect(noCall.err).toContain("no call module in the browser app build at " + join(web, "call"));
-      mkdirSync(join(web, "call"), { recursive: true });
+      mkdirSync(join(web, "call/assets"), { recursive: true });
       writeFileSync(join(web, "call/index.html"), "x");
+      writeFileSync(join(web, "call/assets/main-0123456789abcdef.js"), "x");
       const noSbom = dry({ PARLA_WEB_DIST: web });
       expect(noSbom.code).toBe(1);
       expect(noSbom.err).toContain("no browser app SBOM");
@@ -1006,9 +1033,11 @@ describe("server release", () => {
             if (!serves) return new Response("no", { status: 404 });
             if (p === "/app/") return new Response('<html><script src="assets/parla_web_bg-0123456789abcdef.wasm"></script>', { headers: { "content-type": "text/html" } });
             if (p === "/app/assets/parla_web_bg-0123456789abcdef.wasm") return new Response("w");
-            if (${withCall} && p.startsWith("/call/") && !p.startsWith("/call/assets/"))
+            // Like the real binary: no guest page without the media relay.
+            const relay = process.env.PARLA_SERVER_MEDIA_RELAY === "true";
+            if (${withCall} && relay && p.startsWith("/call/") && !p.startsWith("/call/assets/"))
               return new Response('<script type="module" src="assets/main-0123456789abcdef.js"></script>', { headers: { "content-type": "text/html", "content-security-policy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'" } });
-            if (${withCall} && p === "/call/assets/main-0123456789abcdef.js") return new Response("j");
+            if (${withCall} && relay && p === "/call/assets/main-0123456789abcdef.js") return new Response("j");
             return new Response("no", { status: 404 });
           } });`;
         writeFileSync(join(pkg, "server.js"), js);

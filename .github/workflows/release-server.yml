@@ -24,6 +24,10 @@ on:
       - crates/server/**
       - crates/core/protocol/**
       - crates/core/call_crypto/**
+      - apps/web/**
+      - scripts/web/**
+      - crates/providers/native/call_guest/**
+      - mise.toml
 
 permissions: {}
 

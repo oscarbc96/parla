@@ -36,8 +36,9 @@ Parla Server is released on its own, separately from the desktop app.
   only at the next server release. To force one, land a `fix(server): ...`
   commit that touches `apps/server/**` (the server's release-please package
   path, `release-please-config.json`). The release dry run on pull requests
-  watches the workflow, the release scripts and `apps/server/**`, not
-  `apps/web/**`.
+  watches the workflow, the release scripts, `apps/server/**`, `apps/web/**`, `scripts/web/**`, `crates/providers/native/call_guest/**`
+  and `mise.toml`, so a web-side change that breaks the embedded call page fails
+  on its own pull request (it still does not release the server).
 - Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
   `parla_call_crypto` are Apache-2.0 OR MIT; `native_call_guest`, built into the
   embedded guest page, is MPL-2.0 (file-level copyleft, kept in its own files).
