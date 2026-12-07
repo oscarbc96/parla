@@ -387,7 +387,14 @@ no-referrer`, y no contienen scripts ni recursos de terceros.
   tiempo.
 - **Sockets.** Revocar un dispositivo cierra sus sockets con `4003`. Un socket
   abierto con un token de acceso se cierra con `4001` cuando ese token caduca,
-  sin que el cliente tenga que enviar nada.
+  sin que el cliente tenga que enviar nada. Cuando el servidor fuerza un cierre
+  (como `4003`), las tramas que ya estaban en cola para ese socket cuando se
+  pide el cierre se envían primero, en la medida de lo posible dentro del
+  tiempo máximo de escritura; las que se encolan después no, porque el servidor deja de
+  encolar para ese socket en cuanto se pide el cierre. No se aplica a `4008`,
+  que corta de inmediato a un consumidor lento, ni a `4001` por caducidad del
+  token, ni a los cierres por invitado caducado o por límite de frecuencia:
+  esos cierran sin vaciar la cola.
 
 ## 5.8 Sesiones y seguridad de la cuenta [#sessions-and-account-security]
 

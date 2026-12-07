@@ -535,14 +535,6 @@ impl AppState {
         let gate = self.post_gate(&org_id);
         store::blocking(&storage, move |s| {
             let c = f(s)?;
-            // People the write left in no workspace lost their sessions and
-            // tokens in it: their sockets go now.
-            for (user, ids) in &c.ended_access {
-                for d in ids {
-                    fanout.close_device(&org_id, d, parla_protocol::CLOSE_TOKEN_REVOKED);
-                }
-                fanout.close_user(&org_id, user, parla_protocol::CLOSE_TOKEN_REVOKED);
-            }
             let mut rows = std::borrow::Cow::Borrowed(&c.events[..]);
             if let Some(o) = &origin {
                 let mut owned = c.events.clone();
@@ -562,6 +554,15 @@ impl AppState {
             let (extra, later_armed) = store::sql(s).after_commit(&rows, &gate);
             if !extra.is_empty() {
                 publish_rows(&*bus, &org_id, &extra);
+            }
+            // People the write left in no workspace lost their sessions and
+            // tokens in it: their sockets go, after the events of this write
+            // are queued for them (a socket flushes its queue before it closes).
+            for (user, ids) in &c.ended_access {
+                for d in ids {
+                    fanout.close_device(&org_id, d, parla_protocol::CLOSE_TOKEN_REVOKED);
+                }
+                fanout.close_user(&org_id, user, parla_protocol::CLOSE_TOKEN_REVOKED);
             }
             drop(rows);
             // A write path queued a job it cannot wake the scheduler for: wake
