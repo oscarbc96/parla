@@ -6,11 +6,11 @@
 //! the page's own glue: its sample packet rebuilt as a `MediaPacket`, opened by
 //! a receiving device of the same epoch.
 
+use native_call_guest::e2ee::FrameKeys;
 use parla_call_crypto::{
     ClearFields, EpochKeys, HeartbeatFlags, MediaKind, SFRAME_SUITE, Stream, kid, safety_code,
     sframe,
 };
-use parla_guest_page::e2ee::FrameKeys;
 use serde_json::Value;
 use videocall_types::protos::media_packet::{
     AudioMetadata, HeartbeatMetadata, MediaPacket, VideoMetadata,
@@ -20,7 +20,7 @@ use videocall_types::protos::packet_wrapper::PacketWrapper;
 #[cfg(target_arch = "wasm32")]
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
-const VECTORS: &str = include_str!("../../../../crates/core/call_crypto/tests/vectors.json");
+const VECTORS: &str = include_str!("../../../../core/call_crypto/tests/vectors.json");
 
 fn unhex(s: &str) -> Vec<u8> {
     assert!(s.len().is_multiple_of(2));
@@ -146,7 +146,7 @@ fn call_crypto_vectors_hold_in_this_build() {
         assert_eq!(hex(&ours), p["metadata"].as_str().unwrap(), "{}", p["name"]);
         // The page's mapping from a `MediaPacket` gives the same bytes.
         let packet = media_packet(f, Vec::new());
-        let mapped = parla_guest_page::e2ee::clear_fields(&user, &packet).unwrap();
+        let mapped = native_call_guest::e2ee::clear_fields(&user, &packet).unwrap();
         assert_eq!(
             mapped.encode().unwrap(),
             ours,

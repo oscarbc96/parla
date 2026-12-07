@@ -5,9 +5,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use parla_guest_page::model::{Effect, Event, Model, Phase, parse_events};
-use parla_guest_page::strings::Text;
-use parla_guest_page::webinar::{
+use native_call_guest::model::{Effect, Event, Model, Phase, parse_events};
+use native_call_guest::strings::Text;
+use native_call_guest::webinar::{
     ASK_INTERVAL_MS, MAX_QUESTION_CHARS, Notice, Outgoing, Question, QuestionError, QuestionState,
     REACTIONS, Role, WebinarFrame, check_question, sorted,
 };

@@ -392,6 +392,10 @@ of the workers with `cargo deny` against `apps/server/guest-page/deny.toml`, and
 builds in release mode (`PARLA_GUEST_PAGE_PROFILE=dev` for a quicker,
 slower-running bundle). `PARLA_GUEST_PAGE_DIST` points the server build at
 another directory. The bundle is about 3 MB.
+The page's logic that needs no browser (the join flow, the webinar state, the
+MLS session and the frame encryption glue) is the crate
+`crates/providers/native/call_guest`, in the root workspace, where its tests run
+(`mise run test`); the browser app uses the same crate.
 
 What the page is allowed to do:
 

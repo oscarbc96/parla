@@ -204,6 +204,7 @@ for spec in \
   "components --no-default-features" \
   "native --no-default-features" \
   "native_web" \
+  "native_call_guest" \
   "parla_web"; do
   echo "== wasm32: $spec"
   # shellcheck disable=SC2086 # the spec is `crate [flags]`
