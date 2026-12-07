@@ -59,7 +59,10 @@ The browser app (`apps/web`) is released on its own too.
   shared code"; every commit is listed in the body as `- <sha> <subject>`,
   which release-please does not parse. A commit touching only the root
   `Cargo.toml`, `Cargo.lock` or `mise.toml` restamps the web app but is listed
-  at chore level, never titling the release. Commits that already touch the component's own
+  at chore level, never titling the release, so such a change alone never cuts
+  a web release; to release it on purpose, land a releasable commit
+  (`fix(web): ...`, `feat(web): ...`) that changes a file under `apps/web`, the
+  same way as any change to that component. Commits that already touch the component's own
   directory are left out, so a change is never listed twice. A run on a commit
   that touched only stamp files finds every stamp current and does nothing (no
   loop; a stale one is rewritten), runs are serialised, and
@@ -69,8 +72,9 @@ The browser app (`apps/web`) is released on its own too.
   restore it from `origin/main`), so concurrent PRs do not conflict on it and
   main is never red because a stamp went stale. `mise run web:stamp`, `server:stamp` and
   `mobile:bridge-stamp` remain for the workflow and for local inspection only.
-  A release PR merged before the restamp lands is cut without that change; the
-  stamp commit that follows attributes the change to the next release.
+  A release PR merged before the restamp lands is tagged on a tree that already
+  contains the code, but its changelog lacks the entry; the entry appears in the
+  next release, through the stamp commit that follows.
   `release:version-check` still guards the tag.
 - Order: the first web release PR (`release web 0.0.1`, #343) must merge only
   after the PR that adds `release-web.yml`, or the tag lands on a commit without

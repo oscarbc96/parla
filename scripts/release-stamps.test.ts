@@ -95,7 +95,9 @@ describe("buildMessage", () => {
     const m = buildMessage("web", [c("fix(a): one"), c("feat(b): two")]);
     for (const line of m.body.split("\n").filter(Boolean)) {
       expect(line).not.toMatch(/^(feat|fix|perf)(\(|!|:)/);
-      expect(line).not.toMatch(/^[\w-]+: /);
+      expect(line).not.toMatch(/^[\w-]+: /); // git trailer `token: value`
+      expect(line).not.toMatch(/^[\w-]+ #/); // git trailer `token #value`
+      expect(line).not.toMatch(/BREAKING[ -]CHANGE/i);
     }
     // The last paragraph is plain text, never a footer block.
     const last = m.body.trimEnd().split("\n\n").pop()!;
@@ -245,6 +247,41 @@ describe("planFor", () => {
   });
 });
 
+describe("planFor loop backstop", () => {
+  const mk = (stamp: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "stamps-"));
+    const sh = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
+    sh("init", "-q");
+    mkdirSync(join(dir, "app"));
+    mkdirSync(join(dir, "lib"));
+    writeFileSync(join(dir, "lib/a.txt"), "1");
+    writeFileSync(join(dir, "app/stamp"), "old\n");
+    sh("add", "-A");
+    sh("commit", "-qm", "fix(lib): a");
+    writeFileSync(join(dir, "app/stamp"), stamp);
+    sh("commit", "-qam", "chore(app): refresh", "-m", `${STAMP_MARKER}, so it matches main.`);
+    const comp: Component = {
+      name: "app",
+      ownPaths: ["app"],
+      stampFiles: ["app/stamp"],
+      inputPaths: async () => ["lib"],
+      contents: async () => ({ "app/stamp": "fresh\n" }),
+    };
+    return { dir, comp };
+  };
+  test("a stale stamp right after the workflow's own commit, with no input commits, fails instead of refreshing again", async () => {
+    const { dir, comp } = mk("different\n");
+    await expect(planFor(dir, [comp])).rejects.toThrow(/loop|not converg/i);
+  });
+  test("a current stamp after the workflow's own commit plans nothing", async () => {
+    const { dir, comp } = mk("fresh\n");
+    expect(await planFor(dir, [comp])).toEqual([]);
+  });
+});
+
 describe("applyPlan", () => {
   const plan: PlanEntry[] = [
     { component: "web", headline: "fix(web): a", body: "b", files: { "apps/web/inputs.sha256": "x\n" } },
@@ -325,7 +362,14 @@ describe("the stamp scripts reject an unknown flag", () => {
       expect(r.stdout.toString()).not.toContain("wrote");
     });
   }
-  test("mobile:bridge-stamp does not forward its arguments", () => {
-    expect(readFileSync(join(dir, "mise-tasks/mobile/bridge-stamp"), "utf8")).not.toContain('"$@"');
+  test("mobile:bridge-stamp forwards its arguments, so a flag after -- reaches the check", () => {
+    expect(readFileSync(join(dir, "mise-tasks/mobile/bridge-stamp"), "utf8")).toContain('bun scripts/mobile-bridge-stamp.ts "$@"');
+  });
+  test("release-stamps rejects an unknown subcommand or flag before doing anything", () => {
+    for (const args of [["apply", "--dry-run"], ["plan", "--dry-run"], ["bogus"], ["apply", "--plan", "x", "--head", "y", "--force"]]) {
+      const r = Bun.spawnSync(["bun", "scripts/release-stamps.ts", ...args], { cwd: dir, env: { ...process.env, GITHUB_TOKEN: "t", GITHUB_REPOSITORY: "o/r" } });
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toMatch(/unknown|usage/);
+    }
   });
 });

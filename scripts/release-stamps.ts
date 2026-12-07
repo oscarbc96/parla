@@ -25,7 +25,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { arg, git } from "./lib";
+import { arg, git, rejectUnknownFlags } from "./lib";
 
 export interface Commit {
   sha: string;
@@ -219,9 +219,23 @@ export async function planFor(root: string, all: Component[]): Promise<PlanEntry
       inputPaths: await c.inputPaths(root),
       weakPaths: c.weakPaths,
     });
+    // Backstop: the workflow's own commit left this stamp stale and nothing new explains it, so another
+    // refresh would write the same thing again. Stop loudly instead of looping.
+    if (commits.length === 0 && headIsStampCommit(root, c.stampFiles)) {
+      throw new Error(
+        `the ${c.name} stamp is stale right after the stamps workflow's own commit and no input commit explains it; ` +
+          "the computed stamp is not converging (a loop), so no further commit is made",
+      );
+    }
     out.push({ component: c.name, ...buildMessage(c.name, commits), files: want });
   }
   return out;
+}
+
+/** HEAD is a commit the workflow wrote (the marker) that touched one of the stamp files. */
+function headIsStampCommit(root: string, stampFiles: string[]): boolean {
+  const hit = git(["log", "-1", "--format=%H", "--fixed-strings", `--grep=${STAMP_MARKER}`, "HEAD", "--", ...stampFiles], { cwd: root }).trim();
+  return hit !== "" && hit === git(["rev-parse", "HEAD"], { cwd: root }).trim();
 }
 
 export interface ApplyOptions {
@@ -284,6 +298,14 @@ export async function applyPlan(
 async function main(argv: string[]): Promise<number> {
   const root = join(import.meta.dir, "..");
   const cmd = argv[0];
+  const known: Record<string, string[]> = { plan: ["--head", "--out"], apply: ["--plan", "--head"] };
+  if (!(cmd in known)) {
+    console.error("usage: release-stamps.ts plan [--head <sha>] [--out <file>] | apply --plan <file> --head <sha>");
+    return 2;
+  }
+  // Every option here takes a value; drop the values, reject what is left.
+  const rest = argv.slice(1);
+  rejectUnknownFlags(rest.filter((a, i) => !(i > 0 && known[cmd].includes(rest[i - 1]))), known[cmd], `release-stamps ${cmd}`);
   if (cmd === "plan") {
     const head = arg(argv, "--head");
     if (head && git(["rev-parse", "HEAD"], { cwd: root }).trim() !== head) throw new Error(`checkout is not ${head}`);
@@ -308,8 +330,7 @@ async function main(argv: string[]): Promise<number> {
     );
     return 0;
   }
-  console.error("usage: release-stamps.ts plan [--head <sha>] [--out <file>] | apply --plan <file> --head <sha>");
-  return 2;
+  throw new Error("unreachable");
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

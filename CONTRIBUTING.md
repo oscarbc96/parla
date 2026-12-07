@@ -360,7 +360,12 @@ shared code"), and every commit listed in the body, so
 release-please releases the component for the right reason and the changelog
 reads like the change. Commits that already touch the component's own
 directory are not repeated. If main moves on during a run, the run ends and the
-newer push redoes it. iOS and Android are restamped separately. A PR that still
+newer push redoes it. A change touching only the root `Cargo.toml`, `Cargo.lock`
+or `mise.toml` restamps the web app but never cuts a release by itself (the
+restamp is listed at chore level). To release it deliberately, land a
+releasable commit (`fix(web): ...`, `feat(web): ...`) that changes a file under
+`apps/web`, as for any other change to that component; release-please then
+releases it. iOS and Android are restamped separately. A PR that still
 carries a stamp edit from before: restore the file from main
 (`git checkout origin/main -- <stamp files>`), which `lint:stamps` tells you too.
 

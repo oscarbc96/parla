@@ -7,10 +7,11 @@
  *
  *   bun scripts/stamp-check.ts [--base <ref>]      (default origin/main)
  *
- * It compares the merge base of <ref> and HEAD with HEAD, plus the staged
- * changes, so it passes on main itself (HEAD is the base) and ignores the
- * workflow's commits on main that a branch has not merged. No base ref (a
- * checkout without origin/main) checks the staged changes only, with a note.
+ * It compares the index (the tree a commit would record) with the merge base
+ * of <ref> and HEAD, so it passes on main itself, ignores the workflow's
+ * commits on main that a branch has not merged, and accepts a stamp restored
+ * from <ref> (staged or committed) or taken from it by a merge. No base ref (a
+ * checkout without origin/main) checks the staged changes against HEAD, with a note.
  * Tested by scripts/stamp-check.test.ts.
  */
 import { join } from "node:path";
@@ -21,17 +22,20 @@ import { STAMP as WEB } from "./web-input-stamp";
 
 export const STAMP_FILES = [WEB, SERVER, ...MOBILE];
 
-/** The stamp files changed between the merge base of `base` and HEAD, or staged. */
+/**
+ * The stamp files the resulting tree (the index) changes versus the merge base
+ * of `base` and HEAD, unless the index holds `base`'s own version (a merge of a
+ * newer restamp). One comparison, so restoring from the base, or from the merge
+ * base, passes whether or not it is committed yet.
+ */
 export function stampEdits(root: string, base: string): string[] {
   const ok = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${base}^{commit}`], { cwd: root });
-  const changed = new Set(git(["diff", "--cached", "--name-only"], { cwd: root }).split("\n").filter(Boolean));
-  if (ok.exitCode === 0) {
-    const mb = git(["merge-base", base, "HEAD"], { cwd: root, allowFail: true }).trim();
-    if (mb) for (const f of git(["diff", "--name-only", mb, "HEAD"], { cwd: root }).split("\n")) if (f) changed.add(f);
-  } else {
-    console.error(`stamp-check: no ${base} to compare with; only staged changes are checked`);
-  }
-  return STAMP_FILES.filter((f) => changed.has(f));
+  let from = "HEAD";
+  if (ok.exitCode === 0) from = git(["merge-base", base, "HEAD"], { cwd: root, allowFail: true }).trim() || "HEAD";
+  else console.error(`stamp-check: no ${base} to compare with; only staged changes are checked`);
+  const changed = new Set(git(["diff", "--cached", "--name-only", from], { cwd: root }).split("\n").filter(Boolean));
+  const blob = (spec: string) => git(["rev-parse", "--quiet", "--verify", spec], { cwd: root, allowFail: true }).trim();
+  return STAMP_FILES.filter((f) => changed.has(f) && (ok.exitCode !== 0 || blob(`:${f}`) !== blob(`${base}:${f}`)));
 }
 
 if (import.meta.main) {

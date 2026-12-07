@@ -64,6 +64,46 @@ describe("stampEdits", () => {
     sh("add", "-A");
     expect(stampEdits(dir, "main")).toEqual(["apps/android/bridge.sha256"]);
   });
+  test("restoring the stamp from the base (staged, as the hint says) passes", () => {
+    const { dir, sh, put } = repo();
+    sh("checkout", "-qb", "pr");
+    put("apps/web/inputs.sha256", "edit");
+    sh("commit", "-qam", "feat: x");
+    sh("checkout", "main", "--", "apps/web/inputs.sha256");
+    expect(stampEdits(dir, "main")).toEqual([]);
+  });
+  test("restoring to the merge base when main has moved on passes", () => {
+    const { dir, sh, put } = repo();
+    sh("checkout", "-qb", "pr");
+    put("apps/web/inputs.sha256", "edit");
+    sh("commit", "-qam", "feat: x");
+    sh("checkout", "-q", "main");
+    put("apps/web/inputs.sha256", "bot");
+    sh("commit", "-qam", "chore(web): restamp");
+    sh("checkout", "-q", "pr");
+    sh("checkout", "pr~1", "--", "apps/web/inputs.sha256");
+    expect(stampEdits(dir, "main")).toEqual([]);
+  });
+  test("a merge of main carrying a newer bot stamp passes, even before the merge commit", () => {
+    const { dir, sh, put } = repo();
+    sh("checkout", "-qb", "pr");
+    put("a.txt", "2");
+    put("apps/server/inputs.sha256", "edit");
+    sh("commit", "-qam", "feat: x");
+    sh("checkout", "-q", "main");
+    put("apps/server/inputs.sha256", "bot");
+    sh("commit", "-qam", "chore(server): restamp");
+    sh("checkout", "-q", "pr");
+    sh("merge", "--no-commit", "--no-ff", "-X", "theirs", "main");
+    expect(stampEdits(dir, "main")).toEqual([]);
+  });
+  test("a stamp that matches neither the base nor the merge base still fails", () => {
+    const { dir, sh, put } = repo();
+    sh("checkout", "-qb", "pr");
+    put("apps/web/inputs.sha256", "edit");
+    sh("commit", "-qam", "feat: x");
+    expect(stampEdits(dir, "main")).toEqual(["apps/web/inputs.sha256"]);
+  });
   test("a missing base ref skips (nothing to compare with)", () => {
     const { dir } = repo();
     expect(stampEdits(dir, "origin/main")).toEqual([]);
