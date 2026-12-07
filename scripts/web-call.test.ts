@@ -293,8 +293,20 @@ describe("the guest call smoke", () => {
   });
   test("the interop task is gone (its example does not exist)", () => {
     expect(mise["server:guest-page-interop"]).toBeUndefined();
-    expect(existsSync(join(root, "apps/server/examples/interop_member.rs"))).toBe(false);
+    expect(existsSync(join(root, "crates/providers/native/provider/examples/interop_member.rs"))).toBe(false);
     expect(read("scripts/server/guest-page-smoke.sh")).not.toContain("interop_member");
+  });
+  test("the smoke fails on a console error, a failed request and a policy violation", () => {
+    const smoke = read("apps/web/call/smoke/smoke.ts");
+    expect(smoke).toContain("securitypolicyviolation");
+    expect(smoke).toContain("requestfailed");
+    expect(smoke).toContain("no console error or failed request");
+    expect(smoke).not.toContain("SMOKE_INTEROP");
+  });
+  test("both call pages name an icon, so no page asks for /favicon.ico", () => {
+    for (const f of ["apps/web/call/web/index.html", "apps/server/guest-page/web/index.html"]) {
+      expect(read(f)).toContain('<link rel="icon" href="data:,">');
+    }
   });
   test("the server workflow watches the call module", () => {
     expect(read(".github/workflows/server.yml")).toContain('"apps/web/call/**"');

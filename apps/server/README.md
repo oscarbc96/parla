@@ -99,7 +99,7 @@ are rejected with their line number; secrets can be read from files
 | `media.org_bitrate_kbps` | `PARLA_SERVER_MEDIA_ORG_BITRATE_KBPS` | none | Optional cap on the total all calls of an organisation may send, in kilobits per second. |
 | `media.max_packet_bytes` | `PARLA_SERVER_MEDIA_MAX_PACKET_BYTES` | `1048576` | Largest packet a client may send; a larger one ends its session (at most 4 MiB). |
 | `media.webtransport_listen` | `PARLA_SERVER_MEDIA_WEBTRANSPORT_LISTEN` | none | UDP address for WebTransport over QUIC, for example 0.0.0.0:4433. Needs media.tls_cert_file and media.tls_key_file. |
-| `media.webtransport_url` | `PARLA_SERVER_MEDIA_WEBTRANSPORT_URL` | none | Address clients use to reach WebTransport, for example https://calls.example.org:4433. |
+| `media.webtransport_url` | `PARLA_SERVER_MEDIA_WEBTRANSPORT_URL` | none | Address clients use to reach WebTransport, for example https://calls.example.org:4433 (an https origin, no path). |
 | `media.tls_cert_file` | `PARLA_SERVER_MEDIA_TLS_CERT_FILE` | none | PEM certificate chain for WebTransport; re-read when the file changes. |
 | `media.tls_key_file` | `PARLA_SERVER_MEDIA_TLS_KEY_FILE` | none | PEM private key for WebTransport. |
 | `mail.host` | `PARLA_SERVER_MAIL_HOST` | none | SMTP server that sends invitations, verification codes, password resets, missed-activity digests and export links. Default: no mail. |

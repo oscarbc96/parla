@@ -72,7 +72,8 @@ bin=$(printf '%s\n' "$built" | awk '$1 == "parla-server" { print $2 }' | tail -n
 member=$(printf '%s\n' "$built" | awk '$1 == "smoke_member" { print $2 }' | tail -n 1)
 [ -x "$member" ] || die "no smoke_member binary"
 # The binary must embed this build of the call module, not an older one.
-main=$(grep -o 'assets/main-[0-9a-f]*\.js' "$dist/call/index.html")
+main=$(grep -o 'assets/main-[0-9a-f]*\.js' "$dist/call/index.html" | head -n 1 || true)
+[ -n "$main" ] || die "no assets/main-<hash>.js in $dist/call/index.html (run mise run web:build)"
 grep -q "$main" "$bin" || die "the built server does not embed this dist ($main)"
 data=$tmp/data
 mkdir -p "$data"

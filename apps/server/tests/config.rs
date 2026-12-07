@@ -275,6 +275,46 @@ fn the_generated_file_parses_and_every_key_is_documented() {
 }
 
 #[test]
+fn the_webtransport_address_must_be_an_https_origin() {
+    let build_with = |url: &str| {
+        let env = env_of(&[
+            ("PARLA_SERVER_MEDIA_RELAY", "true"),
+            ("PARLA_SERVER_MEDIA_WEBTRANSPORT_LISTEN", "127.0.0.1:4433"),
+            ("PARLA_SERVER_MEDIA_TLS_CERT_FILE", "cert.pem"),
+            ("PARLA_SERVER_MEDIA_TLS_KEY_FILE", "key.pem"),
+            ("PARLA_SERVER_MEDIA_WEBTRANSPORT_URL", url),
+        ]);
+        resolve_all(None, &env).and_then(|r| build(&r).map(|(_, c)| c))
+    };
+    // The documented shape, with or without a trailing slash.
+    for ok in [
+        "https://calls.example.org:4433",
+        "https://calls.example.org:4433/",
+        "https://calls.example.org",
+    ] {
+        let c = build_with(ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        let wt = c.relay.unwrap().webtransport.unwrap();
+        assert_eq!(wt.url, ok.trim_end_matches('/'));
+    }
+    // Clients get the value as set and the policy gets its origin, so
+    // anything that is not an origin would block WebTransport silently.
+    for bad in [
+        "https://calls.example.org:4433/wt",
+        "https://calls.example.org:4433/?a=b",
+        "http://calls.example.org:4433",
+        "wss://calls.example.org:4433",
+        "calls.example.org:4433",
+        "https://[::1]:4433",
+        "https://calls.example.org;script-src",
+    ] {
+        let e = build_with(bad)
+            .err()
+            .unwrap_or_else(|| panic!("{bad} accepted"));
+        assert!(e.starts_with("media.webtransport_url:"), "{bad}: {e}");
+    }
+}
+
+#[test]
 fn the_keys_of_tokens_webhooks_rate_limits_and_encryption_apply() {
     let key = parla_server::crypt::SecretKey::generate();
     let env = env_of(&[
