@@ -478,9 +478,9 @@ fn a_browser_without_track_processors_or_webcodecs_is_not() {
 #[test]
 fn every_string_is_written_and_the_browser_advice_names_the_browsers() {
     for t in Text::ALL {
-        assert!(!t.en().trim().is_empty(), "{t:?}");
+        assert!(!t.get().trim().is_empty(), "{t:?}");
     }
-    let advice = Text::UseAnotherBrowser.en();
+    let advice = Text::UseAnotherBrowser.get();
     for b in ["Chrome", "Edge", "Brave", "Safari"] {
         assert!(advice.contains(b), "{advice}");
     }
@@ -555,7 +555,7 @@ fn keys_that_never_come_end_the_page_without_sending_anything() {
     assert_eq!(m.phase, Phase::Done(Outcome::NotSecured));
     assert!(fx.contains(&Effect::DisconnectMedia), "{fx:?}");
     assert!(fx.contains(&Effect::CloseSocket));
-    assert_ne!(Outcome::NotSecured.text().en(), "");
+    assert_ne!(Outcome::NotSecured.text().get(), "");
 }
 
 #[test]
