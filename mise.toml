@@ -204,6 +204,7 @@ for spec in \
   "components --no-default-features" \
   "native --no-default-features" \
   "native_web" \
+  "native_call_guest" \
   "parla_web"; do
   echo "== wasm32: $spec"
   # shellcheck disable=SC2086 # the spec is `crate [flags]`
@@ -501,6 +502,13 @@ dir = "apps/server"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
 run = "sh ../../scripts/server/guest-page.sh --prepare"
 
+[tasks."server:guest-page-check"]
+description = "Check that the call guest page (apps/server/guest-page) compiles for wasm32 against the shared guest logic crate, locked, without the release build: fetches and patches the upstream source first. Its target directory is target/guest-page-check, under the root target that CI caches"
+depends = ["server:guest-page-prepare"]
+dir = "apps/server/guest-page"
+env = { CARGO_TARGET_DIR = "../../../target/guest-page-check" }
+run = "cargo check --locked --target wasm32-unknown-unknown"
+
 [tasks."server:guest-page-smoke"]
 description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/server/guest-page/smoke/out). The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
 dir = "apps/server"
@@ -523,8 +531,12 @@ dir = "apps/server"
 run = "sh ../../scripts/server/webinar-e2e.sh"
 
 [tasks."release:server"]
-description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first), packed with the server licence into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
+description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first) with the browser app embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
 run = "sh scripts/server/release.sh"
+
+[tasks."release:server-smoke"]
+description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, and the app's wasm is served"
+run = "sh scripts/server/release-smoke.sh"
 
 [tasks."release:web"]
 description = "Pack the browser app (run web:build first) for release (release-web.yml runs it): apps/web/dist and the licence into target/release-assets/parla-web-<apps/web/version.txt>.tar.gz, reproducible (sorted names, fixed mtime), plus its CycloneDX SBOM <same name>.cdx.json"

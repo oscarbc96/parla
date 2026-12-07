@@ -144,3 +144,8 @@ gh attestation verify parla-web-X.Y.Z.tar.gz --repo oscarbc96/parla
 The first line checks the files against `SHA256SUMS`; the second checks the build
 provenance attestation. A server built with `--features web-client` serves the
 contents of that folder (set `PARLA_WEB_DIST` to it when you build the server).
+
+The server release archives already include the browser app: a released
+`parla-server` serves it at `<public_url>/app/` and announces it in discovery,
+with the app's licence (`LICENSE-parla-web`) and SBOM (`parla-web.cdx.json`) in
+the archive. A web-only release does not make a new server release.

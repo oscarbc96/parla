@@ -7,8 +7,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use native_call_guest::e2ee::{FrameKeys, KeySource, NoKeys, Refusal, SenderState, clear_fields};
 use parla_call_crypto::{EpochKeys, PendingQueue, SFRAME_SUITE};
-use parla_guest_page::e2ee::{FrameKeys, KeySource, NoKeys, Refusal, SenderState, clear_fields};
 use protobuf::{Message, MessageField};
 use videocall_types::protos::media_packet::media_packet::MediaType;
 use videocall_types::protos::media_packet::{

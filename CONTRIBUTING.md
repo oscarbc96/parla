@@ -321,7 +321,8 @@ a separate Cargo workspace with its own version in `apps/server/version.txt`
 0.0.1). release-please cannot watch paths outside a package, so
 `apps/server/inputs.sha256` stamps the git-tracked contents of the server's
 path dependencies (`crates/core/protocol`, `crates/core/call_crypto`,
-`crates/server/*`) and `apps/server/guest-page`: a change to one of them rewrites the
+`crates/server/*`), `apps/server/guest-page` and the guest logic it shares with the
+browser app (`crates/providers/native/call_guest`): a change to one of them rewrites the
 stamp, so the change touches `apps/server` and releases it. A pull request
 never edits or checks a stamp (see "Release input stamps" in the browser app paragraph below). `release.yml` dispatches
 `release-server.yml` on the `server-v*` tag; it builds Linux x86_64 and arm64

@@ -392,6 +392,10 @@ of the workers with `cargo deny` against `apps/server/guest-page/deny.toml`, and
 builds in release mode (`PARLA_GUEST_PAGE_PROFILE=dev` for a quicker,
 slower-running bundle). `PARLA_GUEST_PAGE_DIST` points the server build at
 another directory. The bundle is about 3 MB.
+The page's logic that needs no browser (the join flow, the webinar state, the
+MLS session and the frame encryption glue) is the crate
+`crates/providers/native/call_guest`, in the root workspace, where its tests run
+(`mise run test`); it is shared so the browser app can use it too.
 
 What the page is allowed to do:
 
@@ -471,6 +475,9 @@ With the cargo feature `web-client` the server embeds the browser client from
 built without the feature, or with it but without a built `index.html` (the
 build warns, and a bad asset name or type fails it), serves no client: `/app/`
 answers `404` and discovery has no `web_url`. `guest-page` implies `web-client` for one release.
+Release builds (`scripts/server/release.sh`) set `PARLA_RELEASE_BUILD=1`: there a
+missing `index.html` fails the build instead of warning, so a released server
+always embeds the client (docs/server/releases.md).
 
 The page is served with a strict policy: scripts, styles and WebAssembly from
 the server only (`script-src 'self' 'wasm-unsafe-eval'`), connections to the

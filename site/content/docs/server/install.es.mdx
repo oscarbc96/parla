@@ -152,3 +152,9 @@ La primera línea comprueba los archivos con `SHA256SUMS`; la segunda comprueba 
 atestación de procedencia de la compilación. Un servidor compilado con
 `--features web-client` sirve el contenido de esa carpeta (indica la ruta en
 `PARLA_WEB_DIST` al compilar el servidor).
+
+Los archivos de las versiones del servidor ya incluyen la aplicación de
+navegador: un `parla-server` publicado la sirve en `<public_url>/app/` y la
+anuncia en el descubrimiento, con la licencia de la aplicación
+(`LICENSE-parla-web`) y su SBOM (`parla-web.cdx.json`) en el archivo. Una
+versión solo de la aplicación web no genera una versión nueva del servidor.

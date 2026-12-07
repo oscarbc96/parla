@@ -3,8 +3,9 @@
  * The server's release inputs stamp. release-please counts only the files under
  * a package's own path (apps/server), but the server also builds from crates
  * outside it: the crates it depends on by path (crates/server/*, the shared
- * crates/core/protocol and crates/core/call_crypto). The call guest page it
- * embeds (apps/server/guest-page) lives under apps/server, so it needs no stamp.
+ * crates/core/protocol and crates/core/call_crypto), and the call guest page it
+ * embeds (apps/server/guest-page, under apps/server) builds from crates outside
+ * it too (crates/providers/native/call_guest), so its path dependencies count.
  * `apps/server/inputs.sha256` is a hash of the
  * git-tracked content of all of them, so a change to any input changes a file
  * under apps/server and release-please releases the server.
@@ -57,7 +58,10 @@ function workspacePaths(m: any): string[] {
   return out;
 }
 
-/** Input directories, repo-relative: the app's path dependencies (transitively). */
+/** The embedded call guest page: its own workspace under the app, with path dependencies of its own. */
+const GUEST_PAGE = `${APP}/guest-page`;
+
+/** Input directories, repo-relative: the app's and the guest page's path dependencies (transitively). */
 export function inputDirs(root = ROOT): string[] {
   const seen = new Set<string>();
   const visit = (dir: string) => {
@@ -70,7 +74,9 @@ export function inputDirs(root = ROOT): string[] {
     for (const p of [...pathDeps(m), ...workspacePaths(m)]) visit(join(dir, p));
   };
   visit(APP);
+  if (existsSync(join(root, GUEST_PAGE, "Cargo.toml"))) visit(GUEST_PAGE);
   seen.delete(APP);
+  seen.delete(GUEST_PAGE);
   return [...seen].sort();
 }
 
