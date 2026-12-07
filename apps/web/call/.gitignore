@@ -1,3 +1,5 @@
 dist/
 .upstream/
 target/
+smoke/node_modules/
+smoke/out/

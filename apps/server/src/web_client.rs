@@ -213,7 +213,7 @@ fn csp(st: &AppState, org: &str) -> String {
 /// The origin (scheme, host, port) of an operator-set https address, for a
 /// policy source: nothing else of the value reaches the header. `None` when it
 /// is not an https URL with a plain host name or IPv4 address.
-fn https_origin(addr: &str) -> Option<String> {
+pub(crate) fn https_origin(addr: &str) -> Option<String> {
     let u = url::Url::parse(addr.trim()).ok()?;
     if u.scheme() != "https" {
         return None;

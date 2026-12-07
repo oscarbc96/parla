@@ -162,10 +162,9 @@ fn code_shape(code: &str) -> bool {
 
 /// The policy of the page and of its scripts (workers take theirs from
 /// their own response): scripts and styles from this site only, WebAssembly
-/// allowed, `blob:` scripts for the audio worklets (upstream's PCM worklet,
-/// `audio/shared_audio_context.rs`, and the Safari capture polyfill build
-/// theirs from a Blob, and worklets fall under `script-src`), workers from
-/// this site only, connections only to the guest routes, the media relay and the
+/// allowed, no `blob:` script (the audio worklet, the workers and the Safari
+/// capture polyfill are all files of the page; `script-src` also covers
+/// worklets), workers from this site only, connections only to the guest routes, the media relay and the
 /// page's assets, and nothing that frames or submits.
 fn csp(st: &AppState, org: &str) -> String {
     let public = st.public_url(org);
@@ -188,11 +187,12 @@ fn csp(st: &AppState, org: &str) -> String {
         .features
         .relay()
         .and_then(|r| r.webtransport_base(&public))
+        .and_then(|b| crate::web_client::https_origin(&b))
     {
         connect.push(format!("{wt}/v1/media/"));
     }
     format!(
-        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self'; \
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; \
          style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; \
          connect-src {}; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
         connect.join(" ")

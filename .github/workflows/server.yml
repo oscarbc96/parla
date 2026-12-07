@@ -1,5 +1,5 @@
 # Parla Server and its guest page: separate Cargo workspaces (apps/server,
-# apps/server/guest-page), versioned and released independently of the desktop app
+# apps/server/guest-page; the call module and the guest smoke are in apps/web/call), versioned and released independently of the desktop app
 # (release-server.yml). The root CI skips these paths (scripts/changes.ts).
 name: Server
 
@@ -8,6 +8,7 @@ on:
     paths:
       - "apps/server/**"
       - "apps/web/web/**"
+      - "apps/web/call/**"
       - "crates/server/**"
       - "crates/core/protocol/**"
       - "crates/core/call_crypto/**"
@@ -20,6 +21,7 @@ on:
     paths:
       - "apps/server/**"
       - "apps/web/web/**"
+      - "apps/web/call/**"
       - "crates/server/**"
       - "crates/core/protocol/**"
       - "crates/core/call_crypto/**"

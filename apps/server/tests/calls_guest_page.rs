@@ -100,7 +100,6 @@ async fn the_page_is_served_with_a_strict_policy_and_no_cookie() {
     let host = o.trim_start_matches("http://");
     for want in [
         "default-src 'none'",
-        "script-src 'self' 'wasm-unsafe-eval' blob:",
         "style-src 'self'",
         "frame-ancestors 'none'",
         "form-action 'none'",
@@ -109,6 +108,20 @@ async fn the_page_is_served_with_a_strict_policy_and_no_cookie() {
         assert!(csp.contains(want), "{want} missing from {csp}");
     }
     assert!(!csp.contains("unsafe-inline"), "{csp}");
+    // Scripts, worklets and workers all come from this site's files: no `blob:`
+    // (the PCM worklet is a file, patch 0002 of the call module).
+    let directive = |name: &str| {
+        csp.split(';')
+            .map(str::trim)
+            .find(|d| d.split(' ').next() == Some(name))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(
+        directive("script-src"),
+        "script-src 'self' 'wasm-unsafe-eval'"
+    );
+    assert_eq!(directive("worker-src"), "worker-src 'self'");
     // Only the guest routes, the media and the page's own assets: never the
     // whole origin, so the page cannot reach routes an account cookie opens.
     let connect = csp
@@ -303,11 +316,11 @@ async fn the_page_is_isolated_from_what_it_opens() {
         "content-security-policy",
     )
     .to_owned();
-    // Workers load from this site only; the upstream audio worklet is a
-    // Blob module, which `script-src` (not `worker-src`) governs.
+    // Workers load from this site only, and so do the worklets (files, patch
+    // 0002 of the call module), which `script-src` governs: no `blob:`.
     assert!(csp.contains("worker-src 'self';"), "{csp}");
     assert!(
-        csp.contains("script-src 'self' 'wasm-unsafe-eval' blob:;"),
+        csp.contains("script-src 'self' 'wasm-unsafe-eval';"),
         "{csp}"
     );
 }

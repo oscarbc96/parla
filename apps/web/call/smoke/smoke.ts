@@ -1,7 +1,10 @@
-// Smoke test of the call guest page (S 8.6.7) in headless Chromium, outside
+// Smoke test of the call guest route (S 8.6.7) in headless Chrome, outside
 // the default gates: `mise run server:guest-page-smoke`. The shell wrapper
 // (scripts/server/guest-page-smoke.sh) starts a server with the relay and the
-// embedded page. The member alice (dev token) is a real MLS device: the
+// browser app embedded (`--features web-client`): the guests open
+// `/call/<code>`, which the server serves from the app build's call module
+// (apps/web/dist/call). Chrome is the system's (CHROME, nothing downloaded).
+// The run fails on any policy violation of a page or worker. The member alice (dev token) is a real MLS device: the
 // helper `smoke_member` (server/examples/smoke_member.rs, on call_crypto, path in
 // SMOKE_MEMBER_BIN) starts an end-to-end encrypted call, creates its group,
 // makes the guest link and commits the guests' key packages (design doc
@@ -20,8 +23,9 @@
 //   to the new epoch with the member's new code; alice leaves, the call ends
 //   for Ben: "The call has ended".
 //
-// SMOKE_INTEROP=1 (`mise run server:guest-page-interop`, design doc 11.3): the
-// member is the real desktop engine instead, `interop_member` (an example of
+// SMOKE_INTEROP=1 (design doc 11.3; no mise task runs it: the example
+// `interop_member` it needs does not exist, so `server:guest-page-interop` was
+// removed): the member would be the real desktop engine instead, `interop_member` (an example of
 // the native provider crate: the native provider and the calls crate's
 // RelayCall with its MLS driver, a 440 Hz tone and the synthetic camera). It admits Ana and Ben itself and denies Cat; the
 // guests must also hear and see the desktop, the desktop must decode both
@@ -143,7 +147,10 @@ async function guestId(name: string): Promise<string> {
 }
 
 // ------------------------------------------------------------ the guests
+const chrome = process.env.CHROME;
+if (!chrome) throw new Error("CHROME is not set (the system Chrome; the wrapper sets it)");
 const browser = await chromium.launch({
+  executablePath: chrome,
   args: [
     "--use-fake-device-for-media-stream",
     "--use-fake-ui-for-media-stream",
@@ -151,12 +158,20 @@ const browser = await chromium.launch({
   ],
 });
 
+/// Every content security policy violation a page or worker reported.
+const violations: string[] = [];
 function watch(name: string, page: Page) {
   const keep = (kind: string, text: string) => {
+    if (/Content Security Policy|violates the following|Refused to/i.test(text)) {
+      violations.push(`${name} ${kind}: ${text.slice(0, 300)}`);
+    }
     if (verbose || /error|refused|violat|failed|panicked/i.test(text)) log(name, kind, text.slice(0, 400));
   };
   page.on("console", (m) => keep(`console.${m.type()}`, m.text()));
   page.on("pageerror", (e) => keep("pageerror", String(e)));
+  page.on("response", (r) => {
+    if (r.status() >= 400) log(name, `HTTP ${r.status()}`, r.url());
+  });
   page.on("worker", (w: Worker) => {
     w.on("console", (m) => keep(`worker(${w.url().split("/").pop()}).${m.type()}`, m.text()));
   });
@@ -178,7 +193,11 @@ async function textUntil(page: Page, sel: string, ok: (t: string) => boolean, ms
 /// `checkDevices`: press "Check microphone and camera" first (Ben does not, so the
 /// devices are found only in the call).
 async function guest(name: string, checkDevices = true): Promise<Page> {
-  const ctx = await browser.newContext({ permissions: ["camera", "microphone"] });
+  const ctx = await browser.newContext({
+    permissions: ["camera", "microphone"],
+    // The page speaks the browser's language (en, es, ca); the checks read English.
+    locale: "en-US",
+  });
   const page = await ctx.newPage();
   watch(name, page);
   {
@@ -223,7 +242,16 @@ async function guest(name: string, checkDevices = true): Promise<Page> {
       } as typeof Worker;
     });
   }
-  await page.goto(verbose ? `${link.url}?debug` : link.url);
+  const response = await page.goto(verbose ? `${link.url}?debug` : link.url);
+  // The page comes from the app build (its call module), with the policy that
+  // names no `blob:` script.
+  const policy = response?.headers()["content-security-policy"] ?? "";
+  const scripts = policy.split(";").map((d) => d.trim()).find((d) => d.startsWith("script-src ")) ?? "";
+  check(scripts === "script-src 'self' 'wasm-unsafe-eval'", `${name}: script-src is "${scripts}"`);
+  check(
+    (await page.locator("link#pcm-worklet").getAttribute("href"))?.startsWith("assets/pcm_player_worklet-") === true,
+    `${name}: the page names the PCM worklet file (the app's call module)`,
+  );
   await page.waitForSelector("#s-setup:not([hidden]), #s-unsupported:not([hidden])", { timeout: 30_000 });
   check(await page.isVisible("#s-setup"), `${name}: the join form shows (supported browser)`);
   if (checkDevices) {
@@ -509,6 +537,7 @@ try {
   member.kill();
   await browser.close();
 }
+check(violations.length === 0, `no policy violation in the pages or workers${violations.length ? ": " + violations.join(" | ") : ""}`);
 if (failures.length) {
   console.log(`\nguest page smoke: ${failures.length} failed`);
   code = 1;

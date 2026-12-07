@@ -940,7 +940,11 @@ async fn the_guest_page_is_unchanged() {
     let r = get(&srv, "/call/AbCdEfGhIjKlMnOpQrStUv").await;
     r.expect(200);
     assert_eq!(String::from_utf8_lossy(&r.body), "<!doctype html>guest");
-    assert!(header(&r, "content-security-policy").contains("blob:"));
+    let csp = header(&r, "content-security-policy");
+    assert!(
+        csp.contains("script-src 'self' 'wasm-unsafe-eval';"),
+        "{csp}"
+    );
     assert_eq!(header(&r, "cross-origin-embedder-policy"), "require-corp");
     get(&srv, "/app/").await.expect(200);
 }
@@ -1025,7 +1029,7 @@ async fn the_bundles_call_module_serves_the_guest_page_with_the_guest_policy() {
     let csp = header(&r, "content-security-policy");
     for want in [
         "default-src 'none'",
-        "script-src 'self' 'wasm-unsafe-eval' blob:;",
+        "script-src 'self' 'wasm-unsafe-eval';",
         "worker-src 'self';",
         "style-src 'self'",
         "frame-ancestors 'none'",
