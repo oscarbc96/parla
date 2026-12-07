@@ -11,7 +11,6 @@ mod migrate;
 mod notify_prefs;
 mod reminders;
 mod retention;
-mod rows;
 mod schedules;
 mod search;
 mod store_impl;

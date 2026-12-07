@@ -57,7 +57,7 @@ const UI_PATHS = [
   /^site\/public\//,
 ];
 const HOT_PATHS = [
-  /^(crates\/(core\/(domain|store|store_sqlite|i18n)|desktop\/(components|calls))|apps\/desktop)\/src\//,
+  /^(crates\/(core\/(domain|store|store_sqlite|store_rows|i18n)|desktop\/(components|calls))|apps\/desktop)\/src\//,
   /^crates\/providers\/[^/]+\/(realtime|markup|provider)\/src\//,
   /^apps\/desktop\/tests\/perf(\.rs|_budget\.toml)$/,
 ];
