@@ -1,0 +1,35 @@
+//! What the huddle bar reads.
+
+use super::*;
+
+impl components::HuddleSource for WebSession {
+    fn huddle(&self, c: &ConversationId) -> Option<&domain::Huddle> {
+        self.state.huddles.get(c)
+    }
+    fn self_user(&self) -> Option<&UserId> {
+        self.state.self_user.as_ref()
+    }
+    fn member(&self, u: &UserId) -> Option<&Member> {
+        self.state.members.get(u)
+    }
+    fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            let live = s.state.huddles.contains_key(&c)
+                || s.state.ring.as_ref().is_some_and(|r| r.conversation == c);
+            if live {
+                s.join(c, cx);
+            } else if s.caps.huddles {
+                // None runs here: the provider's relay join starts the call.
+                s.open_call(c, false, cx);
+            }
+        });
+    }
+    fn can_start_huddle(&self) -> bool {
+        self.caps.huddles
+    }
+    // While a call runs (or joins) no other Join or Start is offered: one call
+    // at a time.
+    fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
+        self.call.active().is_some()
+    }
+}

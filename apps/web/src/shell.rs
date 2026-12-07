@@ -18,6 +18,11 @@ use crate::call::{CallState, StageRect};
 use crate::route::Route;
 use crate::session::{SessionEvent, WebSession};
 
+mod call;
+mod pane;
+
+use pane::Pane;
+
 /// What the shell asks of the page around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellEvent {
@@ -26,15 +31,6 @@ pub enum ShellEvent {
     SignOut,
     /// The server ended the session for good.
     SessionEnded,
-}
-
-struct Pane {
-    conversation: ConversationId,
-    timeline: Entity<Timeline<WebSession>>,
-    composer: Entity<Composer<WebSession>>,
-    /// Draws nothing where the conversation has no live huddle.
-    huddles: Option<Entity<HuddleBar<WebSession>>>,
-    _subs: Vec<Subscription>,
 }
 
 pub struct Shell {
@@ -108,52 +104,6 @@ impl Shell {
         self.call_bar.as_ref().map(|(b, _)| b)
     }
 
-    /// Keeps the call bar in step with the session's call: made when a call
-    /// starts, updated while it runs, dropped when it ends.
-    fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
-        let model = self.session.read(cx).call_bar_model();
-        // The guest link shows only in the conversation of the call.
-        let link = self.pane.as_ref().and_then(|p| {
-            let l = i18n::gpui::localizer(cx);
-            let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
-            self.session
-                .read(cx)
-                .guest_link_control(&p.conversation, &say)
-        });
-        match (model, &self.call_bar) {
-            (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| {
-                b.set_model(m, cx);
-                b.set_guest_link(link, cx);
-            }),
-            (Some(m), None) => {
-                let bar = cx.new(|cx| {
-                    let mut b = CallBar::new(m, cx);
-                    b.set_guest_link(link, cx);
-                    b
-                });
-                let session = self.session.clone();
-                let sub = cx.subscribe(&bar, move |_, _, ev: &CallBarEvent, cx| {
-                    session.update(cx, |s, cx| match ev {
-                        CallBarEvent::Leave => s.leave_call(cx),
-                        CallBarEvent::ToggleMute => s.toggle_mic(cx),
-                        CallBarEvent::ToggleCamera => s.toggle_camera(cx),
-                        CallBarEvent::GuestLink => s.press_guest_link(cx),
-                        // No devices, window or screen share in the browser yet.
-                        _ => {}
-                    });
-                });
-                self.call_bar = Some((bar, sub));
-                cx.notify();
-            }
-            (None, Some(_)) => {
-                self.call_bar = None;
-                cx.notify();
-            }
-            (None, None) => {}
-        }
-    }
-
-    /// The conversation shown, if any.
     pub fn conversation(&self) -> Option<&ConversationId> {
         self.pane.as_ref().map(|p| &p.conversation)
     }
@@ -202,195 +152,6 @@ impl Shell {
             self.session.update(cx, |s, cx| s.close(cx));
         }
         cx.notify();
-    }
-
-    /// Builds the pane of the selected conversation when it changed.
-    fn sync_pane(&mut self, cx: &mut Context<Self>) {
-        let selected = self.session.read(cx).selected().cloned();
-        if self.pane.as_ref().map(|p| &p.conversation) == selected.as_ref() {
-            return;
-        }
-        let Some(c) = selected else {
-            self.pane = None;
-            cx.notify();
-            return;
-        };
-        let clock = settings::Settings::default().messages.clock;
-        let session = self.session.clone();
-        let timeline = cx.new(|cx| Timeline::new(session.clone(), c.clone(), clock, cx));
-        let composer = cx.new(|cx| Composer::new(session.clone(), c.clone(), cx));
-        // Without a call port there is nothing to join: no bar, no timer.
-        let huddles = session
-            .read(cx)
-            .has_port()
-            .then(|| cx.new(|cx| HuddleBar::new(session.clone(), c.clone(), cx)));
-        let mut subs = Vec::new();
-        let (s, followed) = (session.clone(), timeline.clone());
-        subs.push(
-            cx.subscribe(&composer, move |_, composer, ev: &ComposerEvent, cx| {
-                if let ComposerEvent::Submit { body } = ev {
-                    let c = composer.read(cx).conversation().clone();
-                    s.update(cx, |s, cx| {
-                        let text = s.encode(body);
-                        s.send(c, text, cx)
-                    });
-                    followed.update(cx, |t, cx| t.follow_latest(cx));
-                }
-            }),
-        );
-        // Threads and delete confirmation arrive with their panels.
-        subs.push(cx.subscribe(&timeline, |_, _, _: &TimelineEvent, _| {}));
-        self.pane = Some(Pane {
-            conversation: c.clone(),
-            timeline,
-            composer,
-            huddles,
-            _subs: subs,
-        });
-        cx.notify();
-    }
-}
-
-impl Shell {
-    /// The incoming ring, from the session's state: who calls, Join, Decline.
-    fn ring_banner(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let caller = {
-            let s = self.session.read(cx);
-            if s.call_state()
-                != (CallState::Ringing {
-                    conversation: s.state().ring.as_ref()?.conversation.clone(),
-                })
-            {
-                return None;
-            }
-            s.ring_caller()?
-        };
-        let conversation = self
-            .session
-            .read(cx)
-            .state()
-            .ring
-            .as_ref()?
-            .conversation
-            .clone();
-        let (join, decline) = (self.session.clone(), self.session.clone());
-        let banner = ring_banner(
-            &RingBannerData { caller },
-            move |_, _, cx| {
-                let c = conversation.clone();
-                join.update(cx, |s, cx| s.join(c, cx));
-            },
-            move |_, _, cx| decline.update(cx, |s, cx| s.decline_ring(cx)),
-            cx,
-        );
-        Some(
-            div()
-                .flex_none()
-                .px(themes::metrics::SPACE_5)
-                .py(themes::metrics::SPACE_3)
-                .child(banner)
-                .into_any_element(),
-        )
-    }
-
-    /// The call bar while in a call, or the note of a call that failed.
-    fn call_row(
-        &self,
-        say: &impl Fn(&str) -> String,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        let colors = *cx.theme().colors();
-        if let Some((bar, _)) = &self.call_bar {
-            return Some(
-                div()
-                    .flex_none()
-                    .px(themes::metrics::SPACE_5)
-                    .py(themes::metrics::SPACE_3)
-                    .child(bar.clone())
-                    .into_any_element(),
-            );
-        }
-        let CallState::Failed { interrupted, .. } = self.session.read(cx).call_state() else {
-            return None;
-        };
-        let session = self.session.clone();
-        Some(
-            div()
-                .debug_selector(|| "call-failed".to_string())
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(themes::metrics::SPACE_5)
-                .px(themes::metrics::SPACE_5)
-                .py(themes::metrics::SPACE_3)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .text_color(colors.text)
-                .child(div().flex_1().child(say(if interrupted {
-                    "call-interrupted"
-                } else {
-                    "call-failed"
-                })))
-                .child(
-                    button(
-                        "call-dismiss",
-                        say("call-dismiss"),
-                        ButtonKind::Secondary,
-                        true,
-                        &colors,
-                    )
-                    .debug_selector(|| "call-dismiss".to_string())
-                    .on_click(move |_, _, cx| session.update(cx, |s, cx| s.leave_call(cx))),
-                )
-                .into_any_element(),
-        )
-    }
-}
-
-impl Shell {
-    /// The room for the call's video between the timeline and the composer,
-    /// only while there is video. The page draws the video there, so the app
-    /// tells it where the room is (from painting, once per change) and the
-    /// video never covers text. Below the narrow width the tiles are one
-    /// smaller strip.
-    fn video_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        use themes::metrics as m;
-        if self.session.read(cx).call_video().is_empty() {
-            return None;
-        }
-        let tile = if window.viewport_size().width < m::LAYOUT_VIDEO_NARROW_WIDTH {
-            m::LAYOUT_VIDEO_STRIP_HEIGHT
-        } else {
-            m::LAYOUT_VIDEO_TILE
-        };
-        let session = self.session.clone();
-        let slot = gpui::canvas(
-            move |b, _, cx| {
-                let rect = StageRect {
-                    x: f32::from(b.origin.x),
-                    y: f32::from(b.origin.y),
-                    width: f32::from(b.size.width),
-                    height: f32::from(b.size.height),
-                };
-                session.update(cx, |s, _| s.place_stage(rect));
-            },
-            |_, _, _, _| {},
-        )
-        .size_full();
-        Some(
-            div()
-                .debug_selector(|| "call-stage-row".to_string())
-                .flex_none()
-                .w_full()
-                .h(tile + m::SPACE_4 * 2.0)
-                .p(m::SPACE_4)
-                .child(
-                    div()
-                        .debug_selector(|| "call-stage-slot".to_string())
-                        .size_full()
-                        .child(slot),
-                )
-                .into_any_element(),
-        )
     }
 }
 
