@@ -54,10 +54,16 @@ web-sys = { version = "0.3", features = [
   "Window",
 ] }
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Host tests: the sign-in against a mock server, on the desktop runtime.
 native = { path = "../provider", features = ["desktop"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
 wiremock.workspace = true
 serde_json.workspace = true
 parla_protocol = { path = "../../../core/protocol" }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+# Browser tests (tests/browser.rs), run by `mise run web:test-browser`. The
+# version is the one released with the workspace's `wasm-bindgen =0.2.130`; the
+# runner binary of the same release comes from mise.
+wasm-bindgen-test = "=0.3.80"

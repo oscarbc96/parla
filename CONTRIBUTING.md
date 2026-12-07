@@ -67,11 +67,12 @@ those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
 | `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
 | `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
 | `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown` |
+| `web-test-browser` | `ubuntu-latest` | `mise run web:test-browser`: the browser-side crates' `wasm-bindgen-test` tests (today `native_web`, the real `sessionStorage`) in headless Chrome |
 | `ui` | `macos-latest`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
 | `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
 | `deps` (`site` leg) | `ubuntu-latest` | `mise run deny:site`: `bun audit --audit-level=high` and every npm license (prod and dev) against `deny.toml`'s allowlist, when `site/bun.lock`, `site/package.json`, `site/license-exceptions.json`, `scripts/site-licenses.ts` or `deny.toml` changes |
 
-Jobs show as `test-<os>`, `ui-<os>`, `deps-<leg>` and `web-check`; a push to `main` or a
+Jobs show as `test-<os>`, `ui-<os>`, `deps-<leg>`, `web-check` and `web-test-browser`; a push to `main` or a
 manual dispatch runs every leg. `mise run deny` runs both `deps` legs locally.
 A site package whose license is outside the allowlist goes in
 `site/license-exceptions.json` with its exact license string and a reason
@@ -121,6 +122,11 @@ on the first run: it fetches the pinned upstream videocall client (a GitHub
 fetch and its crates.io package, into the gitignored `apps/web/call/.upstream`)
 for the call module; later runs reuse it. Re-run it after a change: the server embeds the dist
 when it compiles. `mise run web:check` checks the shared crates for wasm32.
+`mise run web:test-browser` runs the browser-side crates' `wasm-bindgen-test`
+tests in headless Chrome (needs Chrome; chromedriver of its major version comes
+from `PATH`, `CHROMEDRIVER=<path>` or mise; `CHROME=<path>` picks the browser).
+A browser test sets `wasm_bindgen_test_configure!(run_in_browser)` and lives in
+a `cfg(target_arch = "wasm32")` module of the crate's `tests/it.rs`.
 The shell has no provider wiring yet.
 
 `apps/web/call` is the call module (package `parla_web_call`): the browser videocall

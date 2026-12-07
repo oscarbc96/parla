@@ -184,6 +184,27 @@ jobs:
       - name: Check for wasm32
         run: mise run web:check
 
+  # The browser-side crates' wasm-bindgen tests, in headless Chrome (the runner
+  # of the pinned wasm-bindgen release; the runner's Chrome and chromedriver).
+  web-test-browser:
+    name: web-test-browser
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: web-test-browser
+      - name: Test in headless Chrome
+        run: mise run web:test-browser
+
   # The dist of the browser app builds (wasm32 release, wasm-bindgen, hashed
   # assets that pass the server's name rules).
   web-build:
@@ -308,7 +329,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, lint, deps, test, ui, site, web-check, web-build]
+    needs: [changes, lint, deps, test, ui, site, web-check, web-test-browser, web-build]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
