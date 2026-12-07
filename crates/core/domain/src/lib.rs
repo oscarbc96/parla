@@ -86,7 +86,9 @@ pub use content::{ContentParser, ExtCodec, ExtKind, NoExtCodec, PlainParser};
 pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use dnd_logic::{NotifyOverride, next_mute_deadline, notify_overrides};
 pub use ext::ProviderExt;
-pub use files::{FileKind, FileRef, Rendition, Upload, VideoInfo, tombstone as tombstone_file};
+pub use files::{
+    FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo, tombstone as tombstone_file,
+};
 pub use huddle::{Huddle, HuddleId, HuddleWebinar};
 pub use huddles_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
