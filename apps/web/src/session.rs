@@ -19,7 +19,7 @@ use settings::SidebarSettings;
 
 use futures::{FutureExt as _, StreamExt as _};
 
-use crate::call::{CallId, CallReport, CallReporter, CallState, SharedPort};
+use crate::call::{CallId, CallReport, CallReporter, CallState, SharedPort, StageRect, VideoTile};
 
 /// Messages asked for at a time.
 const HISTORY_PAGE: u32 = 50;
@@ -66,6 +66,11 @@ pub struct WebSession {
     call_id: Option<CallId>,
     /// The port was handed the call (so it is the port's to leave).
     handed: bool,
+    /// The video on the call's stage, one per tile; the shell reserves a row
+    /// for it while it is not empty.
+    call_video: Vec<VideoTile>,
+    /// Where the page was last told the video goes.
+    stage_rect: Option<StageRect>,
     /// The huddle the call joined, when the reducer knew it.
     call_huddle: Option<domain::HuddleId>,
     /// The huddle of the ring a join is answering, read before the reducer
@@ -141,7 +146,7 @@ impl WebSession {
         let mut state = WorkspaceState::new(provider.workspace().clone(), WINDOW);
         state.caps = offered(provider.capabilities(), port.is_some());
         if let Some(p) = &port {
-            p.bind(CallReporter(cx.weak_entity()));
+            p.bind(CallReporter::new(cx));
         }
         let this = Self {
             this: cx.weak_entity(),
@@ -161,6 +166,8 @@ impl WebSession {
             last_call: 0,
             call_id: None,
             handed: false,
+            call_video: Vec::new(),
+            stage_rect: None,
             call_huddle: None,
             answered_ring: None,
         };
@@ -511,12 +518,42 @@ impl WebSession {
                     cx.notify();
                 }
             }
-            // The port ended it itself: it is not told again.
-            CallReport::Ended => self.finish_call(false, cx),
+            // The module ended it, but its mic, camera and stage live until the
+            // port lets go: it is told too (teardown is idempotent).
+            CallReport::Ended => self.finish_call(true, cx),
+            CallReport::Video(tiles) => self.set_video(tiles, cx),
+            CallReport::Media { mic, camera } => {
+                if let CallState::InCall {
+                    mic: m, camera: c, ..
+                } = &mut self.call
+                    && (*m, *c) != (mic, camera)
+                {
+                    (*m, *c) = (mic, camera);
+                    cx.notify();
+                }
+            }
+            // The in-page call cannot run here: the provider's own huddle page,
+            // if it has one, else the call fails like any other.
+            CallReport::Unavailable => {
+                match crate::call_bridge::fallback(self.provider.huddle_url(&c)) {
+                    crate::call_bridge::Fallback::Tab(url) => {
+                        log::debug!("the call module is unavailable: opening the huddle page");
+                        cx.open_url(&url);
+                        // The port never ran the call: only the provider is told.
+                        self.finish_call(false, cx);
+                    }
+                    crate::call_bridge::Fallback::Failed => {
+                        self.call_reported(call, CallReport::Failed(String::new()), cx)
+                    }
+                }
+            }
             CallReport::Failed(_) => {
                 // The text is the port's own; it is not logged here.
                 log::warn!("the call failed");
                 let interrupted = matches!(self.call, CallState::InCall { .. });
+                // The failed module is torn down now, not when the failure is
+                // dismissed: the mic, camera and stage must not outlive it.
+                self.forget_call();
                 self.tell_provider_left(&c, cx);
                 self.call = CallState::Failed {
                     conversation: c,
@@ -524,6 +561,76 @@ impl WebSession {
                 };
                 cx.notify();
             }
+        }
+    }
+
+    /// The tiles on the call's stage: the shell reserves a row for them and
+    /// the page is told what to call each one.
+    fn set_video(&mut self, tiles: Vec<VideoTile>, cx: &mut Context<Self>) {
+        if tiles == self.call_video {
+            return;
+        }
+        self.call_video = tiles;
+        if self.call_video.is_empty() {
+            self.stage_rect = None;
+            if let Some(p) = &self.port {
+                p.place_stage(None);
+            }
+        } else if let Some(p) = &self.port {
+            let l = i18n::gpui::localizer(cx);
+            let say = |id: &str| l.text(&i18n::LocalizedText::new("web", id)).into_owned();
+            let labels: Vec<(String, String)> = self
+                .call_video
+                .iter()
+                .map(|t| {
+                    let name = t.user.as_deref().and_then(|u| {
+                        self.state
+                            .members
+                            .get(&UserId(u.into()))
+                            .and_then(components::best_name)
+                    });
+                    let label = match (t.id.as_str(), name) {
+                        ("self", _) => say("call-camera-self"),
+                        (_, Some(n)) => l
+                            .text(
+                                &i18n::LocalizedText::new("web", "call-camera-of")
+                                    .with("name", n.to_string()),
+                            )
+                            .into_owned(),
+                        _ => say("call-camera-peer"),
+                    };
+                    (t.id.clone(), label)
+                })
+                .collect();
+            p.describe_stage(&say("call-stage"), &labels);
+        }
+        cx.notify();
+    }
+
+    /// The tiles on the call's stage.
+    pub fn call_video(&self) -> &[VideoTile] {
+        &self.call_video
+    }
+
+    /// The shell reserved `rect` for the video: the page puts it there. Told
+    /// once per change, from painting, so it does not redraw anything.
+    pub fn place_stage(&mut self, rect: StageRect) {
+        if self.call_video.is_empty() || self.stage_rect == Some(rect) {
+            return;
+        }
+        self.stage_rect = Some(rect);
+        if let Some(p) = &self.port {
+            p.place_stage(Some(rect));
+        }
+    }
+
+    /// The shell shows no row for the video (the pane closed mid-call): the
+    /// page takes the stage back, once. Opening a conversation places it again.
+    pub fn clear_stage(&mut self) {
+        if self.stage_rect.take().is_some()
+            && let Some(p) = &self.port
+        {
+            p.place_stage(None);
         }
     }
 
@@ -557,6 +664,8 @@ impl WebSession {
         self.handed = false;
         self.call_id = None;
         self.call_huddle = None;
+        self.call_video.clear();
+        self.stage_rect = None;
     }
 
     /// The call is over on the port's side or its huddle ended: tells the
@@ -730,7 +839,15 @@ impl WebSession {
             show_window: false,
             people: Vec::new(),
             devices: None,
-            video: None,
+            video: Some(components::VideoControls {
+                camera: if matches!(&self.call, CallState::InCall { camera: true, .. }) {
+                    components::VideoControl::On
+                } else {
+                    components::VideoControl::Off
+                },
+                screen: components::VideoControl::Unavailable,
+                latest: None,
+            }),
             started,
             channel: conv.is_some_and(|c| c.kind == domain::ConversationKind::Channel),
             in_window: false,
@@ -928,10 +1045,22 @@ impl components::HuddleSource for WebSession {
         self.state.members.get(u)
     }
     fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
-        self.defer_to(cx, move |s, cx| s.join(c, cx));
+        self.defer_to(cx, move |s, cx| {
+            let live = s.state.huddles.contains_key(&c)
+                || s.state.ring.as_ref().is_some_and(|r| r.conversation == c);
+            if live {
+                s.join(c, cx);
+            } else if s.caps.huddles {
+                // None runs here: the provider's relay join starts the call.
+                s.open_call(c, cx);
+            }
+        });
     }
-    // A huddle is joined where it runs; starting one is not offered yet. While
-    // a call runs (or joins) no other Join is offered: one call at a time.
+    fn can_start_huddle(&self) -> bool {
+        self.caps.huddles
+    }
+    // While a call runs (or joins) no other Join or Start is offered: one call
+    // at a time.
     fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
         self.call.active().is_some()
     }

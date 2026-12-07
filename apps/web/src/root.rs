@@ -29,6 +29,9 @@ use crate::sign_in::WebSignIn;
 pub struct Started {
     pub provider: Arc<dyn ChatProvider>,
     pub encoder: Arc<dyn ContentEncoder>,
+    /// The call port, when the page can run calls. Without one the session
+    /// advertises no call capability.
+    pub port: Option<crate::call::SharedPort>,
 }
 
 impl Started {
@@ -37,6 +40,7 @@ impl Started {
         Started {
             provider,
             encoder: Arc::new(domain::PlainEncoder),
+            port: None,
         }
     }
 }
@@ -317,7 +321,7 @@ impl WebRoot {
     fn show(&mut self, ws: WorkspaceKey, started: Started, cx: &mut Context<Self>) {
         let id = ws.id.0.to_string();
         let session = cx.new(|cx| {
-            let mut s = WebSession::start(started.provider, cx);
+            let mut s = WebSession::start_with_port(started.provider, started.port, cx);
             s.set_encoder(started.encoder);
             s
         });

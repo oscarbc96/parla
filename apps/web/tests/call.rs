@@ -10,7 +10,13 @@ use domain::{
     Capabilities, ChatProvider, ConversationKind, Huddle, HuddleId, ProviderEvent, RelayCallJoin,
 };
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use parla_web::{CallId, CallPort, CallReport, CallReporter, CallState, Route, Shell, WebSession};
+use parla_web::{
+    CallId, CallPort, CallReport, CallReporter, CallState, Route, Shell, StageRect, VideoTile,
+    WebSession,
+};
+
+/// One recorded `describe` call of the fake port.
+type Described = (String, Vec<(String, String)>);
 
 #[derive(Default)]
 struct FakePort {
@@ -19,6 +25,8 @@ struct FakePort {
     mics: RefCell<Vec<bool>>,
     cameras: RefCell<Vec<bool>>,
     reporter: RefCell<Option<CallReporter>>,
+    stages: RefCell<Vec<Option<StageRect>>>,
+    described: RefCell<Vec<Described>>,
 }
 
 impl CallPort for FakePort {
@@ -38,6 +46,14 @@ impl CallPort for FakePort {
     }
     fn set_camera(&self, on: bool) {
         self.cameras.borrow_mut().push(on);
+    }
+    fn place_stage(&self, rect: Option<StageRect>) {
+        self.stages.borrow_mut().push(rect);
+    }
+    fn describe_stage(&self, stage: &str, tiles: &[(String, String)]) {
+        self.described
+            .borrow_mut()
+            .push((stage.to_owned(), tiles.to_vec()));
     }
 }
 
@@ -229,6 +245,32 @@ fn join_asks_the_provider_and_hands_the_join_to_the_port(cx: &mut TestAppContext
         assert!(matches!(s.call_state(), CallState::InCall { .. }))
     });
     assert!(rig.shell.read_with(cx, |s, _| s.call_bar().is_some()));
+}
+
+#[gpui::test]
+fn the_header_starts_a_call_where_none_runs(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    click(cx, "header-huddle");
+    // The provider's relay join starts the call when none runs.
+    assert!(
+        rig.fake
+            .calls()
+            .iter()
+            .any(|c| matches!(c, Call::RelayCallJoin(k) if *k == cid("c1")))
+    );
+    assert_eq!(rig.port.joins.borrow().len(), 1);
+    report(&rig, cx, CallReport::Connected);
+    assert!(rig.shell.read_with(cx, |s, _| s.call_bar().is_some()));
+}
+
+#[gpui::test]
+fn without_a_port_the_header_offers_no_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, false);
+    open_c1(&rig, cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("header-huddle").is_none());
+    drop(rig);
 }
 
 #[gpui::test]
@@ -544,9 +586,12 @@ fn a_failure_mid_call_is_an_interruption_and_leaves_the_provider(cx: &mut TestAp
         }
     );
     assert_eq!(provider_left(&rig), 1);
-    // Dismissing tells the port, which had the call.
+    // The failed module is torn down at once (mic, camera, stage), not when
+    // the failure is dismissed.
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
     open_c1(&rig, cx);
     click(cx, "call-dismiss");
+    // Dismissing does not tell the port again.
     assert_eq!(left(&rig), vec!["c1".to_string()]);
     assert_eq!(state(&rig, cx), CallState::Idle);
 }
@@ -559,8 +604,9 @@ fn the_port_ending_the_call_goes_idle_and_leaves_the_provider(cx: &mut TestAppCo
     report(&rig, cx, CallReport::Ended);
     assert_eq!(state(&rig, cx), CallState::Idle);
     assert_eq!(provider_left(&rig), 1);
-    // The port ended it itself: it is not told again.
-    assert!(left(&rig).is_empty());
+    // The module ended it, but the mic and the stage live until the port
+    // lets go: the port is told so it tears the module down.
+    assert_eq!(left(&rig), vec!["c1".to_string()]);
 }
 
 #[gpui::test]
@@ -572,6 +618,15 @@ fn a_second_ring_during_a_call_does_not_replace_the_call(cx: &mut TestAppContext
     assert!(cx.debug_bounds("ring-banner").is_none());
     assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
     assert_eq!(rig.port.joins.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn the_call_bar_offers_a_camera_toggle_that_reaches_the_port(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    click(cx, "call-bar-camera-toggle");
+    assert_eq!(*rig.port.cameras.borrow(), vec![true]);
 }
 
 #[gpui::test]
@@ -658,4 +713,257 @@ fn a_call_answered_from_a_ring_knows_its_huddle(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(state(&rig, cx), CallState::Idle);
+}
+
+#[gpui::test]
+fn the_module_turning_media_off_by_itself_updates_the_call(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(
+        &rig,
+        cx,
+        CallReport::Media {
+            mic: false,
+            camera: true,
+        },
+    );
+    // Not in the call yet: nothing to change.
+    assert!(matches!(state(&rig, cx), CallState::Joining { .. }));
+    report(&rig, cx, CallReport::Connected);
+    report(
+        &rig,
+        cx,
+        CallReport::Media {
+            mic: false,
+            camera: true,
+        },
+    );
+    assert!(matches!(
+        state(&rig, cx),
+        CallState::InCall {
+            mic: false,
+            camera: true,
+            ..
+        }
+    ));
+    // The port was not asked: it said it.
+    assert!(rig.port.mics.borrow().is_empty() && rig.port.cameras.borrow().is_empty());
+}
+
+#[gpui::test]
+fn an_unavailable_module_falls_back_to_the_huddle_page(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Unavailable);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://fake.example.test/huddle/c1")
+    );
+    assert_eq!(state(&rig, cx), CallState::Idle);
+    assert_eq!(provider_left(&rig), 1);
+    // The port had nothing running: it is not told to leave.
+    assert!(left(&rig).is_empty());
+}
+
+#[gpui::test]
+fn a_report_posted_from_a_callback_reaches_the_session(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, true);
+    join_c1(&rig, cx);
+    let call = last_call(&rig);
+    let reporter = rig.port.reporter.borrow().clone().expect("bound");
+    // No app handle: what a browser callback has.
+    reporter.post(call, CallReport::Connected);
+    cx.run_until_parked();
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+    // An old call's post is dropped like its report.
+    reporter.post(CallId::new(999), CallReport::Ended);
+    cx.run_until_parked();
+    assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
+}
+
+// ------------------------------------------------------------- the video
+
+fn tile(id: &str, user: Option<&str>) -> VideoTile {
+    VideoTile {
+        id: id.into(),
+        user: user.map(Into::into),
+    }
+}
+
+fn video(rig: &Rig, cx: &mut VisualTestContext, tiles: Vec<VideoTile>) {
+    report(rig, cx, CallReport::Video(tiles));
+}
+
+/// The row the app reserves for the call's video, and the height the design
+/// gives it: a tile and the space around it.
+fn row_height(tile: gpui::Pixels) -> gpui::Pixels {
+    tile + themes::metrics::SPACE_4 * 2.0
+}
+
+fn in_call_with_row(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = rig(cx, true);
+    open_c1(&rig, cx);
+    join_c1(&rig, cx);
+    report(&rig, cx, CallReport::Connected);
+    (rig, cx)
+}
+
+#[gpui::test]
+fn the_app_reserves_a_row_only_while_there_is_video(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    assert!(cx.debug_bounds("call-stage-row").is_none());
+    assert!(rig.port.stages.borrow().is_empty());
+    video(&rig, cx, vec![tile("self", None)]);
+    let row = cx
+        .debug_bounds("call-stage-row")
+        .expect("a row for the video");
+    assert_eq!(
+        row.size.height,
+        row_height(themes::metrics::LAYOUT_VIDEO_TILE)
+    );
+    // Between the timeline and the composer: it never overlaps either.
+    let timeline = cx.debug_bounds("main-timeline").expect("timeline");
+    let composer = cx.debug_bounds("main-composer").expect("composer");
+    assert!(timeline.bottom() <= row.top() && row.bottom() <= composer.top());
+    video(&rig, cx, vec![]);
+    assert!(cx.debug_bounds("call-stage-row").is_none());
+    assert_eq!(rig.port.stages.borrow().last(), Some(&None));
+}
+
+#[gpui::test]
+fn closing_the_pane_mid_call_takes_the_stage_back_and_reopening_places_it(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    video(&rig, cx, vec![tile("self", None)]);
+    cx.run_until_parked();
+    assert!(matches!(rig.port.stages.borrow().last(), Some(Some(_))));
+    rig.shell.update(cx, |s, cx| s.set_route(&Route::Home, cx));
+    cx.run_until_parked();
+    // The call goes on, the row is gone: the page must not keep the video
+    // over the empty state.
+    assert!(cx.debug_bounds("call-stage-row").is_none());
+    assert_eq!(rig.port.stages.borrow().last(), Some(&None));
+    // Told once, not on every frame.
+    let n = rig.port.stages.borrow().len();
+    rig.shell.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(rig.port.stages.borrow().len(), n);
+    open_c1(&rig, cx);
+    cx.run_until_parked();
+    assert!(matches!(rig.port.stages.borrow().last(), Some(Some(_))));
+}
+
+#[gpui::test]
+fn the_page_is_told_where_the_row_is(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    video(&rig, cx, vec![tile("self", None), tile("s1", Some("u2"))]);
+    cx.run_until_parked();
+    let slot = cx.debug_bounds("call-stage-slot").expect("the slot");
+    let told = rig
+        .port
+        .stages
+        .borrow()
+        .last()
+        .copied()
+        .flatten()
+        .expect("a rect");
+    assert_eq!(
+        told,
+        StageRect {
+            x: f32::from(slot.origin.x),
+            y: f32::from(slot.origin.y),
+            width: f32::from(slot.size.width),
+            height: f32::from(slot.size.height),
+        }
+    );
+    assert_eq!(slot.size.height, themes::metrics::LAYOUT_VIDEO_TILE);
+    // Drawing again says nothing new.
+    let n = rig.port.stages.borrow().len();
+    rig.shell.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(rig.port.stages.borrow().len(), n);
+}
+
+#[gpui::test]
+fn a_narrow_window_gets_a_smaller_strip(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    cx.simulate_resize(gpui::size(gpui::px(620.0), gpui::px(700.0)));
+    video(&rig, cx, vec![tile("self", None)]);
+    let row = cx.debug_bounds("call-stage-row").expect("row");
+    assert_eq!(
+        row.size.height,
+        row_height(themes::metrics::LAYOUT_VIDEO_STRIP_HEIGHT)
+    );
+    assert!(row.size.height > gpui::px(0.0));
+    cx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(700.0)));
+    cx.run_until_parked();
+    let row = cx.debug_bounds("call-stage-row").expect("row");
+    assert_eq!(
+        row.size.height,
+        row_height(themes::metrics::LAYOUT_VIDEO_TILE)
+    );
+}
+
+#[gpui::test]
+fn the_stage_and_each_tile_are_named_for_assistive_technology(cx: &mut TestAppContext) {
+    let (rig, cx) = in_call_with_row(cx);
+    video(
+        &rig,
+        cx,
+        vec![
+            tile("self", None),
+            tile("s1", Some("u2")),
+            tile("s2", Some("u-gone")),
+            tile("s3", None),
+        ],
+    );
+    let (stage, tiles) = rig
+        .port
+        .described
+        .borrow()
+        .last()
+        .cloned()
+        .expect("described");
+    assert_eq!(stage, "Call video");
+    assert_eq!(
+        tiles,
+        vec![
+            ("self".to_string(), "Your camera".to_string()),
+            ("s1".to_string(), "Ben's camera".to_string()),
+            ("s2".to_string(), "Participant's camera".to_string()),
+            ("s3".to_string(), "Participant's camera".to_string()),
+        ]
+    );
+}
+
+#[gpui::test]
+fn the_camera_control_says_what_it_will_do_and_screen_share_is_not_offered(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = in_call_with_row(cx);
+    let layout = |rig: &Rig, cx: &mut VisualTestContext| {
+        let model = rig
+            .session
+            .read_with(cx, |s, _| s.call_bar_model())
+            .expect("a bar");
+        cx.update(|_, cx| components::call_bar_layout(&model, cx))
+    };
+    let off = layout(&rig, cx).video.expect("video buttons");
+    assert_eq!(off.camera.label, "Start video");
+    assert!(off.camera.enabled && !off.camera.on);
+    // Not offered at all (hidden), so it has no control to press.
+    assert!(off.screen.hidden && !off.screen.enabled);
+    assert!(cx.debug_bounds("call-bar-screen-toggle").is_none());
+    click(cx, "call-bar-camera-toggle");
+    report(
+        &rig,
+        cx,
+        CallReport::Media {
+            mic: true,
+            camera: true,
+        },
+    );
+    let on = layout(&rig, cx).video.expect("video buttons");
+    assert_eq!(on.camera.label, "Stop video");
+    assert!(on.camera.on);
+    assert!(cx.debug_bounds("call-bar-screen-toggle").is_none());
 }

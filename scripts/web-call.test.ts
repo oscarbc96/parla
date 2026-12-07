@@ -104,7 +104,7 @@ describe("the two copies of the guest page glue do not drift", () => {
       .replace(/^mod member; \/\/ member hook\n/m, "")
       .replace(/^[ \t]*\/\/ member hook:[^\n]*\n[ \t]*if doc\.get_element_by_id\("s-done"\)\.is_none\(\) \{\n[ \t]*return;\n[ \t]*\}\n/m, "");
   test("the glue, the page, the cargo config and the patches are the same bytes", () => {
-    for (const f of ["src/web/mod.rs", "web/index.html", "web/style.css", ".cargo/config.toml", "patches/0001-frame-crypto-hook.patch"]) {
+    for (const f of ["src/web/mod.rs", "web/index.html", "web/style.css", ".cargo/config.toml", "patches/0001-frame-crypto-hook.patch", "patches/0002-pcm-worklet-from-a-file.patch"]) {
       const mine = f === "src/web/mod.rs" ? unhooked(read(`${B}/${f}`)) : read(`${B}/${f}`);
       expect(mine, f).toBe(read(`${A}/${f}`));
     }

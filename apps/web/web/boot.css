@@ -75,3 +75,31 @@ body {
 canvas {
   display: block;
 }
+
+/* The call's video: one stage, owned by the call port and removed when the
+   call ends. The app reserves a row for it between the timeline and the
+   composer and puts the stage on that row's rectangle (--call-stage-x, -y, -w
+   and -h, in window pixels), so it never covers text. The module draws its
+   tiles inside it, one row, gap and corner from the design scale. Hidden until
+   there is a tile and the app has placed it. */
+.call-stage {
+  position: fixed;
+  left: var(--call-stage-x, 0);
+  top: var(--call-stage-y, 0);
+  width: var(--call-stage-w, 0);
+  height: max(var(--call-stage-h, 0px), 1px);
+  overflow: hidden;
+}
+.call-stage[data-tiles="0"],
+.call-stage:not([data-placed]) {
+  display: none;
+}
+/* A tile is letterboxed on the sidebar ground: dark in the default themes,
+   light in high-contrast light (every theme block defines --sb-bg). */
+.call-stage canvas,
+.call-stage video {
+  box-sizing: border-box;
+  object-fit: contain;
+  background: var(--sb-bg);
+  border-radius: var(--call-tile-radius);
+}

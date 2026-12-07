@@ -92,9 +92,15 @@ async fn run() -> Result<(), JsValue> {
             let flow = flow.clone();
             cx.spawn(async move |_| {
                 let provider = flow.start(&ws, native_web::transport()).await?;
+                let provider = provider as Arc<dyn ChatProvider>;
+                // The call engine is a separate module, fetched on the first
+                // join: installing the port costs nothing until then.
+                let port: crate::call::SharedPort =
+                    Rc::new(crate::call_module::ModulePort::new(provider.clone()));
                 Ok(Started {
-                    provider: provider as Arc<dyn ChatProvider>,
+                    provider,
                     encoder: native::encoder(),
+                    port: Some(port),
                 })
             })
         })

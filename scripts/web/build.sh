@@ -251,7 +251,9 @@ if [ -n "${PARLA_WEB_BASE:-}" ]; then
   sed -i.bak -e "s|@BASE@|$(esc "$base")|g" -e "s|@PATH@|$(esc "$path")|g" "$out/index.html" &&
     rm -f "$out/index.html.bak"
 fi
-if sed -e 's/@BASE@//g' -e 's/@PATH@//g' "$out/index.html" | grep -q '@[A-Z]*@'; then
+# The call module's two metas (@CALLJS@|@CALLWASM@) are filled once it is built (below).
+if sed -e 's/@BASE@//g' -e 's/@PATH@//g' -e 's/@CALLJS@//g' -e 's/@CALLWASM@//g' -e 's/@CALLNETEQ@//g' -e 's/@CALLCODECS@//g' -e 's/@CALLTP@//g' -e 's/@CALLPCM@//g' "$out/index.html" |
+  grep -q '@[A-Z]*@'; then
   die "index.html still has a placeholder"
 fi
 version=${PARLA_WEB_VERSION:-$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)}
@@ -333,9 +335,20 @@ for w in neteq_worker worker_decoder; do
   b=$(put "$call_work/bg/${w}_bg.wasm" "${w}_bg.wasm")
   # Both addresses relative to the worker script itself (/call/assets/).
   printf 'importScripts(new URL("./%s", self.location).href);\nwasm_bindgen({ module_or_path: new URL("./%s", self.location) });\n' "$g" "$b" >"$call_work/${w}_loader.js"
-  put "$call_work/${w}_loader.js" "${w}_loader.js" >/dev/null
+  l=$(put "$call_work/${w}_loader.js" "${w}_loader.js")
+  case $w in neteq_worker) cneteq=$l ;; *) ccodecs=$l ;; esac
 done
-put "$up/dioxus-ui/static/capture/track-processor.js" track-processor.js >/dev/null
+ctp=$(put "$up/dioxus-ui/static/capture/track-processor.js" track-processor.js)
+cpcm=$(put "$call/.upstream/videocall-client/src/scripts/pcmPlayerWorker.js" pcm_player_worklet.js)
+# The app's page names the module's glue and wasm (not main.js, the guest page's): the
+# page imports the first on the first call and gives it the second. It also names the
+# worker loaders and the capture polyfill the module reads from its page (boot.js adds
+# them as elements before importing the module). Hashed names are plain.
+sed -i.bak -e "s|@CALLJS@|$cglue|" -e "s|@CALLWASM@|$cwasm|" -e "s|@CALLNETEQ@|$cneteq|" -e "s|@CALLCODECS@|$ccodecs|" -e "s|@CALLTP@|$ctp|" -e "s|@CALLPCM@|$cpcm|" "$out/index.html" &&
+  rm -f "$out/index.html.bak"
+if sed -e 's/@BASE@//g' -e 's/@PATH@//g' "$out/index.html" | grep -q '@[A-Z]*@'; then
+  die "index.html still has a placeholder after the call module"
+fi
 put "$call/web/style.css" style.css >/dev/null
 cp "$up/videocall-mic-encoder/mic_encoder_worklet.js" "$cout/root/mic_encoder_worklet.js"
 cp "$call_work/bg/mic_encoder_bg.wasm" "$cout/root/mic_encoder_bg.wasm"

@@ -14,7 +14,7 @@ use gpui::{
 };
 use themes::{ActiveTheme, parla_tokens};
 
-use crate::call::CallState;
+use crate::call::{CallState, StageRect};
 use crate::route::Route;
 use crate::session::{SessionEvent, WebSession};
 
@@ -330,8 +330,56 @@ impl Shell {
     }
 }
 
+impl Shell {
+    /// The room for the call's video between the timeline and the composer,
+    /// only while there is video. The page draws the video there, so the app
+    /// tells it where the room is (from painting, once per change) and the
+    /// video never covers text. Below the narrow width the tiles are one
+    /// smaller strip.
+    fn video_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        use themes::metrics as m;
+        if self.session.read(cx).call_video().is_empty() {
+            return None;
+        }
+        let tile = if window.viewport_size().width < m::LAYOUT_VIDEO_NARROW_WIDTH {
+            m::LAYOUT_VIDEO_STRIP_HEIGHT
+        } else {
+            m::LAYOUT_VIDEO_TILE
+        };
+        let session = self.session.clone();
+        let slot = gpui::canvas(
+            move |b, _, cx| {
+                let rect = StageRect {
+                    x: f32::from(b.origin.x),
+                    y: f32::from(b.origin.y),
+                    width: f32::from(b.size.width),
+                    height: f32::from(b.size.height),
+                };
+                session.update(cx, |s, _| s.place_stage(rect));
+            },
+            |_, _, _, _| {},
+        )
+        .size_full();
+        Some(
+            div()
+                .debug_selector(|| "call-stage-row".to_string())
+                .flex_none()
+                .w_full()
+                .h(tile + m::SPACE_4 * 2.0)
+                .p(m::SPACE_4)
+                .child(
+                    div()
+                        .debug_selector(|| "call-stage-slot".to_string())
+                        .size_full()
+                        .child(slot),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
@@ -376,35 +424,56 @@ impl Render for Shell {
         let main = match &self.pane {
             Some(p) => {
                 let s = self.session.read(cx);
+                // The Huddle button: Start where no call runs, Join where one
+                // does (nothing without a call port or while in the call).
+                let mut actions = HeaderActions::default();
+                if components::huddle_action(s, &p.conversation, cx).is_some() {
+                    let session = self.session.clone();
+                    actions.huddle = Some(std::rc::Rc::new(move |c, _, cx| {
+                        session.update(cx, |s, cx| {
+                            components::HuddleSource::join_huddle(s, c.clone(), cx)
+                        });
+                    }));
+                }
                 let header = s.state().conversations.get(&p.conversation).map(|c| {
-                    components::conversation_header(
-                        s,
-                        s.state(),
-                        c,
-                        &theme,
-                        &HeaderActions::default(),
-                        cx,
-                    )
+                    components::conversation_header(s, s.state(), c, &theme, &actions, cx)
                 });
                 main.children(header)
                     .children(call)
                     .children(p.huddles.clone())
-                    .child(div().flex_1().min_h_0().child(p.timeline.clone()))
-                    .child(p.composer.clone())
+                    .child(
+                        div()
+                            .debug_selector(|| "main-timeline".to_string())
+                            .flex_1()
+                            .min_h_0()
+                            .child(p.timeline.clone()),
+                    )
+                    .children(self.video_row(window, cx))
+                    .child(
+                        div()
+                            .debug_selector(|| "main-composer".to_string())
+                            .child(p.composer.clone()),
+                    )
             }
-            None => main.children(call).child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(colors.text_muted)
-                    .child(say(if self.not_found.is_some() {
-                        "conversation-not-found"
-                    } else {
-                        "pick-a-conversation"
-                    })),
-            ),
+            None => {
+                // No pane, so no row for a video that goes on: take the stage back.
+                if !self.session.read(cx).call_video().is_empty() {
+                    self.session.update(cx, |s, _| s.clear_stage());
+                }
+                main.children(call).child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.text_muted)
+                        .child(say(if self.not_found.is_some() {
+                            "conversation-not-found"
+                        } else {
+                            "pick-a-conversation"
+                        })),
+                )
+            }
         };
         div().size_full().flex().child(sidebar).child(main)
     }

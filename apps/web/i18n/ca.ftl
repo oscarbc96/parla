@@ -18,3 +18,7 @@ conversation-not-found = Aquesta conversa no existeix, o no en ets membre.
 call-failed = La trucada no s'ha pogut iniciar.
 call-interrupted = La trucada s'ha interromput.
 call-dismiss = Tanca
+call-stage = Vídeo de la trucada
+call-camera-self = La teva càmera
+call-camera-of = Càmera: { $name }
+call-camera-peer = Càmera d'un participant

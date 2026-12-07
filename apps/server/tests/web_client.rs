@@ -635,6 +635,16 @@ async fn the_client_page_is_served_with_a_strict_policy() {
         assert!(csp.contains(&format!("connect-src 'self' {ws}")), "{csp}");
         assert!(!csp.contains("unsafe-inline"), "{csp}");
         assert!(!csp.contains("unsafe-eval'") || csp.contains("wasm-unsafe-eval"));
+        // Streams are attached as objects, not by URL: no `mediastream:`; and
+        // no script from a blob.
+        assert!(csp.contains("media-src 'self' blob:;"), "{csp}");
+        assert!(!csp.contains("mediastream:"), "{csp}");
+        let script = csp
+            .split(';')
+            .find(|d| d.trim_start().starts_with("script-src"))
+            .unwrap_or_default();
+        assert!(!script.contains("blob:"), "{script}");
+        assert_eq!(header(&r, "cross-origin-embedder-policy"), "");
         assert_eq!(header(&r, "cross-origin-opener-policy"), "same-origin");
         assert_eq!(header(&r, "referrer-policy"), "no-referrer");
         assert_eq!(header(&r, "x-content-type-options"), "nosniff");
@@ -1037,6 +1047,77 @@ async fn the_bundles_call_module_serves_the_guest_page_with_the_guest_policy() {
     // It never names the app.
     assert!(!csp.contains("/app/"), "{csp}");
     assert!(!String::from_utf8_lossy(&r.body).contains("/app/"));
+}
+
+/// The `connect-src` of the app page of a server with a media relay whose
+/// WebTransport address is `url` (empty: the public host and the bound port).
+async fn app_connect_src(url: &str) -> (TestServer, String) {
+    use parla_server::media::{RelayConfig, WtConfig};
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (cert_file, key_file) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+    std::fs::write(&cert_file, cert.pem()).unwrap();
+    std::fs::write(&key_file, signing_key.serialize_pem()).unwrap();
+    let url = url.to_owned();
+    let srv = start_with(move |c| {
+        c.web_client = Some(bundle());
+        c.relay = Some(RelayConfig {
+            webtransport: Some(WtConfig {
+                listen: "127.0.0.1:0".parse().unwrap(),
+                cert_file,
+                key_file,
+                url,
+            }),
+            ..RelayConfig::default()
+        });
+    })
+    .await;
+    let r = get(&srv, "/app/").await;
+    r.expect(200);
+    let csp = header(&r, "content-security-policy");
+    let connect = csp
+        .split(';')
+        .map(str::trim)
+        .find(|d| d.starts_with("connect-src"))
+        .expect("connect-src")
+        .to_owned();
+    drop(dir);
+    (srv, connect)
+}
+
+#[tokio::test]
+async fn the_app_page_may_reach_the_relays_webtransport_address() {
+    let (srv, connect) = app_connect_src("https://calls.example.org:4433/").await;
+    let ws = srv.base.replacen("http://", "ws://", 1);
+    assert_eq!(
+        connect,
+        format!("connect-src 'self' {ws} https://calls.example.org:4433/v1/media/")
+    );
+}
+
+#[tokio::test]
+async fn the_relay_address_reaches_the_policy_as_an_origin_only() {
+    // A path, a query and a separator never get into the header.
+    let (srv, connect) =
+        app_connect_src("https://calls.example.org:4433/x; script-src * ?a=b").await;
+    let ws = srv.base.replacen("http://", "ws://", 1);
+    assert_eq!(
+        connect,
+        format!("connect-src 'self' {ws} https://calls.example.org:4433/v1/media/")
+    );
+    // A host that smuggles a directive is dropped, not repaired.
+    for bad in [
+        "https://calls.example.org;script-src:4433",
+        "https://calls.example.org;script-src",
+        "http://calls.example.org:4433",
+        "wss://calls.example.org:4433",
+        "calls.example.org:4433",
+    ] {
+        let (srv, connect) = app_connect_src(bad).await;
+        let ws = srv.base.replacen("http://", "ws://", 1);
+        assert_eq!(connect, format!("connect-src 'self' {ws}"), "{bad}");
+    }
 }
 
 #[tokio::test]

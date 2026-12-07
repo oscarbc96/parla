@@ -264,6 +264,7 @@ fn layout_matches_tokens() {
             ("video-strip-width", LAYOUT_VIDEO_STRIP_WIDTH),
             ("video-strip-height", LAYOUT_VIDEO_STRIP_HEIGHT),
             ("video-screen-min", LAYOUT_VIDEO_SCREEN_MIN),
+            ("video-narrow-width", LAYOUT_VIDEO_NARROW_WIDTH),
             ("call-window-width", LAYOUT_CALL_WINDOW_WIDTH),
             ("call-window-height", LAYOUT_CALL_WINDOW_HEIGHT),
             ("call-window-min-width", LAYOUT_CALL_WINDOW_MIN_WIDTH),

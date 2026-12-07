@@ -88,6 +88,36 @@ if (meta("parla-mode") === "guest") {
     }
     history.replaceState(null, "", base.pathname);
   }
+  // The call module: a separate, larger wasm, fetched on the first call only (the app
+  // asks for it through `parlaCall.load()`; nothing loads it, or preloads it, before).
+  let loading;
+  const loadCall = () =>
+    (loading ??= (async () => {
+      const js = meta("parla-call-js");
+      if (!js || js.includes("@")) throw new Error("this page names no call module");
+      // The module reads two worker addresses from <link id="..."> elements of its
+      // page and starts the capture polyfill from a <script id="track-processor">
+      // (the call page has them in its markup; the app's page gets them here).
+      const put = (tag, id, attr, name) => {
+        if (document.getElementById(id)) return;
+        const el = document.createElement(tag);
+        el.id = id;
+        el.setAttribute(attr, new URL(meta(name), document.baseURI).href);
+        document.head.append(el);
+      };
+      put("link", "neteq-worker", "href", "parla-call-neteq-worker");
+      put("link", "codecs-worker", "href", "parla-call-codecs-worker");
+      put("link", "pcm-worklet", "href", "parla-call-pcm-worklet");
+      put("script", "track-processor", "src", "parla-call-track-processor");
+      const glue = await import(meta("parla-call-js"));
+      await glue.default({ module_or_path: meta("parla-call-wasm") });
+      return glue;
+    })().catch((error) => {
+      // A failed load may be tried again (the network was away).
+      loading = undefined;
+      throw error;
+    }));
+  globalThis.parlaCall = Object.freeze({ load: loadCall });
   try {
     const glue = await import(meta("parla-js"));
     await glue.default({ module_or_path: meta("parla-wasm") });

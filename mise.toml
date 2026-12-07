@@ -589,6 +589,11 @@ run = "bun scripts/server-input-stamp.ts"
 description = "Rewrite apps/web/inputs.sha256, the hash of every input of the browser app build outside apps/web (the wasm crates from cargo metadata, locked third-party crates, assets, the build script; release-please sees only apps/web; the stamps workflow writes it on main, never a pull request)"
 run = "bun scripts/web-input-stamp.ts"
 
+[tasks."web:call-smoke"]
+description = "Two signed-in members join a call in headless Chrome against a fixture server (parla-server built into its own target dir, relay on, fake camera and microphone), outside the default gates: checks the call module is fetched only on the join, the relay and end-to-end encryption requests are made, the camera shows video tiles in the stage and leaving removes it (needs `mise run web:build` and Chrome from the system; screenshots in target/web-call-smoke)"
+depends = ["web:build"]
+run = "sh scripts/web/call-smoke.sh"
+
 [tasks."web:shots"]
 description = "Headless Chrome screenshots of the browser app into target/web-shots: sign-in and unsupported browser, and signed-in channel list, history, composer and typed message from a local fixture server (PARLA_SERVER_BIN, else apps/server/target/{debug,release}/parla-server), light and dark; run web:build first"
 depends = ["web:build"]

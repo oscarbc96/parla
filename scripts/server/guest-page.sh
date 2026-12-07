@@ -223,6 +223,7 @@ for w in neteq_worker worker_decoder; do
   put "$work/${w}_loader.js" "${w}_loader.js" >/dev/null
 done
 put "$up/dioxus-ui/static/capture/track-processor.js" track-processor.js >/dev/null
+put "$page/.upstream/videocall-client/src/scripts/pcmPlayerWorker.js" pcm_player_worklet.js >/dev/null
 put "$page/web/style.css" style.css >/dev/null
 cp "$up/videocall-mic-encoder/mic_encoder_worklet.js" "$out/root/mic_encoder_worklet.js"
 cp "$work/bg/mic_encoder_bg.wasm" "$out/root/mic_encoder_bg.wasm"

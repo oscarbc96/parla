@@ -120,6 +120,14 @@ What to know when you serve it:
 - The page's Content-Security-Policy allows scripts only from the server, no
   inline script, and connections only to the guest routes, the media relay and
   its own assets. It sets and sends no cookie.
+- The browser app (`/app/`) joins and starts calls too. It fetches the call
+  module from `/call/assets/` only when someone joins, so nothing changes for
+  a server that serves no call page. Its policy gains only what a call needs:
+  the relay's WebTransport address (`media.webtransport_url`) when it is on
+  another origin, and local media streams for the camera. It still allows no
+  inline script, no `eval` and no `blob:` script, and it sends no
+  cross-origin isolation headers. The relay's WebSocket address is the
+  server's own, which the app already reaches.
 - Browsers: current Chrome, Edge, Brave and Safari. Where a needed browser
   feature is missing, as in Firefox, the page says so and asks for another
   browser. Without WebTransport it uses WebSocket.
