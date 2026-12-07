@@ -208,9 +208,31 @@ pub struct DeviceMenuView {
     pub outputs: Vec<DeviceRow>,
 }
 
+/// The guest link action a host adds to the bar (a webinar's host), with its
+/// words already in the user's language. Without one the bar has neither the
+/// button nor a note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuestLinkControl {
+    pub label: SharedString,
+    /// A press does something (not while the link is being made).
+    pub enabled: bool,
+    /// What came of the last press, in a line under the controls.
+    pub note: Option<GuestLinkNote>,
+}
+
+/// The line under the bar's controls about the guest link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuestLinkNote {
+    pub text: SharedString,
+    /// The link could not be made: drawn as an alert in the error colour.
+    pub failed: bool,
+}
+
 /// What a click on the bar asks the host to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallBarEvent {
+    /// The guest link button was pressed.
+    GuestLink,
     ToggleMute,
     Leave,
     ShowWindow,
@@ -320,6 +342,8 @@ pub struct CallBar {
     renders: usize,
     /// The bound call shortcuts the call window's row hints at.
     shortcuts: Vec<CallShortcut>,
+    /// The guest link action and its note, when the host offers one.
+    guest_link: Option<GuestLinkControl>,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -559,7 +583,26 @@ impl CallBar {
             tabular: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
             renders: 0,
             shortcuts: Vec::new(),
+            guest_link: None,
         }
+    }
+
+    /// The guest link action the bar shows (`None`: none); repaints only
+    /// when it changes.
+    pub fn set_guest_link(&mut self, link: Option<GuestLinkControl>, cx: &mut Context<Self>) {
+        if self.guest_link != link {
+            self.guest_link = link;
+            cx.notify();
+        }
+    }
+
+    /// The guest link action as shown (tests).
+    pub fn guest_link(&self) -> Option<&GuestLinkControl> {
+        self.guest_link.as_ref()
+    }
+
+    pub fn press_guest_link(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::GuestLink);
     }
 
     /// What the bar shows now.
@@ -1222,6 +1265,41 @@ impl Render for CallBar {
                     .pipe_activate(cx, |this, _, cx| this.open_chat(cx)),
                 );
             }
+            // The webinar host's guest link: a neutral text button, like the
+            // icon controls but with its words.
+            if let Some(g) = self.guest_link.as_ref().filter(|_| !in_window) {
+                let label = g.label.clone();
+                let enabled = g.enabled;
+                let el = div()
+                    .id("call-bar-guest-link")
+                    .debug_selector(|| "call-bar-guest-link".to_string())
+                    .role(gpui::Role::Button)
+                    .aria_label(label.clone())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .h(control)
+                    .px(metrics::SPACE_5)
+                    .rounded(radius)
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .bg(tokens.sidebar_hover)
+                    .when(enabled, |d| {
+                        d.text_color(tokens.sidebar_text_strong)
+                            .cursor_pointer()
+                            .tab_stop(true)
+                            .focusable()
+                            .focus_visible(focus_style(&theme_colors))
+                            .hover(move |s| s.bg(tokens.sidebar_active))
+                    })
+                    .when(!enabled, |d| d.text_color(tokens.sidebar_muted))
+                    .child(label);
+                controls = controls.child(if enabled {
+                    el.pipe_activate(cx, |this, _, cx| this.press_guest_link(cx))
+                } else {
+                    el
+                });
+            }
             // Leave: the danger button with the hang-up icon and its word
             // (board `btn-danger`), as tall as the controls.
             controls = controls.child(
@@ -1331,12 +1409,55 @@ impl Render for CallBar {
         let bar = bar
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_4)
-            .rounded(metrics::RADIUS_LG)
-            .shadow_md()
             .child(lead)
             .child(div().flex_1())
             .when(has_hints, |d| d.child(hints))
             .child(controls);
+        // What came of the guest link, in a line inside the bar's own box, in
+        // the error colour (an alert) when it failed, else a status.
+        let note = self
+            .guest_link
+            .as_ref()
+            .and_then(|g| g.note.as_ref())
+            .map(|n| {
+                div()
+                    .id("call-bar-guest-link-status")
+                    .debug_selector(|| "call-bar-guest-link-status".to_string())
+                    .role(if n.failed {
+                        gpui::Role::Alert
+                    } else {
+                        gpui::Role::Status
+                    })
+                    .aria_label(n.text.clone())
+                    .px(metrics::SPACE_5)
+                    .pb(metrics::SPACE_4)
+                    .rounded_b(metrics::RADIUS_LG)
+                    .bg(tokens.sidebar_background)
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(if n.failed {
+                        tokens.danger_text
+                    } else {
+                        tokens.sidebar_muted
+                    })
+                    .child(n.text.clone())
+            });
+        let bar = match note {
+            // The bar's ground and corners go to a column holding the bar's row
+            // and the note, so the note sits inside the same box.
+            Some(note) => div()
+                .debug_selector(|| "call-bar-box".to_string())
+                .flex()
+                .flex_col()
+                .rounded(metrics::RADIUS_LG)
+                .shadow_md()
+                .child(bar.rounded_t(metrics::RADIUS_LG))
+                .child(note)
+                .into_any_element(),
+            None => bar
+                .rounded(metrics::RADIUS_LG)
+                .shadow_md()
+                .into_any_element(),
+        };
         div()
             .flex()
             .flex_none()

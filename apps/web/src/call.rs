@@ -26,6 +26,18 @@ impl CallId {
     }
 }
 
+/// Where the guest link of the user's call is: nothing asked, on its way,
+/// made and held for the copy click, copied to the clipboard, or refused.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GuestLink {
+    #[default]
+    Idle,
+    Creating,
+    Ready,
+    Copied,
+    Failed,
+}
+
 /// What the call module does for the session. It runs in the page, so it is
 /// not `Send`.
 pub trait CallPort {

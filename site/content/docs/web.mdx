@@ -67,6 +67,25 @@ the browser refuses the microphone or camera, that one stays off and the call
 goes on. Server admins: see [Calls](/parla/docs/server/calls/) for the origins a
 browser needs to reach.
 
+### Webinars and guest links
+
+When the server offers webinars, a public or private channel with no call
+running also shows Start a webinar in the conversation header, next to the
+huddle button. It starts the webinar and joins it as its host, with the same
+call bar. In a call the bar has a guest link button. In a webinar only its host
+can make a guest link. The button appears when the server has the guest page;
+if the workspace does not let you make guest links, the server refuses and the
+note says the link could not be made. Select Create guest link to make a link that
+lets people without an account join from their browser. The page holds it in
+memory only for the call. Select Copy guest link, which now replaces the first
+button, to copy it: the browser only lets a page write to the clipboard while
+you click, so the copy is a second click. Anyone who has the link can join, so
+share it only with the people you mean to invite. The note under the
+call controls says when the link is ready or copied. It keeps saying copied
+until the call ends, and you can select the button again to copy again. If the
+server refuses, the call goes on. Without webinars on the server there is
+no Start a webinar button.
+
 ## Try it locally
 
 From a clone of the repository:

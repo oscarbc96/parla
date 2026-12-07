@@ -82,3 +82,33 @@ fn provider_stays_object_safe() {
     let p: Arc<dyn ChatProvider> = Arc::new(FakeProvider::new("w1", uid("me")));
     assert_eq!(p.workspace().id.0, "w1");
 }
+
+#[test]
+fn the_fake_guest_link_needs_the_guest_capability_not_the_webinar_one() {
+    let with = |guests: bool, webinars: bool| {
+        FakeProvider::new("w1", uid("me")).with_capabilities(Capabilities {
+            call_guests: guests,
+            call_webinars: webinars,
+            ..Capabilities::default()
+        })
+    };
+    let f = with(true, false);
+    let url = block_on(f.call_guest_link(&cid("c1"), "call-1")).expect("a link");
+    assert!(url.ends_with("call-1-guest"));
+    let f = with(false, true);
+    let r = block_on(f.call_guest_link(&cid("c1"), "call-1"));
+    assert!(matches!(r, Err(ProviderError::Unsupported)));
+}
+
+#[test]
+fn a_relay_join_in_a_role_carries_webinar_signals() {
+    let f = FakeProvider::new("w1", uid("me")).with_capabilities(Capabilities {
+        relay_calls: true,
+        ..Capabilities::default()
+    });
+    let meeting = block_on(f.relay_call_join(&cid("c1"))).expect("join");
+    assert!(meeting.signals.is_none());
+    f.set_relay_role(domain::CallRole::Attendee);
+    let webinar = block_on(f.relay_call_join(&cid("c1"))).expect("join");
+    assert!(webinar.signals.is_some());
+}
