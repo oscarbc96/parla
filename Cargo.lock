@@ -6659,6 +6659,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "native_call_member"
+version = "0.0.7"
+dependencies = [
+ "base64ct",
+ "native_call_guest",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "parla_call_crypto",
+ "parla_protocol",
+ "protobuf",
+ "serde_json",
+ "videocall-types",
+]
+
+[[package]]
 name = "native_web"
 version = "0.0.7"
 dependencies = [
