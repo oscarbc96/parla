@@ -2,7 +2,7 @@
 //! written and shrugs off anything else.
 
 use parla_web::dom::{MemoryStorage, SettingsStorage};
-use parla_web::web_settings::{Loaded, STORAGE_KEY, VERSION, WebSettings};
+use parla_web::web_settings::{Loaded, STORAGE_KEY, VERSION, WebSettings, settings_changed};
 use settings::{DesktopNotifications, LocaleSetting, ThemeMode};
 
 fn changed() -> WebSettings {
@@ -110,4 +110,15 @@ fn a_storage_that_throws_reads_nothing_and_refuses_writes() {
     let m = MemoryStorage::unavailable();
     assert!(!m.write("x"));
     assert_eq!(m.read(), None);
+}
+
+#[test]
+fn only_this_browsers_settings_key_counts_as_a_change() {
+    // The page's own local storage, our key or a clear.
+    assert!(settings_changed(true, Some(STORAGE_KEY)));
+    assert!(settings_changed(true, None), "cleared");
+    // Another key, or session storage: not ours.
+    assert!(!settings_changed(true, Some("other")));
+    assert!(!settings_changed(false, Some(STORAGE_KEY)));
+    assert!(!settings_changed(false, None));
 }

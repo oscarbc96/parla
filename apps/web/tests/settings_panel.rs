@@ -308,8 +308,9 @@ fn only_the_selected_item_of_a_group_is_a_tab_stop(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keyboard_reaches_the_notification_controls(cx: &mut TestAppContext) {
     let (shell, storage, cx) = open_with(cx, |_| {});
-    // language, mode, theme, notify level, preview switch.
-    for _ in 0..3 {
+    // language, mode, light theme, dark theme (System mode), notify level,
+    // preview switch.
+    for _ in 0..4 {
         cx.simulate_keystrokes("tab");
     }
     cx.simulate_keystrokes("right");
@@ -326,6 +327,13 @@ fn the_keyboard_reaches_the_notification_controls(cx: &mut TestAppContext) {
     draw(cx);
     cx.simulate_keystrokes("enter");
     assert!(!stored(&storage).notifications.show_preview, "Enter too");
+    draw(cx);
+    shell.read_with(cx, |s, _| {
+        assert!(
+            s.settings_panel().is_some(),
+            "Enter on the switch keeps the panel open"
+        )
+    });
     // Escape closes from the switch.
     cx.simulate_keystrokes("escape");
     draw(cx);
@@ -444,4 +452,158 @@ fn a_page_appearance_change_leaves_a_fixed_mode_alone(cx: &mut TestAppContext) {
     });
     let name = cx.update(|_, cx| themes::ActiveTheme::theme(cx).name.to_string());
     assert_eq!(name, "Parla Light");
+}
+
+#[gpui::test]
+fn a_write_after_a_newer_value_appeared_does_not_overwrite_it(cx: &mut TestAppContext) {
+    // Booted on v1; another tab saves a newer version; no reload ran.
+    let storage = Rc::new(MemoryStorage::default());
+    boot(cx, &storage);
+    let newer = r#"{"version":99,"locale":"es","theme":{"mode":"dark"}}"#;
+    storage.write(newer);
+    cx.update(|cx| SettingsState::update(cx, |s| s.locale = LocaleSetting::Code("ca".into())));
+    assert_eq!(storage.read().as_deref(), Some(newer));
+    // Still applied for this page.
+    assert_eq!(
+        cx.update(|cx| SettingsState::current(cx).locale),
+        LocaleSetting::Code("ca".into())
+    );
+}
+
+#[gpui::test]
+fn a_reload_of_a_newer_value_then_a_change_overwrites_nothing(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    boot(cx, &storage);
+    let newer = r#"{"version":99,"locale":"es","theme":{"mode":"dark"}}"#;
+    storage.write(newer);
+    cx.update(SettingsState::reload);
+    cx.update(|cx| SettingsState::update(cx, |s| s.locale = LocaleSetting::Code("ca".into())));
+    assert_eq!(storage.read().as_deref(), Some(newer));
+}
+
+#[gpui::test]
+fn a_stored_language_that_is_not_shipped_focuses_the_system_choice(cx: &mut TestAppContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (shell, cx) = shell(cx, &storage);
+    cx.update(|_, cx| SettingsState::update(cx, |s| s.locale = LocaleSetting::Code("xx".into())));
+    click(cx, "open-settings");
+    let panel = shell.read_with(cx, |s, _| s.settings_panel().cloned().expect("open"));
+    let focused = cx.update(|window, cx| panel.read(cx).focused_id(window));
+    assert_eq!(focused.as_deref(), Some("settings-language-system"));
+}
+
+#[gpui::test]
+fn the_system_mode_has_a_light_and_a_dark_theme_group(cx: &mut TestAppContext) {
+    let (_shell, storage, cx) = open_with(cx, |_| {});
+    assert!(cx.debug_bounds("settings-theme-list-light").is_some());
+    assert!(cx.debug_bounds("settings-theme-list-dark").is_some());
+    assert!(cx.debug_bounds("settings-theme-list").is_none());
+    // language, mode, then the light group: Right changes only the light theme.
+    cx.simulate_keystrokes("tab tab right");
+    let s = stored(&storage);
+    assert_eq!(s.theme.light, "Parla High Contrast Light");
+    assert_eq!(s.theme.dark, WebSettings::default().theme.dark);
+    assert_eq!(s.theme.mode, ThemeMode::System);
+    // Each group has exactly one selected item.
+    let on = selected(cx);
+    let themes = on
+        .iter()
+        .filter(|s| s.starts_with("settings-theme-parla"))
+        .count();
+    assert_eq!(themes, 2, "{on:?}");
+}
+
+#[gpui::test]
+fn a_fixed_mode_has_one_theme_group(cx: &mut TestAppContext) {
+    let (_shell, _storage, cx) = open_with(cx, |s| s.theme.mode = ThemeMode::Dark);
+    assert!(cx.debug_bounds("settings-theme-list").is_some());
+    assert!(cx.debug_bounds("settings-theme-list-light").is_none());
+    assert!(cx.debug_bounds("settings-theme-list-dark").is_none());
+}
+
+fn small(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
+    let storage = Rc::new(MemoryStorage::default());
+    let (shell, cx) = shell(cx, &storage);
+    cx.simulate_resize(gpui::size(gpui::px(360.0), gpui::px(480.0)));
+    click(cx, "open-settings");
+    (shell, cx)
+}
+
+#[gpui::test]
+fn the_body_scrolls_and_shows_a_cue_when_content_is_below(cx: &mut TestAppContext) {
+    let (_shell, cx) = small(cx);
+    // The cue needs the body's layout: it shows after the first frames.
+    draw(cx);
+    draw(cx);
+    let body = cx.debug_bounds("parla-dialog-body").expect("body drawn");
+    let content = cx.debug_bounds("settings-panel").expect("content drawn");
+    assert!(
+        body.size.height < content.size.height,
+        "{body:?} {content:?}"
+    );
+    assert!(
+        cx.debug_bounds("parla-dialog-more").is_some(),
+        "cue while not at the end"
+    );
+    // Scrolled to the end: the cue goes.
+    cx.simulate_event(gpui::ScrollEvent {
+        position: body.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-2000.0))),
+        ..Default::default()
+    });
+    draw(cx);
+    draw(cx);
+    assert!(
+        cx.debug_bounds("parla-dialog-more").is_none(),
+        "no cue at the end"
+    );
+}
+
+#[gpui::test]
+fn focusing_the_switch_scrolls_it_into_view(cx: &mut TestAppContext) {
+    let (shell, cx) = small(cx);
+    let body = cx.debug_bounds("parla-dialog-body").expect("body drawn");
+    let before = cx.debug_bounds("settings-notify-preview").expect("switch");
+    assert!(
+        before.bottom() > body.bottom(),
+        "starts below the fold: {before:?} {body:?}"
+    );
+    // language, mode, light, dark, notify level, switch.
+    cx.simulate_keystrokes("tab tab tab tab tab");
+    draw(cx);
+    let body = cx.debug_bounds("parla-dialog-body").expect("body drawn");
+    let sw = cx.debug_bounds("settings-notify-preview").expect("switch");
+    assert!(
+        sw.top() >= body.top() && sw.bottom() <= body.bottom(),
+        "{sw:?} in {body:?}"
+    );
+    shell.read_with(cx, |s, _| assert!(s.settings_panel().is_some()));
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    shell.read_with(cx, |s, _| {
+        assert!(s.settings_panel().is_some(), "Enter keeps it open")
+    });
+}
+
+#[gpui::test]
+fn the_dialog_size_follows_the_viewport(cx: &mut TestAppContext) {
+    let (_shell, cx) = small(cx);
+    let a = cx.debug_bounds("parla-dialog").expect("dialog");
+    assert!(
+        a.size.width <= gpui::px(360.0) && a.size.height <= gpui::px(480.0),
+        "{a:?}"
+    );
+    cx.simulate_resize(gpui::size(gpui::px(1280.0), gpui::px(800.0)));
+    draw(cx);
+    let b = cx.debug_bounds("parla-dialog").expect("dialog");
+    assert!(b.size.width > a.size.width, "{a:?} -> {b:?}");
+    assert!(b.size.height > a.size.height, "{a:?} -> {b:?}");
+    assert!(b.size.height <= gpui::px(800.0));
+    cx.simulate_resize(gpui::size(gpui::px(320.0), gpui::px(400.0)));
+    draw(cx);
+    let c = cx.debug_bounds("parla-dialog").expect("dialog");
+    assert!(
+        c.size.width <= gpui::px(320.0) && c.size.height <= gpui::px(400.0),
+        "{c:?}"
+    );
 }

@@ -14,7 +14,7 @@ use domain::ChatProvider;
 
 use crate::dom::LocalStorage;
 use crate::settings_state::SettingsState;
-use crate::web_settings::STORAGE_KEY;
+use crate::web_settings::settings_changed;
 use crate::{BootConfig, Callback, Resume, RootEvent, Route, Started, Starter, WebRoot};
 
 /// `sessionStorage` key the boot script leaves the OAuth answer's query in.
@@ -146,7 +146,7 @@ async fn run() -> Result<(), JsValue> {
                 .storage_area()
                 .zip(web_sys::window().and_then(|w| w.local_storage().ok().flatten()))
                 .is_some_and(|(a, l)| a == l);
-            if local && e.key().is_none_or(|k| k == STORAGE_KEY) {
+            if settings_changed(local, e.key().as_deref()) {
                 let _ = settings_tx.unbounded_send(());
             }
         });

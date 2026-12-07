@@ -13,6 +13,13 @@ pub const STORAGE_KEY: &str = "parla.web.settings";
 /// The layout of the value. Another version is not read (the defaults apply).
 pub const VERSION: u32 = 1;
 
+/// Whether a browser `storage` event is a settings change: it must come from
+/// this browser's `localStorage` (the event also reports `sessionStorage`
+/// writes), and be about our key or a clear (`None` key).
+pub fn settings_changed(is_local: bool, key: Option<&str>) -> bool {
+    is_local && key.is_none_or(|k| k == STORAGE_KEY)
+}
+
 /// Whether the card or chip of theme `name` is marked: in System mode both
 /// configured themes are, otherwise the one of the fixed appearance (the
 /// desktop's `theme_card_selected`).

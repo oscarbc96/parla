@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use components::controls::{ButtonKind, button, on_activate_app};
-use components::dialog::{Dialog, enter_activates};
+use components::dialog::{BodyScroll, Dialog, enter_activates};
 use components::icon::IconName;
 use components::settings_controls::{chip, segment_icon, segmented_group, settings_row, switch};
 use gpui::{
@@ -36,6 +36,8 @@ pub struct SettingsPanel {
     handles: HashMap<String, FocusHandle>,
     /// Where the keyboard focus starts: the selected language.
     first: FocusHandle,
+    /// The scroll state of the dialog body.
+    scroll: BodyScroll,
 }
 
 impl EventEmitter<SettingsPanelEvent> for SettingsPanel {}
@@ -52,8 +54,14 @@ impl SettingsPanel {
             }
             handles.insert(id, handle);
         }
-        let first = first.unwrap_or_else(|| cx.focus_handle().tab_stop(true));
-        Self { handles, first }
+        // A stored language the app does not ship: start on "Follow the
+        // browser", which is the group's tab stop then.
+        let first = first.unwrap_or_else(|| handles["settings-language-system"].clone());
+        Self {
+            handles,
+            first,
+            scroll: BodyScroll::new(cx),
+        }
     }
 
     /// Where the keyboard focus starts.
@@ -142,8 +150,9 @@ struct Choice {
 
 /// Wires a radio item: its focus handle, the tab stop (only for `stop`), and
 /// the click, Enter and Space that pick it.
-fn item(el: Stateful<Div>, c: &Choice, stop: bool) -> Stateful<Div> {
+fn item(el: Stateful<Div>, c: &Choice, stop: bool, scroll: &BodyScroll) -> Stateful<Div> {
     let pick = c.pick.clone();
+    let el = scroll.track(el, &c.handle);
     // The tab stop lives on the (shared) handle, not on the element.
     let el = el
         .track_focus(&c.handle.clone().tab_stop(stop))
@@ -163,7 +172,8 @@ fn stop_of(choices: &[Choice]) -> usize {
 
 /// Arrow keys on a radio group: Right and Down pick the next item, Left and
 /// Up the previous (wrapping), and the focus goes with the selection.
-fn roving(group: Stateful<Div>, choices: &[Choice]) -> Stateful<Div> {
+fn roving(group: Stateful<Div>, choices: &[Choice], scroll: &BodyScroll) -> Stateful<Div> {
+    let scroll = scroll.clone();
     let stops: Vec<(FocusHandle, Pick)> = choices
         .iter()
         .map(|c| (c.handle.clone(), c.pick.clone()))
@@ -184,6 +194,7 @@ fn roving(group: Stateful<Div>, choices: &[Choice]) -> Stateful<Div> {
             let (handle, pick) = &stops[(at + step) % n];
             pick(window, cx);
             window.focus(handle, cx);
+            scroll.reveal_focused(window, cx);
             cx.stop_propagation();
         },
     )
@@ -212,11 +223,14 @@ impl Render for SettingsPanel {
         let accent_text = parla_tokens(&theme).accent_soft_text;
         let l = i18n::gpui::localizer(cx);
         let say = |text: i18n::LocalizedText| -> SharedString { l.text(&text).into_owned().into() };
+        let scroll = self.scroll.clone();
         let on = SettingsPanel::selected_ids(cx);
         let is_on = |id: &str| on.iter().any(|s| s == id);
 
         let heading = |text: i18n::LocalizedText| {
             div()
+                .id(SharedString::from(format!("{}-heading", text.id)))
+                .role(gpui::Role::Heading)
                 .text_size(metrics::FONT_SIZE_MD)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(colors.text)
@@ -286,6 +300,7 @@ impl Render for SettingsPanel {
                 chip(id, label, c.selected, &colors, accent_text),
                 c,
                 i == stop,
+                &scroll,
             ));
         }
         let language = section(
@@ -309,6 +324,7 @@ impl Render for SettingsPanel {
                     )
                     .children(language_chips),
                     &choices,
+                    &scroll,
                 )),
         );
 
@@ -358,62 +374,112 @@ impl Render for SettingsPanel {
                     ),
                     c,
                     i == stop,
+                    &scroll,
                 )
             })
             .collect();
         let mode_group = roving(
             segmented_group(
                 "settings-theme-mode",
-                say(i18n::LocalizedText::new("web", "settings-theme")),
+                say(i18n::LocalizedText::new("web", "settings-theme-mode-label")),
                 mode_segments,
                 &colors,
             )
             .self_start(),
             &mode_choices,
+            &scroll,
         );
 
-        let mut theme_choices = Vec::new();
-        let mut theme_names = Vec::new();
-        for t in themes::ThemeRegistry::global(cx).list() {
-            let name = t.name.to_string();
-            let id = format!("settings-theme-{}", slug(&name));
-            let light = t.appearance == themes::Appearance::Light;
-            let picked = name.clone();
-            let handle = self.handle(&id, cx);
-            theme_choices.push(Choice {
-                handle,
-                selected: is_on(&id),
-                pick: setter(Rc::new(move |s| {
-                    let want = if light {
-                        ThemeMode::Light
-                    } else {
-                        ThemeMode::Dark
-                    };
-                    if light {
-                        s.theme.light = picked.clone();
-                    } else {
-                        s.theme.dark = picked.clone();
-                    }
-                    if s.theme.mode != ThemeMode::System && s.theme.mode != want {
-                        s.theme.mode = want;
-                    }
-                })),
-            });
-            theme_names.push((id, name));
-        }
-        let stop = stop_of(&theme_choices);
-        let theme_chips: Vec<_> = theme_choices
+        // The themes. Following the system there are two radio groups, one per
+        // appearance, each with its own selected theme; with a fixed mode, one
+        // group of all of them.
+        let mode_now = SettingsState::current(cx).theme.mode;
+        let all_themes: Vec<(String, bool)> = themes::ThemeRegistry::global(cx)
+            .list()
             .iter()
-            .zip(theme_names)
-            .enumerate()
-            .map(|(i, (c, (id, name)))| {
-                item(
-                    chip(id, name, c.selected, &colors, accent_text),
-                    c,
-                    i == stop,
+            .map(|t| {
+                (
+                    t.name.to_string(),
+                    t.appearance == themes::Appearance::Light,
                 )
             })
             .collect();
+        let groups: Vec<(&'static str, i18n::LocalizedText, Option<bool>)> =
+            if mode_now == ThemeMode::System {
+                vec![
+                    (
+                        "settings-theme-list-light",
+                        i18n::LocalizedText::new("web", "settings-theme-light-label"),
+                        Some(true),
+                    ),
+                    (
+                        "settings-theme-list-dark",
+                        i18n::LocalizedText::new("web", "settings-theme-dark-label"),
+                        Some(false),
+                    ),
+                ]
+            } else {
+                vec![(
+                    "settings-theme-list",
+                    i18n::LocalizedText::new("web", "settings-theme"),
+                    None,
+                )]
+            };
+        let mut theme_groups = Vec::new();
+        for (group_id, label, only) in groups {
+            let mut theme_choices = Vec::new();
+            let mut theme_names = Vec::new();
+            for (name, light) in all_themes
+                .iter()
+                .filter(|(_, l)| only.is_none_or(|o| o == *l))
+            {
+                let (name, light) = (name.clone(), *light);
+                let id = format!("settings-theme-{}", slug(&name));
+                let picked = name.clone();
+                let handle = self.handle(&id, cx);
+                theme_choices.push(Choice {
+                    handle,
+                    selected: is_on(&id),
+                    pick: setter(Rc::new(move |s| {
+                        let want = if light {
+                            ThemeMode::Light
+                        } else {
+                            ThemeMode::Dark
+                        };
+                        if light {
+                            s.theme.light = picked.clone();
+                        } else {
+                            s.theme.dark = picked.clone();
+                        }
+                        if s.theme.mode != ThemeMode::System && s.theme.mode != want {
+                            s.theme.mode = want;
+                        }
+                    })),
+                });
+                theme_names.push((id, name));
+            }
+            let stop = stop_of(&theme_choices);
+            let theme_chips: Vec<_> = theme_choices
+                .iter()
+                .zip(theme_names)
+                .enumerate()
+                .map(|(i, (c, (id, name)))| {
+                    item(
+                        chip(id, name, c.selected, &colors, accent_text),
+                        c,
+                        i == stop,
+                        &scroll,
+                    )
+                })
+                .collect();
+            theme_groups.push(roving(
+                chips(group_id, say(label))
+                    .debug_selector(move || group_id.to_string())
+                    .children(theme_chips),
+                &theme_choices,
+                &scroll,
+            ));
+        }
         let theme_section = section(
             false,
             div()
@@ -423,14 +489,7 @@ impl Render for SettingsPanel {
                 .child(heading(i18n::LocalizedText::new("web", "settings-theme")))
                 .child(help(i18n::LocalizedText::new("web", "settings-theme-help")))
                 .child(mode_group)
-                .child(roving(
-                    chips(
-                        "settings-theme-list",
-                        say(i18n::LocalizedText::new("web", "settings-theme")),
-                    )
-                    .children(theme_chips),
-                    &theme_choices,
-                )),
+                .children(theme_groups),
         );
 
         // Notifications: what the settings model has; nothing is delivered yet.
@@ -472,6 +531,7 @@ impl Render for SettingsPanel {
                     chip(*id, say(text.clone()), c.selected, &colors, accent_text),
                     c,
                     i == stop,
+                    &scroll,
                 )
             })
             .collect();
@@ -481,8 +541,14 @@ impl Render for SettingsPanel {
                 s.notifications.show_preview = !s.notifications.show_preview
             })
         };
+        let preview_handle = self.handle("settings-notify-preview", cx);
         let preview = on_activate_app(
-            switch("settings-notify-preview", preview_on, &colors, thumb)
+            scroll
+                .track(
+                    switch("settings-notify-preview", preview_on, &colors, thumb)
+                        .track_focus(&preview_handle),
+                    &preview_handle,
+                )
                 .role(gpui::Role::Switch)
                 .aria_label(say(i18n::LocalizedText::new(
                     "web",
@@ -517,6 +583,7 @@ impl Render for SettingsPanel {
                     )
                     .children(level_chips),
                     &level_choices,
+                    &scroll,
                 ))
                 .child(settings_row(
                     say(i18n::LocalizedText::new("web", "settings-notify-preview")),
@@ -544,6 +611,7 @@ impl Render for SettingsPanel {
             .open(true)
             .title(say(i18n::LocalizedText::new("web", "settings")))
             .description(say(i18n::LocalizedText::new("web", "settings-kept-here")))
+            .scroll(&scroll)
             .width(metrics::LAYOUT_DIALOG_LG)
             .body(
                 div()
