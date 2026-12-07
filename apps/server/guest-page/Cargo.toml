@@ -2,9 +2,9 @@
 # built on the upstream browser library `videocall-client`. Its own workspace,
 # so the server's default build never needs the wasm toolchain; built by
 # `mise run server:guest-page` into `dist/`, which the server embeds behind its
-# `guest-page` feature. On the host only the pure logic compiles (the state
-# machine, the strings, the support check and the frame encryption glue), for
-# `cargo test`.
+# `guest-page` feature. The pure logic (the state machine, the strings, the support
+# check and the frame encryption glue) and its tests live in
+# `crates/providers/native/call_guest`, in the root workspace.
 #
 # `videocall-client` is patched (design doc docs/specs/2026-11-27-call-e2ee-design.md,
 # section 8.2): the build task unpacks the published 6.0.1 crate (checked by
@@ -28,23 +28,14 @@ description = "Parla server call guest join page (browser bundle)"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+# The IO-free guest logic (flow, webinar, MLS group, frame encryption glue, strings, support
+# check), shared so the browser app can use it; re-exported from `src/lib.rs`.
+native_call_guest = { path = "../../../crates/providers/native/call_guest" }
 parla_protocol = { path = "../../../crates/core/protocol" }
-# Frame encryption (SFrame keys, metadata, replay window, epoch store); the same crate as
-# the desktop client's, so the two cannot drift.
-parla_call_crypto = { path = "../../../crates/core/call_crypto" }
-# The wire types the relay pins; on the host too, for the frame encryption glue and its tests.
+# The wire types the relay pins.
 videocall-types = "=8.0.0"
-# Base64url of the guest socket's MLS frames; already in the tree through RustCrypto.
-base64ct = { version = "1.8", features = ["alloc"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-
-[dev-dependencies]
-protobuf = "=3.7.2"
-
-# `tests/vectors.rs` in the browser (the version that goes with wasm-bindgen 0.2.130).
-[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-wasm-bindgen-test = "=0.3.80"
 
 # The browser side. Versions are exact: `videocall-client` 6.0.1 is the
 # release on `videocall-types` 8.0.0, the wire format the server's relay pins

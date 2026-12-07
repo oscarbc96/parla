@@ -208,7 +208,7 @@ pub(crate) fn echo_of(state: &WorkspaceState, m: &Message) -> Option<ClientMsgId
 pub(crate) fn on_echo(state: &mut WorkspaceState, id: &ClientMsgId, fx: &mut Vec<Effect>) {
     if let Some(pos) = state.outbox.iter().position(|i| &i.id == id) {
         state.outbox.remove(pos);
-        fx.push(Effect::Outbox(OutboxOp::Remove(id.clone())));
+        remove_row(state, id, fx);
     }
     // The echo proves the server took this send, so its slot is free: a
     // backlog goes on without waiting for the (possibly slow) HTTP answer.
@@ -279,12 +279,30 @@ pub(crate) fn finished(
     }
 }
 
+/// How many settled sends are remembered against a stale store read.
+const REMOVED_KEPT: usize = 256;
+
+/// Drops the stored row of a send that left the outbox, and remembers the id:
+/// the store reads on its own threads, so a load that was already under way
+/// (or whose `Remove` is still queued) can return the row after this point.
+fn remove_row(state: &mut WorkspaceState, id: &ClientMsgId, fx: &mut Vec<Effect>) {
+    fx.push(Effect::Outbox(OutboxOp::Remove(id.clone())));
+    if state.removed.len() == REMOVED_KEPT {
+        state.removed.pop_front();
+    }
+    state.removed.push_back(id.clone());
+}
+
 pub(crate) fn loaded(state: &mut WorkspaceState, items: Vec<OutboxItem>, fx: &mut Vec<Effect>) {
     // A merge, not a replace: bootstrap can succeed again in one session
     // (retry, cache rebuild), and what this session already holds (sends in
     // flight, offline sends the store never saw) is newer than the stored rows.
     for mut i in items {
         if state.outbox.iter().any(|x| x.id == i.id) {
+            continue;
+        }
+        // Settled or discarded in this session: the row read is stale.
+        if state.removed.contains(&i.id) {
             continue;
         }
         if i.state == OutboxState::Sending && !state.inflight.contains(&i.id) {
@@ -333,6 +351,6 @@ pub(crate) fn discard(state: &mut WorkspaceState, id: &ClientMsgId, fx: &mut Vec
     };
     let i = state.outbox.remove(pos);
     threads::remove_client(state, &i.conversation, i.thread.as_ref(), id);
-    fx.push(Effect::Outbox(OutboxOp::Remove(id.clone())));
+    remove_row(state, id, fx);
     fx.push(Effect::Changed(Changed::Timeline(i.conversation)));
 }

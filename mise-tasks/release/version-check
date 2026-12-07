@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Check a release tag matches its component's version: desktop-v<v> the workspace, client-plugin-<id>-v<v> that plugin"
+#MISE description="Check a release tag matches its component's version: desktop-v<v> the workspace, client-plugin-<id>-v<v> that plugin, server-v<v> the server, web-v<v> apps/web/version.txt"
 set -eu
 
 # Strip -- separator (mise forwards it).
@@ -92,6 +92,26 @@ $names
 EOF2
     [ "$fail" -eq 0 ] || exit 1
     echo "ok: $tag matches the server workspace $version"
+    exit 0
+    ;;
+esac
+
+# The browser app's tag, web-v<version> (its own release-please component, package
+# apps/web): apps/web/version.txt carries the version. The crate has none of its
+# own (parla_web follows the workspace version), so the file is the only source.
+case "$tag" in
+  web-v*)
+    version=${tag#web-v}
+    have=$(tr -d '[:space:]' < apps/web/version.txt 2>/dev/null || true)
+    if [ -z "$have" ]; then
+      echo "apps/web/version.txt is missing or empty" >&2
+      exit 1
+    fi
+    if [ "$have" != "$version" ]; then
+      echo "apps/web/version.txt version $have != $version (tag $tag)" >&2
+      exit 1
+    fi
+    echo "ok: $tag matches apps/web/version.txt $have"
     exit 0
     ;;
 esac

@@ -121,13 +121,15 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `parla-server` binary crate and the root of its own Cargo workspace (own
   `Cargo.lock`, `deny.toml`, `.config/nextest.toml`), `crates/server/*` are its
   libraries (`ext`, `conformance`) and `apps/server/guest-page` is the browser guest
-  page (its own wasm workspace). The wire `protocol` and `call_crypto` crates
+  page (its own wasm workspace; its IO-free logic is
+  `crates/providers/native/call_guest`, in the root workspace, shared so the browser app can use it). The wire `protocol` and `call_crypto` crates
   live in `crates/core` (root workspace, Apache-2.0 OR MIT) and the server
   depends on them by path. The server is Elastic-2.0, not MPL-2.0, and is
   versioned and released on its own (`server-vX.Y.Z`, `apps/server/CHANGELOG.md`,
   `release-server.yml`); the desktop release excludes those paths.
   `apps/server/inputs.sha256` stamps the git-tracked inputs of a server
-  release (`mise run server:stamp`; `lint` checks it). Server tasks are
+  release; the `Stamps` workflow rewrites it on main (a pull request never
+  edits or checks it, see CONTRIBUTING.md). Server tasks are
   `mise run server:*`; docs are in `docs/server/`.
 - Provider-agnostic: the core (`crates/core`, `crates/desktop`, `crates/tools`,
   ...) is neutral; Slack is only the first provider.

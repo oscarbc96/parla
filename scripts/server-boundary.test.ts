@@ -5,7 +5,8 @@ import { join, relative, resolve } from "node:path";
 const root = join(import.meta.dir, "..");
 // The server workspace and its client-independent crates. Its crates under
 // crates/server and apps/server may depend only on each other and on the two
-// shared core crates (wire types, call crypto).
+// shared core crates (wire types, call crypto). The one other path is the guest page's
+// dependency on the shared guest call logic, which the browser app uses too.
 const dirs = ["apps/server", "crates/server"];
 const roots = dirs.map((d) => join(root, d) + "/");
 
@@ -52,9 +53,11 @@ describe("server boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("no server Cargo.toml has a path dependency outside the server dirs except the shared protocol and call_crypto crates", () => {
+  test("no server Cargo.toml has a path dependency outside the server dirs except the shared protocol and call_crypto crates and the guest page's call_guest", () => {
     const protocol = join(root, "crates/core/protocol");
     const callCrypto = join(root, "crates/core/call_crypto");
+    const callGuest = join(root, "crates/providers/native/call_guest");
+    const guestPage = join(root, "apps/server/guest-page/Cargo.toml");
     const offenders: string[] = [];
     for (const path of files.filter((p) => p.endsWith("Cargo.toml"))) {
       const manifest = Bun.TOML.parse(readFileSync(path, "utf8")) as unknown;
@@ -62,7 +65,8 @@ describe("server boundary", () => {
         const target = resolve(path, "..", dep);
         const inside = roots.some((r) => (target + "/").startsWith(r));
         // The guest page's fetched upstream checkout is ignored build input.
-        if (target !== protocol && target !== callCrypto && !inside) {
+        const guestLogic = path === guestPage && target === callGuest;
+        if (target !== protocol && target !== callCrypto && !guestLogic && !inside) {
           offenders.push(`${relative(root, path)}: path = "${dep}"`);
         }
       }

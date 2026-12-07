@@ -129,3 +129,30 @@ un propietari de l'organització que ha perdut la contrasenya o el segon factor.
 `migrate --check` surt amb `0` quan la base de dades està al dia, amb `4` quan
 hi ha migracions pendents i amb `1` quan la base de dades és més nova que el
 binari.
+
+## Versions de l'aplicació de navegador
+
+L'aplicació de navegador es publica per separat, amb la seva pròpia etiqueta,
+`web-vX.Y.Z`. Cada versió és una release de GitHub que inclou
+`parla-web-X.Y.Z.tar.gz` (l'aplicació compilada, en una carpeta
+`parla-web-X.Y.Z/`), el seu SBOM `parla-web-X.Y.Z.cdx.json` i `SHA256SUMS`, amb
+atestacions de compilació i de SBOM. Mai es marca com l'última versió, així que
+l'actualitzador d'escriptori la ignora.
+
+Per verificar una baixada, des de la carpeta que conté els fitxers:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+gh attestation verify parla-web-X.Y.Z.tar.gz --repo oscarbc96/parla
+```
+
+La primera línia comprova els fitxers amb `SHA256SUMS`; la segona comprova
+l'atestació de procedència de la compilació. Un servidor compilat amb
+`--features web-client` serveix el contingut d'aquesta carpeta (indica'n la ruta
+a `PARLA_WEB_DIST` en compilar el servidor).
+
+Els arxius de les versions del servidor ja inclouen l'aplicació de navegador:
+un `parla-server` publicat la serveix a `<public_url>/app/` i l'anuncia en el
+descobriment, amb la llicència de l'aplicació (`LICENSE-parla-web`) i el seu
+SBOM (`parla-web.cdx.json`) a l'arxiu. Una versió només de l'aplicació web no
+genera una versió nova del servidor.

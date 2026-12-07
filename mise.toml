@@ -204,10 +204,31 @@ for spec in \
   "components --no-default-features" \
   "native --no-default-features" \
   "native_web" \
+  "native_call_guest" \
   "parla_web"; do
   echo "== wasm32: $spec"
   # shellcheck disable=SC2086 # the spec is `crate [flags]`
   cargo check --locked --target wasm32-unknown-unknown -p $spec
+done
+# The std calls that panic on this target (scripts/web/clippy/clippy.toml):
+# clippy lints every workspace crate it builds, so one pass per spec again.
+export CLIPPY_CONF_DIR=scripts/web/clippy
+for spec in \
+  "parla_protocol" \
+  "parla_call_crypto" \
+  "domain" \
+  "store" \
+  "settings --no-default-features" \
+  "i18n" \
+  "themes" \
+  "write_confirm" \
+  "components --no-default-features" \
+  "native --no-default-features" \
+  "native_web" \
+  "parla_web"; do
+  echo "== wasm32 panics: $spec"
+  # shellcheck disable=SC2086 # the spec is `crate [flags]`
+  cargo clippy --locked --target wasm32-unknown-unknown -p $spec -- -A clippy::all -D clippy::disallowed_methods
 done
 """
 
@@ -279,6 +300,10 @@ run = 'bun --bun "$(mise where npm:renovate)/node_modules/renovate/dist/config-v
 [tasks."lint:design"]
 description = "Fail colour literals and off-scale px values on added UI lines: lint:design -- [--base <ref>]"
 run = "bun scripts/design-check.ts"
+
+[tasks."lint:stamps"]
+description = "Fail when a pull request edits a release input stamp (the Stamps workflow writes them on main): lint:stamps -- [--base <ref>]"
+run = "bun scripts/stamp-check.ts"
 
 [tasks.lint]
 description = "Run every hk check on all files except clippy (mise run clippy)"
@@ -497,6 +522,13 @@ dir = "apps/server"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
 run = "sh ../../scripts/server/guest-page.sh --prepare"
 
+[tasks."server:guest-page-check"]
+description = "Check that the call guest page (apps/server/guest-page) compiles for wasm32 against the shared guest logic crate, locked, without the release build: fetches and patches the upstream source first. Its target directory is target/guest-page-check, under the root target that CI caches"
+depends = ["server:guest-page-prepare"]
+dir = "apps/server/guest-page"
+env = { CARGO_TARGET_DIR = "../../../target/guest-page-check" }
+run = "cargo check --locked --target wasm32-unknown-unknown"
+
 [tasks."server:guest-page-smoke"]
 description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/server/guest-page/smoke/out). The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
 dir = "apps/server"
@@ -519,8 +551,16 @@ dir = "apps/server"
 run = "sh ../../scripts/server/webinar-e2e.sh"
 
 [tasks."release:server"]
-description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first), packed with the server licence into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
+description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first) with the browser app embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
 run = "sh scripts/server/release.sh"
+
+[tasks."release:server-smoke"]
+description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, and the app's wasm is served"
+run = "sh scripts/server/release-smoke.sh"
+
+[tasks."release:web"]
+description = "Pack the browser app (run web:build first) for release (release-web.yml runs it): apps/web/dist and the licence into target/release-assets/parla-web-<apps/web/version.txt>.tar.gz, reproducible (sorted names, fixed mtime), plus its CycloneDX SBOM <same name>.cdx.json"
+run = "sh scripts/web/release.sh"
 
 [tasks."server:run"]
 description = "Run the Parla server on 127.0.0.1:8085 with the demo organisation (data in target/dev-data) and tokens alice=tok1, bob=tok2 (PARLA_SERVER_ADDR, PARLA_SERVER_DATA_DIR, PARLA_SERVER_PUBLIC_URL, PARLA_SERVER_DEV_TOKENS override)"
@@ -529,12 +569,12 @@ env = { PARLA_SERVER_DEV_TOKENS = "alice=tok1,bob=tok2", PARLA_SERVER_DATA_DIR =
 run = "cargo run -p parla_server"
 
 [tasks."server:stamp"]
-description = "Rewrite apps/server/inputs.sha256, the hash of every input of the server build outside apps/server (release-please sees only apps/server; `hk fix` does this on commit)"
+description = "Rewrite apps/server/inputs.sha256, the hash of every input of the server build outside apps/server (release-please sees only apps/server; the stamps workflow writes it on main, never a pull request)"
 run = "bun scripts/server-input-stamp.ts"
 
-[tasks."server:stamp-check"]
-description = "Fail when apps/server/inputs.sha256 is stale"
-run = "bun scripts/server-input-stamp.ts --check"
+[tasks."web:stamp"]
+description = "Rewrite apps/web/inputs.sha256, the hash of every input of the browser app build outside apps/web (the wasm crates from cargo metadata, locked third-party crates, assets, the build script; release-please sees only apps/web; the stamps workflow writes it on main, never a pull request)"
+run = "bun scripts/web-input-stamp.ts"
 
 [tasks."web:shots"]
 description = "Headless Chrome screenshots of the browser app (sign-in light and dark, unsupported browser light and dark) into target/web-shots; run web:build first"

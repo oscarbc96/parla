@@ -366,3 +366,65 @@ fn a_failed_send_can_be_discarded(cx: &mut TestAppContext) {
     assert!(!texts(&s, cx, "c1").iter().any(|t| t == "drop me"));
     assert_eq!(sends(&p, "drop me"), 0);
 }
+
+fn failed_id(s: &Entity<WebSession>, cx: &TestAppContext, c: &str) -> Option<domain::ClientMsgId> {
+    s.read_with(cx, |s, _| {
+        s.state().windows.get(&cid(c)).and_then(|w| {
+            w.messages()
+                .iter()
+                .find(|m| matches!(m.state, domain::DeliveryState::Failed(_)))
+                .and_then(|m| m.client_msg_id.clone())
+        })
+    })
+}
+
+#[gpui::test]
+fn a_failed_send_survives_switching_channel_and_back(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    p.fail_next(
+        domain::test_support::Op::Send,
+        domain::ProviderError::NotAllowed("no".into()),
+    );
+    s.update(cx, |s, cx| s.send(cid("c1"), "keep me".into(), cx));
+    cx.run_until_parked();
+    s.update(cx, |s, cx| s.open(cid("c2"), cx));
+    cx.run_until_parked();
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    let id = failed_id(&s, cx, "c1").expect("the failed row is still there");
+    assert_eq!(sends(&p, "keep me"), 0);
+    s.update(cx, |s, cx| TimelineSource::retry_send(s, id, cx));
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "keep me"), 1);
+    assert!(failed_id(&s, cx, "c1").is_none(), "failed state cleared");
+}
+
+#[gpui::test]
+fn retrying_twice_in_a_row_sends_once(cx: &mut TestAppContext) {
+    let p = provider();
+    let s = session(cx, &p);
+    s.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    p.fail_next(
+        domain::test_support::Op::Send,
+        domain::ProviderError::NotAllowed("no".into()),
+    );
+    s.update(cx, |s, cx| s.send(cid("c1"), "once".into(), cx));
+    cx.run_until_parked();
+    let id = failed_id(&s, cx, "c1").expect("failed row");
+    s.update(cx, |s, cx| {
+        TimelineSource::retry_send(s, id.clone(), cx);
+        TimelineSource::retry_send(s, id, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(sends(&p, "once"), 1);
+    let rows = last_state(&s, cx, "c1");
+    assert_eq!(
+        rows.iter().filter(|(t, _)| t == "once").count(),
+        1,
+        "{rows:?}"
+    );
+}

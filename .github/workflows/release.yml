@@ -13,6 +13,8 @@
 # and `android-vX.Y.Z` starts android-release.yml, only when that app released.
 # The server is its own package (apps/server): `server-vX.Y.Z` starts
 # release-server.yml (the `release-server` environment admits only `server-v*`).
+# The browser app is its own package (apps/web): `web-vX.Y.Z` starts
+# release-web.yml (the `release-web` environment admits only `web-v*`).
 name: Release
 
 on:
@@ -154,3 +156,8 @@ jobs:
         env:
           TAG: ${{ needs.release-please.outputs.server_tag }}
         run: gh workflow run release-server.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - name: Dispatch the web release on its tag
+        if: needs.release-please.outputs.web_tag != ''
+        env:
+          TAG: ${{ needs.release-please.outputs.web_tag }}
+        run: gh workflow run release-web.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

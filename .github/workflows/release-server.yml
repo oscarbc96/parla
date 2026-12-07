@@ -2,8 +2,10 @@
 # 2026-11-29-independent-releases-design.md section 3). Dispatched by
 # release.yml on the `server-vX.Y.Z` tag release-please creates (the
 # `release-server` environment admits only tags `server-v*`). Linux x86_64
-# and aarch64 binaries, each built natively with the guest join page
-# embedded, a CycloneDX SBOM per binary, SHA256SUMS and build provenance and
+# and aarch64 binaries, each built natively with the guest join page and the
+# browser app (built once from the tag's own commit, with its licence and
+# SBOM) embedded, an offline check that the built binary serves the app,
+# a CycloneDX SBOM per binary, SHA256SUMS and build provenance and
 # SBOM attestations; the draft release is published, never as latest (only
 # the client's releases are latest: the in-app updater asks for it).
 # On pull requests that touch its inputs and on branch dispatches it only
@@ -17,6 +19,7 @@ on:
       - .github/workflows/release-server.yml
       - scripts/server/release.sh
       - scripts/server/guest-page.sh
+      - scripts/server/release-smoke.sh
       - mise-tasks/release/version-check
       - apps/server/**
       - crates/server/**
@@ -57,9 +60,53 @@ jobs:
           retention-days: 7
           path: apps/server/guest-page/dist
 
+  # The browser app, built once from the same commit as the binaries and
+  # handed to every target (design: web client 9). Its SBOM comes from the
+  # same packing step release-web.yml uses.
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      # `web:build` installs its own tools (wasm-bindgen, binaryen) when it runs.
+      - name: Set up tools
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: rust bun aqua:EmbarkStudios/cargo-deny aqua:jqlang/jq github:CycloneDX/cyclonedx-rust-cargo
+          cache: true
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      # The build stamps its version into dist/version.txt: the app's own, not the server's.
+      - name: Release version
+        run: echo "PARLA_WEB_VERSION=$(tr -d '[:space:]' < apps/web/version.txt)" >> "$GITHUB_ENV"
+      - name: Build the browser app
+        run: mise run web:build
+      # Packs the app like a web release does; only its SBOM is kept for the server archive.
+      - name: SBOM of the browser app
+        env:
+          PARLA_WEB_RELEASE_OUT: ${{ github.workspace }}/target/server-web
+        run: mise run release:web
+      - name: Hand over the app
+        run: |
+          mkdir -p web-handoff
+          cp -R apps/web/dist web-handoff/dist
+          cp target/server-web/parla-web-*.cdx.json web-handoff/parla-web.cdx.json
+      - name: Upload browser app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-server-web
+          retention-days: 7
+          path: web-handoff
+
   build:
     name: build (${{ matrix.target }})
-    needs: guest-page
+    needs: [guest-page, web]
     strategy:
       fail-fast: false
       matrix:
@@ -97,10 +144,23 @@ jobs:
         with:
           name: release-server-guest-page
           path: apps/server/guest-page/dist
+      - name: Download browser app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-server-web
+          path: web-handoff
+      # release.sh fails without the app (PARLA_RELEASE_BUILD=1 makes build.rs fail too).
       - name: Build server
         env:
           TARGET: ${{ matrix.target }}
+          PARLA_WEB_DIST: ${{ github.workspace }}/web-handoff/dist
+          PARLA_WEB_SBOM: ${{ github.workspace }}/web-handoff/parla-web.cdx.json
         run: mise run release:server -- "$TARGET"
+      # Offline: runs the built binary on loopback and asks for the app.
+      - name: Check the archive serves the browser app
+        env:
+          TARGET: ${{ matrix.target }}
+        run: mise run release:server-smoke -- apps/server/target/release-assets/parla-server-*-"$TARGET".tar.gz
       - name: Upload server build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

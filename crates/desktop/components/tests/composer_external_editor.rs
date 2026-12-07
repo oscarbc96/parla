@@ -372,7 +372,7 @@ fn a_real_editor_process_edits_the_file(cx: &mut TestAppContext) {
         cx,
         r#"{"composer":{"external_editor":"sh -c 'printf \"%s\" \"edited by sh\" > \"$0\"'"}}"#,
     );
-    let mut h = EditorHost::system();
+    let mut h = EditorHost::system().expect("the native build has a cache or temp folder");
     h.dir = root.path().to_path_buf();
     let (v, _ev, vcx) = setup(cx, h);
     vcx.simulate_input("before");
@@ -732,4 +732,43 @@ fn discarding_the_draft_ends_the_editor_session(cx: &mut TestAppContext) {
     wait_a_little(vcx);
     assert_eq!(text(&v, vcx), "");
     assert!(late.borrow().is_empty());
+}
+
+#[gpui::test]
+fn without_an_editor_host_there_is_no_button_and_no_editor_starts(cx: &mut TestAppContext) {
+    // The browser app: no filesystem to write the draft to.
+    let root = tempfile::tempdir().unwrap();
+    let (h, seen) = host(root.path(), &[], Some("edited"), None);
+    let (v, _ev, vcx) = setup(cx, h);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-open-in-editor").is_some());
+    vcx.update(|_, cx| cx.set_global(components::external_editor::NoEditorHost));
+    vcx.simulate_input("draft");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("composer-open-in-editor").is_none(),
+        "a dead button is not drawn"
+    );
+    v.update(vcx, |c, cx| c.open_in_editor(cx));
+    vcx.run_until_parked();
+    assert!(!editing(&v, vcx));
+    assert!(seen.lock().unwrap().spawns.is_empty());
+    assert_eq!(text(&v, vcx), "draft");
+}
+
+#[test]
+fn the_editor_folder_never_asks_for_a_temp_dir_it_does_not_have() {
+    use components::external_editor::editor_dir_in;
+    use std::path::PathBuf;
+    assert_eq!(editor_dir_in(None, None), None);
+    let boom: &dyn Fn() -> PathBuf = &|| panic!("temp_dir is only the fallback");
+    assert_eq!(
+        editor_dir_in(Some(PathBuf::from("/c")), Some(boom)),
+        Some(PathBuf::from("/c/parla/editor"))
+    );
+    let temp: &dyn Fn() -> PathBuf = &|| PathBuf::from("/t");
+    assert_eq!(
+        editor_dir_in(None, Some(temp)),
+        Some(PathBuf::from("/t/parla/editor"))
+    );
 }

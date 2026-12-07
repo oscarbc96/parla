@@ -203,6 +203,11 @@ async fn a_channel_the_provider_still_has_is_kept_when_the_listing_lacks_it(
     settle_until(cx, |cx| {
         s1.read_with(cx, |s, _| s.state().conversations.len() == 2)
     });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
     drop(s1);
     db.shutdown();
     e.provider.hide_from_bootstrap(cid("C2"));
@@ -248,6 +253,11 @@ async fn a_gone_channel_with_an_unsent_message_is_kept(cx: &mut TestAppContext) 
     settle_until(cx, |_| {
         store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
     });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
     drop(s1);
     db.shutdown();
     e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
@@ -255,6 +265,11 @@ async fn a_gone_channel_with_an_unsent_message_is_kept(cx: &mut TestAppContext) 
     e.provider.add_member(member("u1", "Me"));
     let db = sqlite(&e);
     let s2 = start(cx, &e, &db);
+    // The bootstrap (which leaves C2 out) must have landed, or the check
+    // below passes before the removal could have happened.
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.sync_progress().directory.is_some())
+    });
     settle(cx);
     s2.read_with(cx, |s, _| {
         assert!(s.state().conversations.contains_key(&cid("C2")))
@@ -292,6 +307,11 @@ async fn removing_two_adjacent_channels_never_opens_the_other_removed_one(cx: &m
     let s1 = start(cx, &e, &db);
     settle_until(cx, |cx| {
         s1.read_with(cx, |s, _| s.state().conversations.len() == 4)
+    });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 4)
     });
     drop(s1);
     db.shutdown();
@@ -347,6 +367,11 @@ async fn a_gone_channel_with_a_saved_draft_is_kept(cx: &mut TestAppContext) {
     settle_until(cx, |_| {
         store_read(block(db.drafts(&ws()))).is_some_and(|d| d.len() == 1)
     });
+    // The bootstrap's conversations reach the disk through the persist queue,
+    // apart from the state: wait for the rows before the restart.
+    settle_until(cx, |_| {
+        store_read(block(db.conversations(&ws()))).is_some_and(|c| c.len() == 2)
+    });
     drop(s1);
     db.shutdown();
     e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
@@ -354,6 +379,11 @@ async fn a_gone_channel_with_a_saved_draft_is_kept(cx: &mut TestAppContext) {
     e.provider.add_member(member("u1", "Me"));
     let db = sqlite(&e);
     let s2 = start(cx, &e, &db);
+    // The bootstrap (which leaves C2 out) must have landed, or the check
+    // below passes before the removal could have happened.
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.sync_progress().directory.is_some())
+    });
     settle(cx);
     s2.read_with(cx, |s, _| {
         assert!(s.state().conversations.contains_key(&cid("C2")))
@@ -1291,6 +1321,9 @@ async fn outbox_writes_land_in_order_so_a_sent_message_leaves_no_row(cx: &mut Te
     let e = env();
     let db = sqlite(&e);
     let s = start(cx, &e, &db);
+    // The ledger turns loaded once the outbox read has been applied.
+    let ledger = parla::send_ledger::SendLedger::default();
+    s.update(cx, |s, _| s.set_send_ledger(ledger.clone()));
     e.provider
         .push(ProviderEvent::Connected { reconnect: false });
     settle(cx);
@@ -1300,12 +1333,70 @@ async fn outbox_writes_land_in_order_so_a_sent_message_leaves_no_row(cx: &mut Te
             s.send(cid("C1"), format!("m{i}"), cx);
         }
     });
-    settle_until(cx, |_| send_calls(&e) >= 20);
-    settle(cx);
-    s.read_with(cx, |s, _| assert!(s.state().outbox().is_empty()));
+    // Bootstrap (and with it the outbox load) may land before or after the
+    // sends: wait for it, then for every send to settle.
+    settle_until(cx, |cx| {
+        send_calls(&e) >= 20
+            && ledger.is_loaded(&ws())
+            && s.read_with(cx, |s, _| s.state().outbox().is_empty())
+    });
     // Put then Remove must reach the disk in that order for every message.
+    // Every outbox write is queued ahead of this draft on the session's one
+    // ordered queue, so once the draft is stored the writer has run them all;
+    // checking the table before that would pass without any Put committed.
+    let key = DraftKey {
+        conversation: cid("C1"),
+        thread: None,
+    };
+    s.update(cx, |s, cx| s.set_draft(key, "barrier", cx));
+    settle_until(cx, |_| {
+        store_read(block(db.drafts(&ws()))).is_some_and(|d| d.len() == 1)
+    });
+    let rows = store_read(block(db.outbox(&ws()))).unwrap();
+    assert!(rows.is_empty(), "rows left on disk: {}", rows.len());
+    // The load's read came after the sends: it must not have brought one back.
+    assert_eq!(send_calls(&e), 20, "each message is sent exactly once");
+    s.read_with(cx, |s, _| assert!(s.state().outbox().is_empty()));
+}
+
+/// The store reads on its own threads, so the read that loads the outbox can
+/// still return the row of a send that settled meanwhile (its `Remove` queued
+/// or not yet committed). The send must not go out a second time, nor come
+/// back as a "may have been sent" row. Here the stale row is put back by hand
+/// after the session removed it, which is what that read sees.
+#[gpui::test]
+async fn a_send_settled_before_the_outbox_loads_is_not_resurrected_by_the_load(
+    cx: &mut TestAppContext,
+) {
+    let e = env();
+    let db = sqlite(&e);
+    e.provider.hold(Op::Bootstrap);
+    let s = start(cx, &e, &db);
+    let ledger = parla::send_ledger::SendLedger::default();
+    s.update(cx, |s, _| s.set_send_ledger(ledger.clone()));
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: false });
+    settle(cx);
+    s.update(cx, |s, cx| {
+        s.open(cid("C1"), cx);
+        s.send(cid("C1"), "once".to_string(), cx);
+    });
+    let stale = s.read_with(cx, |s, _| s.state().outbox().first().cloned());
+    let stale = stale.expect("the send is in the outbox");
+    settle_until(cx, |cx| {
+        send_calls(&e) == 1 && s.read_with(cx, |s, _| s.state().outbox().is_empty())
+    });
+    // The row is gone from the disk too; then the stale read brings it back.
     settle_until(cx, |_| {
         store_read(block(db.outbox(&ws()))).is_some_and(|o| o.is_empty())
+    });
+    block(db.outbox_put(&ws(), stale)).unwrap();
+    e.provider.release();
+    // The load's read has been applied: only now can it have resurrected it.
+    settle_until(cx, |_| ledger.is_loaded(&ws()));
+    assert_eq!(send_calls(&e), 1, "sent again by the load");
+    s.read_with(cx, |s, _| {
+        assert!(s.state().outbox().is_empty(), "brought back by the load");
     });
 }
 

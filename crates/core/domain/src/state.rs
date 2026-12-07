@@ -179,6 +179,9 @@ pub struct WorkspaceState {
     /// The outbox items whose `CallSend` has not finished yet, in start
     /// order (at most `MAX_IN_FLIGHT`).
     pub(crate) inflight: Vec<ClientMsgId>,
+    /// The last sends that left the outbox (settled or discarded), so a store
+    /// read that still holds their row cannot bring them back.
+    pub(crate) removed: VecDeque<ClientMsgId>,
     /// The last few sends that settled (by echo or answer): a duplicate echo
     /// of one must not be taken for the echo of the send now in flight.
     pub(crate) settled: VecDeque<MessageId>,
@@ -292,6 +295,7 @@ impl WorkspaceState {
             sched: SchedBook::default(),
             outbox: Vec::new(),
             inflight: Vec::new(),
+            removed: VecDeque::new(),
             settled: VecDeque::new(),
             focus: None,
             unread_hold: HashSet::new(),

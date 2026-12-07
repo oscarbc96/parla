@@ -163,15 +163,19 @@ fn main() {
         // Files pasted or recorded in an earlier run were never uploaded; nothing
         // can be staged yet, so everything in the folder is orphaned.
         cx.background_executor()
-            .spawn(async { components::upload::sweep_orphans(&components::upload::uploads_dir()) })
+            .spawn(async {
+                if let Some(dir) = components::upload::uploads_dir() {
+                    components::upload::sweep_orphans(&dir)
+                }
+            })
             .detach();
         // Copies opened in an editor ("Open in editor") live only while their
         // session or viewer does: any still here were left by an earlier run.
         cx.background_executor()
             .spawn(async {
-                components::external_editor::sweep_leftovers(
-                    &components::external_editor::editor_dir(),
-                )
+                if let Some(dir) = components::external_editor::editor_dir() {
+                    components::external_editor::sweep_leftovers(&dir)
+                }
             })
             .detach();
         let rt = parla::runtime::init_runtime(cx);

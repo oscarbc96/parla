@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Stamp the shared mobile bridge into both apps so release-please releases them: mobile:bridge-stamp [-- --check]"
+#MISE description="Stamp the shared mobile bridge into both apps so release-please releases them (the stamps workflow runs this on main; not needed in a pull request)"
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 bun scripts/mobile-bridge-stamp.ts "$@"
