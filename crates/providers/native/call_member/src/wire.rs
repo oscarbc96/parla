@@ -35,7 +35,12 @@ pub fn group_id(e2ee: &p::CallE2ee) -> Option<Vec<u8>> {
 
 /// The roster of a call object, as the engine takes it.
 pub fn roster(call: &p::Call) -> Vec<RosterDevice> {
-    call.roster
+    roster_of(&call.roster)
+}
+
+/// A call's roster entries, as the engine takes them.
+pub fn roster_of(entries: &[p::CallRosterEntry]) -> Vec<RosterDevice> {
+    entries
         .iter()
         .map(|r| RosterDevice {
             user: r.user.clone(),
