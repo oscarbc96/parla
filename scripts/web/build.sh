@@ -7,7 +7,8 @@
 # What goes in:
 # - the app, apps/web, built for wasm32-unknown-unknown with the `web-release`
 #   profile and `--locked`;
-# - `wasm-bindgen --target web` glue, then `wasm-opt -Oz` when it is installed;
+# - `wasm-bindgen --target web` glue, then `wasm-opt -Oz` (with local CSE and constant
+#   hoisting, which only shrink the output) when it is installed;
 # - the loader (apps/web/web: index.html, boot.css on top of
 #   docs/design/tokens.css, boot.js) and the Inter faces the canvas text uses.
 # - the call module (apps/web/call, package parla_web_call, its own cargo
@@ -186,8 +187,18 @@ if [ -z "${PARLA_WEB_SKIP_DENY:-}" ]; then
   call_deny
 fi
 
+# Panic locations and assertion messages carry the absolute path of every source
+# file; dropping the build machine's prefixes makes them shorter (and the output
+# the same on every machine). The wasm build only: RUSTFLAGS is set for this one cargo run.
+remap="--remap-path-prefix=$repo="
+for d in "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*; do
+  if [ -d "$d" ]; then remap="$remap --remap-path-prefix=$d="; fi
+done
+rustc_commit=$(rustc -vV | awk '/^commit-hash/ {print $2}')
+if [ -n "$rustc_commit" ]; then remap="$remap --remap-path-prefix=/rustc/$rustc_commit="; fi
+
 say "cargo build ($TARGET, web-release)"
-cargo build --locked --target "$TARGET" -p parla_web --profile web-release
+RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$remap" cargo build --locked --target "$TARGET" -p parla_web --profile web-release
 wasm=$CARGO_TARGET_DIR/$TARGET/web-release/parla_web.wasm
 [ -f "$wasm" ] || die "$wasm was not built"
 
@@ -198,7 +209,8 @@ say "wasm-bindgen"
 wasm-bindgen --target web --no-typescript --out-dir "$work" --out-name parla_web "$wasm"
 if command -v wasm-opt >/dev/null 2>&1; then
   say "wasm-opt -Oz"
-  wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+  wasm-opt -Oz --local-cse --const-hoisting \
+    --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
     --enable-mutable-globals --enable-reference-types --enable-simd \
     "$work/parla_web_bg.wasm" -o "$work/parla_web_bg.opt.wasm"
   mv "$work/parla_web_bg.opt.wasm" "$work/parla_web_bg.wasm"
@@ -301,7 +313,7 @@ done
 # failing the build halfway.
 say "wasm-opt -Oz: the call module and the three workers"
 for f in "$call_work"/bg/*.wasm; do
-  wasm-opt -Oz \
+  wasm-opt -Oz --local-cse --const-hoisting \
     --enable-bulk-memory --enable-bulk-memory-opt --enable-call-indirect-overlong \
     --enable-multivalue --enable-mutable-globals --enable-nontrapping-float-to-int \
     --enable-reference-types --enable-sign-ext \
