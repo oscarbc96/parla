@@ -59,7 +59,7 @@ Static analysis; PR 1.0 turns it into a CI check (`mise run web:check`, a `cargo
 | `parla_call_crypto` | builds | none (has wasm target deps) | none |
 | `domain` | builds, panics at run time | `std::time::Instant::now()` panics on wasm32-unknown-unknown; pulls `settings` | `web_time::Instant` |
 | `store` (trait + `MemoryStore`) | as `domain` | through `domain` and `settings` | none; `MemoryStore` is the phase 1 store |
-| `store_sqlite` | no | sqlcipher, OpenSSL, files | not on the web; IndexedDB `Store` later (phase 5) |
+| `store_sqlite` | no | sqlcipher, OpenSSL, files | not on the web; IndexedDB `Store` later (phase 4) |
 | `settings` | with problems | `notify` PollWatcher thread, `dirs`, `std::fs` | default feature `fs` holds files and watching; web uses a `localStorage` source |
 | `i18n` | with care | `rust-embed` reads disk in debug; `sys-locale` needs `js` | `rust-embed/debug-embed`, `sys-locale/js` on wasm |
 | `themes` | builds | `include_bytes!` fonts add 2 MB | load fonts as fetched assets on wasm |
@@ -79,11 +79,11 @@ apps/web/                     package parla_web (MPL-2.0, root workspace member)
   web/index.html, web/boot.css  loader shell (CSS variables from docs/design/tokens.css)
   i18n/{en,es,ca}.ftl         namespace "web"
   tests/it.rs
-apps/web/call/                package parla_web_call (phase 4): browser call module
+apps/web/call/                package parla_web_call (phase 2): browser call module
 crates/providers/native/provider   runtime and transport seams; default feature `desktop`
 crates/providers/native/web   `native_web` (new): fetch, WebSocket, timers, spawn_local,
                               redirect sign-in, token store
-crates/providers/native/call_guest  (phase 4) guest flow, webinar and MLS group logic,
+crates/providers/native/call_guest  (phase 2) guest flow, webinar and MLS group logic,
                               moved from apps/server/guest-page/src
 scripts/web/build.sh          bundle build (mise run web:build)
 ```
@@ -91,11 +91,11 @@ scripts/web/build.sh          bundle build (mise run web:build)
 ### 4.1 Web shell (`apps/web`)
 
 - Boot (plain JS) reads its mode from `<meta name="parla-mode">`: `embedded` (server injects its public URL), `site`, or `guest` (`/call/<code>`); handles `/app/callback/` before GPUI starts; then loads the wasm.
-- Guest mode never loads the GPUI module, only the call module (phase 4).
+- Guest mode never loads the GPUI module, only the call module (phase 2).
 - Routing uses the fragment (`/app/#/w/{ws}/c/{conv}`); no server rewrites needed.
 - `WebRoot` is new and lighter than `apps/desktop/src/root_view.rs`, built from `components` (sidebar, rail, header, timeline, message_row, composer, onboarding, sign-in). Shared shell logic moves from `apps/desktop` into `components`, never copied.
 - `domain` state runs on GPUI's foreground executor; provider futures run through `spawn_local`.
-- `MemoryStore` in phases 1 to 4; settings in `localStorage`.
+- `MemoryStore` in phases 1 to 3; settings in `localStorage`.
 - Same tokens, themes and metrics; `mise run lint:design` covers `apps/web`.
 
 ### 4.2 Native provider seams
@@ -125,21 +125,21 @@ scripts/web/build.sh          bundle build (mise run web:build)
 
 - Capability `events_auth_frame`. Without `Authorization` on the upgrade, the first frame must be `{ "type": "auth", "token": "..." }` within 10 s, else close `1008`; bad token closes `4001`/`4003`. Never a token in the URL. Same pattern as the guest socket hello. Handshakes rate-limited per address.
 
-### 5.4 CORS (site copy only, phase 2)
+### 5.4 CORS (site copy only, phase 5)
 
 - Config `web_client.origins`, default empty (Q2). Covers discovery, issuer metadata, token and revocation endpoints, `/v1/*`, file routes; never account pages, authorize, ops. Echo allowed `Origin`, `Vary: Origin`, no credentials, Private Network Access answered. Socket checks `Origin`. One axum layer in `http/cors.rs`.
 
 ### 5.5 Serving the bundle
 
 - Feature `web-client` replaces `guest-page` (alias for one release). `build.rs` embeds `apps/web/dist`.
-- `src/web_client.rs` (generalised from `guest_page.rs`): `/app/`, `/app/callback/`, `/app/assets/*` (hashed, immutable), `/call/<code>` (phase 4).
+- `src/web_client.rs` (generalised from `guest_page.rs`): `/app/`, `/app/callback/`, `/app/assets/*` (hashed, immutable), `/call/<code>` (phase 2).
 - Strict CSP (`script-src 'self' 'wasm-unsafe-eval'`, `frame-ancestors 'none'`, ...), COOP same-origin, no-referrer, nosniff.
 
 ### 5.6 HTTPS
 
 - Served copy: same origin, server TLS. Site copy: https only except loopback; browser trust store decides.
 
-## 6. Site hosting (phase 2)
+## 6. Site hosting (phase 5)
 
 - `mise run web:build` with `PARLA_WEB_MODE=site`; an Astro hook copies `apps/web/dist` into `site/dist/app/`; Pages takes the dist from the latest `web-v*` release asset, verified.
 - GitHub Pages cannot send headers: CSP via `<meta>`, frame-busting in boot. Shared origin `oscarbc96.github.io` is unsuitable for token storage (Q1).
@@ -149,7 +149,7 @@ scripts/web/build.sh          bundle build (mise run web:build)
 - Access token in memory only. Refresh token, when "keep me signed in": IndexedDB, encrypted with a non-extractable WebCrypto key; otherwise `sessionStorage`.
 - Full-page redirect OAuth; PKCE verifier and `state` in `sessionStorage`. Sign-out revokes and clears.
 
-## 8. Guest page absorption (phase 4)
+## 8. Guest page absorption (phase 2)
 
 - `apps/server/guest-page/src/{model,webinar,group,support}.rs` move to `crates/providers/native/call_guest`; `strings.rs` becomes en/es/ca catalogs; videocall glue moves to `apps/web/call`; `guest-page.sh` folds into `scripts/web/build.sh`.
 - Parity gate: `server:guest-page-smoke` and `server:guest-page-interop` pass on the new route; then one PR removes `apps/server/guest-page`.
@@ -164,7 +164,7 @@ Proposed: independent release-please component `web` (`apps/web`, tags `web-vX.Y
 
 ## 11. Tests
 
-- `apps/server/tests/web_client.rs`: redirect rules, `device_kind=web`, discovery, auth frame (success, timeout, bad token, Origin), CSP and assets; CORS in phase 2.
+- `apps/server/tests/web_client.rs`: redirect rules, `device_kind=web`, discovery, auth frame (success, timeout, bad token, Origin), CSP and assets; CORS in phase 5.
 - `native_web`: host tests plus `wasm-bindgen-test` in headless Chromium.
 - `native` provider: existing tests pass unchanged behind `desktop`.
 - `apps/web/tests/it.rs`: router, boot config, address normalisation, view tests with `FakeProvider`; visual baselines light and dark.
@@ -182,7 +182,7 @@ Proposed: independent release-please component `web` (`apps/web`, tags `web-vX.Y
 3. **1.2 `refactor(native)`**: `Runtime` and `EventSocket` seams, desktop unchanged; new `native_web`.
 4. **1.3 `feat(web)`**: `apps/web`: sign in, channel list, live history, send a message; en/es/ca; docs; perf; smoke. Server-served copy only.
 
-**Later:** phase 2 site copy (CORS, origins, PNA, persistent tokens, Pages, `release-web.yml`; blocked on Q1, Q2); phase 3 messaging parity plus accessibility bridge; phase 4 calls and guest page removal; phase 5 IndexedDB store, Web Push, several servers.
+**Later:** phase 2 calls and guest page removal; phase 3 messaging parity plus accessibility bridge; phase 4 IndexedDB store, Web Push, several servers; phase 5 site copy (CORS, origins, PNA, persistent tokens, Pages; blocked on Q1, Q2). `release-web.yml` ships ahead of the phases, with the first `web-v` release. Order changed by the owner on 2026-12-07: calls moved up, the site copy moved last.
 
 ## 13. Risks
 
@@ -193,7 +193,7 @@ Proposed: independent release-please component `web` (`apps/web`, tags `web-vX.Y
 
 ## 14. Owner decisions (2026-12-06)
 
-- Q1: the site copy lives on a dedicated custom domain; phase 2 waits for it.
+- Q1: the site copy lives on a dedicated custom domain; phase 5 waits for it.
 - Q4: independent `web` release component, tags `web-vX.Y.Z`.
 - Q5: `apps/web` and code moved out of the guest page are MPL-2.0.
 
