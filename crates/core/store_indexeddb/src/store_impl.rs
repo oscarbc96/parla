@@ -595,7 +595,9 @@ impl Inner {
     }
 
     /// Messages in time order (newest first unless `oldest`), at most
-    /// [`SEARCH_SCAN_MAX`] looked at in all, each kept when `keep` returns a
+    /// [`SEARCH_SCAN_MAX`] looked at per attempt (a cut token walk is
+    /// followed by one plain scan with its own budget, so at most twice in
+    /// all), each kept when `keep` returns a
     /// score. Rows past the scan budget are not returned: with several
     /// conversation filters the walks share the budget, so the result is cut
     /// at the earliest point a walk stopped at, and what is returned is a
@@ -620,24 +622,31 @@ impl Inner {
         let r = async {
             let store = tx.store("messages")?;
             let keep: Keep = Rc::new(RefCell::new(keep));
-            let mut token = token;
-            loop {
-                let (out, cut) = self
-                    .walk_messages(&store, ws, q, oldest, caps, token.clone(), keep.clone())
-                    .await?;
-                // A token walk cut by the budget is not complete where the
-                // old walk would be: a prefix walk reads tokens, not time, and
-                // a conversation filter hides rows among the token's. Rerun
-                // as the plain bounded scan, in the same transaction, so the
-                // answer is never worse than the scan's.
-                let plain = token
-                    .as_ref()
-                    .is_some_and(|t| t.1 || !q.conversations.is_empty());
-                if cut && plain {
-                    token = None;
-                    continue;
-                }
+            let first = token.clone();
+            let (out, cut) = self
+                .walk_messages(&store, ws, q, oldest, caps, token, keep.clone())
+                .await?;
+            // A token walk cut by the budget can be thinner than the old
+            // plain scan (a prefix walk reads tokens, not time; a conversation
+            // filter hides rows among the token's; an exact token can be
+            // common). Rerun once as the plain bounded scan, in the same
+            // transaction, so the answer is never worse than the scan's. So a
+            // search looks at most twice the budget: one attempt per walk,
+            // and at most one fallback.
+            let Some(t) = first.filter(|_| cut) else {
                 return Ok(out);
+            };
+            let (plain, _) = self
+                .walk_messages(&store, ws, q, oldest, caps, None, keep)
+                .await?;
+            // An exact walk without a conversation filter returns a true
+            // prefix, so keep it when it is longer (rows only the token walk
+            // can reach, such as old unindexed ones). A prefix walk or a
+            // filtered one is not in time order: the scan answers.
+            if !t.1 && q.conversations.is_empty() && out.len() > plain.len() {
+                Ok(out)
+            } else {
+                Ok(plain)
             }
         }
         .await;

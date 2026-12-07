@@ -201,12 +201,17 @@ fn msgs(conv: &str, from: u32, n: u32, text: &str) -> PersistOp {
 async fn a_prefix_search_over_more_rows_than_the_budget_returns_the_newest() {
     let name = unique_name("idx-prefix-newest");
     let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
-    s.apply(&ws(), msgs("c", 1_000, 100, "alpha"))
+    // Older rows under `azure`, newer under `alpha`: a walk that reads the
+    // tokens backwards meets `azure` first and would return the wrong rows.
+    s.apply(&ws(), msgs("c", 1_000, 100, "azure"))
+        .await
+        .unwrap();
+    s.apply(&ws(), msgs("c", 2_000, 100, "alpha"))
         .await
         .unwrap();
     s.set_search_scan_max(24);
     let got = ids(&s, &query("a*"), 5).await;
-    let want: Vec<_> = (1_095..=1_099)
+    let want: Vec<_> = (2_095..=2_099)
         .rev()
         .map(|t| id("c", &format!("{t}.000000")))
         .collect();
@@ -229,7 +234,14 @@ async fn a_row_under_several_prefix_tokens_is_returned_once() {
     s.apply(&ws(), put("c", "1.000000", "alpha alps alder"))
         .await
         .unwrap();
-    assert_eq!(ids(&s, &query("al*"), 10).await, vec![id("c", "1.000000")]);
+    s.apply(&ws(), put("c", "2.000000", "alpha")).await.unwrap();
+    // Five index entries, two rows (relevance order: the row with three
+    // matching words first): the budget is charged per row.
+    s.set_search_scan_max(2);
+    assert_eq!(
+        ids(&s, &query("al*"), 10).await,
+        vec![id("c", "1.000000"), id("c", "2.000000")]
+    );
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
 }
@@ -382,6 +394,54 @@ async fn token_and_unindexed_hits_merge_in_time_order_under_a_budget_cut() {
         ids(&s, &q, 10).await,
         order(&["3", "5", "1000000150", "1000000160"])
     );
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn a_cut_token_and_unindexed_walk_returns_a_hole_free_prefix_in_both_orders() {
+    let name = unique_name("idx-merge-cut");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), chatter("busy", 1_000_000_000, 100))
+        .await
+        .unwrap();
+    // Thirty needles before the window: all unindexed.
+    s.apply(&ws(), msgs("c", 1, 30, "needle")).await.unwrap();
+    assert_eq!(count(&s, "unindexed").await, 30.0);
+    s.set_search_scan_max(12);
+    let order = |ts: std::ops::RangeInclusive<u32>| {
+        ts.map(|t| id("c", &format!("{t}.000000")))
+            .collect::<Vec<_>>()
+    };
+    let mut q = query("needle");
+    let want: Vec<_> = (21..=30)
+        .rev()
+        .map(|t| id("c", &format!("{t}.000000")))
+        .collect();
+    assert_eq!(ids(&s, &q, 10).await, want);
+    q.sort = SearchSort::Oldest;
+    assert_eq!(ids(&s, &q, 10).await, order(1..=10));
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn a_cut_exact_search_is_never_thinner_than_the_plain_scan() {
+    let name = unique_name("idx-exact-cut");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    // A common word in many indexed rows and many older unindexed ones.
+    s.apply(&ws(), msgs("c", 1, 40, "common")).await.unwrap();
+    s.apply(&ws(), msgs("c", 1_000_000_000, 100, "common"))
+        .await
+        .unwrap();
+    // The plain scan, budget 30, reaches the 30 newest rows.
+    s.set_search_scan_max(30);
+    let got = ids(&s, &query("common"), 50).await;
+    let want: Vec<_> = (1_000_000_070..1_000_000_100)
+        .rev()
+        .map(|t| id("c", &format!("{t}.000000")))
+        .collect();
+    assert_eq!(got, want);
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
 }

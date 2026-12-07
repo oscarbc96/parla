@@ -106,16 +106,19 @@ no factory) maps to a distinct `Other(UNAVAILABLE)` error (`is_unavailable`);
   by the retention the store has. Why a year: the newest year is what a search
   is almost always for, and the entries of an active workspace stay a small
   multiple of its text.
-- A search looks at most `SEARCH_SCAN_MAX` (20 000) index entries or rows in
-  all (the candidates, then the unindexed rows, or, with no text, the rows in
-  time order). Results beyond that budget are not returned. A time-ordered
+- A search looks at most `SEARCH_SCAN_MAX` (20 000) index entries or rows per
+  attempt (the candidates, then the unindexed rows, or, with no text, the rows
+  in time order), and at most two attempts: the token walk and, when it is
+  cut, one plain-scan fallback with a fresh budget (so 40 000 in the worst
+  case). Results beyond that budget are not returned. A time-ordered
   exact-token result with a budget cut is a prefix of the full answer in the
   requested order (the walks are merged in time order and cut at the frontier
   of the shortest one). A prefix walk keeps a bounded buffer of the best rows
-  it met; when the walk hits the budget, and when a conversation filter with
-  text has its token walk cut, the search falls back, in the same transaction,
-  to the plain scan (the conversation's own rows, or the time-ordered rows),
-  so such a search is never worse than the scan before the index. A search
+  it met. Whenever a token walk (exact, prefix, or with a conversation filter)
+  hits the budget, the search falls back, in the same transaction, to the
+  plain scan (the conversation's own rows, or the time-ordered rows), so such
+  a search is never thinner than the scan before the index (an exact walk that
+  is cut keeps its own, time-ordered prefix when it is longer than the scan's). A search
   with no text, and a conversation filter without text, scan as before.
 - Schema version 2 adds the two indexes and marks every existing row that has
   no `tok` as `ux` (a cursor in the upgrade transaction), so rows written
