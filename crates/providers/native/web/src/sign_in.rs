@@ -178,7 +178,7 @@ impl WebSignIn {
             .await?
             .ok_or(FlowError::NoWorkspace)?;
         self.secrets
-            .save(&who.workspace, &native::encode_tokens(&tokens))
+            .save_signed_in(&who.workspace, &native::encode_tokens(&tokens))
             .await
             .map_err(|_| FlowError::Save)?;
         let row = WebAccount {

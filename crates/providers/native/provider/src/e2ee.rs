@@ -431,8 +431,8 @@ pub fn key_entry(ws: &WorkspaceKey) -> WorkspaceKey {
 
 impl IdentityStore {
     /// This device's key: the stored one for `device`, else a new one (kept
-    /// when there is a store, and used for this session even when the store
-    /// cannot keep it).
+    /// when there is a store; a store that cannot keep it fails the join, as a
+    /// new key at each start would meet the server's 409).
     pub async fn load_or_create(&self, device: &str) -> Result<Zeroizing<[u8; 32]>, ProviderError> {
         if let Some((store, ws)) = &self.secrets
             && let Ok(Some(bytes)) = store.load(ws).await
@@ -458,10 +458,7 @@ impl IdentityStore {
             let json = serde_json::to_vec(&stored).map(Zeroizing::new);
             stored.seed.zeroize();
             let json = json.map_err(|e| ProviderError::Other(e.to_string()))?;
-            if store.save(ws, &json).await.is_err() {
-                // The key lasts for this session; the next one makes another.
-                log::warn!("native calls: the call identity key could not be kept");
-            }
+            store.save(ws, &json).await.map_err(ProviderError::Other)?;
         }
         Ok(key)
     }

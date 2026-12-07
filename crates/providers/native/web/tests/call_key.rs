@@ -155,12 +155,21 @@ async fn no_seed_is_made_after_a_wipe_until_the_next_sign_in() {
     let secrets = WebSecrets::new(kv.clone());
     secrets.save(&ws, &tokens()).await.unwrap();
     secrets.delete(&ws).await.unwrap();
-    // A join in flight asks for the key after the wipe: it gets one for the
-    // session, and nothing is kept.
-    let _ = identity_of(&secrets, &ws)
-        .load_or_create("d1")
-        .await
-        .unwrap();
+    // A join in flight asks for the key after the wipe: refused, nothing kept.
+    assert!(
+        identity_of(&secrets, &ws)
+            .load_or_create("d1")
+            .await
+            .is_err()
+    );
+    // A token refresh save is not a sign-in: still refused.
+    secrets.save(&ws, &tokens()).await.unwrap();
+    assert!(
+        identity_of(&secrets, &ws)
+            .load_or_create("d1")
+            .await
+            .is_err()
+    );
     assert!(
         secrets
             .call_keys()
@@ -170,7 +179,7 @@ async fn no_seed_is_made_after_a_wipe_until_the_next_sign_in() {
             .is_none()
     );
     // The next sign-in lets a seed be kept again.
-    secrets.save(&ws, &tokens()).await.unwrap();
+    secrets.save_signed_in(&ws, &tokens()).await.unwrap();
     let a = identity_of(&secrets, &ws)
         .load_or_create("d1")
         .await
@@ -183,15 +192,32 @@ async fn no_seed_is_made_after_a_wipe_until_the_next_sign_in() {
 }
 
 #[tokio::test]
-async fn a_store_that_cannot_write_still_gives_a_key_for_the_session() {
+async fn a_store_that_cannot_write_keeps_one_key_for_the_session() {
     let kv = Arc::new(FlakyKv::default());
     kv.broken.store(true, std::sync::atomic::Ordering::SeqCst);
     let ws = WorkspaceKey::new("native", "w1");
     let secrets = WebSecrets::new(kv.clone());
-    secrets.save(&ws, &tokens()).await.unwrap_err();
-    let keys: Arc<dyn native::SecretStore> = Arc::new(secrets.call_keys());
-    let store = IdentityStore {
-        secrets: Some((keys, call_key_entry(&ws))),
-    };
-    assert!(store.load_or_create("d1").await.is_ok());
+    let first = identity_of(&secrets, &ws)
+        .load_or_create("d1")
+        .await
+        .unwrap();
+    let again = identity_of(&secrets, &ws)
+        .load_or_create("d1")
+        .await
+        .unwrap();
+    assert_eq!(*first, *again, "the same key for the whole session");
+    assert!(
+        kv.get("parla.native.callkey.native.w1#call-identity")
+            .is_none()
+    );
+    // A sign-out forgets it.
+    secrets.delete(&ws).await.unwrap();
+    assert!(
+        secrets
+            .call_keys()
+            .load(&call_key_entry(&ws))
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
