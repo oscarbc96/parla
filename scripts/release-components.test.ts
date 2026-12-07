@@ -670,6 +670,8 @@ describe("web release", () => {
     // Only the release files: ci.yml's web-build already builds the wasm on every crate PR.
     expect(wf.on.pull_request.paths).toEqual([
       ".github/workflows/release-web.yml",
+      ".github/workflows/web-dist.yml",
+      ".github/actions/setup/**",
       "scripts/web/release.sh",
       "scripts/web/merge-sbom.ts",
       "mise-tasks/release/version-check",
@@ -677,16 +679,23 @@ describe("web release", () => {
       "apps/web/version.txt",
       "apps/web/CHANGELOG.md",
     ]);
+    // The tag check, then the build in web-dist.yml (shared with release-server.yml): no secrets, no environment.
+    const check = wf.jobs.check;
+    expect(check.permissions).toEqual({ contents: "read" });
+    expect(check.steps.find((s: any) => s.run?.includes("release:version-check")).run).toContain('mise run release:version-check -- "$TAG"');
+    expect(check.steps.find((s: any) => s.run?.includes("release:version-check")).if).toBe("startsWith(github.ref, 'refs/tags/web-v')");
     const build = wf.jobs.build;
-    expect(build.environment).toBeUndefined();
+    expect(build.needs).toBe("check");
+    expect(build.uses).toBe("./.github/workflows/web-dist.yml");
+    expect(build.with).toEqual({ artifact: "release-web" });
     expect(build.permissions).toEqual({ contents: "read" });
-    const runs = build.steps.map((s: any) => s.run ?? "").join("\n");
+    expect(build.environment).toBeUndefined();
+    const dist = Bun.YAML.parse(workflow("web-dist.yml")) as any;
+    const runs = dist.jobs.build.steps.map((s: any) => s.run ?? "").join("\n");
     expect(runs).toContain("mise run web:build");
-    expect(runs).toContain('mise run release:version-check -- "$TAG"');
-    expect(build.steps.find((s: any) => s.run?.includes("release:version-check")).if).toBe("startsWith(github.ref, 'refs/tags/web-v')");
     expect(runs).toContain("mise run release:web");
     expect(JSON.stringify(build)).not.toContain("secrets.");
-    expect(JSON.stringify(build)).not.toContain("gh release");
+    expect(JSON.stringify(dist)).not.toContain("gh release");
     const publish = wf.jobs.publish;
     expect(publish.needs).toBe("build");
     expect(publish.if).toBe("startsWith(github.ref, 'refs/tags/web-v')");
@@ -699,18 +708,20 @@ describe("web release", () => {
     expect(text).toContain("--clobber");
     expect(text).toContain('gh release edit "$TAG" --draft=false --latest=false');
     // Pinned by SHA, no credentials left in the checkout, no expression inside a run script.
-    for (const job of Object.values<any>(wf.jobs)) {
-      for (const st of job.steps) {
-        if (st.uses) expect(st.uses, st.uses).toMatch(/@[0-9a-f]{40}$/);
-        if (st.uses?.startsWith("actions/checkout")) expect(st.with["persist-credentials"]).toBe(false);
-        if (st.run) expect(st.run, st.run).not.toContain("${{");
+    for (const w of [wf, dist]) {
+      for (const job of Object.values<any>(w.jobs)) {
+        for (const st of job.steps ?? []) {
+          if (st.uses && !st.uses.startsWith("./")) expect(st.uses, st.uses).toMatch(/@[0-9a-f]{40}$/);
+          if (st.uses?.startsWith("actions/checkout")) expect(st.with["persist-credentials"]).toBe(false);
+          if (st.run) expect(st.run, st.run).not.toContain("${{");
+        }
       }
     }
   });
   test("the release-web.yml actions are the same pinned versions release-server.yml uses", () => {
     const pins = (t: string) => new Set(t.match(/uses: \S+@[0-9a-f]{40} # \S+/g));
     const server = pins(workflow("release-server.yml"));
-    for (const u of pins(workflow("release-web.yml"))) expect(server.has(u), u).toBe(true);
+    for (const f of ["release-web.yml", "web-dist.yml"]) for (const u of pins(workflow(f))) expect(server.has(u) || pins(workflow("web-dist.yml")).has(u), u).toBe(true);
   });
   test("version-check accepts web-v<version> only against apps/web/version.txt", () => {
     const dir = mkdtempSync(join(tmpdir(), "version-check-web-"));
@@ -733,6 +744,7 @@ describe("web release", () => {
     // Unchanged names: the workflows and the server release read this one file.
     expect(sh).toContain('"$out/$base.cdx.json"');
     expect(workflow("release-web.yml")).toContain("parla-web-${{ env.VERSION }}.cdx.json");
+    expect(workflow("web-dist.yml")).toContain("parla-web-*.cdx.json");
   });
   test("release:web packs apps/web/dist reproducibly: sorted, fixed mtime, owner 0, only the dist and the licence", () => {
     const dir = mkdtempSync(join(tmpdir(), "release-web-"));
@@ -816,7 +828,7 @@ describe("server release", () => {
     expect(server["changelog-path"]).toBe("CHANGELOG.md");
     expect(server["initial-version"]).toBe("0.0.1");
     expect(existsSync(join(root, SERVER_APP, "CHANGELOG.md"))).toBe(true);
-    expect(read(join(SERVER_APP, "version.txt")).trim()).toBe(server["initial-version"]);
+    expect(read(join(SERVER_APP, "version.txt")).trim()).toBe(manifest[SERVER_APP] ?? server["initial-version"]);
   });
   test("has no additional-paths (release-please ignores it): a stamp file under the package carries the inputs, written on main by the stamps workflow", () => {
     expect(server["additional-paths"]).toBeUndefined();
@@ -897,12 +909,18 @@ describe("server release", () => {
       const web = wf.jobs.web;
       expect(web.environment).toBeUndefined();
       expect(web.permissions).toEqual({ contents: "read" });
-      expect(web.steps[0].with.ref).toBe("${{ github.ref }}");
-      expect(runs(web)).toContain("mise run web:build");
-      expect(runs(web)).toContain("mise run release:web");
+      expect(web.uses).toBe("./.github/workflows/web-dist.yml");
+      expect(web.with).toEqual({ artifact: "release-server-web", embed: true });
+      const dist = Bun.YAML.parse(workflow("web-dist.yml")) as any;
+      expect(dist.jobs.build.steps[0].with.ref).toBe("${{ github.ref }}");
+      expect(runs(dist.jobs.build)).toContain("mise run web:build");
+      expect(runs(dist.jobs.build)).toContain("mise run release:web");
+      // The embed layout the build jobs read: dist/ and parla-web.cdx.json.
+      expect(runs(dist.jobs.build)).toContain("web-out/dist");
+      expect(runs(dist.jobs.build)).toContain("web-out/parla-web.cdx.json");
       expect(JSON.stringify(web)).not.toContain("secrets.");
-      const up = web.steps.find((s: any) => s.uses?.startsWith("actions/upload-artifact"));
-      expect(up.with.name).toBe("release-server-web");
+      const up = dist.jobs.build.steps.find((s: any) => s.uses?.startsWith("actions/upload-artifact"));
+      expect(up.with.name).toBe("${{ inputs.artifact }}");
       // The publish job downloads only the per-target artifacts.
       expect("release-server-web").not.toMatch(/^release-server-.*-linux-gnu$/);
       expect(wf.jobs.build.needs).toBe("web");
@@ -921,7 +939,7 @@ describe("server release", () => {
       expect(names.indexOf("Check the archive serves the browser app")).toBeLessThan(names.indexOf("Upload server build"));
       expect(runs(build)).toContain("mise run release:server-smoke -- ");
       for (const job of Object.values<any>(wf.jobs))
-        for (const st of job.steps) {
+        for (const st of job.steps ?? []) {
           if (st.uses) expect(st.uses, st.uses).toMatch(/@[0-9a-f]{40}$/);
           if (st.run) expect(st.run, st.run).not.toContain("${{");
         }
@@ -931,7 +949,9 @@ describe("server release", () => {
       expect(paths).toContain("scripts/server/release-smoke.sh");
       expect(paths).toContain("scripts/server/release.sh");
       expect(paths).toContain("apps/server/**");
-      for (const p of ["apps/web/**", "scripts/web/**", "crates/providers/native/call_guest/**", "mise.toml"]) expect(paths).toContain(p);
+      // No other pull request job embeds the browser app into the server or runs the server smoke.
+      for (const p of ["apps/web/**", "scripts/web/**", ".github/workflows/web-dist.yml", ".github/actions/setup/**", "crates/providers/native/call_guest/**", "mise.toml"])
+        expect(paths).toContain(p);
     });
     test("a web-only change does not re-release the server: the stamp does not cover apps/web", () => {
       const dirs = inputDirs();

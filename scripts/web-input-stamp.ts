@@ -25,11 +25,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { rejectUnknownFlags } from "./lib";
+import { WEB_STAMP } from "./stamp-files";
 import { hashFiles, pathDeps, tracked, workspacePaths } from "./server-input-stamp";
 
 const ROOT = join(import.meta.dir, "..");
 export const APP = "apps/web";
-export const STAMP = `${APP}/inputs.sha256`;
+export const STAMP = WEB_STAMP;
 const PACKAGE = "parla_web";
 /** The call module: its own cargo workspace under the app, with path dependencies of its own. */
 const CALL = `${APP}/call`;

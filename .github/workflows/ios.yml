@@ -6,15 +6,13 @@ on:
   pull_request:
     paths:
       - "apps/ios/**"
+      - "!apps/ios/bridge.sha256"
       - "crates/mobile/ffi/**"
       - "crates/core/settings/**"
       - "crates/core/i18n/**"
       - "assets/settings/default.json"
       - "assets/settings/initial_user_settings.jsonc"
       - "i18n/locales.toml"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "mise.toml"
       - "mise-tasks/mobile/ios*"
       - "mise-tasks/mobile/check"
       - "mise-tasks/mobile/test"
@@ -25,6 +23,7 @@ on:
     branches: [main]
     paths:
       - "apps/ios/**"
+      - "!apps/ios/bridge.sha256"
       - "crates/mobile/ffi/**"
       - "crates/core/settings/**"
       - "crates/core/i18n/**"

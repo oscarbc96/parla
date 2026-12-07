@@ -38,6 +38,12 @@ inputs:
       Cargo.lock. Only the web-build job needs it; other jobs leave it off so
       their cache entries stay the same.
     default: "false"
+  rust-cache-server:
+    description: >-
+      Also cache the server workspace (apps/server, its own Cargo.lock, built
+      into apps/server/target), keyed by that lock. Only the server job needs
+      it; other jobs leave it off so their cache entries stay the same.
+    default: "false"
   vulkan:
     description: >-
       Install Mesa's software Vulkan driver (lavapipe), for the headless
@@ -218,6 +224,17 @@ runs:
       with:
         shared-key: ${{ inputs.rust-cache-key }}-call
         workspaces: apps/web/call -> ../../../target/web-call-wasm
+        cache-bin: "false"
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}
+    # The server is its own workspace (apps/server, own Cargo.lock) and builds
+    # into apps/server/target, which the root entry above never covers: a
+    # third entry keyed by that lock. Same save rule as above.
+    - name: Cache Cargo (server)
+      if: inputs.rust == 'true' && inputs.rust-cache-server == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.rust-cache-key }}-server
+        workspaces: apps/server -> target
         cache-bin: "false"
         save-if: ${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}
     # Keyed by the lock file only: the packages depend on nothing else, and

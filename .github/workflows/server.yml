@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "apps/server/**"
+      - "!apps/server/inputs.sha256"
       - "apps/web/web/**"
       - "crates/server/**"
       - "crates/core/protocol/**"
@@ -18,6 +19,7 @@ on:
     branches: [main]
     paths:
       - "apps/server/**"
+      - "!apps/server/inputs.sha256"
       - "apps/web/web/**"
       - "crates/server/**"
       - "crates/core/protocol/**"
@@ -53,6 +55,7 @@ jobs:
           rust: "true"
           tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny"
           rust-cache-key: server-${{ runner.os }}
+          rust-cache-server: "true"
       - name: Lint
         run: mise run server:lint
       - name: Test

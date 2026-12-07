@@ -23,10 +23,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { rejectUnknownFlags } from "./lib";
+import { SERVER_STAMP } from "./stamp-files";
 
 const ROOT = join(import.meta.dir, "..");
 export const APP = "apps/server";
-export const STAMP = `${APP}/inputs.sha256`;
+export const STAMP = SERVER_STAMP;
 
 type Manifest = {
   dependencies?: Record<string, unknown>;

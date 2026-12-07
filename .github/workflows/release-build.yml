@@ -46,9 +46,6 @@ on:
       - assets/icons/app/**
       - apps/desktop/Cargo.toml
       - apps/desktop/build.rs
-      - Cargo.toml
-      - Cargo.lock
-      - mise.toml
       - apps/desktop/macos/**
       - apps/desktop/linux/**
       - apps/desktop/windows/**
@@ -58,20 +55,66 @@ permissions: {}
 
 concurrency:
   group: release-build-${{ github.ref }}
-  cancel-in-progress: false
+  # A superseded pull request run is cancelled; a tag or dispatch run never is.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The tag checks, once, on a cheap runner: every build job needs this, so a
+  # bad tag or a missing plugin index key fails in minutes, before a macOS or
+  # Windows runner starts. Rust is installed for `cargo metadata` (no
+  # compile); jq reads its output. `i18n:check` is not here: it compiles the
+  # i18n crate's catalog test, so it stays in macos-build. Both checks are
+  # tag-only, so every other step is too: a pull request or dispatch run of
+  # this job takes seconds.
+  preflight:
+    name: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      # A missing key would only show at the build step, minutes later, and
+      # the app could never verify the plugin index: stop before any of it.
+      - name: Require the plugin index key
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a desktop release must carry the plugin index key"
+            exit 1
+          fi
+      - name: Set up
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: ./.github/actions/setup
+        with:
+          tools: "rust aqua:jqlang/jq"
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: mise run release:version-check -- "$TAG"
+
   # One macOS architecture per runner, in parallel: a fat-LTO release build of
   # both on one runner took about 41 minutes back to back. Each target has its
   # own Cargo cache entry (they share no build artifacts), saved by main runs
-  # (a dispatch on main); tag builds restore the
-  # same key. The release checks run first, so a bad tag fails in minutes
-  # instead of after the build.
+  # (a dispatch on main); tag builds restore the same key. The tag checks run
+  # first (preflight), so a bad tag fails in minutes instead of after the build.
   # Official plugins are not part of the app: it installs them from the
   # signed plugin index (release-client-plugin.yml), verified with
   # PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY.
   macos-build:
     name: macos-build-${{ matrix.arch }}
+    needs: preflight
     runs-on: macos-latest
     timeout-minutes: 90
     permissions:
@@ -89,28 +132,11 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # A missing key would only show at the build step, minutes later, and
-      # the app could never verify the plugin index: stop before any of it.
-      - name: Require the plugin index key
-        if: startsWith(github.ref, 'refs/tags/desktop-v')
-        shell: bash
-        env:
-          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
-        run: |
-          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
-            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a desktop release must carry the plugin index key"
-            exit 1
-          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:
           rust: "true"
           rust-cache-key: release-${{ matrix.target }}
-      - name: Check release version
-        if: startsWith(github.ref, 'refs/tags/desktop-v')
-        env:
-          TAG: ${{ github.ref_name }}
-        run: mise run release:version-check -- "$TAG"
       - name: Check translations for release
         run: mise run i18n:check
       - name: Build binary
@@ -198,6 +224,7 @@ jobs:
   linux-build:
     name: linux-build-${{ matrix.arch }}
     continue-on-error: true
+    needs: preflight
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
@@ -218,18 +245,6 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # A missing key would only show at the build step, minutes later, and
-      # the app could never verify the plugin index: stop before any of it.
-      - name: Require the plugin index key
-        if: startsWith(github.ref, 'refs/tags/desktop-v')
-        shell: bash
-        env:
-          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
-        run: |
-          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
-            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a desktop release must carry the plugin index key"
-            exit 1
-          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:
@@ -263,6 +278,7 @@ jobs:
   windows-build:
     name: windows-build-${{ matrix.arch }}
     continue-on-error: true
+    needs: preflight
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     permissions:
@@ -288,18 +304,6 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # A missing key would only show at the build step, minutes later, and
-      # the app could never verify the plugin index: stop before any of it.
-      - name: Require the plugin index key
-        if: startsWith(github.ref, 'refs/tags/desktop-v')
-        shell: bash
-        env:
-          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
-        run: |
-          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
-            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a desktop release must carry the plugin index key"
-            exit 1
-          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:
@@ -513,8 +517,12 @@ jobs:
   # no environment, to prove the path works.
   package-sign:
     name: package-sign
-    needs: [linux-build, windows-build]
-    if: ${{ always() }}
+    needs: [preflight, linux-build, windows-build]
+    # !cancelled(), not always(): a failed Linux or Windows build must not skip
+    # signing the rest, but a cancelled run (a superseded pull request) must not
+    # start signing. A failed preflight skips every job (no environment request
+    # for a bad tag).
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # An empty name means no environment: only a tag waits for release-desktop.

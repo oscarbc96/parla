@@ -1,0 +1,79 @@
+# Builds the browser app once for a release workflow and uploads it: the one
+# place the app's release build lives, called by release-web.yml (the release
+# archive and its SBOM) and release-server.yml (the dist and SBOM embedded in
+# the server binaries). Reusable only: it has no trigger of its own.
+#
+# The build restores ci.yml's `web-build` Cargo cache entries (same setup
+# inputs, so the keys match) and never saves them: only main's CI runs write
+# that entry. `release:web` packs the app and writes its SBOM; the upload holds
+# either
+# - the release layout (embed: false): parla-web-<version>.tar.gz and
+#   parla-web-<version>.cdx.json, or
+# - the embed layout (embed: true): dist/ and parla-web.cdx.json.
+# No environment, no secrets, no release upload: the caller's publish job does that.
+name: Web dist
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Name of the artifact to upload.
+        required: true
+        type: string
+      embed:
+        description: Upload dist/ and parla-web.cdx.json (for a server build) instead of the release archive and SBOM.
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      # Same inputs as ci.yml's web-build job: restores its Cargo cache read-only.
+      # `web:build` installs its own tools (wasm-bindgen, binaryen) when it runs.
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: web-build
+          rust-cache-web-call: "true"
+          rust-cache-save: "false"
+      # The build stamps its version into dist/version.txt: the app's own, not the workspace's.
+      - name: Release version
+        run: echo "PARLA_WEB_VERSION=$(tr -d '[:space:]' < apps/web/version.txt)" >> "$GITHUB_ENV"
+      - name: Build the browser app
+        run: mise run web:build
+      - name: Pack the browser app and write its SBOM
+        env:
+          PARLA_WEB_RELEASE_OUT: ${{ github.workspace }}/target/web-release
+        run: mise run release:web
+      - name: Stage the upload
+        env:
+          EMBED: ${{ inputs.embed }}
+        run: |
+          mkdir -p web-out
+          if [ "$EMBED" = true ]; then
+            cp -R apps/web/dist web-out/dist
+            cp target/web-release/parla-web-*.cdx.json web-out/parla-web.cdx.json
+          else
+            cp target/web-release/parla-web-*.tar.gz target/web-release/parla-web-*.cdx.json web-out/
+          fi
+      - name: Upload browser app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          retention-days: 7
+          if-no-files-found: error
+          path: web-out

@@ -2,7 +2,7 @@ name: Visual baselines
 run-name: Visual baselines for ${{ github.event.inputs.ref || github.head_ref }}
 
 # Renders the visual baselines for a branch on each OS the ui job tests
-# (macOS and Linux; the dispatch's `os` input picks one) and uploads each OS's
+# (macOS, Linux and Windows; the dispatch's `os` input picks one) and uploads each OS's
 # changed PNGs as its own artifact. The site shots come from the macOS
 # baselines, so only macOS renders them.
 # Contributors without a Mac, or without a local build, regenerate baselines
@@ -25,10 +25,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: visual-baselines-${{ github.event.inputs.ref || github.head_ref }}
-  cancel-in-progress: true
-
 env:
   TURBO_TELEMETRY_DISABLED: "1"
 
@@ -40,6 +36,13 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'update-baselines' &&
        github.event.pull_request.head.repo.full_name == github.repository)
+    # On the job, not the workflow: the workflow starts on every `labeled`
+    # event, and a run skipped by the `if` above would still enter a
+    # workflow-level group and cancel a render in progress for an unrelated label.
+    # The runner is part of the group: matrix legs of one run must not cancel each other.
+    concurrency:
+      group: visual-baselines-${{ github.event.inputs.ref || github.head_ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

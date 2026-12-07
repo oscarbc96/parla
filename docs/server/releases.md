@@ -18,7 +18,7 @@ Parla Server is released on its own, separately from the desktop app.
 - The archives embed the browser app (`--features web-client`), including its
   call module (`apps/web/dist/call`), from which the server serves guest call
   links. `release-server.yml` builds `apps/web/dist` once in its `web`
-  job from the tag's own commit (`mise run web:build`, with the app's own
+  job (the shared `web-dist.yml`, also used by `release-web.yml`) from the tag's own commit (`mise run web:build`, with the app's own
   `apps/web/version.txt` stamped in) and hands it, with the app's CycloneDX SBOM
   from `mise run release:web`, to the build job of each target
   (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `scripts/server/release.sh` fails when
