@@ -7,6 +7,8 @@ import {
   formatUpstream,
   hashTree,
   indexPath,
+  isVersion,
+  vendorAll,
   lockPackage,
   parseUpstream,
   patchesFor,
@@ -112,6 +114,40 @@ describe("vendored GPUI Fast crates (third_party/gpui)", () => {
       } finally {
         tree.cleanup();
       }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("the version argument must be a plain x.y.z", () => {
+    for (const ok of ["0.1.20", "1.0.0"]) expect(isVersion(ok)).toBe(true);
+    for (const bad of ["", "0.1", "v0.1.20", "0.1.20-rc1", "../0.1.20", "0.1.x"]) expect(isVersion(bad)).toBe(false);
+    const r = Bun.spawnSync(["bun", join(root, "scripts/vendor-gpui.ts"), "../etc"]);
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toContain("not a version");
+  });
+
+  test("a failed second download leaves both vendored trees and UPSTREAM.toml untouched", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "vendor-gpui-test-"));
+    try {
+      const fake = join(tmp, "third_party", "gpui");
+      for (const n of CRATES) {
+        mkdirSync(join(fake, n), { recursive: true });
+        writeFileSync(join(fake, n, "a.rs"), `old ${n}\n`);
+      }
+      writeFileSync(join(fake, "UPSTREAM.toml"), "old\n");
+      const before = CRATES.map((n) => hashTree(join(fake, n)));
+      let calls = 0;
+      const dl = async (name: string, _v: string, into: string) => {
+        if (++calls === 2) throw new Error("network down");
+        const dir = join(into, name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "a.rs"), "new\n");
+        return { sha256: "x", dir };
+      };
+      await expect(vendorAll(tmp, "9.9.9", join(tmp, "work"), dl)).rejects.toThrow("network down");
+      expect(CRATES.map((n) => hashTree(join(fake, n)))).toEqual(before);
+      expect(readFileSync(join(fake, "UPSTREAM.toml"), "utf8")).toBe("old\n");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

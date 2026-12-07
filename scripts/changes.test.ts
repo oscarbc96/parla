@@ -64,7 +64,7 @@ describe("classify", () => {
     const files = ["third_party/gpui/gpui-fast/src/window.rs", "third_party/gpui/UPSTREAM.toml"];
     expect(classify(files)).toMatchObject({ rust: true });
     expect(tasks(files)).toEqual(["test", "test:repo"]);
-    expect(classify(["third_party/gpui/gpui-fast/Cargo.toml"]).deps).toContain("rust");
+    for (const f of files) expect(classify([f]).deps).toContain("rust");
   });
   test("repo tooling tests run with the site job, not the Rust jobs", () => {
     expect(classify(["scripts/changes.test.ts", "scripts/changes.ts"])).toMatchObject({ rust: false, site: true });

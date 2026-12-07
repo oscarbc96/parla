@@ -4,3 +4,5 @@
 *.png binary
 # Vendored upstream crates (third_party/gpui/README.md).
 third_party/** linguist-vendored
+third_party/gpui/gpui-fast/** -text
+third_party/gpui/gpui-fast-web/** -text

@@ -70,7 +70,8 @@ const isSite = (f: string) =>
   starts(f, "i18n/");
 
 // deny.toml holds the license allowlist both legs check.
-const isRustDeps = (f: string) => /(^|\/)(Cargo\.toml|Cargo\.lock)$/.test(f) || f === "deny.toml";
+const isRustDeps = (f: string) =>
+  /(^|\/)(Cargo\.toml|Cargo\.lock)$/.test(f) || f === "deny.toml" || f === "scripts/vendor-gpui.ts" || starts(f, "third_party/");
 const SITE_DEPS = new Set([
   "site/bun.lock",
   "site/package.json",

@@ -150,6 +150,32 @@ async function download(name: string, version: string, into: string): Promise<{ 
   return { sha256: got, dir };
 }
 
+export const isVersion = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
+
+export type Downloader = (name: string, version: string, into: string) => Promise<{ sha256: string; dir: string }>;
+
+/**
+ * Downloads and verifies both crates first, and only then replaces the trees and rewrites
+ * UPSTREAM.toml, so a failed download leaves third_party/gpui as it was.
+ */
+export async function vendorAll(root: string, version: string, work: string, dl: Downloader = download): Promise<void> {
+  const next = {} as Upstream;
+  const staged = {} as Record<CrateName, string>;
+  for (const name of CRATES) {
+    const got = await dl(name, version, work);
+    next[name] = { version, sha256: got.sha256, files: hashTree(got.dir) };
+    staged[name] = got.dir;
+  }
+  for (const name of CRATES) {
+    const dest = join(vendorDir(root), name);
+    rmSync(dest, { recursive: true, force: true });
+    cpSync(staged[name], dest, { recursive: true });
+    for (const p of patchesFor(name, root)) applyPatch(dest, p, false);
+    console.log(`${name} ${version}: vendored (${patchesFor(name, root).length} patches applied)`);
+  }
+  writeFileSync(join(vendorDir(root), "UPSTREAM.toml"), formatUpstream(next));
+}
+
 async function main(argv: string[]) {
   const root = repoRoot();
   const check = argv.includes("--check");
@@ -158,32 +184,26 @@ async function main(argv: string[]) {
     console.error("usage: vendor-gpui.ts <version> | --check");
     process.exit(2);
   }
+  if (version !== undefined && !isVersion(version)) {
+    console.error(`vendor-gpui: "${version}" is not a version like 0.1.20`);
+    process.exit(2);
+  }
   const work = mkdtempSync(join(tmpdir(), "vendor-gpui-"));
   try {
-    const current = check ? readUpstream(root) : undefined;
-    const next = {} as Upstream;
-    for (const name of CRATES) {
-      const v = check ? current![name].version : version!;
-      const got = await download(name, v, work);
-      next[name] = { version: v, sha256: got.sha256, files: hashTree(got.dir) };
-      if (check) {
-        const want = current![name];
-        if (want.sha256 !== got.sha256) throw new Error(`${name} ${v}: UPSTREAM.toml sha256 differs from crates.io`);
-        if (JSON.stringify(want.files) !== JSON.stringify(next[name].files)) {
-          throw new Error(`${name} ${v}: UPSTREAM.toml file hashes differ from the crates.io package`);
-        }
-        console.log(`${name} ${v}: matches crates.io`);
-      } else {
-        const dest = join(vendorDir(root), name);
-        rmSync(dest, { recursive: true, force: true });
-        cpSync(got.dir, dest, { recursive: true });
-        for (const p of patchesFor(name, root)) applyPatch(dest, p, false);
-        console.log(`${name} ${v}: vendored (${patchesFor(name, root).length} patches applied)`);
-      }
-    }
     if (!check) {
-      writeFileSync(join(vendorDir(root), "UPSTREAM.toml"), formatUpstream(next));
+      await vendorAll(root, version!, work);
       console.log("Set the `=` pins in Cargo.toml to the new version, then `cargo update` the gpui crates and run `mise run test:repo`.");
+      return;
+    }
+    const current = readUpstream(root);
+    for (const name of CRATES) {
+      const want = current[name];
+      const got = await download(name, want.version, work);
+      if (want.sha256 !== got.sha256) throw new Error(`${name} ${want.version}: UPSTREAM.toml sha256 differs from crates.io`);
+      if (JSON.stringify(want.files) !== JSON.stringify(hashTree(got.dir))) {
+        throw new Error(`${name} ${want.version}: UPSTREAM.toml file hashes differ from the crates.io package`);
+      }
+      console.log(`${name} ${want.version}: matches crates.io`);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

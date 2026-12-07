@@ -88,6 +88,8 @@ describe("versions", () => {
     for (const p of members) expect(p.version).toBe(v);
   });
   test("extra-files target the workspace version and sourceless lock packages", () => {
+    // `@.name.value` is the tagged TOML parser form release-please evaluates (checked against
+    // release-please 17.6.0: 35 versions bumped, the vendored crates untouched).
     const files = config.packages["."]["extra-files"];
     expect(files).toContainEqual({
       type: "toml",
