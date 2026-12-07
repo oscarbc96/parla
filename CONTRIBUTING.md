@@ -110,6 +110,32 @@ the synthetic fixture and saves a PNG of its window under `target/shots/`
 (macOS; see `.agents/skills/app-screenshot/SKILL.md`). Screenshots of a real
 account may hold private data: keep them local, never commit or attach them.
 
+## Vendored GPUI Fast
+
+`gpui-fast` and `gpui-fast-web` live in `third_party/gpui`, unpacked from their
+crates.io packages, so Parla can patch them. The root `Cargo.toml` excludes the
+directory from the workspace and points `[patch.crates-io]` at both crates; the
+`=` pins and the lockfile versions are unchanged. A patch is a numbered file in
+`third_party/gpui/patches/<crate>/` (`NNNN-name.patch`, applied in order with
+`git apply -p1`); the series is empty today. Never edit a vendored file without
+adding its patch, and keep the diff small: every bump replays it.
+
+To bump the pin:
+
+1. Run `mise run vendor:gpui -- <version>`. It downloads both crates from
+   crates.io, checks their sha256 against the crates.io index, replaces the
+   copies, applies the patches and rewrites `third_party/gpui/UPSTREAM.toml`.
+   Fix any rejected hunk, or drop a patch upstream now ships.
+2. Set the `=` pins in `Cargo.toml` (and `gpui_wgpu` in `ui_testing`) to the new
+   version and run `cargo update` for the gpui crates; both vendored crates must
+   stay without a `source` in `Cargo.lock`.
+3. Run `mise run test:repo` (hashes, pins and lockfile agree) and
+   `mise run vendor:gpui -- --check` (the pristine files still match crates.io).
+
+Commit the pristine import apart from the patches where the history allows it.
+Repo linters skip `third_party/`; the licence is the upstream Apache-2.0
+(`docs/licensing.md`).
+
 ## Browser app (preview)
 
 `apps/web` is the browser app (GPUI on wasm32), served by Parla Server at

@@ -1,6 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigestsToSemver"],
+  "ignorePaths": ["**/node_modules/**", "third_party/**"],
   "enabledManagers": ["cargo", "bun", "github-actions", "gradle", "mise", "swift"],
   "customManagers": [
     {
@@ -67,8 +68,8 @@
       "groupName": "mise tools minor and patch"
     },
     {
-      "description": "gpui-fast snapshots are exact pins that move together, and resvg follows gpui-fast.",
-      "matchPackageNames": ["gpui-fast", "gpui-fast-*", "gpui-base", "resvg"],
+      "description": "gpui-fast snapshots are exact pins that move together, resvg and accesskit follow gpui-fast. gpui-fast and gpui-fast-web are vendored (third_party/gpui), so Renovate only bumps the pins: run `mise run vendor:gpui -- <version>` in the same PR.",
+      "matchPackageNames": ["gpui-fast", "gpui-fast-*", "gpui-base", "resvg", "accesskit", "accesskit_*"],
       "groupName": "gpui"
     },
     {

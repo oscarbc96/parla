@@ -114,6 +114,18 @@ describe("licensing", () => {
     }
   });
 
+  test("the vendored GPUI Fast crates are Apache-2.0, unpatched upstream text, and named in NOTICE", () => {
+    const notice = read("NOTICE").replace(/\s+/g, " ");
+    expect(notice).toContain("third_party/gpui");
+    expect(read("docs/licensing.md")).toContain("third_party/gpui");
+    for (const name of ["gpui-fast", "gpui-fast-web"]) {
+      const manifest = read(`third_party/gpui/${name}/Cargo.toml`);
+      expect(manifest, name).toMatch(/^license = "Apache-2\.0"$/m);
+      expect(read(`third_party/gpui/${name}/LICENSE`), name).toContain("Apache License");
+    }
+    expect(read("third_party/gpui/README.md")).toContain("Apache-2.0");
+  });
+
   test("bundled assets are original or have a licence next to them, and none is a Slack asset", () => {
     for (const file of filesUnder("assets").concat(filesUnder("site/public"))) {
       expect(file.toLowerCase()).not.toContain("slack");

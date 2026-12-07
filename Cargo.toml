@@ -14,6 +14,8 @@ members = [
   "crates/tools/*",
   "crates/providers/*/*",
 ]
+# Vendored upstream crates (third_party/gpui) are path patches, not members.
+exclude = ["third_party"]
 
 [workspace.package]
 version = "0.0.7"
@@ -133,6 +135,13 @@ governor = { version = "0.10.4", default-features = false, features = [
 
 # Keep debug builds small on disk: line tables keep backtraces readable,
 # dependencies carry no debug info.
+# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.19 under
+# third_party/gpui (see its README); the `=` pins above still hold. Patches go in
+# third_party/gpui/patches.
+[patch.crates-io]
+gpui-fast = { path = "third_party/gpui/gpui-fast" }
+gpui-fast-web = { path = "third_party/gpui/gpui-fast-web" }
+
 [profile.dev]
 debug = "line-tables-only"
 

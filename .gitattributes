@@ -2,3 +2,5 @@
 # and a Windows checkout would otherwise turn them into CRLF.
 * text=auto eol=lf
 *.png binary
+# Vendored upstream crates (third_party/gpui/README.md).
+third_party/** linguist-vendored

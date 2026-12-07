@@ -110,7 +110,7 @@ export function prePushTasks(c: Changes, files: string[]): string[] {
   if (
     files.some(
       (f) =>
-        starts(f, "scripts/", "mise-tasks/") || /^apps\/(web\/call|server\/guest-page)\/patches\//.test(f),
+        starts(f, "scripts/", "mise-tasks/", "third_party/") || /^apps\/(web\/call|server\/guest-page)\/patches\//.test(f),
     )
   )
     tasks.push("test:repo");

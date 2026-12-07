@@ -99,7 +99,13 @@ includes the licence texts in the bundled `NOTICE`.
 Vendored source is covered by its own notice: the Chime signalling protobuf
 in `crates/core/chime_signal` (Apache-2.0, `crates/core/chime_signal/NOTICE`) and the
 gpui-ce text system in `crates/desktop/ui_testing` (Apache-2.0,
-`crates/desktop/ui_testing/NOTICE`).
+`crates/desktop/ui_testing/NOTICE`). `gpui-fast` and `gpui-fast-web` are vendored
+unmodified from crates.io under `third_party/gpui` (Apache-2.0, the `LICENSE`
+file in each crate, no upstream NOTICE); the build change is explained in
+`third_party/gpui/README.md`. A Parla change to either crate is a patch in
+`third_party/gpui/patches`, which states the modification as Apache-2.0 section
+4(b) asks. The directory is not a workspace member and keeps its upstream
+licence, not `MPL-2.0`.
 
 ## JavaScript dependencies
 
