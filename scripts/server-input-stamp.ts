@@ -33,7 +33,7 @@ type Manifest = {
   target?: Record<string, Manifest>;
 };
 
-function pathDeps(m: Manifest): string[] {
+export function pathDeps(m: Manifest): string[] {
   const out: string[] = [];
   const tables = [m.dependencies, m["dev-dependencies"], m["build-dependencies"]];
   for (const t of Object.values(m.target ?? {})) {
@@ -48,7 +48,7 @@ function pathDeps(m: Manifest): string[] {
 }
 
 /** The workspace's `[workspace.dependencies]` path entries and its members. */
-function workspacePaths(m: any): string[] {
+export function workspacePaths(m: any): string[] {
   const out: string[] = [];
   for (const d of Object.values<any>(m.workspace?.dependencies ?? {})) {
     if (d && typeof d === "object" && typeof d.path === "string") out.push(d.path);

@@ -3,6 +3,11 @@
 # boot js 3 KB, css 20 KB, five Inter fonts about 410 KB each.
 # 2026-12-06, with sign-in and the native provider linked in: wasm 14.30 MB
 # (the provider, its crypto and the sign-in flow add about 4.7 MB).
+# The call module (dist/call, a separate file, never linked into web.wasm) is checked
+# apart: web.call.wasm is its page wasm, web.call.js its page glue, web.call.css its
+# stylesheet, web.call.workers every worker file (the NetEq and video decoder workers,
+# the capture polyfill, the microphone encoder worklet and its wasm).
+# Measured 2026-12-07: wasm 2.21 MB, js 82 KB, css 4 KB, workers 1.29 MB.
 # The ceilings are generous on purpose; tighten them once the app is real.
 
 [budgets]
@@ -10,3 +15,7 @@
 "web.js" = "<= 400 KB"
 "web.css" = "<= 60 KB"
 "web.fonts" = "<= 3 MB"
+"web.call.wasm" = "<= 3 MB"
+"web.call.js" = "<= 150 KB"
+"web.call.css" = "<= 20 KB"
+"web.call.workers" = "<= 2 MB"

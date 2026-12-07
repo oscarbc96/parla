@@ -1,0 +1,104 @@
+# The call module of the browser app (design docs/specs/2026-12-05-web-client-design.md,
+# section 8): a WebAssembly bundle on the upstream browser library `videocall-client`, emitted
+# into apps/web/dist/call by `mise run web:build`. Its own workspace, excluded from the root
+# one on purpose: `[patch.crates-io]` below points at the fetched upstream source
+# (`.upstream`), which does not exist in a fresh checkout, so joining the root workspace would
+# break every root cargo command. It has its own `Cargo.lock` and `deny.toml`. The pure logic
+# lives in `crates/providers/native/call_guest`, in the root workspace, with its tests.
+#
+# `videocall-client` is patched (design doc docs/specs/2026-11-27-call-e2ee-design.md,
+# section 8.2): the build script unpacks the published 6.0.1 crate (checked by its crates.io
+# checksum and against the upstream commit of its tag) into `.upstream/videocall-client` and
+# applies `patches/*.patch`. Run `mise run web:call-prepare` once in a fresh checkout before
+# any cargo command here.
+[workspace]
+resolver = "3"
+exclude = [".upstream"]
+
+[package]
+name = "parla_web_call"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Parla browser app call module (call guest join page, browser bundle)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The IO-free guest logic (flow, webinar, MLS group, frame encryption glue, strings, support
+# check), shared with the browser app; re-exported from `src/lib.rs`.
+native_call_guest = { path = "../../../crates/providers/native/call_guest" }
+parla_protocol = { path = "../../../crates/core/protocol" }
+# The wire types the relay pins.
+videocall-types = "=8.0.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# The browser side. Versions are exact: `videocall-client` 6.0.1 is the
+# release on `videocall-types` 8.0.0, the wire format the server's relay pins
+# (`=8.0.0`), with `videocall-transport` 0.2.4 on the same types.
+# `wasm-bindgen` and its family match the upstream lockfile of that release
+# (tag videocall-client-v6.0.1), whose workers the build task compiles too,
+# and the build task installs the `wasm-bindgen` CLI of this exact version.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+videocall-client = { version = "=6.0.1", default-features = false }
+videocall-transport = "=0.2.4"
+# The receive-side speaking level arrives on its event bus.
+videocall-diagnostics = "=0.1.4"
+async-broadcast = "0.7"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.107"
+console_error_panic_hook = "0.1.7"
+log = "0.4"
+web-sys = { version = "=0.3.107", features = [
+  "console",
+  "AnalyserNode",
+  "AudioContext",
+  "AudioNode",
+  "BaseAudioContext",
+  "CloseEvent",
+  "Document",
+  "DomTokenList",
+  "Element",
+  "Event",
+  "EventTarget",
+  "Headers",
+  "HtmlButtonElement",
+  "HtmlCanvasElement",
+  "HtmlElement",
+  "HtmlInputElement",
+  "HtmlTextAreaElement",
+  "HtmlVideoElement",
+  "Location",
+  "MediaDevices",
+  "MediaStream",
+  "MediaStreamAudioSourceNode",
+  "MediaStreamConstraints",
+  "MediaStreamTrack",
+  "MessageEvent",
+  "Navigator",
+  "Node",
+  "Performance",
+  "RequestCredentials",
+  "RequestInit",
+  "RequestMode",
+  "Response",
+  "WebSocket",
+  "Window",
+  "Worker",
+  "WorkerOptions",
+] }
+
+# The published crate with our patch series (see the top of this file).
+[patch.crates-io]
+videocall-client = { path = ".upstream/videocall-client" }
+
+[profile.release]
+opt-level = "s"
+codegen-units = 16
+lto = false
+# wasm-bindgen needs the target_features section; it drops debug sections itself.
+strip = false

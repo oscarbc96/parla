@@ -1,0 +1,1607 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Parla <parla@invalid>
+Date: Sat, 28 Nov 2026 00:19:53 +0000
+Subject: [PATCH] Frame encryption hook in place of the RSA/AES key exchange
+
+A `FrameCrypto` hook in `VideoCallClientOptions::frame_crypto` seals the
+payload (`MediaPacket.data`) of audio, video, screen and heartbeat packets
+after encoding and opens it after the `MediaPacket` is parsed, before
+anything reads it. The rest of the `MediaPacket` stays clear for the
+server. With no hook the client sends and accepts payloads as they are.
+
+A frame the hook does not open is counted and dropped; the peer and its
+decoders are kept. A hook that is waiting for keys may hold a frame and
+hand it back through `VideoCallClient::deliver_media`.
+
+Removed: the RSA public key and AES key packets, `Aes128State`,
+`RsaWrapper`, `enable_e2ee`, and the `rsa`, `aes` and `cbc` dependencies.
+RTT probes and keyframe requests are sent clear, as before.
+
+diff --git a/Cargo.toml b/Cargo.toml
+index ca5b73d..9d5dc5d 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -43,19 +43,12 @@ default = []
+ name = "videocall_client"
+ path = "src/lib.rs"
+ 
+-[dependencies.aes]
+-version = "0.8.3"
+-
+ [dependencies.anyhow]
+ version = "1.0.75"
+ 
+ [dependencies.async-broadcast]
+ version = "0.7.2"
+ 
+-[dependencies.cbc]
+-version = "0.1.2"
+-features = ["alloc"]
+-
+ [dependencies.futures]
+ version = "0.3"
+ 
+@@ -95,9 +88,6 @@ features = [
+     "small_rng",
+ ]
+ 
+-[dependencies.rsa]
+-version = "0.9.2"
+-
+ [dependencies.serde]
+ version = "1"
+ features = ["derive"]
+diff --git a/src/client/video_call_client.rs b/src/client/video_call_client.rs
+index d7ff01d..a679131 100644
+--- a/src/client/video_call_client.rs
++++ b/src/client/video_call_client.rs
+@@ -18,8 +18,7 @@
+ 
+ use super::super::connection::{ConnectionController, ConnectionManagerOptions, ConnectionState};
+ use super::super::decode::{PeerDecodeManager, PeerStatus};
+-use crate::crypto::aes::Aes128State;
+-use crate::crypto::rsa::RsaWrapper;
++use crate::crypto::FrameCryptoHandle;
+ use crate::decode::peer_decode_manager::PeerDecodeError;
+ use crate::diagnostics::{DiagnosticManager, SenderDiagnosticManager};
+ use crate::health_reporter::HealthReporter;
+@@ -35,14 +34,11 @@ use videocall_diagnostics::{subscribe as subscribe_global_diagnostics, DiagEvent
+ 
+ use log::{debug, error, info, warn};
+ use protobuf::Message;
+-use rsa::pkcs8::{DecodePublicKey, EncodePublicKey};
+-use rsa::RsaPublicKey;
+ use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::rc::{Rc, Weak};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::Arc;
+-use videocall_types::protos::aes_packet::AesPacket;
+ use videocall_types::protos::diagnostics_packet::DiagnosticsPacket;
+ use videocall_types::protos::media_packet::media_packet::MediaType;
+ use videocall_types::protos::media_packet::MediaPacket;
+@@ -52,7 +48,6 @@ use web_time::{SystemTime, UNIX_EPOCH};
+ 
+ use videocall_types::protos::packet_wrapper::packet_wrapper::PacketType;
+ use videocall_types::protos::packet_wrapper::PacketWrapper;
+-use videocall_types::protos::rsa_packet::RsaPacket;
+ use videocall_types::Callback;
+ use videocall_types::SYSTEM_USER_ID;
+ use wasm_bindgen::JsValue;
+@@ -67,7 +62,11 @@ const DEFAULT_CAMERA_MAX_BPS: f64 = 1_000_000.0;
+ /// [`VideoCallClient::new()`].
+ #[derive(Clone, Debug, PartialEq)]
+ pub struct VideoCallClientOptions {
+-    pub enable_e2ee: bool,
++    /// Seals the payload of every audio, video, screen and heartbeat packet
++    /// sent and opens it on every one received; see
++    /// [`FrameCrypto`](crate::crypto::FrameCrypto). `None` sends and accepts
++    /// payloads as they are.
++    pub frame_crypto: Option<FrameCryptoHandle>,
+     pub enable_webtransport: bool,
+     pub on_peer_added: Callback<String>,
+     pub on_peer_first_frame: Callback<(String, MediaType)>,
+@@ -128,7 +127,6 @@ pub struct VideoCallClientOptions {
+ 
+ #[derive(Debug)]
+ struct InnerOptions {
+-    enable_e2ee: bool,
+     user_id: String,
+     on_peer_added: Callback<String>,
+     on_meeting_info: Option<Callback<f64>>,
+@@ -146,8 +144,6 @@ struct Inner {
+     options: InnerOptions,
+     connection_controller: Rc<RefCell<Option<ConnectionController>>>,
+     connection_state: ConnectionState,
+-    aes: Rc<Aes128State>,
+-    rsa: Rc<RsaWrapper>,
+     peer_decode_manager: PeerDecodeManager,
+     _diagnostics: Option<Rc<DiagnosticManager>>,
+     sender_diagnostics: Option<Rc<SenderDiagnosticManager>>,
+@@ -180,7 +176,6 @@ pub struct VideoCallClient {
+     options: VideoCallClientOptions,
+     inner: Rc<RefCell<Inner>>,
+     connection_controller: Rc<RefCell<Option<ConnectionController>>>,
+-    aes: Rc<Aes128State>,
+     _diagnostics: Option<Rc<DiagnosticManager>>,
+     /// Hidden debug feature: a simulated narrow uplink for outgoing media.
+     /// Off unless the UI turns it on; see [`crate::traffic_shaping`].
+@@ -204,7 +199,10 @@ impl PartialEq for VideoCallClient {
+ fn creates_peer(packet_type: Option<PacketType>) -> bool {
+     !matches!(
+         packet_type,
+-        Some(PacketType::DIAGNOSTICS) | Some(PacketType::CONGESTION)
++        Some(PacketType::DIAGNOSTICS)
++            | Some(PacketType::CONGESTION)
++            | Some(PacketType::AES_KEY)
++            | Some(PacketType::RSA_PUB_KEY)
+     )
+ }
+ 
+@@ -282,8 +280,6 @@ impl VideoCallClient {
+     /// This does **not** establish a connection; call [`connect()`](Self::connect)
+     /// afterwards to begin the RTT election and connect to a server.
+     pub fn new(options: VideoCallClientOptions) -> Self {
+-        let aes = Rc::new(Aes128State::new(options.enable_e2ee));
+-
+         let diagnostics = if options.enable_diagnostics {
+             let diagnostics = Rc::new(DiagnosticManager::new(options.user_id.clone()));
+ 
+@@ -358,7 +354,6 @@ impl VideoCallClient {
+             options: options.clone(),
+             inner: Rc::new(RefCell::new(Inner {
+                 options: InnerOptions {
+-                    enable_e2ee: options.enable_e2ee,
+                     user_id: options.user_id.clone(),
+                     on_peer_added: options.on_peer_added.clone(),
+                     on_meeting_ended: options.on_meeting_ended.clone(),
+@@ -376,8 +371,6 @@ impl VideoCallClient {
+                     last_known_server: None,
+                 },
+                 own_session_id: None,
+-                aes: aes.clone(),
+-                rsa: Rc::new(RsaWrapper::new(options.enable_e2ee)),
+                 peer_decode_manager: Self::create_peer_decoder_manager(
+                     &options,
+                     diagnostics.clone(),
+@@ -392,7 +385,6 @@ impl VideoCallClient {
+                 camera_rate: camera_rate.clone(),
+             })),
+             connection_controller,
+-            aes,
+             _diagnostics: diagnostics.clone(),
+             traffic_shaping,
+             camera_rate,
+@@ -569,7 +561,8 @@ impl VideoCallClient {
+             election_period_ms,
+         };
+ 
+-        let connection_controller = ConnectionController::new(manager_options, self.aes.clone())?;
++        let connection_controller =
++            ConnectionController::new(manager_options, self.options.frame_crypto.clone())?;
+ 
+         *self.connection_controller.try_borrow_mut()? = Some(connection_controller);
+ 
+@@ -618,6 +611,7 @@ impl VideoCallClient {
+         peer_decode_manager.on_peer_removed =
+             viewer_removal_callback(camera_rate, opts.on_peer_removed.clone());
+         peer_decode_manager.set_vad_threshold(opts.vad_threshold);
++        peer_decode_manager.set_frame_crypto(opts.frame_crypto.clone());
+         peer_decode_manager
+     }
+ 
+@@ -914,8 +908,26 @@ impl VideoCallClient {
+         self.camera_rate.borrow().stats(monotonic_now_ms())
+     }
+ 
+-    pub(crate) fn aes(&self) -> Rc<Aes128State> {
+-        self.aes.clone()
++    pub(crate) fn frame_crypto(&self) -> Option<FrameCryptoHandle> {
++        self.options.frame_crypto.clone()
++    }
++
++    /// Handles a received packet as if it had just arrived. A
++    /// [`FrameCrypto`](crate::crypto::FrameCrypto) hook that held a frame
++    /// (its key was on its way) hands it back here once it can open it.
++    /// Returns false, dropping the packet, when called from inside one of
++    /// the client's own callbacks.
++    pub fn deliver_media(&self, packet: PacketWrapper) -> bool {
++        match self.inner.try_borrow_mut() {
++            Ok(mut inner) => {
++                inner.on_inbound_media(packet);
++                true
++            }
++            Err(_) => {
++                warn!("client busy, held media packet dropped");
++                false
++            }
++        }
+     }
+ 
+     pub fn user_id(&self) -> &String {
+@@ -1297,74 +1309,13 @@ impl Inner {
+                 .ensure_peer(response.session_id, &peer_user_id)
+         };
+         match response.packet_type.enum_value() {
+-            Ok(PacketType::AES_KEY) => {
+-                if !self.options.enable_e2ee {
+-                    return;
+-                }
+-                if let Ok(bytes) = self.rsa.decrypt(&response.data) {
+-                    debug!(
+-                        "Decrypted AES_KEY from {}",
+-                        String::from_utf8_lossy(&response.user_id)
+-                    );
+-                    match AesPacket::parse_from_bytes(&bytes) {
+-                        Ok(aes_packet) => {
+-                            if let Err(e) = self.peer_decode_manager.set_peer_aes(
+-                                response.session_id,
+-                                Aes128State::from_vecs(
+-                                    aes_packet.key,
+-                                    aes_packet.iv,
+-                                    self.options.enable_e2ee,
+-                                ),
+-                            ) {
+-                                error!("Failed to set peer aes: {e}");
+-                            }
+-                        }
+-                        Err(e) => {
+-                            error!("Failed to parse aes packet: {e}");
+-                        }
+-                    }
+-                }
+-            }
+-            Ok(PacketType::RSA_PUB_KEY) => {
+-                if !self.options.enable_e2ee {
+-                    return;
+-                }
+-                let encrypted_aes_packet = parse_rsa_packet(&response.data)
+-                    .and_then(parse_public_key)
+-                    .and_then(|pub_key| {
+-                        self.serialize_aes_packet()
+-                            .map(|aes_packet| (aes_packet, pub_key))
+-                    })
+-                    .and_then(|(aes_packet, pub_key)| {
+-                        self.encrypt_aes_packet(&aes_packet, &pub_key)
+-                    });
+-
+-                match encrypted_aes_packet {
+-                    Ok(data) => {
+-                        debug!(">> {} sending AES key", self.options.user_id);
+-
+-                        // Send AES key packet via ConnectionController
+-                        if let Ok(cc) = self.connection_controller.try_borrow() {
+-                            if let Some(controller) = cc.as_ref() {
+-                                let packet = PacketWrapper {
+-                                    packet_type: PacketType::AES_KEY.into(),
+-                                    user_id: self.options.user_id.as_bytes().to_vec(),
+-                                    data,
+-                                    ..Default::default()
+-                                };
+-
+-                                if let Err(e) = controller.send_packet(packet) {
+-                                    error!("Failed to send AES key packet: {e}");
+-                                }
+-                            } else {
+-                                error!("No connection controller available for AES key");
+-                            }
+-                        }
+-                    }
+-                    Err(e) => {
+-                        error!("Failed to send AES_KEY to peer: {e}");
+-                    }
+-                }
++            Ok(PacketType::AES_KEY) | Ok(PacketType::RSA_PUB_KEY) => {
++                // Upstream's RSA and AES key exchange is gone: frame keys
++                // never travel over the media connection.
++                debug!(
++                    "Ignoring key exchange packet from {}",
++                    String::from_utf8_lossy(&response.user_id)
++                );
+             }
+             Ok(PacketType::MEDIA) => {
+                 // Check if this is a KEYFRAME_REQUEST targeted at us (the sender).
+@@ -1381,12 +1332,16 @@ impl Inner {
+                     .peer_decode_manager
+                     .decode(response, &self.options.user_id)
+                 {
+-                    error!("error decoding packet: {e}");
+                     match e {
+                         PeerDecodeError::SameUserPacket(session_id) => {
+                             debug!("Rejecting packet from same user: {session_id}");
+                         }
++                        PeerDecodeError::FrameNotOpened(reason) => {
++                            // Dropped (or held by the hook); the peer stays.
++                            debug!("Frame from {peer_session_id} not opened: {reason:?}");
++                        }
+                         _ => {
++                            error!("error decoding packet: {e}");
+                             self.peer_decode_manager.delete_peer(peer_session_id);
+                         }
+                     }
+@@ -1630,81 +1585,8 @@ impl Inner {
+         }
+         if let PeerStatus::Added(peer_session_id) = peer_status {
+             self.options.on_peer_added.emit(peer_session_id.to_string());
+-            self.send_public_key();
+         }
+     }
+-
+-    fn send_public_key(&self) {
+-        if !self.options.enable_e2ee {
+-            return;
+-        }
+-        let userid = self.options.user_id.clone();
+-        let rsa = &*self.rsa;
+-        match rsa.pub_key.to_public_key_der() {
+-            Ok(public_key_der) => {
+-                let packet = RsaPacket {
+-                    user_id: userid.as_bytes().to_vec(),
+-                    public_key_der: public_key_der.to_vec(),
+-                    ..Default::default()
+-                };
+-                match packet.write_to_bytes() {
+-                    Ok(data) => {
+-                        debug!(">> {userid} sending public key");
+-
+-                        // Send RSA public key packet via ConnectionController
+-                        if let Ok(cc) = self.connection_controller.try_borrow() {
+-                            if let Some(controller) = cc.as_ref() {
+-                                let packet = PacketWrapper {
+-                                    packet_type: PacketType::RSA_PUB_KEY.into(),
+-                                    user_id: userid.as_bytes().to_vec(),
+-                                    data,
+-                                    ..Default::default()
+-                                };
+-
+-                                if let Err(e) = controller.send_packet(packet) {
+-                                    error!("Failed to send RSA public key packet: {e}");
+-                                }
+-                            } else {
+-                                error!("No connection controller available for RSA public key");
+-                            }
+-                        }
+-                    }
+-                    Err(e) => {
+-                        error!("Failed to serialize rsa packet: {e}");
+-                    }
+-                }
+-            }
+-            Err(e) => {
+-                error!("Failed to export rsa public key to der: {e}");
+-            }
+-        }
+-    }
+-
+-    fn serialize_aes_packet(&self) -> Result<Vec<u8>> {
+-        AesPacket {
+-            key: self.aes.key.to_vec(),
+-            iv: self.aes.iv.to_vec(),
+-            ..Default::default()
+-        }
+-        .write_to_bytes()
+-        .map_err(|e| anyhow!("Failed to serialize aes packet: {e}"))
+-    }
+-
+-    fn encrypt_aes_packet(&self, aes_packet: &[u8], pub_key: &RsaPublicKey) -> Result<Vec<u8>> {
+-        self.rsa
+-            .encrypt_with_key(aes_packet, pub_key)
+-            .map_err(|e| anyhow!("Failed to encrypt aes packet: {e}"))
+-    }
+-}
+-
+-fn parse_rsa_packet(response_data: &[u8]) -> Result<RsaPacket> {
+-    RsaPacket::parse_from_bytes(response_data)
+-        .map_err(|e| anyhow!("Failed to parse rsa packet: {e}"))
+-}
+-
+-fn parse_public_key(rsa_packet: RsaPacket) -> Result<RsaPublicKey> {
+-    RsaPublicKey::from_public_key_der(&rsa_packet.public_key_der)
+-        .map_err(|e| anyhow!("Failed to parse rsa public key: {e}"))
+ }
+ 
+ #[cfg(test)]
+@@ -1731,7 +1613,8 @@ mod tests {
+         assert!(!creates_peer(Some(PacketType::DIAGNOSTICS)));
+         assert!(!creates_peer(Some(PacketType::CONGESTION)));
+         assert!(creates_peer(Some(PacketType::MEDIA)));
+-        assert!(creates_peer(Some(PacketType::AES_KEY)));
++        assert!(!creates_peer(Some(PacketType::AES_KEY)));
++        assert!(!creates_peer(Some(PacketType::RSA_PUB_KEY)));
+     }
+ 
+     /// The viewer is the wrapper's server-stamped session, not the
+diff --git a/src/connection/connection.rs b/src/connection/connection.rs
+index 1fc8038..82edaa9 100644
+--- a/src/connection/connection.rs
++++ b/src/connection/connection.rs
+@@ -23,7 +23,7 @@
+ use super::task::Task;
+ use super::ConnectOptions;
+ use crate::adaptive_quality_constants::HEARTBEAT_KEEPALIVE_INTERVAL_MS;
+-use crate::crypto::aes::Aes128State;
++use crate::crypto::{seal_in_place, FrameCryptoHandle};
+ use gloo::timers::callback::Interval;
+ use protobuf::Message;
+ use std::cell::{Cell, RefCell};
+@@ -48,7 +48,7 @@ pub struct Connection {
+     heartbeat: Option<Interval>,
+     heartbeat_monitor: Option<Interval>,
+     status: Rc<Cell<Status>>,
+-    aes: Rc<Aes128State>,
++    frame_crypto: Option<FrameCryptoHandle>,
+     video_enabled: Rc<AtomicBool>,
+     audio_enabled: Rc<AtomicBool>,
+     screen_enabled: Rc<AtomicBool>,
+@@ -64,7 +64,7 @@ impl Connection {
+     pub fn connect(
+         webtransport: bool,
+         options: ConnectOptions,
+-        aes: Rc<Aes128State>,
++        frame_crypto: Option<FrameCryptoHandle>,
+     ) -> anyhow::Result<Self> {
+         let mut new_options = options.clone();
+         let status = Rc::new(Cell::new(Status::Connecting));
+@@ -97,7 +97,7 @@ impl Connection {
+                 monitor.emit(());
+             })),
+             status,
+-            aes,
++            frame_crypto,
+             audio_enabled: Rc::new(AtomicBool::new(false)),
+             video_enabled: Rc::new(AtomicBool::new(false)),
+             screen_enabled: Rc::new(AtomicBool::new(false)),
+@@ -118,7 +118,7 @@ impl Connection {
+         *self.userid.borrow_mut() = Some(userid.clone());
+         let task = Rc::clone(&self.task);
+         let status = Rc::clone(&self.status);
+-        let aes = Rc::clone(&self.aes);
++        let frame_crypto = self.frame_crypto.clone();
+         let video_enabled = Rc::clone(&self.video_enabled);
+         let audio_enabled = Rc::clone(&self.audio_enabled);
+         let screen_enabled = Rc::clone(&self.screen_enabled);
+@@ -132,7 +132,7 @@ impl Connection {
+                 &audio_enabled,
+                 &screen_enabled,
+                 &is_speaking,
+-                &aes,
++                frame_crypto.as_ref(),
+                 &session_id,
+             ) {
+                 if let Status::Connected = status.get() {
+@@ -228,7 +228,7 @@ impl Connection {
+             &self.audio_enabled,
+             &self.screen_enabled,
+             &self.is_speaking,
+-            &self.aes,
++            self.frame_crypto.as_ref(),
+             &self.session_id,
+         ) {
+             self.task.send_packet_datagram(packet_wrapper);
+@@ -263,7 +263,7 @@ fn build_heartbeat_packet(
+     audio_enabled: &AtomicBool,
+     screen_enabled: &AtomicBool,
+     is_speaking: &AtomicBool,
+-    aes: &Aes128State,
++    frame_crypto: Option<&FrameCryptoHandle>,
+     session_id: &RefCell<Option<u64>>,
+ ) -> Option<PacketWrapper> {
+     let heartbeat_metadata = HeartbeatMetadata {
+@@ -274,7 +274,7 @@ fn build_heartbeat_packet(
+         ..Default::default()
+     };
+ 
+-    let packet = MediaPacket {
++    let mut packet = MediaPacket {
+         media_type: MediaType::HEARTBEAT.into(),
+         user_id: userid.as_bytes().to_vec(),
+         timestamp: js_sys::Date::now(),
+@@ -282,7 +282,7 @@ fn build_heartbeat_packet(
+         ..Default::default()
+     };
+ 
+-    let data = aes_encrypt_heartbeat(aes, &packet)
++    let data = seal_heartbeat(frame_crypto, userid, &mut packet)
+         .map_err(|e| {
+             log::error!("{e}");
+             let _ = videocall_diagnostics::global_sender().try_broadcast(
+@@ -309,12 +309,18 @@ fn build_heartbeat_packet(
+     Some(packet_wrapper)
+ }
+ 
+-fn aes_encrypt_heartbeat(aes: &Aes128State, packet: &MediaPacket) -> Result<Vec<u8>, String> {
+-    let bytes = packet
++/// The heartbeat's flags stay clear for the server; with a frame encryption
++/// hook its `data` is a sealed empty payload, which authenticates them.
++fn seal_heartbeat(
++    frame_crypto: Option<&FrameCryptoHandle>,
++    userid: &str,
++    packet: &mut MediaPacket,
++) -> Result<Vec<u8>, String> {
++    seal_in_place(frame_crypto, userid, packet)
++        .map_err(|e| format!("Heartbeat not sealed: {e:?}"))?;
++    packet
+         .write_to_bytes()
+-        .map_err(|e| format!("Failed to serialize heartbeat packet: {e}"))?;
+-    aes.encrypt(&bytes)
+-        .map_err(|e| format!("Failed to encrypt heartbeat packet: {e:?}"))
++        .map_err(|e| format!("Failed to serialize heartbeat packet: {e}"))
+ }
+ 
+ fn tap_callback<IN: 'static, OUT: 'static>(
+diff --git a/src/connection/connection_controller.rs b/src/connection/connection_controller.rs
+index 782098c..7ef7f9b 100644
+--- a/src/connection/connection_controller.rs
++++ b/src/connection/connection_controller.rs
+@@ -17,7 +17,7 @@
+  */
+ 
+ use super::connection_manager::{ConnectionManager, ConnectionManagerOptions, ConnectionState};
+-use crate::crypto::aes::Aes128State;
++use crate::crypto::FrameCryptoHandle;
+ use anyhow::{anyhow, Result};
+ use gloo::timers::callback::Interval;
+ use log::{debug, info, warn};
+@@ -33,12 +33,15 @@ pub struct ConnectionController {
+ 
+ impl ConnectionController {
+     /// Create a new ConnectionController with timer management
+-    pub fn new(options: ConnectionManagerOptions, aes: Rc<Aes128State>) -> Result<Self> {
++    pub fn new(
++        options: ConnectionManagerOptions,
++        frame_crypto: Option<FrameCryptoHandle>,
++    ) -> Result<Self> {
+         info!("Creating ConnectionController with timer management");
+ 
+         let manager = Rc::new(RefCell::new(ConnectionManager::new(
+             options.clone(),
+-            aes.clone(),
++            frame_crypto,
+         )?));
+ 
+         // Provide the manager with a weak self-reference so its reconnection
+@@ -318,21 +321,13 @@ mod tests {
+         }
+     }
+ 
+-    // Create test AES state
+-    fn create_test_aes() -> Rc<Aes128State> {
+-        let key = vec![1u8; 16];
+-        let iv = vec![2u8; 16];
+-        Rc::new(Aes128State::from_vecs(key, iv, true))
+-    }
+-
+     #[test]
+     fn test_connection_controller_creation() {
+         let state_capture = StateCapture::new();
+         let options = create_test_options(&state_capture);
+-        let aes = create_test_aes();
+ 
+         // Test that ConnectionController can be created
+-        let _controller = ConnectionController::new(options, aes);
++        let _controller = ConnectionController::new(options, None);
+         // Just testing that creation works without panicking
+     }
+ 
+@@ -340,9 +335,8 @@ mod tests {
+     fn test_connection_controller_delegation() {
+         let state_capture = StateCapture::new();
+         let options = create_test_options(&state_capture);
+-        let aes = create_test_aes();
+ 
+-        if let Ok(controller) = ConnectionController::new(options, aes) {
++        if let Ok(controller) = ConnectionController::new(options, None) {
+             // Test that methods can be called without panicking
+             let _is_connected = controller.is_connected();
+             let _state = controller.get_connection_state();
+diff --git a/src/connection/connection_manager.rs b/src/connection/connection_manager.rs
+index fa07fad..8747d31 100644
+--- a/src/connection/connection_manager.rs
++++ b/src/connection/connection_manager.rs
+@@ -27,7 +27,7 @@ use crate::adaptive_quality_constants::{
+     RECONNECT_PHASE2_MAX_ATTEMPTS, REELECTION_CONSECUTIVE_SAMPLES, REELECTION_RTT_MIN_THRESHOLD_MS,
+     REELECTION_RTT_MULTIPLIER,
+ };
+-use crate::crypto::aes::Aes128State;
++use crate::crypto::FrameCryptoHandle;
+ use anyhow::{anyhow, Result};
+ use gloo::timers::callback::Interval;
+ use log::{debug, error, info, warn};
+@@ -152,7 +152,7 @@ pub struct ConnectionManager {
+     election_timer: Option<Interval>,
+     rtt_responses: Rc<RefCell<Vec<(String, MediaPacket, f64)>>>,
+     options: ConnectionManagerOptions,
+-    aes: Rc<Aes128State>,
++    frame_crypto: Option<FrameCryptoHandle>,
+     own_session_id: Rc<RefCell<Option<u64>>>,
+     /// Per-connection SESSION_ASSIGNED packets received before election completes.
+     pending_session_ids: Rc<RefCell<HashMap<String, PacketWrapper>>>,
+@@ -183,7 +183,10 @@ pub struct ConnectionManager {
+ 
+ impl ConnectionManager {
+     /// Create a new ConnectionManager and immediately start testing all connections
+-    pub fn new(options: ConnectionManagerOptions, aes: Rc<Aes128State>) -> Result<Self> {
++    pub fn new(
++        options: ConnectionManagerOptions,
++        frame_crypto: Option<FrameCryptoHandle>,
++    ) -> Result<Self> {
+         let total_servers = options.websocket_urls.len() + options.webtransport_urls.len();
+ 
+         if total_servers == 0 {
+@@ -207,7 +210,7 @@ impl ConnectionManager {
+             election_timer: None,
+             rtt_responses,
+             options,
+-            aes,
++            frame_crypto,
+             own_session_id: Rc::new(RefCell::new(None)),
+             pending_session_ids: Rc::new(RefCell::new(HashMap::new())),
+             reconnection_phase: Rc::new(RefCell::new(ReconnectionPhase::Idle)),
+@@ -325,7 +328,7 @@ impl ConnectionManager {
+                 peer_monitor: self.options.peer_monitor.clone(),
+             };
+ 
+-            match Connection::connect(false, connect_options, self.aes.clone()) {
++            match Connection::connect(false, connect_options, self.frame_crypto.clone()) {
+                 Ok(connection) => {
+                     self.connections.insert(conn_id.clone(), connection);
+                     self.rtt_measurements.insert(
+@@ -361,7 +364,7 @@ impl ConnectionManager {
+                 peer_monitor: self.options.peer_monitor.clone(),
+             };
+ 
+-            match Connection::connect(true, connect_options, self.aes.clone()) {
++            match Connection::connect(true, connect_options, self.frame_crypto.clone()) {
+                 Ok(connection) => {
+                     self.connections.insert(conn_id.clone(), connection);
+                     self.rtt_measurements.insert(
+@@ -398,7 +401,6 @@ impl ConnectionManager {
+     /// Create callback for handling inbound media packets
+     fn create_inbound_media_callback(&self, connection_id: String) -> Callback<PacketWrapper> {
+         let userid = self.options.userid.clone();
+-        let aes = self.aes.clone();
+         let on_inbound_media = self.options.on_inbound_media.clone();
+         let rtt_responses = self.rtt_responses.clone();
+         let own_session_id = self.own_session_id.clone();
+@@ -435,8 +437,8 @@ impl ConnectionManager {
+             // Handle RTT responses internally
+             if packet.user_id[..] == *userid.as_bytes() {
+                 let reception_time = monotonic_now_ms();
+-                if let Ok(decrypted_data) = aes.decrypt(&packet.data) {
+-                    if let Ok(media_packet) = MediaPacket::parse_from_bytes(&decrypted_data) {
++                {
++                    if let Ok(media_packet) = MediaPacket::parse_from_bytes(&packet.data) {
+                         if media_packet.media_type == MediaType::RTT.into() {
+                             debug!(
+                                 "RTT response received on connection {} at {}, sent at {}",
+@@ -610,7 +612,8 @@ impl ConnectionManager {
+             ..Default::default()
+         };
+ 
+-        let data = self.aes.encrypt(&media_packet.write_to_bytes()?)?;
++        // RTT probes are for the server and stay clear.
++        let data = media_packet.write_to_bytes()?;
+         Ok(PacketWrapper {
+             packet_type: PacketType::MEDIA.into(),
+             user_id: self.options.userid.as_bytes().to_vec(),
+@@ -1841,7 +1844,7 @@ mod tests {
+             election_timer: None,
+             rtt_responses: Rc::new(RefCell::new(Vec::new())),
+             options,
+-            aes: Rc::new(Aes128State::new(false)),
++            frame_crypto: None,
+             own_session_id: Rc::new(RefCell::new(None)),
+             pending_session_ids: Rc::new(RefCell::new(HashMap::new())),
+             reconnection_phase: Rc::new(RefCell::new(ReconnectionPhase::Idle)),
+diff --git a/src/constants.rs b/src/constants.rs
+index eebe252..4737576 100644
+--- a/src/constants.rs
++++ b/src/constants.rs
+@@ -55,8 +55,6 @@ pub fn get_video_codec() -> VideoCodec {
+ pub const AUDIO_CHANNELS: u32 = 1u32;
+ pub const AUDIO_SAMPLE_RATE: u32 = 48000u32;
+ 
+-pub const RSA_BITS: usize = 1024;
+-
+ use videocall_types::protos::media_packet::media_packet::MediaType;
+ 
+ pub static SUPPORTED_MEDIA_TYPES: &[MediaType] = &[
+diff --git a/src/crypto/aes.rs b/src/crypto/aes.rs
+deleted file mode 100644
+index 37e1c03..0000000
+--- a/src/crypto/aes.rs
++++ /dev/null
+@@ -1,131 +0,0 @@
+-/*
+- * Copyright 2025 Security Union LLC
+- *
+- * Licensed under either of
+- *
+- * * Apache License, Version 2.0
+- *   (http://www.apache.org/licenses/LICENSE-2.0)
+- * * MIT license
+- *   (http://opensource.org/licenses/MIT)
+- *
+- * at your option.
+- *
+- * Unless you explicitly state otherwise, any contribution intentionally
+- * submitted for inclusion in the work by you, as defined in the Apache-2.0
+- * license, shall be dual licensed as above, without any additional terms or
+- * conditions.
+- */
+-
+-use anyhow::anyhow;
+-
+-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+-use rand::RngCore;
+-
+-type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
+-type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
+-
+-#[derive(Clone, Copy, Debug, PartialEq)]
+-pub struct Aes128State {
+-    pub enabled: bool,
+-    pub key: [u8; 16],
+-    pub iv: [u8; 16],
+-}
+-
+-impl Aes128State {
+-    pub fn new(enabled: bool) -> Self {
+-        if enabled {
+-            Self::new_random()
+-        } else {
+-            Self {
+-                enabled,
+-                key: [0u8; 16],
+-                iv: [0u8; 16],
+-            }
+-        }
+-    }
+-
+-    fn new_random() -> Self {
+-        let mut rng = rand::thread_rng();
+-        let mut key = [0u8; 16];
+-        let mut iv = [0u8; 16];
+-        rng.fill_bytes(&mut key);
+-        rng.fill_bytes(&mut iv);
+-        Self {
+-            enabled: true,
+-            key,
+-            iv,
+-        }
+-    }
+-
+-    pub fn from_vecs(key: Vec<u8>, iv: Vec<u8>, enabled: bool) -> Self {
+-        let mut key_arr = [0u8; 16];
+-        let mut iv_arr = [0u8; 16];
+-        key_arr.copy_from_slice(&key);
+-        iv_arr.copy_from_slice(&iv);
+-        Self {
+-            enabled,
+-            key: key_arr,
+-            iv: iv_arr,
+-        }
+-    }
+-
+-    pub fn encrypt(&self, data: &[u8]) -> anyhow::Result<Vec<u8>> {
+-        if !self.enabled {
+-            // XXX: Don't make a new copy of data.
+-            return Ok(data.to_vec());
+-        }
+-        let cipher =
+-            Aes128CbcEnc::new_from_slices(&self.key, &self.iv).map_err(|e| anyhow!("{e}"))?;
+-        Ok(cipher.encrypt_padded_vec_mut::<Pkcs7>(data))
+-    }
+-
+-    pub fn decrypt(&self, data: &[u8]) -> anyhow::Result<Vec<u8>> {
+-        if !self.enabled {
+-            // XXX: Don't make a new copy of data.
+-            return Ok(data.to_vec());
+-        }
+-        let decipher = Aes128CbcDec::new_from_slices(&self.key, &self.iv)
+-            .map_err(|e| anyhow!("Decryptor Initialization error! {e}"))?;
+-        decipher
+-            .decrypt_padded_vec_mut::<Pkcs7>(data)
+-            .map_err(|e| anyhow!("Decrypt error! {e}"))
+-    }
+-}
+-
+-#[cfg(test)]
+-mod test {
+-    use super::*;
+-    use wasm_bindgen_test::*;
+-
+-    #[wasm_bindgen_test]
+-    fn test_aes() {
+-        let aes = Aes128State::new(true);
+-        let data = aes.encrypt(b"hello world").unwrap();
+-        let data2 = aes.decrypt(&data).unwrap();
+-        assert_eq!(data2, b"hello world");
+-    }
+-
+-    #[wasm_bindgen_test]
+-    fn test_aes_large_payload() {
+-        let aes = Aes128State::new(true);
+-        let mut data = Vec::new();
+-        for _ in 0..1000 {
+-            data.extend_from_slice(b"hello world");
+-        }
+-        let enc_data = aes.encrypt(&data).unwrap();
+-        let data2 = aes.decrypt(&enc_data).unwrap();
+-        assert_eq!(data2, data);
+-    }
+-
+-    #[wasm_bindgen_test]
+-    fn test_aes_disabled() {
+-        let aes = Aes128State::new(false);
+-        let mut data = Vec::new();
+-        for _ in 0..1000 {
+-            data.extend_from_slice(b"hello world");
+-        }
+-        let enc_data = aes.encrypt(&data).unwrap();
+-        let data2 = aes.decrypt(&enc_data).unwrap();
+-        assert_eq!(data2, data);
+-    }
+-}
+diff --git a/src/crypto/frame.rs b/src/crypto/frame.rs
+new file mode 100644
+index 0000000..2008cc1
+--- /dev/null
++++ b/src/crypto/frame.rs
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++
++use std::fmt;
++use std::ops::Deref;
++use std::rc::Rc;
++use videocall_types::protos::media_packet::{media_packet::MediaType, MediaPacket};
++use videocall_types::protos::packet_wrapper::PacketWrapper;
++
++/// Why a frame was not sealed or opened. Either way the frame is neither
++/// sent nor decoded; neither is a decoder fault, so the peer and its
++/// decoders are kept.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum FrameCryptoError {
++    /// Opening: no key for the frame yet. The hook keeps the packet and
++    /// hands it back through
++    /// [`VideoCallClient::deliver_media`](crate::VideoCallClient::deliver_media)
++    /// once it can open it, or drops it.
++    Held,
++    /// Refused: no key to seal with, or a frame that is forged, replayed,
++    /// malformed or from the wrong sender.
++    Refused,
++}
++
++/// Seals and opens the payload of media packets. Both calls are
++/// synchronous and run on the thread that encodes or decodes the frame.
++///
++/// They run while the client holds internal borrows: an implementation must
++/// not call back into the [`VideoCallClient`](crate::VideoCallClient).
++pub trait FrameCrypto {
++    /// The sealed `data` for `packet`, an audio, video, screen or heartbeat
++    /// packet about to be sent whose `data` is the encoded payload (empty
++    /// for a heartbeat). `sender` is the `PacketWrapper.user_id` it goes
++    /// out with. Every other field of `packet` is sent clear as given.
++    fn seal(&self, sender: &[u8], packet: &MediaPacket) -> Result<Vec<u8>, FrameCryptoError>;
++
++    /// The payload of `media`, the parsed `MediaPacket` of the received
++    /// `packet` (whose `user_id` and `session_id` the server stamped), with
++    /// the sealed `data`.
++    fn open(
++        &self,
++        packet: &PacketWrapper,
++        media: &MediaPacket,
++    ) -> Result<Vec<u8>, FrameCryptoError>;
++}
++
++/// A shared [`FrameCrypto`], as it sits in the client's options.
++#[derive(Clone)]
++pub struct FrameCryptoHandle(Rc<dyn FrameCrypto>);
++
++impl FrameCryptoHandle {
++    /// Wraps a hook.
++    pub fn new(crypto: Rc<dyn FrameCrypto>) -> Self {
++        Self(crypto)
++    }
++}
++
++impl Deref for FrameCryptoHandle {
++    type Target = dyn FrameCrypto;
++
++    fn deref(&self) -> &Self::Target {
++        &*self.0
++    }
++}
++
++impl fmt::Debug for FrameCryptoHandle {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str("FrameCryptoHandle")
++    }
++}
++
++impl PartialEq for FrameCryptoHandle {
++    /// The same hook (by address).
++    fn eq(&self, other: &Self) -> bool {
++        std::ptr::eq(
++            Rc::as_ptr(&self.0) as *const (),
++            Rc::as_ptr(&other.0) as *const (),
++        )
++    }
++}
++
++/// Whether packets of this media type carry a sealed payload when a hook is
++/// set: audio, video, screen and heartbeats. RTT probes and keyframe
++/// requests are for the server and stay clear.
++pub fn is_sealed(packet: &MediaPacket) -> bool {
++    matches!(
++        packet.media_type.enum_value(),
++        Ok(MediaType::AUDIO | MediaType::VIDEO | MediaType::SCREEN | MediaType::HEARTBEAT)
++    )
++}
++
++/// Replaces `packet.data` by its sealed form when a hook is set. On an error
++/// the packet must not be sent.
++pub(crate) fn seal_in_place(
++    crypto: Option<&FrameCryptoHandle>,
++    sender: &str,
++    packet: &mut MediaPacket,
++) -> Result<(), FrameCryptoError> {
++    if let Some(crypto) = crypto {
++        if !is_sealed(packet) {
++            return Err(FrameCryptoError::Refused);
++        }
++        packet.data = crypto.seal(sender.as_bytes(), packet)?;
++    }
++    Ok(())
++}
+diff --git a/src/crypto/mod.rs b/src/crypto/mod.rs
+index 0f761e2..e5b5793 100644
+--- a/src/crypto/mod.rs
++++ b/src/crypto/mod.rs
+@@ -1,28 +1,17 @@
+-/*
+- * Copyright 2025 Security Union LLC
+- *
+- * Licensed under either of
+- *
+- * * Apache License, Version 2.0
+- *   (http://www.apache.org/licenses/LICENSE-2.0)
+- * * MIT license
+- *   (http://opensource.org/licenses/MIT)
+- *
+- * at your option.
+- *
+- * Unless you explicitly state otherwise, any contribution intentionally
+- * submitted for inclusion in the work by you, as defined in the Apache-2.0
+- * license, shall be dual licensed as above, without any additional terms or
+- * conditions.
+- */
++// SPDX-License-Identifier: MIT OR Apache-2.0
+ 
+-pub mod aes;
+-pub mod rsa;
++//! Frame encryption hook.
++//!
++//! The library has no key exchange of its own. An application that wants
++//! end-to-end encrypted media sets a [`FrameCrypto`] in
++//! [`VideoCallClientOptions::frame_crypto`](crate::VideoCallClientOptions):
++//! it seals the payload (`MediaPacket.data`) of every audio, video, screen
++//! and heartbeat packet after encoding, and opens it after the
++//! `MediaPacket` is parsed and before decoding. The rest of the
++//! `MediaPacket` stays clear for the server. Without a hook, frames go out
++//! and are accepted as they are.
+ 
+-// Adding a compatibility layer for diagnostics
+-pub use self::aes::Aes128State as AesState;
++mod frame;
+ 
+-// Simple function to help with decryption in diagnostics
+-pub fn decrypt(data: &[u8], aes_state: &AesState) -> Result<Vec<u8>, String> {
+-    aes_state.decrypt(data).map_err(|e| e.to_string())
+-}
++pub(crate) use frame::seal_in_place;
++pub use frame::{is_sealed, FrameCrypto, FrameCryptoError, FrameCryptoHandle};
+diff --git a/src/crypto/rsa.rs b/src/crypto/rsa.rs
+deleted file mode 100644
+index 8b3597a..0000000
+--- a/src/crypto/rsa.rs
++++ /dev/null
+@@ -1,97 +0,0 @@
+-/*
+- * Copyright 2025 Security Union LLC
+- *
+- * Licensed under either of
+- *
+- * * Apache License, Version 2.0
+- *   (http://www.apache.org/licenses/LICENSE-2.0)
+- * * MIT license
+- *   (http://opensource.org/licenses/MIT)
+- *
+- * at your option.
+- *
+- * Unless you explicitly state otherwise, any contribution intentionally
+- * submitted for inclusion in the work by you, as defined in the Apache-2.0
+- * license, shall be dual licensed as above, without any additional terms or
+- * conditions.
+- */
+-
+-use crate::constants::RSA_BITS;
+-use rsa::{Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey};
+-
+-#[derive(Clone, Debug, PartialEq)]
+-pub struct RsaWrapper {
+-    pub enabled: bool,
+-    pub pub_key: RsaPublicKey,
+-    key: RsaPrivateKey,
+-}
+-
+-impl RsaWrapper {
+-    pub fn new(enabled: bool) -> Self {
+-        if enabled {
+-            Self::new_random()
+-        } else {
+-            // When disabled, create a minimal valid key that won't be used
+-            let mut rng = rand::thread_rng();
+-            // Use minimum possible bits (1024) to minimize overhead
+-            let dummy_key = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+-            Self {
+-                enabled: false, // explicitly set to false
+-                pub_key: dummy_key.to_public_key(),
+-                key: dummy_key,
+-            }
+-        }
+-    }
+-
+-    fn new_random() -> Self {
+-        let mut rng = rand::thread_rng();
+-        let key = RsaPrivateKey::new(&mut rng, RSA_BITS).unwrap();
+-        let pub_key = key.to_public_key();
+-        Self {
+-            enabled: true,
+-            key,
+-            pub_key,
+-        }
+-    }
+-
+-    pub fn decrypt(&self, data: &[u8]) -> anyhow::Result<Vec<u8>> {
+-        if !self.enabled {
+-            return Ok(data.to_vec());
+-        }
+-        Ok(self.key.decrypt(Pkcs1v15Encrypt, data)?)
+-    }
+-
+-    pub fn encrypt_with_key(&self, data: &[u8], key: &RsaPublicKey) -> anyhow::Result<Vec<u8>> {
+-        if !self.enabled {
+-            return Ok(data.to_vec());
+-        }
+-        let mut rng = rand::thread_rng();
+-        Ok(key.encrypt(&mut rng, Pkcs1v15Encrypt, data)?)
+-    }
+-}
+-
+-#[cfg(test)]
+-mod test {
+-    use super::*;
+-    use wasm_bindgen_test::*;
+-
+-    #[wasm_bindgen_test]
+-    fn test_rsa_thread_rng() {
+-        let key = RsaWrapper::new(true);
+-        let data = b"hello world";
+-        let encrypted = key.encrypt_with_key(data, &key.pub_key).unwrap();
+-        let decrypted = key.decrypt(&encrypted).unwrap();
+-        assert_eq!(data, decrypted.as_slice());
+-    }
+-
+-    #[wasm_bindgen_test]
+-    fn test_rsa_disabled() {
+-        let key = RsaWrapper::new(false);
+-        assert!(!key.enabled); // verify it's actually disabled
+-        let data = b"hello world";
+-        let encrypted = key.encrypt_with_key(data, &key.pub_key).unwrap();
+-        assert_eq!(data, &encrypted[..]); // verify no encryption happened
+-        let decrypted = key.decrypt(&encrypted).unwrap();
+-        assert_eq!(data, decrypted.as_slice());
+-    }
+-}
+diff --git a/src/decode/peer_decode_manager.rs b/src/decode/peer_decode_manager.rs
+index e016449..d45a67f 100644
+--- a/src/decode/peer_decode_manager.rs
++++ b/src/decode/peer_decode_manager.rs
+@@ -23,7 +23,7 @@ use crate::adaptive_quality_constants::{
+     KEYFRAME_REQUEST_MIN_INTERVAL_MS, KEYFRAME_REQUEST_TIMEOUT_MS,
+ };
+ use crate::audio::shared_audio_context::SharedAudioContext;
+-use crate::crypto::aes::Aes128State;
++use crate::crypto::{is_sealed, FrameCryptoError, FrameCryptoHandle};
+ use crate::diagnostics::DiagnosticManager;
+ use crate::rate_control::viewer::VideoArrival;
+ use crate::utils::monotonic_now_ms;
+@@ -44,7 +44,8 @@ use wasm_bindgen::JsValue;
+ 
+ #[derive(Debug)]
+ pub enum PeerDecodeError {
+-    AesDecryptError,
++    /// The frame encryption hook did not open the frame (held or refused).
++    FrameNotOpened(FrameCryptoError),
+     IncorrectPacketType,
+     AudioDecodeError,
+     ScreenDecodeError,
+@@ -67,7 +68,7 @@ pub enum PeerStatus {
+ impl Display for PeerDecodeError {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+         match self {
+-            PeerDecodeError::AesDecryptError => write!(f, "AesDecryptError"),
++            PeerDecodeError::FrameNotOpened(e) => write!(f, "FrameNotOpened: {e:?}"),
+             PeerDecodeError::IncorrectPacketType => write!(f, "IncorrectPacketType"),
+             PeerDecodeError::AudioDecodeError => write!(f, "AudioDecodeError"),
+             PeerDecodeError::ScreenDecodeError => write!(f, "ScreenDecodeError"),
+@@ -95,7 +96,6 @@ pub struct Peer {
+     pub user_id: String,
+     pub video_canvas_id: String,
+     pub screen_canvas_id: String,
+-    pub aes: Option<Aes128State>,
+     activity_count: u8,
+     missed_heartbeat_checks: u32,
+     pub video_enabled: bool,
+@@ -147,7 +147,6 @@ impl Peer {
+         screen_canvas_id: String,
+         session_id: u64,
+         user_id: String,
+-        aes: Option<Aes128State>,
+         vad_threshold: Option<f32>,
+     ) -> Result<Self, JsValue> {
+         let sid_str = session_id.to_string();
+@@ -166,7 +165,6 @@ impl Peer {
+             user_id,
+             video_canvas_id,
+             screen_canvas_id,
+-            aes,
+             activity_count: 1,
+             missed_heartbeat_checks: 0,
+             video_enabled: false,
+@@ -290,9 +288,19 @@ impl Peer {
+     /// detected and enough time has elapsed to warrant sending a
+     /// KEYFRAME_REQUEST to this peer. The caller is responsible for
+     /// actually sending the request packet.
++    #[cfg(test)]
+     fn decode(
+         &mut self,
+         packet: &Arc<PacketWrapper>,
++    ) -> Result<(MediaType, DecodeStatus, Option<MediaType>), PeerDecodeError> {
++        self.decode_frame(None, packet)
++    }
++
++    /// [`Peer::decode`] with the client's frame encryption hook, if any.
++    fn decode_frame(
++        &mut self,
++        frame_crypto: Option<&FrameCryptoHandle>,
++        packet: &Arc<PacketWrapper>,
+     ) -> Result<(MediaType, DecodeStatus, Option<MediaType>), PeerDecodeError> {
+         if packet
+             .packet_type
+@@ -303,15 +311,10 @@ impl Peer {
+             return Err(PeerDecodeError::IncorrectPacketType);
+         }
+ 
+-        let packet = match self.aes {
+-            Some(aes) => {
+-                let data = aes
+-                    .decrypt(&packet.data)
+-                    .map_err(|_| PeerDecodeError::AesDecryptError)?;
+-                parse_media_packet(&data)?
+-            }
+-            None => parse_media_packet(&packet.data)?,
+-        };
++        // Opened right after parsing, before anything reads the packet:
++        // sequence tracking, heartbeat flags and the decoders see only frames
++        // that authenticated.
++        let packet = open_media_packet(frame_crypto, packet)?;
+ 
+         let media_type = packet
+             .media_type
+@@ -658,6 +661,26 @@ fn parse_media_packet(data: &[u8]) -> Result<Arc<MediaPacket>, PeerDecodeError>
+     ))
+ }
+ 
++/// Parses the `MediaPacket` of `wrapper` and, with a frame encryption hook,
++/// replaces the sealed `data` of an audio, video, screen or heartbeat
++/// packet by its opened payload.
++fn open_media_packet(
++    frame_crypto: Option<&FrameCryptoHandle>,
++    wrapper: &PacketWrapper,
++) -> Result<Arc<MediaPacket>, PeerDecodeError> {
++    let Some(crypto) = frame_crypto else {
++        return parse_media_packet(&wrapper.data);
++    };
++    let mut packet = MediaPacket::parse_from_bytes(&wrapper.data)
++        .map_err(|_| PeerDecodeError::PacketParseError)?;
++    if is_sealed(&packet) {
++        packet.data = crypto
++            .open(wrapper, &packet)
++            .map_err(PeerDecodeError::FrameNotOpened)?;
++    }
++    Ok(Arc::new(packet))
++}
++
+ #[derive(Debug)]
+ pub struct PeerDecodeManager {
+     connected_peers: HashMapWithOrderedKeys<u64, Peer>,
+@@ -677,6 +700,10 @@ pub struct PeerDecodeManager {
+     send_packet: Option<Callback<PacketWrapper>>,
+     /// The local user_id, needed to construct outgoing KEYFRAME_REQUEST packets.
+     local_user_id: String,
++    /// Opens sealed frames; `None` takes frames as they are.
++    frame_crypto: Option<FrameCryptoHandle>,
++    /// Frames the hook did not open (held or refused), for diagnostics.
++    frames_not_opened: u64,
+ }
+ 
+ impl Default for PeerDecodeManager {
+@@ -698,6 +725,8 @@ impl PeerDecodeManager {
+             vad_threshold: None,
+             send_packet: None,
+             local_user_id: String::new(),
++            frame_crypto: None,
++            frames_not_opened: 0,
+         }
+     }
+ 
+@@ -713,6 +742,8 @@ impl PeerDecodeManager {
+             vad_threshold: None,
+             send_packet: None,
+             local_user_id: String::new(),
++            frame_crypto: None,
++            frames_not_opened: 0,
+         }
+     }
+ 
+@@ -723,6 +754,16 @@ impl PeerDecodeManager {
+         self.local_user_id = user_id;
+     }
+ 
++    /// Sets the hook that opens sealed frames.
++    pub fn set_frame_crypto(&mut self, frame_crypto: Option<FrameCryptoHandle>) {
++        self.frame_crypto = frame_crypto;
++    }
++
++    /// How many frames the hook did not open (held or refused).
++    pub fn frames_not_opened(&self) -> u64 {
++        self.frames_not_opened
++    }
++
+     pub fn set_vad_threshold(&mut self, threshold: Option<f32>) {
+         self.vad_threshold = threshold;
+     }
+@@ -820,7 +861,7 @@ impl PeerDecodeManager {
+                     .set_stream_context(userid.to_string(), peer.sid_str.clone());
+                 peer.context_initialized = true;
+             }
+-            let decoded = peer.decode(&packet);
++            let decoded = peer.decode_frame(self.frame_crypto.as_ref(), &packet);
+             if let (Some(diagnostics), Some(arrival)) =
+                 (&self.diagnostics, peer.take_video_arrival())
+             {
+@@ -862,6 +903,12 @@ impl PeerDecodeManager {
+ 
+                     Ok(())
+                 }
++                Err(e @ PeerDecodeError::FrameNotOpened(_)) => {
++                    // Not a decoder fault: the frame is dropped (or held by
++                    // the hook), and the peer and its decoders stay as they are.
++                    self.frames_not_opened += 1;
++                    Err(e)
++                }
+                 Err(e) => peer.reset().map_err(|_| e),
+             }
+         } else {
+@@ -924,12 +971,7 @@ impl PeerDecodeManager {
+         send_packet.emit(wrapper);
+     }
+ 
+-    fn add_peer(
+-        &mut self,
+-        user_id: &str,
+-        session_id: u64,
+-        aes: Option<Aes128State>,
+-    ) -> Result<(), JsValue> {
++    fn add_peer(&mut self, user_id: &str, session_id: u64) -> Result<(), JsValue> {
+         let sid_str = session_id.to_string();
+         debug!("Adding peer {user_id} with session_id {sid_str}");
+         let mut peer = Peer::new(
+@@ -937,7 +979,6 @@ impl PeerDecodeManager {
+             self.get_screen_canvas_id.emit(sid_str),
+             session_id,
+             user_id.to_owned(),
+-            aes,
+             self.vad_threshold,
+         )?;
+         // Apply cached display name if PARTICIPANT_JOINED arrived before
+@@ -997,7 +1038,7 @@ impl PeerDecodeManager {
+     pub fn ensure_peer(&mut self, session_id: u64, user_id: &str) -> PeerStatus {
+         if self.connected_peers.contains_key(&session_id) {
+             PeerStatus::NoChange
+-        } else if let Err(e) = self.add_peer(user_id, session_id, None) {
++        } else if let Err(e) = self.add_peer(user_id, session_id) {
+             log::error!("Error adding peer: {e:?}");
+             PeerStatus::NoChange
+         } else {
+@@ -1005,20 +1046,6 @@ impl PeerDecodeManager {
+         }
+     }
+ 
+-    pub fn set_peer_aes(
+-        &mut self,
+-        session_id: u64,
+-        aes: Aes128State,
+-    ) -> Result<(), PeerDecodeError> {
+-        match self.connected_peers.get_mut(&session_id) {
+-            Some(peer) => {
+-                peer.aes = Some(aes);
+-                Ok(())
+-            }
+-            None => Err(PeerDecodeError::NoSuchPeer(session_id)),
+-        }
+-    }
+-
+     pub fn get_fps(&self, _peer_id: &str, _media_type: MediaType) -> f64 {
+         // FPS tracking is now handled by the DiagnosticManager internally
+         // We return 0.0 here as we can't get real-time FPS immediately
+@@ -1224,7 +1251,6 @@ mod tests {
+             user_id: "test@test.com".into(),
+             video_canvas_id: format!("video-{session_id}"),
+             screen_canvas_id: format!("screen-{session_id}"),
+-            aes: None,
+             activity_count: 1,
+             missed_heartbeat_checks: 0,
+             video_enabled: false,
+diff --git a/src/encode/camera_encoder.rs b/src/encode/camera_encoder.rs
+index 688916a..6227d9b 100644
+--- a/src/encode/camera_encoder.rs
++++ b/src/encode/camera_encoder.rs
+@@ -509,7 +509,7 @@ impl CameraEncoder {
+         // 3. send encoded video frames and raw audio to the server.
+         let client = self.client.clone();
+         let userid = client.user_id().clone();
+-        let aes = client.aes();
++        let frame_crypto = client.frame_crypto();
+         let video_elem_id = self.video_elem_id.clone();
+         let EncoderState {
+             enabled, switching, ..
+@@ -553,13 +553,15 @@ impl CameraEncoder {
+                 let is_keyframe = chunk.type_() == web_sys::EncodedVideoChunkType::Key;
+                 let now_ms = monotonic_now_ms();
+                 let (outcome, request_keyframe) = output.hand_off(is_keyframe, now_ms, |seq| {
+-                    let (packet, is_keyframe) = transform_video_chunk(
++                    let Some((packet, is_keyframe)) = transform_video_chunk(
+                         chunk,
+                         seq,
+                         buffer.as_mut_slice(),
+                         &userid,
+-                        aes.clone(),
+-                    );
++                        frame_crypto.as_ref(),
++                    ) else {
++                        return false;
++                    };
+                     client.send_media_packet(packet, ShapedKind::Camera, is_keyframe)
+                 });
+                 if outcome == HandOff::Sent {
+diff --git a/src/encode/microphone_encoder.rs b/src/encode/microphone_encoder.rs
+index 07abf16..90771eb 100644
+--- a/src/encode/microphone_encoder.rs
++++ b/src/encode/microphone_encoder.rs
+@@ -27,7 +27,7 @@ use crate::audio_worklet_codec::EncoderInitOptions;
+ use crate::audio_worklet_codec::{AudioWorkletCodec, CodecMessages};
+ use crate::constants::AUDIO_CHANNELS;
+ use crate::constants::AUDIO_SAMPLE_RATE;
+-use crate::crypto::aes::Aes128State;
++use crate::crypto::{seal_in_place, FrameCryptoHandle};
+ use crate::encode::encoder_state::EncoderState;
+ use crate::traffic_shaping::ShapedKind;
+ use crate::wrappers::EncodedAudioChunkTypeWrapper;
+@@ -125,9 +125,9 @@ pub fn transform_audio_chunk(
+     chunk: &Uint8Array,
+     user_id: &str,
+     sequence: u64,
+-    aes: Rc<Aes128State>,
++    frame_crypto: Option<&FrameCryptoHandle>,
+     previous_frame: Option<&PreviousAudioFrame>,
+-) -> PacketWrapper {
++) -> Option<PacketWrapper> {
+     let now_ms = SystemTime::now()
+         .duration_since(SystemTime::UNIX_EPOCH)
+         .unwrap()
+@@ -144,7 +144,7 @@ pub fn transform_audio_chunk(
+         None => (primary_data, String::new()),
+     };
+ 
+-    let media_packet: MediaPacket = MediaPacket {
++    let mut media_packet: MediaPacket = MediaPacket {
+         user_id: Vec::new(),
+         media_type: MediaType::AUDIO.into(),
+         frame_type: EncodedAudioChunkTypeWrapper(EncodedAudioChunkType::Key).to_string(),
+@@ -158,14 +158,16 @@ pub fn transform_audio_chunk(
+         .into(),
+         ..Default::default()
+     };
++    // Sealed after Opus and RED packing; with a hook that has no key the
++    // frame is not sent.
++    seal_in_place(frame_crypto, user_id, &mut media_packet).ok()?;
+     let data = media_packet.write_to_bytes().unwrap();
+-    let data = aes.encrypt(&data).unwrap();
+-    PacketWrapper {
++    Some(PacketWrapper {
+         data,
+         user_id: user_id.as_bytes().to_vec(),
+         packet_type: PacketType::MEDIA.into(),
+         ..Default::default()
+-    }
++    })
+ }
+ 
+ pub struct MicrophoneEncoder {
+@@ -269,7 +271,7 @@ impl MicrophoneEncoder {
+         if self.state.is_enabled() && self.codec.is_instantiated() {
+             return;
+         }
+-        let aes = client.aes();
++        let frame_crypto = client.frame_crypto();
+         let on_error = self.on_error.clone();
+         let EncoderState {
+             enabled, switching, ..
+@@ -332,14 +334,15 @@ impl MicrophoneEncoder {
+                         None
+                     };
+ 
+-                    let packet: PacketWrapper = transform_audio_chunk(
++                    if let Some(packet) = transform_audio_chunk(
+                         &data,
+                         &user_id,
+                         sequence_number,
+-                        aes.clone(),
++                        frame_crypto.as_ref(),
+                         red_ref,
+-                    );
+-                    client_for_send.send_media_packet(packet, ShapedKind::Audio, false);
++                    ) {
++                        client_for_send.send_media_packet(packet, ShapedKind::Audio, false);
++                    }
+ 
+                     // Store current frame as the previous frame for the next
+                     // iteration's redundancy payload.
+diff --git a/src/encode/screen_encoder.rs b/src/encode/screen_encoder.rs
+index fc369fe..7a8d545 100644
+--- a/src/encode/screen_encoder.rs
++++ b/src/encode/screen_encoder.rs
+@@ -246,7 +246,7 @@ impl ScreenEncoder {
+         let client_for_onended = client.clone();
+         let client_for_state = client.clone();
+         let userid = client.user_id().clone();
+-        let aes = client.aes();
++        let frame_crypto = client.frame_crypto();
+         let bitrate_kbps = self.bitrate_kbps;
+         let current_fps = self.current_fps.clone();
+         let on_state_change = self.on_state_change.clone();
+@@ -362,14 +362,15 @@ impl ScreenEncoder {
+                         buffer.resize(byte_length, 0);
+                     }
+ 
+-                    let (packet, is_keyframe) = transform_screen_chunk(
++                    if let Some((packet, is_keyframe)) = transform_screen_chunk(
+                         chunk,
+                         sequence_number,
+                         buffer.as_mut_slice(),
+                         &userid,
+-                        aes.clone(),
+-                    );
+-                    client.send_media_packet(packet, ShapedKind::Screen, is_keyframe);
++                        frame_crypto.as_ref(),
++                    ) {
++                        client.send_media_packet(packet, ShapedKind::Screen, is_keyframe);
++                    }
+                     sequence_number += 1;
+                 })
+             };
+diff --git a/src/encode/transform.rs b/src/encode/transform.rs
+index 73edc5a..c4b68f6 100644
+--- a/src/encode/transform.rs
++++ b/src/encode/transform.rs
+@@ -18,10 +18,9 @@
+ 
+ use super::super::wrappers::EncodedVideoChunkTypeWrapper;
+ use crate::constants::get_video_codec;
+-use crate::crypto::aes::Aes128State;
++use crate::crypto::{seal_in_place, FrameCryptoHandle};
+ use js_sys::Uint8Array;
+ use protobuf::Message;
+-use std::rc::Rc;
+ use videocall_types::protos::{
+     media_packet::{media_packet::MediaType, MediaPacket, VideoMetadata},
+     packet_wrapper::{packet_wrapper::PacketType, PacketWrapper},
+@@ -38,8 +37,8 @@ pub fn transform_video_chunk(
+     sequence: u64,
+     buffer: &mut [u8],
+     user_id: &str,
+-    aes: Rc<Aes128State>,
+-) -> (PacketWrapper, bool) {
++    frame_crypto: Option<&FrameCryptoHandle>,
++) -> Option<(PacketWrapper, bool)> {
+     let byte_length = chunk.byte_length() as usize;
+     // Read once: the frame type goes into the packet and, as a keyframe bit,
+     // to the traffic shaper.
+@@ -64,9 +63,10 @@ pub fn transform_video_chunk(
+     if let Some(duration0) = chunk.duration() {
+         media_packet.duration = duration0;
+     }
++    // Sealed after encoding; with a hook that has no key the frame is not sent.
++    seal_in_place(frame_crypto, user_id, &mut media_packet).ok()?;
+     let data = media_packet.write_to_bytes().unwrap();
+-    let data = aes.encrypt(&data).unwrap();
+-    (
++    Some((
+         PacketWrapper {
+             data,
+             user_id: user_id.as_bytes().to_vec(),
+@@ -74,7 +74,7 @@ pub fn transform_video_chunk(
+             ..Default::default()
+         },
+         chunk_type == EncodedVideoChunkType::Key,
+-    )
++    ))
+ }
+ 
+ pub fn transform_screen_chunk(
+@@ -82,8 +82,8 @@ pub fn transform_screen_chunk(
+     sequence: u64,
+     buffer: &mut [u8],
+     user_id: &str,
+-    aes: Rc<Aes128State>,
+-) -> (PacketWrapper, bool) {
++    frame_crypto: Option<&FrameCryptoHandle>,
++) -> Option<(PacketWrapper, bool)> {
+     let byte_length = chunk.byte_length() as usize;
+     // Read once: the frame type goes into the packet and, as a keyframe bit,
+     // to the traffic shaper.
+@@ -108,9 +108,10 @@ pub fn transform_screen_chunk(
+     if let Some(duration0) = chunk.duration() {
+         media_packet.duration = duration0;
+     }
++    // Sealed after encoding; with a hook that has no key the frame is not sent.
++    seal_in_place(frame_crypto, user_id, &mut media_packet).ok()?;
+     let data = media_packet.write_to_bytes().unwrap();
+-    let data = aes.encrypt(&data).unwrap();
+-    (
++    Some((
+         PacketWrapper {
+             data,
+             user_id: user_id.as_bytes().to_vec(),
+@@ -118,5 +119,5 @@ pub fn transform_screen_chunk(
+             ..Default::default()
+         },
+         chunk_type == EncodedVideoChunkType::Key,
+-    )
++    ))
+ }
+diff --git a/src/lib.rs b/src/lib.rs
+index 932e134..5b96d63 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -44,7 +44,7 @@
+ //! use videocall_client::Callback;
+ //!
+ //! let options = VideoCallClientOptions {
+-//!     enable_e2ee: false,
++//!     frame_crypto: None,
+ //!     enable_webtransport: true,
+ //!     on_peer_added: Callback::noop(),
+ //!     on_peer_first_frame: Callback::noop(),
+@@ -88,7 +88,7 @@
+ //!
+ //! # use videocall_client::VideoCallClientOptions;
+ //! # let options = VideoCallClientOptions {
+-//! #     enable_e2ee: false, enable_webtransport: false, on_peer_added: Callback::noop(),
++//! #     frame_crypto: None, enable_webtransport: false, on_peer_added: Callback::noop(),
+ //! #     on_peer_first_frame: Callback::noop(), get_peer_video_canvas_id: Callback::from(|_| "video".to_string()),
+ //! #     get_peer_screen_canvas_id: Callback::from(|_| "screen".to_string()), user_id: "user".to_string(),
+ //! #     meeting_id: "room".to_string(), websocket_urls: vec![], webtransport_urls: vec![],

@@ -22,13 +22,15 @@
  * Tested by scripts/web-input-stamp.test.ts.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { hashFiles, tracked } from "./server-input-stamp";
+import { dirname, join, normalize, relative } from "node:path";
+import { hashFiles, pathDeps, tracked, workspacePaths } from "./server-input-stamp";
 
 const ROOT = join(import.meta.dir, "..");
 export const APP = "apps/web";
 export const STAMP = `${APP}/inputs.sha256`;
 const PACKAGE = "parla_web";
+/** The call module: its own cargo workspace under the app, with path dependencies of its own. */
+const CALL = `${APP}/call`;
 const TARGET = "wasm32-unknown-unknown";
 
 /** What the build reads outside the crates, repo-relative (a directory or a file). */
@@ -136,17 +138,40 @@ export function buildConfig(root: string): string {
   });
 }
 
-/** Input crate directories, repo-relative. */
+/**
+ * The crates outside the app that the call module builds from, repo-relative: its path
+ * dependencies, transitively, read from the manifests (its `cargo metadata` needs the fetched
+ * upstream source, which a lint run does not have). Its third-party crates are locked in
+ * apps/web/call/Cargo.lock, under the app, so release-please sees them already.
+ */
+export function callInputDirs(root = ROOT): string[] {
+  const seen = new Set<string>();
+  const visit = (dir: string) => {
+    dir = normalize(dir);
+    if (seen.has(dir)) return;
+    const file = join(root, dir, "Cargo.toml");
+    if (!existsSync(file)) throw new Error(`no ${dir}/Cargo.toml`);
+    seen.add(dir);
+    const m = Bun.TOML.parse(readFileSync(file, "utf8")) as any;
+    for (const p of [...pathDeps(m), ...workspacePaths(m)]) visit(join(dir, p));
+  };
+  visit(CALL);
+  seen.delete(CALL);
+  return [...seen].sort();
+}
+
+/** Input crate directories, repo-relative: the app's graph and the call module's. */
 export function inputDirs(root = ROOT): string[] {
-  return graphFromMetadata(metadata(root)).dirs;
+  return [...new Set([...graphFromMetadata(metadata(root)).dirs, ...callInputDirs(root)])].sort();
 }
 
 /** sha256 over the crates' files, the extra files, the locked third-party crates and the profiles. */
 export function stamp(root = ROOT): string {
   const g = graphFromMetadata(metadata(root));
-  const files = tracked(root, [...g.dirs, ...extraPaths(root)]);
+  const dirs = inputDirs(root);
+  const files = tracked(root, [...dirs, ...extraPaths(root)]);
   // A crate directory with no tracked file means the paths are wrong, not that nothing changed.
-  for (const d of [...g.dirs, ...extraPaths(root)]) {
+  for (const d of [...dirs, ...extraPaths(root)]) {
     if (!files.some((f) => f === d || f.startsWith(`${d}/`))) throw new Error(`no tracked file under input ${d}`);
   }
   const h = hashFiles(root, files);
@@ -160,7 +185,7 @@ if (import.meta.main) {
   const arg = process.argv[2];
   if (arg === "--list") {
     const g = graphFromMetadata(metadata(ROOT));
-    console.log([...g.dirs, ...extraPaths(), ...g.external.map((e) => `crate ${e}`)].join("\n"));
+    console.log([...inputDirs(), ...extraPaths(), ...g.external.map((e) => `crate ${e}`)].join("\n"));
   } else {
     const want = `${stamp()}\n`;
     const file = join(ROOT, STAMP);

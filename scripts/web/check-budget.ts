@@ -1,6 +1,7 @@
 // Enforces apps/web/tests/perf_budget.toml against a built dist
 // (apps/web/dist): the wasm, the JavaScript, the CSS and the fonts must stay
-// under their ceilings. `web:build` runs it; `bun scripts/web/check-budget.ts
+// under their ceilings, and so must the call module (dist/call: its page wasm,
+// JavaScript and CSS, and every worker file apart). `web:build` runs it; `bun scripts/web/check-budget.ts
 // [dist] [budget.toml]` runs it alone.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -45,6 +46,47 @@ export function overBudget(t: Totals, budgets: Record<string, string>): string[]
   return out;
 }
 
+export type CallTotals = { wasm: number; js: number; css: number; workers: number };
+
+/** Files of the call module the page loads inside workers and worklets (their glue, loaders and wasm). */
+const WORKER = /^(?:assets|root)\/(?:neteq_worker|worker_decoder|track-processor|mic_encoder)/;
+
+/** What the files of `dist/call` (paths relative to it) add up to, by role. */
+export function callTotals(files: { path: string; size: number }[]): CallTotals {
+  const t: CallTotals = { wasm: 0, js: 0, css: 0, workers: 0 };
+  for (const { path, size } of files) {
+    if (WORKER.test(path)) t.workers += size;
+    else if (path.endsWith(".wasm")) t.wasm += size;
+    else if (path.endsWith(".js")) t.js += size;
+    else if (path.endsWith(".css")) t.css += size;
+  }
+  return t;
+}
+
+/** The ceilings the call module's totals break, as messages; empty when within budget. */
+export function overCallBudget(t: CallTotals, budgets: Record<string, string>): string[] {
+  const out: string[] = [];
+  for (const kind of ["wasm", "js", "css", "workers"] as const) {
+    const id = `web.call.${kind}`;
+    const raw = budgets[id];
+    if (raw === undefined) {
+      out.push(`${id}: no ceiling in perf_budget.toml`);
+      continue;
+    }
+    if (t[kind] > parseCeiling(raw)) out.push(`${id}: ${t[kind]} bytes is over the ceiling ${raw}`);
+  }
+  return out;
+}
+
+/** Every file under `dir`, as paths relative to it with forward slashes. */
+function listFiles(dir: string, prefix = ""): { path: string; size: number }[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? listFiles(join(dir, e.name), `${prefix}${e.name}/`)
+      : [{ path: `${prefix}${e.name}`, size: statSync(join(dir, e.name)).size }],
+  );
+}
+
 if (import.meta.main) {
   const dist = process.argv[2] ?? "apps/web/dist";
   const file = process.argv[3] ?? "apps/web/tests/perf_budget.toml";
@@ -54,9 +96,19 @@ if (import.meta.main) {
     .budgets;
   const t = totals(files);
   const problems = overBudget(t, budgets);
+  // The call module is part of every build: its absence is a failure, not a pass.
+  const callDir = join(dist, "call");
+  let c: CallTotals | undefined;
+  try {
+    c = callTotals(listFiles(callDir));
+  } catch {
+    problems.push(`${callDir}: the call module is missing`);
+  }
+  if (c) problems.push(...overCallBudget(c, budgets));
   if (problems.length > 0) {
     console.error(`web budget: ${problems.join("\n")}`);
     process.exit(1);
   }
   console.log(`web budget: ok (wasm ${t.wasm}, js ${t.js}, css ${t.css}, fonts ${t.fonts} bytes)`);
+  console.log(`web budget: call ok (wasm ${c!.wasm}, js ${c!.js}, css ${c!.css}, workers ${c!.workers} bytes)`);
 }

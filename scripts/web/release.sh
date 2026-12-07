@@ -3,7 +3,7 @@
 # by release-web.yml after `mise run web:build`):
 #
 # - target/release-assets/parla-web-<version>.tar.gz holds the built app
-#   (apps/web/dist, or PARLA_WEB_DIST) and the repo LICENSE in a
+#   (apps/web/dist, or PARLA_WEB_DIST, with the call module in call/) and the repo LICENSE in a
 #   parla-web-<version>/ folder. A server embeds that folder's contents with
 #   `--features web-client` (PARLA_WEB_DIST), or a static host serves it.
 # - CycloneDX SBOM: target/release-assets/parla-web-<version>.cdx.json, of

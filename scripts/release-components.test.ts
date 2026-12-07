@@ -735,6 +735,12 @@ describe("web release", () => {
     writeFileSync(join(dist, "version.txt"), "1.2.3\n");
     writeFileSync(join(dist, "assets/b.js"), "b");
     writeFileSync(join(dist, "assets/a.wasm"), "a");
+    // The call module (apps/web/call) is part of the dist, in a folder of its own.
+    mkdirSync(join(dist, "call/assets"), { recursive: true });
+    mkdirSync(join(dist, "call/root"), { recursive: true });
+    writeFileSync(join(dist, "call/index.html"), "<html></html>");
+    writeFileSync(join(dist, "call/assets/c.wasm"), "c");
+    writeFileSync(join(dist, "call/root/mic_encoder_worklet.js"), "m");
     const pack = (out: string) => {
       const p = Bun.spawnSync(["sh", join(root, "scripts/web/release.sh")], {
         cwd: root,
@@ -759,6 +765,9 @@ describe("web release", () => {
       "parla-web-1.2.3/LICENSE",
       "parla-web-1.2.3/assets/a.wasm",
       "parla-web-1.2.3/assets/b.js",
+      "parla-web-1.2.3/call/assets/c.wasm",
+      "parla-web-1.2.3/call/index.html",
+      "parla-web-1.2.3/call/root/mic_encoder_worklet.js",
       "parla-web-1.2.3/index.html",
       "parla-web-1.2.3/version.txt",
     ]);
