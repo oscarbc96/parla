@@ -34,6 +34,7 @@ pub mod send;
 pub mod sign_in;
 mod webinar;
 
+pub use e2ee::{IdentityStore, key_entry as call_key_entry};
 pub use ext::encoder;
 pub use factory::{NativeAccount, NativeFactory, SignedIn, signed_in};
 pub use provider::NativeProvider;

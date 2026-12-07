@@ -80,6 +80,21 @@ impl WebSecrets {
     }
 }
 
+impl std::fmt::Debug for WebSecrets {
+    /// No entry, not even a count: a secret never shows in a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebSecrets").finish_non_exhaustive()
+    }
+}
+
+/// Whether `ws` is the call identity entry of a workspace
+/// (`native::call_key_entry`), which is kept as it is, not as tokens.
+fn is_call_key(ws: &WorkspaceKey) -> bool {
+    ws.id.0.ends_with(CALL_KEY_SUFFIX)
+}
+
+const CALL_KEY_SUFFIX: &str = "#call-identity";
+
 impl SecretStore for WebSecrets {
     fn load<'a>(
         &'a self,
@@ -103,6 +118,9 @@ impl SecretStore for WebSecrets {
         // The stored form is JSON text (`native::encode_tokens`).
         let key = secret_key(ws);
         let done = match std::str::from_utf8(secret) {
+            // The call identity key: the tab's storage keeps it as it is,
+            // as it keeps the refresh token, and it goes with the tokens.
+            Ok(text) if is_call_key(ws) => self.kv.set(&key, text),
             Ok(_) => Self::persisted(secret).and_then(|text| {
                 self.kv.set(&key, &text)?;
                 self.live
@@ -122,6 +140,10 @@ impl SecretStore for WebSecrets {
             m.remove(&key);
         }
         self.kv.remove(&key);
+        // The call identity key of the workspace goes with its tokens.
+        if !is_call_key(ws) {
+            self.kv.remove(&secret_key(&native::call_key_entry(ws)));
+        }
         Box::pin(std::future::ready(Ok(())))
     }
 }

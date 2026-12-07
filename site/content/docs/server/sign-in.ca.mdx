@@ -77,6 +77,12 @@ testimonis de renovació estan separats dels de l'escriptori. El seu sòcol
 d'esdeveniments inicia la sessió amb una primera trama en lloc d'una capçalera,
 i el servidor compta per adreça els handshakes sense capçalera que fallen.
 
+El client de navegador guarda el seu testimoni de renovació i la seva clau
+d'identitat de trucades a l'emmagatzematge de sessió de la pestanya, així que en
+recarregar renova la sessió i torna a unir-se a les trucades xifrades amb la
+mateixa clau. El testimoni d'accés només viu en memòria. En tancar la sessió, o
+quan la sessió acaba, tots dos s'esborren de la pestanya.
+
 Una aplicació d'escriptori renova el testimoni d'accés amb el testimoni de
 renovació. Restablir una contrasenya o un segon factor, desactivar un compte i
 treure algú del seu últim espai de treball posen fi de seguida a les seves
