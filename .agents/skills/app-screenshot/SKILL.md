@@ -51,3 +51,10 @@ Options: `--out`, `--wait-log "<text>"` (stderr or `parla.log`), `--delay <ms>`,
 A real-account screenshot may contain private messages and names. Keep it under
 `target/`, never commit it, never upload it to a PR, issue or chat, and delete
 it when done. PR screenshots come from fixtures only.
+
+## Browser app (`apps/web`)
+
+The browser app is not the desktop window: `mise run web:build` then
+`mise run web:shots` writes signed-out and signed-in (fixture server) shots,
+light and dark, to `target/web-shots/`. Read the PNGs; see CONTRIBUTING.md
+"Browser app (preview)". Fixture data only, never committed.
