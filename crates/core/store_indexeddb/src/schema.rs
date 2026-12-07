@@ -22,7 +22,6 @@
 //! | `reminders` | `[p, w, id]` | `due` (`[p, w, none-last flag, due, id]`) |
 //! | `emoji` | `[p, w, shortcode]` | `used` (`[p, w, -used_ms, shortcode]`) |
 //! | `user_groups` | `[p, w, handle, id]` | |
-//! | `opened` | `[p, w, conversation]` | |
 //! | `local` | `[p, w, kind, name]` (prefs, extras, starred, collapsed, last open) | |
 
 use web_sys::{IdbDatabase, IdbIndexParameters, IdbObjectStoreParameters, IdbTransaction};
@@ -81,7 +80,6 @@ pub(crate) const V1_STORES: &[&str] = &[
     "reminders",
     "emoji",
     "user_groups",
-    "opened",
     "local",
 ];
 

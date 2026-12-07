@@ -5,8 +5,9 @@
 #
 # What runs: `cargo test --locked --target wasm32-unknown-unknown` for each crate
 # below, with `wasm-bindgen-test-runner` as the cargo runner, which drives
-# chromedriver and Chrome headless. Add a crate (for example the IndexedDB
-# store) to `specs`; its browser tests set `wasm_bindgen_test_configure!(run_in_browser)`.
+# chromedriver and Chrome headless. Add a crate to `specs` (native_web and
+# store_indexeddb are there); its browser tests set
+# `wasm_bindgen_test_configure!(run_in_browser)`.
 #
 # Chrome: CHROME=<path>, else the macOS app or the first of google-chrome,
 # chromium on PATH. chromedriver: CHROMEDRIVER=<path>, else the one on PATH,

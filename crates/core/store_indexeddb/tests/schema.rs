@@ -76,7 +76,6 @@ async fn v1_creates_every_store_and_index() {
         "reminders",
         "emoji",
         "user_groups",
-        "opened",
         "local",
     ] {
         assert!(
@@ -171,6 +170,35 @@ async fn deleting_the_database_removes_the_data() {
             .unwrap()
             .is_empty()
     );
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn wipe_clears_every_store_the_database_has_not_only_the_first_version_s() {
+    let name = unique_name("schema-wipe");
+    let w = ws();
+    let s = open(&name, TWO).await.unwrap();
+    let row = js_sys::Object::new();
+    let key: js_sys::Array = ["fake", "w1", "x"]
+        .iter()
+        .map(|v| wasm_bindgen::JsValue::from_str(v))
+        .collect();
+    js_sys::Reflect::set(&row, &"k".into(), &key).unwrap();
+    let tx = store_indexeddb::begin(&s.raw_db(), &["added_in_v2"], true).unwrap();
+    store_indexeddb::request(tx.store("added_in_v2").unwrap().put(&row))
+        .unwrap()
+        .await
+        .unwrap();
+    tx.finish().await.unwrap();
+    s.wipe(&w).await.unwrap();
+    let tx = store_indexeddb::begin(&s.raw_db(), &["added_in_v2"], false).unwrap();
+    let n = store_indexeddb::request(tx.store("added_in_v2").unwrap().count())
+        .unwrap()
+        .await
+        .unwrap();
+    tx.finish().await.unwrap();
+    assert_eq!(n.as_f64(), Some(0.0));
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
 }

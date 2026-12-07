@@ -5,7 +5,16 @@
 //! transaction (a read-modify-write chains from the result of its read), and
 //! awaits the transaction's end last. A failure after some writes aborts the
 //! transaction, so an operation is all or nothing.
+//!
+//! The eager rule: a method starts its operation when it is called, not when
+//! its future is first polled. [`IdbStore::run`] spawns the operation on the
+//! local executor in call order, and the executor runs tasks first-in first-out,
+//! so each operation opens its transaction (the first thing it does, before any
+//! await) in call order; IndexedDB runs transactions with overlapping scope in
+//! creation order. The returned future only awaits the result, so polling in
+//! another order, or dropping it, changes nothing about what is written.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::rc::Rc;
@@ -16,6 +25,7 @@ use domain::{
     ExtCodec, Gap, LocalSchedule, Member, Message, MessageId, MessageTs, NotifyExtras, OutboxItem,
     PersistOp, SearchHit, SearchQuery, SearchSort,
 };
+use futures::channel::oneshot;
 use futures::future::{BoxFuture, try_join_all};
 use js_sys::{Array, Reflect};
 use send_wrapper::SendWrapper;
@@ -31,15 +41,32 @@ use crate::rows;
 use crate::schema::{STEPS, Step};
 use crate::search::Matcher;
 
-/// Most rows a text search looks at (newest first). A token index replaces the
-/// scan; until then this bounds the memory and the time of one search.
+/// Most rows a text search looks at (newest first), over all the conversations
+/// it reads. A token index replaces the scan; until then this bounds the time
+/// of one search. Memory is bounded by the result size, not by this.
 pub const SEARCH_SCAN_MAX: usize = 20_000;
+
+/// Most rows one list read returns (conversations, members, drafts, outbox,
+/// schedules, reminders, local rows). The SQLite store has no such limit; this
+/// is a backstop against an unbounded `getAll`, far above any real workspace
+/// (the lists of one user: drafts, outbox, schedules, reminders and local rows
+/// are naturally small, bounded by what the user typed).
+pub const LIST_MAX: usize = 100_000;
+
+/// Conversations whose newest message `latest_all` looks up at the same time
+/// (one cursor each), so the open cursors stay bounded whatever the number of
+/// conversations.
+const LATEST_WALKS: usize = 64;
 
 type Codec = Arc<dyn ExtCodec>;
 
 struct Inner {
     conn: Conn,
     codec: Codec,
+    /// Test seam: the number of row writes of `put_messages` left before one
+    /// fails.
+    #[cfg(feature = "test-support")]
+    fail_after_puts: Cell<Option<usize>>,
 }
 
 /// The browser store. One per database; cheap to share behind an `Arc`.
@@ -62,7 +89,12 @@ impl IdbStore {
     ) -> Result<Self, StoreError> {
         let conn = idb::open(name, steps).await?;
         Ok(Self {
-            inner: SendWrapper::new(Rc::new(Inner { conn, codec })),
+            inner: SendWrapper::new(Rc::new(Inner {
+                conn,
+                codec,
+                #[cfg(feature = "test-support")]
+                fail_after_puts: Cell::new(None),
+            })),
         })
     }
 
@@ -91,6 +123,16 @@ impl IdbStore {
         self.inner.conn.db.clone()
     }
 
+    /// Test seam: the `n`th row write of a message batch from now fails.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn fail_after_puts(&self, n: usize) {
+        self.inner.fail_after_puts.set(Some(n));
+    }
+
+    /// Starts the operation now (see the module notes) and returns the future
+    /// of its result. The operation owns the connection, so it runs to the end
+    /// (commit or abort) even when the returned future is dropped.
     fn run<T, F, Fut>(&self, f: F) -> BoxFuture<'_, Result<T, StoreError>>
     where
         T: 'static,
@@ -98,7 +140,14 @@ impl IdbStore {
         Fut: Future<Output = Result<T, StoreError>> + 'static,
     {
         let inner = Rc::clone(&self.inner);
-        Box::pin(SendWrapper::new(async move { f(inner).await }))
+        let (done, result) = oneshot::channel();
+        wasm_bindgen_futures::spawn_local(async move {
+            // The caller may be gone; the operation is finished all the same.
+            let _ = done.send(f(inner).await);
+        });
+        Box::pin(SendWrapper::new(async move {
+            result.await.unwrap_or(Err(StoreError::Closed))
+        }))
     }
 }
 
@@ -229,7 +278,8 @@ impl Inner {
         begin(&self.conn.db, stores, write)
     }
 
-    /// Every row of `store` in the workspace, in key order.
+    /// The rows of `store` in the workspace, in key order: at most `limit`
+    /// (default and ceiling [`LIST_MAX`]).
     async fn all(
         &self,
         store: &IdbObjectStore,
@@ -238,10 +288,8 @@ impl Inner {
         limit: Option<usize>,
     ) -> Result<Vec<JsValue>, StoreError> {
         let range = range_val(&js::prefix(ws, rest)?);
-        let req = match limit {
-            Some(l) => store.get_all_with_key_and_limit(&range, lim(l)),
-            None => store.get_all_with_key(&range),
-        };
+        let l = limit.unwrap_or(LIST_MAX).min(LIST_MAX);
+        let req = store.get_all_with_key_and_limit(&range, lim(l));
         Ok(items(request(req)?.await?))
     }
 
@@ -254,10 +302,8 @@ impl Inner {
     ) -> Result<Vec<JsValue>, StoreError> {
         let ix = store.index(index).map_err(err)?;
         let range = range_val(&js::prefix(ws, [])?);
-        let req = match limit {
-            Some(l) => ix.get_all_with_key_and_limit(&range, lim(l)),
-            None => ix.get_all_with_key(&range),
-        };
+        let l = limit.unwrap_or(LIST_MAX).min(LIST_MAX);
+        let req = ix.get_all_with_key_and_limit(&range, lim(l));
         Ok(items(request(req)?.await?))
     }
 
@@ -434,24 +480,30 @@ impl Inner {
             let convs = tx.store("conversations")?;
             let msgs = tx.store("messages")?;
             let range = range_val(&js::prefix(ws, [])?);
-            let keys = items(request(convs.get_all_keys_with_key(&range))?.await?);
+            let keys = items(
+                request(convs.get_all_keys_with_key_and_limit(&range, lim(LIST_MAX)))?.await?,
+            );
             let ids: Vec<String> = keys
                 .iter()
                 .filter_map(|k| k.dyn_ref::<Array>()?.get(2).as_string())
                 .collect();
-            let walks = ids
-                .iter()
-                .map(|id| {
-                    let range = js::prefix(ws, [js::s(id)])?;
-                    self.nearest(&msgs, &range, IdbCursorDirection::Prev)
-                })
-                .collect::<Result<Vec<_>, StoreError>>()?;
-            let found = try_join_all(walks).await?;
-            Ok(ids
-                .into_iter()
-                .zip(found)
-                .filter_map(|(id, k)| Some((ConversationId(Arc::from(id)), key_ts(k.first()?)?)))
-                .collect())
+            let mut latest = HashMap::new();
+            // A bounded number of cursors at a time, each ending after one row.
+            for chunk in ids.chunks(LATEST_WALKS) {
+                let walks = chunk
+                    .iter()
+                    .map(|id| {
+                        let range = js::prefix(ws, [js::s(id)])?;
+                        self.nearest(&msgs, &range, IdbCursorDirection::Prev)
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()?;
+                for (id, k) in chunk.iter().zip(try_join_all(walks).await?) {
+                    if let Some(ts) = k.first().and_then(key_ts) {
+                        latest.insert(ConversationId(Arc::from(id.as_str())), ts);
+                    }
+                }
+            }
+            Ok(latest)
         }
         .await;
         end(tx, r).await
@@ -523,69 +575,126 @@ impl Inner {
     }
 
     /// Messages in time order (newest first unless `oldest`), at most
-    /// [`SEARCH_SCAN_MAX`] looked at, each kept when `keep` returns a score.
+    /// [`SEARCH_SCAN_MAX`] looked at in all, each kept when `keep` returns a
+    /// score. Without a conversation filter the walk is the workspace-wide
+    /// `recent` index; with one, a range of each conversation's own rows (so a
+    /// quiet conversation is searched to the end of its history, not through
+    /// everyone else's newer messages).
+    ///
+    /// By time (`top` is `None`) it returns the first `cap` kept rows in time
+    /// order. By relevance (`top` is `Some(k)`) it keeps only the `k` best
+    /// while it scans, so memory holds `k` messages, not every match.
     async fn scan_messages(
         &self,
         ws: &WorkspaceKey,
         q: &SearchQuery,
         oldest: bool,
         cap: usize,
-        mut keep: impl FnMut(&Message) -> Option<f64> + 'static,
+        top: Option<usize>,
+        keep: impl FnMut(&Message) -> Option<f64> + 'static,
     ) -> Result<Vec<(Message, f64)>, StoreError> {
-        let lo = q
-            .after
-            .map(|d| {
-                store::day_start_secs(d)
-                    .saturating_add(86_400)
-                    .saturating_mul(1_000_000)
-            })
-            .map(|v| js::key(ws, [js::n(v as f64)]))
-            .unwrap_or_else(|| js::key(ws, []));
-        let (hi, hi_open) = match q.before {
-            Some(d) => (
-                js::key(
-                    ws,
-                    [js::n(
-                        store::day_start_secs(d).saturating_mul(1_000_000) as f64
-                    )],
+        let lo_n = q.after.map(|d| {
+            store::day_start_secs(d)
+                .saturating_add(86_400)
+                .saturating_mul(1_000_000) as f64
+        });
+        let hi_n = q
+            .before
+            .map(|d| store::day_start_secs(d).saturating_mul(1_000_000) as f64);
+        // The rows of one prefix of the key within the day bounds.
+        let bounded = |prefix: Vec<JsValue>| -> Result<IdbKeyRange, StoreError> {
+            let lo = js::key(ws, prefix.iter().cloned().chain(lo_n.map(js::n)));
+            let (hi, hi_open) = match hi_n {
+                Some(v) => (js::key(ws, prefix.iter().cloned().chain([js::n(v)])), true),
+                None => (
+                    js::key(
+                        ws,
+                        prefix.iter().cloned().chain([JsValue::from(Array::new())]),
+                    ),
+                    false,
                 ),
-                true,
-            ),
-            None => (js::key(ws, [JsValue::from(Array::new())]), false),
+            };
+            IdbKeyRange::bound_with_lower_open_and_upper_open(&lo, &hi, false, hi_open).map_err(err)
         };
-        let range = IdbKeyRange::bound_with_lower_open_and_upper_open(&lo, &hi, false, hi_open)
-            .map_err(err)?;
         let dir = if oldest {
             IdbCursorDirection::Next
         } else {
             IdbCursorDirection::Prev
         };
+        let convs: BTreeSet<&str> = q.conversations.iter().map(|c| &*c.0).collect();
+        let ranges = if convs.is_empty() {
+            vec![(js::IX_RECENT, bounded(Vec::new())?)]
+        } else {
+            convs
+                .iter()
+                .map(|c| Ok(("", bounded(vec![js::s(c)])?)))
+                .collect::<Result<Vec<_>, StoreError>>()?
+        };
+        let many = ranges.len() > 1;
         let tx = self.tx(&["messages"], false)?;
         let r = async {
             let store = tx.store("messages")?;
-            let ix = store.index(js::IX_RECENT).map_err(err)?;
-            let codec = self.codec.clone();
-            let mut looked = 0usize;
-            scan(
-                ix.open_cursor_with_range_and_direction(range.as_ref(), dir),
-                cap,
-                move |c| {
-                    looked += 1;
-                    if looked > SEARCH_SCAN_MAX {
-                        return Ok(Visit::Stop);
-                    }
-                    let v = c
-                        .unchecked_ref::<web_sys::IdbCursorWithValue>()
-                        .value()
-                        .map_err(err)?;
-                    let m = messages::decode(&v, &codec)?;
-                    Ok(match keep(&m) {
-                        Some(score) => Visit::Item((m, score)),
-                        None => Visit::Skip,
+            let keep = Rc::new(RefCell::new(keep));
+            let looked = Rc::new(Cell::new(0usize));
+            let best: Rc<RefCell<Vec<(Message, f64)>>> = Rc::default();
+            let walks = ranges
+                .iter()
+                .map(|(index, range)| {
+                    let open = if index.is_empty() {
+                        store.open_cursor_with_range_and_direction(range.as_ref(), dir)
+                    } else {
+                        store
+                            .index(index)
+                            .map_err(err)?
+                            .open_cursor_with_range_and_direction(range.as_ref(), dir)
+                    };
+                    let (codec, keep, looked, best) = (
+                        self.codec.clone(),
+                        keep.clone(),
+                        looked.clone(),
+                        best.clone(),
+                    );
+                    scan(open, cap, move |c| {
+                        if looked.get() >= SEARCH_SCAN_MAX {
+                            return Ok(Visit::Stop);
+                        }
+                        looked.set(looked.get() + 1);
+                        let v = c
+                            .unchecked_ref::<web_sys::IdbCursorWithValue>()
+                            .value()
+                            .map_err(err)?;
+                        let m = messages::decode(&v, &codec)?;
+                        let Some(score) = (&mut *keep.borrow_mut())(&m) else {
+                            return Ok(Visit::Skip);
+                        };
+                        let Some(k) = top else {
+                            return Ok(Visit::Item((m, score)));
+                        };
+                        let mut best = best.borrow_mut();
+                        best.push((m, score));
+                        // Prune in batches: sorting on every match would cost
+                        // more than holding twice `k` rows.
+                        if best.len() >= k.saturating_mul(2).max(16) {
+                            best.sort_by(by_relevance);
+                            best.truncate(k);
+                        }
+                        Ok(Visit::Skip)
                     })
-                },
-            )?
-            .await
+                })
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            let found = try_join_all(walks).await?;
+            let mut out: Vec<(Message, f64)> = match top {
+                Some(_) => std::mem::take(&mut *best.borrow_mut()),
+                None => found.into_iter().flatten().collect(),
+            };
+            if top.is_none() && many {
+                out.sort_by(|a, b| {
+                    let o = by_newest(&a.0, &b.0);
+                    if oldest { o.reverse() } else { o }
+                });
+                out.truncate(cap);
+            }
+            Ok(out)
         }
         .await;
         end(tx, r).await
@@ -631,16 +740,17 @@ impl Inner {
         };
         let oldest = q.sort == SearchSort::Oldest;
         // In time order the first `limit` kept rows are the answer; by relevance
-        // every kept row of the bounded scan is ranked.
-        let by_time = matcher.is_none() || q.sort != SearchSort::Relevant;
-        let cap = if by_time { limit } else { usize::MAX };
-        let mut hits = self.scan_messages(ws, &q, oldest, cap, keep).await?;
-        // The scan is in time order. By relevance, best first, newest first on ties.
-        if matcher.is_some() && q.sort == SearchSort::Relevant {
-            hits.sort_by(|a, b| {
-                b.1.total_cmp(&a.1)
-                    .then_with(|| ts_key(&b.0.id.ts).total_cmp(&ts_key(&a.0.id.ts)))
-            });
+        // the best `limit` of the bounded scan are.
+        let relevant = matcher.is_some() && q.sort == SearchSort::Relevant;
+        let (cap, top) = if relevant {
+            (usize::MAX, Some(limit))
+        } else {
+            (limit, None)
+        };
+        let mut hits = self.scan_messages(ws, &q, oldest, cap, top, keep).await?;
+        // By relevance, best first, newest first on ties.
+        if relevant {
+            hits.sort_by(by_relevance);
         }
         hits.truncate(limit);
         Ok(hits
@@ -653,12 +763,31 @@ impl Inner {
     }
 }
 
+/// Newest first; equal times by the text of the timestamp then the
+/// conversation, the order of the `recent` index read backwards.
+fn by_newest(a: &Message, b: &Message) -> std::cmp::Ordering {
+    ts_key(&b.id.ts)
+        .total_cmp(&ts_key(&a.id.ts))
+        .then_with(|| ts_text(&b.id.ts).cmp(&ts_text(&a.id.ts)))
+        .then_with(|| b.id.conversation.0.cmp(&a.id.conversation.0))
+}
+
+/// Best score first, newest first on ties.
+fn by_relevance(a: &(Message, f64), b: &(Message, f64)) -> std::cmp::Ordering {
+    b.1.total_cmp(&a.1).then_with(|| by_newest(&a.0, &b.0))
+}
+
 // ------------------------------------------------------------------ writes
 
 impl Inner {
     /// Stores `ms` in `conv`. A message without a client id keeps the one
-    /// already stored (an echo of a send must not lose it). The reads are issued
-    /// together, then the writes.
+    /// already stored, or the one an earlier message of the same batch and
+    /// timestamp carried (an echo of a send must not lose it, whatever the
+    /// order of the echo and the server copy in a page). Messages of one
+    /// timestamp merge in order, the last one's fields winning, as row by row
+    /// upserts would. The reads are issued together first; every row is encoded
+    /// before the first write, so a message that cannot be stored writes
+    /// nothing.
     async fn put_messages(
         &self,
         store: &IdbObjectStore,
@@ -682,12 +811,41 @@ impl Inner {
             }
         }))
         .await?;
+        let mut rows: Vec<JsValue> = Vec::with_capacity(ms.len());
+        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut carried: HashMap<String, String> = HashMap::new();
         for (m, old) in ms.iter().zip(stored) {
+            let ts = ts_text(&m.id.ts);
             let row = messages::encode(ws, &self.codec, conv, m)?;
-            if let Some(cm) = Read(&old).opt_str("cm").filter(|_| !undefined(&old)) {
+            if let Some(cm) = &m.client_msg_id {
+                carried.insert(ts.clone(), cm.0.to_string());
+            } else if let Some(cm) = carried.get(&ts) {
+                set(&row, "cm", &js::s(cm));
+            } else if let Some(cm) = Some(&old)
+                .filter(|o| !undefined(o))
+                .and_then(|o| Read(o).opt_str("cm"))
+            {
                 set(&row, "cm", &js::s(&cm));
+                carried.insert(ts.clone(), cm);
             }
-            put(store, &row)?;
+            match at.get(&ts) {
+                Some(&i) => rows[i] = row,
+                None => {
+                    at.insert(ts, rows.len());
+                    rows.push(row);
+                }
+            }
+        }
+        for row in &rows {
+            #[cfg(feature = "test-support")]
+            if let Some(n) = self.fail_after_puts.get() {
+                if n == 0 {
+                    self.fail_after_puts.set(None);
+                    return Err(StoreError::Other("injected failure".to_string()));
+                }
+                self.fail_after_puts.set(Some(n - 1));
+            }
+            put(store, row)?;
         }
         Ok(())
     }
@@ -707,18 +865,8 @@ impl Inner {
     }
 
     async fn apply(&self, ws: &WorkspaceKey, op: PersistOp) -> Result<(), StoreError> {
-        const ALL: &[&str] = &[
-            "conversations",
-            "members",
-            "messages",
-            "gaps",
-            "drafts",
-            "opened",
-            "local",
-            "schedules",
-            "reminders",
-            "user_groups",
-        ];
+        // What deleting a conversation touches (and only that).
+        const CONVERSATION: &[&str] = &["conversations", "messages", "gaps", "drafts", "local"];
         // The stores this op touches, so concurrent ops on others do not wait.
         let stores: &[&str] = match &op {
             PersistOp::Conversations(_) | PersistOp::ReadMarker { .. } => &["conversations"],
@@ -732,14 +880,15 @@ impl Inner {
             | PersistOp::FileDeleted(_) => &["messages"],
             PersistOp::Page { .. } => &["messages", "gaps"],
             PersistOp::AddGap(_) | PersistOp::CloseGap(_) => &["gaps"],
-            PersistOp::Opened { .. } => &["opened"],
+            // Retention is not part of the browser store (see the design note).
+            PersistOp::Opened { .. } => return Ok(()),
             PersistOp::LocalSchedulePut(_) | PersistOp::LocalScheduleRemove(_) => &["schedules"],
             PersistOp::LocalNotifyPrefsPut { .. }
             | PersistOp::LocalNotifyExtrasPut { .. }
             | PersistOp::LocalStarredPut { .. } => &["local"],
             PersistOp::LocalReminderPut(_) | PersistOp::LocalReminderRemove(_) => &["reminders"],
             PersistOp::UserGroups(_) => &["user_groups"],
-            PersistOp::DeleteConversation(_) => ALL,
+            PersistOp::DeleteConversation(_) => CONVERSATION,
         };
         let tx = self.tx(stores, true)?;
         let r = self.apply_in(&tx, ws, op).await;
@@ -862,16 +1011,7 @@ impl Inner {
                 let gaps: Vec<Gap> = stored.into_iter().flat_map(|s| s.subtract(&g)).collect();
                 self.save_gaps(&store, ws, &g.conversation, &gaps)?;
             }
-            PersistOp::Opened {
-                conversation,
-                at_ms,
-            } => {
-                let row = js::Row::new()
-                    .set(js::F_KEY, &js::key(ws, [js::s(&conversation.0)]))
-                    .int("at", at_ms)
-                    .value();
-                put(&tx.store("opened")?, &row)?;
-            }
+            PersistOp::Opened { .. } => {}
             PersistOp::DeleteConversation(conv) => {
                 let c = &conv.0;
                 del(
@@ -883,7 +1023,6 @@ impl Inner {
                     &range_val(&js::prefix(ws, [js::s(c)])?),
                 )?;
                 del(&tx.store("gaps")?, &gaps_key(ws, c))?;
-                del(&tx.store("opened")?, &js::key(ws, [js::s(c)]).into())?;
                 del(&tx.store("conversations")?, &level_key(ws, &conv))?;
                 let local = tx.store("local")?;
                 for kind in [rows::LOCAL_PREFS, rows::LOCAL_EXTRAS, rows::LOCAL_STARRED] {
@@ -1052,9 +1191,14 @@ impl Inner {
             }
             None => None,
         };
+        // Every read of the operation comes before its first write.
+        let plan = plan.filter(|p| p.close.is_some() || !p.add.is_empty());
+        let stored = match &plan {
+            Some(_) => Some(self.stored_gaps(&gaps_store, ws, &conversation).await?),
+            None => None,
+        };
         self.put_messages(&msgs, ws, &conversation, &ms).await?;
-        if let Some(plan) = plan.filter(|p| p.close.is_some() || !p.add.is_empty()) {
-            let stored = self.stored_gaps(&gaps_store, ws, &conversation).await?;
+        if let (Some(plan), Some(stored)) = (plan, stored) {
             let mut gaps: Vec<Gap> = match &plan.close {
                 Some(closed) => stored.iter().flat_map(|g| g.subtract(closed)).collect(),
                 None => stored.clone(),
@@ -1152,7 +1296,14 @@ impl Inner {
             // Keep the newest `RECENT_EMOJI_CAP`: the keys after them go.
             let ix = store.index(js::IX_USED).map_err(err)?;
             let range = range_val(&js::prefix(ws, [])?);
-            let keys = items(request(ix.get_all_keys_with_key(&range))?.await?);
+            // The store keeps `RECENT_EMOJI_CAP` rows between calls, so the new
+            // row makes one more.
+            let keys = items(
+                request(
+                    ix.get_all_keys_with_key_and_limit(&range, lim(store::RECENT_EMOJI_CAP + 1)),
+                )?
+                .await?,
+            );
             for k in keys.iter().skip(store::RECENT_EMOJI_CAP) {
                 del(&store, k)?;
             }
@@ -1211,11 +1362,14 @@ impl Inner {
 
     #[cfg(feature = "test-support")]
     async fn wipe(&self, ws: &WorkspaceKey) -> Result<(), StoreError> {
-        let names = crate::schema::V1_STORES;
-        let tx = self.tx(names, true)?;
+        // Every store the database has, whichever schema step made it.
+        let list = self.conn.db.object_store_names();
+        let names: Vec<String> = (0..list.length()).filter_map(|i| list.item(i)).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let tx = self.tx(&refs, true)?;
         let r = (|| {
             let range = range_val(&js::prefix(ws, [])?);
-            for n in names {
+            for n in &refs {
                 del(&tx.store(n)?, &range)?;
             }
             Ok(())
@@ -1295,6 +1449,16 @@ impl Store for IdbStore {
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, MessageTs>, StoreError>> {
         let ws = ws.clone();
         self.run(move |i| async move { i.latest_all(&ws).await })
+    }
+
+    /// Every operation starts when it is called, and IndexedDB runs
+    /// transactions of overlapping scope in creation order, so a read of
+    /// `conversations` and `messages` made now sees every `apply` made before.
+    fn latest_all_ordered(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<HashMap<ConversationId, MessageTs>, StoreError>> {
+        self.latest_all(ws)
     }
 
     fn gaps(

@@ -26,10 +26,10 @@ pub fn ts_key(ts: &MessageTs) -> f64 {
     if secs.is_empty() || !digits(secs) || !digits(frac) || frac.len() > 6 {
         return 0.0;
     }
-    let Ok(secs) = secs.parse::<i64>() else {
+    let Ok(secs) = secs.parse::<u64>() else {
         return 0.0;
     };
-    let micros: i64 = format!("{frac:0<6}").parse().unwrap_or(0);
+    let micros: u64 = format!("{frac:0<6}").parse().unwrap_or(0);
     secs.saturating_mul(1_000_000).saturating_add(micros) as f64
 }
 

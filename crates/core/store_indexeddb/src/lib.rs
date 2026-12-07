@@ -26,6 +26,13 @@ mod search;
 mod store_impl;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub use idb::map_js_error;
+#[doc(hidden)]
+pub use idb::map_open_js as map_open_js_error;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub use store_impl::IdbStore;
+pub use idb::{BLOCKED, UNAVAILABLE, is_blocked, is_unavailable, map_js_error};
+/// The transaction and request plumbing, for the tests of its rules.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+#[doc(hidden)]
+pub use idb::{Tx, begin, request};
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub use store_impl::{IdbStore, LIST_MAX, SEARCH_SCAN_MAX};

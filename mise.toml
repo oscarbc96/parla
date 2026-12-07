@@ -243,7 +243,7 @@ tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/bina
 run = "sh scripts/web/build.sh"
 
 [tasks."web:test-browser"]
-description = "Run the wasm-bindgen tests of the browser-side crates (today native_web: the real sessionStorage) in headless Chrome with wasm-bindgen-test-runner; needs Chrome (CHROME=<path> overrides) and a chromedriver of its major version (CHROMEDRIVER=<path> or PATH; PARLA_FETCH_CHROMEDRIVER=1 installs it through mise)"
+description = "Run the wasm-bindgen tests of the browser-side crates (native_web: the real sessionStorage; store_indexeddb: the IndexedDB store) in headless Chrome with wasm-bindgen-test-runner; needs Chrome (CHROME=<path> overrides) and a chromedriver of its major version (CHROMEDRIVER=<path> or PATH; PARLA_FETCH_CHROMEDRIVER=1 installs it through mise)"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
 run = "sh scripts/web/test-browser.sh"
 
