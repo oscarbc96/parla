@@ -24,7 +24,13 @@
 //! | `user_groups` | `[p, w, handle, id]` | |
 //! | `local` | `[p, w, kind, name]` (prefs, extras, starred, collapsed, last open) | |
 
-use web_sys::{IdbDatabase, IdbIndexParameters, IdbObjectStoreParameters, IdbTransaction};
+use js_sys::Reflect;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{
+    Event, IdbCursorWithValue, IdbDatabase, IdbIndexParameters, IdbObjectStoreParameters,
+    IdbRequest, IdbTransaction,
+};
 
 use crate::js;
 
@@ -100,11 +106,43 @@ fn v1(u: &Upgrade<'_>) -> Result<(), store::StoreError> {
     Ok(())
 }
 
-/// Version 2: the token index of the message search. Version 1 was never
-/// written by a released build (the store is not wired into an app yet), so
-/// there are no rows to back-fill.
+/// Version 2: the token index of the message search. Rows written without
+/// token entries (by version 1) are marked `ux` (not in the token index), so
+/// the search still walks them.
 fn v2(u: &Upgrade<'_>) -> Result<(), store::StoreError> {
     u.create_index("messages", js::IX_TOKENS, js::F_TOKENS, true)?;
     u.create_index("messages", js::IX_UNINDEXED, js::F_UNINDEXED, false)?;
+    let map = |e: JsValue| crate::idb::map_js_error(&e);
+    let req =
+        u.tx.object_store("messages")
+            .and_then(|s| s.open_cursor())
+            .map_err(map)?;
+    let tx = u.tx.clone();
+    let step = Closure::<dyn FnMut(Event)>::new(move |e: Event| {
+        let cursor = e
+            .target()
+            .and_then(|t| t.dyn_into::<IdbRequest>().ok())
+            .and_then(|r| r.result().ok())
+            .and_then(|c| c.dyn_into::<IdbCursorWithValue>().ok());
+        // No cursor: the walk is over.
+        let Some(cursor) = cursor else { return };
+        let marked = cursor.value().and_then(|row| {
+            // A row that already has its token entries is in the new index.
+            if !Reflect::get(&row, &js::s(js::F_TOKENS))?.is_undefined() {
+                return cursor.continue_();
+            }
+            let wt = Reflect::get(&row, &js::s(js::F_RECENT))?;
+            Reflect::set(&row, &js::s(js::F_UNINDEXED), &wt)?;
+            cursor.update(&row)?;
+            cursor.continue_()
+        });
+        if marked.is_err() {
+            // A half-marked store would hide rows from the search: undo it.
+            let _ = tx.abort();
+        }
+    });
+    req.set_onsuccess(Some(step.as_ref().unchecked_ref()));
+    // Lives until the upgrade ends; one closure per upgrade.
+    step.forget();
     Ok(())
 }

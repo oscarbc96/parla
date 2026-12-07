@@ -110,17 +110,20 @@ impl Matcher {
         (!terms.is_empty()).then_some(Self { terms })
     }
 
-    /// The token every matching row is indexed under: the first token of the
-    /// first term that is not a prefix, else the prefix of the first term (the
-    /// flag says it is a prefix). Cut like the indexed tokens.
+    /// The token every matching row is indexed under: the longest first token
+    /// of the terms that are not prefixes (the rarest guess), else the longest
+    /// prefix (the flag says it is a prefix). Cut like the indexed tokens.
     pub fn index_token(&self) -> (String, bool) {
-        let exact = self
-            .terms
-            .iter()
-            .find(|(toks, prefix)| toks.len() > 1 || !*prefix);
-        match exact {
-            Some((toks, _)) => (cut(&toks[0]), false),
-            None => (cut(&self.terms[0].0[0]), true),
+        let longest = |prefix: bool| {
+            self.terms
+                .iter()
+                .filter(|(toks, p)| (toks.len() > 1 || !*p) != prefix)
+                .map(|(toks, _)| cut(&toks[0]))
+                .max_by_key(|t| t.chars().count())
+        };
+        match longest(false) {
+            Some(t) => (t, false),
+            None => (longest(true).unwrap_or_default(), true),
         }
     }
 

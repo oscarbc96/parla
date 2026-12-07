@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use domain::{ConversationId, Message, MessageId, MessageTs, NoExtCodec, PersistOp, SearchQuery};
+use domain::{
+    ConversationId, Message, MessageId, MessageTs, NoExtCodec, PersistOp, SearchQuery, SearchSort,
+};
 use settings::WorkspaceKey;
 use store::Store;
 use store_indexeddb::IdbStore;
@@ -166,6 +168,220 @@ async fn the_conversation_filter_applies_to_index_hits() {
         ..Default::default()
     };
     assert!(s.search_filtered(&ws(), &q, 10).await.unwrap().is_empty());
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+async fn ids(s: &IdbStore, q: &SearchQuery, limit: usize) -> Vec<MessageId> {
+    s.search_filtered(&ws(), q, limit)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|h| h.message.id)
+        .collect()
+}
+
+fn query(text: &str) -> SearchQuery {
+    SearchQuery {
+        text: text.into(),
+        ..Default::default()
+    }
+}
+
+fn msgs(conv: &str, from: u32, n: u32, text: &str) -> PersistOp {
+    PersistOp::Messages {
+        conversation: ConversationId(Arc::from(conv)),
+        messages: (from..from + n)
+            .map(|t| Message::new(id(conv, &format!("{t}.000000")), None, Arc::from(text)))
+            .collect(),
+    }
+}
+
+#[wasm_bindgen_test]
+async fn a_prefix_search_over_more_rows_than_the_budget_returns_the_newest() {
+    let name = unique_name("idx-prefix-newest");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), msgs("c", 1_000, 100, "alpha"))
+        .await
+        .unwrap();
+    s.set_search_scan_max(24);
+    let got = ids(&s, &query("a*"), 5).await;
+    let want: Vec<_> = (1_095..=1_099)
+        .rev()
+        .map(|t| id("c", &format!("{t}.000000")))
+        .collect();
+    assert_eq!(got, want);
+    let mut q = query("a*");
+    q.sort = SearchSort::Oldest;
+    let got = ids(&s, &q, 3).await;
+    let want: Vec<_> = (1_000..=1_002)
+        .map(|t| id("c", &format!("{t}.000000")))
+        .collect();
+    assert_eq!(got, want);
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn a_row_under_several_prefix_tokens_is_returned_once() {
+    let name = unique_name("idx-prefix-once");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), put("c", "1.000000", "alpha alps alder"))
+        .await
+        .unwrap();
+    assert_eq!(ids(&s, &query("al*"), 10).await, vec![id("c", "1.000000")]);
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn a_conversation_filter_finds_an_old_message_of_a_common_word() {
+    let name = unique_name("idx-conv-common");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), put("quiet", "1.000000", "common old"))
+        .await
+        .unwrap();
+    let busy = store_indexeddb::SEARCH_SCAN_MAX as u32 + 100;
+    s.apply(&ws(), msgs("busy", 1_000, busy, "common"))
+        .await
+        .unwrap();
+    let mut q = query("common");
+    q.conversations = vec![ConversationId(Arc::from("quiet"))];
+    assert_eq!(ids(&s, &q, 10).await, vec![id("quiet", "1.000000")]);
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn a_far_future_timestamp_does_not_push_later_rows_out_of_the_index() {
+    let name = unique_name("idx-future");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), put("c", "9999999999.000000", "from the future"))
+        .await
+        .unwrap();
+    let day_ago = (js_sys::Date::now() / 1000.0) as u64 - 86_400;
+    s.apply(
+        &ws(),
+        put("c", &format!("{day_ago}.000000"), "recent needle"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(count(&s, "unindexed").await, 0.0);
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn a_word_over_32_characters_is_found_exact_and_by_prefix() {
+    let name = unique_name("idx-long");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    let base = "a".repeat(40);
+    s.apply(&ws(), put("c", "1.000000", &format!("{base}b")))
+        .await
+        .unwrap();
+    s.apply(&ws(), put("c", "2.000000", &format!("{base}c")))
+        .await
+        .unwrap();
+    s.apply(&ws(), chatter("busy", 1_000, 100)).await.unwrap();
+    s.set_search_scan_max(24);
+    assert_eq!(
+        ids(&s, &query(&format!("{base}b")), 10).await,
+        vec![id("c", "1.000000")]
+    );
+    let both = ids(&s, &query(&format!("{}*", "a".repeat(35))), 10).await;
+    assert_eq!(both, vec![id("c", "2.000000"), id("c", "1.000000")]);
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn oldest_and_relevance_orders_work_through_the_index() {
+    let name = unique_name("idx-orders");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), put("c", "1.000000", "needle"))
+        .await
+        .unwrap();
+    s.apply(&ws(), put("c", "2.000000", "needle needle"))
+        .await
+        .unwrap();
+    s.apply(&ws(), put("c", "3.000000", "needle"))
+        .await
+        .unwrap();
+    s.apply(&ws(), chatter("busy", 1_000, 100)).await.unwrap();
+    s.set_search_scan_max(24);
+    let mut q = query("needle");
+    q.sort = SearchSort::Oldest;
+    assert_eq!(
+        ids(&s, &q, 10).await,
+        vec![
+            id("c", "1.000000"),
+            id("c", "2.000000"),
+            id("c", "3.000000")
+        ]
+    );
+    q.sort = SearchSort::Relevant;
+    assert_eq!(
+        ids(&s, &q, 10).await,
+        vec![
+            id("c", "2.000000"),
+            id("c", "3.000000"),
+            id("c", "1.000000")
+        ]
+    );
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn day_bounds_apply_to_a_prefix_walk() {
+    let name = unique_name("idx-days");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), put("c", "1.000000", "needle"))
+        .await
+        .unwrap();
+    s.apply(&ws(), put("c", "864000.000000", "needle"))
+        .await
+        .unwrap();
+    let mut q = query("need*");
+    q.before = Some(jiff::civil::date(1970, 1, 5));
+    assert_eq!(ids(&s, &q, 10).await, vec![id("c", "1.000000")]);
+    let mut q = query("need*");
+    q.after = Some(jiff::civil::date(1970, 1, 5));
+    assert_eq!(ids(&s, &q, 10).await, vec![id("c", "864000.000000")]);
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn token_and_unindexed_hits_merge_in_time_order_under_a_budget_cut() {
+    let name = unique_name("idx-merge");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&ws(), chatter("busy", 1_000_000_000, 100))
+        .await
+        .unwrap();
+    // Two in the index, two older than its window.
+    for t in ["1000000150", "1000000160", "5", "3"] {
+        s.apply(&ws(), put("c", &format!("{t}.000000"), "needle"))
+            .await
+            .unwrap();
+    }
+    s.set_search_scan_max(24);
+    assert_eq!(count(&s, "unindexed").await, 2.0);
+    let order = |ts: &[&str]| {
+        ts.iter()
+            .map(|t| id("c", &format!("{t}.000000")))
+            .collect::<Vec<_>>()
+    };
+    let mut q = query("needle");
+    assert_eq!(
+        ids(&s, &q, 10).await,
+        order(&["1000000160", "1000000150", "5", "3"])
+    );
+    q.sort = SearchSort::Oldest;
+    assert_eq!(
+        ids(&s, &q, 10).await,
+        order(&["3", "5", "1000000150", "1000000160"])
+    );
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
 }

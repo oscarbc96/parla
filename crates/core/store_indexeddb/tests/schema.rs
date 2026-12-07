@@ -8,6 +8,7 @@ use settings::WorkspaceKey;
 use store::{Store, StoreError};
 use store_indexeddb::IdbStore;
 use store_indexeddb::schema::{STEPS, Step, Upgrade};
+use wasm_bindgen::JsCast;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 use crate::support::unique_name;
@@ -100,7 +101,7 @@ async fn the_schema_creates_every_store_and_index() {
 }
 
 #[wasm_bindgen_test]
-async fn an_upgrade_from_v1_keeps_the_data_and_adds_the_new_parts() {
+async fn an_upgrade_from_v2_keeps_the_data_and_adds_the_new_parts() {
     let name = unique_name("schema-upgrade");
     let w = ws();
     let s = open(&name, STEPS).await.unwrap();
@@ -207,6 +208,52 @@ async fn wipe_clears_every_store_the_database_has_not_only_the_first_version_s()
         .unwrap();
     tx.finish().await.unwrap();
     assert_eq!(n.as_f64(), Some(0.0));
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+const ONE: &[Step] = &[STEPS[0]];
+
+#[wasm_bindgen_test]
+async fn upgrading_from_v1_leaves_old_rows_searchable_through_the_unindexed_walk() {
+    let name = unique_name("schema-v1-to-v2");
+    let w = ws();
+    let s = open(&name, ONE).await.unwrap();
+    s.apply(
+        &w,
+        PersistOp::Messages {
+            conversation: ConversationId(Arc::from("c1")),
+            messages: vec![message("c1", "100.000001", "an old needle")],
+        },
+    )
+    .await
+    .unwrap();
+    // A version 1 row has neither field: strip them as the old build left it.
+    let tx = store_indexeddb::begin(&s.raw_db(), &["messages"], true).unwrap();
+    let store = tx.store("messages").unwrap();
+    let rows = store_indexeddb::request(store.get_all())
+        .unwrap()
+        .await
+        .unwrap();
+    for row in js_sys::Array::from(&rows).iter() {
+        for f in ["tok", "ux"] {
+            js_sys::Reflect::delete_property(row.unchecked_ref::<js_sys::Object>(), &f.into())
+                .unwrap();
+        }
+        store_indexeddb::request(store.put(&row))
+            .unwrap()
+            .await
+            .unwrap();
+    }
+    tx.finish().await.unwrap();
+    drop(s);
+    let s = open(&name, STEPS).await.unwrap();
+    assert_eq!(s.schema_version(), 2);
+    let q = domain::SearchQuery {
+        text: "needle".into(),
+        ..Default::default()
+    };
+    assert_eq!(s.search_filtered(&w, &q, 10).await.unwrap().len(), 1);
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
 }

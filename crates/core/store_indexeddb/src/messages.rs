@@ -65,6 +65,10 @@ pub fn hidden_in_channel(m: &Message) -> bool {
 /// workspace inside which a message is put in the token index: one year.
 pub const INDEX_WINDOW: f64 = 365.0 * 86_400.0 * 1_000_000.0;
 
+/// How far past the clock the newest message counts for the index window: a day
+/// (`ts_key` units, microseconds).
+pub const FUTURE_MARGIN: f64 = 86_400.0 * 1_000_000.0;
+
 /// Puts `row` in the token index (`tok`) or, when `tokens` is `None`, marks it
 /// `ux` so the search walks it. Replaces whatever either field held.
 pub fn set_index(

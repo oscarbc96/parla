@@ -33,7 +33,7 @@ use send_wrapper::SendWrapper;
 use settings::WorkspaceKey;
 use store::{Store, StoreError};
 use wasm_bindgen::{JsCast, JsValue};
-use web_sys::{IdbCursorDirection, IdbDatabase, IdbKeyRange, IdbObjectStore};
+use web_sys::{IdbCursorDirection, IdbKeyRange, IdbObjectStore};
 
 use crate::idb::{self, Conn, Req, Scan, Tx, Visit, begin, map_js_error, request, scan};
 use crate::js::{self, Read};
@@ -61,6 +61,7 @@ pub const LIST_MAX: usize = 100_000;
 const LATEST_WALKS: usize = 64;
 
 type Codec = Arc<dyn ExtCodec>;
+type Keep = Rc<RefCell<dyn FnMut(&Message) -> Option<f64>>>;
 
 struct Inner {
     conn: Conn,
@@ -125,7 +126,7 @@ impl IdbStore {
     /// The raw database, for tests that inspect or seed it.
     #[cfg(feature = "test-support")]
     #[doc(hidden)]
-    pub fn raw_db(&self) -> IdbDatabase {
+    pub fn raw_db(&self) -> web_sys::IdbDatabase {
         self.inner.conn.db.clone()
     }
 
@@ -611,10 +612,51 @@ impl Inner {
         ws: &WorkspaceKey,
         q: &SearchQuery,
         oldest: bool,
-        (cap, top): (usize, Option<usize>),
+        caps: (usize, Option<usize>),
         token: Option<(String, bool)>,
         keep: impl FnMut(&Message) -> Option<f64> + 'static,
     ) -> Result<Vec<(Message, f64)>, StoreError> {
+        let tx = self.tx(&["messages"], false)?;
+        let r = async {
+            let store = tx.store("messages")?;
+            let keep: Keep = Rc::new(RefCell::new(keep));
+            let mut token = token;
+            loop {
+                let (out, cut) = self
+                    .walk_messages(&store, ws, q, oldest, caps, token.clone(), keep.clone())
+                    .await?;
+                // A token walk cut by the budget is not complete where the
+                // old walk would be: a prefix walk reads tokens, not time, and
+                // a conversation filter hides rows among the token's. Rerun
+                // as the plain bounded scan, in the same transaction, so the
+                // answer is never worse than the scan's.
+                let plain = token
+                    .as_ref()
+                    .is_some_and(|t| t.1 || !q.conversations.is_empty());
+                if cut && plain {
+                    token = None;
+                    continue;
+                }
+                return Ok(out);
+            }
+        }
+        .await;
+        end(tx, r).await
+    }
+
+    /// One attempt of [`scan_messages`](Self::scan_messages); the flag says a
+    /// walk stopped on the budget.
+    #[allow(clippy::too_many_arguments)]
+    async fn walk_messages(
+        &self,
+        store: &IdbObjectStore,
+        ws: &WorkspaceKey,
+        q: &SearchQuery,
+        oldest: bool,
+        (cap, top): (usize, Option<usize>),
+        token: Option<(String, bool)>,
+        keep: Keep,
+    ) -> Result<(Vec<(Message, f64)>, bool), StoreError> {
         let lo_n = q.after.map(|d| {
             store::day_start_secs(d)
                 .saturating_add(86_400)
@@ -676,12 +718,12 @@ impl Inner {
                 .collect::<Result<Vec<_>, StoreError>>()?,
         };
         let many = ranges.len() > 1;
-        let walk_cap = if prefix_walk { usize::MAX } else { cap };
-        let seen: Rc<RefCell<HashSet<(String, String)>>> = Rc::default();
-        let tx = self.tx(&["messages"], false)?;
-        let r = async {
-            let store = tx.store("messages")?;
-            let keep = Rc::new(RefCell::new(keep));
+        let seen: Rc<RefCell<HashSet<String>>> = Rc::default();
+        // Rows kept in a bounded buffer instead of returned by the walk: a
+        // relevance search, and a prefix walk (not in time order). Memory
+        // follows the result size either way.
+        let bounded_k = top.or(prefix_walk.then_some(cap));
+        {
             let looked = Rc::new(Cell::new(0usize));
             let budget = self.search_scan_max.get();
             // The walks that stopped on the budget: the most restrictive row
@@ -689,6 +731,8 @@ impl Inner {
             // looked at it. Nothing past it is certain to be complete.
             let frontier: Rc<RefCell<Option<MessageTs>>> = Rc::default();
             let best: Rc<RefCell<Vec<(Message, f64)>>> = Rc::default();
+            let cut = Rc::new(Cell::new(false));
+            let dups = Rc::new(Cell::new(0usize));
             let walks = ranges
                 .iter()
                 .map(|(index, range, ts_at)| {
@@ -700,17 +744,20 @@ impl Inner {
                             .map_err(err)?
                             .open_cursor_with_range_and_direction(range.as_ref(), dir)
                     };
-                    let (codec, keep, looked, best, frontier, seen) = (
+                    let (codec, keep, looked, best, frontier, seen, cut, dups) = (
                         self.codec.clone(),
                         keep.clone(),
                         looked.clone(),
                         best.clone(),
                         frontier.clone(),
                         seen.clone(),
+                        cut.clone(),
+                        dups.clone(),
                     );
                     let ts_at = *ts_at;
-                    scan(open, walk_cap, move |c| {
-                        if looked.get() >= budget {
+                    scan(open, cap, move |c| {
+                        if looked.get() >= budget || dups.get() >= budget {
+                            cut.set(true);
                             if many && !prefix_walk {
                                 let at =
                                     c.key().ok().and_then(|k| key_ts_at(&k, ts_at)).ok_or_else(
@@ -734,6 +781,20 @@ impl Inner {
                             }
                             return Ok(Visit::Stop);
                         }
+                        // One row is under every token that starts with the
+                        // prefix: it is decoded and counted once (a repeat
+                        // has its own bounded count).
+                        if prefix_walk {
+                            let pk = c.primary_key().map_err(err)?;
+                            let id = js_sys::JSON::stringify(&pk)
+                                .ok()
+                                .and_then(|s| s.as_string())
+                                .unwrap_or_default();
+                            if !seen.borrow_mut().insert(id) {
+                                dups.set(dups.get() + 1);
+                                return Ok(Visit::Skip);
+                            }
+                        }
                         looked.set(looked.get() + 1);
                         let v = c
                             .unchecked_ref::<web_sys::IdbCursorWithValue>()
@@ -746,19 +807,10 @@ impl Inner {
                         if lo_n.is_some_and(|l| at < l) || hi_n.is_some_and(|h| at >= h) {
                             return Ok(Visit::Skip);
                         }
-                        // One row is under every token that starts with the
-                        // prefix: it is looked at once.
-                        if prefix_walk
-                            && !seen
-                                .borrow_mut()
-                                .insert((m.id.conversation.0.to_string(), ts_text(&m.id.ts)))
-                        {
-                            return Ok(Visit::Skip);
-                        }
                         let Some(score) = (*keep.borrow_mut())(&m) else {
                             return Ok(Visit::Skip);
                         };
-                        let Some(k) = top else {
+                        let Some(k) = bounded_k else {
                             return Ok(Visit::Item((m, score)));
                         };
                         let mut best = best.borrow_mut();
@@ -766,7 +818,7 @@ impl Inner {
                         // Prune in batches: sorting on every match would cost
                         // more than holding twice `k` rows.
                         if best.len() >= k.saturating_mul(2).max(16) {
-                            best.sort_by(by_relevance);
+                            best.sort_by(|a, b| by_kept(top, oldest, a, b));
                             best.truncate(k);
                         }
                         Ok(Visit::Skip)
@@ -774,11 +826,12 @@ impl Inner {
                 })
                 .collect::<Result<Vec<_>, StoreError>>()?;
             let found = try_join_all(walks).await?;
-            let mut out: Vec<(Message, f64)> = match top {
-                Some(_) => std::mem::take(&mut *best.borrow_mut()),
-                None => found.into_iter().flatten().collect(),
+            let mut out: Vec<(Message, f64)> = if bounded_k.is_some() {
+                std::mem::take(&mut *best.borrow_mut())
+            } else {
+                found.into_iter().flatten().collect()
             };
-            if top.is_none() && many {
+            if top.is_none() && (many || prefix_walk) {
                 out.sort_by(|a, b| {
                     let o = by_newest(&a.0, &b.0);
                     if oldest { o.reverse() } else { o }
@@ -794,10 +847,8 @@ impl Inner {
                 }
                 out.truncate(cap);
             }
-            Ok(out)
+            Ok((out, cut.get()))
         }
-        .await;
-        end(tx, r).await
     }
 
     async fn search_filtered(
@@ -882,6 +933,23 @@ fn by_newest(a: &Message, b: &Message) -> std::cmp::Ordering {
         .then_with(|| b.id.conversation.0.cmp(&a.id.conversation.0))
 }
 
+/// The order a bounded buffer keeps its rows in: relevance for a relevance
+/// search, else time in the requested direction.
+fn by_kept(
+    top: Option<usize>,
+    oldest: bool,
+    a: &(Message, f64),
+    b: &(Message, f64),
+) -> std::cmp::Ordering {
+    if top.is_some() {
+        by_relevance(a, b)
+    } else if oldest {
+        by_newest(&a.0, &b.0).reverse()
+    } else {
+        by_newest(&a.0, &b.0)
+    }
+}
+
 /// Best score first, newest first on ties.
 fn by_relevance(a: &(Message, f64), b: &(Message, f64)) -> std::cmp::Ordering {
     b.1.total_cmp(&a.1).then_with(|| by_newest(&a.0, &b.0))
@@ -926,7 +994,10 @@ impl Inner {
         let newest = ms
             .iter()
             .map(|m| ts_key(&m.id.ts))
-            .fold(self.newest_key(store, ws).await?, f64::max);
+            .fold(self.newest_key(store, ws).await?, f64::max)
+            // A timestamp far in the future must not push every later row
+            // out of the window.
+            .min(js_sys::Date::now() * 1000.0 + messages::FUTURE_MARGIN);
         let mut rows: Vec<JsValue> = Vec::with_capacity(ms.len());
         let mut at: HashMap<String, usize> = HashMap::new();
         let mut carried: HashMap<String, String> = HashMap::new();

@@ -81,37 +81,45 @@ no factory) maps to a distinct `Other(UNAVAILABLE)` error (`is_unavailable`);
 - Search uses a token index. Each message row carries `tok`, the entries
   `[p, w, token, ts_key, ts, conversation]` for its distinct tokens (the
   tokenising and accent folding of `store_sqlite`, a token cut at 32
-  characters), in the multi-entry `tokens` index. A query takes the first token
-  of its first non-prefix term (else the prefix of its first term), reads that
-  token's entries in time order (a prefix reads every token with it, then sorts
-  by time, and a row is looked at once), and runs the full matcher
-  (`Matcher::score`: every term, phrases, prefixes) on each row, so the index
-  only narrows and the answer is the SQLite store's. The index is kept by the
-  row itself: insert and replace write `tok`, an edit rewrites it from the new
+  characters), in the multi-entry `tokens` index. A query walks the entries of
+  one token: the longest token among its exact terms (no count is taken), else
+  the longest prefix. It runs the full matcher (`Matcher::score`: every term,
+  phrases, prefixes) on each row, so the index only narrows and the answer is
+  the SQLite store's. A row met under several tokens is looked at once, and
+  before it is decoded or charged to the budget. The index is kept by the row
+  itself: insert and replace write `tok`, an edit rewrites it from the new
   text, a delete removes the row and with it its entries, in the same
   transaction. Time order and `Oldest`, the day bounds and the filters work as
   before; relevance keeps the top k in memory; the score is the term
   occurrence count.
 - Index cap, by recency: a message is indexed only when its timestamp is
   within one year (`INDEX_WINDOW`) of the newest message of the workspace when
-  it is written (this batch included), and only when it has at most 512
-  distinct tokens. Any other row is marked `ux` and sits in the sparse
-  `unindexed` index, which every token search also walks in time order. So
-  history loaded long after the newest messages, or a huge message, costs no
-  index entries and is still found, through a bounded walk. Entries are not
-  evicted when a row ages out of the window (a row is rewritten only when it
-  is put or edited), so the index never exceeds 512 entries per row and the
-  rows it covers are bounded by the retention the store has. Why a year: the
-  newest year is what a search is almost always for, and the entries of an
-  active workspace stay a small multiple of its text.
+  it is written (this batch included; that newest is capped at the clock plus
+  one day, `FUTURE_MARGIN`, so a far-future timestamp cannot push later rows
+  out of the index), and only when it has at most 512 distinct tokens. Any
+  other row is marked `ux` and sits in the sparse `unindexed` index, which
+  every token search also walks in time order. So history loaded long after
+  the newest messages, or a huge message, costs no index entries and is still
+  found, through a bounded walk. Entries are not evicted when a row ages out
+  of the window (a row is rewritten only when it is put or edited), so the
+  index never exceeds 512 entries per row and the rows it covers are bounded
+  by the retention the store has. Why a year: the newest year is what a search
+  is almost always for, and the entries of an active workspace stay a small
+  multiple of its text.
 - A search looks at most `SEARCH_SCAN_MAX` (20 000) index entries or rows in
   all (the candidates, then the unindexed rows, or, with no text, the rows in
   time order). Results beyond that budget are not returned. A time-ordered
-  result with a budget cut is a prefix of the full answer in the requested
-  order, never a list with holes (a prefix query that is cut keeps the first
-  candidates it met instead, sorted by time). A search with no text, and a
-  conversation filter without text, scan as before. Version 1 was never
-  written by a released build, so version 2 does not back-fill rows.
+  exact-token result with a budget cut is a prefix of the full answer in the
+  requested order (the walks are merged in time order and cut at the frontier
+  of the shortest one). A prefix walk keeps a bounded buffer of the best rows
+  it met; when the walk hits the budget, and when a conversation filter with
+  text has its token walk cut, the search falls back, in the same transaction,
+  to the plain scan (the conversation's own rows, or the time-ordered rows),
+  so such a search is never worse than the scan before the index. A search
+  with no text, and a conversation filter without text, scan as before.
+- Schema version 2 adds the two indexes and marks every existing row that has
+  no `tok` as `ux` (a cursor in the upgrade transaction), so rows written
+  before the index stay searchable through the unindexed walk.
 - `DeleteConversation` clears the conversation's own scope only.
 - `wipe` iterates the real object store names of the open database.
 - Open item, retention: the `opened` marker is not stored, and SQLite's

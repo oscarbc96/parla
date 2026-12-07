@@ -64,3 +64,4 @@ domain = { path = "../domain", features = ["test-support"] }
 # is the one released with the workspace's `wasm-bindgen =0.2.130`.
 wasm-bindgen-test = "=0.3.80"
 web-sys = { version = "=0.3.107", features = ["DomStringList"] }
+jiff.workspace = true
