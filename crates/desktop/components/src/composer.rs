@@ -62,6 +62,8 @@ const MAX_ITEMS: usize = 8;
 enum Notice {
     Refused(Vec<Refusal>),
     PasteFailed(String),
+    /// No filesystem to write the pasted image to (the browser app).
+    PasteUnsupported,
     /// A paste over the snippet cap; it waits in `Composer::oversized`.
     PasteTooLarge,
     /// "Open in editor" could not write the draft or start the editor.
@@ -73,6 +75,7 @@ impl Notice {
         match self {
             Self::Refused(r) => refusals_text(r, l),
             Self::PasteFailed(e) => t!(l, "composer-paste-failed", error = e).into_owned(),
+            Self::PasteUnsupported => t!(l, "composer-paste-unsupported").into_owned(),
             Self::EditorFailed(e) => t!(l, "composer-editor-failed", error = e).into_owned(),
             Self::PasteTooLarge => t!(
                 l,
@@ -882,6 +885,19 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.upload_dir = Some(dir);
     }
 
+    /// No uploads folder, as in the browser app (no filesystem): paste, attach
+    /// and recording are unavailable. Tests pin that case.
+    pub fn clear_upload_dir(&mut self, cx: &mut Context<Self>) {
+        self.upload_dir = None;
+        cx.notify();
+    }
+
+    /// Whether files can be attached here: the platform has a filesystem and a
+    /// file picker. The attach button and the recorder are left out without.
+    pub(crate) fn files_supported(&self) -> bool {
+        self.upload_dir.is_some()
+    }
+
     /// Why the last attach was refused, if it was, in the active language.
     pub fn notice(&self, l: &Localizer) -> Option<String> {
         self.notice.as_ref().map(|n| n.text(l))
@@ -944,7 +960,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         let Some(dir) = self.upload_dir.as_deref() else {
             // No filesystem here (the browser app): pasted images wait for a
-            // bytes source.
+            // bytes source. Say so rather than drop the paste silently.
+            self.notice = Some(Notice::PasteUnsupported);
+            cx.notify();
             return;
         };
         match crate::upload::write_pasted_image(dir, img) {
@@ -2009,14 +2027,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// until the editor exits, Done or Cancel. With no editor command it
     /// opens in the default text app and each save comes back.
     pub fn open_in_editor(&mut self, cx: &mut Context<Self>) {
-        use crate::external_editor::{DraftFile, EditorHost, Launch, resolve, watch_file};
+        use crate::external_editor::{DraftFile, Launch, resolve, watch_file};
         if self.external.is_some() || self.session.read(cx).read_only() {
             return;
         }
-        let host = cx
-            .try_global::<EditorHost>()
-            .cloned()
-            .unwrap_or_else(EditorHost::system);
+        let Some(host) = crate::external_editor::host(cx) else {
+            return;
+        };
         let launch = resolve(&crate::live_settings::external_editor(cx), &*host.var);
         let original = self.composed(cx);
         let file = match DraftFile::create(&host.dir, &original.text) {
@@ -2032,10 +2049,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 // The wait blocks on the editor process: its own thread, not
                 // the executor's, and nothing polls.
                 let (tx, rx) = futures::channel::oneshot::channel();
-                std::thread::spawn(move || {
-                    wait();
-                    let _ = tx.send(());
-                });
+                run_waiter(wait, tx);
                 use futures::FutureExt as _;
                 let exit = rx.shared();
                 let waiting = exit.clone();
@@ -5170,16 +5184,33 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         // The draft in the user's own editor (the `external` icon), a group
         // of its own after the code group.
-        row.child(separator()).child(
-            button(
-                "composer-open-in-editor",
-                icon_glyph(IconName::External),
-                |cx| t!(cx, "composer-open-in-editor").into_owned(),
+        // Left out where there is no editor to open (the browser app).
+        row.when(crate::external_editor::host(cx).is_some(), |row| {
+            row.child(separator()).child(
+                button(
+                    "composer-open-in-editor",
+                    icon_glyph(IconName::External),
+                    |cx| t!(cx, "composer-open-in-editor").into_owned(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.open_in_editor(cx))),
             )
-            .on_click(cx.listener(|this, _, _, cx| this.open_in_editor(cx))),
-        )
+        })
     }
 }
+
+/// Runs the editor's waiter on a thread of its own and signals `tx` when it
+/// returns. Only the native build starts editors (the web host has none).
+#[cfg(feature = "native")]
+fn run_waiter(wait: crate::external_editor::Waiter, tx: futures::channel::oneshot::Sender<()>) {
+    std::thread::spawn(move || {
+        wait();
+        let _ = tx.send(());
+    });
+}
+
+/// No threads here (the browser app), and no editor to wait for: nothing runs.
+#[cfg(not(feature = "native"))]
+fn run_waiter(_wait: crate::external_editor::Waiter, _tx: futures::channel::oneshot::Sender<()>) {}
 
 /// Horizontal inset of the draft text inside the composer frame; the "is
 /// typing" line lines up with it.
@@ -5369,7 +5400,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             }))
             .on_action(cx.listener(Self::link_action))
             .on_action(cx.listener(Self::send_later_action))
-            .on_action(cx.listener(|this, _: &OpenInEditor, _, cx| this.open_in_editor(cx)))
+            .when(crate::external_editor::host(cx).is_some(), |d| {
+                d.on_action(cx.listener(|this, _: &OpenInEditor, _, cx| this.open_in_editor(cx)))
+            })
             .relative()
             .w_full()
             .px(metrics::SPACE_7)
@@ -5459,18 +5492,20 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .text_color(colors.text_muted)
                             // The board's tools: a round, sunken "+" for attach,
                             // then the pickers, a rule and the commands.
-                            .child(
-                                action_button(
-                                    "composer-attach",
-                                    IconName::Plus,
-                                    themes::metrics::ICON_SIZE_MD,
-                                    |cx| t!(cx, "composer-attach").into_owned(),
-                                    colors,
+                            .when(self.files_supported(), |d| {
+                                d.child(
+                                    action_button(
+                                        "composer-attach",
+                                        IconName::Plus,
+                                        themes::metrics::ICON_SIZE_MD,
+                                        |cx| t!(cx, "composer-attach").into_owned(),
+                                        colors,
+                                    )
+                                    .rounded(themes::metrics::RADIUS_FULL)
+                                    .bg(tokens.bg_sunken)
+                                    .on_click(cx.listener(|this, _, _, cx| this.attach(cx))),
                                 )
-                                .rounded(themes::metrics::RADIUS_FULL)
-                                .bg(tokens.bg_sunken)
-                                .on_click(cx.listener(|this, _, _, cx| this.attach(cx))),
-                            )
+                            })
                             .child(
                                 div()
                                     .relative()

@@ -209,6 +209,26 @@ for spec in \
   # shellcheck disable=SC2086 # the spec is `crate [flags]`
   cargo check --locked --target wasm32-unknown-unknown -p $spec
 done
+# The std calls that panic on this target (scripts/web/clippy/clippy.toml):
+# clippy lints every workspace crate it builds, so one pass per spec again.
+export CLIPPY_CONF_DIR=scripts/web/clippy
+for spec in \
+  "parla_protocol" \
+  "parla_call_crypto" \
+  "domain" \
+  "store" \
+  "settings --no-default-features" \
+  "i18n" \
+  "themes" \
+  "write_confirm" \
+  "components --no-default-features" \
+  "native --no-default-features" \
+  "native_web" \
+  "parla_web"; do
+  echo "== wasm32 panics: $spec"
+  # shellcheck disable=SC2086 # the spec is `crate [flags]`
+  cargo clippy --locked --target wasm32-unknown-unknown -p $spec -- -A clippy::all -D clippy::disallowed_methods
+done
 """
 
 [tasks."web:build"]

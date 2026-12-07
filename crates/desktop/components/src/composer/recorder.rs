@@ -86,6 +86,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// files, and the composer is not editing a sent message.
     pub(super) fn record_button_shown(&self, cx: &App) -> bool {
         self.editing.is_none()
+            && self.files_supported()
             && cx.has_global::<ClipRecorderBackend>()
             && self.session.read(cx).capabilities().files
     }

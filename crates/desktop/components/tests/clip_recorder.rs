@@ -398,3 +398,13 @@ fn leaving_the_conversation_cancels_the_recording(cx: &mut TestAppContext) {
     assert_eq!(r.log.borrow().cancels, 1);
     assert_eq!(state(&mut r), S::Idle);
 }
+
+#[gpui::test]
+fn without_an_uploads_folder_there_is_nowhere_to_record_and_no_button(cx: &mut TestAppContext) {
+    // The browser app: no filesystem, so no uploads folder.
+    let r = setup(cx, true);
+    r.view.update(r.vcx, |c, cx| c.clear_upload_dir(cx));
+    assert!(!drawn(r.vcx, "composer-record"));
+    r.view.update(r.vcx, |c, cx| c.open_recorder(cx));
+    assert!(r.log.borrow().starts.is_empty(), "no capture starts");
+}

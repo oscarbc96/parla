@@ -46,6 +46,7 @@ composer-mention-group =
        *[other] { $count } people
     }
 composer-paste-failed = Could not read the pasted image: { $error }
+composer-paste-unsupported = Pasting images is not available here yet
 composer-open-in-editor = Open in editor
 composer-editing-in = Editing in { $editor }
 composer-editing-in-default = Editing in your text editor

@@ -540,3 +540,36 @@ fn the_uploads_folder_never_asks_for_a_temp_dir_it_does_not_have() {
         Some(PathBuf::from("/t/parla/uploads"))
     );
 }
+
+#[gpui::test]
+fn a_paste_with_no_uploads_folder_says_so_and_stages_nothing(cx: &mut TestAppContext) {
+    // The browser app: no filesystem, so no uploads folder.
+    let (comp, src, log, vcx) = setup(cx, false);
+    comp.update(vcx, |c, cx| c.clear_upload_dir(cx));
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgba8(2, 2)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let img = gpui::Image::from_bytes(gpui::ImageFormat::Png, png);
+    comp.update(vcx, |c, cx| c.paste_image(&img, cx));
+    settle(&src, vcx);
+    assert!(log.borrow().is_empty(), "nothing is staged");
+    let notice = comp.read_with(vcx, |c, _| c.notice(&common::en()));
+    assert_eq!(
+        notice.as_deref(),
+        Some("Pasting images is not available here yet")
+    );
+}
+
+#[gpui::test]
+fn the_attach_button_is_only_there_where_files_can_be_attached(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    settle(&src, vcx);
+    assert!(vcx.debug_bounds("composer-attach").is_some());
+    comp.update(vcx, |c, cx| c.clear_upload_dir(cx));
+    settle(&src, vcx);
+    assert!(
+        vcx.debug_bounds("composer-attach").is_none(),
+        "a dead button is not drawn"
+    );
+}

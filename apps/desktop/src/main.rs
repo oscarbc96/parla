@@ -173,9 +173,9 @@ fn main() {
         // session or viewer does: any still here were left by an earlier run.
         cx.background_executor()
             .spawn(async {
-                components::external_editor::sweep_leftovers(
-                    &components::external_editor::editor_dir(),
-                )
+                if let Some(dir) = components::external_editor::editor_dir() {
+                    components::external_editor::sweep_leftovers(&dir)
+                }
             })
             .detach();
         let rt = parla::runtime::init_runtime(cx);
