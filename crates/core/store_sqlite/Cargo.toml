@@ -20,6 +20,7 @@ path = "tests/it.rs"
 [dependencies]
 domain = { path = "../domain" }
 store = { path = "../store" }
+store_rows = { path = "../store_rows" }
 settings = { path = "../settings", default-features = false, features = ["fs"] }
 futures.workspace = true
 serde.workspace = true

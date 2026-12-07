@@ -15,7 +15,6 @@ use settings::WorkspaceKey;
 use store::{Draft, Store, StoreError};
 
 use crate::err::other as db;
-use crate::rows;
 use crate::thread::SqliteStore;
 
 type Codec = Arc<dyn ExtCodec>;
@@ -173,13 +172,13 @@ pub(crate) fn message_from_row(r: &Row, codec: &Codec) -> Result<Message, StoreE
         edited: os(13)?.map(mts),
         client_msg_id: os(14)?.map(|c| ClientMsgId(Arc::from(c))),
         state: DeliveryState::Delivered,
-        ext: rows::decode_ext(codec, ExtKind::Message, blob(15)?),
+        ext: store_rows::decode_ext(codec, ExtKind::Message, blob(15)?),
         plain: Arc::from(s(6)?),
-        mentions: rows::decode_mentions(blob(7)?)?,
-        reactions: rows::decode_reactions(blob(9)?)?,
-        files: rows::decode_files(blob(8)?, codec)?,
+        mentions: store_rows::decode_mentions(blob(7)?)?,
+        reactions: store_rows::decode_reactions(blob(9)?)?,
+        files: store_rows::decode_files(blob(8)?, codec)?,
         latest_reply: os(11)?.map(mts),
-        reply_users: rows::decode_users(blob(12)?)?,
+        reply_users: store_rows::decode_users(blob(12)?)?,
         broadcast: r.get::<_, i64>(3).map_err(db)? != 0,
         pinned: false,
         saved: false,
@@ -233,15 +232,15 @@ fn upsert_message(
         m.author.as_ref().map(|a| &*a.0),
         &*m.text,
         &*m.plain,
-        rows::encode_mentions(&m.mentions)?,
-        rows::encode_files(&m.files, codec)?,
-        rows::encode_reactions(&m.reactions)?,
+        store_rows::encode_mentions(&m.mentions)?,
+        store_rows::encode_files(&m.files, codec)?,
+        store_rows::encode_reactions(&m.reactions)?,
         m.reply_count,
         ts_opt(&m.latest_reply),
-        rows::encode_users(&m.reply_users)?,
+        store_rows::encode_users(&m.reply_users)?,
         ts_opt(&m.edited),
         m.client_msg_id.as_ref().map(|c| &*c.0),
-        rows::encode_ext(codec, ExtKind::Message, &m.ext),
+        store_rows::encode_ext(codec, ExtKind::Message, &m.ext),
     ])
     .map_err(db)?;
     Ok(())
@@ -349,7 +348,7 @@ fn conversation_from_row(r: &Row, codec: &Codec) -> Result<Conversation, StoreEr
         topic: os(13)?.map(Arc::<str>::from).unwrap_or_default(),
         member_count: r.get::<_, Option<u32>>(14).map_err(db)?,
         purpose: os(16)?.map(Arc::<str>::from).unwrap_or_default(),
-        ext: rows::decode_ext(codec, ExtKind::Conversation, r.get(11).map_err(db)?),
+        ext: store_rows::decode_ext(codec, ExtKind::Conversation, r.get(11).map_err(db)?),
     })
 }
 
@@ -377,11 +376,11 @@ fn member_from_row(r: &Row, codec: &Codec) -> Result<Member, StoreError> {
             let get = |i| -> Result<Option<domain::ImageRef>, StoreError> {
                 Ok(r.get::<_, Option<String>>(i)
                     .map_err(db)?
-                    .and_then(|v| rows::decode_avatar(&v)))
+                    .and_then(|v| store_rows::decode_avatar(&v)))
             };
             domain::Avatar::new(get(9)?, get(10)?)
         },
-        ext: rows::decode_ext(codec, ExtKind::Member, r.get(5).map_err(db)?),
+        ext: store_rows::decode_ext(codec, ExtKind::Member, r.get(5).map_err(db)?),
     })
 }
 
@@ -394,7 +393,7 @@ fn outbox_from_row(r: &Row) -> Result<OutboxItem, StoreError> {
         text: Arc::from(r.get::<_, String>(4).map_err(db)?),
         created_ms: r.get(5).map_err(db)?,
         attempts: r.get::<_, Option<u32>>(6).map_err(db)?.unwrap_or(0),
-        state: rows::decode_outbox_state(r.get(7).map_err(db)?)?,
+        state: store_rows::decode_outbox_state(r.get(7).map_err(db)?)?,
     })
 }
 
@@ -431,7 +430,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     ts_opt(&v.latest),
                     v.unread,
                     v.mentions,
-                    rows::encode_ext(codec, ExtKind::Conversation, &v.ext),
+                    store_rows::encode_ext(codec, ExtKind::Conversation, &v.ext),
                     v.participants.join("\n"),
                     &*v.topic,
                     v.member_count,
@@ -457,12 +456,14 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     &*m.real_name,
                     m.is_bot,
                     m.deleted,
-                    rows::encode_ext(codec, ExtKind::Member, &m.ext),
+                    store_rows::encode_ext(codec, ExtKind::Member, &m.ext),
                     &*m.handle,
                     m.title.as_deref(),
                     m.tz.as_deref(),
-                    m.avatar.as_ref().map(|a| rows::encode_avatar(&a.row)),
-                    m.avatar.as_ref().map(|a| rows::encode_avatar(&a.large)),
+                    m.avatar.as_ref().map(|a| store_rows::encode_avatar(&a.row)),
+                    m.avatar
+                        .as_ref()
+                        .map(|a| store_rows::encode_avatar(&a.large)),
                 ])
                 .map_err(db)?;
             }
@@ -548,7 +549,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                 params![
                     &*id.conversation.0,
                     ts_text(&id.ts),
-                    rows::encode_reactions(&reactions)?
+                    store_rows::encode_reactions(&reactions)?
                 ],
             )
             .map_err(db)?;
@@ -567,7 +568,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     ts_text(&root.ts),
                     reply_count,
                     ts_opt(&latest_reply),
-                    rows::encode_users(&reply_users)?
+                    store_rows::encode_users(&reply_users)?
                 ],
             )
             .map_err(db)?;
@@ -691,13 +692,13 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     .map_err(db)?
             };
             for (conv, ts, blob) in hits {
-                let mut files = rows::decode_files(blob, codec)?;
+                let mut files = store_rows::decode_files(blob, codec)?;
                 if !domain::tombstone_file(&mut files, &file) {
                     continue;
                 }
                 c.execute(
                     "UPDATE messages SET files = ?3 WHERE conversation_id = ?1 AND ts = ?2",
-                    params![conv, ts, rows::encode_files(&files, codec)?],
+                    params![conv, ts, store_rows::encode_files(&files, codec)?],
                 )
                 .map_err(db)?;
             }
@@ -882,7 +883,7 @@ impl Store for SqliteStore {
                     &*item.text,
                     item.created_ms,
                     item.attempts,
-                    rows::encode_outbox_state(&item.state)?,
+                    store_rows::encode_outbox_state(&item.state)?,
                 ],
             )
             .map(|_| ())

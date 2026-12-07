@@ -10773,6 +10773,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "store_rows"
+version = "0.0.7"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+ "store",
+]
+
+[[package]]
 name = "store_sqlite"
 version = "0.0.7"
 dependencies = [
@@ -10786,6 +10796,7 @@ dependencies = [
  "serde_json",
  "settings",
  "store",
+ "store_rows",
  "store_sqlite",
  "tempfile",
  "tokio",

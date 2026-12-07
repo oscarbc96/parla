@@ -1,5 +1,6 @@
-//! Private serde mirrors of the domain types stored as JSON BLOB columns.
-//! `ProviderExt` goes through the workspace's `ExtCodec`.
+//! Serde mirrors of the domain types stored as JSON blobs, shared by every store
+//! backend so they write the same bytes. `ProviderExt` goes through the workspace's
+//! `ExtCodec`. Provider-neutral, no database dependency, builds for wasm.
 
 use std::sync::Arc;
 
@@ -10,7 +11,9 @@ use domain::{
 use serde::{Deserialize, Serialize};
 use store::StoreError;
 
-use crate::err::other;
+fn other(e: impl std::fmt::Display) -> StoreError {
+    StoreError::Other(e.to_string())
+}
 
 fn arc(s: String) -> Arc<str> {
     Arc::from(s)
@@ -152,7 +155,7 @@ fn from_blob<T: for<'de> Deserialize<'de>>(b: Option<Vec<u8>>) -> Result<Vec<T>,
     }
 }
 
-pub(crate) fn encode_mentions(m: &[Mention]) -> Result<Option<Vec<u8>>, StoreError> {
+pub fn encode_mentions(m: &[Mention]) -> Result<Option<Vec<u8>>, StoreError> {
     let rows: Vec<MentionRow> = m
         .iter()
         .map(|m| match m {
@@ -168,7 +171,7 @@ pub(crate) fn encode_mentions(m: &[Mention]) -> Result<Option<Vec<u8>>, StoreErr
     to_blob(&rows)
 }
 
-pub(crate) fn decode_mentions(b: Option<Vec<u8>>) -> Result<Arc<[Mention]>, StoreError> {
+pub fn decode_mentions(b: Option<Vec<u8>>) -> Result<Arc<[Mention]>, StoreError> {
     Ok(from_blob::<MentionRow>(b)?
         .into_iter()
         .map(|m| match m {
@@ -183,19 +186,19 @@ pub(crate) fn decode_mentions(b: Option<Vec<u8>>) -> Result<Arc<[Mention]>, Stor
         .collect())
 }
 
-pub(crate) fn encode_users(u: &[UserId]) -> Result<Option<Vec<u8>>, StoreError> {
+pub fn encode_users(u: &[UserId]) -> Result<Option<Vec<u8>>, StoreError> {
     let rows: Vec<String> = u.iter().map(|u| u.0.to_string()).collect();
     to_blob(&rows)
 }
 
-pub(crate) fn decode_users(b: Option<Vec<u8>>) -> Result<Arc<[UserId]>, StoreError> {
+pub fn decode_users(b: Option<Vec<u8>>) -> Result<Arc<[UserId]>, StoreError> {
     Ok(from_blob::<String>(b)?
         .into_iter()
         .map(|s| UserId(arc(s)))
         .collect())
 }
 
-pub(crate) fn encode_reactions(r: &[Reaction]) -> Result<Option<Vec<u8>>, StoreError> {
+pub fn encode_reactions(r: &[Reaction]) -> Result<Option<Vec<u8>>, StoreError> {
     let rows: Vec<ReactionRow> = r
         .iter()
         .map(|r| ReactionRow {
@@ -208,7 +211,7 @@ pub(crate) fn encode_reactions(r: &[Reaction]) -> Result<Option<Vec<u8>>, StoreE
     to_blob(&rows)
 }
 
-pub(crate) fn decode_reactions(b: Option<Vec<u8>>) -> Result<Arc<[Reaction]>, StoreError> {
+pub fn decode_reactions(b: Option<Vec<u8>>) -> Result<Arc<[Reaction]>, StoreError> {
     Ok(from_blob::<ReactionRow>(b)?
         .into_iter()
         .map(|r| Reaction {
@@ -220,7 +223,7 @@ pub(crate) fn decode_reactions(b: Option<Vec<u8>>) -> Result<Arc<[Reaction]>, St
         .collect())
 }
 
-pub(crate) fn encode_files(
+pub fn encode_files(
     files: &[FileRef],
     codec: &Arc<dyn ExtCodec>,
 ) -> Result<Option<Vec<u8>>, StoreError> {
@@ -261,7 +264,7 @@ pub(crate) fn encode_files(
     to_blob(&rows)
 }
 
-pub(crate) fn decode_files(
+pub fn decode_files(
     b: Option<Vec<u8>>,
     codec: &Arc<dyn ExtCodec>,
 ) -> Result<Arc<[FileRef]>, StoreError> {
@@ -303,7 +306,7 @@ pub(crate) fn decode_files(
         .collect())
 }
 
-pub(crate) fn encode_outbox_state(s: &OutboxState) -> Result<Vec<u8>, StoreError> {
+pub fn encode_outbox_state(s: &OutboxState) -> Result<Vec<u8>, StoreError> {
     serde_json::to_vec(&match s {
         OutboxState::Queued => OutboxStateRow::Queued,
         OutboxState::Sending => OutboxStateRow::Sending,
@@ -312,7 +315,7 @@ pub(crate) fn encode_outbox_state(s: &OutboxState) -> Result<Vec<u8>, StoreError
     .map_err(other)
 }
 
-pub(crate) fn decode_outbox_state(b: Option<Vec<u8>>) -> Result<OutboxState, StoreError> {
+pub fn decode_outbox_state(b: Option<Vec<u8>>) -> Result<OutboxState, StoreError> {
     let Some(b) = b else {
         return Ok(OutboxState::Queued);
     };
@@ -326,16 +329,12 @@ pub(crate) fn decode_outbox_state(b: Option<Vec<u8>>) -> Result<OutboxState, Sto
 }
 
 /// `ext` column: the codec's bytes, or NULL.
-pub(crate) fn encode_ext(
-    codec: &Arc<dyn ExtCodec>,
-    kind: ExtKind,
-    ext: &ProviderExt,
-) -> Option<Vec<u8>> {
+pub fn encode_ext(codec: &Arc<dyn ExtCodec>, kind: ExtKind, ext: &ProviderExt) -> Option<Vec<u8>> {
     codec.encode(kind, ext)
 }
 
 /// `p:<url>` for a provider URL, `w:<url>` for a web one.
-pub(crate) fn encode_avatar(a: &domain::ImageRef) -> String {
+pub fn encode_avatar(a: &domain::ImageRef) -> String {
     match a {
         domain::ImageRef::Provider(u) => format!("p:{}", u.0),
         domain::ImageRef::Web(u) => format!("w:{u}"),
@@ -344,7 +343,7 @@ pub(crate) fn encode_avatar(a: &domain::ImageRef) -> String {
 }
 
 /// The inverse of [`encode_avatar`]; `None` for anything else.
-pub(crate) fn decode_avatar(s: &str) -> Option<domain::ImageRef> {
+pub fn decode_avatar(s: &str) -> Option<domain::ImageRef> {
     if let Some(u) = s.strip_prefix("p:") {
         Some(domain::ImageRef::Provider(domain::RemoteUrl(Arc::from(u))))
     } else {
@@ -353,11 +352,7 @@ pub(crate) fn decode_avatar(s: &str) -> Option<domain::ImageRef> {
     }
 }
 
-pub(crate) fn decode_ext(
-    codec: &Arc<dyn ExtCodec>,
-    kind: ExtKind,
-    b: Option<Vec<u8>>,
-) -> ProviderExt {
+pub fn decode_ext(codec: &Arc<dyn ExtCodec>, kind: ExtKind, b: Option<Vec<u8>>) -> ProviderExt {
     b.map_or_else(ProviderExt::none, |b| codec.decode(kind, &b))
 }
 
