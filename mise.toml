@@ -197,6 +197,7 @@ for spec in \
   "parla_call_crypto" \
   "domain" \
   "store" \
+  "store_rows" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
@@ -219,6 +220,7 @@ for spec in \
   "parla_call_crypto" \
   "domain" \
   "store" \
+  "store_rows" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
