@@ -42,9 +42,10 @@ use crate::rows;
 use crate::schema::{STEPS, Step};
 use crate::search::Matcher;
 
-/// Most rows a text search looks at (in the requested order), over all the conversations
-/// it reads. A token index replaces the scan; until then this bounds the time
-/// of one search. Memory is bounded by the result size, not by this.
+/// Most index entries or rows a text search looks at (in the requested order),
+/// over all the conversations it reads: the candidates of the token index, then
+/// the rows the index does not cover. It bounds the time of one search. Memory
+/// is bounded by the result size, not by this.
 pub const SEARCH_SCAN_MAX: usize = 20_000;
 
 /// Most rows one list read returns (conversations, members, drafts, outbox,
@@ -240,9 +241,15 @@ fn level_key(ws: &WorkspaceKey, c: &ConversationId) -> JsValue {
     rows::conversation_key(ws, &c.0).into()
 }
 
+/// The ts of the message under an index key, where the timestamp is the
+/// `at`th part (4 in a message or token key, 3 in a `recent` key).
+fn key_ts_at(key: &JsValue, at: u32) -> Option<MessageTs> {
+    key.dyn_ref::<Array>()?.get(at).as_string().map(mts)
+}
+
 /// The ts of the message under an `[p, w, conversation, ts_key, ts]` key.
 fn key_ts(key: &JsValue) -> Option<MessageTs> {
-    key.dyn_ref::<Array>()?.get(4).as_string().map(mts)
+    key_ts_at(key, 4)
 }
 
 fn gaps_key(ws: &WorkspaceKey, c: &str) -> JsValue {
@@ -604,8 +611,8 @@ impl Inner {
         ws: &WorkspaceKey,
         q: &SearchQuery,
         oldest: bool,
-        cap: usize,
-        top: Option<usize>,
+        (cap, top): (usize, Option<usize>),
+        token: Option<(String, bool)>,
         keep: impl FnMut(&Message) -> Option<f64> + 'static,
     ) -> Result<Vec<(Message, f64)>, StoreError> {
         let lo_n = q.after.map(|d| {
@@ -637,15 +644,40 @@ impl Inner {
             IdbCursorDirection::Prev
         };
         let convs: BTreeSet<&str> = q.conversations.iter().map(|c| &*c.0).collect();
-        let ranges = if convs.is_empty() {
-            vec![(js::IX_RECENT, bounded(Vec::new())?)]
-        } else {
-            convs
+        // A token walk reads the rows indexed under the query's token (a
+        // prefix walk reads several tokens, so it is not in time order and is
+        // sorted at the end), then the rows the index does not cover, in time
+        // order. The index only narrows: `keep` still decides.
+        let prefix_walk = token.as_ref().is_some_and(|t| t.1);
+        // (index, range, position of the timestamp in the index key).
+        let ranges: Vec<(&str, IdbKeyRange, u32)> = match &token {
+            Some((tok, false)) => vec![
+                (js::IX_TOKENS, bounded(vec![js::s(tok)])?, 4),
+                (js::IX_UNINDEXED, bounded(Vec::new())?, 3),
+            ],
+            Some((tok, true)) => {
+                let lo = js::key(ws, [js::s(tok)]);
+                let hi = js::key(
+                    ws,
+                    [
+                        js::s(&format!("{tok}{}", '\u{ffff}')),
+                        JsValue::from(Array::new()),
+                    ],
+                );
+                vec![
+                    (js::IX_TOKENS, IdbKeyRange::bound(&lo, &hi).map_err(err)?, 4),
+                    (js::IX_UNINDEXED, bounded(Vec::new())?, 3),
+                ]
+            }
+            None if convs.is_empty() => vec![(js::IX_RECENT, bounded(Vec::new())?, 3)],
+            None => convs
                 .iter()
-                .map(|c| Ok(("", bounded(vec![js::s(c)])?)))
-                .collect::<Result<Vec<_>, StoreError>>()?
+                .map(|c| Ok(("", bounded(vec![js::s(c)])?, 4)))
+                .collect::<Result<Vec<_>, StoreError>>()?,
         };
         let many = ranges.len() > 1;
+        let walk_cap = if prefix_walk { usize::MAX } else { cap };
+        let seen: Rc<RefCell<HashSet<(String, String)>>> = Rc::default();
         let tx = self.tx(&["messages"], false)?;
         let r = async {
             let store = tx.store("messages")?;
@@ -659,7 +691,7 @@ impl Inner {
             let best: Rc<RefCell<Vec<(Message, f64)>>> = Rc::default();
             let walks = ranges
                 .iter()
-                .map(|(index, range)| {
+                .map(|(index, range, ts_at)| {
                     let open = if index.is_empty() {
                         store.open_cursor_with_range_and_direction(range.as_ref(), dir)
                     } else {
@@ -668,22 +700,26 @@ impl Inner {
                             .map_err(err)?
                             .open_cursor_with_range_and_direction(range.as_ref(), dir)
                     };
-                    let (codec, keep, looked, best, frontier) = (
+                    let (codec, keep, looked, best, frontier, seen) = (
                         self.codec.clone(),
                         keep.clone(),
                         looked.clone(),
                         best.clone(),
                         frontier.clone(),
+                        seen.clone(),
                     );
-                    scan(open, cap, move |c| {
+                    let ts_at = *ts_at;
+                    scan(open, walk_cap, move |c| {
                         if looked.get() >= budget {
-                            if many {
+                            if many && !prefix_walk {
                                 let at =
-                                    c.key().ok().and_then(|k| key_ts(&k)).ok_or_else(|| {
-                                        StoreError::Other(
-                                            "indexeddb: search cursor key".to_string(),
-                                        )
-                                    })?;
+                                    c.key().ok().and_then(|k| key_ts_at(&k, ts_at)).ok_or_else(
+                                        || {
+                                            StoreError::Other(
+                                                "indexeddb: search cursor key".to_string(),
+                                            )
+                                        },
+                                    )?;
                                 let mut f = frontier.borrow_mut();
                                 // Newest first: the walk that got least far is
                                 // the one at the highest time; oldest first, the
@@ -704,7 +740,22 @@ impl Inner {
                             .value()
                             .map_err(err)?;
                         let m = messages::decode(&v, &codec)?;
-                        let Some(score) = (&mut *keep.borrow_mut())(&m) else {
+                        // The token ranges do not carry the day bounds of a
+                        // prefix walk (several tokens), so every row is checked.
+                        let at = ts_key(&m.id.ts);
+                        if lo_n.is_some_and(|l| at < l) || hi_n.is_some_and(|h| at >= h) {
+                            return Ok(Visit::Skip);
+                        }
+                        // One row is under every token that starts with the
+                        // prefix: it is looked at once.
+                        if prefix_walk
+                            && !seen
+                                .borrow_mut()
+                                .insert((m.id.conversation.0.to_string(), ts_text(&m.id.ts)))
+                        {
+                            return Ok(Visit::Skip);
+                        }
+                        let Some(score) = (*keep.borrow_mut())(&m) else {
                             return Ok(Visit::Skip);
                         };
                         let Some(k) = top else {
@@ -796,7 +847,10 @@ impl Inner {
         } else {
             (limit, None)
         };
-        let mut hits = self.scan_messages(ws, &q, oldest, cap, top, keep).await?;
+        let token = matcher.as_ref().as_ref().map(|mt| mt.index_token());
+        let mut hits = self
+            .scan_messages(ws, &q, oldest, (cap, top), token, keep)
+            .await?;
         // By relevance, best first, newest first on ties.
         if relevant {
             hits.sort_by(by_relevance);
@@ -867,12 +921,19 @@ impl Inner {
             }
         }))
         .await?;
+        // A message is put in the token index when it is within the window of
+        // the newest message of the workspace (this batch included).
+        let newest = ms
+            .iter()
+            .map(|m| ts_key(&m.id.ts))
+            .fold(self.newest_key(store, ws).await?, f64::max);
         let mut rows: Vec<JsValue> = Vec::with_capacity(ms.len());
         let mut at: HashMap<String, usize> = HashMap::new();
         let mut carried: HashMap<String, String> = HashMap::new();
         for (m, old) in ms.iter().zip(stored) {
             let ts = ts_text(&m.id.ts);
-            let row = messages::encode(ws, &self.codec, conv, m)?;
+            let indexed = ts_key(&m.id.ts) + messages::INDEX_WINDOW >= newest;
+            let row = messages::encode(ws, &self.codec, conv, m, indexed)?;
             if let Some(cm) = &m.client_msg_id {
                 carried.insert(ts.clone(), cm.0.to_string());
             } else if let Some(cm) = carried.get(&ts) {
@@ -904,6 +965,26 @@ impl Inner {
             put(store, row)?;
         }
         Ok(())
+    }
+
+    /// The `ts_key` of the newest message of the workspace (0 when none), one
+    /// key of the `recent` index read backwards.
+    async fn newest_key(
+        &self,
+        store: &IdbObjectStore,
+        ws: &WorkspaceKey,
+    ) -> Result<f64, StoreError> {
+        let range = js::prefix(ws, Vec::new())?;
+        let open = store
+            .index(js::IX_RECENT)
+            .map_err(err)?
+            .open_key_cursor_with_range_and_direction(range.as_ref(), IdbCursorDirection::Prev);
+        let keys = scan(open, 1, |c| Ok(Visit::Item(c.key().map_err(err)?)))?.await?;
+        Ok(keys
+            .first()
+            .and_then(|k| k.dyn_ref::<Array>())
+            .and_then(|a| a.get(2).as_f64())
+            .unwrap_or(0.0))
     }
 
     /// Reads a row, lets `f` change it, writes it back. A missing row is left alone.
@@ -991,7 +1072,12 @@ impl Inner {
                     set(row, "tx", &js::s(&text));
                     set(row, "pl", &js::s(&plain));
                     set(row, "ed", &js::s(&ts_text(&edited)));
-                    Ok(())
+                    // A row outside the index window stays out of it.
+                    let covered = Read(row).array(js::F_UNINDEXED).is_none();
+                    let tokens = covered
+                        .then(|| crate::search::index_tokens(&plain))
+                        .flatten();
+                    messages::set_index(row, ws, tokens)
                 })
                 .await?;
             }

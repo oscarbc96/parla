@@ -20,7 +20,7 @@ fn v2(u: &Upgrade<'_>) -> Result<(), StoreError> {
     Ok(())
 }
 
-const TWO: &[Step] = &[STEPS[0], v2];
+const TWO: &[Step] = &[STEPS[0], STEPS[1], v2];
 
 /// A connection that ignores `versionchange`, as an old build or a stuck tab.
 async fn stubborn(name: &str) -> IdbDatabase {
@@ -67,9 +67,9 @@ async fn an_upgrade_blocked_by_a_second_connection_answers_blocked_and_is_cancel
         .expect("blocked");
     assert!(is_blocked(&err), "{err:?}");
     held.close();
-    // The cancelled upgrade never committed version 2.
+    // The cancelled upgrade never committed version 3.
     let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
-    assert_eq!(s.schema_version(), 1);
+    assert_eq!(s.schema_version(), 2);
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
 }
@@ -82,7 +82,7 @@ async fn an_upgrade_in_a_second_connection_closes_the_first() {
     let second = IdbStore::open_with(&name, Arc::new(NoExtCodec), TWO)
         .await
         .unwrap();
-    assert_eq!(second.schema_version(), 2);
+    assert_eq!(second.schema_version(), 3);
     let err = first
         .conversations(&WorkspaceKey::new("fake", "w1"))
         .await

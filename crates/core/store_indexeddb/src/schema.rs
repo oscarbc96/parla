@@ -14,7 +14,7 @@
 //! |---|---|---|
 //! | `conversations` | `[p, w, id]` | |
 //! | `members` | `[p, w, id]` | |
-//! | `messages` | `[p, w, conversation, ts_key, ts]` | `shown` (channel window, same key, rows that are not hidden replies), `thread` (`[p, w, conversation, thread_ts, ts_key, ts]`), `files` (same key as the row, rows with files), `file_id` (multi-entry `[p, w, file id]`), `recent` (`[p, w, ts_key, ts, conversation]`) |
+//! | `messages` | `[p, w, conversation, ts_key, ts]` | `shown` (channel window, same key, rows that are not hidden replies), `thread` (`[p, w, conversation, thread_ts, ts_key, ts]`), `files` (same key as the row, rows with files), `file_id` (multi-entry `[p, w, file id]`), `recent` (`[p, w, ts_key, ts, conversation]`); version 2 adds `tokens` (multi-entry over `tok`, entries `[p, w, token, ts_key, ts, conversation]`) and `unindexed` (over `ux`, `[p, w, ts_key, ts, conversation]`, rows left out of `tokens`) |
 //! | `gaps` | `[p, w, conversation]`, one row holding the whole list | |
 //! | `outbox` | `[p, w, id]` | `created` (`[p, w, created_ms, id]`) |
 //! | `drafts` | `[p, w, conversation, thread_ts or ""]` | |
@@ -67,7 +67,7 @@ impl Upgrade<'_> {
 pub type Step = fn(&Upgrade<'_>) -> Result<(), store::StoreError>;
 
 /// The steps of this build; the database version is their number.
-pub const STEPS: &[Step] = &[v1];
+pub const STEPS: &[Step] = &[v1, v2];
 
 pub(crate) const V1_STORES: &[&str] = &[
     "conversations",
@@ -97,5 +97,14 @@ fn v1(u: &Upgrade<'_>) -> Result<(), store::StoreError> {
     u.create_index("schedules", js::IX_DUE, js::F_ORDER, false)?;
     u.create_index("reminders", js::IX_DUE, js::F_ORDER, false)?;
     u.create_index("emoji", js::IX_USED, js::F_ORDER, false)?;
+    Ok(())
+}
+
+/// Version 2: the token index of the message search. Version 1 was never
+/// written by a released build (the store is not wired into an app yet), so
+/// there are no rows to back-fill.
+fn v2(u: &Upgrade<'_>) -> Result<(), store::StoreError> {
+    u.create_index("messages", js::IX_TOKENS, js::F_TOKENS, true)?;
+    u.create_index("messages", js::IX_UNINDEXED, js::F_UNINDEXED, false)?;
     Ok(())
 }

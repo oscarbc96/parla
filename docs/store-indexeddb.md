@@ -12,13 +12,14 @@ The database name is a parameter (`IdbStore::open_with(name, ..)`). Keys are
 arrays `[provider, workspace, ...]`; a prefix read is a key range that ends at
 an empty-array sentinel. The row key path is `k`; `o` is the order field.
 
-Version 1 has 11 object stores: `messages`, `conversations`, `members`, `gaps`,
+Version 2 has 11 object stores: `messages`, `conversations`, `members`, `gaps`,
 `outbox`, `drafts`, `schedules`, `reminders`, `emoji`, `user_groups`, `local`.
 There is no `prefs`, `extras` or `opened` store. Indexes:
 
 | store | index | use |
 | --- | --- | --- |
 | `messages` | `shown`, `thread`, `files`, `file_id` (multiEntry), `recent` | channel window, thread, file lists, recent scan |
+| `messages` | `tokens` (multiEntry), `unindexed` | text search (see Limits) |
 | `outbox` | `created` | send order |
 | `schedules`, `reminders` | `due` | due order |
 | `emoji` | `used` | recently used, eviction |
@@ -77,18 +78,40 @@ no factory) maps to a distinct `Other(UNAVAILABLE)` error (`is_unavailable`);
   in memory at a time, all of them rewritten), and there is no unbounded cache. Small stores (`conversations`,
   `members`, `drafts`, `schedules`, `reminders`, `emoji`, `user_groups`,
   `local`, `outbox`) are naturally small and read whole within `LIST_MAX`.
-- Search is a bounded scan in the requested time order (newest first, or
-  oldest first for `Oldest`), capped at 20 000 rows looked at in all
-  (`SEARCH_SCAN_MAX`). Results beyond that budget are not returned. A
-  conversation filter scans that conversation's own key range instead of the
-  global `recent` index; with several conversation filters the walks share the
-  budget, so a time-ordered result is cut at the earliest row a budget-limited
-  walk stopped at: what is returned is a prefix of the full answer in the
-  requested order, never a list with holes. A relevance search scores the rows
-  it looked at and returns the best of those. Relevance order keeps only the
-  top k hits in memory. Tokenising, matching and snippets are ported from
-  `store_sqlite`; the score is the term occurrence count. A token index would
-  replace the scan.
+- Search uses a token index. Each message row carries `tok`, the entries
+  `[p, w, token, ts_key, ts, conversation]` for its distinct tokens (the
+  tokenising and accent folding of `store_sqlite`, a token cut at 32
+  characters), in the multi-entry `tokens` index. A query takes the first token
+  of its first non-prefix term (else the prefix of its first term), reads that
+  token's entries in time order (a prefix reads every token with it, then sorts
+  by time, and a row is looked at once), and runs the full matcher
+  (`Matcher::score`: every term, phrases, prefixes) on each row, so the index
+  only narrows and the answer is the SQLite store's. The index is kept by the
+  row itself: insert and replace write `tok`, an edit rewrites it from the new
+  text, a delete removes the row and with it its entries, in the same
+  transaction. Time order and `Oldest`, the day bounds and the filters work as
+  before; relevance keeps the top k in memory; the score is the term
+  occurrence count.
+- Index cap, by recency: a message is indexed only when its timestamp is
+  within one year (`INDEX_WINDOW`) of the newest message of the workspace when
+  it is written (this batch included), and only when it has at most 512
+  distinct tokens. Any other row is marked `ux` and sits in the sparse
+  `unindexed` index, which every token search also walks in time order. So
+  history loaded long after the newest messages, or a huge message, costs no
+  index entries and is still found, through a bounded walk. Entries are not
+  evicted when a row ages out of the window (a row is rewritten only when it
+  is put or edited), so the index never exceeds 512 entries per row and the
+  rows it covers are bounded by the retention the store has. Why a year: the
+  newest year is what a search is almost always for, and the entries of an
+  active workspace stay a small multiple of its text.
+- A search looks at most `SEARCH_SCAN_MAX` (20 000) index entries or rows in
+  all (the candidates, then the unindexed rows, or, with no text, the rows in
+  time order). Results beyond that budget are not returned. A time-ordered
+  result with a budget cut is a prefix of the full answer in the requested
+  order, never a list with holes (a prefix query that is cut keeps the first
+  candidates it met instead, sorted by time). A search with no text, and a
+  conversation filter without text, scan as before. Version 1 was never
+  written by a released build, so version 2 does not back-fill rows.
 - `DeleteConversation` clears the conversation's own scope only.
 - `wipe` iterates the real object store names of the open database.
 - Open item, retention: the `opened` marker is not stored, and SQLite's

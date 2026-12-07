@@ -32,18 +32,18 @@ async fn open(name: &str, steps: &'static [Step]) -> Result<IdbStore, StoreError
 }
 
 /// A second version that adds a store, as a real step would.
-fn v2(u: &Upgrade<'_>) -> Result<(), StoreError> {
+fn v3(u: &Upgrade<'_>) -> Result<(), StoreError> {
     u.create_store("added_in_v2")?;
     u.create_index("messages", "added_in_v2", "x", false)
 }
 
-fn v2_fails(u: &Upgrade<'_>) -> Result<(), StoreError> {
+fn v3_fails(u: &Upgrade<'_>) -> Result<(), StoreError> {
     u.create_store("half_done")?;
     Err(StoreError::Migration("this step fails".into()))
 }
 
-const TWO: &[Step] = &[STEPS[0], v2];
-const BROKEN: &[Step] = &[STEPS[0], v2_fails];
+const TWO: &[Step] = &[STEPS[0], STEPS[1], v3];
+const BROKEN: &[Step] = &[STEPS[0], STEPS[1], v3_fails];
 
 fn store_names(s: &IdbStore) -> Vec<String> {
     let list = s.raw_db().object_store_names();
@@ -60,10 +60,10 @@ fn index_names(s: &IdbStore, store: &str) -> Vec<String> {
 }
 
 #[wasm_bindgen_test]
-async fn v1_creates_every_store_and_index() {
+async fn the_schema_creates_every_store_and_index() {
     let name = unique_name("schema-v1");
     let s = open(&name, STEPS).await.unwrap();
-    assert_eq!(s.schema_version(), 1);
+    assert_eq!(s.schema_version(), 2);
     let stores = store_names(&s);
     for n in [
         "conversations",
@@ -84,7 +84,15 @@ async fn v1_creates_every_store_and_index() {
         );
     }
     let ix = index_names(&s, "messages");
-    for n in ["shown", "thread", "files", "file_id", "recent"] {
+    for n in [
+        "shown",
+        "thread",
+        "files",
+        "file_id",
+        "recent",
+        "tokens",
+        "unindexed",
+    ] {
         assert!(ix.iter().any(|i| i == n), "missing index {n}: {ix:?}");
     }
     drop(s);
@@ -108,7 +116,7 @@ async fn an_upgrade_from_v1_keeps_the_data_and_adds_the_new_parts() {
     drop(s);
 
     let s = open(&name, TWO).await.unwrap();
-    assert_eq!(s.schema_version(), 2);
+    assert_eq!(s.schema_version(), 3);
     assert!(store_names(&s).iter().any(|n| n == "added_in_v2"));
     assert!(
         index_names(&s, "messages")
@@ -141,7 +149,7 @@ async fn a_failed_step_leaves_the_database_as_it_was() {
     let err = open(&name, BROKEN).await.err().expect("the step fails");
     assert!(matches!(err, StoreError::Migration(_)), "{err:?}");
     let s = open(&name, STEPS).await.unwrap();
-    assert_eq!(s.schema_version(), 1);
+    assert_eq!(s.schema_version(), 2);
     assert!(!store_names(&s).iter().any(|n| n == "half_done"));
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
