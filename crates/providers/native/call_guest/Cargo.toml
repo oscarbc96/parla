@@ -28,6 +28,10 @@ videocall-types = "=8.0.0"
 base64ct = { version = "1.8", features = ["alloc"] }
 serde.workspace = true
 serde_json.workspace = true
+# The page's text: Fluent catalogs (i18n/*.ftl) with plurals and placeholders. Not the `i18n`
+# crate: that one carries ICU4X and GPUI hooks the call module must not link.
+fluent-bundle.workspace = true
+unic-langid.workspace = true
 
 [dev-dependencies]
 protobuf = "=3.7.2"
