@@ -246,10 +246,14 @@ fn every_member_inherits_the_workspace_version() {
         find_manifests(&root.join(top), &mut on_disk);
     }
     // The server (and its guest page, extension and conformance crates) is its
-    // own cargo workspace with its own version, lockfile and release.
+    // own cargo workspace with its own version, lockfile and release. The web
+    // call module is an excluded workspace too (its own lockfile and wasm
+    // profile); it ships inside the web release.
     on_disk.retain(|m| {
         let rel = m.strip_prefix(&root).unwrap_or(m);
-        !(rel.starts_with("apps/server") || rel.starts_with("crates/server"))
+        !(rel.starts_with("apps/server")
+            || rel.starts_with("crates/server")
+            || rel.starts_with("apps/web/call"))
     });
     assert_eq!(
         checked,
