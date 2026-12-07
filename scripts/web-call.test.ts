@@ -69,6 +69,28 @@ describe("the member driver of the call module", () => {
     expect(src).not.toContain("wasm_bindgen(start)");
     for (const t of ["wake", "deadline", "connect_wait", "tick"]) expect(src, t).toMatch(new RegExp(`self\\.${t}\\.(take|replace)\\(`));
   });
+  test("is glue only: the decisions are the driver's, with their tests in call_member", () => {
+    // Request deadlines, the link, rejoins and where a Retry goes are tested on the host in
+    // crates/providers/native/call_member/tests/driver.rs; none is decided here.
+    expect(src).toContain("native_call_member::driver");
+    expect(src).not.toMatch(/MAX_REJOINS|Link::|Host::Retry|Host::Leave|\.rejoins\b|asking_rejoin/);
+    expect(read("crates/providers/native/call_member/tests/it.rs")).toContain("mod driver;");
+  });
+  test("calls the host only from a task of its own, never from a handler", () => {
+    // The host's callbacks run in `emit` (state) and `tell_media`, which only `flush` calls, from
+    // a spawned task; a host that calls `leave` or `setMic` from them finds nothing borrowed.
+    const count = (re: RegExp) => (src.match(re) ?? []).length;
+    expect(count(/"onState"/g)).toBe(1);
+    expect(count(/"setMedia"/g)).toBe(1);
+    expect(count(/self\.emit\(\)/g) + count(/m\.emit\(\)/g)).toBe(1);
+    expect(count(/\.tell_media\(\)/g)).toBe(1);
+    expect(src).toMatch(/fn flush\([^)]*\)[\s\S]*?Notify::State => self\.emit\(\)[\s\S]*?Notify::Media => self\.tell_media\(\)/);
+  });
+  test("a refused cfg never quotes its values", () => {
+    // Errors given to the host are fixed texts: no serde or key error text is passed on.
+    expect(src).not.toMatch(/JsValue::from_str\(&(e\.to_string|format!)/);
+    expect(src).not.toMatch(/map_err\(\|e\|/);
+  });
 });
 
 describe("the two copies of the guest page glue do not drift", () => {
@@ -80,7 +102,7 @@ describe("the two copies of the guest page glue do not drift", () => {
   const unhooked = (src: string) =>
     src
       .replace(/^mod member; \/\/ member hook\n/m, "")
-      .replace(/^[ \t]*\/\/ member hook:[^\n]*\n[ \t]*if [^\n]*\{\n[ \t]*return;\n[ \t]*\}\n/m, "");
+      .replace(/^[ \t]*\/\/ member hook:[^\n]*\n[ \t]*if doc\.get_element_by_id\("s-done"\)\.is_none\(\) \{\n[ \t]*return;\n[ \t]*\}\n/m, "");
   test("the glue, the page, the cargo config and the patches are the same bytes", () => {
     for (const f of ["src/web/mod.rs", "web/index.html", "web/style.css", ".cargo/config.toml", "patches/0001-frame-crypto-hook.patch"]) {
       const mine = f === "src/web/mod.rs" ? unhooked(read(`${B}/${f}`)) : read(`${B}/${f}`);

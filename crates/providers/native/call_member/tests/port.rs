@@ -125,22 +125,24 @@ fn host_answers_map_to_inputs() {
 }
 
 #[test]
-fn a_taken_claim_carries_the_servers_epoch() {
+fn a_taken_claim_carries_the_servers_epoch_and_the_device_asks_to_be_added() {
     let mut port = Port::new(config(true)).unwrap();
     let first = port.begin(secs(0));
     assert!(first.iter().any(|a| matches!(
         a,
         Action::Request(Request::ClaimGroup { group_id }) if group_id == &vec![7u8; 16]
     )));
-    // Another device was faster; the server says the group is at epoch 4: this device asks to
-    // be added with a key package instead.
-    let next = port.handle(
-        secs(1),
-        Host::Claim {
-            status: 409,
-            body: &epoch_body(4),
-        },
+    // Another device was faster; the server says the group is at epoch 4. The input the
+    // engine gets names that epoch, and this device asks to be added with a key package.
+    let taken = Host::Claim {
+        status: 409,
+        body: &epoch_body(4),
+    };
+    assert_eq!(
+        input_of_host(&taken),
+        Some(Input::GroupClaimed(GroupClaim::Taken { epoch: 4 }))
     );
+    let next = port.handle(secs(1), taken);
     assert!(
         next.iter()
             .any(|a| matches!(a, Action::Request(Request::SendKeyPackage(_)))),

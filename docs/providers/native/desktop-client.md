@@ -121,10 +121,21 @@ nothing below that names them is built. What is built, and where:
   asks `rejoin` for fresh media transports (their tickets are single use) and
   reports a JSON state through `onState`. The device key crosses once, as 32
   bytes zeroed after the copy. Keys go to `FrameKeys::install` and the packets
-  it releases to `deliver_media`; `ClearKeys` is `FrameKeys::reset`. Timers: the
-  engine's one wake-up (replaced on each `Wake`), the frame keys' one deadline,
-  the connect wait and, only while the media is up, the one second tick; all end
-  on `leave`, and nothing runs while idle. Mic and camera only (no screen
+  it releases to `deliver_media`; `ClearKeys` is `FrameKeys::reset`. The module is
+  glue: every decision is `native_call_member::driver` (IO-free, tested on the
+  host in `tests/driver.rs`). Each host request has a deadline (20 s) and then
+  counts as a dropped connection, so a promise that never settles cannot hold the
+  engine's in-flight state; a `rejoin` that never answers fails the media link,
+  which Retry leaves. Rejoins are spaced (at once, then 2 s, 4 s) and the count
+  starts over only after the media stayed up 30 s; after three the link fails.
+  Retry goes to what failed: the media reconnects alone, the engine gets
+  `Host::Retry` only when it is failed or removed. After `leave` every call is a
+  no-op. The host is called (`onState`, `setMedia`) only from a task of its own,
+  so it may call `leave` or `setMic` from them; `retryAtMs` in the state is an
+  absolute time (ms since 1970). Timers: one wake-up for the driver (the engine's
+  deadline, a request's, the rejoin's), the frame keys' one deadline, the connect
+  wait and, only while the media is up, the one second tick; all end on `leave`,
+  and nothing runs while idle. Mic and camera only (no screen
   share); remote video paints into canvases placed by `layout(rects)`. It needs
   no `SharedArrayBuffer`, so no cross-origin isolation headers.
 

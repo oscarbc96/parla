@@ -19,6 +19,7 @@
 //! device that joined again, and the hourly re-key. Every epoch's SFrame keys come out as an
 //! [`Effect::Keys`]. The guest side is `native_call_guest`; both run on `parla_call_crypto`.
 
+pub mod driver;
 pub mod engine;
 pub mod port;
 pub mod wire;

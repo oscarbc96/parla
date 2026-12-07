@@ -7,7 +7,12 @@
 //! `claimGroup`, `sendKeyPackage`, `sendCommit` and `commitsAfter` take the JSON body (or the
 //! epoch) and answer `{ status, body }` (status 0 for no answer); `rejoin` answers fresh
 //! transports (or nothing); `setMedia` says when the module turned the microphone or camera off
-//! itself; `onState` gets a JSON state whenever it changes. Timers: the engine's one wake-up, the
+//! itself; `onState` gets a JSON state whenever it changes. The host is only ever called from a
+//! fresh task, never from inside one of this module's handlers or the library's callbacks, so a
+//! host may call back (`leave`, `setMic`) from `onState`. Every decision (request deadlines, the
+//! media link and its rejoins, where a Retry goes, what a leave ends) is
+//! `native_call_member::driver`, with its tests; this file feeds it events and executes what it
+//! says. Timers: one wake-up for the driver (the engine's deadline, a request's, the rejoin's), the
 //! frame keys' one deadline, the connection wait and, only while the media is up, the one second
 //! tick. All of them end with [`MemberCall::leave`].
 
@@ -18,9 +23,10 @@ use std::time::Duration;
 
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
 use native_call_guest::model::{Attempt, Transport, plan};
-use native_call_member::port::{Action, Host, Notice, Port, Request};
+use native_call_member::Config;
+use native_call_member::driver::{Cmd, Driver, Notify, delay_ms};
+use native_call_member::port::{Host, Port, Request};
 use native_call_member::wire;
-use native_call_member::{Config, Failure, Phase};
 use parla_call_crypto::{CallContext, DeviceKey};
 use parla_protocol::{self as p, MediaTransport};
 use serde::{Deserialize, Serialize};
@@ -38,10 +44,6 @@ use zeroize::Zeroizing;
 
 use super::{CAMERA_KBPS, CONNECT_WAIT_MS, MIC_KBPS, PageCrypto, TICK_MS, init_log, page_clock};
 use crate::e2ee::{FrameKeys, SenderState};
-
-/// How many times in a row the media may be lost, or fail to connect on every transport, before
-/// the module stops asking the host for fresh tickets.
-const MAX_REJOINS: u32 = 3;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,25 +86,6 @@ struct Placed {
     id: String,
     #[serde(flatten)]
     rect: Rect,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Link {
-    Connecting,
-    Up,
-    Lost,
-    Failed,
-}
-
-impl Link {
-    fn name(self) -> &'static str {
-        match self {
-            Link::Connecting => "connecting",
-            Link::Up => "up",
-            Link::Lost => "lost",
-            Link::Failed => "failed",
-        }
-    }
 }
 
 struct Media {
@@ -151,42 +134,12 @@ struct State {
     camera: bool,
     rejoining: bool,
     failure: Option<&'static str>,
-    retry_in_s: Option<u64>,
+    /// When Retry can work again, in ms since 1970 (absolute, not a countdown).
+    retry_at_ms: Option<u64>,
     unknown_devices: usize,
     key_changed: Vec<Pair>,
     peers: Vec<Peer>,
     safety: Option<Safety>,
-}
-
-fn phase_name(p: Phase) -> &'static str {
-    match p {
-        Phase::Idle => "idle",
-        Phase::Claiming => "claiming",
-        Phase::Joining => "joining",
-        Phase::Active => "active",
-        Phase::Failed => "failed",
-        Phase::Removed => "removed",
-        Phase::Left => "left",
-    }
-}
-
-fn failure_name(f: Failure) -> &'static str {
-    match f {
-        Failure::CreateFailed => "create_failed",
-        Failure::WelcomeRefused => "welcome_refused",
-        Failure::TooManyRejoins { .. } => "too_many_rejoins",
-        Failure::JoinTimedOut => "join_timed_out",
-        Failure::Rejected => "rejected",
-    }
-}
-
-#[derive(Default)]
-struct Notes {
-    rejoining: bool,
-    failure: Option<&'static str>,
-    retry_in_s: Option<u64>,
-    unknown: usize,
-    key_changed: Vec<Pair>,
 }
 
 struct Member {
@@ -198,32 +151,31 @@ struct Member {
     relay_user: String,
     root: HtmlElement,
     self_view: HtmlVideoElement,
-    port: RefCell<Port>,
+    /// Every decision; never borrowed across a call into the host, the media or a timer.
+    driver: RefCell<Driver>,
     keys: Rc<FrameKeys>,
     slot: Rc<RefCell<Option<Rc<FrameKeys>>>>,
     left: Cell<bool>,
-    /// The engine's one timer.
+    /// The driver's one timer, and the deadline it is armed for.
     wake: Cell<Option<i32>>,
+    wake_at: Cell<Option<Duration>>,
     /// The frame keys' one timer, and the deadline it is armed for (ms on the page clock).
     deadline: Cell<Option<(i32, f64)>>,
     media: RefCell<Option<Media>>,
     media_gen: Cell<u32>,
-    link: Cell<Link>,
     attempts: RefCell<Vec<Attempt>>,
-    next: Cell<usize>,
     connect_wait: Cell<Option<i32>>,
-    rejoins: Cell<u32>,
     bitrate: Cell<u32>,
-    asking_rejoin: Cell<bool>,
     tick: Cell<Option<i32>>,
     tick_fn: RefCell<Option<Closure<dyn FnMut()>>>,
     tiles: RefCell<BTreeMap<String, Tile>>,
     rects: RefCell<BTreeMap<String, Rect>>,
-    mic: Cell<bool>,
-    camera: Cell<bool>,
     asking_devices: Cell<bool>,
     devices: RefCell<MediaDeviceList>,
-    notes: RefCell<Notes>,
+    /// A flush of the host's notifications is queued.
+    flushing: Cell<bool>,
+    /// Wall clock minus page clock at the start, in ms: a monotonic time becomes an absolute one.
+    wall_offset_ms: f64,
     last: RefCell<String>,
 }
 
@@ -266,27 +218,47 @@ async fn http(host: &JsValue, name: &str, arg: &JsValue) -> (u16, Vec<u8>) {
 #[wasm_bindgen]
 pub struct MemberCall(Rc<Member>);
 
+/// Zeroes what a wrong `deviceKey` holds, when it is bytes of some kind.
+fn zero_bytes(v: &JsValue) {
+    if let Some(a) = v.dyn_ref::<Uint8Array>() {
+        a.fill(0, 0, a.length());
+    } else if let Some(b) = v.dyn_ref::<js_sys::ArrayBuffer>() {
+        let a = Uint8Array::new(b);
+        a.fill(0, 0, a.length());
+    } else if js_sys::ArrayBuffer::is_view(v) {
+        let view: &js_sys::Object = v.unchecked_ref();
+        if let (Ok(buf), Ok(off), Ok(len)) = (
+            Reflect::get(view, &JsValue::from_str("buffer")),
+            Reflect::get(view, &JsValue::from_str("byteOffset")),
+            Reflect::get(view, &JsValue::from_str("byteLength")),
+        ) && let (Some(off), Some(len)) = (off.as_f64(), len.as_f64())
+        {
+            let a = Uint8Array::new_with_byte_offset_and_length(&buf, off as u32, len as u32);
+            a.fill(0, 0, a.length());
+        }
+    }
+}
+
 /// Starts a member's call: `cfg` (see [`CfgJson`] and `deviceKey`, 32 bytes, zeroed once
 /// copied, and `mount`, the element the call's canvases are put in) and the host's callbacks.
+/// The whole `cfg` is checked before the key is touched; errors are fixed texts that never
+/// quote a value of `cfg`.
 #[wasm_bindgen(js_name = memberStart)]
 pub fn member_start(cfg: JsValue, host: JsValue) -> Result<MemberCall, JsValue> {
     console_error_panic_hook::set_once();
     let win = web_sys::window().ok_or("no window")?;
     let doc = win.document().ok_or("no document")?;
     init_log(&win);
-    // The key leaves the caller's array here and is held by the engine only.
-    let key_js = Reflect::get(&cfg, &JsValue::from_str("deviceKey"))?;
-    let key_arr: Uint8Array = key_js.dyn_into().map_err(|_| "deviceKey is not bytes")?;
-    let mut seed = Zeroizing::new([0u8; 32]);
-    if key_arr.length() != 32 {
-        key_arr.fill(0, 0, key_arr.length());
-        return Err("deviceKey must be 32 bytes".into());
+    if !cfg.is_object() {
+        return Err("cfg is not an object".into());
     }
-    key_arr.copy_to(&mut *seed);
-    key_arr.fill(0, 0, 32);
-    let device =
-        DeviceKey::from_private_bytes(&seed).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    drop(seed);
+    // Everything but the key is checked first: a refused cfg leaves the caller's key alone.
+    let key_js = Reflect::get(&cfg, &JsValue::from_str("deviceKey"))?;
+    let key_arr = key_js.dyn_ref::<Uint8Array>().cloned();
+    let Some(key_arr) = key_arr else {
+        zero_bytes(&key_js);
+        return Err("deviceKey is not bytes".into());
+    };
     let mount: HtmlElement = Reflect::get(&cfg, &JsValue::from_str("mount"))?
         .dyn_into()
         .map_err(|_| "mount is not an element")?;
@@ -297,8 +269,18 @@ pub fn member_start(cfg: JsValue, host: JsValue) -> Result<MemberCall, JsValue> 
     let json = js_sys::JSON::stringify(&plain)?
         .as_string()
         .unwrap_or_default();
-    let c: CfgJson = serde_json::from_str(&json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let c: CfgJson = serde_json::from_str(&json).map_err(|_| "cfg is not valid")?;
     let group_id = wire::unb64(&c.group_id).ok_or("groupId is not base64url")?;
+    if key_arr.length() != 32 {
+        key_arr.fill(0, 0, key_arr.length());
+        return Err("deviceKey must be 32 bytes".into());
+    }
+    // The key leaves the caller's array here and is held by the engine only.
+    let mut seed = Zeroizing::new([0u8; 32]);
+    key_arr.copy_to(&mut *seed);
+    key_arr.fill(0, 0, 32);
+    let device = DeviceKey::from_private_bytes(&seed).map_err(|_| "deviceKey is not a key")?;
+    drop(seed);
     let port = Port::new(Config {
         device,
         user_id: c.user.clone(),
@@ -313,7 +295,7 @@ pub fn member_start(cfg: JsValue, host: JsValue) -> Result<MemberCall, JsValue> 
         rekey_every: Some(native_call_member::REKEY_INTERVAL),
         webinar: false,
     })
-    .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    .map_err(|_| "cfg is not accepted")?;
 
     thread_local! { static SEQ: Cell<u32> = const { Cell::new(0) }; }
     let seq = SEQ.with(|s| {
@@ -343,6 +325,7 @@ pub fn member_start(cfg: JsValue, host: JsValue) -> Result<MemberCall, JsValue> 
 
     let keys = Rc::new(FrameKeys::new(Box::new(page_clock)));
     let slot = Rc::new(RefCell::new(Some(keys.clone())));
+    let wall_offset_ms = js_sys::Date::now() - now().as_secs_f64() * 1000.0;
     let m = Rc::new(Member {
         win,
         doc,
@@ -352,30 +335,26 @@ pub fn member_start(cfg: JsValue, host: JsValue) -> Result<MemberCall, JsValue> 
         relay_user: c.relay_user.unwrap_or(c.user),
         root,
         self_view,
-        port: RefCell::new(port),
+        driver: RefCell::new(Driver::new(port)),
         keys: keys.clone(),
         slot,
         left: Cell::new(false),
         wake: Cell::new(None),
+        wake_at: Cell::new(None),
         deadline: Cell::new(None),
         media: RefCell::new(None),
         media_gen: Cell::new(0),
-        link: Cell::new(Link::Connecting),
         attempts: RefCell::new(Vec::new()),
-        next: Cell::new(0),
         connect_wait: Cell::new(None),
-        rejoins: Cell::new(0),
         bitrate: Cell::new(c.bitrate_kbps),
-        asking_rejoin: Cell::new(false),
         tick: Cell::new(None),
         tick_fn: RefCell::new(None),
         tiles: RefCell::new(BTreeMap::new()),
         rects: RefCell::new(BTreeMap::new()),
-        mic: Cell::new(false),
-        camera: Cell::new(false),
         asking_devices: Cell::new(false),
         devices: RefCell::new(MediaDeviceList::new()),
-        notes: RefCell::new(Notes::default()),
+        flushing: Cell::new(false),
+        wall_offset_ms,
         last: RefCell::new(String::new()),
     });
     let weak = Rc::downgrade(&m);
@@ -397,13 +376,11 @@ pub fn member_start(cfg: JsValue, host: JsValue) -> Result<MemberCall, JsValue> 
         }
     });
     // The roster first, then the start (the engine's contract), then the media.
-    let first = {
-        let mut port = m.port.borrow_mut();
-        let mut a = port.handle(now(), Host::Roster(wire::roster_of(&c.roster)));
-        a.extend(port.begin(now()));
-        a
-    };
-    m.apply(first);
+    let first = m
+        .driver
+        .borrow_mut()
+        .start(now(), wire::roster_of(&c.roster));
+    m.run(first);
     m.connect(&c.transports);
     Ok(MemberCall(m))
 }
@@ -441,21 +418,26 @@ impl MemberCall {
 
     #[wasm_bindgen(js_name = setMic)]
     pub fn set_mic(&self, on: bool) {
-        self.0.mic.set(on);
-        self.0.apply_mic();
-        self.0.emit();
+        if self.0.driver.borrow_mut().set_mic(on) {
+            self.0.apply_mic();
+            self.0.settle();
+        }
     }
 
     #[wasm_bindgen(js_name = setCamera)]
     pub fn set_camera(&self, on: bool) {
-        self.0.camera.set(on);
-        self.0.apply_camera();
-        self.0.emit();
+        if self.0.driver.borrow_mut().set_camera(on) {
+            self.0.apply_camera();
+            self.0.settle();
+        }
     }
 
     /// Where the video goes: a JSON array of `{ id, x, y, width, height }` in CSS pixels
     /// inside the mount, `id` `self` or a peer's id from the state. Not listed: hidden.
     pub fn layout(&self, rects: &str) {
+        if self.0.left.get() {
+            return;
+        }
         let Ok(list) = serde_json::from_str::<Vec<Placed>>(rects) else {
             return;
         };
@@ -463,13 +445,14 @@ impl MemberCall {
         self.0.place_all();
     }
 
-    /// A person's Retry: join the group again, and the media if it gave up.
+    /// A person's Retry: the media again if its link failed, the group again if the engine
+    /// failed. A call that is fine has nothing to retry.
     pub fn retry(&self) {
-        self.0.feed(Host::Retry);
-        if self.0.link.get() == Link::Failed {
-            self.0.rejoins.set(0);
-            self.0.rejoin();
+        if self.0.left.get() {
+            return;
         }
+        let cmds = self.0.driver.borrow_mut().retry(now());
+        self.0.run(cmds);
     }
 
     /// Leaves: every timer, the media, the canvases and the keys end here.
@@ -485,8 +468,8 @@ impl Member {
         if self.left.get() {
             return;
         }
-        let actions = self.port.borrow_mut().handle(now(), h);
-        self.apply(actions);
+        let cmds = self.driver.borrow_mut().host(now(), h);
+        self.run(cmds);
     }
 
     fn frame(self: &Rc<Self>, text: &str) {
@@ -499,66 +482,83 @@ impl Member {
         if self.left.get() || call != self.call {
             return;
         }
-        let actions = self.port.borrow_mut().input(now(), input);
-        self.apply(actions);
+        let cmds = self.driver.borrow_mut().input(now(), input);
+        self.run(cmds);
     }
 
-    fn apply(self: &Rc<Self>, actions: Vec<Action>) {
-        for a in actions {
-            match a {
-                Action::Request(r) => self.request(r),
-                Action::ResetKeys => self.keys.reset(),
-                Action::InstallKeys(k) => match self.keys.install(*k) {
-                    Ok(packets) => {
-                        if let Some(m) = self.media.borrow().as_ref() {
-                            for p in packets {
-                                m.client.deliver_media(p);
+    /// Executes what the driver says, in order, with no borrow of it held, then re-arms the
+    /// timers and queues the host's notifications.
+    fn run(self: &Rc<Self>, cmds: Vec<Cmd>) {
+        for c in cmds {
+            match c {
+                Cmd::Ask { id, req } => self.request(id, req),
+                Cmd::ResetKeys => self.keys.reset(),
+                Cmd::InstallKeys(k) => {
+                    let ok = match self.keys.install(*k) {
+                        Ok(packets) => {
+                            if let Some(m) = self.media.borrow().as_ref() {
+                                for p in packets {
+                                    m.client.deliver_media(p);
+                                }
                             }
+                            true
                         }
-                    }
-                    Err(e) => log::warn!("keys not installed: {e}"),
-                },
-                Action::Wake(d) => self.arm_wake(d),
-                Action::Notice(n) => self.notice(n),
-            }
-        }
-        if self.port.borrow().phase() == Phase::Active {
-            let mut n = self.notes.borrow_mut();
-            n.rejoining = false;
-            n.failure = None;
-            n.retry_in_s = None;
-        }
-        self.arm_deadline();
-        self.emit();
-    }
-
-    fn notice(&self, n: Notice) {
-        let mut notes = self.notes.borrow_mut();
-        match n {
-            Notice::Rejoining => notes.rejoining = true,
-            Notice::UnknownDevices(u) => notes.unknown = u.len(),
-            Notice::DeviceKeyChanged { user, device } => {
-                if notes.key_changed.len() < 64 {
-                    notes.key_changed.push(Pair { user, device });
+                        Err(e) => {
+                            log::warn!("keys not installed: {e}");
+                            false
+                        }
+                    };
+                    self.driver.borrow_mut().keys_installed(ok);
                 }
+                Cmd::TryTransport(i) => self.try_transport(i),
+                Cmd::MediaUp => {
+                    self.start_tick();
+                    self.apply_mic();
+                    self.apply_camera();
+                }
+                Cmd::DropMedia => self.disconnect_media(),
+                Cmd::AskRejoin { id } => self.ask_rejoin(id),
             }
-            Notice::Removed => {}
-            Notice::Failed(f) => {
-                notes.failure = Some(failure_name(f));
-                notes.retry_in_s = match f {
-                    Failure::TooManyRejoins { retry_at } => {
-                        Some(retry_at.saturating_sub(now()).as_secs())
-                    }
-                    _ => None,
-                };
-            }
+        }
+        self.settle();
+    }
+
+    /// After every handler: the driver's one timer, the keys' deadline, and the flush of what
+    /// the host is to be told (a task of its own, so the host is never called from in here).
+    fn settle(self: &Rc<Self>) {
+        self.arm_wake();
+        self.arm_deadline();
+        if self.driver.borrow().has_notifications() && !self.flushing.replace(true) {
+            let w = Rc::downgrade(self);
+            spawn_local(async move {
+                if let Some(m) = w.upgrade() {
+                    m.flush();
+                }
+            });
         }
     }
 
-    fn request(self: &Rc<Self>, r: Request) {
-        let m = self.clone();
+    /// Tells the host what changed. No borrow of the driver or the media is held while the
+    /// host runs, so it may call back into the module.
+    fn flush(self: &Rc<Self>) {
+        self.flushing.set(false);
+        let queue = self.driver.borrow_mut().take_notifications();
+        for n in queue {
+            match n {
+                Notify::State => self.emit(),
+                Notify::Media => self.tell_media(),
+            }
+        }
+        // The host may have changed something in a callback.
+        self.settle();
+    }
+
+    /// Makes the host's request `id` and gives the driver its answer. The driver gives up on
+    /// its own after its deadline, so a host that never answers is not waited for.
+    fn request(self: &Rc<Self>, id: u64, r: Request) {
+        let w = Rc::downgrade(self);
+        let host = self.host.clone();
         spawn_local(async move {
-            let h = m.host.clone();
             let (name, arg) = match &r {
                 Request::ClaimGroup { group_id } => {
                     ("claimGroup", json_arg(&wire::group_body(group_id)))
@@ -571,49 +571,56 @@ impl Member {
                     ("commitsAfter", JsValue::from_f64(*after as f64))
                 }
             };
-            let (status, body) = http(&h, name, &arg).await;
-            let answer = match r {
-                Request::ClaimGroup { .. } => Host::Claim {
-                    status,
-                    body: &body,
-                },
-                Request::SendKeyPackage(_) => Host::KeyPackageSent {
-                    status,
-                    body: &body,
-                },
-                Request::PostCommit(_) => Host::CommitPosted {
-                    status,
-                    body: &body,
-                },
-                Request::FetchCommits { .. } => Host::CommitsAfter {
-                    status,
-                    body: &body,
-                },
-            };
-            m.feed(answer);
+            let (status, body) = http(&host, name, &arg).await;
+            if let Some(m) = w.upgrade() {
+                m.answer(id, status, &body);
+            }
         });
     }
 
-    /// The engine's one timer, replaced or cancelled.
-    fn arm_wake(self: &Rc<Self>, at: Option<Duration>) {
+    fn answer(self: &Rc<Self>, id: u64, status: u16, body: &[u8]) {
+        if self.left.get() {
+            return;
+        }
+        let cmds = self.driver.borrow_mut().answer(now(), id, status, body);
+        self.run(cmds);
+    }
+
+    /// The driver's one timer, replaced or cancelled.
+    fn arm_wake(self: &Rc<Self>) {
+        let at = self.driver.borrow().next_wake();
+        if self.left.get() || at.is_none() {
+            if let Some(id) = self.wake.take() {
+                self.win.clear_timeout_with_handle(id);
+            }
+            self.wake_at.set(None);
+            return;
+        }
+        if self.wake.get().is_some() && self.wake_at.get() == at {
+            return;
+        }
         if let Some(id) = self.wake.take() {
             self.win.clear_timeout_with_handle(id);
         }
         let Some(at) = at else { return };
-        if self.left.get() {
-            return;
-        }
-        let delay = at.saturating_sub(now()).as_millis().min(i32::MAX as u128) as i32 + 1;
         let m = self.clone();
         let c = Closure::once_into_js(move || {
             m.wake.set(None);
-            m.feed(Host::Wake);
+            m.wake_at.set(None);
+            if !m.left.get() {
+                let cmds = m.driver.borrow_mut().on_wake(now());
+                m.run(cmds);
+            }
         });
         if let Ok(id) = self
             .win
-            .set_timeout_with_callback_and_timeout_and_arguments_0(c.unchecked_ref(), delay)
+            .set_timeout_with_callback_and_timeout_and_arguments_0(
+                c.unchecked_ref(),
+                delay_ms(now(), at),
+            )
         {
             self.wake.set(Some(id));
+            self.wake_at.set(Some(at));
         }
     }
 
@@ -634,7 +641,7 @@ impl Member {
             self.win.clear_timeout_with_handle(id);
             self.deadline.set(None);
         }
-        let delay = (at_ms - now().as_secs_f64() * 1000.0).max(0.0).ceil() as i32 + 1;
+        let delay = delay_ms(now(), at);
         let m = self.clone();
         let c = Closure::once_into_js(move || {
             m.deadline.set(None);
@@ -652,9 +659,8 @@ impl Member {
     // ------------------------------------------------------------- state
 
     fn state(&self) -> State {
-        let port = self.port.borrow();
-        let phase = port.phase();
-        let notes = self.notes.borrow();
+        let driver = self.driver.borrow();
+        let view = driver.view();
         let tiles = self.tiles.borrow();
         let media = self.media.borrow();
         let peers = tiles
@@ -678,25 +684,24 @@ impl Member {
             })
             .collect();
         State {
-            e2ee: phase_name(phase),
-            epoch: port.epoch(),
-            media: self.link.get().name(),
-            mic: self.mic.get(),
-            camera: self.camera.get(),
-            rejoining: notes.rejoining && phase != Phase::Active,
-            failure: notes.failure.filter(|_| phase == Phase::Failed),
-            retry_in_s: notes.retry_in_s.filter(|_| phase == Phase::Failed),
-            unknown_devices: notes.unknown,
-            key_changed: notes
+            e2ee: view.e2ee,
+            epoch: view.epoch,
+            media: view.link.name(),
+            mic: view.mic,
+            camera: view.camera,
+            rejoining: view.rejoining,
+            failure: view.failure,
+            retry_at_ms: view
+                .retry_at
+                .map(|t| (self.wall_offset_ms + t.as_secs_f64() * 1000.0).max(0.0) as u64),
+            unknown_devices: view.unknown_devices,
+            key_changed: view
                 .key_changed
-                .iter()
-                .map(|k| Pair {
-                    user: k.user.clone(),
-                    device: k.device.clone(),
-                })
+                .into_iter()
+                .map(|(user, device)| Pair { user, device })
                 .collect(),
             peers,
-            safety: port.safety_code().map(|c| Safety {
+            safety: driver.safety_code().map(|c| Safety {
                 emoji: c.emoji.iter().map(|e| e.symbol.to_owned()).collect(),
                 names: c.emoji.iter().map(|e| e.name.to_owned()).collect(),
                 digits: c.digits,
@@ -704,7 +709,7 @@ impl Member {
         }
     }
 
-    /// Tells the host, when the state is not the one it has.
+    /// Tells the host, when the state is not the one it has. Only [`Member::flush`] calls it.
     fn emit(&self) {
         let Ok(json) = serde_json::to_string(&self.state()) else {
             return;
@@ -722,26 +727,25 @@ impl Member {
 
     // ------------------------------------------------------------- media
 
+    /// Starts the media over a plan of the transports.
     fn connect(self: &Rc<Self>, transports: &[MediaTransport]) {
         let wt =
             js_sys::Reflect::has(&self.win, &JsValue::from_str("WebTransport")).unwrap_or(false);
-        *self.attempts.borrow_mut() = plan(transports, wt);
-        self.next.set(0);
-        self.connect_next();
+        let plan = plan(transports, wt);
+        let n = plan.len();
+        *self.attempts.borrow_mut() = plan;
+        let cmds = self.driver.borrow_mut().start_media(now(), n);
+        self.run(cmds);
     }
 
-    /// Tries the next transport; none left asks the host for fresh tickets.
-    fn connect_next(self: &Rc<Self>) {
+    /// Connects over the plan's `i`th transport.
+    fn try_transport(self: &Rc<Self>, i: usize) {
         self.disconnect_media();
-        let i = self.next.get();
         let attempt = self.attempts.borrow().get(i).cloned();
         let Some(attempt) = attempt else {
-            self.link.set(Link::Lost);
-            self.rejoin();
+            self.lost();
             return;
         };
-        self.next.set(i + 1);
-        self.link.set(Link::Connecting);
         let generation = self.media_gen.get() + 1;
         self.media_gen.set(generation);
         let weak = Rc::downgrade(self);
@@ -859,10 +863,7 @@ impl Member {
         let timeout = Closure::once_into_js(move || {
             if let Some(m) = weak.upgrade() {
                 m.connect_wait.set(None);
-                if m.media_gen.get() == generation
-                    && !m.left.get()
-                    && m.link.get() == Link::Connecting
-                {
+                if m.media_gen.get() == generation && !m.left.get() {
                     m.lost();
                 }
             }
@@ -876,67 +877,60 @@ impl Member {
         {
             self.connect_wait.set(Some(id));
         }
-        self.emit();
     }
 
+    /// The library said the media connected.
     fn connected(self: &Rc<Self>) {
         if let Some(id) = self.connect_wait.take() {
             self.win.clear_timeout_with_handle(id);
         }
-        self.link.set(Link::Up);
-        self.rejoins.set(0);
-        self.start_tick();
-        self.apply_mic();
-        self.apply_camera();
-        self.emit();
+        let cmds = self.driver.borrow_mut().connected(now());
+        self.run(cmds);
     }
 
-    /// The media dropped, or a transport did not connect: the next transport while connecting,
-    /// fresh tickets from the host after a drop.
+    /// The media dropped, or a transport did not connect: the driver says what next.
     fn lost(self: &Rc<Self>) {
-        let was = self.link.get();
-        if was == Link::Connecting {
-            self.connect_next();
-        } else if was == Link::Up {
-            self.disconnect_media();
-            self.link.set(Link::Lost);
-            self.rejoin();
+        if self.left.get() {
+            return;
         }
+        let cmds = self.driver.borrow_mut().lost(now());
+        self.run(cmds);
     }
 
-    /// Asks the host for new transports (the tickets are single use), a few times at most.
-    fn rejoin(self: &Rc<Self>) {
-        if self.asking_rejoin.replace(true) {
-            return;
-        }
-        if self.rejoins.get() >= MAX_REJOINS {
-            self.asking_rejoin.set(false);
-            self.link.set(Link::Failed);
-            self.emit();
-            return;
-        }
-        self.rejoins.set(self.rejoins.get() + 1);
-        self.emit();
-        let m = self.clone();
+    /// Asks the host for new transports (the tickets are single use). The driver ends the
+    /// wait itself after its deadline.
+    fn ask_rejoin(self: &Rc<Self>, id: u64) {
+        let w = Rc::downgrade(self);
+        let host = self.host.clone();
         spawn_local(async move {
-            let got = ask(&m.host, "rejoin", &JsValue::NULL).await;
-            m.asking_rejoin.set(false);
-            if m.left.get() {
-                return;
-            }
+            let got = ask(&host, "rejoin", &JsValue::NULL).await;
             let parsed = got
                 .filter(|v| !v.is_null() && !v.is_undefined())
                 .and_then(|v| js_sys::JSON::stringify(&v).ok())
                 .and_then(|s| s.as_string())
                 .and_then(|s| serde_json::from_str::<RejoinJson>(&s).ok());
+            let Some(m) = w.upgrade() else { return };
+            if m.left.get() {
+                return;
+            }
             match parsed {
                 Some(j) => {
-                    m.bitrate.set(j.bitrate_kbps);
-                    m.connect(&j.transports);
+                    // The driver ignores an answer it stopped waiting for; the plan and
+                    // bitrate are only taken when it will use them.
+                    let wt = js_sys::Reflect::has(&m.win, &JsValue::from_str("WebTransport"))
+                        .unwrap_or(false);
+                    let plan = plan(&j.transports, wt);
+                    let n = plan.len();
+                    let cmds = m.driver.borrow_mut().rejoin_answer(now(), id, Some(n));
+                    if !cmds.is_empty() {
+                        m.bitrate.set(j.bitrate_kbps);
+                        *m.attempts.borrow_mut() = plan;
+                    }
+                    m.run(cmds);
                 }
                 None => {
-                    m.link.set(Link::Failed);
-                    m.emit();
+                    let cmds = m.driver.borrow_mut().rejoin_answer(now(), id, None);
+                    m.run(cmds);
                 }
             }
         });
@@ -960,6 +954,7 @@ impl Member {
             tile.screen.remove();
         }
         style(&self.self_view, "display", "none");
+        self.driver.borrow_mut().changed();
     }
 
     /// The one second tick, only while the media is up: tiles, the keys' state and the
@@ -1033,7 +1028,8 @@ impl Member {
             t.video.remove();
             t.screen.remove();
         }
-        self.emit();
+        self.driver.borrow_mut().changed();
+        self.settle();
     }
 
     fn refresh(self: &Rc<Self>) {
@@ -1055,11 +1051,13 @@ impl Member {
                 }
             }
             // Re-affirmed so a heartbeat after a reconnect inside the library carries them.
-            m.client.set_audio_enabled(self.mic.get());
-            m.client.set_video_enabled(self.camera.get());
+            let (mic, camera) = self.wanted();
+            m.client.set_audio_enabled(mic);
+            m.client.set_video_enabled(camera);
         }
         self.place_all();
-        self.emit();
+        self.driver.borrow_mut().changed();
+        self.settle();
     }
 
     fn place_all(&self) {
@@ -1074,7 +1072,7 @@ impl Member {
             }
             _ => style(el, "display", "none"),
         };
-        place(&self.self_view, rects.get("self"), self.camera.get());
+        place(&self.self_view, rects.get("self"), self.wanted().1);
         let media = self.media.borrow();
         for (sid, tile) in self.tiles.borrow().iter() {
             let on = media
@@ -1086,8 +1084,14 @@ impl Member {
 
     // ------------------------------------------------- microphone, camera
 
+    /// The microphone and camera the person asked for.
+    fn wanted(&self) -> (bool, bool) {
+        let v = self.driver.borrow().view();
+        (v.mic, v.camera)
+    }
+
     fn apply_mic(self: &Rc<Self>) {
-        let on = self.mic.get();
+        let on = self.wanted().0;
         let id = self.devices.borrow().audio_inputs.selected();
         let mut media = self.media.borrow_mut();
         let Some(m) = media.as_mut() else { return };
@@ -1107,7 +1111,7 @@ impl Member {
     }
 
     fn apply_camera(self: &Rc<Self>) {
-        let on = self.camera.get();
+        let on = self.wanted().1;
         let id = self.devices.borrow().video_inputs.selected();
         let mut media = self.media.borrow_mut();
         let Some(m) = media.as_mut() else { return };
@@ -1136,12 +1140,11 @@ impl Member {
         }
         let m = self.clone();
         spawn_local(async move {
-            if grant(&m.win, m.mic.get(), m.camera.get()).await.is_err() {
+            let (mic, camera) = m.wanted();
+            if grant(&m.win, mic, camera).await.is_err() {
                 m.asking_devices.set(false);
-                m.mic.set(false);
-                m.camera.set(false);
-                m.tell_media();
-                m.emit();
+                m.driver.borrow_mut().media_refused();
+                m.settle();
                 return;
             }
             m.devices.borrow_mut().load();
@@ -1149,9 +1152,10 @@ impl Member {
     }
 
     fn tell_media(&self) {
+        let (mic, camera) = self.wanted();
         let o = Object::new();
-        let _ = Reflect::set(&o, &"mic".into(), &self.mic.get().into());
-        let _ = Reflect::set(&o, &"camera".into(), &self.camera.get().into());
+        let _ = Reflect::set(&o, &"mic".into(), &mic.into());
+        let _ = Reflect::set(&o, &"camera".into(), &camera.into());
         if let Ok(f) = Reflect::get(&self.host, &JsValue::from_str("setMedia"))
             .and_then(|f| f.dyn_into::<Function>())
         {
@@ -1166,15 +1170,16 @@ impl Member {
             return;
         }
         // The engine drops the keys (a clear) and ends; no request is made any more.
-        let actions = self.port.borrow_mut().handle(now(), Host::Leave);
-        for a in actions {
-            if let Action::ResetKeys = a {
+        let cmds = self.driver.borrow_mut().leave(now());
+        for c in cmds {
+            if let Cmd::ResetKeys = c {
                 self.keys.reset();
             }
         }
         if let Some(id) = self.wake.take() {
             self.win.clear_timeout_with_handle(id);
         }
+        self.wake_at.set(None);
         if let Some((id, _)) = self.deadline.take() {
             self.win.clear_timeout_with_handle(id);
         }
@@ -1182,9 +1187,8 @@ impl Member {
         self.keys.clear();
         self.slot.borrow_mut().take();
         self.root.remove();
-        self.mic.set(false);
-        self.camera.set(false);
-        self.emit();
+        // The last state ("left") still goes to the host, from a task of its own.
+        self.settle();
     }
 }
 

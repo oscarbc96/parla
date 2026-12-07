@@ -7,7 +7,7 @@
 # apart: web.call.wasm is its page wasm, web.call.js its page glue, web.call.css its
 # stylesheet, web.call.workers every worker file (the NetEq and video decoder workers,
 # the capture polyfill, the microphone encoder worklet and its wasm).
-# Measured 2026-12-07: wasm 2.21 MB, js 82 KB, css 4 KB, workers 1.29 MB.
+# Measured 2026-12-07: wasm 2.71 MB, js 88 KB, css 4 KB, workers 1.30 MB.
 # The ceilings are generous on purpose; tighten them once the app is real.
 
 [budgets]
