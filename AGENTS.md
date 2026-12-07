@@ -116,7 +116,11 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
   bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named
   things keep the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars,
-  `parla://`).
+  `parla://`). `apps/web` is the browser app (GPUI on wasm32) and
+  `apps/web/call` its call module: an own Cargo workspace (own `Cargo.lock`,
+  `deny.toml`, outside the root one), built into `apps/web/dist/call` by
+  `mise run web:build` from the pinned upstream videocall client, which the
+  script fetches into the gitignored `apps/web/call/.upstream`.
 - Parla Server is separate from the desktop client: `apps/server` is the
   `parla-server` binary crate and the root of its own Cargo workspace (own
   `Cargo.lock`, `deny.toml`, `.config/nextest.toml`), `crates/server/*` are its

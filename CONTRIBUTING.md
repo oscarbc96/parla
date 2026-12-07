@@ -116,7 +116,10 @@ account may hold private data: keep them local, never commit or attach them.
 `apps/web/dist` (gitignored; needs the `wasm32-unknown-unknown` target, and
 `wasm-bindgen` and `binaryen` come from mise). `mise run web:serve` builds it
 and runs Parla Server with `--features web-client` on `127.0.0.1:8085`; open
-http://127.0.0.1:8085/app/. Re-run it after a change: the server embeds the dist
+http://127.0.0.1:8085/app/. `web:build`, and so `web:serve`, needs network
+on the first run: it fetches the pinned upstream videocall client (a GitHub
+fetch and its crates.io package, into the gitignored `apps/web/call/.upstream`)
+for the call module; later runs reuse it. Re-run it after a change: the server embeds the dist
 when it compiles. `mise run web:check` checks the shared crates for wasm32.
 The shell has no provider wiring yet.
 
@@ -349,8 +352,9 @@ compiles outside `apps/web`, derived from `cargo metadata` (the workspace crates
 `apps/web/call`, assets, tokens, the build script; `mise run web:stamp`, run by the `web_stamp` hook step), so a change
 to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
 `web-v*` tag (the `release-web` environment admits only `web-v*`): it builds with
-`mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`),
-and publishes it with its SBOM, `SHA256SUMS` and attestations, never as latest.
+`mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`, with the call
+module's upstream licence texts),
+and publishes it with its SBOM (the app's and the call module's crates), `SHA256SUMS` and attestations, never as latest.
 The stamp only lets release-please see the change: a release is still cut only for
 a releasable commit type (`feat`, `fix`, `perf`), so a `chore(deps)` or `refactor`
 touching an input releases nothing by itself. A Renovate cargo bump the wasm build

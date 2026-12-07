@@ -3,7 +3,8 @@
 # 9). Dispatched by release.yml on the `web-vX.Y.Z` tag release-please creates
 # (the `release-web` environment admits only tags `web-v*`). One archive,
 # parla-web-<version>.tar.gz: the app built by `mise run web:build` (the same
-# build ci.yml checks), reproducibly packed; a CycloneDX SBOM, SHA256SUMS and
+# build ci.yml checks), reproducibly packed; one CycloneDX SBOM (the app's and the call
+# module's crates), SHA256SUMS and
 # build provenance and SBOM attestations; the draft release is published,
 # never as latest (only the client's releases are latest: the in-app updater
 # asks for it).
@@ -20,6 +21,7 @@ on:
     paths:
       - .github/workflows/release-web.yml
       - scripts/web/release.sh
+      - scripts/web/merge-sbom.ts
       - mise-tasks/release/version-check
       - mise-tasks/release/sums
       - apps/web/version.txt

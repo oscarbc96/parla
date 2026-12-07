@@ -78,6 +78,29 @@ export function overCallBudget(t: CallTotals, budgets: Record<string, string>): 
   return out;
 }
 
+/** What a complete call module holds: a pattern per file the page needs (paths relative to dist/call). */
+const CALL_REQUIRED: [string, RegExp][] = [
+  ["index.html", /^index\.html$/],
+  ["assets/main-*.js", /^assets\/main-[^/]+\.js$/],
+  ["assets/parla_web_call-*.js", /^assets\/parla_web_call-[^/]+\.js$/],
+  ["assets/parla_web_call_bg-*.wasm", /^assets\/parla_web_call_bg-[^/]+\.wasm$/],
+  ["assets/style-*.css", /^assets\/style-[^/]+\.css$/],
+  ["assets/track-processor-*.js", /^assets\/track-processor-[^/]+\.js$/],
+  ["assets/neteq_worker-*.js", /^assets\/neteq_worker-[^/]+\.js$/],
+  ["assets/neteq_worker_bg-*.wasm", /^assets\/neteq_worker_bg-[^/]+\.wasm$/],
+  ["assets/neteq_worker_loader-*.js", /^assets\/neteq_worker_loader-[^/]+\.js$/],
+  ["assets/worker_decoder-*.js", /^assets\/worker_decoder-[^/]+\.js$/],
+  ["assets/worker_decoder_bg-*.wasm", /^assets\/worker_decoder_bg-[^/]+\.wasm$/],
+  ["assets/worker_decoder_loader-*.js", /^assets\/worker_decoder_loader-[^/]+\.js$/],
+  ["root/mic_encoder_bg.wasm", /^root\/mic_encoder_bg\.wasm$/],
+  ["root/mic_encoder_worklet.js", /^root\/mic_encoder_worklet\.js$/],
+];
+
+/** The files a complete call module has and `paths` lacks; empty when nothing is missing. */
+export function missingCallFiles(paths: string[]): string[] {
+  return CALL_REQUIRED.filter(([, re]) => !paths.some((p) => re.test(p))).map(([name]) => name);
+}
+
 /** Every file under `dir`, as paths relative to it with forward slashes. */
 function listFiles(dir: string, prefix = ""): { path: string; size: number }[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -104,7 +127,11 @@ if (import.meta.main) {
   } catch {
     problems.push(`${callDir}: the call module is missing`);
   }
-  if (c) problems.push(...overCallBudget(c, budgets));
+  if (c) {
+    const missing = missingCallFiles(listFiles(callDir).map((f) => f.path));
+    if (missing.length > 0) problems.push(`${callDir}: the call module is incomplete, missing ${missing.join(", ")}`);
+    problems.push(...overCallBudget(c, budgets));
+  }
   if (problems.length > 0) {
     console.error(`web budget: ${problems.join("\n")}`);
     process.exit(1);

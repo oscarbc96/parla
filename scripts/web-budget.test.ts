@@ -1,6 +1,9 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { callTotals, overBudget, overCallBudget, parseCeiling, totals } from "./web/check-budget.ts";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { callTotals, missingCallFiles, overBudget, overCallBudget, parseCeiling, totals } from "./web/check-budget.ts";
 
 const budgets = {
   "web.wasm": "<= 14 MB",
@@ -86,4 +89,62 @@ test("the app's wasm ceiling is the one the app had before the call module: the 
   const parsed = (Bun.TOML.parse(raw) as { budgets: Record<string, string> }).budgets;
   expect(parsed["web.wasm"]).toBe("<= 16 MB");
   expect(overCallBudget({ wasm: 0, js: 0, css: 0, workers: 0 }, parsed)).toEqual([]);
+});
+
+const COMPLETE = [
+  "index.html",
+  "assets/main-1.js",
+  "assets/parla_web_call-1.js",
+  "assets/parla_web_call_bg-1.wasm",
+  "assets/style-1.css",
+  "assets/track-processor-1.js",
+  "assets/neteq_worker-1.js",
+  "assets/neteq_worker_bg-1.wasm",
+  "assets/neteq_worker_loader-1.js",
+  "assets/worker_decoder-1.js",
+  "assets/worker_decoder_bg-1.wasm",
+  "assets/worker_decoder_loader-1.js",
+  "root/mic_encoder_bg.wasm",
+  "root/mic_encoder_worklet.js",
+];
+
+test("a complete call module misses nothing, and each missing piece is named", () => {
+  expect(missingCallFiles(COMPLETE)).toEqual([]);
+  expect(missingCallFiles(["index.html"]).length).toBeGreaterThan(5);
+  for (const gone of COMPLETE) {
+    const m = missingCallFiles(COMPLETE.filter((f) => f !== gone));
+    expect(m, gone).toHaveLength(1);
+  }
+});
+
+describe("the command line", () => {
+  const run = (callFiles: string[] | null) => {
+    const dist = mkdtempSync(join(tmpdir(), "web-budget-"));
+    mkdirSync(join(dist, "assets"), { recursive: true });
+    writeFileSync(join(dist, "assets/a.wasm"), "a");
+    for (const f of callFiles ?? []) {
+      mkdirSync(join(dist, "call", f.split("/").slice(0, -1).join("/")), { recursive: true });
+      writeFileSync(join(dist, "call", f), "x");
+    }
+    const p = Bun.spawnSync(["bun", join(import.meta.dir, "web/check-budget.ts"), dist, "apps/web/tests/perf_budget.toml"], {
+      cwd: join(import.meta.dir, ".."),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { code: p.exitCode, err: p.stderr.toString() };
+  };
+  test("a missing dist/call fails", () => {
+    const r = run(null);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("call module is missing");
+  });
+  test("a dist/call with only index.html fails and names what is missing", () => {
+    const r = run(["index.html"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("mic_encoder_worklet.js");
+    expect(r.err).toContain("neteq_worker");
+  });
+  test("a complete dist/call passes", () => {
+    expect(run(COMPLETE).code).toBe(0);
+  });
 });
