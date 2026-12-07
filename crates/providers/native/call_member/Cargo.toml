@@ -1,0 +1,32 @@
+[package]
+name = "native_call_member"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "IO-free member engine for end-to-end encrypted relay calls on Parla Server: MLS member and committer roles and key delivery"
+autotests = false
+
+[lib]
+path = "src/lib.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Plain Rust, no IO and no clock: events in, effects out. Builds natively and for wasm32, so the
+# desktop app and the browser app drive the same engine.
+[dependencies]
+parla_protocol = { path = "../../../core/protocol" }
+# MLS group, committer order and frame keys; the same crate the guest side and the server use.
+parla_call_crypto = { path = "../../../core/call_crypto" }
+# Base64url of the wire frames; already in the tree through RustCrypto.
+base64ct = { version = "1.8", features = ["alloc"] }
+
+[dev-dependencies]
+# The guest side, for the interop tests: a guest and two members in one call.
+native_call_guest = { path = "../call_guest" }
+videocall-types = "=8.0.0"
+protobuf = "=3.7.2"
+serde_json.workspace = true
