@@ -122,7 +122,8 @@ impl FileState {
                 name: s.upload.name.to_string().into(),
                 size: s.upload.size,
                 thumb: (thumbnailable(&s.upload.mime) && s.upload.size <= THUMB_MAX_BYTES)
-                    .then(|| s.upload.path.clone()),
+                    .then(|| s.upload.path().map(Path::to_path_buf))
+                    .flatten(),
                 snippet: s
                     .upload
                     .filetype
@@ -579,7 +580,13 @@ impl WorkspaceSession {
             return;
         };
         let gone = self.files.staged.remove(i);
-        cleanup_temp(&[gone.upload.path], &self.upload_temp_dir());
+        let gone_paths: Vec<PathBuf> = gone
+            .upload
+            .path()
+            .map(Path::to_path_buf)
+            .into_iter()
+            .collect();
+        cleanup_temp(&gone_paths, &self.upload_temp_dir());
         if let Some(b) = gone.batch
             && !self.files.staged.iter().any(|s| s.batch == Some(b))
             && let Some(batch) = self.files.batches.remove(&b)
@@ -655,7 +662,10 @@ impl WorkspaceSession {
                 h.abort();
             }
         }
-        let paths: Vec<PathBuf> = gone.into_iter().map(|s| s.upload.path).collect();
+        let paths: Vec<PathBuf> = gone
+            .into_iter()
+            .filter_map(|s| s.upload.path().map(Path::to_path_buf))
+            .collect();
         cleanup_temp(&paths, &temp_dir);
         self.files.restored.retain(|k, _| &k.0 != c);
         self.staged_changed(cx);
@@ -818,7 +828,10 @@ impl WorkspaceSession {
                     .into_iter()
                     .partition(|s| s.batch == Some(batch));
                 self.files.staged = rest;
-                let paths: Vec<PathBuf> = done.into_iter().map(|s| s.upload.path).collect();
+                let paths: Vec<PathBuf> = done
+                    .into_iter()
+                    .filter_map(|s| s.upload.path().map(Path::to_path_buf))
+                    .collect();
                 cleanup_temp(&paths, &temp_dir);
                 self.apply(Input::Provider(ProviderEvent::MessagePosted(m)), cx);
             }

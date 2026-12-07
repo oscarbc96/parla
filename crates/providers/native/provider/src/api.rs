@@ -504,7 +504,7 @@ impl Api {
     pub async fn put_target(
         &self,
         t: &p::UploadTarget,
-        body: Vec<u8>,
+        body: impl Into<crate::http::Body>,
     ) -> Result<(), ProviderError> {
         let method = Method::from_bytes(t.method.as_bytes())
             .map_err(|_| ProviderError::Other("bad upload method".into()))?;

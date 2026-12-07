@@ -85,7 +85,7 @@ pub fn plan(paths: &[PathBuf]) -> Planned {
             Ok(m) if !m.is_file() => out.refused.push(Refusal::NotAFile(name)),
             Ok(m) if m.len() > MAX_UPLOAD_BYTES => out.refused.push(Refusal::TooLarge(name)),
             Ok(m) => out.accepted.push(Upload {
-                path: p.clone(),
+                source: domain::UploadSource::Path(p.clone()),
                 name: Arc::from(name),
                 mime: Arc::from(mime_for(p)),
                 size: m.len(),

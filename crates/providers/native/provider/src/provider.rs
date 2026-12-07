@@ -738,24 +738,15 @@ impl ChatProvider for NativeProvider {
         text: Option<&str>,
         id: ClientMsgId,
     ) -> BoxFuture<'_, Result<Message, ProviderError>> {
-        #[cfg(not(feature = "desktop"))]
-        {
-            let _ = (c, thread, files, text, id);
-            // The browser reads files from its own file input: not through a path.
-            return Box::pin(crate::send::sendable(async {
-                Err(ProviderError::Unsupported)
-            }));
-        }
-        #[cfg(feature = "desktop")]
         let (c, text) = (c.clone(), text.map(str::to_owned));
-        #[cfg(feature = "desktop")]
         Box::pin(crate::send::sendable(async move {
             let root = thread.as_ref().map(micros).transpose()?;
             let mut ids = Vec::new();
             for (i, f) in files.iter().enumerate() {
-                let bytes = tokio::fs::read(&f.path)
-                    .await
-                    .map_err(|e| ProviderError::Other(e.to_string()))?;
+                let bytes: crate::http::Body = match &f.source {
+                    domain::UploadSource::Bytes(b) => b.clone().into(),
+                    domain::UploadSource::Path(p) => read_upload_file(p).await?.into(),
+                };
                 let ticket: p::UploadTicket = self
                     .api
                     .post(
@@ -1641,10 +1632,26 @@ fn search_query(q: &domain::SearchQuery, cursor: Option<String>, limit: u32) -> 
     }
 }
 
+/// The content of an upload that is a file on disk.
+#[cfg(feature = "desktop")]
+async fn read_upload_file(path: &std::path::Path) -> Result<Vec<u8>, ProviderError> {
+    tokio::fs::read(path)
+        .await
+        .map_err(|e| ProviderError::Other(e.to_string()))
+}
+
+/// The browser has no file system: it uploads bytes from its own file input.
+#[cfg(not(feature = "desktop"))]
+async fn read_upload_file(_path: &std::path::Path) -> Result<Vec<u8>, ProviderError> {
+    Err(ProviderError::Unsupported)
+}
+
 const TOO_LARGE: &str = "the file is larger than allowed";
 
-/// The body of `resp`, refused as soon as it is over `max` bytes.
-#[cfg(not(target_arch = "wasm32"))]
+/// The body of `resp`, refused as soon as it is over `max` bytes: by its
+/// length header, else piece by piece as it arrives. One loop for every
+/// target; the browser transport hands the body over whole as one piece, so
+/// there the check follows the transport's own read.
 async fn read_limited(mut resp: crate::http::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
     if resp.content_length().is_some_and(|n| n > max) {
         return Err(ProviderError::Other(TOO_LARGE.into()));
@@ -1661,21 +1668,4 @@ async fn read_limited(mut resp: crate::http::Response, max: u64) -> Result<Vec<u
         out.extend_from_slice(&chunk);
     }
     Ok(out)
-}
-
-/// The browser's response has no chunks to read: the length header is the
-/// early refusal, the whole body the check.
-#[cfg(target_arch = "wasm32")]
-async fn read_limited(resp: crate::http::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
-    if resp.content_length().is_some_and(|n| n > max) {
-        return Err(ProviderError::Other(TOO_LARGE.into()));
-    }
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| ProviderError::Network(e.to_string()))?;
-    if bytes.len() as u64 > max {
-        return Err(ProviderError::Other(TOO_LARGE.into()));
-    }
-    Ok(bytes.to_vec())
 }

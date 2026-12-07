@@ -310,7 +310,7 @@ async fn upload_shares_files_and_returns_the_message() {
             &ConversationId("C1".into()),
             None,
             vec![Upload {
-                path,
+                source: domain::UploadSource::Path(path),
                 name: "photo.png".into(),
                 mime: "image/png".into(),
                 size: 5,

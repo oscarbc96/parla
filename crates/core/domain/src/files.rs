@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::ext::ProviderExt;
@@ -94,14 +94,97 @@ impl FileRef {
     }
 }
 
-/// A local file queued for upload.
+/// Where an upload's content comes from.
+#[derive(Clone, PartialEq, Eq)]
+pub enum UploadSource {
+    /// A file on disk, read when the upload runs.
+    Path(PathBuf),
+    /// Content already in memory (a browser file input has no path).
+    Bytes(Arc<[u8]>),
+}
+
+impl UploadSource {
+    /// The file path, when the content lives on disk.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Path(p) => Some(p),
+            Self::Bytes(_) => None,
+        }
+    }
+
+    /// The in-memory content, when there is any.
+    pub fn bytes(&self) -> Option<&Arc<[u8]>> {
+        match self {
+            Self::Bytes(b) => Some(b),
+            Self::Path(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Debug for UploadSource {
+    /// Prints the length of in-memory content, never the content.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Path(p) => f.debug_tuple("Path").field(p).finish(),
+            Self::Bytes(b) => write!(f, "Bytes({} bytes)", b.len()),
+        }
+    }
+}
+
+/// A file queued for upload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Upload {
-    pub path: PathBuf,
+    pub source: UploadSource,
     pub name: Arc<str>,
     pub mime: Arc<str>,
+    /// Size in bytes; equals the content length for [`UploadSource::Bytes`].
     pub size: u64,
     /// Syntax hint of a code snippet (`rust`, `python`, ...): the provider shows the
     /// file as a snippet of that language. `None` for ordinary files.
     pub filetype: Option<Arc<str>>,
+}
+
+impl Upload {
+    /// A file on disk of `size` bytes.
+    pub fn from_path(
+        path: impl Into<PathBuf>,
+        name: impl Into<Arc<str>>,
+        mime: impl Into<Arc<str>>,
+        size: u64,
+    ) -> Self {
+        Self {
+            source: UploadSource::Path(path.into()),
+            name: name.into(),
+            mime: mime.into(),
+            size,
+            filetype: None,
+        }
+    }
+
+    /// In-memory content; `size` is its length.
+    pub fn from_bytes(
+        bytes: impl Into<Arc<[u8]>>,
+        name: impl Into<Arc<str>>,
+        mime: impl Into<Arc<str>>,
+    ) -> Self {
+        let bytes: Arc<[u8]> = bytes.into();
+        Self {
+            size: bytes.len() as u64,
+            source: UploadSource::Bytes(bytes),
+            name: name.into(),
+            mime: mime.into(),
+            filetype: None,
+        }
+    }
+
+    /// The same upload shown as a snippet of `filetype`.
+    pub fn with_filetype(mut self, filetype: impl Into<Arc<str>>) -> Self {
+        self.filetype = Some(filetype.into());
+        self
+    }
+
+    /// The file path, when the content lives on disk.
+    pub fn path(&self) -> Option<&Path> {
+        self.source.path()
+    }
 }

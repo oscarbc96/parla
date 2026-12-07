@@ -645,7 +645,7 @@ fn local_schedule(id: &str, post_at: i64, thread: Option<&str>) -> LocalSchedule
         thread: thread.map(ts),
         text: Arc::from("later"),
         files: vec![Upload {
-            path: "/tmp/a.txt".into(),
+            source: domain::UploadSource::Path("/tmp/a.txt".into()),
             name: Arc::from("a.txt"),
             mime: Arc::from("text/plain"),
             size: 3,
@@ -679,7 +679,10 @@ pub async fn local_schedules_round_trip_ordered(s: &dyn Store) {
     assert_eq!(got[0].thread, Some(ts("1.000000")));
     assert_eq!(got[0].files.len(), 1);
     assert_eq!(got[0].files[0].name.as_ref(), "a.txt");
-    assert_eq!(got[0].files[0].path, std::path::PathBuf::from("/tmp/a.txt"));
+    assert_eq!(
+        got[0].files[0].path(),
+        Some(std::path::Path::new("/tmp/a.txt"))
+    );
     assert_eq!(got[0].files[0].mime.as_ref(), "text/plain");
     assert_eq!(got[0].files[0].size, 3);
     assert_eq!(got[0].state, LocalScheduleState::Pending);
@@ -700,6 +703,18 @@ pub async fn local_schedules_round_trip_ordered(s: &dyn Store) {
     .unwrap();
     assert_eq!(s.local_schedules(&w).await.unwrap().len(), 1);
     assert!(s.local_schedules(&ws("b")).await.unwrap().is_empty());
+}
+
+pub async fn local_schedule_refuses_an_upload_held_in_memory(s: &dyn Store) {
+    let w = ws("a");
+    let mut l = local_schedule("m1", 100, None);
+    l.files = vec![Upload::from_bytes(
+        vec![1u8, 2, 3],
+        "a.bin",
+        "application/octet-stream",
+    )];
+    assert!(s.apply(&w, PersistOp::LocalSchedulePut(l)).await.is_err());
+    assert!(s.local_schedules(&w).await.unwrap().is_empty());
 }
 
 pub async fn local_notify_prefs_round_trip_and_default_deletes(s: &dyn Store) {

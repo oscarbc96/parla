@@ -6617,6 +6617,7 @@ name = "native"
 version = "0.0.7"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "components",
  "domain",
  "futures",
@@ -10402,6 +10403,7 @@ name = "slack_api"
 version = "0.0.7"
 dependencies = [
  "backon",
+ "bytes",
  "futures",
  "governor",
  "httpdate",

@@ -43,6 +43,7 @@ futures.workspace = true
 jiff.workspace = true
 log.workspace = true
 reqwest.workspace = true
+bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The runtime and the timers come from `Runtime`; only the channels and select!

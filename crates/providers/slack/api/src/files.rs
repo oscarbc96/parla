@@ -5,6 +5,7 @@
 //! captured yet (see docs/providers/slack/web-client/files.md, UNVERIFIED).
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, USER_AGENT};
@@ -15,6 +16,13 @@ use url::Url;
 use crate::client::transport;
 use crate::types::File;
 use crate::{ApiError, Priority, WebClient, method};
+
+/// What an upload sends: a file read when the upload runs, or bytes already held.
+#[derive(Clone, Copy, Debug)]
+pub enum UploadContent<'a> {
+    Path(&'a Path),
+    Bytes(&'a Arc<[u8]>),
+}
 
 const MAX_REDIRECTS: usize = 3;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(900);
@@ -201,11 +209,33 @@ impl WebClient {
         files: &[(&Path, &str, Option<&str>)],
         initial_comment: Option<&str>,
     ) -> Result<Vec<File>, ApiError> {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(p, n, t)| (UploadContent::Path(p), *n, *t))
+            .collect();
+        self.upload_contents(channel, thread_ts, &files, initial_comment)
+            .await
+    }
+
+    /// [`Self::upload_files`] for content that is a file on disk or already in memory.
+    pub async fn upload_contents(
+        &self,
+        channel: &str,
+        thread_ts: Option<&str>,
+        files: &[(UploadContent<'_>, &str, Option<&str>)],
+        initial_comment: Option<&str>,
+    ) -> Result<Vec<File>, ApiError> {
         let mut ids = Vec::new();
-        for (path, name, snippet_type) in files {
-            let bytes = tokio::fs::read(path)
-                .await
-                .map_err(|e| ApiError::Io(e.kind().to_string()))?;
+        for (content, name, snippet_type) in files {
+            // Shared bytes are sent from the `Arc`, never copied.
+            let bytes = match content {
+                UploadContent::Path(path) => bytes::Bytes::from(
+                    tokio::fs::read(path)
+                        .await
+                        .map_err(|e| ApiError::Io(e.kind().to_string()))?,
+                ),
+                UploadContent::Bytes(b) => bytes::Bytes::from_owner(Arc::clone(b)),
+            };
             let len = bytes.len().to_string();
             // `snippet_type` makes the file a code snippet of that syntax.
             let mut params = vec![("filename", *name), ("length", len.as_str())];
