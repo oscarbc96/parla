@@ -46,9 +46,29 @@ struct Socket {
     /// The user's membership has an end date (a guest): the audience checks
     /// it on every delivery.
     expiring: AtomicBool,
+    /// A close was requested through the hub: nothing more is queued for
+    /// this socket (what was queued before is still flushed).
+    closing: AtomicBool,
     /// The connection id the client gave (`connection` query parameter):
     /// requests that carry it as `X-Parla-Connection` are not echoed to it.
     conn: Mutex<Option<String>>,
+}
+
+impl Socket {
+    /// Queues a frame unless a close was requested: a socket being cut takes
+    /// nothing new, even while its task is still writing (no cut, no metric).
+    fn offer(&self, o: Outbound) -> Result<(), mpsc::error::TrySendError<Outbound>> {
+        if self.closing.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        self.tx.try_send(o)
+    }
+
+    /// Asks the socket task to close with `code` and stops intake at once.
+    fn request_close(&self, code: u16) {
+        self.closing.store(true, Ordering::Release);
+        let _ = self.close.send(Some(code));
+    }
 }
 
 struct HubInner {
@@ -209,6 +229,7 @@ impl Fanout {
             tx,
             close: close_tx,
             expiring: AtomicBool::new(false),
+            closing: AtomicBool::new(false),
             conn: Mutex::new(None),
         });
         let storage_for_observer = storage.clone();
@@ -317,7 +338,7 @@ impl Fanout {
             let mut inner = lock(&hub.inner);
             let mut dead = None;
             if let Some(s) = inner.sockets.iter().find(|s| s.id == socket) {
-                match s.tx.try_send(Outbound { seq: None, frame }) {
+                match s.offer(Outbound { seq: None, frame }) {
                     Ok(()) => {}
                     Err(mpsc::error::TrySendError::Full(_)) => {
                         crate::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
@@ -358,7 +379,7 @@ impl Fanout {
             .iter()
             .filter(|s| wanted.contains(&(s.user.as_str(), s.device.as_str())))
         {
-            match s.tx.try_send(Outbound {
+            match s.offer(Outbound {
                 seq: None,
                 frame: frame.clone(),
             }) {
@@ -400,7 +421,7 @@ impl Fanout {
                 .iter()
                 .filter(|s| lock(&s.subs).contains(user))
             {
-                match s.tx.try_send(Outbound {
+                match s.offer(Outbound {
                     seq: None,
                     frame: frame.clone(),
                 }) {
@@ -434,7 +455,7 @@ impl Fanout {
                 continue;
             }
             for s in lock(&hub.inner).sockets.iter().filter(|s| s.user == user) {
-                let _ = s.close.send(Some(code));
+                s.request_close(code);
             }
         }
     }
@@ -443,7 +464,7 @@ impl Fanout {
     pub fn close_workspace(&self, key: &WsKey, code: u16) {
         if let Some(hub) = self.hub(key) {
             for s in lock(&hub.inner).sockets.iter() {
-                let _ = s.close.send(Some(code));
+                s.request_close(code);
             }
         }
     }
@@ -452,7 +473,7 @@ impl Fanout {
     pub fn close_user_in(&self, key: &WsKey, user: &str, code: u16) {
         if let Some(hub) = self.hub(key) {
             for s in lock(&hub.inner).sockets.iter().filter(|s| s.user == user) {
-                let _ = s.close.send(Some(code));
+                s.request_close(code);
             }
         }
     }
@@ -471,7 +492,7 @@ impl Fanout {
                 .iter()
                 .filter(|s| s.device == device)
             {
-                let _ = s.close.send(Some(code));
+                s.request_close(code);
             }
         }
     }
@@ -506,7 +527,7 @@ impl Fanout {
         self.closing.store(true, Ordering::Release);
         for hub in lock(&self.hubs).values() {
             for s in &lock(&hub.inner).sockets {
-                let _ = s.close.send(Some(code));
+                s.request_close(code);
             }
         }
     }
@@ -853,7 +874,7 @@ impl Hub {
                     .clone()
             };
             let Some(frame) = frame else { continue };
-            match s.tx.try_send(Outbound {
+            match s.offer(Outbound {
                 seq: Some(row.seq),
                 frame,
             }) {
@@ -887,7 +908,7 @@ impl Hub {
             .iter()
             .filter(|s| audience.contains(&s.user) && Some(&s.user) != exclude)
         {
-            match s.tx.try_send(Outbound {
+            match s.offer(Outbound {
                 seq: None,
                 frame: frame.clone(),
             }) {
