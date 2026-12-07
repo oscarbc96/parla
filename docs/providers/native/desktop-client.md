@@ -129,9 +129,10 @@ nothing below that names them is built. What is built, and where:
   which Retry leaves. Rejoins are spaced (at once, then 2 s, 4 s) and the count
   starts over only after the media stayed up 30 s; after three the link fails.
   Retry goes to what failed: the media reconnects alone, the engine gets
-  `Host::Retry` only when it is failed or removed. After `leave` every call is a
+  `Host::Retry` only when it is failed, removed, or active with keys that did not install
+  (it joins the group again for a new Welcome). After `leave` every call is a
   no-op. The host is called (`onState`, `setMedia`) only from a task of its own,
-  so it may call `leave` or `setMic` from them; `retryAtMs` in the state is an
+  so it may call `leave` or `setMic` from them; `retry_at_ms` in the state is an
   absolute time (ms since 1970). Timers: one wake-up for the driver (the engine's
   deadline, a request's, the rejoin's), the frame keys' one deadline, the connect
   wait and, only while the media is up, the one second tick; all end on `leave`,

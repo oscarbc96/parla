@@ -294,6 +294,27 @@ fn a_link_that_stayed_up_forgets_its_rejoins() {
 }
 
 #[test]
+fn a_drop_after_the_stable_period_counts_even_when_the_wake_was_throttled() {
+    let mut d = active();
+    let mut t = secs(10);
+    for _ in 0..MAX_REJOINS {
+        let id = match rejoin_id(&d.lost(t)) {
+            Some(id) => id,
+            None => {
+                t = d.next_wake().unwrap();
+                rejoin_id(&d.on_wake(t)).unwrap()
+            }
+        };
+        d.rejoin_answer(t, id, Some(1));
+        d.connected(t);
+    }
+    // Up past the stable period, but the page's timer has not fired yet.
+    t += STABLE_UP + secs(5);
+    d.lost(t);
+    assert_ne!(d.view().link, Link::Failed, "the count started over");
+}
+
+#[test]
 fn a_late_stale_event_does_not_move_the_link() {
     let mut d = active();
     assert!(d.connected(secs(1)).is_empty(), "already up");
@@ -338,6 +359,23 @@ fn an_engine_failure_retries_the_engine_and_not_the_media() {
     );
     assert!(rejoin_id(&cmds).is_none());
     assert_eq!(d.view().link, Link::Up);
+}
+
+#[test]
+fn retry_after_keys_that_did_not_install_joins_the_group_again() {
+    let mut d = active();
+    d.keys_installed(false);
+    assert_eq!(d.view().e2ee, "failed");
+    let cmds = d.retry(secs(20));
+    assert!(cmds.iter().any(|c| matches!(c, Cmd::ResetKeys)), "keys reset");
+    assert!(
+        asks(&cmds)
+            .iter()
+            .any(|(_, r)| matches!(r, Request::SendKeyPackage(_))),
+        "a new key package for a new Welcome"
+    );
+    assert_ne!(d.view().e2ee, "failed");
+    assert_ne!(d.view().failure, Some("keys_not_installed"));
 }
 
 #[test]

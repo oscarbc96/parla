@@ -467,6 +467,11 @@ impl Driver {
         match self.link {
             Link::Connecting => self.try_next(now),
             Link::Up => {
+                // A stable period that passed with its wake still pending (throttled
+                // timers) counts as reached.
+                if self.stable_at.is_some_and(|t| t <= now) {
+                    self.rejoins = 0;
+                }
                 self.link = Link::Lost;
                 self.stable_at = None;
                 self.changed();
@@ -530,7 +535,7 @@ impl Driver {
     // ------------------------------------------------------------ retry
 
     /// A person's Retry, sent to what failed: the media when its link failed, the engine when
-    /// it is failed or removed. A healthy call has nothing to retry.
+    /// it is failed or removed, or active with keys that did not install. A healthy call has nothing to retry.
     pub fn retry(&mut self, now: Duration) -> Vec<Cmd> {
         if self.left {
             return Vec::new();
@@ -541,7 +546,11 @@ impl Driver {
             self.rejoin = Rejoin::Idle;
             cmds.extend(self.begin_rejoin(now));
         }
-        if matches!(self.port.phase(), Phase::Failed | Phase::Removed) {
+        if self.keys_failed && self.port.phase() == Phase::Active {
+            // The keys are not kept to install again: join the group again for a new
+            // Welcome, which resets the keys and clears the failure.
+            cmds.extend(self.host(now, Host::Retry));
+        } else if matches!(self.port.phase(), Phase::Failed | Phase::Removed) {
             cmds.extend(self.host(now, Host::Retry));
         }
         cmds

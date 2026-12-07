@@ -496,9 +496,13 @@ impl Member {
                 Cmd::InstallKeys(k) => {
                     let ok = match self.keys.install(*k) {
                         Ok(packets) => {
-                            if let Some(m) = self.media.borrow().as_ref() {
+                            // The client is cloned out: a library callback from
+                            // `deliver_media` may reach `disconnect_media`, which takes the
+                            // media mutably.
+                            let client = self.media.borrow().as_ref().map(|m| m.client.clone());
+                            if let Some(client) = client {
                                 for p in packets {
-                                    m.client.deliver_media(p);
+                                    client.deliver_media(p);
                                 }
                             }
                             true
