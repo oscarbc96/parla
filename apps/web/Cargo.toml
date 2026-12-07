@@ -29,6 +29,7 @@ url.workspace = true
 percent-encoding = "2"
 domain = { path = "../../crates/core/domain" }
 getrandom = "0.4"
+web-time.workspace = true
 jiff.workspace = true
 native = { path = "../../crates/providers/native/provider", default-features = false }
 native_web = { path = "../../crates/providers/native/web" }
