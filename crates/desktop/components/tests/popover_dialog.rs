@@ -250,3 +250,46 @@ fn tab_cycles_inside_the_dialog_and_never_reaches_the_window_behind(cx: &mut Tes
     let focused = vcx.update(|window, cx| window.focused(cx));
     assert_ne!(focused, Some(behind), "focus never leaves the dialog");
 }
+
+struct ClosingDialog {
+    closed: Rc<RefCell<u32>>,
+    pressed: Rc<RefCell<u32>>,
+}
+
+impl Render for ClosingDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (closed, pressed) = (self.closed.clone(), self.pressed.clone());
+        Dialog::new(cx)
+            .open(true)
+            .title("Settings")
+            .body(
+                div()
+                    .debug_selector(|| "dialog-body".into())
+                    .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+                        *pressed.borrow_mut() += 1
+                    })
+                    .child("Body"),
+            )
+            .on_close(move |_, _| *closed.borrow_mut() += 1)
+    }
+}
+
+#[gpui::test]
+fn a_press_inside_the_dialog_does_not_close_it(cx: &mut TestAppContext) {
+    init(cx);
+    let (closed, pressed) = (Rc::new(RefCell::new(0)), Rc::new(RefCell::new(0)));
+    let (_, vcx) = cx.add_window_view({
+        let (closed, pressed) = (closed.clone(), pressed.clone());
+        move |_, _| ClosingDialog { closed, pressed }
+    });
+    draw(vcx);
+    let body = vcx.debug_bounds("dialog-body").expect("the body is drawn");
+    vcx.simulate_mouse_move(body.center(), None, Modifiers::none());
+    vcx.simulate_click(body.center(), Modifiers::none());
+    assert_eq!(*pressed.borrow(), 1, "the press reached the dialog");
+    assert_eq!(*closed.borrow(), 0, "the backdrop did not take it");
+    // A press on the backdrop still closes it.
+    vcx.simulate_mouse_move(gpui::point(px(2.), px(2.)), None, Modifiers::none());
+    vcx.simulate_click(gpui::point(px(2.), px(2.)), Modifiers::none());
+    assert_eq!(*closed.borrow(), 1);
+}

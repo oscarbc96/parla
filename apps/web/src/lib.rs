@@ -11,11 +11,15 @@ mod call;
 pub mod call_bridge;
 mod callback;
 mod config;
+pub mod dom;
 mod root;
 mod route;
 mod session;
+mod settings_panel;
+pub mod settings_state;
 mod shell;
 mod sign_in;
+pub mod web_settings;
 
 #[cfg(target_arch = "wasm32")]
 mod boot;
@@ -32,6 +36,7 @@ pub use config::{BootConfig, BootError, Mode};
 pub use root::{Resume, RootEvent, Started, Starter, WebRoot};
 pub use route::Route;
 pub use session::{SessionEvent, WebSession};
+pub use settings_panel::{SettingsPanel, SettingsPanelEvent};
 pub use shell::{Shell, ShellEvent};
 
 /// The `web` message catalog, for `i18n::gpui::add_catalog`.
