@@ -558,7 +558,7 @@ pub const KEYS: &[Key] = &[
         "PARLA_SERVER_MEDIA_WEBTRANSPORT_URL",
         Str,
         "",
-        "Public address of the WebTransport listener, for example https://calls.example.org:4433. Default: the host of the workspace's public URL and the port of media.webtransport_listen."
+        "Public address of the WebTransport listener, for example https://calls.example.org:4433. An https origin: host name or IPv4 address and optional port, no path; anything else stops the server at startup. Default: the host of the workspace's public URL and the port of media.webtransport_listen."
     ),
     key!(
         "media.tls_cert_file",
@@ -1059,6 +1059,32 @@ pub fn resolve_all(
     Ok(out)
 }
 
+/// `media.webtransport_url`: an https origin (scheme, host, optional port).
+/// Clients are handed the value as set while the pages' policies get its
+/// origin, so a path, a query or a scheme the policy cannot name would block
+/// WebTransport without a word.
+fn webtransport_url(value: Option<&str>) -> Result<String, String> {
+    let Some(v) = value.filter(|v| !v.trim().is_empty()) else {
+        return Ok(String::new());
+    };
+    let bad = || {
+        format!(
+            "media.webtransport_url: must be an https address of a host name or IPv4 address and an optional port, with no path, for example https://calls.example.org:4433 (got {v})"
+        )
+    };
+    let u = url::Url::parse(v.trim()).map_err(|_| bad())?;
+    if crate::web_client::https_origin(v).is_none()
+        || u.path() != "/"
+        || u.query().is_some()
+        || u.fragment().is_some()
+        || !u.username().is_empty()
+        || u.password().is_some()
+    {
+        return Err(bad());
+    }
+    Ok(v.trim_end_matches('/').to_owned())
+}
+
 /// Builds the server `Config` from resolved values.
 pub fn build(r: &Resolved) -> Result<(SocketAddr, Config), String> {
     let listen: SocketAddr = r
@@ -1242,11 +1268,7 @@ pub fn build(r: &Resolved) -> Result<(SocketAddr, Config), String> {
                     .map_err(|_| "media.webtransport_listen: not an address and port".to_owned())?,
                 cert_file: cert.into(),
                 key_file: key.into(),
-                url: r
-                    .str("media.webtransport_url")
-                    .unwrap_or_default()
-                    .trim_end_matches('/')
-                    .to_owned(),
+                url: webtransport_url(r.str("media.webtransport_url"))?,
             });
         }
         c.relay = Some(rc);

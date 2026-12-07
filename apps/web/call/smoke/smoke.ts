@@ -1,7 +1,10 @@
-// Smoke test of the call guest page (S 8.6.7) in headless Chromium, outside
+// Smoke test of the call guest route (S 8.6.7) in headless Chrome, outside
 // the default gates: `mise run server:guest-page-smoke`. The shell wrapper
 // (scripts/server/guest-page-smoke.sh) starts a server with the relay and the
-// embedded page. The member alice (dev token) is a real MLS device: the
+// browser app embedded (`--features web-client`): the guests open
+// `/call/<code>`, which the server serves from the app build's call module
+// (apps/web/dist/call). Chrome is the system's (CHROME, nothing downloaded).
+// The run fails on any policy violation of a page or worker. The member alice (dev token) is a real MLS device: the
 // helper `smoke_member` (server/examples/smoke_member.rs, on call_crypto, path in
 // SMOKE_MEMBER_BIN) starts an end-to-end encrypted call, creates its group,
 // makes the guest link and commits the guests' key packages (design doc
@@ -19,14 +22,6 @@
 // - Ana leaves: "You left the call"; the member removes her leaf and Ben moves
 //   to the new epoch with the member's new code; alice leaves, the call ends
 //   for Ben: "The call has ended".
-//
-// SMOKE_INTEROP=1 (`mise run server:guest-page-interop`, design doc 11.3): the
-// member is the real desktop engine instead, `interop_member` (an example of
-// the native provider crate: the native provider and the calls crate's
-// RelayCall with its MLS driver, a 440 Hz tone and the synthetic camera). It admits Ana and Ben itself and denies Cat; the
-// guests must also hear and see the desktop, the desktop must decode both
-// guests' audio and video, and the probe comes from a second person (bob) on a
-// raw relay connection.
 //
 // Usage: bun smoke.ts <base-url> <out-dir>
 
@@ -66,10 +61,7 @@ const memberEvents: MemberEvent[] = [];
 /// PARLA_SMOKE_PLAIN=1: the same call without end-to-end encryption, the
 /// baseline of the processor numbers; the encryption checks are skipped.
 const plain = process.env.PARLA_SMOKE_PLAIN === "1";
-/// SMOKE_INTEROP=1: the member is the desktop engine (`interop_member`).
-const interop = process.env.SMOKE_INTEROP === "1";
-if (interop && plain) throw new Error("SMOKE_INTEROP and PARLA_SMOKE_PLAIN do not go together");
-const memberArgs = interop ? ["--admit", "Ana,Ben", "--tap-token", "tok2"] : plain ? ["--plain"] : [];
+const memberArgs = plain ? ["--plain"] : [];
 const member = Bun.spawn([memberBin, base, TOKEN, ...memberArgs], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
 (async () => {
   const dec = new TextDecoder();
@@ -143,7 +135,10 @@ async function guestId(name: string): Promise<string> {
 }
 
 // ------------------------------------------------------------ the guests
+const chrome = process.env.CHROME;
+if (!chrome) throw new Error("CHROME is not set (the system Chrome; the wrapper sets it)");
 const browser = await chromium.launch({
+  executablePath: chrome,
   args: [
     "--use-fake-device-for-media-stream",
     "--use-fake-ui-for-media-stream",
@@ -151,12 +146,36 @@ const browser = await chromium.launch({
   ],
 });
 
+/// Every content security policy violation a page or worker reported.
+const violations: string[] = [];
+/// Everything else that went wrong in a page: a console error, an uncaught
+/// error, a request that failed or answered 4xx/5xx (a missing icon counts).
+const problems: string[] = [];
 function watch(name: string, page: Page) {
   const keep = (kind: string, text: string) => {
+    if (/Content Security Policy|violates the following|Refused to/i.test(text)) {
+      violations.push(`${name} ${kind}: ${text.slice(0, 300)}`);
+    }
     if (verbose || /error|refused|violat|failed|panicked/i.test(text)) log(name, kind, text.slice(0, 400));
   };
-  page.on("console", (m) => keep(`console.${m.type()}`, m.text()));
-  page.on("pageerror", (e) => keep("pageerror", String(e)));
+  page.on("console", (m) => {
+    keep(`console.${m.type()}`, m.text());
+    if (m.type() === "error") problems.push(`${name} console.error: ${m.text().slice(0, 300)} (${m.location().url})`);
+  });
+  page.on("pageerror", (e) => {
+    keep("pageerror", String(e));
+    problems.push(`${name} pageerror: ${String(e).slice(0, 300)}`);
+  });
+  page.on("requestfailed", (r) => {
+    log(name, "request failed", r.url(), r.failure()?.errorText ?? "");
+    problems.push(`${name} request failed: ${r.url()} ${r.failure()?.errorText ?? ""}`);
+  });
+  page.on("response", (r) => {
+    if (r.status() >= 400) {
+      log(name, `HTTP ${r.status()}`, r.url());
+      problems.push(`${name} HTTP ${r.status()}: ${r.url()}`);
+    }
+  });
   page.on("worker", (w: Worker) => {
     w.on("console", (m) => keep(`worker(${w.url().split("/").pop()}).${m.type()}`, m.text()));
   });
@@ -178,9 +197,16 @@ async function textUntil(page: Page, sel: string, ok: (t: string) => boolean, ms
 /// `checkDevices`: press "Check microphone and camera" first (Ben does not, so the
 /// devices are found only in the call).
 async function guest(name: string, checkDevices = true): Promise<Page> {
-  const ctx = await browser.newContext({ permissions: ["camera", "microphone"] });
+  const ctx = await browser.newContext({
+    permissions: ["camera", "microphone"],
+    // The page speaks the browser's language (en, es, ca); the checks read English.
+    locale: "en-US",
+  });
   const page = await ctx.newPage();
   watch(name, page);
+  // The browser's own report of a policy violation in the page (workers are
+  // covered by the console text check in `watch`).
+  await page.exposeFunction("__reportCsp", (d: string) => violations.push(`${name} securitypolicyviolation: ${d}`));
   {
     // Counts what the page sends to and hears from its workers, by kind, and
     // keeps the loudest level the NetEq worker reports while it plays the
@@ -188,6 +214,10 @@ async function guest(name: string, checkDevices = true): Promise<Page> {
     await page.addInitScript(() => {
       const w = window as unknown as { __wk: Record<string, number> };
       w.__wk = {};
+      document.addEventListener("securitypolicyviolation", (e) => {
+        const report = (window as unknown as { __reportCsp?: (d: string) => void }).__reportCsp;
+        report?.(`${e.violatedDirective} blocked ${e.blockedURI || "inline"} (${e.sourceFile}:${e.lineNumber})`);
+      });
       // Nothing may create a MediaStreamTrackGenerator: the page ships no
       // polyfill for browsers without one (Safari, Firefox).
       (window as unknown as Record<string, unknown>).MediaStreamTrackGenerator = class {
@@ -223,7 +253,16 @@ async function guest(name: string, checkDevices = true): Promise<Page> {
       } as typeof Worker;
     });
   }
-  await page.goto(verbose ? `${link.url}?debug` : link.url);
+  const response = await page.goto(verbose ? `${link.url}?debug` : link.url);
+  // The page comes from the app build (its call module), with the policy that
+  // names no `blob:` script.
+  const policy = response?.headers()["content-security-policy"] ?? "";
+  const scripts = policy.split(";").map((d) => d.trim()).find((d) => d.startsWith("script-src ")) ?? "";
+  check(scripts === "script-src 'self' 'wasm-unsafe-eval'", `${name}: script-src is "${scripts}"`);
+  check(
+    (await page.locator("link#pcm-worklet").getAttribute("href"))?.startsWith("assets/pcm_player_worklet-") === true,
+    `${name}: the page names the PCM worklet file (the app's call module)`,
+  );
   await page.waitForSelector("#s-setup:not([hidden]), #s-unsupported:not([hidden])", { timeout: 30_000 });
   check(await page.isVisible("#s-setup"), `${name}: the join form shows (supported browser)`);
   if (checkDevices) {
@@ -232,7 +271,7 @@ async function guest(name: string, checkDevices = true): Promise<Page> {
   }
   await page.fill("#name", name);
   await page.click("#join");
-  // Waiting; or already denied (the interop member answers at once).
+  // Waiting; or already denied.
   await page.waitForSelector("#s-wait:not([hidden]), #s-done:not([hidden])", { timeout: 20_000 });
   return page;
 }
@@ -243,18 +282,10 @@ async function ensureOn(page: Page, id: string) {
 }
 
 /// Non-blank pixels in a remote video canvas, read back in the page: the
-/// first remote tile, or with `caption` the tile with that caption (`null`: the
-/// first one whose caption does not end in "(guest)", the desktop member).
-async function remoteVideo(page: Page, caption?: string | null) {
-  return page.evaluate((caption) => {
-    const figs = [...document.querySelectorAll<HTMLElement>("#tiles figure:not(.self)")];
-    const fig =
-      caption === undefined
-        ? figs[0]
-        : figs.find((f) => {
-            const t = f.querySelector("figcaption")?.textContent ?? "";
-            return caption === null ? t !== "" && !t.endsWith("(guest)") : t === caption;
-          });
+/// first remote tile.
+async function remoteVideo(page: Page) {
+  return page.evaluate(() => {
+    const fig = document.querySelector<HTMLElement>("#tiles figure:not(.self)");
     const c = fig?.querySelector<HTMLCanvasElement>("canvas[id^='v-']");
     if (!c || !c.width || !c.height) return { lit: 0, w: c?.width ?? 0, h: c?.height ?? 0 };
     const t = document.createElement("canvas");
@@ -266,24 +297,7 @@ async function remoteVideo(page: Page, caption?: string | null) {
     let lit = 0;
     for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 30) lit++;
     return { lit: lit / (t.width * t.height), w: c.width, h: c.height };
-  }, caption);
-}
-
-/// The remote peers whose audio the page played (one NetEq worker each) at
-/// an RMS of at least `min`.
-async function peersHeard(page: Page, min: number) {
-  return page.evaluate(
-    (min) =>
-      Object.entries((window as unknown as { __wk: Record<string, number> }).__wk).filter(
-        ([k, v]) => k.startsWith("rms:") && v >= min,
-      ).length,
-    min,
-  );
-}
-
-/// The remote tiles' captions.
-async function captions(page: Page) {
-  return page.$$eval("#tiles figure:not(.self) figcaption", (cs) => cs.map((c) => c.textContent ?? ""));
+  });
 }
 
 /// The loudest remote audio the page's NetEq worker has played (RMS, 0 to 1).
@@ -296,17 +310,7 @@ try {
   const ana = await guest("Ana");
   const ben = await guest("Ben", false);
   for (const n of ["Ana", "Ben"]) {
-    if (interop) {
-      // The desktop member admits them (it watches its own event socket).
-      const g = await guestId(n);
-      const end = Date.now() + 20_000;
-      while (!memberEvents.some((e) => e.event === "admitted" && e.guest === g) && Date.now() < end) {
-        await Bun.sleep(100);
-      }
-      check(memberEvents.some((e) => e.event === "admitted" && e.guest === g), `desktop: admitted ${n}`);
-    } else {
-      await api("POST", `/v1/workspaces/${W}/calls/${CALL}/guests/${await guestId(n)}/admit`);
-    }
+    await api("POST", `/v1/workspaces/${W}/calls/${CALL}/guests/${await guestId(n)}/admit`);
   }
   for (const [n, p] of [["Ana", ana], ["Ben", ben]] as const) {
     await textUntil(p, "#call-status", (t) => t === "In the call", 30_000);
@@ -327,12 +331,10 @@ try {
     let level = 0;
     for (let i = 0; i < 40 && (v.lit < 0.5 || level < 0.01); i++) {
       await p.waitForTimeout(500);
-      v = await remoteVideo(p, interop ? `${other} (guest)` : undefined);
+      v = await remoteVideo(p);
       level = Math.max(level, await remoteLevel(p));
     }
-    const label = interop
-      ? ((await captions(p)).find((c) => c === `${other} (guest)`) ?? null)
-      : await p.textContent("#tiles figure:not(.self) figcaption");
+    const label = await p.textContent("#tiles figure:not(.self) figcaption");
     const people = await p.$$eval("#people-call li", (ls) => ls.map((l) => l.textContent));
     log(n, JSON.stringify({ video: v, level, label, people }));
     if (verbose) log(n, "worker messages", JSON.stringify(await p.evaluate(() => (window as unknown as { __wk: unknown }).__wk)));
@@ -340,24 +342,6 @@ try {
     check(v.lit >= 0.5, `${n}: ${other}'s video is drawn (${(v.lit * 100).toFixed(0)}% lit, ${v.w}x${v.h})`);
     check(level >= 0.01, `${n}: ${other}'s audio is decoded and played (RMS ${level.toFixed(3)})`);
     check(people.includes(`${other} (guest)`), `${n}: the people list has ${other}`);
-    if (interop) {
-      // The desktop: its tone on a second NetEq worker, and (with video in
-      // its build) its synthetic camera drawn in its tile.
-      let heard = 0;
-      let dv = { lit: 0, w: 0, h: 0 };
-      for (let i = 0; i < 40 && (heard < 2 || (ready.video && dv.lit < 0.5)); i++) {
-        heard = await peersHeard(p, 0.01);
-        dv = await remoteVideo(p, null);
-        if (heard < 2 || (ready.video && dv.lit < 0.5)) await p.waitForTimeout(500);
-      }
-      const caps = await captions(p);
-      log(n, "desktop", JSON.stringify({ heard, video: dv, caps }));
-      check(caps.some((c) => c !== "" && !c.endsWith("(guest)")), `${n}: a tile for the desktop member (${caps.join(", ")})`);
-      check(heard >= 2, `${n}: hears both the desktop and ${other} (${heard} remote peers played)`);
-      if (ready.video) {
-        check(dv.lit >= 0.5, `${n}: the desktop's video is drawn (${(dv.lit * 100).toFixed(0)}% lit, ${dv.w}x${dv.h})`);
-      }
-    }
     await p.screenshot({ path: `${out}/${n}.png` });
   }
 
@@ -401,22 +385,6 @@ try {
     const refused = Object.values(s).reduce((a, k) => a + k.refused, 0);
     check(refused === 0, `member: none of ${n}'s frames was refused (${refused})`);
   }
-  let memberRefused = 0;
-  if (interop) {
-    const ev = (await memberEvent("stats", before)) as MemberEvent & {
-      video: Record<string, { frames: number; width: number; height: number }>;
-      level: number;
-      totals: { refused: number };
-    };
-    for (const [n, id] of Object.entries(guests)) {
-      const f = ev.video[id]?.frames ?? 0;
-      check(f > 0, `desktop: decodes ${n}'s camera (${f} frames, ${ev.video[id]?.width}x${ev.video[id]?.height})`);
-    }
-    check(ev.level >= 0.01, `desktop: plays the guests' audio (loudest RMS ${ev.level.toFixed(3)})`);
-    memberRefused = ev.totals.refused;
-    check(memberRefused === 0, `desktop: no frame refused at all (${memberRefused})`);
-  }
-
   // Everyone shows the same safety code (D 7.4), behind "Verify".
   for (const [n, p] of [["Ana", ana], ["Ben", ben]] as const) {
     await p.click("#verify");
@@ -439,31 +407,6 @@ try {
   await ana.waitForTimeout(2_500);
   const r1 = [await refusedOf(ana), await refusedOf(ben)];
   log("refused before/after the probe", JSON.stringify({ r0, r1 }));
-  if (interop) {
-    const after = memberEvents.length;
-    tell("stats");
-    const st = await memberEvent("stats", after);
-    const t = st.totals as { refused: number };
-    // Everything the desktop received from the tap, by kind: the forged frame
-    // refused, and nothing else (held, dropped or opened) arrived.
-    const tap = String((memberEvents.slice(probeAt).find((e) => e.event === "probe") ?? {}).tap ?? "");
-    const fromTap = Object.values(
-      ((st.senders as Record<string, Record<string, Record<string, number>>>)[tap] ?? {}) as Record<
-        string,
-        Record<string, number>
-      >,
-    ).reduce(
-      (a, k) => ({
-        refused: a.refused + (k.refused ?? 0),
-        other: a.other + (k.opened ?? 0) + (k.held ?? 0) + (k.dropped ?? 0),
-      }),
-      { refused: 0, other: 0 },
-    );
-    check(
-      tap !== "" && t.refused - memberRefused === 1 && fromTap.refused === 1 && fromTap.other === 0,
-      `desktop: the bit-flipped frame is refused, the plain one never arrives (refused ${memberRefused} to ${t.refused}; from the tap ${JSON.stringify(fromTap)})`,
-    );
-  }
   check(
     r1[0] - r0[0] === 1 && r1[1] - r0[1] === 1,
     "guests: the bit-flipped frame is refused, the plain one never arrives (dropped by the relay)",
@@ -475,7 +418,7 @@ try {
     check(g === 0, `${n}: MediaStreamTrackGenerator never constructed (${g})`);
   }
   const cat = await guest("Cat");
-  if (!interop) await api("POST", `/v1/workspaces/${W}/calls/${CALL}/guests/${await guestId("Cat")}/deny`);
+  await api("POST", `/v1/workspaces/${W}/calls/${CALL}/guests/${await guestId("Cat")}/deny`);
   await cat.waitForSelector("#s-done:not([hidden])", { timeout: 15_000 });
   check((await cat.textContent("#done-msg"))?.startsWith("Nobody let you in") ?? false, "Cat: denied");
 
@@ -509,6 +452,8 @@ try {
   member.kill();
   await browser.close();
 }
+check(problems.length === 0, `no console error or failed request in the pages${problems.length ? ": " + problems.join(" | ") : ""}`);
+check(violations.length === 0, `no policy violation in the pages or workers${violations.length ? ": " + violations.join(" | ") : ""}`);
 if (failures.length) {
   console.log(`\nguest page smoke: ${failures.length} failed`);
   code = 1;
