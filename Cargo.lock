@@ -10800,6 +10800,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "store_indexeddb"
+version = "0.0.7"
+dependencies = [
+ "domain",
+ "futures",
+ "js-sys",
+ "send_wrapper",
+ "settings",
+ "store",
+ "store_indexeddb",
+ "store_rows",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
+]
+
+[[package]]
 name = "store_rows"
 version = "0.0.7"
 dependencies = [

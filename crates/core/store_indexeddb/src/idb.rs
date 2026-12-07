@@ -1,0 +1,328 @@
+//! The calls into IndexedDB: opening and upgrading, one future per request,
+//! one future per cursor walk, one per transaction. Everything decided without
+//! a browser is in the other modules; this file moves requests and results.
+
+use std::cell::RefCell;
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context, Poll};
+
+use futures::channel::oneshot;
+use store::StoreError;
+use wasm_bindgen::prelude::*;
+use web_sys::{
+    DomException, Event, IdbCursor, IdbDatabase, IdbFactory, IdbObjectStore, IdbOpenDbRequest,
+    IdbRequest, IdbTransaction, IdbTransactionMode, IdbVersionChangeEvent,
+};
+
+use crate::schema::{Step, Upgrade};
+
+/// A browser error as a [`StoreError`], without the browser's message text (it
+/// can quote keys and values). A full quota is [`StoreError::Limit`], so a
+/// caller can fall back to another store; a database newer than this build is
+/// a migration error.
+pub fn map_js_error(e: &JsValue) -> StoreError {
+    let name = e
+        .dyn_ref::<DomException>()
+        .map(DomException::name)
+        .unwrap_or_default();
+    map_name(&name)
+}
+
+fn map_name(name: &str) -> StoreError {
+    match name {
+        "QuotaExceededError" => StoreError::Limit("browser storage quota exceeded"),
+        "VersionError" => StoreError::Migration("database is newer than this build".to_string()),
+        // The connection is closing or closed (the database was deleted or
+        // upgraded by another tab).
+        "InvalidStateError" => StoreError::Closed,
+        "" => StoreError::Other("indexeddb: error".to_string()),
+        other => StoreError::Other(format!("indexeddb: {other}")),
+    }
+}
+
+fn error_of(req: &IdbRequest) -> StoreError {
+    match req.error() {
+        Ok(Some(e)) => map_name(&e.name()),
+        _ => StoreError::Other("indexeddb: error".to_string()),
+    }
+}
+
+type Sender<T> = Rc<RefCell<Option<oneshot::Sender<Result<T, StoreError>>>>>;
+
+fn send<T>(tx: &Sender<T>, v: Result<T, StoreError>) {
+    if let Some(s) = tx.borrow_mut().take() {
+        let _ = s.send(v);
+    }
+}
+
+/// The result of one request.
+pub struct Req {
+    rx: oneshot::Receiver<Result<JsValue, StoreError>>,
+    req: IdbRequest,
+    _ok: Closure<dyn FnMut(Event)>,
+    _err: Closure<dyn FnMut(Event)>,
+}
+
+impl Future for Req {
+    type Output = Result<JsValue, StoreError>;
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.rx)
+            .poll(cx)
+            .map(|r| r.unwrap_or(Err(StoreError::Closed)))
+    }
+}
+
+impl Drop for Req {
+    fn drop(&mut self) {
+        self.req.set_onsuccess(None);
+        self.req.set_onerror(None);
+    }
+}
+
+/// Waits for `req`. Call it right after issuing the request.
+pub fn request(req: Result<IdbRequest, JsValue>) -> Result<Req, StoreError> {
+    let req = req.map_err(|e| map_js_error(&e))?;
+    let (s, rx) = oneshot::channel();
+    let s: Sender<JsValue> = Rc::new(RefCell::new(Some(s)));
+    let ok = {
+        let (s, r) = (s.clone(), req.clone());
+        Closure::<dyn FnMut(Event)>::new(move |_| {
+            send(&s, r.result().map_err(|e| map_js_error(&e)))
+        })
+    };
+    let err = {
+        let (s, r) = (s.clone(), req.clone());
+        Closure::<dyn FnMut(Event)>::new(move |_| send(&s, Err(error_of(&r))))
+    };
+    req.set_onsuccess(Some(ok.as_ref().unchecked_ref()));
+    req.set_onerror(Some(err.as_ref().unchecked_ref()));
+    Ok(Req {
+        rx,
+        req,
+        _ok: ok,
+        _err: err,
+    })
+}
+
+/// What a cursor walk does with the row under the cursor.
+pub enum Visit<T> {
+    Item(T),
+    Skip,
+    Stop,
+}
+
+/// The rows of one cursor walk.
+pub struct Scan<T> {
+    rx: oneshot::Receiver<Result<Vec<T>, StoreError>>,
+    req: IdbRequest,
+    _ok: Closure<dyn FnMut(Event)>,
+    _err: Closure<dyn FnMut(Event)>,
+}
+
+impl<T> Future for Scan<T> {
+    type Output = Result<Vec<T>, StoreError>;
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.rx)
+            .poll(cx)
+            .map(|r| r.unwrap_or(Err(StoreError::Closed)))
+    }
+}
+
+impl<T> Drop for Scan<T> {
+    fn drop(&mut self) {
+        self.req.set_onsuccess(None);
+        self.req.set_onerror(None);
+    }
+}
+
+/// Walks the cursor `req` opened, one callback per row on a single handler (no
+/// await per row), keeping the items `visit` returns until `limit` of them or
+/// the end of the range. `visit` may stop early.
+pub fn scan<T: 'static>(
+    req: Result<IdbRequest, JsValue>,
+    limit: usize,
+    mut visit: impl FnMut(&IdbCursor) -> Result<Visit<T>, StoreError> + 'static,
+) -> Result<Scan<T>, StoreError> {
+    let req = req.map_err(|e| map_js_error(&e))?;
+    let (s, rx) = oneshot::channel();
+    let s: Sender<Vec<T>> = Rc::new(RefCell::new(Some(s)));
+    let out: Rc<RefCell<Vec<T>>> = Rc::default();
+    let ok = {
+        let (s, r, out) = (s.clone(), req.clone(), out.clone());
+        Closure::<dyn FnMut(Event)>::new(move |_| {
+            let finish = |v: Result<(), StoreError>| {
+                send(&s, v.map(|()| std::mem::take(&mut *out.borrow_mut())));
+            };
+            let cursor = match r.result() {
+                Ok(c) if !c.is_null() && !c.is_undefined() => c.unchecked_into::<IdbCursor>(),
+                Ok(_) => return finish(Ok(())),
+                Err(e) => return finish(Err(map_js_error(&e))),
+            };
+            match visit(&cursor) {
+                Ok(Visit::Item(t)) => {
+                    out.borrow_mut().push(t);
+                    if out.borrow().len() >= limit {
+                        return finish(Ok(()));
+                    }
+                }
+                Ok(Visit::Skip) => {}
+                Ok(Visit::Stop) => return finish(Ok(())),
+                Err(e) => return finish(Err(e)),
+            }
+            if let Err(e) = cursor.continue_() {
+                finish(Err(map_js_error(&e)));
+            }
+        })
+    };
+    let err = {
+        let (s, r) = (s.clone(), req.clone());
+        Closure::<dyn FnMut(Event)>::new(move |_| send(&s, Err(error_of(&r))))
+    };
+    req.set_onsuccess(Some(ok.as_ref().unchecked_ref()));
+    req.set_onerror(Some(err.as_ref().unchecked_ref()));
+    Ok(Scan {
+        rx,
+        req,
+        _ok: ok,
+        _err: err,
+    })
+}
+
+/// A transaction and the future of its end.
+pub struct Tx {
+    pub tx: IdbTransaction,
+    rx: oneshot::Receiver<Result<(), StoreError>>,
+    _complete: Closure<dyn FnMut(Event)>,
+    _abort: Closure<dyn FnMut(Event)>,
+}
+
+impl Tx {
+    pub fn store(&self, name: &str) -> Result<IdbObjectStore, StoreError> {
+        self.tx.object_store(name).map_err(|e| map_js_error(&e))
+    }
+
+    /// Resolves when the transaction has committed (or failed). Await it last:
+    /// a write is durable only then.
+    pub async fn finish(self) -> Result<(), StoreError> {
+        let r = self.rx.await.unwrap_or(Err(StoreError::Closed));
+        self.tx.set_oncomplete(None);
+        self.tx.set_onabort(None);
+        r
+    }
+}
+
+/// Opens one transaction over `stores`.
+pub fn begin(db: &IdbDatabase, stores: &[&str], write: bool) -> Result<Tx, StoreError> {
+    let names: js_sys::Array = stores.iter().map(|s| JsValue::from_str(s)).collect();
+    let mode = if write {
+        IdbTransactionMode::Readwrite
+    } else {
+        IdbTransactionMode::Readonly
+    };
+    let tx = db
+        .transaction_with_str_sequence_and_mode(&names, mode)
+        .map_err(|e| map_js_error(&e))?;
+    let (s, rx) = oneshot::channel();
+    let s: Sender<()> = Rc::new(RefCell::new(Some(s)));
+    let complete = {
+        let s = s.clone();
+        Closure::<dyn FnMut(Event)>::new(move |_| send(&s, Ok(())))
+    };
+    let abort = {
+        let (s, tx) = (s.clone(), tx.clone());
+        Closure::<dyn FnMut(Event)>::new(move |_| {
+            let e = match tx.error() {
+                Some(e) => map_name(&e.name()),
+                // Aborted without an error: by the code that began it.
+                None => StoreError::Other("indexeddb: aborted".to_string()),
+            };
+            send(&s, Err(e));
+        })
+    };
+    tx.set_oncomplete(Some(complete.as_ref().unchecked_ref()));
+    tx.set_onabort(Some(abort.as_ref().unchecked_ref()));
+    Ok(Tx {
+        tx,
+        rx,
+        _complete: complete,
+        _abort: abort,
+    })
+}
+
+pub fn factory() -> Result<IdbFactory, StoreError> {
+    js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("indexedDB"))
+        .ok()
+        .and_then(|f| f.dyn_into::<IdbFactory>().ok())
+        .ok_or_else(|| StoreError::Other("indexeddb unavailable".to_string()))
+}
+
+/// An open connection. Dropping it closes it.
+pub struct Conn {
+    pub db: IdbDatabase,
+    _on_change: Closure<dyn FnMut(Event)>,
+}
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        self.db.set_onversionchange(None);
+        self.db.close();
+    }
+}
+
+/// Opens `name` at the version of `steps`, running the steps from the stored
+/// version on when it is older. A database newer than `steps` is refused.
+pub async fn open(name: &str, steps: &'static [Step]) -> Result<Conn, StoreError> {
+    let version =
+        u32::try_from(steps.len()).map_err(|_| StoreError::Other("too many steps".into()))?;
+    let open: IdbOpenDbRequest = factory()?
+        .open_with_u32(name, version)
+        .map_err(|e| map_js_error(&e))?;
+    let failed: Rc<RefCell<Option<StoreError>>> = Rc::default();
+    let upgrade = {
+        let (open, failed) = (open.clone(), failed.clone());
+        Closure::<dyn FnMut(IdbVersionChangeEvent)>::new(move |ev: IdbVersionChangeEvent| {
+            let (Ok(db), Some(tx)) = (open.result(), open.transaction()) else {
+                return;
+            };
+            let db: IdbDatabase = db.unchecked_into();
+            let from = ev.old_version() as usize;
+            let up = Upgrade { db: &db, tx: &tx };
+            for step in &steps[from.min(steps.len())..] {
+                if let Err(e) = step(&up) {
+                    *failed.borrow_mut() = Some(e);
+                    // Aborting the upgrade leaves the database as it was.
+                    let _ = tx.abort();
+                    return;
+                }
+            }
+        })
+    };
+    open.set_onupgradeneeded(Some(upgrade.as_ref().unchecked_ref()));
+    let result = request(Ok(open.clone().into()))?.await;
+    open.set_onupgradeneeded(None);
+    drop(upgrade);
+    let db = match result {
+        Ok(db) => db.unchecked_into::<IdbDatabase>(),
+        Err(e) => return Err(failed.borrow_mut().take().unwrap_or(e)),
+    };
+    // Another tab upgrading or deleting the database must not wait for this
+    // connection: close it; later operations answer `Closed`.
+    let d = db.clone();
+    let on_change = Closure::<dyn FnMut(Event)>::new(move |_| d.close());
+    db.set_onversionchange(Some(on_change.as_ref().unchecked_ref()));
+    Ok(Conn {
+        db,
+        _on_change: on_change,
+    })
+}
+
+/// Deletes the database `name`, waiting for the other connections to close.
+pub async fn delete(name: &str) -> Result<(), StoreError> {
+    let req: IdbRequest = factory()?
+        .delete_database(name)
+        .map_err(|e| map_js_error(&e))?
+        .into();
+    request(Ok(req))?.await.map(drop)
+}

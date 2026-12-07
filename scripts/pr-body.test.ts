@@ -198,6 +198,7 @@ describe("performance evidence", () => {
   test("classifies hot paths", () => {
     expect(isHotPath("crates/core/domain/src/reducer.rs")).toBe(true);
     expect(isHotPath("crates/core/store_rows/src/lib.rs")).toBe(true);
+    expect(isHotPath("crates/core/store_indexeddb/src/lib.rs")).toBe(true);
     expect(isHotPath("apps/desktop/tests/perf_budget.toml")).toBe(true);
     expect(isHotPath("crates/providers/slack/realtime/src/conn.rs")).toBe(
       true,

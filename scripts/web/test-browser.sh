@@ -26,7 +26,8 @@ case $CARGO_TARGET_DIR in /*) ;; *) CARGO_TARGET_DIR=$repo/$CARGO_TARGET_DIR ;; 
 export CARGO_TARGET_DIR
 
 # `crate[ extra cargo test flags]`, one cargo test per entry.
-specs='native_web --test it'
+specs='native_web --test it
+store_indexeddb --test it'
 
 say() { printf 'web-test: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
