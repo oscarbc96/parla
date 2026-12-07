@@ -645,7 +645,7 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// main window's 12 by 8.
     outer_pad: Option<(gpui::Pixels, gpui::Pixels, gpui::Pixels, gpui::Pixels)>,
     broadcast: bool,
-    upload_dir: std::path::PathBuf,
+    upload_dir: Option<std::path::PathBuf>,
     notice: Option<Notice>,
     /// The open `@`, `#` or `:` picker.
     popup: Option<Popup>,
@@ -879,7 +879,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Where pasted images are written before they are uploaded.
     pub fn set_upload_dir(&mut self, dir: std::path::PathBuf) {
-        self.upload_dir = dir;
+        self.upload_dir = Some(dir);
     }
 
     /// Why the last attach was refused, if it was, in the active language.
@@ -942,7 +942,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if self.session.read(cx).read_only() {
             return;
         }
-        match crate::upload::write_pasted_image(&self.upload_dir, img) {
+        let Some(dir) = self.upload_dir.as_deref() else {
+            // No filesystem here (the browser app): pasted images wait for a
+            // bytes source.
+            return;
+        };
+        match crate::upload::write_pasted_image(dir, img) {
             Ok(p) => self.attach_paths(vec![p], cx),
             Err(e) => {
                 self.notice = Some(Notice::PasteFailed(e.to_string()));

@@ -521,3 +521,22 @@ fn upload_chips_match_the_board(cx: &mut TestAppContext) {
     assert_eq!(badge.size.width, themes::metrics::LAYOUT_FILE_BADGE_WIDTH);
     assert_eq!(badge.size.height, themes::metrics::LAYOUT_FILE_BADGE_HEIGHT);
 }
+
+#[test]
+fn the_uploads_folder_never_asks_for_a_temp_dir_it_does_not_have() {
+    use std::path::PathBuf;
+    // The browser app: no cache folder and no temp folder, so no folder and
+    // no call that would panic there.
+    assert_eq!(components::upload::uploads_dir_in(None, None), None);
+    let cache = Some(PathBuf::from("/c"));
+    let boom: &dyn Fn() -> PathBuf = &|| panic!("temp_dir is only the fallback");
+    assert_eq!(
+        components::upload::uploads_dir_in(cache, Some(boom)),
+        Some(PathBuf::from("/c/parla/uploads"))
+    );
+    let temp: &dyn Fn() -> PathBuf = &|| PathBuf::from("/t");
+    assert_eq!(
+        components::upload::uploads_dir_in(None, Some(temp)),
+        Some(PathBuf::from("/t/parla/uploads"))
+    );
+}

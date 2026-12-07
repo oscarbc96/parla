@@ -161,7 +161,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.recorder.state = RecorderState::Failed(RecorderFailure::Unsupported);
             return;
         };
-        if std::fs::create_dir_all(&self.upload_dir).is_err() {
+        // No uploads folder (the browser app): there is nowhere to record to.
+        let Some(dir) = self.upload_dir.clone() else {
+            self.recorder.state = RecorderState::Failed(RecorderFailure::Unsupported);
+            return;
+        };
+        if std::fs::create_dir_all(&dir).is_err() {
             self.recorder.state = RecorderState::Failed(RecorderFailure::Write);
             return;
         }
@@ -175,7 +180,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.recorder.generation += 1;
         let generation = self.recorder.generation;
         let (events, rx) = recorder_channel();
-        self.recorder.capture = Some(backend.0.start(clip_path(&self.upload_dir), events, cx));
+        self.recorder.capture = Some(backend.0.start(clip_path(&dir), events, cx));
         let mut levels = rx.level;
         let done = rx.done;
         self.recorder.tasks = vec![
