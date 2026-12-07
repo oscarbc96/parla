@@ -1,43 +1,46 @@
 //! Calls (S 8.6.7, 8.6.10): the guest join page at
-//! `<public_url>/call/<code>`, its assets, its headers, and guest links
-//! being off when the server has no page.
+//! `<public_url>/call/<code>` (the call module of the browser bundle), its
+//! assets, its headers, and guest links being off when the server has no
+//! bundle with a call module (a build without the `web-client` feature).
 
 mod common;
 
 use std::sync::Arc;
 
 use common::http::{Client, Opts, Resp, TestServer};
-use parla_server::guest_page::GuestPage;
 use parla_server::media::{RelayConfig, WtConfig};
+use parla_server::web_client::WebClient;
 use serde_json::json;
 
 /// A code of the shape the server makes (128 bits in base64url).
 const CODE: &str = "AbCdEfGhIjKlMnOpQrStUv";
 const INDEX: &str = "<!doctype html><title></title><script type=\"module\" src=\"assets/main-0123456789abcdef.js\"></script>";
 
-/// A small stand-in for the built bundle.
-fn page() -> Arc<GuestPage> {
+/// A small stand-in for the built bundle: an app page and its call module
+/// (`dist/call`).
+fn page() -> Arc<WebClient> {
     Arc::new(
-        GuestPage::from_files(vec![
-            ("index.html".to_owned(), INDEX.as_bytes().to_vec()),
+        WebClient::from_files(vec![
+            ("index.html".to_owned(), b"<!doctype html>app".to_vec()),
+            ("call/index.html".to_owned(), INDEX.as_bytes().to_vec()),
             (
-                "assets/main-0123456789abcdef.js".to_owned(),
+                "call/assets/main-0123456789abcdef.js".to_owned(),
                 b"import init from './x.js';".to_vec(),
             ),
             (
-                "assets/parla_guest_page_bg-0123456789abcdef.wasm".to_owned(),
+                "call/assets/parla_web_call_bg-0123456789abcdef.wasm".to_owned(),
                 b"\0asm\x01\0\0\0".to_vec(),
             ),
             (
-                "assets/style-0123456789abcdef.css".to_owned(),
+                "call/assets/style-0123456789abcdef.css".to_owned(),
                 b"body{}".to_vec(),
             ),
             (
-                "root/mic_encoder_worklet.js".to_owned(),
+                "call/root/mic_encoder_worklet.js".to_owned(),
                 b"class W{}".to_vec(),
             ),
             (
-                "root/mic_encoder_bg.wasm".to_owned(),
+                "call/root/mic_encoder_bg.wasm".to_owned(),
                 b"\0asm\x01\0\0\0".to_vec(),
             ),
         ])
@@ -51,9 +54,7 @@ fn with_page(prefix: &str) -> Opts {
         prefix: prefix.to_owned(),
         tweak: Box::new(move |cfg| {
             cfg.relay = Some(RelayConfig::default());
-            cfg.guest_page = Some(p);
-            // The standalone page, not the call module of a local bundle.
-            cfg.web_client = None;
+            cfg.web_client = Some(p);
         }),
     }
 }
@@ -62,7 +63,6 @@ fn without_page() -> Opts {
     Opts {
         tweak: Box::new(|cfg| {
             cfg.relay = Some(RelayConfig::default());
-            cfg.guest_page = None;
             cfg.web_client = None;
         }),
         ..Opts::default()
@@ -165,8 +165,7 @@ async fn call_connect_src(url: &str) -> (TestServer, String) {
                 }),
                 ..RelayConfig::default()
             });
-            cfg.guest_page = Some(p);
-            cfg.web_client = None;
+            cfg.web_client = Some(p);
         }),
         ..Opts::default()
     })
@@ -216,7 +215,7 @@ async fn hashed_assets_are_immutable_and_root_files_revalidate() {
     assert!(header(&r, "content-security-policy").contains("default-src 'none'"));
     assert!(r.headers.get("set-cookie").is_none());
     let r = anon
-        .get("/call/assets/parla_guest_page_bg-0123456789abcdef.wasm")
+        .get("/call/assets/parla_web_call_bg-0123456789abcdef.wasm")
         .await;
     r.expect(200);
     assert_eq!(header(&r, "content-type"), "application/wasm");
@@ -285,6 +284,12 @@ async fn without_a_page_guest_links_are_off() {
         String::from_utf8_lossy(&r.body)
     );
     anon.get("/mic_encoder_bg.wasm").await.expect(404);
+    // The way the app's address answers without a bundle: a hardened 404
+    // (frame-ancestors 'none'), never a page that cannot work.
+    assert!(header(&r, "content-security-policy").contains("frame-ancestors 'none'"));
+    let app = anon.get("/app/").await;
+    app.expect(404);
+    assert!(header(&app, "content-security-policy").contains("frame-ancestors 'none'"));
 
     // Links cannot be made, and guest entry is unsupported.
     let g = a.conversation("general").await;
@@ -303,11 +308,15 @@ async fn without_a_page_guest_links_are_off() {
     .expect(422);
 }
 
-/// With the feature, the server carries the built bundle: its page names
-/// its assets, and every one of them is served.
-#[cfg(feature = "guest-page")]
+/// With the feature, the server carries the built bundle (`mise run
+/// web:build`; the test is a no-op while there is none, or none with a call
+/// module): its call page names its assets, and every one of them is served.
+#[cfg(feature = "web-client")]
 #[tokio::test]
 async fn the_embedded_bundle_is_served_whole() {
+    if WebClient::embedded().is_none_or(|c| c.call_page().is_none()) {
+        return;
+    }
     let srv = TestServer::start_with(Opts {
         tweak: Box::new(|cfg| cfg.relay = Some(RelayConfig::default())),
         ..Opts::default()
@@ -353,7 +362,7 @@ async fn the_page_is_isolated_from_what_it_opens() {
     assert_eq!(header(&r, "cross-origin-embedder-policy"), "require-corp");
     for path in [
         "/call/assets/main-0123456789abcdef.js",
-        "/call/assets/parla_guest_page_bg-0123456789abcdef.wasm",
+        "/call/assets/parla_web_call_bg-0123456789abcdef.wasm",
         "/mic_encoder_worklet.js",
         "/mic_encoder_bg.wasm",
     ] {

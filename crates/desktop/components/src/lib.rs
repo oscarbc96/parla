@@ -112,9 +112,9 @@ pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
-    CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl,
-    VideoButton, VideoButtons, VideoControl, VideoControls, VideoSide, call_bar_layout, call_title,
-    call_title_strip, elapsed_label,
+    CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, GuestLinkControl,
+    GuestLinkNote, MediaState, MuteControl, VideoButton, VideoButtons, VideoControl, VideoControls,
+    VideoSide, call_bar_layout, call_title, call_title_strip, elapsed_label,
 };
 pub use call_card::{CallAction, CallNode};
 pub use call_mini::{
@@ -155,8 +155,8 @@ pub use emoji_picker::{
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
 pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
 pub use header::{
-    ConversationTab, HeaderActions, HeaderInfo, NotifyMenuFn, PinsFn, TabFn, ToggleFn,
-    conversation_header, dm_presence, header_info, menu_anchor,
+    ConversationTab, HeaderAction, HeaderActions, HeaderInfo, NotifyMenuFn, PinsFn, TabFn,
+    ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
 };
 pub use huddle_bar::{
     BarView, HuddleAction, HuddleBar, HuddleSource, huddle_action,

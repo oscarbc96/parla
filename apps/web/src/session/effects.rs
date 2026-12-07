@@ -1,0 +1,187 @@
+//! Running the effects the reducer asks for, and the paged history.
+
+use super::*;
+
+impl WebSession {
+    pub(super) fn run_effect(&mut self, e: domain::Effect, cx: &mut Context<Self>) {
+        use domain::Effect;
+        match e {
+            Effect::FetchHistory {
+                conversation,
+                before,
+            } => self.fetch_history(conversation, before, cx),
+            Effect::CallSend {
+                conversation,
+                text,
+                id,
+            } => {
+                let p = self.provider.clone();
+                cx.spawn(async move |this, cx| {
+                    let r = p.send(&conversation, &text, None, id.clone()).await;
+                    this.update(cx, |s, cx| {
+                        s.apply(
+                            Input::SendFinished {
+                                conversation,
+                                id,
+                                result: r,
+                            },
+                            cx,
+                        )
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            // The outbox's one-shot retry after a network failure while the
+            // socket is up; a drop is retried by the next `Connected`.
+            Effect::RetryOutbox { after_secs } => {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(u64::from(after_secs)))
+                        .await;
+                    this.update(cx, |s, cx| s.apply(Input::OutboxRetry, cx))
+                        .ok();
+                })
+                .detach();
+            }
+            Effect::MarkRead { conversation, ts } => {
+                let p = self.provider.clone();
+                cx.spawn(async move |_, _| {
+                    if let Err(e) = p.mark_read(&conversation, &ts).await {
+                        log::debug!("mark read failed: {e}");
+                    }
+                })
+                .detach();
+            }
+            Effect::StartRing(r) => {
+                // One one-shot at the ring's deadline; a stop drops it.
+                let (since, wait) = (r.since, domain::RING_TIMEOUT);
+                self.ring_timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(wait).await;
+                    this.update(cx, |s, cx| {
+                        s.ring_timer = None;
+                        s.apply(Input::RingTimeout { now: since + wait }, cx)
+                    })
+                    .ok();
+                }));
+            }
+            Effect::Call(domain::ProviderCall::DeclineHuddle { conversation, id }) => {
+                let p = self.provider.clone();
+                cx.spawn(async move |_, _| {
+                    if let Err(e) = p.decline_huddle(&conversation, &id).await {
+                        log::debug!("decline huddle failed: {e}");
+                    }
+                })
+                .detach();
+            }
+            Effect::StopRing { .. } => self.ring_timer = None,
+            Effect::Load(domain::Load::Huddles) => {
+                let p = self.provider.clone();
+                cx.spawn(async move |this, cx| {
+                    let r = p
+                        .huddles()
+                        .await
+                        .map(domain::Loaded::Huddles)
+                        .map_err(|e| (domain::Load::Huddles, e));
+                    this.update(cx, |s, cx| s.apply(Input::Loaded(r), cx)).ok();
+                })
+                .detach();
+            }
+            Effect::OpenHuddle { conversation } => self.open_call(conversation, false, cx),
+            // The rest has no view yet (persistence, threads, notifications).
+            _ => {}
+        }
+    }
+
+    pub(super) fn fetch_history(
+        &mut self,
+        c: ConversationId,
+        before: Option<MessageTs>,
+        cx: &mut Context<Self>,
+    ) {
+        let first = before.is_none();
+        if first {
+            if !self.history_pending.insert(c.clone()) {
+                return;
+            }
+            self.history_failed.remove(&c);
+            cx.notify();
+        }
+        let p = self.provider.clone();
+        cx.spawn(async move |this, cx| {
+            let r = p.history(&c, before, HISTORY_PAGE).await;
+            this.update(cx, |s, cx| {
+                s.loading_older.remove(&c);
+                if first {
+                    s.history_pending.remove(&c);
+                }
+                match r {
+                    Ok(page) => {
+                        s.history_failed.remove(&c);
+                        s.apply(
+                            Input::HistoryLoaded {
+                                conversation: c,
+                                page,
+                            },
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        log::warn!("history failed: {e}");
+                        if first {
+                            s.history_failed.insert(c.clone());
+                            s.apply(Input::HistoryFailed(c), cx);
+                        }
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Runs `f` on the session after the current update (a view calls the
+    /// source traits while it is being updated itself).
+    pub(super) fn defer_to(
+        &self,
+        cx: &mut App,
+        f: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    ) {
+        let this = self.this.clone();
+        cx.defer(move |cx| {
+            this.update(cx, f).ok();
+        });
+    }
+
+    pub(super) fn load_older_page(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        let Some(w) = self.state.windows.get(&c) else {
+            return;
+        };
+        if !w.has_more_before() || self.loading_older.contains(&c) {
+            return;
+        }
+        let Some(before) = w.messages().first().map(|m| m.id.ts.clone()) else {
+            return;
+        };
+        self.loading_older.insert(c.clone());
+        self.fetch_history(c, Some(before), cx);
+    }
+
+    pub(super) fn call<F>(&self, cx: &mut App, f: F)
+    where
+        F: FnOnce(
+                Arc<dyn ChatProvider>,
+            )
+                -> futures::future::BoxFuture<'static, Result<(), domain::ProviderError>>
+            + 'static,
+    {
+        let fut = f(self.provider.clone());
+        cx.spawn(async move |_| {
+            if let Err(e) = fut.await {
+                log::warn!("the server refused the change: {e}");
+            }
+        })
+        .detach();
+    }
+}

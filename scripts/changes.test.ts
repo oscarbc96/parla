@@ -27,13 +27,13 @@ describe("classify", () => {
       expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
     }
   });
-  test("server and guest-page changes run the server workflow only", () => {
-    for (const f of ["apps/server/src/main.rs", "crates/server/ext/src/lib.rs", "apps/server/guest-page/src/lib.rs"]) {
+  test("server changes run the server workflow only", () => {
+    for (const f of ["apps/server/src/main.rs", "crates/server/ext/src/lib.rs"]) {
       expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
     }
   });
-  test("a patch-only edit under either copy of the guest page patches runs the Rust tests and the repo tests", () => {
-    for (const f of ["apps/web/call/patches/0001-frame-crypto-hook.patch", "apps/server/guest-page/patches/0001-frame-crypto-hook.patch"]) {
+  test("a patch-only edit under the call module patches runs the Rust tests and the repo tests", () => {
+    for (const f of ["apps/web/call/patches/0001-frame-crypto-hook.patch"]) {
       expect(classify([f]).rust, f).toBe(true);
       expect(tasks([f]), f).toEqual(["test", "test:repo"]);
     }

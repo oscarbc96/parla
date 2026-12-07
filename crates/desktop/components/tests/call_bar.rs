@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use components::{
     CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, CallShortcut, CallShortcutKind,
-    DeviceMenu, HuddleAction, HuddleBar, HuddleSource, MediaState, MuteControl, VideoControl,
-    VideoControls, VideoSide,
+    DeviceMenu, GuestLinkControl, GuestLinkNote, HuddleAction, HuddleBar, HuddleSource, MediaState,
+    MuteControl, VideoControl, VideoControls, VideoSide,
 };
 use domain::test_support::{cid, member, uid};
 use domain::{ConversationId, Huddle, HuddleId, Member, UserId, WorkspaceState};
@@ -1007,4 +1007,77 @@ fn the_mini_window_shows_the_speaker_and_emits_the_bars_events(cx: &mut TestAppC
         vcx.run_until_parked();
         assert_eq!(events.lock().unwrap().last(), Some(&want), "{sel}");
     }
+}
+
+fn guest_link(enabled: bool, note: Option<(&str, bool)>) -> GuestLinkControl {
+    GuestLinkControl {
+        label: "Copy guest link".into(),
+        enabled,
+        note: note.map(|(text, failed)| GuestLinkNote {
+            text: text.to_string().into(),
+            failed,
+        }),
+    }
+}
+
+fn seen_events(
+    b: &Entity<CallBar>,
+    vcx: &mut gpui::VisualTestContext,
+) -> Arc<std::sync::Mutex<Vec<CallBarEvent>>> {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s = seen.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(b, move |_, e: &CallBarEvent, _| {
+            s.lock().unwrap().push(e.clone())
+        })
+        .detach();
+    });
+    seen
+}
+
+#[gpui::test]
+fn a_bar_without_a_guest_link_draws_neither_its_button_nor_its_note(cx: &mut TestAppContext) {
+    let (_b, vcx) = bar(cx, model());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar").is_some());
+    assert!(vcx.debug_bounds("call-bar-guest-link").is_none());
+    assert!(vcx.debug_bounds("call-bar-guest-link-status").is_none());
+}
+
+#[gpui::test]
+fn the_guest_link_button_and_its_note_are_part_of_the_bar(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, model());
+    let seen = seen_events(&b, vcx);
+    b.update(vcx, |b, cx| {
+        b.set_guest_link(Some(guest_link(true, Some(("Copied.", false)))), cx)
+    });
+    vcx.run_until_parked();
+    let bar_b = vcx.debug_bounds("call-bar-box").expect("the bar's box");
+    let btn = vcx.debug_bounds("call-bar-guest-link").expect("the button");
+    let note = vcx
+        .debug_bounds("call-bar-guest-link-status")
+        .expect("the note");
+    // Inside the bar's own box, the note under the controls.
+    assert!(bar_b.contains(&btn.center()) && bar_b.contains(&note.center()));
+    assert!(note.origin.y >= btn.origin.y + btn.size.height);
+    vcx.simulate_click(btn.center(), gpui::Modifiers::none());
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::GuestLink]);
+    // Dropping the control takes both away again.
+    b.update(vcx, |b, cx| b.set_guest_link(None, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-guest-link").is_none());
+    assert!(vcx.debug_bounds("call-bar-guest-link-status").is_none());
+}
+
+#[gpui::test]
+fn a_disabled_guest_link_button_does_not_click(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, model());
+    let seen = seen_events(&b, vcx);
+    b.update(vcx, |b, cx| {
+        b.set_guest_link(Some(guest_link(false, Some(("Making it...", false)))), cx)
+    });
+    vcx.run_until_parked();
+    let btn = vcx.debug_bounds("call-bar-guest-link").expect("the button");
+    vcx.simulate_click(btn.center(), gpui::Modifiers::none());
+    assert!(seen.lock().unwrap().is_empty());
 }

@@ -50,7 +50,7 @@ are never versioned at all.
   - `release-build.yml` on a `v*` tag (unchanged: build, sign, publish the
     app);
   - `release-server.yml` on a `server-v*` tag: check the version, build the
-    Linux server binaries (x86_64 and aarch64, `--features guest-page`
+    Linux server binaries (x86_64 and aarch64, `--features web-client`
     included as the release build), SHA256SUMS, SBOM, attestations, and
     publish the draft release with `--latest=false`;
   - `release-plugins.yml` on a `plugins-v*` tag: check the version, build and

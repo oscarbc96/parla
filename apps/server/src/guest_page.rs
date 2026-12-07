@@ -1,15 +1,15 @@
 //! The call guest join page (S 8.6.7, 8.6.10): `<public_url>/call/<code>`
-//! serves the browser bundle built by `mise run server:guest-page`
-//! (`apps/server/guest-page`), its hashed assets under `/call/assets/`, and the
-//! two files the upstream library fetches from fixed root paths.
+//! serves the call module of the browser bundle (`apps/web/call`, built into
+//! `apps/web/dist/call` by `mise run web:build`), its hashed assets under
+//! `/call/assets/`, and the two files the upstream library fetches from fixed
+//! root paths.
 //!
-//! The page of the browser bundle's call module (`web_client`, `call/`) is
-//! served when there is one; this standalone build is the fallback.
-//!
-//! The bundle is embedded with the cargo feature `guest-page`; an embedder
-//! (or a test) may hand its own to [`crate::Config::guest_page`]. Without a
-//! page, guest links are off: no `call_guests` capability, `422 unsupported`
-//! on the guest routes, and this address says the page is unavailable.
+//! The module is part of the bundle the cargo feature `web-client` embeds
+//! (see [`crate::web_client`]; an embedder or a test hands its own bundle to
+//! [`crate::Config::web_client`]). Without a call module, guest links are
+//! off: no `call_guests` capability, `422 unsupported` on the guest routes,
+//! and this address says the page is unavailable (a `404`, as the app's
+//! address answers without a bundle).
 //!
 //! The page talks to nothing but the guest routes, the media relay and its
 //! own assets: its Content-Security-Policy names those paths and not the
@@ -43,7 +43,8 @@ struct Asset {
     etag: HeaderValue,
 }
 
-/// A built join page: `index.html`, `assets/<name>` and `root/<name>`.
+/// The call module of a bundle: `index.html`, `assets/<name>` and `root/<name>`
+/// (the files of `apps/web/dist/call`).
 pub struct GuestPage {
     index: Bytes,
     assets: HashMap<String, Asset>,
@@ -87,7 +88,7 @@ fn asset(name: &str, body: Bytes) -> Result<Asset, String> {
 }
 
 impl GuestPage {
-    /// A page from its files, named as in `apps/server/guest-page/dist`.
+    /// A page from its files, named as in `apps/web/dist/call`.
     pub fn from_files(
         files: impl IntoIterator<Item = (String, impl Into<Bytes>)>,
     ) -> Result<Self, String> {
@@ -114,43 +115,14 @@ impl GuestPage {
             root,
         })
     }
-
-    /// The bundle built into this binary (feature `guest-page`).
-    #[cfg(feature = "guest-page")]
-    pub fn embedded() -> Option<Arc<Self>> {
-        static PAGE: std::sync::OnceLock<Arc<GuestPage>> = std::sync::OnceLock::new();
-        mod files {
-            include!(concat!(env!("OUT_DIR"), "/guest_page_files.rs"));
-        }
-        Some(
-            PAGE.get_or_init(|| {
-                let files = files::FILES
-                    .iter()
-                    .map(|(n, b)| ((*n).to_owned(), Bytes::from_static(b)));
-                Arc::new(GuestPage::from_files(files).expect("the embedded guest page is valid"))
-            })
-            .clone(),
-        )
-    }
-
-    /// Without the feature there is no page.
-    #[cfg(not(feature = "guest-page"))]
-    pub fn embedded() -> Option<Arc<Self>> {
-        None
-    }
 }
 
 /// The page, when guest links can work on this server: the built-in relay
-/// carries the media and a page is there to join with. The call module of the
-/// served browser bundle comes first; the standalone page is the fallback for
-/// a bundle without one.
+/// carries the media and a page is there to join with: the call module of the
+/// served browser bundle.
 pub fn available(st: &AppState) -> Option<&Arc<GuestPage>> {
     st.features.relay()?;
-    st.config
-        .web_client
-        .as_ref()
-        .and_then(|c| c.call_page())
-        .or(st.config.guest_page.as_ref())
+    st.config.web_client.as_ref().and_then(|c| c.call_page())
 }
 
 fn code_shape(code: &str) -> bool {

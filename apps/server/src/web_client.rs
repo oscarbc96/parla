@@ -13,8 +13,8 @@
 //! A bundle that also carries the call module (`call/index.html`,
 //! `call/assets/*`, `call/root/*`, built by `mise run web:build`) serves the
 //! guest join page from it: `<public_url>/call/<code>` and its files, through
-//! [`crate::guest_page`] (same policy, same routes). The call page never loads
-//! the app module. Without those files the guest page of `guest-page` serves.
+//! [`crate::guest_page`]. The call page never loads the app module. Without
+//! those files guest links are off.
 //!
 //! The page loads only its own scripts, styles and WebAssembly and talks only
 //! to this server (the API and its event socket): the policy names nothing

@@ -521,7 +521,8 @@ impl FakeProvider {
         }
     }
 
-    /// The role a relay join answers with (a webinar's attendee).
+    /// The role a relay join answers with (a webinar's attendee); any role
+    /// but a meeting's panelist makes the join a webinar's, with signals.
     pub fn set_relay_role(&self, role: crate::CallRole) {
         self.lock().relay_role = role;
     }
@@ -1838,7 +1839,9 @@ impl ChatProvider for FakeProvider {
                 reconnect_close_codes: Vec::new(),
                 e2ee: None,
                 role: g.relay_role,
-                signals: None,
+                // A role other than a meeting's is a webinar's: it has signals.
+                signals: (g.relay_role != crate::CallRole::Panelist)
+                    .then(|| crate::CallSignals(futures::stream::pending().boxed())),
             })
         });
         Box::pin(async move { r.await? })
@@ -2054,7 +2057,7 @@ impl ChatProvider for FakeProvider {
         call: &str,
     ) -> BoxFuture<'_, Result<String, ProviderError>> {
         let call = call.to_owned();
-        self.m3(self.caps.call_webinars, Op::Webinar, move |g| {
+        self.m3(self.caps.call_guests, Op::Webinar, move |g| {
             let url = format!("https://chat.example.test/call/{call}-guest");
             g.calls.push(Call::CallGuestLink(call));
             url

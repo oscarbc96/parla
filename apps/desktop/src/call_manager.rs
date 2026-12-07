@@ -2148,6 +2148,8 @@ impl CallManager {
             E::ToggleCamera => Self::toggle_camera(cx),
             E::ToggleScreen => Self::toggle_screen(cx),
             E::OpenChat => Self::open_chat(cx),
+            // Only the browser app offers a guest link.
+            E::GuestLink => {}
         }
     }
 

@@ -90,8 +90,8 @@ Nothing in the dependency tree is GPL-only, AGPL or SSPL: self_cell offers
 Apache-2.0 and r-efi offers MIT/Apache-2.0 alternatives, and Parla uses
 those.
 
-The browser app's call module (apps/web/call, and the guest page it was copied
-from) is built on videocall-rs by security-union
+The browser app's call module (apps/web/call, which also serves the server's guest
+call page) is built on videocall-rs by security-union
 (https://github.com/security-union/videocall-rs), revision
 8011b395d598a78c14efe791190aa906ae675c17 (tag videocall-client-v6.0.1): the
 videocall-client crate, patched by apps/web/call/patches (the frame encryption

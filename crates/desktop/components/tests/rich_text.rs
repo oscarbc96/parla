@@ -1470,3 +1470,64 @@ fn a_card_that_does_not_name_the_url_in_its_title_link_stays() {
     }])];
     assert_eq!(cards_drawn(vec![link_card(None, body)], &[U]), 1);
 }
+
+/// The webinar slot is one more header action beside the huddle one, and
+/// draws nothing where the host passes none (the desktop app passes none).
+#[gpui::test]
+fn the_header_webinar_action_sits_beside_the_huddle_action(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let l = log.clone();
+    let actions = components::HeaderActions {
+        huddle: Some(Rc::new(|_, _, _| {})),
+        webinar: Some(components::HeaderAction {
+            label: "Start a webinar".into(),
+            run: Rc::new(move |c, _, _| l.borrow_mut().push(format!("webinar:{}", c.0))),
+        }),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: src(),
+        conversation: domain::test_support::conv("C1", "general"),
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let huddle = cx.debug_bounds("header-huddle").expect("huddle");
+    let webinar = cx.debug_bounds("header-webinar").expect("webinar");
+    assert!(
+        (webinar.center().y - huddle.center().y).abs() < gpui::px(2.0),
+        "one row"
+    );
+    assert!(webinar.origin.x != huddle.origin.x);
+    cx.simulate_click(webinar.center(), gpui::Modifiers::none());
+    assert_eq!(*log.borrow(), ["webinar:C1"]);
+}
+
+#[gpui::test]
+fn a_header_without_a_webinar_action_draws_none(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let actions = components::HeaderActions {
+        huddle: Some(std::rc::Rc::new(|_, _, _| {})),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: src(),
+        conversation: domain::test_support::conv("C1", "general"),
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("header-huddle").is_some());
+    assert!(cx.debug_bounds("header-webinar").is_none());
+}

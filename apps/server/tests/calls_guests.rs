@@ -24,12 +24,7 @@ fn relay_opts() -> Opts {
     Opts {
         tweak: Box::new(|cfg| {
             cfg.relay = Some(RelayConfig::default());
-            let page = parla_server::guest_page::GuestPage::from_files([(
-                "index.html".to_owned(),
-                b"<!doctype html>".to_vec(),
-            )])
-            .expect("a page");
-            cfg.guest_page = Some(std::sync::Arc::new(page));
+            cfg.web_client = Some(common::call_client());
         }),
         ..Opts::default()
     }

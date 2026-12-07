@@ -368,44 +368,42 @@ turning it on.
 ### Guest links and the join page
 
 Guest links (a person without an account joins one call from
-`<public_url>/call/<code>`) need the relay and the join page, a WebAssembly
-bundle built on the upstream browser library `videocall-client` and embedded
-in the server binary. A server built without it has no guest links: no
+`<public_url>/call/<code>`) need the relay and the join page, the call module
+of the browser app, a WebAssembly bundle built on the upstream browser library
+`videocall-client` and embedded in the server binary with the app (cargo
+feature `web-client`). A server built without it has no guest links: no
 `call_guests` capability, `422 unsupported` on the link and guest routes, and
 the address answers `404` with "Guest links are not available on this
 server".
 
-The page comes from the browser app bundle when that bundle carries the call
-module: `mise run web:build` writes it to `apps/web/dist/call`
-(`index.html`, content-hashed `assets/`, and `root/` with the two microphone
-files), and the `web-client` feature embeds it, so a server with the app has
-guest links without the separate build below. The routes, the policy and the
-`call_guests` capability are the same either way. The standalone build below
-(`guest-page`) is the fallback for a bundle without a call module; when both
-are present the bundle's call module is served. The call page never loads the
-app's own module, and `/call/assets/` serves only the call module's files.
+The page is the call module of the browser app bundle: `mise run web:build`
+writes it to `apps/web/dist/call` (`index.html`, content-hashed `assets/`, and
+`root/` with the two microphone files), and the `web-client` feature embeds it
+with the app, so a server with the app has guest links. A bundle without a
+call module has none. The call page never loads the app's own module, and
+`/call/assets/` serves only the call module's files.
 
-Building the standalone page needs the `wasm32-unknown-unknown` Rust target, `git` and network
+Building it needs the `wasm32-unknown-unknown` Rust target, `git` and network
 access the first time:
 
 ```sh
-mise run server:guest-page                  # writes apps/server/guest-page/dist
-cd server && cargo build --release -p parla_server --features guest-page
+mise run web:build                          # writes apps/web/dist, call module included
+cd apps/server && cargo build --release -p parla_server --features web-client
 ```
 
-The task installs the `wasm-bindgen` CLI of the version both lockfiles use
+`web:build` installs the `wasm-bindgen` CLI of the version the lockfile uses
 (through mise), fetches the upstream source at the pinned tag
-`videocall-client-v6.0.1` into `apps/server/guest-page/.upstream/` (for the three
+`videocall-client-v6.0.1` into `apps/web/call/.upstream/` (for the three
 workers the library loads: the NetEq audio worker, the video decoder worker
 and the microphone encoder worklet), checks every dependency of the page and
-of the workers with `cargo deny` against `apps/server/guest-page/deny.toml`, and
-builds in release mode (`PARLA_GUEST_PAGE_PROFILE=dev` for a quicker,
-slower-running bundle). `PARLA_GUEST_PAGE_DIST` points the server build at
-another directory. The bundle is about 3 MB.
+of the workers with `cargo deny` against `apps/web/call/deny.toml`, and
+builds in release mode (`PARLA_WEB_CALL_PROFILE=dev` for a quicker,
+slower-running module). `PARLA_WEB_DIST` points the server build at another
+directory. The module is about 3 MB.
 The page's logic that needs no browser (the join flow, the webinar state, the
 MLS session and the frame encryption glue) is the crate
 `crates/providers/native/call_guest`, in the root workspace, where its tests run
-(`mise run test`); it is shared so the browser app can use it too.
+(`mise run test`); the browser app uses it too.
 
 What the page is allowed to do:
 
@@ -466,10 +464,10 @@ What the binary does:
   logs go to the browser console only: warnings by default, everything from
   debug with `?debug` after the address.
 
-`mise run server:conformance` builds without the feature, so its two guest
+`mise run server:conformance` builds without the `web-client` feature, so its two guest
 checks are skipped there; they run against a server built with it.
 
-`mise run server:guest-page-smoke` (outside the default gates; it builds the
+`mise run server:guest-page-smoke` (the guest call smoke, outside the default gates; it builds the
 browser app first) starts a server with the app embedded (`--features
 web-client`) and the relay on a temporary data directory and drives the
 system's Chrome (`CHROME` overrides the macOS default; nothing is downloaded)
@@ -487,7 +485,7 @@ With the cargo feature `web-client` the server embeds the browser client from
 `/app/assets/`. Discovery then announces `web_url` and `web.version`. A server
 built without the feature, or with it but without a built `index.html` (the
 build warns, and a bad asset name or type fails it), serves no client: `/app/`
-answers `404` and discovery has no `web_url`. `guest-page` implies `web-client` for one release.
+answers `404` and discovery has no `web_url`. The cargo feature `guest-page` is a deprecated alias of `web-client` and goes away in the next release; it fails the build when `PARLA_GUEST_PAGE_DIST` is set (gone: build the app with `mise run web:build`) or when the build has no `call/index.html`, where plain `web-client` only warns (a release build, `PARLA_RELEASE_BUILD`, fails on a client without `call/index.html` too). With plain `web-client`, `PARLA_GUEST_PAGE_DIST` is ignored with a warning.
 When the bundle has a `call/` directory (`index.html`, `assets/*.{js,wasm,css}`,
 `root/mic_encoder_*`), the build embeds it too (a bad name or type fails the
 build) and it serves the guest join page at `/call/<code>`; see "Guest links and

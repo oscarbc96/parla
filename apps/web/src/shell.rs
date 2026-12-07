@@ -9,14 +9,19 @@ use components::{
 };
 use domain::ConversationId;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Subscription, Window, div,
-    prelude::*,
+    AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
+    Subscription, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, parla_tokens};
 
 use crate::call::{CallState, StageRect};
 use crate::route::Route;
 use crate::session::{SessionEvent, WebSession};
+
+mod call;
+mod pane;
+
+use pane::Pane;
 
 /// What the shell asks of the page around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,15 +31,6 @@ pub enum ShellEvent {
     SignOut,
     /// The server ended the session for good.
     SessionEnded,
-}
-
-struct Pane {
-    conversation: ConversationId,
-    timeline: Entity<Timeline<WebSession>>,
-    composer: Entity<Composer<WebSession>>,
-    /// Draws nothing where the conversation has no live huddle.
-    huddles: Option<Entity<HuddleBar<WebSession>>>,
-    _subs: Vec<Subscription>,
 }
 
 pub struct Shell {
@@ -51,6 +47,14 @@ pub struct Shell {
     /// The call bar; exists only while a call is joining or running, so its
     /// second timer does too.
     call_bar: Option<(Entity<CallBar>, Subscription)>,
+    /// A panel beside the conversation (a thread, a profile); none yet.
+    side: Option<AnyView>,
+    /// A view over the whole window (a switcher, a dialog); none yet.
+    overlay: Option<(AnyView, FocusHandle)>,
+    /// What had focus before the overlay opened, given back when it closes.
+    restore_focus: Option<FocusHandle>,
+    /// Keeps Escape reaching the window while a slot is open.
+    focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -85,7 +89,82 @@ impl Shell {
             wanted: None,
             not_found: None,
             call_bar: None,
+            side: None,
+            overlay: None,
+            restore_focus: None,
+            focus: cx.focus_handle(),
             _subs: vec![seen, picked],
+        }
+    }
+
+    /// Shows `view` beside the conversation, or closes the panel.
+    pub fn set_side(&mut self, view: Option<AnyView>, window: &mut Window, cx: &mut Context<Self>) {
+        self.side = view;
+        self.take_focus(window, cx);
+        cx.notify();
+    }
+
+    /// Shows `view` over the window, or closes it. `focus` is the view's own
+    /// focus handle: it takes focus while open, and what had focus before gets
+    /// it back on close.
+    pub fn set_overlay(
+        &mut self,
+        view: Option<(AnyView, FocusHandle)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match view {
+            Some((v, focus)) => {
+                if self.overlay.is_none() {
+                    self.restore_focus = window.focused(cx);
+                }
+                window.focus(&focus, cx);
+                self.overlay = Some((v, focus));
+            }
+            None => {
+                if self.overlay.take().is_some()
+                    && let Some(prev) = self.restore_focus.take()
+                {
+                    window.focus(&prev, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// With the panel open, focus is somewhere inside the window so that
+    /// Escape reaches it; focus already set (the composer) stays. (The root
+    /// is not tracked yet at this point, so `contains_focused` cannot tell.)
+    fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side.is_some() && window.focused(cx).is_none() {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// Escape closes the overlay first, then the side panel; with neither
+    /// open it is not ours.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.overlay.is_some() {
+            self.set_overlay(None, window, cx);
+            return true;
+        }
+        if self.side.take().is_none() {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// What the timeline asks of the window. Each event is named so that a
+    /// new one cannot pass unseen; threads and the delete confirmation arrive
+    /// with their panels.
+    fn on_timeline_event(&mut self, ev: &TimelineEvent, _cx: &mut Context<Self>) {
+        match ev {
+            TimelineEvent::EditRequested { .. } => {}
+            TimelineEvent::DeleteRequested { .. } => {}
+            TimelineEvent::DeleteCancelled => {}
+            TimelineEvent::OpenThread(_) => {}
+            TimelineEvent::OpenInNewWindow(_) => {}
         }
     }
 
@@ -108,33 +187,9 @@ impl Shell {
         self.call_bar.as_ref().map(|(b, _)| b)
     }
 
-    /// Keeps the call bar in step with the session's call: made when a call
-    /// starts, updated while it runs, dropped when it ends.
-    fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
-        let model = self.session.read(cx).call_bar_model();
-        match (model, &self.call_bar) {
-            (Some(m), Some((bar, _))) => bar.update(cx, |b, cx| b.set_model(m, cx)),
-            (Some(m), None) => {
-                let bar = cx.new(|cx| CallBar::new(m, cx));
-                let session = self.session.clone();
-                let sub = cx.subscribe(&bar, move |_, _, ev: &CallBarEvent, cx| {
-                    session.update(cx, |s, cx| match ev {
-                        CallBarEvent::Leave => s.leave_call(cx),
-                        CallBarEvent::ToggleMute => s.toggle_mic(cx),
-                        CallBarEvent::ToggleCamera => s.toggle_camera(cx),
-                        // No devices, window or screen share in the browser yet.
-                        _ => {}
-                    });
-                });
-                self.call_bar = Some((bar, sub));
-                cx.notify();
-            }
-            (None, Some(_)) => {
-                self.call_bar = None;
-                cx.notify();
-            }
-            (None, None) => {}
-        }
+    /// The composer of the open conversation.
+    pub fn composer(&self) -> Option<&Entity<Composer<WebSession>>> {
+        self.pane.as_ref().map(|p| &p.composer)
     }
 
     /// The conversation shown, if any.
@@ -186,195 +241,6 @@ impl Shell {
             self.session.update(cx, |s, cx| s.close(cx));
         }
         cx.notify();
-    }
-
-    /// Builds the pane of the selected conversation when it changed.
-    fn sync_pane(&mut self, cx: &mut Context<Self>) {
-        let selected = self.session.read(cx).selected().cloned();
-        if self.pane.as_ref().map(|p| &p.conversation) == selected.as_ref() {
-            return;
-        }
-        let Some(c) = selected else {
-            self.pane = None;
-            cx.notify();
-            return;
-        };
-        let clock = settings::Settings::default().messages.clock;
-        let session = self.session.clone();
-        let timeline = cx.new(|cx| Timeline::new(session.clone(), c.clone(), clock, cx));
-        let composer = cx.new(|cx| Composer::new(session.clone(), c.clone(), cx));
-        // Without a call port there is nothing to join: no bar, no timer.
-        let huddles = session
-            .read(cx)
-            .has_port()
-            .then(|| cx.new(|cx| HuddleBar::new(session.clone(), c.clone(), cx)));
-        let mut subs = Vec::new();
-        let (s, followed) = (session.clone(), timeline.clone());
-        subs.push(
-            cx.subscribe(&composer, move |_, composer, ev: &ComposerEvent, cx| {
-                if let ComposerEvent::Submit { body } = ev {
-                    let c = composer.read(cx).conversation().clone();
-                    s.update(cx, |s, cx| {
-                        let text = s.encode(body);
-                        s.send(c, text, cx)
-                    });
-                    followed.update(cx, |t, cx| t.follow_latest(cx));
-                }
-            }),
-        );
-        // Threads and delete confirmation arrive with their panels.
-        subs.push(cx.subscribe(&timeline, |_, _, _: &TimelineEvent, _| {}));
-        self.pane = Some(Pane {
-            conversation: c.clone(),
-            timeline,
-            composer,
-            huddles,
-            _subs: subs,
-        });
-        cx.notify();
-    }
-}
-
-impl Shell {
-    /// The incoming ring, from the session's state: who calls, Join, Decline.
-    fn ring_banner(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let caller = {
-            let s = self.session.read(cx);
-            if s.call_state()
-                != (CallState::Ringing {
-                    conversation: s.state().ring.as_ref()?.conversation.clone(),
-                })
-            {
-                return None;
-            }
-            s.ring_caller()?
-        };
-        let conversation = self
-            .session
-            .read(cx)
-            .state()
-            .ring
-            .as_ref()?
-            .conversation
-            .clone();
-        let (join, decline) = (self.session.clone(), self.session.clone());
-        let banner = ring_banner(
-            &RingBannerData { caller },
-            move |_, _, cx| {
-                let c = conversation.clone();
-                join.update(cx, |s, cx| s.join(c, cx));
-            },
-            move |_, _, cx| decline.update(cx, |s, cx| s.decline_ring(cx)),
-            cx,
-        );
-        Some(
-            div()
-                .flex_none()
-                .px(themes::metrics::SPACE_5)
-                .py(themes::metrics::SPACE_3)
-                .child(banner)
-                .into_any_element(),
-        )
-    }
-
-    /// The call bar while in a call, or the note of a call that failed.
-    fn call_row(
-        &self,
-        say: &impl Fn(&str) -> String,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        let colors = *cx.theme().colors();
-        if let Some((bar, _)) = &self.call_bar {
-            return Some(
-                div()
-                    .flex_none()
-                    .px(themes::metrics::SPACE_5)
-                    .py(themes::metrics::SPACE_3)
-                    .child(bar.clone())
-                    .into_any_element(),
-            );
-        }
-        let CallState::Failed { interrupted, .. } = self.session.read(cx).call_state() else {
-            return None;
-        };
-        let session = self.session.clone();
-        Some(
-            div()
-                .debug_selector(|| "call-failed".to_string())
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(themes::metrics::SPACE_5)
-                .px(themes::metrics::SPACE_5)
-                .py(themes::metrics::SPACE_3)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .text_color(colors.text)
-                .child(div().flex_1().child(say(if interrupted {
-                    "call-interrupted"
-                } else {
-                    "call-failed"
-                })))
-                .child(
-                    button(
-                        "call-dismiss",
-                        say("call-dismiss"),
-                        ButtonKind::Secondary,
-                        true,
-                        &colors,
-                    )
-                    .debug_selector(|| "call-dismiss".to_string())
-                    .on_click(move |_, _, cx| session.update(cx, |s, cx| s.leave_call(cx))),
-                )
-                .into_any_element(),
-        )
-    }
-}
-
-impl Shell {
-    /// The room for the call's video between the timeline and the composer,
-    /// only while there is video. The page draws the video there, so the app
-    /// tells it where the room is (from painting, once per change) and the
-    /// video never covers text. Below the narrow width the tiles are one
-    /// smaller strip.
-    fn video_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        use themes::metrics as m;
-        if self.session.read(cx).call_video().is_empty() {
-            return None;
-        }
-        let tile = if window.viewport_size().width < m::LAYOUT_VIDEO_NARROW_WIDTH {
-            m::LAYOUT_VIDEO_STRIP_HEIGHT
-        } else {
-            m::LAYOUT_VIDEO_TILE
-        };
-        let session = self.session.clone();
-        let slot = gpui::canvas(
-            move |b, _, cx| {
-                let rect = StageRect {
-                    x: f32::from(b.origin.x),
-                    y: f32::from(b.origin.y),
-                    width: f32::from(b.size.width),
-                    height: f32::from(b.size.height),
-                };
-                session.update(cx, |s, _| s.place_stage(rect));
-            },
-            |_, _, _, _| {},
-        )
-        .size_full();
-        Some(
-            div()
-                .debug_selector(|| "call-stage-row".to_string())
-                .flex_none()
-                .w_full()
-                .h(tile + m::SPACE_4 * 2.0)
-                .p(m::SPACE_4)
-                .child(
-                    div()
-                        .debug_selector(|| "call-stage-slot".to_string())
-                        .size_full()
-                        .child(slot),
-                )
-                .into_any_element(),
-        )
     }
 }
 
@@ -435,6 +301,15 @@ impl Render for Shell {
                         });
                     }));
                 }
+                if s.can_start_webinar(&p.conversation) {
+                    let session = self.session.clone();
+                    actions.webinar = Some(components::HeaderAction {
+                        label: say("start-webinar").into(),
+                        run: std::rc::Rc::new(move |c, _, cx| {
+                            session.update(cx, |s, cx| s.start_webinar(c.clone(), cx));
+                        }),
+                    });
+                }
                 let header = s.state().conversations.get(&p.conversation).map(|c| {
                     components::conversation_header(s, s.state(), c, &theme, &actions, cx)
                 });
@@ -475,6 +350,46 @@ impl Render for Shell {
                 )
             }
         };
-        div().size_full().flex().child(sidebar).child(main)
+        let side = self.side.clone().map(|v| {
+            div()
+                .w(themes::metrics::LAYOUT_DETAIL_PANEL)
+                .h_full()
+                .flex_none()
+                .border_l_1()
+                .border_color(colors.border)
+                .bg(colors.surface_background)
+                .child(v)
+        });
+        let overlay = self.overlay.clone().map(|(v, _)| {
+            div()
+                .id("shell-scrim")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(tokens.bg_overlay)
+                .child(v)
+        });
+        let open = self.side.is_some() || self.overlay.is_some();
+        div()
+            .id("shell")
+            .key_context("Shell")
+            // Tracked only while a slot is open: a tracked root takes focus
+            // on a click in blank space, which would blur the composer.
+            .when(open, |d| d.track_focus(&self.focus))
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "escape" && this.escape(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .relative()
+            .size_full()
+            .flex()
+            .child(sidebar)
+            .child(main)
+            .children(side)
+            .children(overlay)
     }
 }

@@ -198,6 +198,7 @@ for spec in \
   "domain" \
   "store" \
   "store_rows" \
+  "store_indexeddb" \
   "effects" \
   "settings --no-default-features" \
   "i18n" \
@@ -222,6 +223,7 @@ for spec in \
   "domain" \
   "store" \
   "store_rows" \
+  "store_indexeddb" \
   "effects" \
   "settings --no-default-features" \
   "i18n" \
@@ -243,7 +245,7 @@ tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/bina
 run = "sh scripts/web/build.sh"
 
 [tasks."web:test-browser"]
-description = "Run the wasm-bindgen tests of the browser-side crates (today native_web: the real sessionStorage) in headless Chrome with wasm-bindgen-test-runner; needs Chrome (CHROME=<path> overrides) and a chromedriver of its major version (CHROMEDRIVER=<path> or PATH; PARLA_FETCH_CHROMEDRIVER=1 installs it through mise)"
+description = "Run the wasm-bindgen tests of the browser-side crates (native_web: the real sessionStorage; store_indexeddb: the IndexedDB store) in headless Chrome with wasm-bindgen-test-runner; needs Chrome (CHROME=<path> overrides) and a chromedriver of its major version (CHROMEDRIVER=<path> or PATH; PARLA_FETCH_CHROMEDRIVER=1 installs it through mise)"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
 run = "sh scripts/web/test-browser.sh"
 
@@ -495,7 +497,7 @@ depends = ["release:notice"]
 run = "sh scripts/release/windows.sh"
 
 # The Parla server is its own cargo workspace (apps/server: own licence, own lockfile, own release);
-# its libraries live in crates/server, the guest join page in apps/server/guest-page.
+# its libraries live in crates/server; the guest join page is the browser app's call module (apps/web/call).
 [tasks."server:build"]
 description = "Build the Parla server workspace"
 dir = "apps/server"
@@ -525,25 +527,6 @@ description = "Measure the server budgets (spec section 12) with an optimised bu
 dir = "apps/server"
 run = "sh ../../scripts/server/perf.sh"
 
-[tasks."server:guest-page"]
-description = "Build the call guest join page (apps/server/guest-page, a WebAssembly bundle on the upstream videocall-client) into apps/server/guest-page/dist; then build the server with --features guest-page to embed it. Fetches the upstream workers' source at its pinned tag and checks every dependency with cargo deny (PARLA_GUEST_PAGE_PROFILE=dev for a debug bundle)"
-dir = "apps/server"
-tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/binaryen" = "133" }
-run = "sh ../../scripts/server/guest-page.sh"
-
-[tasks."server:guest-page-prepare"]
-description = "Fetch the upstream source and patch videocall-client for the guest page (apps/server/guest-page/.upstream), without building; needed once before plain cargo commands in apps/server/guest-page"
-dir = "apps/server"
-tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
-run = "sh ../../scripts/server/guest-page.sh --prepare"
-
-[tasks."server:guest-page-check"]
-description = "Check that the call guest page (apps/server/guest-page) compiles for wasm32 against the shared guest logic crate, locked, without the release build: fetches and patches the upstream source first. Its target directory is target/guest-page-check, under the root target that CI caches"
-depends = ["server:guest-page-prepare"]
-dir = "apps/server/guest-page"
-env = { CARGO_TARGET_DIR = "../../../target/guest-page-check" }
-run = "cargo check --locked --target wasm32-unknown-unknown"
-
 [tasks."server:guest-page-smoke"]
 description = "Smoke-test the call guest route in headless Chrome (the system's, CHROME overrides the macOS default; Playwright's npm package through bun, no browser download), outside the default gates: builds the server with --features web-client (the browser app embedded) and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call on /call/<code> as the app build serves it (apps/web/dist/call, built first by web:build): two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending; the page's policy has no blob: script and any policy violation of a page or worker fails the run (screenshots and logs in target/guest-page-smoke). The server is built into its own target directory, apps/server/target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
 depends = ["web:build"]
@@ -561,11 +544,11 @@ dir = "apps/server"
 run = "sh ../../scripts/server/webinar-e2e.sh"
 
 [tasks."release:server"]
-description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first) with the browser app embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
+description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features web-client with the browser app and its call module (the guest join page) embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
 run = "sh scripts/server/release.sh"
 
 [tasks."release:server-smoke"]
-description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, and the app's wasm is served"
+description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, the app's wasm is served, and (media relay on) GET /call/<code> is 200 with the guest script policy and its call module main-*.js is served"
 run = "sh scripts/server/release-smoke.sh"
 
 [tasks."release:web"]

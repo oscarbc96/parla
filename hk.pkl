@@ -22,7 +22,6 @@ exclude = List(
   "LICENSE",
   "CODE_OF_CONDUCT.md",
   // A patch's blank context lines and a schema snapshot keep their exact bytes.
-  "apps/server/guest-page/patches/*.patch",
   "apps/web/call/patches/*.patch",
   "apps/server/tests/fixtures/schema/sqlite.txt",
 )

@@ -116,6 +116,7 @@ pub fn capabilities(names: &[String]) -> Capabilities {
             p::caps::CALLS_RELAY => c.relay_calls = true,
             p::caps::CALL_E2EE => c.call_e2ee = true,
             crate::webinar::CALL_WEBINARS => c.call_webinars = true,
+            p::caps::CALL_GUESTS => c.call_guests = true,
             _ => {}
         }
     }
@@ -153,6 +154,8 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         call_e2ee: c.call_e2ee && c.relay_calls,
         // Webinars are encrypted relay calls.
         call_webinars: c.call_webinars && c.call_e2ee && c.relay_calls,
+        // Guest links are a route of their own, whatever the stage.
+        call_guests: c.call_guests,
         // Canvases, lists, workflows and user groups have no `ChatProvider`
         // methods, so they stay off.
         ..Capabilities::default()
@@ -1304,6 +1307,14 @@ mod tests {
         assert!(on.relay_calls && on.huddles);
         let off = implemented(capabilities(&names(&[p::caps::CALLS])));
         assert!(!off.relay_calls, "an external media server is not a relay");
+    }
+
+    #[test]
+    fn the_guest_link_capability_is_mapped_and_kept() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let c = implemented(capabilities(&names(&[p::caps::CALL_GUESTS])));
+        assert!(c.call_guests && !c.call_webinars);
+        assert!(!implemented(capabilities(&names(&[p::caps::CALLS]))).call_guests);
     }
 
     #[test]

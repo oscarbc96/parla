@@ -64,7 +64,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `scripts/site-shots.config.json` changes; `mise run site:check-shots`
   (part of `mise run lint`) fails on a stale image.
 - Performance budgets are hard limits. Changes to hot paths
-  (`domain`, `store`, `store_sqlite`, `store_rows`, `effects`, `components`, `parla`, `calls`,
+  (`domain`, `store`, `store_sqlite`, `store_rows`, `store_indexeddb`, `effects`, `components`, `parla`, `calls`,
   `i18n`, provider realtime, markup and provider source, the perf budget
   file) run `mise run test:perf` and `mise run perf:suite` (3 runs of idle,
   scroll, scroll-input; waits for a quiet machine; `target/perf/suite.md`;
@@ -110,7 +110,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Layout: `apps/` holds the clients (`apps/desktop` is the `parla` binary
   crate; `apps/ios` and `apps/android` are the native mobile apps). Crates are
   unprefixed snake_case under `crates/` in role groups: `crates/core`
-  (provider-neutral: `domain`, `store`, `store_sqlite`, `store_rows`, `effects`, `settings`, `i18n`,
+  (provider-neutral: `domain`, `store`, `store_sqlite`, `store_rows`, `store_indexeddb`, `effects`, `settings`, `i18n`,
   `redact`, `ai`, `chime_signal`, `write_confirm`), `crates/desktop` (GPUI UI:
   `components`, `themes`, `calls`, `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
@@ -124,9 +124,10 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Parla Server is separate from the desktop client: `apps/server` is the
   `parla-server` binary crate and the root of its own Cargo workspace (own
   `Cargo.lock`, `deny.toml`, `.config/nextest.toml`), `crates/server/*` are its
-  libraries (`ext`, `conformance`) and `apps/server/guest-page` is the browser guest
-  page (its own wasm workspace; its IO-free logic is
-  `crates/providers/native/call_guest`, in the root workspace, shared so the browser app can use it). The wire `protocol` and `call_crypto` crates
+  libraries (`ext`, `conformance`). The guest call page it serves is part of
+  `apps/web/call` (the call module of the browser app, embedded with the server
+  feature `web-client`; its IO-free logic is
+  `crates/providers/native/call_guest`, in the root workspace). The wire `protocol` and `call_crypto` crates
   live in `crates/core` (root workspace, Apache-2.0 OR MIT) and the server
   depends on them by path. The server is Elastic-2.0, not MPL-2.0, and is
   versioned and released on its own (`server-vX.Y.Z`, `apps/server/CHANGELOG.md`,

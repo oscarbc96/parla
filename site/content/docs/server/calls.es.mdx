@@ -103,20 +103,24 @@ Un enlace de invitado permite que una persona sin cuenta se una a una llamada
 desde `<public_url>/call/<code>` en un navegador. Los invitados esperan hasta
 que un miembro de la llamada los admite. Los enlaces de invitado necesitan el
 relé de medios y la página de unión, un paquete WebAssembly integrado en el
-binario del servidor tras la feature de cargo `guest-page`. Un servidor
-compilado sin ella no tiene enlaces de invitado: la dirección del enlace
+binario del servidor (el módulo de llamadas de la app de navegador) tras la
+feature de cargo `web-client`. Un servidor compilado sin ella no tiene enlaces de invitado: la dirección del enlace
 responde `404` con "Guest links are not available on this server".
 
 Compilarla requiere el target de Rust `wasm32-unknown-unknown`, `git` y acceso a
 la red la primera vez:
 
 ```sh
-mise run server:guest-page
-cd server && cargo build --release -p parla_server --features guest-page
+mise run web:build
+cd apps/server && cargo build --release -p parla_server --features web-client
 ```
 
-El primer comando compila el paquete en `apps/server/guest-page/dist` (unos 3 MB),
-comprobando cada dependencia con `cargo deny`; el segundo lo integra.
+El primer comando compila la app de navegador y su módulo de llamadas en
+`apps/web/dist` (la página de la llamada ocupa unos 3 MB), comprobando cada
+dependencia con `cargo deny`; el segundo los integra. La antigua feature
+`guest-page` es un alias obsoleto de `web-client` y desaparecerá en la próxima
+versión; falla la compilación si `PARLA_GUEST_PAGE_DIST` está definida (ya no
+se lee) o si la compilación no tiene módulo de llamadas.
 
 Qué debes saber al servirla:
 
