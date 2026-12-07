@@ -558,9 +558,7 @@ impl CodeViewer {
     /// status bar until the next attempt; the system opener's own failures
     /// are only logged (GPUI does not report them).
     pub fn open_in_editor(&mut self, cx: &mut Context<Self>) {
-        use components::external_editor::{
-            DraftFile, EditorHost, open_for_viewing, viewing_file_name,
-        };
+        use components::external_editor::{DraftFile, open_for_viewing, viewing_file_name};
         if self.load != Load::Ready {
             return;
         }
@@ -574,10 +572,9 @@ impl CodeViewer {
                 .map(|it| it.file.name.to_string())
                 .unwrap_or_default(),
         );
-        let host = cx
-            .try_global::<EditorHost>()
-            .cloned()
-            .unwrap_or_else(EditorHost::system);
+        let Some(host) = components::external_editor::host(cx) else {
+            return;
+        };
         let copy = match DraftFile::create_named(&host.dir, &name, doc.text()) {
             Ok(c) => c,
             Err(e) => {

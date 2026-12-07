@@ -652,17 +652,12 @@ describe("web release", () => {
     expect(rel).toContain('gh workflow run release-web.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
     expect(rel.slice(0, rel.indexOf("name: Release\n"))).toContain("release-web.yml");
   });
-  test("has no additional-paths: a stamp file under the package carries the inputs, kept by hk and the tasks", () => {
+  test("has no additional-paths: a stamp file under the package carries the inputs, written on main by the stamps workflow", () => {
     expect(web["additional-paths"]).toBeUndefined();
     expect(existsSync(join(root, WEB_APP, "inputs.sha256"))).toBe(true);
-    const hk = read("hk.pkl");
-    const step = hk.slice(hk.indexOf('["web_stamp"]'));
-    expect(step).toContain('check = "mise run web:stamp-check"');
-    expect(step).toContain('fix = "mise run web:stamp"');
-    expect(step).toContain('stage = List("apps/web/inputs.sha256")');
     const tasks = (Bun.TOML.parse(read("mise.toml")) as any).tasks;
     expect(tasks["web:stamp"].run).toBe("bun scripts/web-input-stamp.ts");
-    expect(tasks["web:stamp-check"].run).toBe("bun scripts/web-input-stamp.ts --check");
+    expect(tasks["web:stamp-check"]).toBeUndefined();
     expect(tasks["release:web"].run).toBe("sh scripts/web/release.sh");
   });
   test("release-web.yml builds on PRs without secrets and publishes only from web-v tags in release-web", () => {
@@ -783,12 +778,10 @@ describe("server release", () => {
     expect(existsSync(join(root, SERVER_APP, "CHANGELOG.md"))).toBe(true);
     expect(read(join(SERVER_APP, "version.txt")).trim()).toBe(server["initial-version"]);
   });
-  test("has no additional-paths (release-please ignores it): a stamp file under the package carries the inputs", () => {
+  test("has no additional-paths (release-please ignores it): a stamp file under the package carries the inputs, written on main by the stamps workflow", () => {
     expect(server["additional-paths"]).toBeUndefined();
     expect(existsSync(join(root, SERVER_APP, "inputs.sha256"))).toBe(true);
-    const hk = read("hk.pkl");
-    const step = hk.slice(hk.indexOf('["server_stamp"]'));
-    expect(step).toContain('check = "mise run server:stamp-check"');
+    expect((Bun.TOML.parse(read("mise.toml")) as any).tasks["server:stamp-check"]).toBeUndefined();
   });
   test("bumps its workspace version and each server crate's lock entry", () => {
     const files = server["extra-files"];

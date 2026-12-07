@@ -309,7 +309,11 @@ impl WorkspaceSession {
     }
 
     pub(crate) fn upload_temp_dir(&self) -> PathBuf {
-        self.files.upload_dir.clone().unwrap_or_else(uploads_dir)
+        self.files
+            .upload_dir
+            .clone()
+            .or_else(uploads_dir)
+            .unwrap_or_else(std::env::temp_dir)
     }
 
     /// Attaches local files to the draft of `c` (or its thread). Nothing leaves the

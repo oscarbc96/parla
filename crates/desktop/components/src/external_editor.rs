@@ -601,30 +601,62 @@ pub struct EditorHost {
 impl Global for EditorHost {}
 
 impl EditorHost {
-    /// Real processes, the real environment, the app's cache dir.
-    pub fn system() -> Self {
-        Self {
+    /// Real processes, the real environment, the app's cache dir. `None`
+    /// where there is no folder to write drafts to (the browser app).
+    pub fn system() -> Option<Self> {
+        Some(Self {
             #[cfg(feature = "native")]
             spawn: Arc::new(spawn_editor),
             #[cfg(not(feature = "native"))]
             spawn: Arc::new(|_, _| Err(io::ErrorKind::Unsupported.into())),
             open: None,
             var: Arc::new(|k| std::env::var(k).ok()),
-            dir: editor_dir(),
-        }
+            dir: editor_dir()?,
+        })
     }
 }
 
-/// `<cache>/parla/editor`, beside the pasted uploads.
-pub fn editor_dir() -> PathBuf {
+/// Pinned as a global where there is no external editor: no host is made from
+/// the system's, and the "Open in editor" button and action are left out. The
+/// browser app has no filesystem or processes; tests pin it for that case.
+pub struct NoEditorHost;
+
+impl Global for NoEditorHost {}
+
+/// The host "Open in editor" uses: the pinned one, else the system's; `None`
+/// where there is no external editor ([`NoEditorHost`]).
+pub fn host(cx: &gpui::App) -> Option<EditorHost> {
+    if cx.has_global::<NoEditorHost>() {
+        return None;
+    }
+    cx.try_global::<EditorHost>()
+        .cloned()
+        .or_else(EditorHost::system)
+}
+
+/// `<cache>/parla/editor`, beside the pasted uploads; `None` without a
+/// folder to put it in.
+pub fn editor_dir() -> Option<PathBuf> {
     #[cfg(feature = "native")]
-    let cache = dirs::cache_dir();
+    {
+        editor_dir_in(dirs::cache_dir(), Some(&std::env::temp_dir))
+    }
     #[cfg(not(feature = "native"))]
-    let cache = None;
+    {
+        editor_dir_in(None, None)
+    }
+}
+
+/// The editor folder under `cache`, else under what `temp` yields. `temp` is
+/// only called when `cache` is missing, so a platform without a temp folder
+/// passes `None` and never reaches for one.
+pub fn editor_dir_in(
+    cache: Option<PathBuf>,
+    temp: Option<&dyn Fn() -> PathBuf>,
+) -> Option<PathBuf> {
     cache
-        .unwrap_or_else(std::env::temp_dir)
-        .join("parla")
-        .join("editor")
+        .or_else(|| temp.map(|t| t()))
+        .map(|d| d.join("parla").join("editor"))
 }
 
 /// Starts `argv` directly (no shell) with `file` appended.

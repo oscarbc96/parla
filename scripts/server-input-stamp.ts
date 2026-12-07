@@ -9,9 +9,10 @@
  * `apps/server/inputs.sha256` is a hash of the
  * git-tracked content of all of them, so a change to any input changes a file
  * under apps/server and release-please releases the server.
+ * The stamp is written on main by the stamps workflow (scripts/release-stamps.ts),
+ * never in a pull request.
  *
  *   bun scripts/server-input-stamp.ts            rewrite the stamp
- *   bun scripts/server-input-stamp.ts --check    fail when the stamp is stale
  *   bun scripts/server-input-stamp.ts --list     print the input directories
  *
  * The inputs are derived, not listed: the path dependencies of apps/server's
@@ -20,7 +21,8 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, normalize, relative } from "node:path";
+import { join, normalize } from "node:path";
+import { rejectUnknownFlags } from "./lib";
 
 const ROOT = join(import.meta.dir, "..");
 export const APP = "apps/server";
@@ -103,22 +105,12 @@ export function stamp(root = ROOT): string {
 }
 
 if (import.meta.main) {
+  rejectUnknownFlags(process.argv.slice(2), ["--list"], "server-input-stamp");
   const arg = process.argv[2];
   if (arg === "--list") {
     console.log(inputDirs().join("\n"));
   } else {
-    const want = `${stamp()}\n`;
-    const file = join(ROOT, STAMP);
-    if (arg === "--check") {
-      const have = existsSync(file) ? readFileSync(file, "utf8") : "";
-      if (have !== want) {
-        console.error(`${STAMP} is stale: run \`bun scripts/server-input-stamp.ts\` and commit it`);
-        process.exit(1);
-      }
-      console.log(`${STAMP} is current`);
-    } else {
-      writeFileSync(file, want);
-      console.log(`wrote ${relative(process.cwd(), file) || STAMP}`);
-    }
+    writeFileSync(join(ROOT, STAMP), `${stamp()}\n`);
+    console.log(`wrote ${STAMP}`);
   }
 }
