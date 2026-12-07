@@ -106,6 +106,7 @@ describe("web build of the call module", () => {
     expect(web).toContain("deny_upstream videocall-mic-encoder");
     expect(web).toContain("git apply --whitespace=nowarn");
     expect(web).toContain("pin anyhow 1.0.100 1.0.105");
+    expect(web).toContain("pin serde_json 1.0.145 1.0.157");
     expect(web).toContain("matomo");
     expect(web).toContain("wasm-opt -Oz");
     expect(web).toContain("--enable-call-indirect-overlong");

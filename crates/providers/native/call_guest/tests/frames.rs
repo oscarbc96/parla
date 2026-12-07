@@ -443,3 +443,20 @@ fn the_page_is_told_when_the_first_frame_is_held_so_it_arms_one_deadline() {
     assert_eq!(open(&rx, &w), Err(Refusal::Held));
     assert_eq!(told.get(), 2);
 }
+
+#[test]
+fn reset_drops_the_keys_but_a_newer_epoch_installs_again() {
+    let member = Device::new();
+    member.keys.install(epoch_keys(2, 1, &[5; 16])).unwrap();
+    member.keys.reset();
+    assert_eq!(member.keys.epoch(), None);
+    assert_eq!(
+        member.keys.seal(MEMBER, &audio(9, b"x")).unwrap_err(),
+        Refusal::Refused
+    );
+    // The epoch it held is never installed again (its counters would restart), a newer
+    // one is.
+    assert!(member.keys.install(epoch_keys(2, 1, &[5; 16])).is_err());
+    member.keys.install(epoch_keys(3, 1, &[6; 16])).unwrap();
+    assert_eq!(member.keys.epoch(), Some(3));
+}

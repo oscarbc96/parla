@@ -54,6 +54,56 @@ removed, a limit) ends the call without a reconnect. Leaving closes the
 connection and posts `leave`. Media is end-to-end encrypted (SFrame over MLS,
 protocol section 9.5.3).
 
+### What exists for encrypted calls
+
+The relay call itself, with its `calls::relay` modules, is not in this tree yet, so
+nothing below that names them is built. What is built, and where:
+
+- `crates/core/call_crypto` (`parla_call_crypto`): the MLS group, the SFrame keys
+  and the committer rules, shared by every client and the server.
+- `crates/providers/native/provider/src/e2ee.rs`: the device's call identity key,
+  the `KeyRouter` that turns the event socket's key frames into
+  `domain::CallKeyEvent`s, and `Delivery`, the `domain::CallKeyDelivery` over
+  the group, key package and commit routes. It only carries bytes.
+- `crates/providers/native/call_guest` (`native_call_guest`): the guest's side of
+  the group, for the browser guest page.
+- `crates/providers/native/call_member` (`native_call_member`): the signed-in
+  member's side, as a pure state machine, `step(state, now, input) -> effects`,
+  with no socket, timer or clock of its own (it compiles for
+  `wasm32-unknown-unknown`, `mise run web:check`). It creates or joins the group,
+  applies commits, fetches the ones it missed and joins again with a new key
+  package when they are gone (the server keeps sixteen), and acts as the
+  committer when it is first in order among the devices still on the roster:
+  adds batched 200 ms after the first key package, removes at once, an unknown
+  leaf removed after five seconds, failover to the next device every three
+  seconds, and an hourly re-key of its own leaf. A leaf whose credential is no
+  Parla identity counts as an unknown device and goes the same way. Every
+  request has an exit: failed requests are retried with a doubling wait (a
+  minute at most, the server's `retry_after_s` when it gives one), a refusal
+  that cannot change (`400`, `403`, `404`, `413`) ends in `Failed`, a join with
+  no Welcome gives up after 30 seconds, and the key packages it sends follow the
+  server's own bucket (five, then one every twelve seconds, one kept for a
+  person's Retry). A device keeps its other key packages out after one
+  Welcome: the committer may still add a resent package (replacing its leaf),
+  and a removal while one is out sends it back to joining, ending in `Removed`
+  only when no Welcome comes. A Welcome that names a key package but does not
+  open (at most three) leaves the join able to take a real one. Retry redoes
+  the group claim when no group is known, and from `Failed` with no key
+  package left says when it can try (`TooManyRejoins { retry_at }`); a join
+  that is waiting is left alone. The driver installs every `Keys` effect and
+  drops its frame keys on `ClearKeys`, which comes whenever the device holds
+  keys and is no longer `Active` (rejoining, removed, failed, left); that
+  reset must let a newer epoch install again (`FrameKeys::reset`, not the
+  terminal `clear`). Known limit: a commit the server accepts but no device can
+  apply leaves the call unable to recover without re-creating the group (ticket
+  PAR-021). Its `wire` module
+  maps the protocol's key frames and bodies, and the HTTP answers, to its
+  inputs. Webinars are not covered yet: the engine adds an attendee's key
+  package only when `Config::webinar` is set, and without a roster entry for the
+  attendee the roster check removes the leaf after five seconds, so the attendee
+  rule below is not implemented in this crate. The desktop call engine and the
+  browser app will drive it; neither does yet.
+
 ### Webinars
 
 With capability `call_webinars` (protocol section 9.5.5; design doc
@@ -158,8 +208,10 @@ the device at the server on sign-out.
 ## Calls media (video)
 
 The native huddle video pipeline (server spec stage C-5) lives in
-`crates/desktop/calls/src/video`; `crates/desktop/calls/src/relay/video.rs` wires it to a
-relay call (stage C-5c, below). It pins the
+`crates/desktop/calls/src/video`; the relay call that carries it (stage C-5c, below) is
+described by the protocol, but this tree has no `calls::relay` module yet: the calls
+crate holds the session state machine, the audio pipeline and the video pipeline, and
+the relay wiring is not in it. It pins the
 videocall-rs wire crate exactly (`videocall-types = 8.0.0`, as the server
 does), so the desktop client, the relay and the guest page agree on
 `PacketWrapper` and `MediaPacket`.
