@@ -189,6 +189,7 @@ pub fn start() {
     let Some(win) = web_sys::window() else { return };
     let Some(doc) = win.document() else { return };
     init_log(&win);
+    choose_locale(&win, &doc);
     fill_texts(&doc);
     spawn_local(async move {
         let support = detect(&win, &doc).await;
@@ -200,7 +201,7 @@ pub fn start() {
         let origin = loc.origin().unwrap_or_default();
         let Some(place) = parse_place(&loc.pathname().unwrap_or_default()) else {
             show_only(&doc, "s-done");
-            set_text(&doc, "done-msg", Text::LinkInvalid.en());
+            set_text(&doc, "done-msg", Text::LinkInvalid.get());
             return;
         };
         let app = Rc::new(App {
@@ -356,9 +357,9 @@ fn el(doc: &Document, id: &str) -> Option<Element> {
     doc.get_element_by_id(id)
 }
 
-fn set_text(doc: &Document, id: &str, text: &str) {
+fn set_text(doc: &Document, id: &str, text: impl AsRef<str>) {
     if let Some(e) = el(doc, id) {
-        e.set_text_content(Some(text));
+        e.set_text_content(Some(text.as_ref()));
     }
 }
 
@@ -368,10 +369,23 @@ fn set_hidden(doc: &Document, id: &str, hidden: bool) {
     }
 }
 
+/// Speaks the language of the browser (`navigator.languages`, English when the page has none of
+/// them) and tells the document, so the browser hyphenates, reads and spell checks it right.
+fn choose_locale(win: &Window, doc: &Document) {
+    let langs = win.navigator().languages();
+    let tags: Vec<String> = langs.iter().filter_map(|v| v.as_string()).collect();
+    let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    let code = crate::strings::negotiate(&tags);
+    crate::strings::set_locale(code);
+    if let Some(root) = doc.document_element() {
+        let _ = root.set_attribute("lang", code);
+    }
+}
+
 fn fill_texts(doc: &Document) {
-    doc.set_title(Text::Title.en());
+    doc.set_title(&Text::Title.get());
     for (id, t) in TEXTS {
-        set_text(doc, id, t.en());
+        set_text(doc, id, t.get());
     }
 }
 
@@ -389,7 +403,7 @@ fn show_unsupported(doc: &Document, missing: &[crate::support::Missing]) {
         list.set_text_content(None);
         for m in missing {
             if let Ok(li) = doc.create_element("li") {
-                li.set_text_content(Some(m.text().en()));
+                li.set_text_content(Some(&m.text().get()));
                 let _ = list.append_child(&li);
             }
         }
@@ -563,20 +577,20 @@ fn render_webinar(app: &Rc<App>, m: &Model) {
         doc,
         "t-people-call",
         if webinar {
-            Text::OnStage.en()
+            Text::OnStage.get()
         } else {
-            Text::People.en()
+            Text::People.get()
         },
     );
     let audience = w
         .attendees
         .filter(|_| webinar)
-        .map(|n| format!("{} · {}", Text::Live.en(), Text::Watching.with_count(n)));
+        .map(|n| format!("{} · {}", Text::Live.get(), Text::Watching.with_count(n)));
     set_text(doc, "audience", audience.as_deref().unwrap_or(""));
     set_hidden(doc, "audience", audience.is_none());
     match w.notice {
         Some(n) => {
-            set_text(doc, "notice-msg", n.text().en());
+            set_text(doc, "notice-msg", n.text().get());
             set_hidden(doc, "notice", false);
             set_hidden(doc, "notice-unmute", n != Notice::OnStage);
             set_hidden(doc, "notice-camera", n != Notice::OnStage);
@@ -586,7 +600,7 @@ fn render_webinar(app: &Rc<App>, m: &Model) {
     set_text(
         doc,
         "ask-error",
-        w.qa_error.map(|e| e.text().en()).unwrap_or(""),
+        w.qa_error.map(|e| e.text().get()).unwrap_or_default(),
     );
     let questions = sorted(&w.questions);
     set_hidden(doc, "no-questions", !questions.is_empty());
@@ -611,7 +625,7 @@ fn render_webinar(app: &Rc<App>, m: &Model) {
             let _ = vote.set_attribute("aria-pressed", if q.voted { "true" } else { "false" });
             let _ = vote.set_attribute(
                 "aria-label",
-                &format!("{} ({})", Text::Upvote.en(), q.votes),
+                &format!("{} ({})", Text::Upvote.get(), q.votes),
             );
             vote.set_text_content(Some(&format!("▲ {}", q.votes)));
             if q.mine || q.state != QuestionState::Open {
@@ -623,16 +637,16 @@ fn render_webinar(app: &Rc<App>, m: &Model) {
             body.set_class_name("q-body");
             body.set_text_content(Some(&q.text));
             let who = if q.mine {
-                Some(Text::You.en().to_owned())
+                Some(Text::You.get().to_owned())
             } else if q.anonymous {
-                Some(Text::Anonymous.en().to_owned())
+                Some(Text::Anonymous.get().to_owned())
             } else {
                 q.author.as_deref().and_then(|u| m.name_of(u))
             };
             let mut meta: Vec<String> = who.into_iter().collect();
             match q.state {
-                QuestionState::Answered => meta.push(Text::Answered.en().to_owned()),
-                QuestionState::Dismissed => meta.push(Text::Dismissed.en().to_owned()),
+                QuestionState::Answered => meta.push(Text::Answered.get().to_owned()),
+                QuestionState::Dismissed => meta.push(Text::Dismissed.get().to_owned()),
                 QuestionState::Open => {}
             }
             if !meta.is_empty()
@@ -704,20 +718,20 @@ fn render(app: &Rc<App>) {
     set_text(
         doc,
         "name-error",
-        m.name_error.map(|e| e.text().en()).unwrap_or(""),
+        m.name_error.map(|e| e.text().get()).unwrap_or_default(),
     );
     set_text(
         doc,
         "join-error",
-        m.join_error.map(|e| e.text().en()).unwrap_or(""),
+        m.join_error.map(|e| e.text().get()).unwrap_or_default(),
     );
     let joining = m.phase == Phase::Joining;
     if let Some(b) = el(doc, "join").and_then(|e| e.dyn_into::<HtmlButtonElement>().ok()) {
         b.set_disabled(joining);
-        b.set_text_content(Some(if joining {
-            Text::Joining.en()
+        b.set_text_content(Some(&if joining {
+            Text::Joining.get()
         } else {
-            Text::Join.en()
+            Text::Join.get()
         }));
     }
     for id in ["setup-mic", "mic"] {
@@ -730,13 +744,13 @@ fn render(app: &Rc<App>) {
         doc,
         "call-status",
         match m.phase {
-            Phase::Connecting => Text::Connecting.en(),
-            Phase::InCall => Text::InCall.en(),
-            _ => "",
+            Phase::Connecting => Text::Connecting.get(),
+            Phase::InCall => Text::InCall.get(),
+            _ => String::new(),
         },
     );
     if let Phase::Done(o) = m.phase {
-        set_text(doc, "done-msg", o.text().en());
+        set_text(doc, "done-msg", o.text().get());
     }
     for list in ["people", "people-call"] {
         if let Some(ul) = el(doc, list) {
@@ -764,7 +778,7 @@ fn render(app: &Rc<App>) {
 
 fn toggle_button(doc: &Document, id: &str, on: bool, yes: Text, no: Text) {
     if let Some(b) = el(doc, id) {
-        b.set_text_content(Some(if on { yes.en() } else { no.en() }));
+        b.set_text_content(Some(&if on { yes.get() } else { no.get() }));
         let _ = b.set_attribute("aria-pressed", if on { "true" } else { "false" });
     }
 }
@@ -1027,10 +1041,10 @@ fn render_e2ee(app: &Rc<App>) {
     let doc = &app.doc;
     let protection = app.model.borrow().protection;
     let (mark, hidden) = match protection {
-        Protection::Unknown => ("", true),
-        Protection::Plain => (Text::NotEncrypted.en(), false),
-        Protection::Securing => (Text::Securing.en(), false),
-        Protection::Secured => (Text::Encrypted.en(), false),
+        Protection::Unknown => (String::new(), true),
+        Protection::Plain => (Text::NotEncrypted.get(), false),
+        Protection::Securing => (Text::Securing.get(), false),
+        Protection::Secured => (Text::Encrypted.get(), false),
     };
     set_text(doc, "e2ee-mark", mark);
     set_hidden(doc, "e2ee-mark", hidden);
@@ -1053,9 +1067,9 @@ fn render_e2ee(app: &Rc<App>) {
         doc,
         "self-status",
         if protection == Protection::Securing {
-            Text::Securing.en()
+            Text::Securing.get()
         } else {
-            ""
+            String::new()
         },
     );
     let session = app.e2ee.borrow();
@@ -1065,10 +1079,10 @@ fn render_e2ee(app: &Rc<App>) {
     let open = secured && app.verify_open.get();
     set_hidden(doc, "verify-panel", !open);
     if let Some(b) = el(doc, "verify") {
-        b.set_text_content(Some(if open {
-            Text::HideVerify.en()
+        b.set_text_content(Some(&if open {
+            Text::HideVerify.get()
         } else {
-            Text::Verify.en()
+            Text::Verify.get()
         }));
         let _ = b.set_attribute("aria-expanded", if open { "true" } else { "false" });
     }
@@ -1232,9 +1246,9 @@ fn sync_preview(app: &Rc<App>) {
             &a.doc,
             "devices-msg",
             if ok {
-                Text::DevicesOk.en()
+                Text::DevicesOk.get()
             } else {
-                Text::DevicesBlocked.en()
+                Text::DevicesBlocked.get()
             },
         );
         if ok {
@@ -1651,7 +1665,7 @@ fn add_tile(app: &Rc<App>, sid: &str) {
         retry.set_class_name("plain retry");
         let _ = retry.set_attribute("type", "button");
         let _ = retry.set_attribute("hidden", "");
-        retry.set_text_content(Some(Text::Retry.en()));
+        retry.set_text_content(Some(&Text::Retry.get()));
         let _ = tile.append_child(&retry);
     }
     let _ = grid.append_child(&tile);
@@ -1709,14 +1723,14 @@ fn refresh_tiles(app: &Rc<App>) {
             _ => SenderState::Ok,
         };
         let shown = if name.is_empty() {
-            Text::Someone.en().to_owned()
+            Text::Someone.get().to_owned()
         } else {
             name.clone()
         };
         if let Ok(Some(status)) = tile.el.query_selector(".tile-status") {
             status.set_text_content(Some(&match state {
                 SenderState::Ok => String::new(),
-                SenderState::WaitingForKeys => Text::WaitingForKeys.en().to_owned(),
+                SenderState::WaitingForKeys => Text::WaitingForKeys.get().to_owned(),
                 SenderState::CantDecrypt => Text::CantDecrypt.with_name(&shown),
             }));
         }

@@ -1,8 +1,26 @@
-//! Every sentence the page shows, in one place. English only for now; a
-//! translation adds a function next to [`Text::en`].
+//! Every sentence the page shows, resolved from Fluent catalogs (`i18n/<code>.ftl`, embedded) in
+//! the browser's language. No GPUI and no ICU: only `fluent-bundle`, so the call module stays
+//! small. The locale is chosen once at start from `navigator.languages` ([`negotiate`]); every
+//! [`Text`] then formats through it, with placeholders and plurals done by Fluent.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
+use unic_langid::LanguageIdentifier;
+
+/// The locales the page speaks; the first is the source and the fallback.
+pub const LOCALES: [&str; 3] = ["en", "es", "ca"];
+
+/// What a missing message renders as, so a gap is visible and testable.
+pub const MISSING: &str = "[missing message]";
+
+const EN: &str = include_str!("../i18n/en.ftl");
+const ES: &str = include_str!("../i18n/es.ftl");
+const CA: &str = include_str!("../i18n/ca.ftl");
 
 macro_rules! texts {
-    ($($k:ident => $en:expr,)*) => {
+    ($($k:ident => $id:expr,)*) => {
         /// A sentence of the page.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Text { $($k,)* }
@@ -11,105 +29,210 @@ macro_rules! texts {
             /// Every text, for tests and for filling the page.
             pub const ALL: &'static [Text] = &[$(Text::$k,)*];
 
-            /// The English sentence.
-            pub fn en(self) -> &'static str {
-                match self { $(Text::$k => $en,)* }
+            /// The message id in the catalogs.
+            pub fn id(self) -> &'static str {
+                match self { $(Text::$k => $id,)* }
             }
         }
     };
 }
 
 texts! {
-    Title => "Join a call",
-    Heading => "Join the call as a guest",
-    NameLabel => "Your name",
-    NameHint => "People in the call see this name, marked as a guest.",
-    CheckDevices => "Check microphone and camera",
-    DevicesOk => "Your microphone and camera work.",
-    DevicesBlocked => "The browser did not allow the microphone or camera. You can still join and listen.",
-    MicOn => "Microphone on",
-    MicOff => "Microphone off",
-    CameraOn => "Camera on",
-    CameraOff => "Camera off",
-    Join => "Join",
-    Joining => "Joining…",
-    Waiting => "Waiting for someone in the call to let you in…",
-    Connecting => "Connecting…",
-    InCall => "In the call",
-    People => "People in the call",
-    GuestSuffix => "(guest)",
-    You => "You",
-    Leave => "Leave",
-    Denied => "Nobody let you in. You can close this page.",
-    Removed => "You were removed from the call.",
-    Ended => "The call has ended.",
-    Left => "You left the call.",
-    LinkInvalid => "This link does not work: it may have expired, been revoked or been used up.",
-    Unavailable => "Guest links are not available on this server.",
-    Failed => "The connection to the call was lost.",
-    RateLimited => "Too many attempts. Wait a little and try again.",
-    Network => "Could not reach the server. Try again.",
-    NameEmpty => "Enter your name.",
-    NameTooLong => "The name is at most 80 characters.",
-    NameControl => "The name has characters that cannot be shown.",
-    Unsupported => "This browser cannot join calls.",
-    UseAnotherBrowser => "Use a current version of Chrome, Edge, Brave or Safari.",
-    MissingWebCodecs => "It has no WebCodecs video encoder and decoder.",
-    MissingAudioWorklet => "It has no audio worklets.",
-    MissingWebAssembly => "It has no WebAssembly.",
-    MissingMedia => "It cannot use a microphone or camera on this page.",
-    MissingTrackProcessor => "It cannot read video frames from a camera (MediaStreamTrackProcessor).",
-    MissingWebSocket => "It has no WebSocket.",
-    Encrypted => "End-to-end encrypted",
-    NotEncrypted => "Not end-to-end encrypted",
-    Securing => "Securing call…",
-    WaitingForKeys => "Waiting for keys",
-    CantDecrypt => "Can't decrypt {name}'s audio and video",
+    Title => "title",
+    Heading => "heading",
+    NameLabel => "name-label",
+    NameHint => "name-hint",
+    CheckDevices => "check-devices",
+    DevicesOk => "devices-ok",
+    DevicesBlocked => "devices-blocked",
+    MicOn => "mic-on",
+    MicOff => "mic-off",
+    CameraOn => "camera-on",
+    CameraOff => "camera-off",
+    Join => "join",
+    Joining => "joining",
+    Waiting => "waiting",
+    Connecting => "connecting",
+    InCall => "in-call",
+    People => "people",
+    GuestSuffix => "guest-suffix",
+    You => "you",
+    Leave => "leave",
+    Denied => "denied",
+    Removed => "removed",
+    Ended => "ended",
+    Left => "left",
+    LinkInvalid => "link-invalid",
+    Unavailable => "unavailable",
+    Failed => "failed",
+    RateLimited => "rate-limited",
+    Network => "network",
+    NameEmpty => "name-empty",
+    NameTooLong => "name-too-long",
+    NameControl => "name-control",
+    Unsupported => "unsupported",
+    UseAnotherBrowser => "use-another-browser",
+    MissingWebCodecs => "missing-web-codecs",
+    MissingAudioWorklet => "missing-audio-worklet",
+    MissingWebAssembly => "missing-web-assembly",
+    MissingMedia => "missing-media",
+    MissingTrackProcessor => "missing-track-processor",
+    MissingWebSocket => "missing-web-socket",
+    Encrypted => "encrypted",
+    NotEncrypted => "not-encrypted",
+    Securing => "securing",
+    WaitingForKeys => "waiting-for-keys",
+    CantDecrypt => "cant-decrypt",
     Someone => "someone",
-    Retry => "Retry",
-    Verify => "Verify",
-    HideVerify => "Hide",
-    VerifyIntro => "Read this code to the others in the call. Everyone in the call sees the same code; it changes when someone joins or leaves.",
-    SafetyCode => "Safety code",
-    CodesDiffer => "If someone sees a different code, the call may not be private: leave it.",
-    Fingerprint => "Your key",
-    FingerprintHint => "The person who let you in sees the same key next to your name.",
-    NotSecured => "The call could not be secured end to end, so nothing was sent. You can close this page.",
-    EncryptionUnsupported => "This call is encrypted in a way this page does not support.",
-    Live => "Live",
-    Watching => "{n} watching",
-    OnStage => "On stage",
-    RaiseHand => "Raise hand",
-    LowerHand => "Lower hand",
-    Reactions => "Reactions",
-    YouAreOnStage => "You are on stage",
-    BackInAudience => "You are back in the audience",
-    Unmute => "Unmute",
-    TurnOnCamera => "Turn on camera",
-    Close => "Close",
-    Questions => "Questions",
-    AskLabel => "Ask a question",
-    AskAnonymously => "Ask anonymously",
-    Ask => "Ask",
-    Anonymous => "Anonymous",
-    Answered => "Answered",
-    Dismissed => "Dismissed",
-    Upvote => "Upvote",
-    NoQuestions => "No questions yet.",
-    QuestionEmpty => "Write a question.",
-    QuestionTooLong => "A question is at most 500 characters.",
-    QuestionControl => "The question has characters that cannot be sent.",
-    QuestionTooSoon => "Wait a few seconds before asking again.",
+    Retry => "retry",
+    Verify => "verify",
+    HideVerify => "hide-verify",
+    VerifyIntro => "verify-intro",
+    SafetyCode => "safety-code",
+    CodesDiffer => "codes-differ",
+    Fingerprint => "fingerprint",
+    FingerprintHint => "fingerprint-hint",
+    NotSecured => "not-secured",
+    EncryptionUnsupported => "encryption-unsupported",
+    Live => "live",
+    Watching => "watching",
+    OnStage => "on-stage",
+    RaiseHand => "raise-hand",
+    LowerHand => "lower-hand",
+    Reactions => "reactions",
+    YouAreOnStage => "you-are-on-stage",
+    BackInAudience => "back-in-audience",
+    Unmute => "unmute",
+    TurnOnCamera => "turn-on-camera",
+    Close => "close",
+    Questions => "questions",
+    AskLabel => "ask-label",
+    AskAnonymously => "ask-anonymously",
+    Ask => "ask",
+    Anonymous => "anonymous",
+    Answered => "answered",
+    Dismissed => "dismissed",
+    Upvote => "upvote",
+    NoQuestions => "no-questions",
+    QuestionEmpty => "question-empty",
+    QuestionTooLong => "question-too-long",
+    QuestionControl => "question-control",
+    QuestionTooSoon => "question-too-soon",
+}
+
+fn source(code: &str) -> &'static str {
+    match code {
+        "es" => ES,
+        "ca" => CA,
+        _ => EN,
+    }
+}
+
+/// The best of [`LOCALES`] for the languages a browser lists, most wanted first (BCP 47 tags
+/// such as `es-MX`): the first whose language the page speaks; English when none is.
+pub fn negotiate(requested: &[&str]) -> &'static str {
+    requested
+        .iter()
+        .find_map(|tag| {
+            let lang = tag.split(['-', '_']).next().unwrap_or_default();
+            LOCALES
+                .iter()
+                .copied()
+                .find(|c| c.eq_ignore_ascii_case(lang))
+        })
+        .unwrap_or("en")
+}
+
+/// One locale's messages.
+pub struct Strings {
+    code: &'static str,
+    bundle: FluentBundle<FluentResource>,
+}
+
+impl Strings {
+    /// The messages of `code`; a code the page does not speak gives English.
+    pub fn new(code: &str) -> Self {
+        let code = LOCALES.iter().copied().find(|c| *c == code).unwrap_or("en");
+        let lang: LanguageIdentifier = code.parse().unwrap_or_default();
+        let mut bundle = FluentBundle::new(vec![lang]);
+        // Plain text in the page: no bidi isolation marks around placeables.
+        bundle.set_use_isolating(false);
+        // The catalogs are embedded and checked by `mise run i18n:check`; a parse error keeps
+        // the messages that did parse.
+        let res = match FluentResource::try_new(source(code).to_owned()) {
+            Ok(r) => r,
+            Err((r, _)) => r,
+        };
+        let _ = bundle.add_resource(res);
+        Self { code, bundle }
+    }
+
+    /// The locale code in use.
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+
+    fn format(&self, t: Text, args: Option<&FluentArgs>) -> String {
+        let Some(msg) = self.bundle.get_message(t.id()) else {
+            return MISSING.to_owned();
+        };
+        let Some(pattern) = msg.value() else {
+            return MISSING.to_owned();
+        };
+        let mut errors = Vec::new();
+        self.bundle
+            .format_pattern(pattern, args, &mut errors)
+            .into_owned()
+    }
+
+    /// A text without placeholders.
+    pub fn get(&self, t: Text) -> String {
+        self.format(t, None)
+    }
+
+    /// A text with `$name`.
+    pub fn name(&self, t: Text, name: &str) -> String {
+        let mut args = FluentArgs::new();
+        args.set("name", name.to_owned());
+        self.format(t, Some(&args))
+    }
+
+    /// A text with `$n`, plural by the locale's rules.
+    pub fn count(&self, t: Text, n: u32) -> String {
+        let mut args = FluentArgs::new();
+        args.set("n", n);
+        self.format(t, Some(&args))
+    }
+}
+
+thread_local! {
+    static CURRENT: RefCell<Rc<Strings>> = RefCell::new(Rc::new(Strings::new("en")));
+}
+
+/// Speak `code` from now on (this thread; the page is single threaded).
+pub fn set_locale(code: &str) {
+    let s = Rc::new(Strings::new(code));
+    CURRENT.with(|c| *c.borrow_mut() = s);
+}
+
+/// The locale code in use.
+pub fn locale() -> &'static str {
+    CURRENT.with(|c| c.borrow().code())
 }
 
 impl Text {
-    /// The English sentence with `{name}` replaced by `name`.
-    pub fn with_name(self, name: &str) -> String {
-        self.en().replace("{name}", name)
+    /// The sentence in the current locale.
+    pub fn get(self) -> String {
+        CURRENT.with(|c| c.borrow().get(self))
     }
 
-    /// The English sentence with `{n}` replaced by `n`.
+    /// The sentence with `$name` replaced by `name`.
+    pub fn with_name(self, name: &str) -> String {
+        CURRENT.with(|c| c.borrow().name(self, name))
+    }
+
+    /// The sentence with `$n` replaced by `n`.
     pub fn with_count(self, n: u32) -> String {
-        self.en().replace("{n}", &n.to_string())
+        CURRENT.with(|c| c.borrow().count(self, n))
     }
 }

@@ -588,7 +588,7 @@ fn every_webinar_string_is_written() {
         QuestionError::Control,
         QuestionError::TooSoon,
     ] {
-        assert!(!e.text().en().is_empty());
+        assert!(!e.text().get().is_empty());
     }
     assert!(!REACTIONS.is_empty());
 }
