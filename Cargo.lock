@@ -10509,15 +10509,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "slack_recon"
-version = "0.0.7"
-dependencies = [
- "recon",
- "slack_redact",
- "tempfile",
-]
-
-[[package]]
 name = "slack_redact"
 version = "0.0.7"
 dependencies = [
@@ -10801,6 +10792,8 @@ dependencies = [
  "domain",
  "futures",
  "jiff",
+ "serde",
+ "serde_json",
  "settings",
  "store",
  "thiserror 2.0.21",
@@ -10818,21 +10811,10 @@ dependencies = [
  "settings",
  "store",
  "store_indexeddb",
- "store_rows",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
-]
-
-[[package]]
-name = "store_rows"
-version = "0.0.7"
-dependencies = [
- "domain",
- "serde",
- "serde_json",
- "store",
 ]
 
 [[package]]
@@ -10849,7 +10831,6 @@ dependencies = [
  "serde_json",
  "settings",
  "store",
- "store_rows",
  "store_sqlite",
  "tempfile",
  "tokio",

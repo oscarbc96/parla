@@ -59,7 +59,6 @@ Static analysis; PR 1.0 turns it into a CI check (`mise run web:check`, a `cargo
 | `parla_call_crypto` | builds | none (has wasm target deps) | none |
 | `domain` | builds, panics at run time | `std::time::Instant::now()` panics on wasm32-unknown-unknown; pulls `settings` | `web_time::Instant` |
 | `store` (trait + `MemoryStore`) | as `domain` | through `domain` and `settings` | none; `MemoryStore` is the phase 1 store |
-| `store_rows` | builds | none (serde mirrors of the stored row format, no database) | none |
 | `effects` | builds | none (provider round trips as plain async functions over `domain` and `store`; no spawn, timer or clock) | none |
 | `store_sqlite` | no | sqlcipher, OpenSSL, files | not on the web; `store_indexeddb` is its browser counterpart |
 | `store_indexeddb` | builds (empty on the host) | none; web-sys IndexedDB only on wasm32 | the browser `Store`; see `docs/store-indexeddb.md` |

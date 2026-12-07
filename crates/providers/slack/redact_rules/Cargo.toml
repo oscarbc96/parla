@@ -14,7 +14,18 @@ path = "src/lib.rs"
 name = "it"
 path = "tests/it.rs"
 
+[features]
+default = []
+# The `slack_recon` binary: the recon CLI wired with Slack's rules.
+cli = ["dep:recon"]
+
+[[bin]]
+name = "slack_recon"
+path = "src/bin/slack_recon.rs"
+required-features = ["cli"]
+
 [dependencies]
+recon = { path = "../../../tools/recon", optional = true }
 redact = { path = "../../../core/redact" }
 regex.workspace = true
 url.workspace = true

@@ -1184,7 +1184,7 @@ impl Inner {
             PersistOp::Reactions { id, reactions } => {
                 let store = tx.store("messages")?;
                 let key = msg_key(ws, &id.conversation.0, &id.ts).into();
-                let blob = store_rows::encode_reactions(&reactions)?;
+                let blob = store::rows::encode_reactions(&reactions)?;
                 self.update(&store, &key, |row| {
                     set_bytes(row, "re", blob);
                     Ok(())
@@ -1199,7 +1199,7 @@ impl Inner {
             } => {
                 let store = tx.store("messages")?;
                 let key = msg_key(ws, &root.conversation.0, &root.ts).into();
-                let users = store_rows::encode_users(&reply_users)?;
+                let users = store::rows::encode_users(&reply_users)?;
                 self.update(&store, &key, |row| {
                     set(row, "rc", &js::i(i64::from(reply_count)));
                     set_opt_str(row, "lr", latest_reply.as_ref().map(ts_text).as_deref());
@@ -1281,9 +1281,9 @@ impl Inner {
                             .unchecked_ref::<web_sys::IdbCursorWithValue>()
                             .value()
                             .map_err(err)?;
-                        let mut files = store_rows::decode_files(Read(&row).bytes("fi"), &codec)?;
+                        let mut files = store::rows::decode_files(Read(&row).bytes("fi"), &codec)?;
                         if domain::tombstone_file(&mut files, &file) {
-                            set_bytes(&row, "fi", store_rows::encode_files(&files, &codec)?);
+                            set_bytes(&row, "fi", store::rows::encode_files(&files, &codec)?);
                             put(&rows_store, &row)?;
                         }
                         Ok(Visit::Skip)

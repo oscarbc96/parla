@@ -7,7 +7,7 @@ use domain::{
     Broadcast, EmojiRef, ExtCodec, ExtKind, FileId, FileKind, FileRef, Mention, OutboxState,
     ProviderExt, Reaction, RemoteUrl, Rendition, UserId, VideoInfo,
 };
-use store_rows::*;
+use store::rows::*;
 
 struct FixedCodec;
 impl ExtCodec for FixedCodec {

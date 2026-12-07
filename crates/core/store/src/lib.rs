@@ -7,6 +7,7 @@ pub mod app_contract;
 #[cfg(feature = "test-support")]
 pub mod contract;
 mod memory;
+pub mod rows;
 pub mod vectors;
 
 use std::collections::HashMap;

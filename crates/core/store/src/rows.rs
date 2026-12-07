@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
+use crate::StoreError;
 use domain::{
     Broadcast, EmojiRef, ExtCodec, ExtKind, FileId, FileKind, FileRef, Mention, OutboxState,
     ProviderExt, Reaction, RemoteUrl, Rendition, UserId, VideoInfo,
 };
 use serde::{Deserialize, Serialize};
-use store::StoreError;
 
 fn other(e: impl std::fmt::Display) -> StoreError {
     StoreError::Other(e.to_string())
