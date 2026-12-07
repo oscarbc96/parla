@@ -43,6 +43,7 @@ composer-mention-group =
        *[other] { $count } personas
     }
 composer-paste-failed = No se pudo leer la imagen pegada: { $error }
+composer-paste-unsupported = Pegar imágenes todavía no está disponible aquí
 composer-open-in-editor = Abrir en el editor
 composer-editing-in = Editando en { $editor }
 composer-editing-in-default = Editando en tu editor de texto

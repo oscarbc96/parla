@@ -1,0 +1,14 @@
+# Clippy config for `mise run web:check` only (CLIPPY_CONF_DIR), never the
+# native lint: these std calls are fine on a desktop and panic on
+# wasm32-unknown-unknown (no clock, process, thread, env or temp folder
+# there), and `panic = "abort"` turns the panic into a dead app. Function
+# references count too (`unwrap_or_else(std::env::temp_dir)`).
+disallowed-methods = [
+  { path = "std::env::temp_dir", reason = "panics on wasm32-unknown-unknown: take an optional folder, or gate on the native feature" },
+  { path = "std::env::current_dir", reason = "panics on wasm32-unknown-unknown: gate on the native feature" },
+  { path = "std::time::SystemTime::now", reason = "panics on wasm32-unknown-unknown: use web_time::SystemTime" },
+  { path = "std::time::Instant::now", reason = "panics on wasm32-unknown-unknown: use web_time::Instant" },
+  { path = "std::process::id", reason = "panics on wasm32-unknown-unknown: gate on the native feature" },
+  { path = "std::thread::spawn", reason = "panics on wasm32-unknown-unknown: use the executor, or gate on the native feature" },
+  { path = "std::thread::sleep", reason = "panics on wasm32-unknown-unknown: use a timer from the executor" },
+]

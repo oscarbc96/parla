@@ -167,6 +167,19 @@ fn failed_expired(at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(at) >= FAILED_TTL
 }
 
+/// Tells two processes sharing a cache folder apart in temp names. The browser
+/// app has no filesystem and one process, and `std::process::id` panics there.
+fn process_tag() -> u32 {
+    #[cfg(feature = "native")]
+    {
+        std::process::id()
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        0
+    }
+}
+
 /// Writes `bytes` to a sibling temp file and renames it over `path`, so a
 /// reader never sees a torn file.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -174,7 +187,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(
         ".{}-{}.tmp",
-        std::process::id(),
+        process_tag(),
         SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let tmp = PathBuf::from(tmp);

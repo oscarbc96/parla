@@ -101,15 +101,29 @@ pub fn plan(paths: &[PathBuf]) -> Planned {
 }
 
 /// `<cache_dir>/parla/uploads`, where pasted images wait for their upload.
-pub fn uploads_dir() -> PathBuf {
+/// `None` where there is no filesystem (the browser app): nothing is computed
+/// there, and uploads come later through a bytes source.
+pub fn uploads_dir() -> Option<PathBuf> {
     #[cfg(feature = "native")]
-    let cache = dirs::cache_dir();
+    {
+        uploads_dir_in(dirs::cache_dir(), Some(&std::env::temp_dir))
+    }
     #[cfg(not(feature = "native"))]
-    let cache = None;
+    {
+        uploads_dir_in(None, None)
+    }
+}
+
+/// The uploads folder under `cache`, else under what `temp` yields. `temp` is
+/// only called when `cache` is missing, so a platform without a temp folder
+/// passes `None` and never reaches for one.
+pub fn uploads_dir_in(
+    cache: Option<PathBuf>,
+    temp: Option<&dyn Fn() -> PathBuf>,
+) -> Option<PathBuf> {
     cache
-        .unwrap_or_else(std::env::temp_dir)
-        .join("parla")
-        .join("uploads")
+        .or_else(|| temp.map(|t| t()))
+        .map(|d| d.join("parla").join("uploads"))
 }
 
 /// Writes a pasted image to `<dir>/<uuid>.png` (re-encoding other formats).

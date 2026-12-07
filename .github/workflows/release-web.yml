@@ -12,7 +12,7 @@
 # only builds: no environment, no secrets, no release upload. The shared
 # crates the app compiles are built on every pull request by ci.yml
 # (web-build); a change to them releases the app through
-# apps/web/inputs.sha256 (`mise run web:stamp`).
+# apps/web/inputs.sha256 (written on main by stamps.yml).
 name: Release web
 
 on:
