@@ -1,4 +1,4 @@
-# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer
+# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer start-webinar guest-link guest-link-creating guest-link-copied guest-link-failed
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
@@ -23,3 +23,8 @@ call-stage = Call video
 call-camera-self = Your camera
 call-camera-of = { $name }'s camera
 call-camera-peer = Participant's camera
+start-webinar = Start a webinar
+guest-link = Copy guest link
+guest-link-creating = Making the guest link...
+guest-link-copied = Guest link copied. Anyone with it can join.
+guest-link-failed = The guest link could not be made.

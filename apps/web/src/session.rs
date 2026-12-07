@@ -73,6 +73,10 @@ pub struct WebSession {
     stage_rect: Option<StageRect>,
     /// The huddle the call joined, when the reducer knew it.
     call_huddle: Option<domain::HuddleId>,
+    /// The server's id of the call the join answered, for its guest link.
+    call_remote: Option<Arc<str>>,
+    /// Where the call's guest link is.
+    guest_link: crate::call::GuestLink,
     /// The huddle of the ring a join is answering, read before the reducer
     /// takes the ring (it is gone when `OpenHuddle` runs).
     answered_ring: Option<domain::HuddleId>,
@@ -89,6 +93,8 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         huddles: port && p.huddles,
         relay_calls: port && p.relay_calls,
         call_e2ee: port && p.call_e2ee,
+        // Webinars are relay calls with a stage: they need the same module.
+        call_webinars: port && p.call_webinars && p.relay_calls && p.call_e2ee,
         ..Capabilities::default()
     }
 }
@@ -169,6 +175,8 @@ impl WebSession {
             call_video: Vec::new(),
             stage_rect: None,
             call_huddle: None,
+            call_remote: None,
+            guest_link: crate::call::GuestLink::Idle,
             answered_ring: None,
         };
         this.bootstrap(cx);
@@ -435,14 +443,15 @@ impl WebSession {
                 })
                 .detach();
             }
-            Effect::OpenHuddle { conversation } => self.open_call(conversation, cx),
+            Effect::OpenHuddle { conversation } => self.open_call(conversation, false, cx),
             // The rest has no view yet (persistence, threads, notifications).
             _ => {}
         }
     }
 
-    /// Asks the provider for the relay join of `c` and hands it to the port.
-    fn open_call(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+    /// Asks the provider for the relay join of `c` (starting a webinar there
+    /// when `webinar`, as its host) and hands it to the port.
+    fn open_call(&mut self, c: ConversationId, webinar: bool, cx: &mut Context<Self>) {
         let Some(port) = self.port.clone() else {
             return;
         };
@@ -466,7 +475,11 @@ impl WebSession {
         cx.notify();
         let p = self.provider.clone();
         cx.spawn(async move |this, cx| {
-            let r = p.relay_call_join(&c).await;
+            let r = if webinar {
+                p.start_webinar(&c, &domain::WebinarStart::default()).await
+            } else {
+                p.relay_call_join(&c).await
+            };
             this.update(cx, |s, cx| {
                 // Left, ended or replaced meanwhile: the join is not wanted.
                 if s.call_id != Some(id) || s.call.active() != Some(&c) {
@@ -474,6 +487,7 @@ impl WebSession {
                 }
                 match r {
                     Ok(join) => {
+                        s.call_remote = Some(join.call_id.clone());
                         s.handed = true;
                         port.join(&c, join, id);
                     }
@@ -664,6 +678,8 @@ impl WebSession {
         self.handed = false;
         self.call_id = None;
         self.call_huddle = None;
+        self.call_remote = None;
+        self.guest_link = crate::call::GuestLink::Idle;
         self.call_video.clear();
         self.stage_rect = None;
     }
@@ -765,6 +781,82 @@ impl WebSession {
             },
             _ => self.call.clone(),
         }
+    }
+
+    /// Where the guest link of the call is.
+    pub fn guest_link(&self) -> crate::call::GuestLink {
+        self.guest_link
+    }
+
+    /// A webinar can be started in `c`: the provider has them, the call
+    /// module is installed, `c` is a channel with no call running and the
+    /// user is in no call.
+    pub fn can_start_webinar(&self, c: &ConversationId) -> bool {
+        self.caps.call_webinars
+            && self.call.active().is_none()
+            && self.state.ring.is_none()
+            && !self.state.huddles.contains_key(c)
+            && self
+                .state
+                .conversations
+                .get(c)
+                .is_some_and(|c| c.kind == domain::ConversationKind::Channel)
+    }
+
+    /// Starts a webinar in `c` and joins it as its host.
+    pub fn start_webinar(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        if self.can_start_webinar(&c) {
+            self.open_call(c, true, cx);
+        }
+    }
+
+    /// A guest link can be made for the call the user is in.
+    pub fn can_share_guest_link(&self) -> bool {
+        self.caps.call_webinars
+            && self.call_remote.is_some()
+            && matches!(self.call, CallState::InCall { .. })
+    }
+
+    /// Asks the provider for a guest link of the call and copies it to the
+    /// clipboard. One request at a time.
+    pub fn create_guest_link(&mut self, cx: &mut Context<Self>) {
+        use crate::call::GuestLink;
+        if !self.can_share_guest_link() || self.guest_link == GuestLink::Creating {
+            return;
+        }
+        let (Some(c), Some(call), id) = (
+            self.call.active().cloned(),
+            self.call_remote.clone(),
+            self.call_id,
+        ) else {
+            return;
+        };
+        self.guest_link = GuestLink::Creating;
+        cx.notify();
+        let p = self.provider.clone();
+        cx.spawn(async move |this, cx| {
+            let r = p.call_guest_link(&c, &call).await;
+            this.update(cx, |s, cx| {
+                // The call ended or changed meanwhile: the link is not wanted.
+                if s.call_id != id || s.call_remote.as_deref() != Some(&*call) {
+                    return;
+                }
+                s.guest_link = match r {
+                    Ok(url) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                        GuestLink::Copied
+                    }
+                    Err(e) => {
+                        log::debug!("the guest link was refused: {e}");
+                        log::warn!("the guest link was refused");
+                        GuestLink::Failed
+                    }
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// A call port is installed.
@@ -1052,7 +1144,7 @@ impl components::HuddleSource for WebSession {
                 s.join(c, cx);
             } else if s.caps.huddles {
                 // None runs here: the provider's relay join starts the call.
-                s.open_call(c, cx);
+                s.open_call(c, false, cx);
             }
         });
     }

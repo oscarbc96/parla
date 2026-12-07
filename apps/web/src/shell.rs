@@ -14,7 +14,7 @@ use gpui::{
 };
 use themes::{ActiveTheme, parla_tokens};
 
-use crate::call::{CallState, StageRect};
+use crate::call::{CallState, GuestLink, StageRect};
 use crate::route::Route;
 use crate::session::{SessionEvent, WebSession};
 
@@ -277,6 +277,81 @@ impl Shell {
         )
     }
 
+    /// The webinar entries of the open conversation: Start a webinar where
+    /// none can be joined, and while in a call Copy guest link with what came
+    /// of it. Only what the provider offers is drawn.
+    fn webinar_row(
+        &self,
+        c: &ConversationId,
+        say: &impl Fn(&str) -> String,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let colors = *cx.theme().colors();
+        let s = self.session.read(cx);
+        let start = s.can_start_webinar(c);
+        let share = s.can_share_guest_link();
+        if !start && !share {
+            return None;
+        }
+        let link = s.guest_link();
+        let mut row = div()
+            .debug_selector(|| "webinar-row".to_string())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(themes::metrics::SPACE_5)
+            .px(themes::metrics::SPACE_5)
+            .py(themes::metrics::SPACE_3)
+            .text_size(themes::metrics::FONT_SIZE_SM)
+            .text_color(colors.text);
+        if start {
+            let (session, c) = (self.session.clone(), c.clone());
+            row = row.child(
+                button(
+                    "start-webinar",
+                    say("start-webinar"),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                )
+                .debug_selector(|| "start-webinar".to_string())
+                .on_click(move |_, _, cx| {
+                    let c = c.clone();
+                    session.update(cx, |s, cx| s.start_webinar(c, cx))
+                }),
+            );
+        }
+        if share {
+            let session = self.session.clone();
+            row = row.child(
+                button(
+                    "guest-link",
+                    say("guest-link"),
+                    ButtonKind::Secondary,
+                    link != GuestLink::Creating,
+                    &colors,
+                )
+                .debug_selector(|| "guest-link".to_string())
+                .on_click(move |_, _, cx| session.update(cx, |s, cx| s.create_guest_link(cx))),
+            );
+            let note = match link {
+                GuestLink::Idle => None,
+                GuestLink::Creating => Some(("guest-link-creating", colors.text_muted)),
+                GuestLink::Copied => Some(("guest-link-copied", colors.text)),
+                GuestLink::Failed => Some(("guest-link-failed", colors.text)),
+            };
+            if let Some((id, color)) = note {
+                row = row.child(
+                    div()
+                        .debug_selector(|| "guest-link-status".to_string())
+                        .text_color(color)
+                        .child(say(id)),
+                );
+            }
+        }
+        Some(row.into_any_element())
+    }
+
     /// The call bar while in a call, or the note of a call that failed.
     fn call_row(
         &self,
@@ -438,8 +513,10 @@ impl Render for Shell {
                 let header = s.state().conversations.get(&p.conversation).map(|c| {
                     components::conversation_header(s, s.state(), c, &theme, &actions, cx)
                 });
+                let webinar = self.webinar_row(&p.conversation, &say, cx);
                 main.children(header)
                     .children(call)
+                    .children(webinar)
                     .children(p.huddles.clone())
                     .child(
                         div()
