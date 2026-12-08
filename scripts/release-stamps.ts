@@ -26,6 +26,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { arg, git, rejectUnknownFlags } from "./lib";
+import { ANDROID_STAMP, IOS_STAMP, STAMP_MARKER } from "./stamp-files";
+
+export { STAMP_MARKER };
 
 export interface Commit {
   sha: string;
@@ -34,9 +37,6 @@ export interface Commit {
   /** Touched only a whole-repo manifest (Cargo.lock, mise.toml), never the component's own inputs: listed, never releasable. */
   weak?: boolean;
 }
-
-/** A plain sentence in every stamp commit body (not a footer, so release-please ignores it); marks the workflow's own commits. */
-export const STAMP_MARKER = "Written by the stamps workflow after a push to main";
 
 export interface PlanEntry {
   component: string;
@@ -159,8 +159,8 @@ export async function components(): Promise<Component[]> {
   const web = await import("./web-input-stamp");
   const server = await import("./server-input-stamp");
   const mobile = await import("./mobile-bridge-stamp");
-  const ios = "apps/ios/bridge.sha256";
-  const android = "apps/android/bridge.sha256";
+  const ios = IOS_STAMP;
+  const android = ANDROID_STAMP;
   const bridgeInputs = async (root: string) => {
     const i = await mobile.bridgeInputs(root);
     return [...i.crates, ...i.files];

@@ -16,7 +16,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # The stamps workflow's commits (scripts/release-stamps.ts) get their own
+  # queue, picked by the message marker (it must equal STAMP_MARKER in
+  # scripts/stamp-files.ts; scripts/repo-config.test.ts checks). A group keeps
+  # one pending run and a newer push replaces it, so a stamp push in the main
+  # queue would replace a pending real run, which then never runs. The marker
+  # only picks the queue; whether the run skips its heavy jobs is decided by
+  # the diff (scripts/changes.ts --all-unless-stamps).
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && contains(github.event.head_commit.message, 'Written by the stamps workflow after a push to main') && '-stamp' || '' }}
   # Superseded PR runs are cancelled; a main run never is, because main's
   # caches serve every PR.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -46,15 +53,20 @@ jobs:
           tools: bun
       # Pull requests run only the parts their diff touches. Every push to main
       # runs everything: GitHub drops a pending main run when a newer one is
-      # queued, so a diff against the previous push could skip a change. A
-      # dispatch has no previous push; it runs everything too.
+      # queued, so a diff against the previous push could skip a change. The
+      # one exception is a push whose diff is only the release input stamp
+      # files (the stamps workflow's commits): nothing builds from them, so it
+      # runs no heavy job; any other file, or an unreadable diff, runs
+      # everything. A dispatch has no previous push; it runs everything too.
       - name: Map the diff to parts of the repo
         id: map
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" != pull_request ]; then
+          if [ "$EVENT" = push ]; then
+            bun scripts/changes.ts --base "$BASE_SHA" --all-unless-stamps --github-output
+          elif [ "$EVENT" != pull_request ]; then
             bun scripts/changes.ts --base "$BASE_SHA" --all --github-output
           else
             bun scripts/changes.ts --base "$BASE_SHA" --github-output

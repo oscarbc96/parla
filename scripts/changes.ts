@@ -4,11 +4,15 @@
  * the checks that can be affected. One mapping serves both; it is tested by
  * scripts/changes.test.ts.
  *
- *   bun scripts/changes.ts --base <ref> [--head HEAD] [--all] --github-output
+ *   bun scripts/changes.ts --base <ref> [--head HEAD] [--all | --all-unless-stamps] --github-output
  *   bun scripts/changes.ts --base origin/main --run     (pre-push)
  *
- * `--all` marks every part changed (CI uses it for pushes to main: a pending
- * main run can be replaced by a newer one, so each main run checks everything).
+ * `--all` marks every part changed (CI uses it for manual dispatches).
+ * `--all-unless-stamps` is for pushes to main: a pending main run can be
+ * replaced by a newer one, so each main run checks everything, except a push
+ * whose diff is only the release input stamp files (scripts/stamp-files.ts),
+ * which no job reads. ci.yml queues those pushes apart from real ones, so a
+ * stamp run never replaces a pending real run.
  *
  * Outputs: rust, site ("true" or "false") and deps, the JSON list of deps
  * job legs whose inputs changed (`["rust","site"]`, or `[]`). Packaging is not here:
@@ -17,6 +21,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { git as libGit } from "./lib";
+import { STAMP_FILES } from "./stamp-files";
 
 /** A leg of the CI `deps` job: cargo-deny, or the site's npm audit and licenses. */
 export type DepsLeg = "rust" | "site";
@@ -118,9 +123,14 @@ function git(args: string[]): string | null {
   }
 }
 
-/** What CI runs: `--all` or an unreadable diff runs everything; otherwise the diff decides. */
-export function decide(files: string[] | null, all: boolean): Changes {
-  return all || !files ? { ...ALL } : classify(files);
+/** What CI runs: `--all` or an unreadable diff runs everything; `allUnlessStamps` runs everything unless the diff is only stamp files; otherwise the diff decides. */
+export function decide(files: string[] | null, all: boolean, allUnlessStamps = false): Changes {
+  if (all || !files) return { ...ALL };
+  if (allUnlessStamps) {
+    const stamps = new Set(STAMP_FILES);
+    return files.length > 0 && files.every((f) => stamps.has(f)) ? { rust: false, site: false, deps: [] } : { ...ALL };
+  }
+  return classify(files);
 }
 
 export function changedFiles(base: string, head: string): string[] | null {
@@ -137,7 +147,7 @@ function main() {
     process.exit(2);
   }
   const files = changedFiles(base, opt("--head") ?? "HEAD");
-  const c = decide(files, a.includes("--all"));
+  const c = decide(files, a.includes("--all"), a.includes("--all-unless-stamps"));
   if (a.includes("--github-output")) {
     const lines = githubOutput(c);
     console.log(lines.join("\n"));

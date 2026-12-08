@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ALL, classify, decide, githubOutput, prePushTasks } from "./changes";
+import { STAMP_FILES } from "./stamp-files";
 
 const tasks = (files: string[]) => prePushTasks(classify(files), files);
 
@@ -151,5 +152,38 @@ describe("decide", () => {
   });
   test("an unreadable diff runs everything", () => {
     expect(decide(null, false)).toEqual({ ...ALL });
+  });
+});
+
+describe("decide with --all-unless-stamps (pushes to main)", () => {
+  const none = { rust: false, site: false, deps: [] };
+  test("a diff of only stamp files runs nothing heavy", () => {
+    expect(decide([STAMP_FILES[0]], false, true)).toEqual(none);
+    expect(decide([...STAMP_FILES], false, true)).toEqual(none);
+  });
+  test("every stamp file the stamps workflow writes counts", () => {
+    expect(STAMP_FILES).toEqual([
+      "apps/web/inputs.sha256",
+      "apps/server/inputs.sha256",
+      "apps/ios/bridge.sha256",
+      "apps/android/bridge.sha256",
+    ]);
+  });
+  test("one other file beside the stamps runs everything", () => {
+    expect(decide([STAMP_FILES[0], "crates/core/store/src/lib.rs"], false, true)).toEqual({ ...ALL });
+    expect(decide([STAMP_FILES[1], "README.md"], false, true)).toEqual({ ...ALL });
+  });
+  test("a non-stamp diff runs everything, as --all does", () => {
+    expect(decide(["site/src/a.ts"], false, true)).toEqual({ ...ALL });
+  });
+  test("an empty or unreadable diff runs everything", () => {
+    expect(decide([], false, true)).toEqual({ ...ALL });
+    expect(decide(null, false, true)).toEqual({ ...ALL });
+  });
+  test("a file that only looks like a stamp runs everything", () => {
+    expect(decide(["apps/web/inputs.sha256.bak", "apps/ios/other.sha256"], false, true)).toEqual({ ...ALL });
+  });
+  test("--all still wins", () => {
+    expect(decide([STAMP_FILES[0]], true, true)).toEqual({ ...ALL });
   });
 });

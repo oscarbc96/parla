@@ -80,12 +80,24 @@ A site package whose license is outside the allowlist goes in
 
 `ci.yml` does not package the app. A pull request that changes a packaging
 input (`apps/desktop/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
-`.github/actions/`, the manifests and `Cargo.lock`, `mise.toml`, the release
+`.github/actions/`, the app's own manifest and build script, the release
 workflows) runs `release-build.yml` instead, which builds, packages and
-self-signs every macOS variant and builds the Linux and Windows packages for
+self-signs every macOS variant (a `preflight` job checks the tag, the version
+and the plugin index key first, so a bad tag starts no macOS or Windows runner) and builds the Linux and Windows packages for
 x86_64 and arm64, each on a native runner (`ubuntu-22.04` and
 `ubuntu-22.04-arm`, `windows-2025` and `windows-11-arm`), with one release
 Cargo cache per target (`release-<target>`).
+
+The root `Cargo.toml`, `Cargo.lock` and `mise.toml` do not start
+`release-build.yml`, `ios.yml` or `android.yml` on a pull request (`ios.yml`
+and `android.yml` still run them on a push to `main`). CI builds the debug
+profile on Linux, macOS and Windows, but a dependency, toolchain or
+release-profile change is first built with the release profile, on the x86_64
+macOS, arm64 Linux and arm64 Windows targets, and as the iOS and Android apps,
+only after merge: the apps on the push to `main`, the desktop on the release
+tag or a manual `Release build` dispatch. A pull request that changes any of
+them should dispatch `Release build` by hand on its branch
+(`gh workflow run release-build.yml --ref <branch>`) before merging.
 
 A crate that gains `target_os = "macos"` code must join the `ci-macos`
 filter, and one that gains `cfg(windows)`, `cfg(unix)` (or `cfg!`,
@@ -102,7 +114,10 @@ build input changes (`Cargo.lock`, a `Cargo.toml`, the Rust pin in
 `mise.toml`, Cargo config, the setup action), dispatch `release-build.yml` on
 `main` before tagging a release, so the tag restores warm per-target caches
 instead of building fat LTO from cold (`macos-build` allows 90 minutes for a
-cold build). GitHub evicts the least recently
+cold build). The server workspace (`apps/server`, its own `Cargo.lock`) has its
+own entry, keyed by that lock (`rust-cache-server`, used by `server.yml`), and
+the release workflows build the browser app in `web-dist.yml`, which restores
+CI's `web-build` entries without saving. GitHub evicts the least recently
 used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on
@@ -419,7 +434,8 @@ release PR must merge only after the PR that adds `release-web.yml`.
 `mise run web:stamp`, `server:stamp` or `mobile:bridge-stamp` for a PR (they
 remain for the workflow and for local inspection), do not commit a stamp edit
 (`mise run lint:stamps`, part of `mise run lint` and CI, fails a PR that touches one). This includes Renovate bumps. After every push to
-main the workflow recomputes the stamps and, per component whose stamp changed,
+main (a push whose diff is only these stamp files runs none of the heavy CI
+jobs and, being queued apart, never replaces a pending real run) the workflow recomputes the stamps and, per component whose stamp changed,
 makes one signed commit as the CI GitHub App (`createCommitOnBranch`). The commit
 is a Conventional Commit scoped to the component (`fix(web): ...`) with the
 strongest type among the commits that changed its inputs since the last

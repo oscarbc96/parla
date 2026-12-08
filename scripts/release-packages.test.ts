@@ -295,8 +295,8 @@ describe("release workflow", () => {
       "target/release-assets/Parla-*-linux-${{ matrix.arch }}.AppImage",
       "target/release-assets/Parla-*-${{ matrix.target }}.cdx.json",
     ]);
-    // Nothing to wait for: plugins are not built into the app.
-    expect(j.needs).toBeUndefined();
+    // Plugins are not built into the app; only the tag checks come first.
+    expect(j.needs).toBe("preflight");
     expect(JSON.stringify(j)).not.toContain("release-client-plugins");
   });
 
@@ -324,31 +324,35 @@ describe("release workflow", () => {
       "target/release-assets/Parla-*-windows-${{ matrix.arch }}-setup.exe",
       "target/release-assets/Parla-*-${{ matrix.target }}.cdx.json",
     ]);
-    expect(j.needs).toBeUndefined();
+    expect(j.needs).toBe("preflight");
   });
 
   test("a desktop tag build fails early when the plugin index public key is empty", () => {
     // Without the key the app could never verify the plugin index, so a
-    // release would ship with no way to install official plugins.
+    // release would ship with no way to install official plugins. Checked once,
+    // in preflight, which every build job needs: a bad tag never starts a
+    // macOS or Windows runner.
     const jobs = (Bun.YAML.parse(wf) as any).jobs;
+    const steps = jobs.preflight.steps as any[];
+    expect(jobs.preflight["runs-on"]).toBe("ubuntu-latest");
+    const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
+    expect(guard).toBeGreaterThan(-1);
+    const step = steps[guard];
+    expect(step.if).toBe("startsWith(github.ref, 'refs/tags/desktop-v')");
+    expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    expect(step.run).toContain('[ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]');
+    const empty = Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: process.env.PATH ?? "" } });
+    expect(empty.exitCode).not.toBe(0);
+    const set = Bun.spawnSync(["bash", "-c", step.run], {
+      env: { PATH: process.env.PATH ?? "", PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: "RWQkey" },
+    });
+    expect(set.exitCode).toBe(0);
+    // One copy only: no build job repeats the check.
     for (const name of ["macos-build", "linux-build", "windows-build"]) {
-      const steps = jobs[name].steps as any[];
-      const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
-      expect(guard, name).toBeGreaterThan(-1);
-      const step = steps[guard];
-      expect(step.if, name).toBe("startsWith(github.ref, 'refs/tags/desktop-v')");
-      expect(step.shell, name).toBe("bash");
-      expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY, name).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
-      expect(step.run, name).toContain('[ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]');
-      const build = steps.findIndex((s) => /release:(app|linux|windows)/.test(s.run ?? ""));
-      expect(guard, name).toBeLessThan(build);
-      const empty = Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: process.env.PATH ?? "" } });
-      expect(empty.exitCode, name).not.toBe(0);
-      const set = Bun.spawnSync(["bash", "-c", step.run], {
-        env: { PATH: process.env.PATH ?? "", PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: "RWQkey" },
-      });
-      expect(set.exitCode, name).toBe(0);
+      expect(jobs[name].steps.some((s: any) => s.name === "Require the plugin index key"), name).toBe(false);
+      expect(jobs[name].needs, name).toBe("preflight");
     }
+    expect(wf.match(/name: Require the plugin index key/g)).toHaveLength(1);
   });
 
   describe("parallel macOS build", () => {
@@ -363,15 +367,18 @@ describe("release workflow", () => {
         expect(download(jobs[name], "release-client-plugins"), name).toBeUndefined();
         expect(JSON.stringify(jobs[name]), name).not.toContain("PARLA_PREBUILT_CLIENT_PLUGINS");
       }
-      for (const name of ["macos-build", "linux-build", "windows-build"]) {
-        expect(jobs[name].needs, name).toBeUndefined();
-      }
+      // The version check runs once, in preflight (Rust is installed there for
+      // cargo metadata but nothing compiles). i18n:check compiles the catalog
+      // test, so it stays in macos-build, before the build.
+      const at = (steps: any[], re: RegExp) => steps.findIndex((s: any) => re.test(s.run ?? ""));
+      const pre = jobs.preflight.steps;
+      expect(at(pre, /release:version-check/)).toBeGreaterThanOrEqual(0);
+      expect(pre.find((s: any) => /release:version-check/.test(s.run ?? "")).if).toBe(TAG);
+      expect(JSON.stringify(jobs.preflight)).not.toContain("i18n:check");
       const steps = jobs["macos-build"].steps;
-      const at = (re: RegExp) => steps.findIndex((s: any) => re.test(s.run ?? ""));
-      expect(at(/release:version-check/)).toBeGreaterThanOrEqual(0);
-      expect(at(/i18n:check/)).toBeGreaterThanOrEqual(0);
-      expect(at(/release:version-check/)).toBeLessThan(at(/release:app/));
-      expect(at(/i18n:check/)).toBeLessThan(at(/release:app/));
+      expect(at(steps, /release:version-check/)).toBe(-1);
+      expect(at(steps, /i18n:check/)).toBeGreaterThanOrEqual(0);
+      expect(at(steps, /i18n:check/)).toBeLessThan(at(steps, /release:app/));
     });
 
     test("each architecture compiles on its own runner with its own Cargo cache", () => {
@@ -505,8 +512,9 @@ describe("release workflow", () => {
     };
 
     test("signs the Linux and Windows packages on ubuntu once both builds finish, in release-desktop only on a tag", () => {
-      expect(j.needs).toEqual(["linux-build", "windows-build"]);
-      expect(j.if).toBe("${{ always() }}");
+      expect(j.needs).toEqual(["preflight", "linux-build", "windows-build"]);
+      // A failed Linux or Windows build still signs the rest; a failed preflight or a cancelled run signs nothing and requests no environment.
+      expect(j.if).toBe("${{ !cancelled() && needs.preflight.result == 'success' }}");
       expect(j["runs-on"]).toBe("ubuntu-latest");
       expect(j.permissions).toEqual({ contents: "read" });
       expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/desktop-v') && 'release-desktop' || '' }}");

@@ -215,19 +215,22 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
       ".github/actions/**",
       "apps/desktop/Cargo.toml",
       "apps/desktop/build.rs",
-      "Cargo.toml",
-      "Cargo.lock",
-      "mise.toml",
       ".github/workflows/release.yml",
       ".github/workflows/release-build.yml",
     ]) {
       expect(paths, p).toContain(p);
     }
+    // The root manifests are exercised by CI's own builds; the packaging path
+    // filter lists the app's manifest only.
+    for (const p of ["Cargo.toml", "Cargo.lock", "mise.toml"]) expect(paths, p).not.toContain(p);
   });
 
   test("a dispatch runs every part, like a push to main", () => {
     const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
     expect(map.run).toMatch(/\[ "\$EVENT" != pull_request \]/);
+    expect(map.run).toMatch(/\[ "\$EVENT" = push \]/);
+    expect(map.run).toContain("--all-unless-stamps");
+    expect(map.run).toMatch(/elif[^\n]*\n\s*bun scripts\/changes.ts --base "\$BASE_SHA" --all --github-output/);
   });
 });
 
@@ -645,5 +648,145 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const attrs = read(".gitattributes");
     expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
     expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
+  });
+});
+
+describe("pipeline cost invariants", () => {
+  const wfs = (f: string) => Bun.YAML.parse(read(`.github/workflows/${f}`)) as any;
+  const { STAMP_FILES, STAMP_MARKER } = require("./stamp-files");
+
+  test("ci.yml queues the stamps workflow's pushes apart from real main runs", () => {
+    const ci = wfs("ci.yml");
+    // A group keeps one pending run: a stamp push in the main queue would replace a pending real run.
+    expect(ci.concurrency.group).toContain(`contains(github.event.head_commit.message, '${STAMP_MARKER}')`);
+    expect(ci.concurrency.group).toContain("github.event_name == 'push'");
+    expect(ci.concurrency.group).toContain("'-stamp'");
+    expect(ci.concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
+    // The same marker the commit message carries (release-stamps.ts re-exports it).
+    expect(require("./release-stamps").STAMP_MARKER).toBe(STAMP_MARKER);
+  });
+
+  test("the stamp files are listed once: the stamp scripts and the workflows read stamp-files.ts", () => {
+    for (const f of ["web-input-stamp", "server-input-stamp", "mobile-bridge-stamp", "release-stamps", "changes"]) {
+      expect(read(`scripts/${f}.ts`), f).toContain('"./stamp-files"');
+      expect(read(`scripts/${f}.ts`), f).not.toMatch(/(inputs|bridge)\.sha256"/);
+    }
+  });
+
+  test("a stamp-only commit starts no path-filtered workflow", () => {
+    const owner: Record<string, string[]> = {
+      "apps/server/inputs.sha256": ["server.yml", "release-server.yml"],
+      "apps/ios/bridge.sha256": ["ios.yml"],
+      "apps/android/bridge.sha256": ["android.yml"],
+      "apps/web/inputs.sha256": ["release-server.yml"],
+    };
+    expect(Object.keys(owner).sort()).toEqual([...STAMP_FILES].sort());
+    for (const file of ["server.yml", "release-server.yml", "ios.yml", "android.yml", "release-web.yml", "release-build.yml", "mobile-bindings.yml", "pages.yml"]) {
+      const on = wfs(file).on;
+      for (const [event, cfg] of Object.entries<any>(on)) {
+        const paths: string[] | undefined = cfg?.paths;
+        if (!paths) continue;
+        for (const stamp of STAMP_FILES) {
+          // GitHub: the last matching pattern wins; only the app's own glob can match a stamp.
+          const hit = paths.reduce((acc, p) => {
+            const neg = p.startsWith("!");
+            const glob = neg ? p.slice(1) : p;
+            const re = new RegExp("^" + glob.replace(/[.+]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*") + "$");
+            return re.test(stamp) ? !neg : acc;
+          }, false);
+          expect(hit, `${file} ${event} ${stamp}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  test("preflight's checks are tag-only, so every step is: a pull request run takes seconds", () => {
+    for (const st of wfs("release-build.yml").jobs.preflight.steps) expect(st.if, st.name).toBe("startsWith(github.ref, 'refs/tags/desktop-v')");
+  });
+
+  test("release workflows cancel only superseded pull request runs", () => {
+    for (const f of ["release-build.yml", "release-server.yml", "release-web.yml"]) {
+      expect(wfs(f).concurrency["cancel-in-progress"], f).toBe("${{ github.event_name == 'pull_request' }}");
+    }
+  });
+
+  test("root manifests no longer start the packaging or mobile app builds on a pull request", () => {
+    for (const f of ["release-build.yml", "ios.yml", "android.yml"]) {
+      const pr: string[] = wfs(f).on.pull_request.paths;
+      for (const p of ["Cargo.toml", "Cargo.lock", "mise.toml"]) expect(pr, `${f} ${p}`).not.toContain(p);
+    }
+    for (const f of ["ios.yml", "android.yml", "mobile-bindings.yml"]) {
+      const push: string[] = wfs(f).on.push.paths;
+      for (const p of ["Cargo.toml", "Cargo.lock", "mise.toml"]) expect(push, `${f} push ${p}`).toContain(p);
+    }
+    expect(wfs("mobile-bindings.yml").on.pull_request.paths).toContain("Cargo.lock");
+  });
+
+  test("the setup action can cache the server workspace by its own lock, and only server.yml asks", () => {
+    const setup = wfs("../actions/setup/action.yml");
+    expect(setup.inputs["rust-cache-server"].default).toBe("false");
+    const step = setup.runs.steps.find((s: any) => s.name === "Cache Cargo (server)");
+    expect(step.if).toBe("inputs.rust == 'true' && inputs.rust-cache-server == 'true'");
+    expect(step.with.workspaces).toBe("apps/server -> target");
+    expect(step.with["shared-key"]).toBe("${{ inputs.rust-cache-key }}-server");
+    const asking = readdirSync(join(root, ".github/workflows")).filter((f) => read(`.github/workflows/${f}`).includes("rust-cache-server"));
+    expect(asking).toEqual(["server.yml"]);
+  });
+
+  test("the browser app's release build lives in web-dist.yml, called by both release workflows", () => {
+    const dist = wfs("web-dist.yml");
+    expect(Object.keys(dist.on)).toEqual(["workflow_call"]);
+    expect(dist.permissions).toEqual({});
+    expect(dist.jobs.build.permissions).toEqual({ contents: "read" });
+    expect(dist.jobs.build.environment).toBeUndefined();
+    const setup = dist.jobs.build.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    // The same inputs as ci.yml's web-build job: its Cargo cache entries, restored and never saved.
+    expect(setup.with).toEqual({ rust: "true", "rust-cache-key": "web-build", "rust-cache-web-call": "true", "rust-cache-save": "false" });
+    const ciSetup = wfs("ci.yml").jobs["web-build"].steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(ciSetup.with["rust-cache-key"]).toBe(setup.with["rust-cache-key"]);
+    expect(JSON.stringify(dist)).not.toContain("secrets.");
+    for (const st of dist.jobs.build.steps) {
+      if (st.uses) expect(st.uses, st.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
+      if (st.run) expect(st.run, st.run).not.toContain("${{");
+    }
+    for (const [file, job, artifact] of [["release-web.yml", "build", "release-web"], ["release-server.yml", "web", "release-server-web"]]) {
+      const w = wfs(file);
+      expect(w.jobs[job].uses, file).toBe("./.github/workflows/web-dist.yml");
+      expect(w.jobs[job].with.artifact, file).toBe(artifact);
+      expect(w.jobs[job].permissions, file).toEqual({ contents: "read" });
+      expect(w.on.pull_request.paths, file).toContain(".github/workflows/web-dist.yml");
+      expect(JSON.stringify(w.jobs).match(/mise run web:build/g), file).toBeNull();
+      // Only a publish job requests a tag-gated environment.
+      for (const [name, j] of Object.entries<any>(w.jobs)) if (j.environment) expect(name, file).toBe("publish");
+    }
+    // The server dry run is the only pull request job that embeds the browser app into the server.
+    const serverPaths: string[] = wfs("release-server.yml").on.pull_request.paths;
+    expect(serverPaths).toContain("apps/web/**");
+    expect(serverPaths).toContain("scripts/web/**");
+    expect(serverPaths).toContain("!apps/web/inputs.sha256");
+    for (const f of ["release-web.yml", "release-server.yml"])
+      expect(wfs(f).on.pull_request.paths, f).toContain(".github/actions/setup/**");
+    // The embed layout web-dist stages is the one the server build jobs read.
+    const dl = wfs("release-server.yml").jobs.build.steps.find((s: any) => s.uses?.startsWith("actions/download-artifact"));
+    const srv = wfs("release-server.yml").jobs.build.steps.find((s: any) => s.run?.includes("release:server --"));
+    const stage = wfs("web-dist.yml").jobs.build.steps.find((s: any) => s.name === "Stage the upload");
+    const up = wfs("web-dist.yml").jobs.build.steps.find((s: any) => s.uses?.startsWith("actions/upload-artifact"));
+    expect(dl.with.name).toBe(wfs("release-server.yml").jobs.web.with.artifact);
+    const embedBranch = stage.run.slice(stage.run.indexOf("then"), stage.run.indexOf("else"));
+    const root = up.with.path; // staged folder, the artifact root
+    const staged = [...embedBranch.matchAll(/ (?:cp -R \S+|cp \S+) (\S+)/g)].map((m) => m[1].replace(`${root}/`, ""));
+    const rel = (v: string) => v.replace("${{ github.workspace }}/", "").replace(`${dl.with.path}/`, "");
+    expect(staged.sort()).toEqual([rel(srv.env.PARLA_WEB_DIST), rel(srv.env.PARLA_WEB_SBOM)].sort());
+    expect(srv.env.PARLA_WEB_DIST.startsWith(`\${{ github.workspace }}/${dl.with.path}/`)).toBe(true);
+    expect(srv.env.PARLA_WEB_SBOM.startsWith(`\${{ github.workspace }}/${dl.with.path}/`)).toBe(true);
+  });
+
+  test("visual baselines: the concurrency group is on the labelled job, one group per runner", () => {
+    const wf = wfs("visual-baselines.yml");
+    expect(wf.concurrency).toBeUndefined();
+    expect(wf.jobs.render.concurrency["cancel-in-progress"]).toBe(true);
+    expect(wf.jobs.render.concurrency.group).toContain("${{ matrix.os }}");
+    expect(wf.jobs.render.if).toContain("update-baselines");
+    expect(read(".github/workflows/visual-baselines.yml")).toContain("macOS, Linux and Windows");
   });
 });
