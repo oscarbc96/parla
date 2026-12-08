@@ -7,7 +7,7 @@ use components::{
     CallBar, CallBarEvent, Composer, ComposerEvent, ComposerSource as _, HeaderActions, HuddleBar,
     RingBannerData, Sidebar, Timeline, TimelineEvent, ring_banner,
 };
-use domain::ConversationId;
+use domain::{ConversationId, MessageId, MessageTs};
 use gpui::{
     AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
     Subscription, Window, div, prelude::*,
@@ -49,6 +49,17 @@ pub struct Shell {
     /// The conversation the address names, until the conversation list is
     /// known and it can be opened or judged missing.
     wanted: Option<ConversationId>,
+    /// The message of the address, to jump to once the conversation is known.
+    wanted_message: Option<MessageTs>,
+    /// The message the conversation is being opened at: the address names it
+    /// when the session says the conversation opened.
+    opened_at: Option<MessageId>,
+    /// The message the address shows (`/m/{ts}`), until the window returns
+    /// to the live end and the address goes back to the conversation.
+    address_at: Option<MessageId>,
+    /// The app's own address (with its trailing slash): links under it open
+    /// in the app. Empty until set, so no link is taken for ours.
+    app_url: String,
     /// The address named a conversation this workspace does not list.
     not_found: Option<ConversationId>,
     /// The call bar; exists only while a call is joining or running, so its
@@ -90,6 +101,7 @@ impl Shell {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let seen = cx.observe_in(&session, window, |this, _, window, cx| {
             this.resolve(cx);
+            this.leave_message_address(cx);
             this.sync_pane(window, cx);
             this.sync_call_bar(cx);
         });
@@ -100,11 +112,21 @@ impl Shell {
                 return;
             };
             this.wanted = None;
+            this.wanted_message = None;
             this.not_found = None;
             this.remember(c);
-            cx.emit(ShellEvent::Navigated(Route::Conversation {
-                ws: this.ws.clone(),
-                conv: c.0.to_string(),
+            let at = this.opened_at.take().filter(|m| m.conversation == *c);
+            this.address_at = at.clone();
+            cx.emit(ShellEvent::Navigated(match at {
+                Some(m) => Route::Message {
+                    ws: this.ws.clone(),
+                    conv: c.0.to_string(),
+                    ts: m.ts.0.to_string(),
+                },
+                None => Route::Conversation {
+                    ws: this.ws.clone(),
+                    conv: c.0.to_string(),
+                },
             }));
         });
         let search = Self::watch_sidebar(&sidebar, window, cx);
@@ -117,6 +139,10 @@ impl Shell {
             pane: None,
             ws,
             wanted: None,
+            wanted_message: None,
+            opened_at: None,
+            address_at: None,
+            app_url: String::new(),
             not_found: None,
             call_bar: None,
             side: None,
@@ -282,15 +308,84 @@ impl Shell {
         self.pane.as_ref().map(|p| &p.conversation)
     }
 
+    /// Tells the shell the app's own address (`https://host/app/`).
+    pub fn set_app_url(&mut self, url: &str) {
+        self.app_url = url.to_owned();
+    }
+
+    /// Opens `url` in the app when it is a link to a conversation or message
+    /// of this workspace on this server; false means the link is not ours and
+    /// the browser takes it.
+    pub fn open_link(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
+        if self.app_url.is_empty() {
+            return false;
+        }
+        let route = match Route::from_app_link(&self.app_url, url) {
+            Some(r @ (Route::Conversation { .. } | Route::Message { .. })) => r,
+            _ => return false,
+        };
+        let (ws, conv) = match &route {
+            Route::Conversation { ws, conv } | Route::Message { ws, conv, .. } => (ws, conv),
+            _ => return false,
+        };
+        if *ws != self.ws {
+            return false;
+        }
+        // A conversation this workspace does not list is no place to go: the
+        // open one stays and the browser takes the link like any other.
+        let c = ConversationId(conv.as_str().into());
+        let unknown = {
+            let s = self.session.read(cx);
+            s.ready() && !s.knows(&c)
+        };
+        if unknown {
+            return false;
+        }
+        self.set_route(&route, cx);
+        true
+    }
+
+    /// Puts the address back on the conversation once the window it was
+    /// opened at is the live end again and the jump is over (jump to latest),
+    /// or the jump found no message (the newest ones are shown).
+    fn leave_message_address(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = &self.address_at else { return };
+        let c = m.conversation.clone();
+        let (selected, live) = {
+            let s = self.session.read(cx);
+            (
+                s.selected() == Some(&c),
+                s.state().windows.get(&c).is_some_and(|w| w.is_live())
+                    && s.state().jump.as_ref().is_none_or(|j| j.conversation != c),
+            )
+        };
+        if !selected {
+            self.address_at = None;
+        } else if live {
+            self.address_at = None;
+            cx.emit(ShellEvent::Navigated(Route::Conversation {
+                ws: self.ws.clone(),
+                conv: c.0.to_string(),
+            }));
+        }
+    }
+
     /// Follows the address bar.
     pub fn set_route(&mut self, route: &Route, cx: &mut Context<Self>) {
         match route {
             Route::Conversation { ws, conv } if *ws == self.ws => {
                 self.wanted = Some(ConversationId(conv.as_str().into()));
+                self.wanted_message = None;
+                self.address_at = None;
+                self.resolve(cx);
+            }
+            Route::Message { ws, conv, ts } if *ws == self.ws => {
+                self.wanted = Some(ConversationId(conv.as_str().into()));
+                self.wanted_message = Some(MessageTs(ts.as_str().into()));
                 self.resolve(cx);
             }
             // Another workspace's address is not ours to follow.
-            Route::Conversation { .. } => {}
+            Route::Conversation { .. } | Route::Message { .. } => {}
             Route::Workspace { ws } if *ws != self.ws => {}
             Route::Home | Route::Workspace { .. } => {
                 self.wanted = None;
@@ -316,10 +411,29 @@ impl Shell {
             return;
         }
         self.wanted = None;
+        let message = self.wanted_message.take();
         if known {
             self.not_found = None;
-            if !open {
-                self.session.update(cx, |s, cx| s.open(c, cx));
+            match message {
+                // Opened at the message, not at the newest page first: that
+                // would race the window the jump detaches.
+                Some(ts) => {
+                    let id = MessageId {
+                        conversation: c.clone(),
+                        ts,
+                    };
+                    self.opened_at = Some(id.clone());
+                    self.session.update(cx, |s, cx| s.open_at(id, cx));
+                }
+                None => self.session.update(cx, |s, cx| {
+                    if !open {
+                        s.open(c.clone(), cx);
+                    }
+                    // The plain address means the newest messages.
+                    if s.state().windows.get(&c).is_some_and(|w| !w.is_live()) {
+                        s.jump_to_latest(c, cx);
+                    }
+                }),
             }
         } else {
             self.not_found = Some(c);

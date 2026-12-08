@@ -1,6 +1,7 @@
 //! Window loads that read the store before the provider: a jump to a message
 //! and the page after a detached window.
 
+use domain::WorkspaceState;
 use domain::sync;
 use domain::{
     AroundPage, ChatProvider, ConversationId, HistoryPage, MessageId, MessageTs, ProviderError,
@@ -111,4 +112,15 @@ pub async fn newer(
     found.messages.truncate(n);
     found.has_more = true;
     Ok(Some(found))
+}
+
+/// Whether the window of `c` is detached from the live end and ends at
+/// `after`: a `FetchNewer { after }` that found nothing leaves it with a
+/// bottom that never loads, so the host jumps to the latest messages. False
+/// when the window moved on while the fetch was out.
+pub fn newer_stuck(state: &WorkspaceState, c: &ConversationId, after: &MessageTs) -> bool {
+    state
+        .windows
+        .get(c)
+        .is_some_and(|w| !w.is_live() && w.newest_delivered_ts() == Some(after))
 }

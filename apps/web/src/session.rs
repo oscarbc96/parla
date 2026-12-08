@@ -374,6 +374,34 @@ impl WebSession {
         cx.notify();
     }
 
+    /// Shows the conversation of `id` at that message. The newest page is not
+    /// loaded first: it would race the detached window the jump opens.
+    pub fn open_at(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let c = id.conversation.clone();
+        self.selected = Some(c.clone());
+        self.people_dirty = true;
+        self.pending_direct = None;
+        // What a reconnect refetches. The rest of opening (the newest page,
+        // the read mark) belongs to the newest messages, not to a jump.
+        self.state.opened = Some(c.clone());
+        self.apply(Input::JumpTo(id), cx);
+        cx.emit(SessionEvent::Opened(c));
+        cx.notify();
+    }
+
+    /// Brings a message that may be far from the live end into view: the
+    /// timeline scrolls to it and highlights it.
+    pub fn jump(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.apply(Input::JumpTo(id), cx);
+        cx.notify();
+    }
+
+    /// Leaves a detached window for the newest messages.
+    pub fn jump_to_latest(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.apply(Input::JumpToLatest(c), cx);
+        cx.notify();
+    }
+
     /// Leaves the open conversation.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         // Leaving cancels a direct message still on its way, as opening does.

@@ -67,3 +67,60 @@ fn a_conversation_without_a_workspace_is_home() {
 fn extra_segments_are_not_a_route() {
     assert_eq!(Route::from_fragment("#/w/a/c/b/extra"), Route::Home);
 }
+
+#[test]
+fn a_message_route_names_the_conversation_and_the_message() {
+    let r = Route::from_fragment("#/w/acme/c/C1/m/1700000000.000100");
+    assert_eq!(
+        r,
+        Route::Message {
+            ws: "acme".into(),
+            conv: "C1".into(),
+            ts: "1700000000.000100".into()
+        }
+    );
+    assert_eq!(r.to_fragment(), "#/w/acme/c/C1/m/1700000000.000100");
+    assert_eq!(Route::from_fragment(&r.to_fragment()), r);
+}
+
+#[test]
+fn a_message_route_without_a_message_is_not_one() {
+    assert_eq!(Route::from_fragment("#/w/acme/c/C1/m"), Route::Home);
+    assert_eq!(Route::from_fragment("#/w/acme/c/C1/m/"), Route::Home);
+}
+
+#[test]
+fn a_link_into_this_app_is_a_route() {
+    let app = "https://chat.example.com/app/";
+    assert_eq!(
+        Route::from_app_link(app, "https://chat.example.com/app/#/w/acme/c/C1/m/5.000001"),
+        Some(Route::Message {
+            ws: "acme".into(),
+            conv: "C1".into(),
+            ts: "5.000001".into()
+        })
+    );
+    assert_eq!(
+        Route::from_app_link(app, "https://chat.example.com/app/#/w/acme/c/C1"),
+        Some(Route::Conversation {
+            ws: "acme".into(),
+            conv: "C1".into()
+        })
+    );
+}
+
+#[test]
+fn other_links_are_not_routes() {
+    let app = "https://chat.example.com/app/";
+    for l in [
+        "https://evil.example.com/app/#/w/acme/c/C1/m/5.000001",
+        "https://chat.example.com/other/#/w/acme/c/C1",
+        "https://chat.example.com/app/",
+        "https://chat.example.com/app/#/",
+        "https://chat.example.com/app/#/w/acme",
+        "https://chat.example.com.evil.net/app/#/w/acme/c/C1",
+        "javascript:alert(1)",
+    ] {
+        assert_eq!(Route::from_app_link(app, l), None, "{l}");
+    }
+}

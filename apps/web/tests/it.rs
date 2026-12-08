@@ -7,6 +7,7 @@ mod call;
 mod call_bridge;
 mod callback;
 mod gate_store;
+mod jump;
 mod message_actions;
 mod read_typing_presence;
 mod root;

@@ -3362,10 +3362,7 @@ impl WorkspaceSession {
                                 },
                                 cx,
                             );
-                            let stuck = s.state.windows.get(&conversation).is_some_and(|w| {
-                                !w.is_live() && w.newest_delivered_ts() == Some(&after)
-                            });
-                            if stuck {
+                            if effects::newer_stuck(&s.state, &conversation, &after) {
                                 s.jump_to_latest(conversation, cx);
                             }
                         }

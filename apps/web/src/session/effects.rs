@@ -109,6 +109,74 @@ impl WebSession {
             | Effect::Call(domain::ProviderCall::SetThreadFollowed { .. }) => {
                 self.run_thread_effect(e, cx)
             }
+            Effect::FetchAround { target } => {
+                let p = self.provider.clone();
+                let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+                cx.spawn(async move |this, cx| {
+                    let r = ::effects::around(&*p, &*st, &ws, &target, HISTORY_PAGE).await;
+                    this.update(cx, |s, cx| match r {
+                        Ok(page) => s.apply(Input::AroundLoaded { target, page }, cx),
+                        Err(e) => {
+                            log::warn!("jump failed: {e}");
+                            // A conversation with nothing to show would stay on
+                            // its skeleton: land on the newest messages.
+                            let c = target.conversation;
+                            let empty = s.state.windows.get(&c).is_none_or(|w| w.is_empty());
+                            if empty {
+                                s.fetch_history(c, None, cx);
+                            }
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            Effect::FetchNewer {
+                conversation,
+                after,
+            } => {
+                let p = self.provider.clone();
+                let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+                cx.spawn(async move |this, cx| {
+                    let r =
+                        ::effects::newer(&*p, &*st, &ws, &conversation, &after, HISTORY_PAGE).await;
+                    this.update(cx, |s, cx| match r {
+                        Ok(Some(page)) => s.apply(
+                            Input::NewerLoaded {
+                                conversation,
+                                after,
+                                page,
+                            },
+                            cx,
+                        ),
+                        // Out of reach (`Ok(None)`) or failed: the reducer
+                        // clears its mark. A bottom that never loads sends the
+                        // window back to the newest messages.
+                        r => {
+                            if let Err(e) = &r {
+                                log::warn!("newer page failed: {e}");
+                            }
+                            let stuck = r.is_ok()
+                                && ::effects::newer_stuck(&s.state, &conversation, &after);
+                            s.apply(
+                                Input::NewerFailed {
+                                    conversation: conversation.clone(),
+                                    after,
+                                },
+                                cx,
+                            );
+                            if stuck {
+                                s.jump_to_latest(conversation, cx);
+                            }
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            // Back to the newest messages after a jump: a page from the
+            // provider (the window was dropped).
+            Effect::Reload(conversation) => self.fetch_history(conversation, None, cx),
             // The rest has no view yet (persistence, notifications).
             _ => {}
         }

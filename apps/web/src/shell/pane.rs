@@ -52,6 +52,19 @@ impl Shell {
         let clock = settings::Settings::default().messages.clock;
         let session = self.session.clone();
         let timeline = cx.new(|cx| Timeline::new(session.clone(), c.clone(), clock, cx));
+        // A link to a message of this server opens in the app, others in a
+        // new tab.
+        let shell = cx.weak_entity();
+        timeline.update(cx, |t, _| {
+            t.set_open_url(std::rc::Rc::new(move |url, _, cx| {
+                let ours = shell
+                    .update(cx, |s, cx| s.open_link(&url, cx))
+                    .unwrap_or(false);
+                if !ours {
+                    cx.open_url(&url);
+                }
+            }));
+        });
         let composer = cx.new(|cx| {
             let mut c = Composer::new(session.clone(), c.clone(), cx);
             // Edits happen in the timeline row.
