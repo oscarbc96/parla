@@ -222,14 +222,14 @@ pub struct RailActions {
     pub me: Option<RailSelf>,
     /// A call in progress: its tile sits above Settings and opens the call's
     /// conversation (board Rail).
-    pub huddle: Option<RailHuddle>,
+    pub live_call: Option<RailLiveCall>,
     /// The workspace list's scroll position, kept across frames.
     pub scroll: RailScroll,
 }
 
 /// The rail's "huddle in progress" tile.
 #[derive(Clone)]
-pub struct RailHuddle {
+pub struct RailLiveCall {
     /// Where the call is ("#design-crit"), for the tooltip and label.
     pub place: SharedString,
     pub open: AddFn,
@@ -664,12 +664,12 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
         )
         .into_any_element(),
     );
-    if actions.settings.is_none() && actions.me.is_none() && actions.huddle.is_none() {
+    if actions.settings.is_none() && actions.me.is_none() && actions.live_call.is_none() {
         return out;
     }
     // A call in progress sits above Settings; it takes the auto margin that
     // pushes the bottom group down.
-    if let Some(h) = actions.huddle.as_ref() {
+    if let Some(h) = actions.live_call.as_ref() {
         let open = h.open.clone();
         let place = h.place.clone();
         let label = {
@@ -716,8 +716,8 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                     .debug_selector(|| "rail-settings".into())
                     .flex_none()
                     // An auto top margin pushes it (and the avatar) to the
-                    // bottom, unless the huddle tile above it already does.
-                    .when(actions.huddle.is_none(), |d| d.mt_auto())
+                    // bottom, unless the live call tile above it already does.
+                    .when(actions.live_call.is_none(), |d| d.mt_auto())
                     .size(themes::metrics::SPACE_10)
                     .flex()
                     .items_center()
@@ -759,7 +759,7 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                 .id("rail-self")
                 .debug_selector(|| "rail-self".into())
                 .when(
-                    actions.settings.is_none() && actions.huddle.is_none(),
+                    actions.settings.is_none() && actions.live_call.is_none(),
                     |d| d.mt_auto(),
                 )
                 .cursor_pointer()

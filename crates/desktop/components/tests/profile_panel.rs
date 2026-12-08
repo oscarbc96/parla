@@ -62,7 +62,7 @@ struct Src {
     profiles: HashMap<UserId, Profile>,
     presence: HashMap<UserId, bool>,
     dnd: HashMap<UserId, DndStatus>,
-    huddle: HashSet<UserId>,
+    live_call: HashSet<UserId>,
     shown: Option<UserId>,
     me: Option<UserId>,
     setting: Option<PresenceSetting>,
@@ -71,8 +71,8 @@ struct Src {
     can_status: bool,
     can_presence: bool,
     opened_dms: Vec<UserId>,
-    can_huddle: bool,
-    huddles: Vec<UserId>,
+    can_call: bool,
+    live_calls: Vec<UserId>,
     closed: usize,
     presences: Vec<PresenceSetting>,
     failed: bool,
@@ -96,8 +96,8 @@ impl ProfileSource for Src {
     fn dnd(&self, u: &UserId) -> Option<&DndStatus> {
         self.dnd.get(u)
     }
-    fn in_huddle(&self, u: &UserId) -> bool {
-        self.huddle.contains(u)
+    fn in_live_call(&self, u: &UserId) -> bool {
+        self.live_call.contains(u)
     }
     fn shown_profile(&self) -> Option<&UserId> {
         self.shown.as_ref()
@@ -117,11 +117,11 @@ impl ProfileSource for Src {
     fn open_dm(&mut self, u: &UserId, _: &mut gpui::App) {
         self.opened_dms.push(u.clone());
     }
-    fn can_huddle(&self, u: &UserId) -> bool {
-        self.can_huddle && self.dms.contains(u)
+    fn can_call(&self, u: &UserId) -> bool {
+        self.can_call && self.dms.contains(u)
     }
-    fn huddle_with(&mut self, u: &UserId, _: &mut gpui::App) {
-        self.huddles.push(u.clone());
+    fn call_with(&mut self, u: &UserId, _: &mut gpui::App) {
+        self.live_calls.push(u.clone());
     }
     fn close_profile(&mut self, _: &mut gpui::App) {
         self.closed += 1;
@@ -243,10 +243,10 @@ fn expired_status_not_shown() {
 }
 
 #[test]
-fn dnd_and_huddle_badges() {
+fn dnd_and_live_call_badges() {
     let mut src = with(profile("u2", "Bob"));
     assert_eq!(model(&src, "u2", "Europe/Madrid").dnd, None);
-    assert_eq!(model(&src, "u2", "Europe/Madrid").huddle, None);
+    assert_eq!(model(&src, "u2", "Europe/Madrid").live_call, None);
     src.dnd.insert(
         uid("u2"),
         DndStatus {
@@ -254,10 +254,10 @@ fn dnd_and_huddle_badges() {
             ..Default::default()
         },
     );
-    src.huddle.insert(uid("u2"));
+    src.live_call.insert(uid("u2"));
     let m = model(&src, "u2", "Europe/Madrid");
     assert_eq!(m.dnd.as_deref(), Some("Notifications paused until 11:30"));
-    assert_eq!(m.huddle.as_deref(), Some("In a huddle"));
+    assert_eq!(m.live_call.as_deref(), Some("In a huddle"));
     // A pause that already ended is not shown.
     src.dnd.insert(
         uid("u2"),
@@ -393,9 +393,9 @@ fn message_opens_the_dm_and_closes(cx: &mut TestAppContext) {
 }
 
 /// The board's header: a cover, the name with a pronoun chip, the presence
-/// and status line, and Message and Huddle with their icons.
+/// and status line, and Message and Live call with their icons.
 #[gpui::test]
-fn panel_draws_the_cover_and_starts_a_huddle(cx: &mut TestAppContext) {
+fn panel_draws_the_cover_and_starts_a_live_call(cx: &mut TestAppContext) {
     let mut p = profile("u2", "Bob");
     p.pronouns = Some(Arc::from("he/him"));
     p.status = Some(palm("On holiday", None));
@@ -403,7 +403,7 @@ fn panel_draws_the_cover_and_starts_a_huddle(cx: &mut TestAppContext) {
     s.shown = Some(uid("u2"));
     s.dms.insert(uid("u2"));
     s.presence.insert(uid("u2"), false);
-    s.can_huddle = true;
+    s.can_call = true;
     let (src, _panel, vcx) = setup(cx, s);
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     for sel in [
@@ -419,18 +419,13 @@ fn panel_draws_the_cover_and_starts_a_huddle(cx: &mut TestAppContext) {
     assert_eq!(cover.size.height, themes::metrics::LAYOUT_PROFILE_COVER);
     let b = vcx.debug_bounds("profile-huddle-start").expect("huddle");
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
-    src.read_with(vcx, |s, _| assert_eq!(s.huddles, [uid("u2")]));
-    // No direct message, no Huddle.
+    src.read_with(vcx, |s, _| assert_eq!(s.live_calls, [uid("u2")]));
+    // No direct message, no Live call.
     let mut s = with(profile("u3", "Cai"));
     s.shown = Some(uid("u3"));
-    s.can_huddle = true;
+    s.can_call = true;
     let (_src, panel, vcx) = setup(cx, s);
-    assert!(
-        !panel
-            .read_with(vcx, |p, cx| p.model(cx))
-            .unwrap()
-            .can_huddle
-    );
+    assert!(!panel.read_with(vcx, |p, cx| p.model(cx)).unwrap().can_call);
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("profile-huddle-start").is_none());
 }

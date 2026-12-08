@@ -208,7 +208,7 @@ impl gpui::Render for RailHost {
             aggregate_open: None,
             settings: None,
             me: None,
-            huddle: None,
+            live_call: None,
         };
         gpui::div()
             .id("host")
@@ -321,7 +321,7 @@ impl gpui::Render for ShortRail {
                     std::rc::Rc::new(|_, _| {}),
                 )
             }),
-            huddle: None,
+            live_call: None,
         };
         gpui::div()
             .flex()
@@ -387,7 +387,7 @@ impl gpui::Render for SelfRail {
                 Some(true),
                 std::rc::Rc::new(move |_, _| b.borrow_mut().push("me")),
             )),
-            huddle: Some(components::rail::RailHuddle {
+            live_call: Some(components::rail::RailLiveCall {
                 place: "#design-crit".into(),
                 open: std::rc::Rc::new(move |_, _| c.borrow_mut().push("huddle")),
             }),
@@ -428,9 +428,9 @@ fn settings_and_own_avatar_sit_at_the_bottom(cx: &mut gpui::TestAppContext) {
     vcx.simulate_click(me.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), ["settings", "me"]);
     // A call in progress puts its tile right above Settings (board Rail).
-    let huddle = vcx.debug_bounds("rail-huddle").expect("huddle tile drawn");
-    assert!(huddle.bottom() <= settings.top(), "above Settings");
-    vcx.simulate_click(huddle.center(), gpui::Modifiers::none());
+    let live_call = vcx.debug_bounds("rail-huddle").expect("huddle tile drawn");
+    assert!(live_call.bottom() <= settings.top(), "above Settings");
+    vcx.simulate_click(live_call.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), ["settings", "me", "huddle"]);
 }
 

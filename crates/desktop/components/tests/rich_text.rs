@@ -777,7 +777,7 @@ fn header_topic_channel_and_mention_are_clickable(cx: &mut TestAppContext) {
 }
 
 /// The header's buttons call their actions: the member count and the details
-/// button open the details panel, the star toggles, the huddle button joins.
+/// button open the details panel, the star toggles, the live call button joins.
 #[gpui::test]
 fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
     use std::cell::RefCell;
@@ -798,7 +798,7 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
         star: Some(mk("star")),
         members: Some(mk("members")),
         details: Some(mk("details")),
-        huddle: Some(mk("huddle")),
+        live_call: Some(mk("huddle")),
         pins: Some(mk("pins")),
         ..Default::default()
     };
@@ -834,10 +834,10 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("header-more").is_none());
 }
 
-/// A live huddle in the conversation shows the "HUDDLE LIVE" pill, and its
-/// Join is the success filled "Join huddle"; without a huddle neither shows.
+/// A live call in the conversation shows the "HUDDLE LIVE" pill, and its
+/// Join is the success filled "Join huddle"; without a live call neither shows.
 #[gpui::test]
-fn header_shows_the_live_huddle_pill_and_join_huddle(cx: &mut TestAppContext) {
+fn header_shows_the_live_call_pill_and_join_live_call(cx: &mut TestAppContext) {
     use std::cell::RefCell;
     use std::rc::Rc;
     cx.update(|cx| {
@@ -848,8 +848,8 @@ fn header_shows_the_live_huddle_pill_and_join_huddle(cx: &mut TestAppContext) {
     let mut s = src();
     s.state.live_calls.insert(
         cid("C1"),
-        domain::Huddle {
-            id: domain::HuddleId(Arc::from("H1")),
+        domain::LiveCall {
+            id: domain::LiveCallId(Arc::from("H1")),
             conversation: cid("C1"),
             participants: vec![uid("u2")].into(),
             started: 0,
@@ -859,7 +859,7 @@ fn header_shows_the_live_huddle_pill_and_join_huddle(cx: &mut TestAppContext) {
         },
     );
     let actions = components::HeaderActions {
-        huddle: Some(Rc::new({
+        live_call: Some(Rc::new({
             let l = log.clone();
             move |c: &ConversationId, _: &mut gpui::Window, _: &mut App| {
                 l.borrow_mut().push(c.0.to_string())
@@ -884,7 +884,7 @@ fn header_shows_the_live_huddle_pill_and_join_huddle(cx: &mut TestAppContext) {
     vcx.simulate_click(join.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), ["C1"]);
 
-    // No huddle: no pill.
+    // No live call: no pill.
     let (_v, vcx) = cx.add_window_view(|_, _| HeaderHost {
         src: src(),
         conversation: domain::test_support::conv("C1", "general"),
@@ -1471,10 +1471,10 @@ fn a_card_that_does_not_name_the_url_in_its_title_link_stays() {
     assert_eq!(cards_drawn(vec![link_card(None, body)], &[U]), 1);
 }
 
-/// The webinar slot is one more header action beside the huddle one, and
+/// The webinar slot is one more header action beside the live call one, and
 /// draws nothing where the host passes none (the desktop app passes none).
 #[gpui::test]
-fn the_header_webinar_action_sits_beside_the_huddle_action(cx: &mut TestAppContext) {
+fn the_header_webinar_action_sits_beside_the_live_call_action(cx: &mut TestAppContext) {
     use std::cell::RefCell;
     use std::rc::Rc;
     cx.update(|cx| {
@@ -1484,7 +1484,7 @@ fn the_header_webinar_action_sits_beside_the_huddle_action(cx: &mut TestAppConte
     let log: Rc<RefCell<Vec<String>>> = Rc::default();
     let l = log.clone();
     let actions = components::HeaderActions {
-        huddle: Some(Rc::new(|_, _, _| {})),
+        live_call: Some(Rc::new(|_, _, _| {})),
         webinar: Some(components::HeaderAction {
             label: "Start a webinar".into(),
             run: Rc::new(move |c, _, _| l.borrow_mut().push(format!("webinar:{}", c.0))),
@@ -1499,13 +1499,13 @@ fn the_header_webinar_action_sits_beside_the_huddle_action(cx: &mut TestAppConte
     });
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    let huddle = cx.debug_bounds("header-huddle").expect("huddle");
+    let live_call = cx.debug_bounds("header-huddle").expect("huddle");
     let webinar = cx.debug_bounds("header-webinar").expect("webinar");
     assert!(
-        (webinar.center().y - huddle.center().y).abs() < gpui::px(2.0),
+        (webinar.center().y - live_call.center().y).abs() < gpui::px(2.0),
         "one row"
     );
-    assert!(webinar.origin.x != huddle.origin.x);
+    assert!(webinar.origin.x != live_call.origin.x);
     cx.simulate_click(webinar.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), ["webinar:C1"]);
 }
@@ -1517,7 +1517,7 @@ fn a_header_without_a_webinar_action_draws_none(cx: &mut TestAppContext) {
         components::init(cx);
     });
     let actions = components::HeaderActions {
-        huddle: Some(std::rc::Rc::new(|_, _, _| {})),
+        live_call: Some(std::rc::Rc::new(|_, _, _| {})),
         ..Default::default()
     };
     let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {

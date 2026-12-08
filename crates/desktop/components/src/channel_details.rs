@@ -91,8 +91,8 @@ pub enum ChannelDetailsEvent {
     PopOut,
     /// The Starred quick action: the host stars or unstars the conversation.
     ToggleStar,
-    /// The Huddle quick action: the host starts or joins the huddle.
-    Huddle,
+    /// The Live call quick action: the host starts or joins the live call.
+    LiveCall,
     /// The About links card's Files row: the host shows the Files tab.
     Files,
     /// The About links card's Pinned messages row: the host opens the pins.
@@ -284,8 +284,8 @@ pub struct DetailsAbout {
     pub pins: Option<usize>,
     /// The conversation is starred.
     pub starred: bool,
-    /// The provider has huddles: the Huddle quick action shows.
-    pub huddles: bool,
+    /// The provider has live calls: the Live call quick action shows.
+    pub live_calls: bool,
     /// The level the conversation notifies at (`Default` resolved to the
     /// settings level).
     pub level: NotifyLevel,
@@ -525,7 +525,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             members: info.member_count,
             pins: st.pins.get(&c.id).map(Vec::len),
             starred: st.starred.contains(&c.id),
-            huddles: st.caps.live_calls,
+            live_calls: st.caps.live_calls,
             level: match s.conversation_prefs(&c.id).level {
                 NotifyLevel::Default => crate::notify_menu::default_level(cx),
                 l => l,
@@ -720,7 +720,7 @@ fn danger_row_button(
 
 impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
     /// The quick actions under the header (board ChannelDetails): Starred,
-    /// the notification level (opens Settings) and Huddle.
+    /// the notification level (opens Settings) and Live call.
     fn quick_actions(
         &self,
         about: &DetailsAbout,
@@ -802,7 +802,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 cx,
                 |this, _, cx| this.set_tab(DetailsTab::Settings, cx),
             ))
-            .when(about.huddles, |d| {
+            .when(about.live_calls, |d| {
                 d.child(crate::controls::on_activate(
                     action(
                         "details-quick-huddle",
@@ -811,7 +811,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                         false,
                     ),
                     cx,
-                    |_, _, cx| cx.emit(ChannelDetailsEvent::Huddle),
+                    |_, _, cx| cx.emit(ChannelDetailsEvent::LiveCall),
                 ))
             })
             .into_any_element()

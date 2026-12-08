@@ -51,7 +51,7 @@ pub struct CallState {
     mic_seen_active: bool,
     spawned: bool,
     timer_armed: bool,
-    /// The provider ended the huddle; leaving needs no provider call.
+    /// The provider ended the live call; leaving needs no provider call.
     provider_ended: bool,
 }
 

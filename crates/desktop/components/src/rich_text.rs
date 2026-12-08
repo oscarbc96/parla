@@ -48,7 +48,7 @@ pub struct RichColors {
     pub success: Hsla,
     /// Readable text on a `success` fill (`text_on_accent`).
     pub on_success: Hsla,
-    /// The soft success ground of a live huddle card's tile, pill and glow
+    /// The soft success ground of a live call card's tile, pill and glow
     /// (`success.soft`).
     pub success_soft: Hsla,
     /// Quiet text such as an ended call's status (`text_subtle`).
@@ -179,8 +179,8 @@ pub struct RichTextCx<'a> {
     pub image: Option<ImageHook<'a>>,
     /// Renders a custom emoji image inline; the alt text is the shortcode.
     pub emoji: Option<ImageHook<'a>>,
-    /// Called with the conversation when a live huddle card's Join is clicked.
-    pub on_join_huddle: Option<OpenConversation>,
+    /// Called with the conversation when a live call card's Join is clicked.
+    pub on_join_live_call: Option<OpenConversation>,
     /// Text appended inline to the last text run, in the subtle colour (an
     /// edited message's "(edited)" mark).
     pub suffix: Option<&'a str>,
@@ -213,7 +213,7 @@ impl<'a> RichTextCx<'a> {
             on_open_url: None,
             image: None,
             emoji: None,
-            on_join_huddle: None,
+            on_join_live_call: None,
             suffix: None,
             replaced_cards: &[],
             code: None,
@@ -353,7 +353,7 @@ pub enum Node {
         color: Option<u32>,
         children: Vec<Node>,
     },
-    /// A huddle or third-party call card.
+    /// A live call or third-party call card.
     Call(CallNode),
     Fallback(String),
 }
@@ -1252,11 +1252,11 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             card.into_any_element()
         }
         Node::Call(n) => {
-            let join = cx.on_join_huddle.clone();
+            let join = cx.on_join_live_call.clone();
             let open_url = cx.on_open_url.clone();
             render_call(n, c, next_id(cx, ids), move |a, w, app| match a {
                 CallAction::OpenUrl(u) => open_external(u, &open_url, w, app),
-                CallAction::JoinHuddle(conv) => {
+                CallAction::JoinLiveCall(conv) => {
                     if let Some(j) = &join {
                         j(conv, w, app);
                     }

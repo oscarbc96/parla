@@ -1,4 +1,4 @@
-//! Huddle awareness: sidebar marks, the bar above the timeline and call cards.
+//! Live call awareness: sidebar marks, the bar above the timeline and call cards.
 use crate::common;
 
 use std::collections::HashSet;
@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    CallAction, HuddleBar, HuddleSource, Node, RichColors, RichTextCx, SidebarRow, TimelineSource,
-    build_nodes, build_rows,
+    CallAction, LiveCallBar, LiveCallSource, Node, RichColors, RichTextCx, SidebarRow,
+    TimelineSource, build_nodes, build_rows,
 };
 use domain::test_support::{cid, conv, member, mid, uid};
 use domain::{
-    Block, CallCard, CallKind, Capabilities, ConversationId, Huddle, HuddleId, Member,
+    Block, CallCard, CallKind, Capabilities, ConversationId, LiveCall, LiveCallId, Member,
     MessageWindow, RichText, UserId, WorkspaceState,
 };
 use gpui::{
@@ -23,9 +23,9 @@ use settings::{SidebarSettings, WorkspaceKey};
 
 const NOW: i64 = 1_700_000_000;
 
-fn huddle(c: &str, who: &[&str], started: i64) -> Huddle {
-    Huddle {
-        id: HuddleId(Arc::from(format!("H-{c}"))),
+fn live_call(c: &str, who: &[&str], started: i64) -> LiveCall {
+    LiveCall {
+        id: LiveCallId(Arc::from(format!("H-{c}"))),
         conversation: cid(c),
         participants: who.iter().map(|u| uid(u)).collect::<Vec<_>>().into(),
         started,
@@ -55,13 +55,13 @@ fn state() -> WorkspaceState {
 // sidebar
 
 #[test]
-fn sidebar_shows_huddle_count() {
+fn sidebar_shows_live_call_count() {
     let mut s = state();
     let (a, b) = (conv("C1", "general"), conv("C2", "random"));
     s.conversations.insert(a.id.clone(), a);
     s.conversations.insert(b.id.clone(), b);
     s.live_calls
-        .insert(cid("C1"), huddle("C1", &["u2", "u3", "u4"], NOW));
+        .insert(cid("C1"), live_call("C1", &["u2", "u3", "u4"], NOW));
     let rows = build_rows(
         &s,
         None,
@@ -71,7 +71,9 @@ fn sidebar_shows_huddle_count() {
     );
     let of = |id: &str| {
         rows.iter().find_map(|r| match r {
-            SidebarRow::Conversation { id: i, huddle, .. } if &*i.0 == id => Some(*huddle),
+            SidebarRow::Conversation {
+                id: i, live_call, ..
+            } if &*i.0 == id => Some(*live_call),
             _ => None,
         })
     };
@@ -87,8 +89,8 @@ struct Src {
     start_ok: bool,
 }
 
-impl HuddleSource for Src {
-    fn huddle(&self, c: &ConversationId) -> Option<&Huddle> {
+impl LiveCallSource for Src {
+    fn live_call(&self, c: &ConversationId) -> Option<&LiveCall> {
         self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
@@ -97,15 +99,15 @@ impl HuddleSource for Src {
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.state.members.get(u)
     }
-    fn join_huddle(&mut self, c: ConversationId, _: &mut App) {
+    fn join_live_call(&mut self, c: ConversationId, _: &mut App) {
         self.joined.push(c);
     }
-    fn can_start_huddle(&self) -> bool {
+    fn can_start_live_call(&self) -> bool {
         self.start_ok
     }
 }
 
-fn setup(cx: &mut TestAppContext, h: Option<Huddle>) -> Entity<Src> {
+fn setup(cx: &mut TestAppContext, h: Option<LiveCall>) -> Entity<Src> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -128,14 +130,14 @@ fn setup(cx: &mut TestAppContext, h: Option<Huddle>) -> Entity<Src> {
 fn bar_lists_participants_and_join(cx: &mut TestAppContext) {
     let s = setup(
         cx,
-        Some(huddle(
+        Some(live_call(
             "C1",
             &["u2", "u3", "u4", "u5", "u6", "u7"],
             NOW - 12 * 60,
         )),
     );
     let s2 = s.clone();
-    let (bar, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s2, cid("C1"), cx));
+    let (bar, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s2, cid("C1"), cx));
     let v = vcx.update(|_, cx| bar.read(cx).view(cx)).expect("live");
     assert_eq!(v.avatars.len(), 5);
     assert_eq!(v.more, 1);
@@ -147,9 +149,9 @@ fn bar_lists_participants_and_join(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn bar_hides_join_when_self_in(cx: &mut TestAppContext) {
-    let s = setup(cx, Some(huddle("C1", &["u1", "u2"], NOW - 60)));
+    let s = setup(cx, Some(live_call("C1", &["u1", "u2"], NOW - 60)));
     let s2 = s.clone();
-    let (bar, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s2, cid("C1"), cx));
+    let (bar, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s2, cid("C1"), cx));
     let v = vcx.update(|_, cx| bar.read(cx).view(cx)).expect("live");
     assert!(!v.can_join);
     assert_eq!(
@@ -161,38 +163,38 @@ fn bar_hides_join_when_self_in(cx: &mut TestAppContext) {
     s.read_with(vcx, |s, _| assert!(s.joined.is_empty()));
 }
 
-/// The header's Huddle button asks the bar's own check: Join where a huddle runs
+/// The header's Live call button asks the bar's own check: Join where a live call runs
 /// and the user is not in it, nothing when they are, Start only where the
 /// provider can.
 #[gpui::test]
-fn header_huddle_follows_the_bars_own_check(cx: &mut TestAppContext) {
-    use components::{HuddleAction, huddle_action};
-    let live = setup(cx, Some(huddle("C1", &["u2", "u3"], NOW - 60)));
+fn header_live_call_follows_the_bars_own_check(cx: &mut TestAppContext) {
+    use components::{LiveCallAction, live_call_action};
+    let live = setup(cx, Some(live_call("C1", &["u2", "u3"], NOW - 60)));
     cx.update(|cx| {
         assert_eq!(
-            huddle_action(live.read(cx), &cid("C1"), cx),
-            Some(HuddleAction::Join)
+            live_call_action(live.read(cx), &cid("C1"), cx),
+            Some(LiveCallAction::Join)
         );
     });
-    let mine = setup(cx, Some(huddle("C1", &["u1", "u2"], NOW - 60)));
-    cx.update(|cx| assert_eq!(huddle_action(mine.read(cx), &cid("C1"), cx), None));
-    // No huddle here and the provider cannot start one: no button.
+    let mine = setup(cx, Some(live_call("C1", &["u1", "u2"], NOW - 60)));
+    cx.update(|cx| assert_eq!(live_call_action(mine.read(cx), &cid("C1"), cx), None));
+    // No live call here and the provider cannot start one: no button.
     let none = setup(cx, None);
-    cx.update(|cx| assert_eq!(huddle_action(none.read(cx), &cid("C1"), cx), None));
-    // Another conversation's huddle does not offer a join here.
-    cx.update(|cx| assert_eq!(huddle_action(live.read(cx), &cid("C2"), cx), None));
+    cx.update(|cx| assert_eq!(live_call_action(none.read(cx), &cid("C1"), cx), None));
+    // Another conversation's live call does not offer a join here.
+    cx.update(|cx| assert_eq!(live_call_action(live.read(cx), &cid("C2"), cx), None));
 }
 
 #[gpui::test]
-fn no_huddle_no_bar(cx: &mut TestAppContext) {
+fn no_live_call_no_bar(cx: &mut TestAppContext) {
     let s = setup(cx, None);
-    let (bar, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s, cid("C1"), cx));
+    let (bar, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s, cid("C1"), cx));
     assert!(vcx.update(|_, cx| bar.read(cx).view(cx)).is_none());
 }
 
 /// The bar above the timeline and a marker under it, to measure what the bar
 /// takes.
-struct Column(Entity<HuddleBar<Src>>);
+struct Column(Entity<LiveCallBar<Src>>);
 
 impl gpui::Render for Column {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -211,17 +213,17 @@ impl gpui::Render for Column {
 
 fn column(s: Entity<Src>, cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
     let (_, vcx) = cx.add_window_view(move |_, cx| {
-        let bar = cx.new(|cx| HuddleBar::new(s, cid("C1"), cx));
+        let bar = cx.new(|cx| LiveCallBar::new(s, cid("C1"), cx));
         Column(bar)
     });
     vcx.run_until_parked();
     vcx
 }
 
-/// No huddle runs, even where one could be started: the bar draws nothing and
-/// takes no height (starting one is the header's Huddle button).
+/// No live call runs, even where one could be started: the bar draws nothing and
+/// takes no height (starting one is the header's Live call button).
 #[gpui::test]
-fn idle_bar_draws_nothing_even_when_a_huddle_could_start(cx: &mut TestAppContext) {
+fn idle_bar_draws_nothing_even_when_a_live_call_could_start(cx: &mut TestAppContext) {
     let s = setup(cx, None);
     s.update(cx, |s, _| s.start_ok = true);
     let vcx = column(s, cx);
@@ -238,10 +240,10 @@ fn idle_bar_draws_nothing_even_when_a_huddle_could_start(cx: &mut TestAppContext
     assert_eq!(below.origin.y, gpui::px(0.0), "no height reserved");
 }
 
-/// A live huddle here: the awareness bar with Join, whatever Start would do.
+/// A live call here: the awareness bar with Join, whatever Start would do.
 #[gpui::test]
-fn live_huddle_draws_the_awareness_bar_with_join(cx: &mut TestAppContext) {
-    let s = setup(cx, Some(huddle("C1", &["u2", "u3"], NOW - 12 * 60)));
+fn live_call_draws_the_awareness_bar_with_join(cx: &mut TestAppContext) {
+    let s = setup(cx, Some(live_call("C1", &["u2", "u3"], NOW - 12 * 60)));
     s.update(cx, |s, _| s.start_ok = true);
     let vcx = column(s, cx);
     assert!(vcx.debug_bounds("huddle-bar").is_some(), "awareness bar");
@@ -253,17 +255,17 @@ fn live_huddle_draws_the_awareness_bar_with_join(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn duration_timer_only_while_painted(cx: &mut TestAppContext) {
-    let s = setup(cx, Some(huddle("C1", &["u2"], NOW - 12 * 60)));
+    let s = setup(cx, Some(live_call("C1", &["u2"], NOW - 12 * 60)));
     let s2 = s.clone();
-    let (bar, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s2, cid("C1"), cx));
+    let (bar, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s2, cid("C1"), cx));
     vcx.run_until_parked();
-    // Painted with a live huddle: exactly one one-shot timer.
+    // Painted with a live call: exactly one one-shot timer.
     assert!(bar.read_with(vcx, |b, _| b.timer_armed()));
     // It re-arms after each minute, never accumulates.
     vcx.executor().advance_clock(Duration::from_secs(61));
     vcx.run_until_parked();
     assert!(bar.read_with(vcx, |b, _| b.timer_armed()));
-    // The huddle ends: the next paint drops the timer.
+    // The live call ends: the next paint drops the timer.
     s.update(vcx, |s, _| {
         s.state.live_calls.clear();
     });
@@ -349,7 +351,7 @@ fn card(kind: CallKind, ended: Option<i64>) -> CallCard {
 }
 
 #[test]
-fn live_and_ended_huddle_cards() {
+fn live_and_ended_live_call_cards() {
     let live = nodes(&tl(true), card(CallKind::Live, None));
     let Node::Call(c) = &live[0] else {
         panic!("{:?}", live[0])
@@ -358,12 +360,12 @@ fn live_and_ended_huddle_cards() {
     assert_eq!(c.heading, "Huddle in #general");
     assert_eq!(c.pill.as_deref(), Some("LIVE"));
     assert_eq!(c.detail, "2 here");
-    assert!(c.huddle && c.live);
+    assert!(c.live_call && c.live);
     assert_eq!(c.people, ["Bob", "Carol"]);
     assert_eq!(c.more, None);
     let (label, action) = c.join.clone().expect("join while live");
     assert_eq!(label, "Join");
-    assert_eq!(action, CallAction::JoinHuddle(cid("C1")));
+    assert_eq!(action, CallAction::JoinLiveCall(cid("C1")));
 
     // Ended: "Huddle ended", how long it lasted and how many joined, no Join.
     let ended = nodes(&tl(false), card(CallKind::Live, Some(NOW - 600 + 15 * 60)));
@@ -373,7 +375,7 @@ fn live_and_ended_huddle_cards() {
     assert_eq!(c.detail, "Lasted 15 min \u{b7} 2 people joined");
     assert!(c.join.is_none());
 
-    // A card that never recorded an end, for a huddle that is gone: no Join,
+    // A card that never recorded an end, for a live call that is gone: no Join,
     // no claim that it is live.
     let stale = nodes(&tl(false), card(CallKind::Live, None));
     let Node::Call(c) = &stale[0] else { panic!() };
@@ -384,7 +386,7 @@ fn live_and_ended_huddle_cards() {
 }
 
 #[test]
-fn a_huddle_card_shows_three_avatars_then_more() {
+fn a_live_call_card_shows_three_avatars_then_more() {
     let mut c = card(CallKind::Live, Some(NOW));
     c.participants = Arc::from([uid("u2"), uid("u3"), uid("u4"), uid("u5"), uid("u6")]);
     let n = nodes(&tl(false), c);
@@ -396,7 +398,7 @@ fn a_huddle_card_shows_three_avatars_then_more() {
 }
 
 #[test]
-fn a_direct_message_huddle_card_is_just_huddle() {
+fn a_direct_message_live_call_card_is_just_live_call() {
     let mut s = tl(true);
     s.state.conversations.clear();
     let n = nodes(&s, card(CallKind::Live, None));
@@ -405,7 +407,7 @@ fn a_direct_message_huddle_card_is_just_huddle() {
 }
 
 #[test]
-fn huddle_card_names_the_creator_not_the_sender() {
+fn live_call_card_names_the_creator_not_the_sender() {
     // `cx.message` is a message by someone else; the card's creator is Bob.
     let mut c = card(CallKind::Live, None);
     c.created_by = Some(uid("u2"));
@@ -431,7 +433,7 @@ fn external_call_card_opens_externally() {
     let Node::Call(c) = &n[0] else { panic!() };
     assert_eq!(c.heading, "Weekly sync");
     assert_eq!(c.detail, "Meetly");
-    assert!(!c.huddle);
+    assert!(!c.live_call);
     assert_eq!(c.pill, None);
     let (label, action) = c.join.clone().expect("join");
     assert_eq!(label, "Join");
@@ -465,7 +467,7 @@ impl gpui::Render for RingHost {
 }
 
 /// The board's ring: the caller's avatar with the presence rings, "… is
-/// calling you" over a "Huddle · ringing" line, a round icon-only Decline
+/// calling you" over a "Live call · ringing" line, a round icon-only Decline
 /// and Join.
 #[gpui::test]
 fn the_ring_banner_has_a_round_decline_and_a_detail_line(cx: &mut TestAppContext) {

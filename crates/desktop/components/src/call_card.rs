@@ -1,4 +1,4 @@
-//! Huddle and third-party call cards inside messages. A live huddle card joins
+//! Live call and third-party call cards inside messages. A live call card joins
 //! through the session; a third-party call opens its own link outside the app
 //! (only safe schemes, see [`open_link`]); Parla never carries call media.
 
@@ -17,9 +17,9 @@ pub const MAX_CARD_AVATARS: usize = 3;
 /// What a card's button does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallAction {
-    /// Join the conversation's live huddle (the session opens it per
+    /// Join the conversation's live call (the session opens it per
     /// `calls.join_with`).
-    JoinHuddle(ConversationId),
+    JoinLiveCall(ConversationId),
     /// Open a third-party call's link in the default browser.
     OpenUrl(String),
 }
@@ -29,7 +29,7 @@ pub enum CallAction {
 pub struct CallNode {
     /// "Huddle in #general", "Huddle ended", or a third-party call's title.
     pub heading: String,
-    /// The uppercase "LIVE" pill beside a live huddle's heading.
+    /// The uppercase "LIVE" pill beside a live call's heading.
     pub pill: Option<String>,
     /// The line under the heading: "Started by Ada · 3 here", "Lasted 15 min
     /// · 2 people joined", or a third-party call's provider. Empty: no line.
@@ -38,8 +38,8 @@ pub struct CallNode {
     pub people: Vec<String>,
     /// "+N" for the people past [`MAX_CARD_AVATARS`].
     pub more: Option<String>,
-    /// A huddle (it gets the headphones tile), not a third-party call.
-    pub huddle: bool,
+    /// A live call (it gets the headphones tile), not a third-party call.
+    pub live_call: bool,
     pub live: bool,
     /// Button label and action; `None` when there is nothing to join.
     pub join: Option<(String, CallAction)>,
@@ -74,7 +74,7 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                     .as_ref()
                     .is_some_and(|c| cx.source.has_live_call(c));
             let (heading, line) = if live {
-                // "Huddle in #name" for a channel; a direct message's huddle
+                // "Huddle in #name" for a channel; a direct message's live call
                 // is just "Huddle" (the conversation says who).
                 let channel = conversation
                     .as_ref()
@@ -119,11 +119,11 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                 detail: line,
                 people,
                 more,
-                huddle: true,
+                live_call: true,
                 live,
                 join: conversation
                     .filter(|_| live)
-                    .map(|c| (join_label, CallAction::JoinHuddle(c))),
+                    .map(|c| (join_label, CallAction::JoinLiveCall(c))),
             }
         }
         CallKind::External { provider } => {
@@ -147,7 +147,7 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                 detail: provider.to_string(),
                 people,
                 more,
-                huddle: false,
+                live_call: false,
                 live: card.ended.is_none(),
                 join,
             }
@@ -156,7 +156,7 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
 }
 
 /// The uppercase live pill (a dot and the text on the soft success ground):
-/// a live huddle card's "LIVE" and the header's "HUDDLE LIVE".
+/// a live call card's "LIVE" and the header's "HUDDLE LIVE".
 pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
     div()
         .flex()
@@ -180,9 +180,9 @@ pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
         .child(text)
 }
 
-/// The framed card on the surface ground: a headphones tile for a huddle
+/// The framed card on the surface ground: a headphones tile for a live call
 /// (success tint while live, sunken once ended), the heading with the LIVE
-/// pill, the detail line, an overlapping avatar stack and Join. A live huddle
+/// pill, the detail line, an overlapping avatar stack and Join. A live call
 /// takes the success border with a soft success glow and a success Join
 /// button. `id` gives the button its element id.
 pub(crate) fn render_call(
@@ -191,10 +191,10 @@ pub(crate) fn render_call(
     id: (&'static str, usize),
     on_join: impl Fn(CallAction, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let live_call = n.huddle && n.live;
-    // Only a live huddle (joined through the session) gets the success Join;
+    let live_call = n.live_call && n.live;
+    // Only a live call (joined through the session) gets the success Join;
     // a third-party call keeps the link colour of its outlined button.
-    let huddle_join = n.live && matches!(n.join, Some((_, CallAction::JoinHuddle(_))));
+    let live_call_join = n.live && matches!(n.join, Some((_, CallAction::JoinLiveCall(_))));
     let mut heading = div()
         .flex()
         .items_center()
@@ -250,7 +250,7 @@ pub(crate) fn render_call(
                 inset: false,
             }])
         });
-    if n.huddle {
+    if n.live_call {
         row = row.child(
             div()
                 .debug_selector(|| "call-card-icon".to_string())
@@ -327,16 +327,16 @@ pub(crate) fn render_call(
                 .py(metrics::SPACE_2)
                 .rounded(metrics::RADIUS_MD)
                 .border_1()
-                .border_color(if huddle_join { c.success } else { c.link })
-                .bg(if huddle_join { c.success } else { c.raised })
-                .text_color(if huddle_join { c.on_success } else { c.link })
+                .border_color(if live_call_join { c.success } else { c.link })
+                .bg(if live_call_join { c.success } else { c.raised })
+                .text_color(if live_call_join { c.on_success } else { c.link })
                 .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .cursor_pointer()
                 // A colour change, not element opacity: GPUI Fast multiplies
                 // opacity into each paint, so a border the colour of the fill
                 // drew as a darker outline over the faded fill on hover.
                 .hover(|s| {
-                    let (fill, border, text) = join_hover(huddle_join, &c);
+                    let (fill, border, text) = join_hover(live_call_join, &c);
                     s.bg(fill).border_color(border).text_color(text)
                 })
                 .child(label)

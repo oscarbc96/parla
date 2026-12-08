@@ -1,4 +1,4 @@
-//! Native huddle audio: device capture and playback, echo
+//! Native live call audio: device capture and playback, echo
 //! cancellation, Opus and a fixed-target jitter buffer on one media thread.
 //!
 //! The pipeline is provider-neutral and sans-network: encoded frames leave

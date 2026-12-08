@@ -1,12 +1,12 @@
-//! The huddle bar above the timeline: who is in the conversation's live
-//! huddle, how long ago it started, and Join. Where no huddle runs it draws
-//! nothing; a huddle starts from the header's Huddle button. The duration label refreshes
+//! The live call bar above the timeline: who is in the conversation's live
+//! live call, how long ago it started, and Join. Where no live call runs it draws
+//! nothing; a live call starts from the header's Live call button. The duration label refreshes
 //! once a minute through one one-shot timer that exists only while the bar is
-//! painted with a live huddle (no polling, nothing while idle).
+//! painted with a live call (no polling, nothing while idle).
 
 use std::time::Duration;
 
-use domain::{ConversationId, Huddle, Member, UserId};
+use domain::{ConversationId, LiveCall, Member, UserId};
 use gpui::{
     App, Context, Entity, IntoElement, Render, SharedString, Subscription, Task, Window, div,
     prelude::*,
@@ -22,33 +22,33 @@ pub const MAX_AVATARS: usize = 5;
 const TICK: Duration = Duration::from_secs(60);
 
 /// What the bar needs from the session, so `components` does not depend on `parla`.
-pub trait HuddleSource {
-    /// The live huddle of `c`, if any.
-    fn huddle(&self, c: &ConversationId) -> Option<&Huddle>;
+pub trait LiveCallSource {
+    /// The live call of `c`, if any.
+    fn live_call(&self, c: &ConversationId) -> Option<&LiveCall>;
     fn self_user(&self) -> Option<&UserId>;
     fn member(&self, u: &UserId) -> Option<&Member>;
-    /// Opens the huddle of `c` per the call settings.
-    fn join_huddle(&mut self, c: ConversationId, cx: &mut App);
-    /// The provider has huddles, so one can be started where none runs.
-    fn can_start_huddle(&self) -> bool {
+    /// Opens the live call of `c` per the call settings.
+    fn join_live_call(&mut self, c: ConversationId, cx: &mut App);
+    /// The provider has live calls, so one can be started where none runs.
+    fn can_start_live_call(&self) -> bool {
         false
     }
-    /// The running call is this conversation's huddle (the call bar shows it).
+    /// The running call is this conversation's live call (the call bar shows it).
     fn in_call_here(&self, _c: &ConversationId, _cx: &App) -> bool {
         false
     }
 }
 
-/// What the conversation's Huddle button does.
+/// What the conversation's Live call button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HuddleAction {
-    /// No huddle runs here.
+pub enum LiveCallAction {
+    /// No live call runs here.
     Start,
-    /// A huddle runs and the user is not in it.
+    /// A live call runs and the user is not in it.
     Join,
 }
 
-impl HuddleAction {
+impl LiveCallAction {
     /// The button label.
     pub fn label(self, l: &i18n::Localizer) -> String {
         match self {
@@ -73,36 +73,40 @@ pub struct BarView {
     pub more: usize,
     /// "Started 12 min ago".
     pub started: String,
-    /// Join is offered (the user is not in the huddle already).
+    /// Join is offered (the user is not in the live call already).
     pub can_join: bool,
-    /// Shown instead of Join when the user is in the huddle elsewhere.
+    /// Shown instead of Join when the user is in the live call elsewhere.
     pub note: Option<String>,
 }
 
-pub struct HuddleBar<S: HuddleSource + 'static> {
+pub struct LiveCallBar<S: LiveCallSource + 'static> {
     session: Entity<S>,
     conversation: ConversationId,
     tick: Option<Task<()>>,
     _sub: Subscription,
 }
 
-/// The Huddle button for `c`: Start where no huddle runs, Join where one does;
+/// The Live call button for `c`: Start where no live call runs, Join where one does;
 /// none while the conversation's call is open here or the user is already in
-/// the huddle. The header's Huddle button and the bar's Join use this check.
-pub fn huddle_action<S: HuddleSource>(s: &S, c: &ConversationId, cx: &App) -> Option<HuddleAction> {
+/// the live call. The header's Live call button and the bar's Join use this check.
+pub fn live_call_action<S: LiveCallSource>(
+    s: &S,
+    c: &ConversationId,
+    cx: &App,
+) -> Option<LiveCallAction> {
     if s.in_call_here(c, cx) {
         return None;
     }
-    match s.huddle(c) {
+    match s.live_call(c) {
         Some(h) => {
             let me_in = s.self_user().is_some_and(|me| h.participants.contains(me));
-            (!me_in).then_some(HuddleAction::Join)
+            (!me_in).then_some(LiveCallAction::Join)
         }
-        None => s.can_start_huddle().then_some(HuddleAction::Start),
+        None => s.can_start_live_call().then_some(LiveCallAction::Start),
     }
 }
 
-/// The compact Huddle button for a window without a conversation header (the
+/// The compact Live call button for a window without a conversation header (the
 /// conversation pop-out's top strip), in the header's direct-message style.
 pub fn start_button(
     id: &'static str,
@@ -137,7 +141,7 @@ pub fn start_button(
     .child(t!(l, "header-huddle").into_owned())
 }
 
-impl<S: HuddleSource + 'static> HuddleBar<S> {
+impl<S: LiveCallSource + 'static> LiveCallBar<S> {
     pub fn new(session: Entity<S>, conversation: ConversationId, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&session, |_, _, cx| cx.notify());
         Self {
@@ -148,7 +152,7 @@ impl<S: HuddleSource + 'static> HuddleBar<S> {
         }
     }
 
-    /// Shows another conversation's huddle.
+    /// Shows another conversation's live call.
     pub fn set_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if self.conversation != c {
             self.conversation = c;
@@ -157,10 +161,10 @@ impl<S: HuddleSource + 'static> HuddleBar<S> {
         }
     }
 
-    /// The bar's content; `None` when the conversation has no live huddle.
+    /// The bar's content; `None` when the conversation has no live call.
     pub fn view(&self, cx: &App) -> Option<BarView> {
         let s = self.session.read(cx);
-        let h = s.huddle(&self.conversation)?;
+        let h = s.live_call(&self.conversation)?;
         let l = i18n::Translate::localizer(cx);
         let me_in = s.self_user().is_some_and(|me| h.participants.contains(me));
         let avatars = h
@@ -195,23 +199,23 @@ impl<S: HuddleSource + 'static> HuddleBar<S> {
         })
     }
 
-    /// [`huddle_action`] for this conversation: Start where no huddle runs
+    /// [`live_call_action`] for this conversation: Start where no live call runs
     /// (offered by the header, not the bar), Join where one does.
-    pub fn action(&self, cx: &App) -> Option<HuddleAction> {
-        huddle_action(self.session.read(cx), &self.conversation, cx)
+    pub fn action(&self, cx: &App) -> Option<LiveCallAction> {
+        live_call_action(self.session.read(cx), &self.conversation, cx)
     }
 
-    /// Joins the huddle; does nothing when there is none or the user is in it.
+    /// Joins the live call; does nothing when there is none or the user is in it.
     pub fn join(&mut self, cx: &mut Context<Self>) {
-        if self.action(cx) != Some(HuddleAction::Join) {
+        if self.action(cx) != Some(LiveCallAction::Join) {
             return;
         }
         self.open(cx);
     }
 
-    /// Starts a huddle; does nothing when one runs or none can be started.
+    /// Starts a live call; does nothing when one runs or none can be started.
     pub fn start(&mut self, cx: &mut Context<Self>) {
-        if self.action(cx) != Some(HuddleAction::Start) {
+        if self.action(cx) != Some(LiveCallAction::Start) {
             return;
         }
         self.open(cx);
@@ -219,7 +223,7 @@ impl<S: HuddleSource + 'static> HuddleBar<S> {
 
     fn open(&mut self, cx: &mut Context<Self>) {
         let c = self.conversation.clone();
-        self.session.update(cx, |s, cx| s.join_huddle(c, cx));
+        self.session.update(cx, |s, cx| s.join_live_call(c, cx));
     }
 
     /// The minute timer is armed (tests).
@@ -227,7 +231,7 @@ impl<S: HuddleSource + 'static> HuddleBar<S> {
         self.tick.is_some()
     }
 
-    /// Arms the one-shot refresh while a live huddle is painted; drops it
+    /// Arms the one-shot refresh while a live call is painted; drops it
     /// otherwise.
     fn sync_timer(&mut self, live: bool, cx: &mut Context<Self>) {
         if !live || crate::motion(cx) == crate::Motion::Frozen {
@@ -246,7 +250,7 @@ impl<S: HuddleSource + 'static> HuddleBar<S> {
     }
 }
 
-impl<S: HuddleSource + 'static> Render for HuddleBar<S> {
+impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = self.view(cx);
         self.sync_timer(view.is_some(), cx);
@@ -254,8 +258,8 @@ impl<S: HuddleSource + 'static> Render for HuddleBar<S> {
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
         let l = i18n::Translate::localizer(&**cx);
-        // No live huddle: nothing, not even an empty row. Starting one is
-        // the header's Huddle button (or the pop-out's, see [`start_button`]).
+        // No live call: nothing, not even an empty row. Starting one is
+        // the header's Live call button (or the pop-out's, see [`start_button`]).
         let Some(v) = view else {
             return div().into_any_element();
         };

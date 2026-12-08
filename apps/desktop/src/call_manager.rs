@@ -1106,7 +1106,7 @@ impl CallManager {
         let live = ctl.read(cx).state().phase == CallPhase::Live;
         if live && (h.is_none() || (ctx.seen_self && !me_in)) {
             let key = ctx.key.clone();
-            ctl.update(cx, |c, cx| c.huddle_ended(key, cx));
+            ctl.update(cx, |c, cx| c.live_call_ended(key, cx));
         }
     }
 

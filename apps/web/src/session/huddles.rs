@@ -2,8 +2,8 @@
 
 use super::*;
 
-impl components::HuddleSource for WebSession {
-    fn huddle(&self, c: &ConversationId) -> Option<&domain::Huddle> {
+impl components::LiveCallSource for WebSession {
+    fn live_call(&self, c: &ConversationId) -> Option<&domain::Huddle> {
         self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
@@ -12,7 +12,7 @@ impl components::HuddleSource for WebSession {
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.state.members.get(u)
     }
-    fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
+    fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
             let live = s.state.live_calls.contains_key(&c)
                 || s.state.ring.as_ref().is_some_and(|r| r.conversation == c);
@@ -24,7 +24,7 @@ impl components::HuddleSource for WebSession {
             }
         });
     }
-    fn can_start_huddle(&self) -> bool {
+    fn can_start_live_call(&self) -> bool {
         self.caps.live_calls
     }
     // While a call runs (or joins) no other Join or Start is offered: one call

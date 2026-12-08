@@ -671,18 +671,18 @@ fn mic_and_camera_toggles_reach_the_port(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn join_is_not_offered_on_other_huddles_during_a_call(cx: &mut TestAppContext) {
-    use components::{HuddleAction, huddle_action};
+    use components::{LiveCallAction, live_call_action};
     let (rig, cx) = rig(cx, true);
     live(&rig, cx, "d1");
     let offer = |rig: &Rig, cx: &mut VisualTestContext| {
         rig.session
-            .read_with(cx, |s, cx| huddle_action(s, &cid("d1"), cx))
+            .read_with(cx, |s, cx| live_call_action(s, &cid("d1"), cx))
     };
-    assert_eq!(offer(&rig, cx), Some(HuddleAction::Join));
+    assert_eq!(offer(&rig, cx), Some(LiveCallAction::Join));
     join_c1(&rig, cx);
     assert_eq!(offer(&rig, cx), None);
     rig.session.update(cx, |s, cx| s.leave_call(cx));
-    assert_eq!(offer(&rig, cx), Some(HuddleAction::Join));
+    assert_eq!(offer(&rig, cx), Some(LiveCallAction::Join));
 }
 
 #[gpui::test]

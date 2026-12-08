@@ -2,7 +2,7 @@
 
 use settings::JoinWith;
 
-/// One way to open a huddle.
+/// One way to open a live call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JoinRoute {
     /// Native audio in Parla (no window).

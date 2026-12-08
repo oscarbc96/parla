@@ -157,7 +157,7 @@ fn join(r: &Rig, cx: &mut TestAppContext) {
         }));
     cx.run_until_parked();
     r.session.update(cx, |s, cx| {
-        components::HuddleSource::join_huddle(s, cid("C1"), cx)
+        components::LiveCallSource::join_live_call(s, cid("C1"), cx)
     });
     cx.run_until_parked();
     r.engine.say(CallEvent::Live);

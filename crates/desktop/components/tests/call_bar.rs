@@ -1,5 +1,5 @@
 //! The call bar (Connecting, Live, Mute, Leave, Show call window, Open in
-//! browser) and the header's Start or Join huddle button.
+//! browser) and the header's Start or Join live call button.
 use crate::common;
 
 use std::sync::Arc;
@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use components::{
     CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, CallShortcut, CallShortcutKind,
-    DeviceMenu, GuestLinkControl, GuestLinkNote, HuddleAction, HuddleBar, HuddleSource, MediaState,
-    MuteControl, VideoControl, VideoControls, VideoSide,
+    DeviceMenu, GuestLinkControl, GuestLinkNote, LiveCallAction, LiveCallBar, LiveCallSource,
+    MediaState, MuteControl, VideoControl, VideoControls, VideoSide,
 };
 use domain::test_support::{cid, member, uid};
-use domain::{ConversationId, Huddle, HuddleId, Member, UserId, WorkspaceState};
+use domain::{ConversationId, LiveCall, LiveCallId, Member, UserId, WorkspaceState};
 use gpui::{App, AppContext as _, Entity, TestAppContext};
 use settings::WorkspaceKey;
 
@@ -573,7 +573,7 @@ fn the_elapsed_time_reads_minutes_and_seconds_then_hours() {
 }
 
 #[gpui::test]
-fn the_title_says_whose_huddle_it_is(cx: &mut TestAppContext) {
+fn the_title_says_whose_live_call_it_is(cx: &mut TestAppContext) {
     let (b, vcx) = bar(cx, model());
     assert_eq!(
         vcx.update(|_, cx| b.read(cx).layout(cx)).title,
@@ -752,7 +752,7 @@ fn in_the_call_window_the_bar_is_a_row_of_larger_controls(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn in_the_call_window_chat_opens_the_huddles_conversation(cx: &mut TestAppContext) {
+fn in_the_call_window_chat_opens_the_live_calls_conversation(cx: &mut TestAppContext) {
     let mut m = model();
     m.in_window = true;
     m.show_window = false;
@@ -839,7 +839,7 @@ fn the_call_window_row_hints_the_bound_shortcuts(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_call_windows_header_counts_who_is_in_the_huddle(cx: &mut TestAppContext) {
+fn the_call_windows_header_counts_who_is_in_the_live_call(cx: &mut TestAppContext) {
     use gpui::prelude::*;
     setup(cx);
     struct Header(u32);
@@ -877,8 +877,8 @@ struct Src {
     joined: Vec<ConversationId>,
 }
 
-impl HuddleSource for Src {
-    fn huddle(&self, c: &ConversationId) -> Option<&Huddle> {
+impl LiveCallSource for Src {
+    fn live_call(&self, c: &ConversationId) -> Option<&LiveCall> {
         self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
@@ -887,10 +887,10 @@ impl HuddleSource for Src {
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.state.members.get(u)
     }
-    fn join_huddle(&mut self, c: ConversationId, _: &mut App) {
+    fn join_live_call(&mut self, c: ConversationId, _: &mut App) {
         self.joined.push(c);
     }
-    fn can_start_huddle(&self) -> bool {
+    fn can_start_live_call(&self) -> bool {
         self.start_ok
     }
     fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
@@ -906,8 +906,8 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
     if live {
         state.live_calls.insert(
             cid("C1"),
-            Huddle {
-                id: HuddleId(Arc::from("H1")),
+            LiveCall {
+                id: LiveCallId(Arc::from("H1")),
                 conversation: cid("C1"),
                 participants: vec![uid("u2")].into(),
                 started: 0,
@@ -926,12 +926,12 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
 }
 
 #[gpui::test]
-fn header_says_start_without_huddle(cx: &mut TestAppContext) {
+fn header_says_start_without_live_call(cx: &mut TestAppContext) {
     let s = header(cx, false, false);
     let s2 = s.clone();
-    let (b, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s2, cid("C1"), cx));
+    let (b, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s2, cid("C1"), cx));
     let a = vcx.update(|_, cx| b.read(cx).action(cx));
-    assert_eq!(a, Some(HuddleAction::Start));
+    assert_eq!(a, Some(LiveCallAction::Start));
     assert_eq!(
         a.map(|a| a.label(&common::en())),
         Some("Start huddle".into())
@@ -947,10 +947,10 @@ fn header_says_start_without_huddle(cx: &mut TestAppContext) {
 fn header_join_hidden_while_in_this_call(cx: &mut TestAppContext) {
     let s = header(cx, true, false);
     let s2 = s.clone();
-    let (b, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s2, cid("C1"), cx));
+    let (b, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s2, cid("C1"), cx));
     assert_eq!(
         vcx.update(|_, cx| b.read(cx).action(cx)),
-        Some(HuddleAction::Join)
+        Some(LiveCallAction::Join)
     );
     s.update(vcx, |s, _| s.in_call = true);
     assert_eq!(vcx.update(|_, cx| b.read(cx).action(cx)), None);
@@ -962,7 +962,7 @@ fn header_join_hidden_while_in_this_call(cx: &mut TestAppContext) {
     s.read_with(vcx, |s, _| assert!(s.joined.is_empty()));
     // Neither is Start offered while this conversation's call is open.
     let s = header(cx, false, true);
-    let (b, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s, cid("C1"), cx));
+    let (b, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s, cid("C1"), cx));
     assert_eq!(vcx.update(|_, cx| b.read(cx).action(cx)), None);
 }
 

@@ -1,5 +1,5 @@
-//! The call bar: a headphones tile, the running huddle's title ("#general
-//! huddle"), whether it is connecting or live with the time since the huddle
+//! The call bar: a headphones tile, the running live call's title ("#general
+//! live call"), whether it is connecting or live with the time since the live call
 //! started, who is in it (overlapping avatars, the speaker ringed and named),
 //! and icon buttons for Mute, the camera and screen share (calls with video),
 //! the audio device picker (native calls), Show call window and (when Parla
@@ -94,10 +94,10 @@ pub struct CallBarModel {
     /// The camera and screen share buttons; `None` where Parla sends no
     /// video (no buttons at all).
     pub video: Option<VideoControls>,
-    /// When the huddle started (Unix seconds); while live the status starts
+    /// When the live call started (Unix seconds); while live the status starts
     /// with the time since ("06:12"). `None`: no time is shown.
     pub started: Option<i64>,
-    /// The call is a channel's huddle: the title reads "#general huddle"
+    /// The call is a channel's live call: the title reads "#general huddle"
     /// rather than "Huddle with Bob Reyes".
     pub channel: bool,
     /// The bar is the call window's control row: full width under the video,
@@ -249,7 +249,7 @@ pub enum CallBarEvent {
     ToggleCamera,
     /// Starts or stops sharing the screen.
     ToggleScreen,
-    /// Opens the huddle's conversation in the main window (the call
+    /// Opens the live call's conversation in the main window (the call
     /// window's Chat: calls have no chat of their own).
     OpenChat,
 }
@@ -303,7 +303,7 @@ pub enum MuteControl {
 pub struct CallBarLayout {
     /// "#general huddle", "Huddle with Bob Reyes" or "Huddle".
     pub title: String,
-    /// The time since the huddle started ("06:12", "1:02:03"); only while
+    /// The time since the live call started ("06:12", "1:02:03"); only while
     /// live and with a start time.
     pub elapsed: Option<String>,
     /// "Connecting..." until live, then the participant count.
@@ -1251,7 +1251,7 @@ impl Render for CallBar {
                 );
             }
             // The call window's Chat (board Huddle footer): calls carry no
-            // chat of their own, so it opens the huddle's conversation in the
+            // chat of their own, so it opens the live call's conversation in the
             // main window.
             if in_window {
                 controls = controls.child(

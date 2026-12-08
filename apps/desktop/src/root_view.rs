@@ -211,7 +211,7 @@ struct Chat {
     /// The bookmarks bar under the header, when the provider has bookmarks.
     bookmarks: Option<Entity<BookmarksBar<WorkspaceSession>>>,
     /// The huddle bar above the timeline, when the provider has huddles.
-    huddle: Option<Entity<components::HuddleBar<WorkspaceSession>>>,
+    huddle: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
     timeline: Entity<Timeline<WorkspaceSession>>,
     composer: Entity<Composer<WorkspaceSession>>,
     /// The Files tab, while it is the one shown (built on each visit, so it
@@ -3492,7 +3492,7 @@ impl RootView {
                 }
                 ChannelDetailsEvent::PopOut => this.pop_out_conversation(window, cx),
                 ChannelDetailsEvent::ToggleStar
-                | ChannelDetailsEvent::Huddle
+                | ChannelDetailsEvent::LiveCall
                 | ChannelDetailsEvent::Files
                 | ChannelDetailsEvent::Pins => {
                     let Some(session) = this.ready.as_ref().map(|r| r.session.clone()) else {
@@ -3506,8 +3506,9 @@ impl RootView {
                             let starred = session.read(cx).is_starred(&c);
                             session.update(cx, |s, cx| s.set_starred(c, !starred, cx));
                         }
-                        ChannelDetailsEvent::Huddle => session
-                            .update(cx, |s, cx| components::HuddleSource::join_huddle(s, c, cx)),
+                        ChannelDetailsEvent::LiveCall => session.update(cx, |s, cx| {
+                            components::LiveCallSource::join_live_call(s, c, cx)
+                        }),
                         ChannelDetailsEvent::Files => {
                             this.show_tab(components::ConversationTab::Files, window, cx)
                         }
@@ -5955,18 +5956,18 @@ impl Render for RootView {
                         crate::app_state::open_settings(cx)
                     })),
                     me: None,
-                    huddle: None,
+                    live_call: None,
                 }
             })
             .clone();
         actions.aggregate_open = self.aggregate_kind();
         actions.me = rail_me;
-        actions.huddle = cx
+        actions.live_call = cx
             .try_global::<crate::call_manager::CallManagerHandle>()
             .and_then(|h| h.0.read(cx).active(cx))
             .map(|(key, title)| {
                 let root = cx.entity().downgrade();
-                components::rail::RailHuddle {
+                components::rail::RailLiveCall {
                     place: format!("#{title}").into(),
                     open: std::rc::Rc::new(move |window, cx| {
                         let (ws, c) = (key.workspace.clone(), key.conversation.clone());
@@ -6645,8 +6646,8 @@ fn header_actions_for(
     a.clock = cx
         .try_global::<SettingsStore>()
         .map(|s| s.current().messages.clock);
-    if components::huddle_action(session.read(cx), open, cx).is_none() {
-        a.huddle = None;
+    if components::live_call_action(session.read(cx), open, cx).is_none() {
+        a.live_call = None;
     }
     a
 }
@@ -6722,12 +6723,14 @@ fn header_actions(
                 })
                 .ok();
         })),
-        huddle: Some(
-            std::rc::Rc::new(move |id: &ConversationId, _: &mut Window, cx: &mut App| {
+        live_call: Some(std::rc::Rc::new(
+            move |id: &ConversationId, _: &mut Window, cx: &mut App| {
                 let id = id.clone();
-                for_huddle.update(cx, |s, cx| components::HuddleSource::join_huddle(s, id, cx));
-            }) as components::ToggleFn,
-        ),
+                for_huddle.update(cx, |s, cx| {
+                    components::LiveCallSource::join_live_call(s, id, cx)
+                });
+            },
+        ) as components::ToggleFn),
         webinar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {
             session.update(cx, |s, cx| {

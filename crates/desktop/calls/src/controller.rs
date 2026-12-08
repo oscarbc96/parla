@@ -278,7 +278,7 @@ impl CallController {
     pub fn show(&mut self, cx: &mut Context<Self>) {
         self.feed(CallInput::Show, cx);
     }
-    pub fn huddle_ended(&mut self, key: CallKey, cx: &mut Context<Self>) {
+    pub fn live_call_ended(&mut self, key: CallKey, cx: &mut Context<Self>) {
         self.feed(CallInput::LiveCallEnded(key), cx);
     }
 

@@ -1,5 +1,5 @@
 //! Right-hand panel showing one person's profile: image, names, pronouns,
-//! title, status, local time, presence, do-not-disturb, huddle, contact
+//! title, status, local time, presence, do-not-disturb, live call, contact
 //! details and custom fields. For the own profile it also edits the status
 //! and flips presence.
 
@@ -33,7 +33,7 @@ pub trait ProfileSource {
     fn dnd(&self, _u: &UserId) -> Option<&DndStatus> {
         None
     }
-    fn in_huddle(&self, _u: &UserId) -> bool {
+    fn in_live_call(&self, _u: &UserId) -> bool {
         false
     }
     /// Loading `u`'s profile failed and nothing is cached for them.
@@ -64,13 +64,13 @@ pub trait ProfileSource {
     /// Opens the direct message with `u`, starting it when there is none and
     /// the provider can.
     fn open_dm(&mut self, _u: &UserId, _cx: &mut App) {}
-    /// A huddle with `u` can start: the provider has huddles and a direct
+    /// A live call with `u` can start: the provider has live calls and a direct
     /// message with them exists.
-    fn can_huddle(&self, _u: &UserId) -> bool {
+    fn can_call(&self, _u: &UserId) -> bool {
         false
     }
-    /// Starts, or joins, the huddle in the direct message with `u`.
-    fn huddle_with(&mut self, _u: &UserId, _cx: &mut App) {}
+    /// Starts, or joins, the live call in the direct message with `u`.
+    fn call_with(&mut self, _u: &UserId, _cx: &mut App) {}
     fn close_profile(&mut self, _cx: &mut App) {}
     fn set_status(&mut self, _s: Option<domain::Status>, _cx: &mut App) {}
     fn set_presence(&mut self, _p: PresenceSetting, _cx: &mut App) {}
@@ -112,7 +112,7 @@ pub struct ProfileModel {
     pub presence_active: Option<bool>,
     /// "Notifications paused until 15:30".
     pub dnd: Option<String>,
-    pub huddle: Option<String>,
+    pub live_call: Option<String>,
     pub email: Option<String>,
     pub phone: Option<String>,
     pub fields: Vec<(String, String)>,
@@ -120,8 +120,8 @@ pub struct ProfileModel {
     pub deleted: bool,
     pub own: bool,
     pub can_message: bool,
-    /// "Huddle" can start a huddle in the direct message with the person.
-    pub can_huddle: bool,
+    /// "Huddle" can start a live call in the direct message with the person.
+    pub can_call: bool,
 }
 
 /// "1 h", "1 h 30 min" or "45 min" for a positive span in minutes.
@@ -240,8 +240,8 @@ pub fn profile_model<S: ProfileSource + ?Sized>(
         presence,
         presence_active,
         dnd,
-        huddle: src
-            .in_huddle(user)
+        live_call: src
+            .in_live_call(user)
             .then(|| t!(l, "profile-huddle").into_owned()),
         email: text(&p.email),
         phone: text(&p.phone),
@@ -255,7 +255,7 @@ pub fn profile_model<S: ProfileSource + ?Sized>(
         deleted: p.deleted,
         own,
         can_message: !own && (src.has_dm(user) || src.can_open_dm()),
-        can_huddle: !own && src.can_huddle(user),
+        can_call: !own && src.can_call(user),
     })
 }
 
@@ -320,13 +320,13 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         self.close(cx);
     }
 
-    /// Starts or joins the huddle with the person.
-    pub fn huddle(&mut self, cx: &mut Context<Self>) {
+    /// Starts or joins the live call with the person.
+    pub fn live_call(&mut self, cx: &mut Context<Self>) {
         let Some(u) = self.session.read(cx).shown_profile().cloned() else {
             return;
         };
-        if self.session.read(cx).can_huddle(&u) {
-            self.session.update(cx, |s, cx| s.huddle_with(&u, cx));
+        if self.session.read(cx).can_call(&u) {
+            self.session.update(cx, |s, cx| s.call_with(&u, cx));
         }
     }
 
@@ -660,7 +660,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         &theme,
                     ));
                 }
-                if let Some(v) = m.huddle.clone() {
+                if let Some(v) = m.live_call.clone() {
                     rows.push(row(
                         "profile-huddle",
                         Some(IconName::Headphones),
@@ -705,7 +705,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .flex_1(),
                     )
                 };
-                // A button with an icon before its label (Message, Huddle).
+                // A button with an icon before its label (Message, Live call).
                 let icon_button =
                     |id: &'static str, icon: IconName, label: String, kind: ButtonKind| {
                         let glyph = match kind {
@@ -737,7 +737,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         |this, _, cx| this.message(cx),
                     ));
                 }
-                if m.can_huddle {
+                if m.can_call {
                     actions = actions.child(crate::controls::on_activate(
                         icon_button(
                             "profile-huddle-start",
@@ -746,7 +746,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             ButtonKind::Secondary,
                         ),
                         cx,
-                        |this, _, cx| this.huddle(cx),
+                        |this, _, cx| this.live_call(cx),
                     ));
                 }
                 if m.own && can_status {

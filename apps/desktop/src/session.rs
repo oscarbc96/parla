@@ -4631,8 +4631,8 @@ impl TimelineSource for WorkspaceSession {
         self.state.live_calls.contains_key(c)
     }
 
-    fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
-        components::HuddleSource::join_huddle(self, c, cx)
+    fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
+        components::LiveCallSource::join_live_call(self, c, cx)
     }
 
     fn open_direct(&mut self, user: UserId, cx: &mut App) {
@@ -5444,7 +5444,7 @@ impl components::ProfileSource for WorkspaceSession {
         self.state.dnd.get(u)
     }
 
-    fn in_huddle(&self, u: &UserId) -> bool {
+    fn in_live_call(&self, u: &UserId) -> bool {
         self.state.in_live_call.contains(u)
     }
 
@@ -5486,11 +5486,11 @@ impl components::ProfileSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| s.open_direct_now(u, cx));
     }
 
-    fn can_huddle(&self, u: &UserId) -> bool {
+    fn can_call(&self, u: &UserId) -> bool {
         self.state.caps.live_calls && components::ProfileSource::has_dm(self, u)
     }
 
-    fn huddle_with(&mut self, u: &UserId, cx: &mut App) {
+    fn call_with(&mut self, u: &UserId, cx: &mut App) {
         let dm = self
             .state
             .conversations
@@ -5498,7 +5498,7 @@ impl components::ProfileSource for WorkspaceSession {
             .find(|c| c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(u))
             .map(|c| c.id.clone());
         if let Some(c) = dm {
-            components::HuddleSource::join_huddle(self, c, cx);
+            components::LiveCallSource::join_live_call(self, c, cx);
         }
     }
 

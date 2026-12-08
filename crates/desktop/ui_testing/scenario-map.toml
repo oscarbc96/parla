@@ -75,7 +75,7 @@ glob = "crates/desktop/components/src/command_palette.rs"
 scenarios = ["command_palette_open"]
 
 [[map]]
-glob = "crates/desktop/components/src/{huddle_bar,call_card,ring_banner,call_bar,call_mini,video_stage,share_picker}.rs"
+glob = "crates/desktop/components/src/{live_call_bar,call_card,ring_banner,call_bar,call_mini,video_stage,share_picker}.rs"
 scenarios = ["huddle_*", "banner_incoming_huddle", "call_bar_*", "call_video_*", "call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
