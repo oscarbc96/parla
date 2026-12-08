@@ -15,6 +15,7 @@ mod config;
 pub mod device_store;
 pub mod dom;
 pub mod download;
+pub mod notify;
 mod root;
 mod route;
 mod session;

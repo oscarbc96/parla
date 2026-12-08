@@ -11,6 +11,7 @@ mod files;
 mod gate_store;
 mod jump;
 mod message_actions;
+mod notify;
 mod read_typing_presence;
 mod root;
 mod route;

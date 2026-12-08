@@ -320,3 +320,31 @@ fn the_toggle_carries_the_thread_read_cursor() {
             if *t == ts("3.000000")
     )));
 }
+
+#[test]
+fn a_thread_started_by_me_is_known_from_the_loaded_root() {
+    let mut s = state(false);
+    // Nothing loaded: unknown, so not started by me.
+    assert!(!s.thread_started_by_self(&cid("c1"), &ts("1.000000")));
+    let mut mine = msg("c1", "1.000000", "root");
+    mine.author = Some(uid("me"));
+    reduce(&mut s, Input::OpenThread(root()));
+    reduce(
+        &mut s,
+        Input::RepliesLoaded {
+            root: root(),
+            page: HistoryPage {
+                messages: vec![mine],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    assert!(s.thread_started_by_self(&cid("c1"), &ts("1.000000")));
+    // Another author's root is not mine.
+    let mut s = state(false);
+    load(&mut s, vec![]);
+    let other = s.threads.get_mut(&root()).and_then(|t| t.root.as_mut());
+    other.unwrap().author = Some(uid("them"));
+    assert!(!s.thread_started_by_self(&cid("c1"), &ts("1.000000")));
+}

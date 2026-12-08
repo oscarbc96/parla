@@ -19,6 +19,7 @@ use gpui::{
 use settings::{DesktopNotifications, LocaleSetting, ThemeMode};
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
+use crate::notify::{NotifierHandle, Permission};
 use crate::settings_state::SettingsState;
 use crate::web_settings::theme_selected;
 
@@ -492,7 +493,7 @@ impl Render for SettingsPanel {
                 .children(theme_groups),
         );
 
-        // Notifications: what the settings model has; nothing is delivered yet.
+        // Notifications: the level, the preview, and the browser's permission.
         let levels = [
             (
                 DesktopNotifications::All,
@@ -562,6 +563,98 @@ impl Render for SettingsPanel {
             toggle,
         );
         let preview = enter_activates(preview, toggle);
+        // The permission: asked only here, from a click; the state is read from
+        // the page each render (no watching).
+        let permission = crate::notify::permission(cx).unwrap_or(Permission::Unsupported);
+        let state = match permission {
+            Permission::Default => i18n::LocalizedText::new("web", "settings-notify-state-default"),
+            Permission::Granted => i18n::LocalizedText::new("web", "settings-notify-state-granted"),
+            Permission::Denied => i18n::LocalizedText::new("web", "settings-notify-state-denied"),
+            Permission::Unsupported => {
+                i18n::LocalizedText::new("web", "settings-notify-state-unsupported")
+            }
+        };
+        // Off: nothing is delivered, so the permission has nothing to say yet.
+        let off = is_on("settings-notify-none");
+        let allow_handle = self.handle("settings-notify-allow", cx);
+        let allow = (permission == Permission::Default && !off).then(|| {
+            let this = cx.entity();
+            let back = preview_handle.clone();
+            let el = scroll
+                .track(
+                    button(
+                        "settings-notify-allow",
+                        say(i18n::LocalizedText::new("web", "settings-notify-allow")),
+                        ButtonKind::Secondary,
+                        true,
+                        &colors,
+                    )
+                    .debug_selector(|| "settings-notify-allow".to_string()),
+                    &allow_handle,
+                )
+                .track_focus(&allow_handle);
+            let ask = Rc::new(move |window: &mut Window, cx: &mut App| {
+                let Some(n) = cx.try_global::<NotifierHandle>().map(|n| n.0.clone()) else {
+                    return;
+                };
+                // Called inside the click: the browser only asks then.
+                let answer = n.request_permission();
+                let back = back.clone();
+                let this = this.clone();
+                // The button goes once answered: the focus moves to a
+                // control that stays.
+                window
+                    .spawn(cx, async move |cx| {
+                        answer.await;
+                        cx.update(|window, cx| {
+                            window.focus(&back, cx);
+                            this.update(cx, |_, cx| cx.notify());
+                        })
+                        .ok();
+                    })
+                    .detach();
+            });
+            let again = ask.clone();
+            // Enter reaches the dialog's confirm action first, as on the switch.
+            enter_activates(
+                on_activate_app(el, move |w, cx| ask(w, cx)),
+                move |w, cx| again(w, cx),
+            )
+        });
+        let denied = permission == Permission::Denied;
+        let state_text = say(state);
+        let state_line = div()
+            .id("settings-notify-state")
+            .debug_selector(|| "settings-notify-state".to_string())
+            .role(gpui::Role::Status)
+            .aria_label(state_text.clone())
+            .flex()
+            .items_start()
+            .gap(metrics::SPACE_2)
+            .text_size(metrics::FONT_SIZE_XS)
+            .text_color(if denied {
+                parla_tokens(&theme).warning_text
+            } else {
+                subtle
+            })
+            // Not colour alone: a blocked browser also gets a mark.
+            .when(denied, |d| {
+                d.child(
+                    components::icon::Icon::new(IconName::Alert)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(parla_tokens(&theme).warning_text),
+                )
+            })
+            .child(state_text);
+        let permission_block = (!off).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(metrics::SPACE_3)
+                .child(state_line)
+                .children(allow)
+        });
         let notifications = section(
             false,
             div()
@@ -591,7 +684,8 @@ impl Render for SettingsPanel {
                     preview,
                     &colors,
                     subtle,
-                )),
+                ))
+                .children(permission_block),
         );
 
         let this = cx.entity();

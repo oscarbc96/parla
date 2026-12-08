@@ -300,6 +300,7 @@ fn the_providers_encoder_reaches_the_composer(cx: &mut TestAppContext) {
         gpui::Task::ready(Ok(parla_web::Started {
             provider: fake(),
             encoder: Arc::new(Bracket),
+            parser: Arc::new(domain::PlainParser),
             port: None,
             store: Arc::new(store::MemoryStore::default()),
         }))

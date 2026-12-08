@@ -3025,24 +3025,10 @@ impl WorkspaceSession {
             dnd: self.state.dnd.get(me),
             prefs: self.state.prefs_for(conversation),
             extras: self.state.local_notify_extras.get(conversation),
-            thread_started_by_me: m.thread_root.as_ref().is_some_and(|root| {
-                let id = domain::MessageId {
-                    conversation: conversation.clone(),
-                    ts: root.clone(),
-                };
-                let root_msg = self
-                    .state
-                    .threads
-                    .get(&id)
-                    .and_then(|t| t.root.as_ref())
-                    .or_else(|| {
-                        self.state
-                            .windows
-                            .get(conversation)
-                            .and_then(|w| w.messages().iter().find(|x| x.id == id))
-                    });
-                root_msg.is_some_and(|r| r.author.as_ref() == Some(me))
-            }),
+            thread_started_by_me: m
+                .thread_root
+                .as_ref()
+                .is_some_and(|root| self.state.thread_started_by_self(conversation, root)),
             thread_followed: m.thread_root.as_ref().is_some_and(|root| {
                 self.state.thread_followed(&domain::MessageId {
                     conversation: conversation.clone(),
