@@ -4,9 +4,23 @@
 //! other workspace crate, `recon` and `redact` included, except the `parla` binary in
 //! `apps/desktop`) neither depend
 //! on a provider crate nor name a provider in their sources or tests.
+//!
+//! What is checked:
+//! - the root workspace: the declared dependency graph (`cargo metadata`, normal,
+//!   build and dev edges, transitively through workspace crates) never reaches a
+//!   provider crate from a core crate, except the pairs in `DEV_ALLOWLIST`;
+//! - the other workspaces, by reading their manifests (no cargo, so the
+//!   `apps/web/call` upstream checkout is not needed): `apps/web/call` wires the
+//!   `native` provider only, the server workspace (`apps/server`,
+//!   `crates/server/*`) depends on no provider, desktop or plugin-host crate and
+//!   names no third-party provider brand, and `plugins/client` has no path
+//!   dependency into `crates/`;
+//! - names: no core source, test or catalog names a provider.
 
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 /// Crates allowed to depend on provider crates (the registry only).
 const WIRING: [&str; 2] = ["parla", "parla_web"];
@@ -24,10 +38,17 @@ fn workspace_root() -> PathBuf {
 /// `cargo metadata` so the scan follows the real workspace layout.
 fn core_crate_dirs() -> Vec<PathBuf> {
     let meta = metadata();
+    let members: Vec<&str> = meta["workspace_members"]
+        .as_array()
+        .expect("workspace_members")
+        .iter()
+        .map(|m| m.as_str().unwrap())
+        .collect();
     let mut dirs: Vec<PathBuf> = meta["packages"]
         .as_array()
         .expect("packages")
         .iter()
+        .filter(|p| members.contains(&p["id"].as_str().unwrap()))
         .map(|p| p["manifest_path"].as_str().unwrap())
         .filter(|m| !is_provider_manifest(m))
         .map(|m| Path::new(m).parent().expect("crate dir").to_path_buf())
@@ -40,50 +61,170 @@ fn core_crate_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn metadata() -> serde_json::Value {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let out = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--no-deps"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("cargo metadata runs");
-    assert!(out.status.success(), "cargo metadata failed");
-    serde_json::from_slice(&out.stdout).expect("json")
+/// The workspace members and their declared dependencies, read once and shared
+/// by the tests in this file. `--no-deps` needs no registry crate on disk (a
+/// resolved graph wants every platform's crates downloaded, which a CI runner
+/// does not have); the walk only follows edges between workspace crates, and
+/// those are all in the members' own dependency lists.
+fn metadata() -> &'static serde_json::Value {
+    static META: OnceLock<serde_json::Value> = OnceLock::new();
+    META.get_or_init(|| {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let out = Command::new(cargo)
+            .args([
+                "metadata",
+                "--format-version",
+                "1",
+                "--no-deps",
+                "--offline",
+            ])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .expect("cargo metadata runs");
+        assert!(
+            out.status.success(),
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("json")
+    })
 }
 
 fn is_provider_manifest(manifest: &str) -> bool {
     manifest.replace('\\', "/").contains("/crates/providers/")
 }
 
-#[test]
-fn core_depends_on_no_provider() {
+/// Dev-dependency edges a core crate may keep on a wiring crate, as
+/// (crate, dev-dependency). Every entry needs a reason.
+const DEV_ALLOWLIST: [(&str, &str); 1] = [
+    // The visual tests render the app's own views (`parla::catalog()`,
+    // `parla::offline_banner`, ...) and these live in the `parla` binary crate,
+    // which wires the providers. Moving them to apps/desktop is not a small
+    // mechanical move. The edge is dev-only, so no shipped crate sees it.
+    ("ui_testing", "parla"),
+];
+
+/// Edges of one workspace crate: (dependency name, is a dev-only edge).
+type Graph = BTreeMap<String, Vec<(String, bool)>>;
+
+fn resolved_graph() -> (Graph, BTreeSet<String>, BTreeSet<String>) {
     let meta = metadata();
-    let packages = meta["packages"].as_array().expect("packages");
-    let provider_names: Vec<&str> = packages
+    let members: BTreeSet<&str> = meta["workspace_members"]
+        .as_array()
+        .expect("workspace_members")
         .iter()
-        .filter(|p| is_provider_manifest(p["manifest_path"].as_str().unwrap()))
-        .map(|p| p["name"].as_str().unwrap())
+        .map(|m| m.as_str().unwrap())
         .collect();
-    assert!(
-        !provider_names.is_empty(),
-        "no provider crates under crates/providers/"
-    );
-    let mut seen_domain = false;
-    for pkg in packages {
-        let name = pkg["name"].as_str().unwrap();
-        if is_provider_manifest(pkg["manifest_path"].as_str().unwrap()) || WIRING.contains(&name) {
+    let mut providers = BTreeSet::new();
+    let mut workspace = BTreeSet::new();
+    for p in meta["packages"].as_array().unwrap() {
+        if !members.contains(p["id"].as_str().unwrap()) {
             continue;
         }
-        seen_domain |= name == "domain";
-        for dep in pkg["dependencies"].as_array().expect("deps") {
-            let d = dep["name"].as_str().unwrap();
-            assert!(
-                !provider_names.contains(&d),
-                "core crate {name} must not depend on provider crate {d}"
+        let name = p["name"].as_str().unwrap().to_string();
+        if is_provider_manifest(p["manifest_path"].as_str().unwrap()) {
+            providers.insert(name.clone());
+        }
+        workspace.insert(name);
+    }
+    let mut graph = Graph::new();
+    for p in meta["packages"].as_array().unwrap() {
+        if !members.contains(p["id"].as_str().unwrap()) {
+            continue;
+        }
+        let edges = graph
+            .entry(p["name"].as_str().unwrap().to_string())
+            .or_default();
+        for dep in p["dependencies"].as_array().expect("dependencies") {
+            // Workspace crates are path dependencies; `name` is the package name
+            // even when the dependency is renamed. Optional edges count too.
+            let target = dep["name"].as_str().unwrap();
+            if dep["path"].is_null() || !workspace.contains(target) {
+                continue;
+            }
+            // `kind` is null for a normal edge, "build" or "dev" otherwise.
+            edges.push((target.to_string(), dep["kind"].as_str() == Some("dev")));
+        }
+    }
+    (graph, providers, workspace)
+}
+
+/// The path `start -> ... -> provider` if a provider crate is reachable from
+/// `start`. Dev edges are followed from `start` only (a dependency's own dev
+/// dependencies are never built for it); `DEV_ALLOWLIST` pairs are skipped.
+fn provider_path(
+    graph: &Graph,
+    providers: &BTreeSet<String>,
+    start: &str,
+    allow: &[(&str, &str)],
+) -> Option<Vec<String>> {
+    let mut prev: BTreeMap<String, String> = BTreeMap::new();
+    let mut seen = BTreeSet::from([start.to_string()]);
+    let mut queue = VecDeque::from([start.to_string()]);
+    while let Some(cur) = queue.pop_front() {
+        for (next, dev) in graph.get(&cur).into_iter().flatten() {
+            if *dev && cur != start {
+                continue;
+            }
+            if *dev && allow.contains(&(start, next.as_str())) {
+                continue;
+            }
+            if !seen.insert(next.clone()) {
+                continue;
+            }
+            prev.insert(next.clone(), cur.clone());
+            if providers.contains(next) {
+                let mut path = vec![next.clone()];
+                let mut at = next;
+                while let Some(p) = prev.get(at) {
+                    path.push(p.clone());
+                    at = p;
+                }
+                path.reverse();
+                return Some(path);
+            }
+            // A wiring crate is allowed to reach providers, so it is a leaf
+            // for the walk only when it is reached; the check below does not
+            // start from it. Reaching it from a core crate is still a leak.
+            queue.push_back(next.clone());
+        }
+    }
+    None
+}
+
+#[test]
+fn core_depends_on_no_provider() {
+    let (graph, providers, workspace) = resolved_graph();
+    assert!(
+        !providers.is_empty(),
+        "no provider crates under crates/providers/"
+    );
+    assert!(
+        workspace.contains("domain"),
+        "domain package not found in metadata"
+    );
+    for (krate, dep) in DEV_ALLOWLIST {
+        assert!(
+            graph
+                .get(krate)
+                .is_some_and(|e| e.iter().any(|(d, dev)| d == dep && *dev)),
+            "stale DEV_ALLOWLIST entry ({krate}, {dep}): no such dev-dependency"
+        );
+    }
+    let mut checked = 0;
+    for name in &workspace {
+        if providers.contains(name) || WIRING.contains(&name.as_str()) {
+            continue;
+        }
+        checked += 1;
+        if let Some(path) = provider_path(&graph, &providers, name, &DEV_ALLOWLIST) {
+            panic!(
+                "core crate {name} reaches a provider crate: {}",
+                path.join(" -> ")
             );
         }
     }
-    assert!(seen_domain, "domain package not found in metadata");
+    assert!(checked > 20, "checked only {checked} core crates");
 }
 
 fn rust_and_data_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -103,15 +244,13 @@ fn rust_and_data_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// Provider folders whose name is an ordinary word core legitimately uses.
 const GENERIC_CODENAMES: [&str; 1] = ["native"];
 
-#[test]
-fn core_names_no_provider() {
-    // The unofficial notice lives only in the provider catalog, so nothing in
-    // core (sources, tests or `i18n/` catalogs) is exempt.
-    let root = workspace_root();
+/// Lowercase needles for third-party provider brands: the brand itself and every
+/// provider folder name, except generic codenames.
+fn provider_needles(root: &Path) -> Vec<String> {
     let providers = root.join("crates/providers");
     // Built piecewise so this file does not match itself.
     let brand = ["sl", "ack"].concat();
-    let mut needles = vec![brand.clone()];
+    let mut needles = vec![brand];
     let mut codenames = 0;
     for entry in std::fs::read_dir(&providers).expect("crates/providers") {
         let entry = entry.unwrap();
@@ -129,9 +268,20 @@ fn core_names_no_provider() {
             }
         }
     }
+    assert!(codenames > 0, "no provider codename found");
+    needles
+}
+
+#[test]
+fn core_names_no_provider() {
+    // The unofficial notice lives only in the provider catalog, so nothing in
+    // core (sources, tests or `i18n/` catalogs) is exempt.
+    let root = workspace_root();
+    let providers = root.join("crates/providers");
+    let needles = provider_needles(&root);
     // The provider folder is named after the brand, so the codename is covered by
     // the brand needle; require the folder to exist so the scan cannot pass vacuously.
-    assert!(codenames > 0, "no provider codename found");
+    let brand = ["sl", "ack"].concat();
     assert!(
         providers.join(&brand).is_dir(),
         "expected the provider folder crates/providers/{brand}"
@@ -203,4 +353,245 @@ fn core_catalogs_name_no_provider() {
         seen_app > 0,
         "found no catalog files under apps/desktop/i18n"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The workspaces outside the root one are not visible to `cargo metadata` here
+// (`apps/web/call` needs its fetched upstream checkout), so their manifests are
+// parsed and their `path` dependencies followed.
+// ---------------------------------------------------------------------------
+
+/// Every `Cargo.toml` under `dir`, skipping build output and fetched sources.
+fn manifests_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if !matches!(
+                name.as_str(),
+                "target" | "node_modules" | ".upstream" | ".git"
+            ) {
+                manifests_under(&path, out);
+            }
+        } else if name == "Cargo.toml" {
+            out.push(path);
+        }
+    }
+}
+
+/// Lexically resolve `..` and `.` (the target may not exist).
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Collect `path = ...` entries of every dependency table, at any nesting
+/// (`[dependencies]`, `[target.*.dependencies]`, `[workspace.dependencies]`, ...).
+fn collect_path_deps(value: &toml::Value, in_deps: bool, out: &mut Vec<(String, String)>) {
+    let Some(table) = value.as_table() else {
+        return;
+    };
+    for (key, v) in table {
+        let is_deps = key.ends_with("dependencies");
+        if in_deps {
+            if let Some(path) = v.get("path").and_then(|p| p.as_str()) {
+                out.push((key.clone(), path.to_string()));
+            }
+        } else {
+            collect_path_deps(v, is_deps, out);
+        }
+    }
+}
+
+/// (manifest path relative to the root, dependency name, target dir relative to the root).
+fn path_deps(root: &Path, manifest: &Path) -> Vec<(String, String, String)> {
+    let text = std::fs::read_to_string(manifest).unwrap();
+    let doc: toml::Value = toml::from_str(&text)
+        .unwrap_or_else(|e| panic!("{} does not parse: {e}", manifest.display()));
+    let mut raw = Vec::new();
+    collect_path_deps(&doc, false, &mut raw);
+    let rel = |p: &Path| {
+        p.strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    raw.into_iter()
+        .map(|(name, path)| {
+            let target = normalize(&manifest.parent().unwrap().join(path));
+            (rel(manifest), name, rel(&target))
+        })
+        .collect()
+}
+
+fn manifests_of(root: &Path, dirs: &[&str]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for d in dirs {
+        manifests_under(&root.join(d), &mut found);
+    }
+    found.sort();
+    found
+}
+
+/// `apps/web/call` wires the `native` provider only.
+#[test]
+fn web_call_wires_only_the_native_provider() {
+    let root = workspace_root();
+    let manifest = root.join("apps/web/call/Cargo.toml");
+    let deps = path_deps(&root, &manifest);
+    let mut providers = 0;
+    for (m, name, target) in &deps {
+        if target.starts_with("crates/providers/") {
+            providers += 1;
+            assert!(
+                target.starts_with("crates/providers/native/"),
+                "{m} depends on {name} ({target}); apps/web/call may wire only crates/providers/native/"
+            );
+        }
+    }
+    // Not vacuous: the module does wire native crates today.
+    assert!(
+        providers >= 2,
+        "found only {providers} provider path deps in {}",
+        manifest.display()
+    );
+}
+
+/// Path dependencies the server workspace must not have.
+const SERVER_FORBIDDEN: [&str; 3] = ["crates/providers/", "crates/desktop/", "crates/plugins/"];
+
+fn server_manifests(root: &Path) -> Vec<PathBuf> {
+    let mut found = vec![root.join("apps/server/Cargo.toml")];
+    found.extend(manifests_of(root, &["crates/server"]));
+    found
+}
+
+#[test]
+fn server_depends_on_no_provider_desktop_or_plugin_host() {
+    let root = workspace_root();
+    let manifests = server_manifests(&root);
+    // apps/server, crates/server/ext, crates/server/conformance.
+    assert!(manifests.len() >= 3, "found only {manifests:?}");
+    let mut counted = 0;
+    for manifest in &manifests {
+        for (m, name, target) in path_deps(&root, manifest) {
+            counted += 1;
+            for forbidden in SERVER_FORBIDDEN {
+                assert!(
+                    !target.starts_with(forbidden),
+                    "{m} depends on {name} ({target}); the server must not depend on {forbidden}"
+                );
+            }
+        }
+    }
+    assert!(
+        counted >= 4,
+        "counted only {counted} server path dependencies"
+    );
+}
+
+/// Server files allowed to name a third-party provider brand, as paths relative
+/// to the repository root. Every entry needs a reason.
+const SERVER_BRAND_ALLOWLIST: [&str; 0] = [];
+
+#[test]
+fn server_names_no_third_party_provider() {
+    let root = workspace_root();
+    let needles = provider_needles(&root);
+    let mut checked = 0;
+    for manifest in server_manifests(&root) {
+        let dir = manifest.parent().unwrap();
+        let mut files = vec![manifest.clone()];
+        rust_and_data_files(&dir.join("src"), &mut files);
+        rust_and_data_files(&dir.join("tests"), &mut files);
+        let mut hits = Vec::new();
+        for file in files {
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if SERVER_BRAND_ALLOWLIST.contains(&rel.as_str()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            checked += 1;
+            for (i, line) in text.lines().enumerate() {
+                let lower = line.to_lowercase();
+                for needle in &needles {
+                    if lower.contains(needle.as_str()) {
+                        hits.push(format!("{rel}:{} names a provider: {needle}", i + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            hits.is_empty(),
+            "server names a provider:\n{}",
+            hits.join("\n")
+        );
+    }
+    assert!(checked > 10, "scanned only {checked} server files");
+}
+
+/// Client plugins are guests built for wasm32; they read the WIT by relative
+/// path and never link a workspace crate.
+#[test]
+fn client_plugins_depend_on_no_repository_crate() {
+    let root = workspace_root();
+    let manifests = manifests_of(&root, &["plugins/client"]);
+    // The workspace root plus sdk-rust, examples, test guests and the plugins.
+    assert!(
+        manifests.len() >= 6,
+        "found only {} plugin manifests",
+        manifests.len()
+    );
+    for manifest in &manifests {
+        for (m, name, target) in path_deps(&root, manifest) {
+            assert!(
+                !target.starts_with("crates/") && !target.starts_with("apps/"),
+                "{m} depends on {name} ({target}); plugins/client crates must not path-depend into the host"
+            );
+        }
+    }
+}
+
+/// The reachability walk itself, on a synthetic graph, so a transitive leak is
+/// proven to be found without depending on the repository layout.
+#[test]
+fn provider_walk_finds_transitive_and_dev_leaks() {
+    let mut g = Graph::new();
+    let edge = |to: &str, dev: bool| (to.to_string(), dev);
+    g.insert("core".into(), vec![edge("mid", false)]);
+    g.insert("mid".into(), vec![edge("wiring", false)]);
+    g.insert("wiring".into(), vec![edge("prov", false)]);
+    g.insert("test_only".into(), vec![edge("wiring", true)]);
+    g.insert("clean".into(), vec![edge("domain", false)]);
+    // A dependency's own dev edge is not part of the graph a crate builds.
+    g.insert("user".into(), vec![edge("lib", false)]);
+    g.insert("lib".into(), vec![edge("prov", true)]);
+    let providers = BTreeSet::from(["prov".to_string()]);
+    let path = |s: &str, allow: &[(&str, &str)]| provider_path(&g, &providers, s, allow);
+    assert_eq!(
+        path("core", &[]).unwrap().join(" -> "),
+        "core -> mid -> wiring -> prov"
+    );
+    assert!(path("test_only", &[]).is_some());
+    assert!(path("test_only", &[("test_only", "wiring")]).is_none());
+    assert!(path("clean", &[]).is_none());
+    assert!(path("user", &[]).is_none());
 }

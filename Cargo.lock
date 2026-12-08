@@ -2525,6 +2525,7 @@ dependencies = [
  "serde_json",
  "settings",
  "thiserror 2.0.21",
+ "toml 1.2.2+spec-1.1.0",
  "url",
  "web-time",
  "zeroize",
