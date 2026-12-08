@@ -178,6 +178,12 @@ links. It is its own cargo workspace, outside the root one, with its own `Cargo.
 the build script fetches at a pinned tag and patches (`apps/web/call/patches`) into
 `apps/web/call/.upstream` (gitignored). Run `mise run web:call-prepare` once before a
 plain cargo command in `apps/web/call` (`cargo check --target wasm32-unknown-unknown`).
+A crate that is a path dependency of more than one cargo workspace (today `parla_protocol`,
+`parla_call_crypto`, `native_call_guest`, `native_call_member`) has a fixed `version = "0.0.0"`
+instead of `version.workspace = true`: they are never published, and a desktop release then
+bumps only the root `Cargo.lock` (its release-please entry skips `0.0.0` packages), never the
+server or call-module lock. A new shared crate needs no release-please entry; `scripts/release-please.test.ts`
+derives the shared crates from the lockfiles and fails if one carries another version.
 The build needs network the first time, runs `cargo deny` for the module and the workers,
 and fails over the `web.call.*` ceilings in `apps/web/tests/perf_budget.toml`.
 The server serves the guest call page from this module (it embeds `apps/web/dist`, call module included, with its feature `web-client`).

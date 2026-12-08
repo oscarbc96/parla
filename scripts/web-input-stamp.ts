@@ -16,7 +16,7 @@
  * (normal and build dependencies of parla_web, transitively; the dev
  * dependencies of the host tests are no input). Third-party crates enter as
  * their locked name, version and checksum, never the whole Cargo.lock, whose
- * workspace versions a desktop release bumps. The root manifest's profiles, patches and
+ * root workspace versions a desktop release bumps. The root manifest's profiles, patches and
  * shared dependency declarations and the mise toolchain pins are hashed as data. Beyond crates, EXTRA lists what
  * the build reads (the include_str!/include_bytes! assets of those crates, kept
  * honest by scripts/web-input-stamp.test.ts). Never apps/web/dist or target.

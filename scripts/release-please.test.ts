@@ -85,11 +85,28 @@ describe("versions", () => {
     // The vendored GPUI Fast crates (third_party/gpui) are sourceless but keep upstream versions.
     const members = lock.package.filter((p: any) => !p.source && !VENDORED.has(p.name));
     expect(members.length).toBeGreaterThan(0);
-    for (const p of members) expect(p.version).toBe(v);
+    // Crates shared with other workspaces are unversioned (0.0.0); the rest follow the workspace.
+    for (const p of members) expect([v, UNVERSIONED], p.name).toContain(p.version);
   });
-  test("extra-files target the workspace version and sourceless lock packages", () => {
-    // `@.name.value` is the tagged TOML parser form release-please evaluates (checked against
-    // release-please 17.6.0: 35 versions bumped, the vendored crates untouched).
+  test("a crate that is a path dependency of more than one workspace is unversioned", () => {
+    const shared = sharedCrates();
+    // Guard: the derivation finds the known shared crates, so the loop below is not vacuous.
+    expect(shared).toEqual(
+      expect.arrayContaining(["parla_protocol", "parla_call_crypto", "native_call_guest", "native_call_member"]),
+    );
+    for (const name of shared) {
+      const manifestPath = crateManifest(name);
+      expect(manifestPath, `${name} has a fixed version in its Cargo.toml`).toMatch(/^version = "0\.0\.0"$/m);
+      for (const [lockPath, packages] of locks()) {
+        for (const p of packages.filter((x: any) => !x.source && x.name === name)) {
+          expect(p.version, `${lockPath} ${name}`).toBe(UNVERSIONED);
+        }
+      }
+    }
+  });
+  test("extra-files target the workspace version and sourceless lock packages, skipping unversioned ones", () => {
+    // `@.name.value` and `@.version.value` are the tagged TOML parser form release-please evaluates;
+    // the vendored GPUI Fast crates keep their upstream versions.
     const files = config.packages["."]["extra-files"];
     expect(files).toContainEqual({
       type: "toml",
@@ -100,7 +117,51 @@ describe("versions", () => {
       type: "toml",
       path: "Cargo.lock",
       jsonpath:
-        "$.package[?(!@.source && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version",
+        "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version",
     });
   });
+  test("no extra-files entry reaches into another workspace's Cargo.lock for a shared crate", () => {
+    // A shared crate is unversioned, so no release bumps it; an entry for one would rewrite 0.0.0.
+    const shared = new Set(sharedCrates());
+    for (const [id, pkg] of Object.entries<any>(config.packages)) {
+      for (const f of pkg["extra-files"] ?? []) {
+        if (typeof f === "string" || !f.path?.endsWith("Cargo.lock")) continue;
+        const name = /@\.name\.value == '([^']+)'/.exec(f.jsonpath ?? "")?.[1];
+        expect(name !== undefined && shared.has(name), `${id}: ${f.path} ${f.jsonpath}`).toBe(false);
+      }
+    }
+    // The app package touches only the root lock: every other lock's own crates belong to their packages.
+    const own = config.packages["."]["extra-files"].filter((f: any) => f.path?.endsWith("Cargo.lock"));
+    expect(own.map((f: any) => f.path)).toEqual(["Cargo.lock"]);
+  });
 });
+
+const UNVERSIONED = "0.0.0";
+
+const sh = (args: string[]) =>
+  Bun.spawnSync(args, { cwd: root, stdout: "pipe" }).stdout.toString().split("\n").filter(Boolean);
+
+/** Every tracked Cargo.lock with its packages. */
+function locks(): [string, any[]][] {
+  return sh(["git", "ls-files", "--", "Cargo.lock", "*/Cargo.lock"]).map((f) => [f, (Bun.TOML.parse(read(f)) as any).package]);
+}
+
+/** Sourceless packages that appear in more than one Cargo.lock: path dependencies of several workspaces. */
+function sharedCrates(): string[] {
+  const seen = new Map<string, number>();
+  for (const [, packages] of locks()) {
+    for (const n of new Set(packages.filter((p: any) => !p.source && !VENDORED.has(p.name)).map((p: any) => p.name as string))) {
+      seen.set(n, (seen.get(n) ?? 0) + 1);
+    }
+  }
+  return [...seen].filter(([, n]) => n > 1).map(([n]) => n).sort();
+}
+
+/** The Cargo.toml text of a workspace crate, found by its name. */
+function crateManifest(name: string): string {
+  for (const f of sh(["git", "ls-files", "--", "crates/**/Cargo.toml"])) {
+    const t = read(f);
+    if (new RegExp(`^name = "${name}"$`, "m").test(t)) return t;
+  }
+  throw new Error(`no crate ${name}`);
+}

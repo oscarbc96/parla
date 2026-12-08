@@ -182,35 +182,26 @@ describe("web build of the call module", () => {
 });
 
 describe("what must know about the call module", () => {
-  test("the desktop release bumps the workspace-versioned entries of its lock", () => {
+  test("the desktop release leaves the call module's lock alone: its shared crates are unversioned", () => {
     const config = JSON.parse(read("release-please-config.json"));
     const files = config.packages["."]["extra-files"];
+    expect(files.some((f: any) => f.path === "/apps/web/call/Cargo.lock")).toBe(false);
     const lock = Bun.TOML.parse(read("apps/web/call/Cargo.lock")) as any;
-    for (const name of ["parla_protocol", "parla_call_crypto", "native_call_guest"]) {
-      expect(files).toContainEqual({ type: "toml", path: "/apps/web/call/Cargo.lock", jsonpath: `$.package[?(@.name.value == '${name}')].version` });
-      expect(lock.package.some((p: any) => p.name === name), name).toBe(true);
+    for (const name of ["parla_protocol", "parla_call_crypto", "native_call_guest", "native_call_member"]) {
+      const p = lock.package.find((x: any) => x.name === name);
+      expect(p?.version, name).toBe("0.0.0");
     }
   });
 
-  // A path package (no `source`) at the workspace version moves with every desktop release: the
-  // config must bump its lock entry, or a release leaves the lock stale and `--locked` builds fail.
-  const uncovered = (lockPath: string, version: string, files: any[]) =>
-    ((Bun.TOML.parse(read(lockPath)) as any).package as any[])
+  // A path package at the desktop workspace version moves with every desktop release. The call
+  // module's lock must hold none: its shared crates are unversioned (0.0.0), so a release never
+  // has to touch this lock (and a missed entry cannot break a `--locked` build).
+  test("no path package in the call module's lock carries the desktop workspace version", () => {
+    const version = toml("Cargo.toml").workspace.package.version as string;
+    const stale = ((toml("apps/web/call/Cargo.lock") as any).package as any[])
       .filter((p) => !p.source && p.version === version)
-      .map((p) => p.name as string)
-      .filter((name) => !files.some((f) => f.path === `/${lockPath}` && f.jsonpath === `$.package[?(@.name.value == '${name}')].version`));
-
-  test("every workspace-versioned path package in the call module's lock is bumped by the release config", () => {
-    const version = toml("Cargo.toml").workspace.package.version as string;
-    const files = JSON.parse(read("release-please-config.json")).packages["."]["extra-files"];
-    for (const lock of ["apps/web/call/Cargo.lock"]) {
-      expect(uncovered(lock, version, files), lock).toEqual([]);
-    }
-  });
-
-  test("the coverage check notices an entry the config lacks", () => {
-    const version = toml("Cargo.toml").workspace.package.version as string;
-    expect(uncovered("apps/web/call/Cargo.lock", version, [])).toEqual(expect.arrayContaining(["parla_protocol", "native_call_guest"]));
+      .map((p) => p.name);
+    expect(stale).toEqual([]);
   });
 
   test("the formatter leaves the patch's context lines alone", () => {

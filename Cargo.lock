@@ -6685,7 +6685,7 @@ dependencies = [
 
 [[package]]
 name = "native_call_guest"
-version = "0.0.7"
+version = "0.0.0"
 dependencies = [
  "base64ct",
  "fluent-bundle",
@@ -6700,7 +6700,7 @@ dependencies = [
 
 [[package]]
 name = "native_call_member"
-version = "0.0.7"
+version = "0.0.0"
 dependencies = [
  "base64ct",
  "native_call_guest",
@@ -8039,7 +8039,7 @@ dependencies = [
 
 [[package]]
 name = "parla_call_crypto"
-version = "0.0.7"
+version = "0.0.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -8067,7 +8067,7 @@ dependencies = [
 
 [[package]]
 name = "parla_protocol"
-version = "0.0.7"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",

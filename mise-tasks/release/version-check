@@ -124,6 +124,9 @@ if [ "$count" -eq 0 ]; then
   exit 1
 fi
 
+# Crates shared with other workspaces (protocol, call_crypto, the native call
+# crates) are fixed at 0.0.0 so no release has to bump three lockfiles; they do
+# not carry the app version, so they are not compared.
 versions=""
 for id in $members; do
   v=$(printf '%s\n' "$meta" | jq -r --arg id "$id" '.packages[] | select(.id == $id) | .version')
@@ -131,6 +134,7 @@ for id in $members; do
     echo "could not read version for $id" >&2
     exit 1
   fi
+  [ "$v" = "0.0.0" ] && continue
   versions="${versions}${v}
 "
 done

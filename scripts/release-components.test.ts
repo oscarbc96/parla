@@ -467,6 +467,37 @@ describe("release:version-check per component", () => {
   });
 });
 
+describe("release:version-check desktop tag", () => {
+  // Crates shared with other workspaces are unversioned (0.0.0) and must not count as disagreeing.
+  const run = (versions: Record<string, string>, tag: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "version-check-desktop-"));
+    const ids = Object.keys(versions).map((n) => `path+file:///x/${n}#${versions[n]}`);
+    const meta = {
+      workspace_members: ids,
+      packages: Object.keys(versions).map((n, i) => ({ id: ids[i], name: n, version: versions[n], source: null })),
+    };
+    const saved = join(dir, "metadata.json");
+    writeFileSync(saved, JSON.stringify(meta));
+    const p = Bun.spawnSync(["env", `PARLA_CARGO_METADATA_FILE=${saved}`, join(root, "mise-tasks/release/version-check"), tag], {
+      cwd: dir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+  };
+
+  test("accepts a tag that matches the versioned members, ignoring 0.0.0 shared crates", () => {
+    const r = run({ parla: "0.0.8", domain: "0.0.8", parla_protocol: "0.0.0" }, "desktop-v0.0.8");
+    expect(r.out).toContain("ok: desktop-v0.0.8");
+    expect(r.code).toBe(0);
+  });
+
+  test("still rejects versioned members that disagree and a wrong tag", () => {
+    expect(run({ parla: "0.0.8", domain: "0.0.7", parla_protocol: "0.0.0" }, "desktop-v0.0.8").code).not.toBe(0);
+    expect(run({ parla: "0.0.8", parla_protocol: "0.0.0" }, "desktop-v0.0.9").code).not.toBe(0);
+  });
+});
+
 function task(name: string, args: string[], env: Record<string, string> = {}, cwd = root) {
   const p = Bun.spawnSync([join(root, "mise-tasks/release", name), ...args], {
     cwd,
@@ -846,14 +877,12 @@ describe("server release", () => {
       });
     }
   });
-  test("the desktop release also bumps the shared crates' entries in the server lock", () => {
+  test("the desktop release leaves the server lock alone: shared crates are unversioned", () => {
     const files = config.packages["."]["extra-files"];
+    expect(files.some((f: any) => f.path === "/apps/server/Cargo.lock")).toBe(false);
+    const lock = Bun.TOML.parse(read("apps/server/Cargo.lock")) as any;
     for (const name of ["parla_protocol", "parla_call_crypto"]) {
-      expect(files).toContainEqual({
-        type: "toml",
-        path: "/apps/server/Cargo.lock",
-        jsonpath: `$.package[?(@.name.value == '${name}')].version`,
-      });
+      expect(lock.package.find((x: any) => x.name === name)?.version, name).toBe("0.0.0");
     }
   });
   test("release.yml dispatches release-server.yml only on the server's own tag", () => {
