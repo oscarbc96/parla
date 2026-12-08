@@ -3,7 +3,7 @@
 //! never fetches or parses a DTD, and skips comments, processing
 //! instructions, CDATA-free declarations and (for HTML) script and style.
 
-use super::{Skip, Stop};
+use crate::{Skip, Stop};
 
 /// Elements of HTML whose content is not text for people.
 const HTML_SKIP: [&[u8]; 3] = [b"script", b"style", b"template"];

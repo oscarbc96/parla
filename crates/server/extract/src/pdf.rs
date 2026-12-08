@@ -19,7 +19,7 @@
 
 use lopdf::{Document, LoadOptions};
 
-use super::{Limits, Skip, Stop};
+use crate::{Limits, Skip, Stop};
 
 fn count(h: &[u8], needle: &[u8], cap: usize) -> usize {
     let mut n = 0;

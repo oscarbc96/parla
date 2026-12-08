@@ -826,7 +826,7 @@ describe("server release", () => {
   test("bumps its workspace version and each server crate's lock entry", () => {
     const files = server["extra-files"];
     expect(files).toContainEqual({ type: "toml", path: "Cargo.toml", jsonpath: "$.workspace.package.version" });
-    for (const name of ["parla_server", "parla_server_ext", "parla_conformance"]) {
+    for (const name of ["parla_server", "parla_server_ext", "parla_server_extract", "parla_conformance"]) {
       expect(files).toContainEqual({
         type: "toml",
         path: "Cargo.lock",

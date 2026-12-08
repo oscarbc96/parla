@@ -2951,8 +2951,6 @@ dependencies = [
  "image",
  "infer",
  "jiff",
- "landlock",
- "libc",
  "lopdf",
  "mail-parser",
  "p256 0.14.0",
@@ -2960,6 +2958,7 @@ dependencies = [
  "parla_conformance",
  "parla_protocol",
  "parla_server_ext",
+ "parla_server_extract",
  "postgres",
  "proptest",
  "protobuf",
@@ -3000,6 +2999,21 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "parla_server_extract"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "futures-util",
+ "landlock",
+ "libc",
+ "lopdf",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zip",
 ]
 
 [[package]]

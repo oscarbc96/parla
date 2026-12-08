@@ -11,6 +11,9 @@ own lockfile, `deny.toml` and licences. Run it through `mise run server:*`.
   storage layer (`store`), and the `parla-server` binary.
 - `ext/` (`parla_server_ext`): the extension seams (`OrgResolver`,
   `TokenValidator`), depending only on `parla_protocol`.
+- `extract/` (`parla_server_extract`): text extraction from uploaded files
+  (PDF, office and plain-text parsers, the child-process isolation and the
+  sandbox); no dependency on the server crate.
 - `conformance/` (`parla_conformance`, binary `parla-conformance`): the
   black-box protocol conformance suite; it runs against any server.
 

@@ -9,8 +9,8 @@ use std::io::{Cursor, Read};
 use zip::ZipArchive;
 use zip::result::ZipError;
 
-use super::markup::{Take, xml_to_text};
-use super::{Limits, Skip, Stop};
+use crate::markup::{Take, xml_to_text};
+use crate::{Limits, Skip, Stop};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
