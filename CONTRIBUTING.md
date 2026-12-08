@@ -166,6 +166,9 @@ when it compiles. `mise run web:check` checks the shared crates for wasm32.
 `mise run web:test-browser` runs the browser-side crates' `wasm-bindgen-test`
 tests in headless Chrome (needs Chrome; chromedriver of its major version comes
 from `PATH`, `CHROMEDRIVER=<path>` or mise; `CHROME=<path>` picks the browser).
+The runner stops one test binary after `WASM_BINDGEN_TEST_TIMEOUT` seconds in
+all (120 here) and reports that as "Failed to detect test as having been run",
+whether a test hung or the suite was only slow.
 A browser test sets `wasm_bindgen_test_configure!(run_in_browser)` and lives in
 a `cfg(target_arch = "wasm32")` module of the crate's `tests/it.rs`.
 
