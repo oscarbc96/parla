@@ -70,6 +70,7 @@ themes.path = "../../crates/desktop/themes"
 i18n = { path = "../../crates/core/i18n", features = ["gpui"] }
 futures.workspace = true
 domain.path = "../../crates/core/domain"
+effects.path = "../../crates/core/effects"
 store.path = "../../crates/core/store"
 store_sqlite.path = "../../crates/core/store_sqlite"
 tokio.workspace = true

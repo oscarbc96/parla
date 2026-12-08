@@ -30,7 +30,7 @@ Never copy code from GPL-licensed projects such as Zed.
    Windows-only code (`settings`, `mcp`) for `x86_64-pc-windows-msvc` from any
    host; run it when you touch `cfg(windows)` code. `mise run web:check`
    checks the crates the web client shares (`parla_protocol`,
-   `parla_call_crypto`, `domain`, `store`, `settings`, `i18n`, `themes`,
+   `parla_call_crypto`, `domain`, `store`, `effects`, `settings`, `i18n`, `themes`,
    `write_confirm`, `components`) for `wasm32-unknown-unknown`; run it when
    you touch them. Use `web_time::Instant` instead of `std::time::Instant`,
    and keep OS code behind the `settings/fs` and `components/native` default

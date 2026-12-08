@@ -199,6 +199,7 @@ for spec in \
   "store" \
   "store_rows" \
   "store_indexeddb" \
+  "effects" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
@@ -223,6 +224,7 @@ for spec in \
   "store" \
   "store_rows" \
   "store_indexeddb" \
+  "effects" \
   "settings --no-default-features" \
   "i18n" \
   "themes" \

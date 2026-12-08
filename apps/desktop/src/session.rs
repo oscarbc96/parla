@@ -2686,7 +2686,7 @@ impl WorkspaceSession {
         }
         self.run(
             cx,
-            async move { p.history(&conv, before, HISTORY_PAGE).await },
+            async move { effects::history(&*p, &conv, before, HISTORY_PAGE).await },
             move |s, r, cx| {
                 s.loading_older.remove(&c);
                 if first_page {
@@ -3327,53 +3327,7 @@ impl WorkspaceSession {
                 let t = target.clone();
                 self.run(
                     cx,
-                    async move {
-                        // The store first: when it holds a page's worth on both
-                        // sides of the target the provider is not asked. A
-                        // partial page still serves when the provider cannot
-                        // answer (offline).
-                        let half = (HISTORY_PAGE / 2) as usize;
-                        let at = st.message(&ws, &t.conversation, &t.ts).await.ok().flatten();
-                        let mut held = None;
-                        if let Some(at) = at {
-                            let mut before = st
-                                .messages_before(&ws, &t.conversation, Some(t.ts.clone()), half)
-                                .await
-                                .unwrap_or_default();
-                            let mut after = st
-                                .messages_after(&ws, &t.conversation, &t.ts, half)
-                                .await
-                                .unwrap_or_default();
-                            // Stored rows past a recorded hole are not the
-                            // target's neighbours: the page stops there.
-                            let gaps = st.gaps(&ws, &t.conversation).await.unwrap_or_default();
-                            let hole_before = sync::clip_older(&mut before, &t.ts, &gaps);
-                            let hole_after = sync::clip_newer(&mut after, &t.ts, &gaps);
-                            let full = (before.len() == half, after.len() == half);
-                            before.reverse();
-                            before.push(at);
-                            before.extend(after);
-                            let page = domain::AroundPage {
-                                messages: before,
-                                has_more_before: full.0 || hole_before,
-                                has_more_after: full.1 || hole_after,
-                            };
-                            if full == (true, true) {
-                                return Ok(page);
-                            }
-                            held = Some(page);
-                        }
-                        match p.history_around(&t.conversation, &t.ts, HISTORY_PAGE).await {
-                            Ok(page)
-                                if held.is_none()
-                                    || page.messages.iter().any(|m| m.id.ts == t.ts) =>
-                            {
-                                Ok(page)
-                            }
-                            Ok(_) => held.ok_or(ProviderError::Other(String::new())),
-                            Err(e) => held.ok_or(e),
-                        }
-                    },
+                    async move { effects::around(&*p, &*st, &ws, &t, HISTORY_PAGE).await },
                     move |s, r, cx| {
                         if let Ok(page) = r {
                             s.apply(Input::AroundLoaded { target, page }, cx)
@@ -3390,51 +3344,7 @@ impl WorkspaceSession {
                 let (c, a) = (conversation.clone(), after.clone());
                 self.run(
                     cx,
-                    async move {
-                        // The store first: a full page after `a` needs no request.
-                        let n = HISTORY_PAGE as usize;
-                        let mut stored = st
-                            .messages_after(&ws, &c, &a, n + 1)
-                            .await
-                            .unwrap_or_default();
-                        // Stored rows past a recorded hole do not follow `a`:
-                        // what is under the hole serves, the rest is fetched.
-                        let gaps = st.gaps(&ws, &c).await.unwrap_or_default();
-                        let hole = sync::clip_newer(&mut stored, &a, &gaps);
-                        if stored.len() > n || (hole && !stored.is_empty()) {
-                            stored.truncate(n);
-                            return Ok(Some(HistoryPage {
-                                messages: stored,
-                                has_more: true,
-                                thread_read: None,
-                            }));
-                        }
-                        // Under a recorded hole paging stays inside it, however
-                        // far the live end is. The provider's page touches `a`,
-                        // or there is none (`None`: out of reach).
-                        let until = sync::hole_end(&a, &gaps);
-                        let page = sync::newer(&*p, &c, &a, until.as_ref(), HISTORY_PAGE).await?;
-                        let (mut page, until) = match (page, until) {
-                            (Some(page), Some(until)) if !page.has_more => (page, until),
-                            (page, _) => return Ok(page),
-                        };
-                        // The hole is used up: the stored rows from its upper
-                        // end follow, up to the next hole.
-                        let from = page.messages.last().map_or(&a, |m| &m.id.ts);
-                        let mut rest = st
-                            .messages_after(&ws, &c, from, n + 1)
-                            .await
-                            .unwrap_or_default();
-                        sync::clip_newer(&mut rest, &until, &gaps);
-                        page.messages.extend(rest);
-                        if page.messages.is_empty() {
-                            // Nothing in the hole and nothing stored over it.
-                            return sync::newer(&*p, &c, &a, None, HISTORY_PAGE).await;
-                        }
-                        page.messages.truncate(n);
-                        page.has_more = true;
-                        Ok(Some(page))
-                    },
+                    async move { effects::newer(&*p, &*st, &ws, &c, &a, HISTORY_PAGE).await },
                     move |s, r, cx| match r {
                         Ok(Some(page)) => s.apply(
                             Input::NewerLoaded {
@@ -3482,19 +3392,10 @@ impl WorkspaceSession {
                 before,
             } => {
                 let p = self.provider.clone();
-                let (c, a, b) = (
-                    conversation.clone(),
-                    after
-                        .clone()
-                        .unwrap_or_else(|| MessageTs("0.000000".into())),
-                    before.clone(),
-                );
+                let (c, a, b) = (conversation.clone(), after.clone(), before.clone());
                 self.run(
                     cx,
-                    async move {
-                        p.history_between(&c, a, Some(b), domain::sync::CATCH_UP_PAGE)
-                            .await
-                    },
+                    async move { effects::between(&*p, &c, a, b).await },
                     move |s, r, cx| {
                         if let Ok(page) = r {
                             s.apply(
@@ -3530,7 +3431,7 @@ impl WorkspaceSession {
                 let (lost_c, lost_id) = (conversation.clone(), id.clone());
                 self.run_or(
                     cx,
-                    async move { p.send(&c, &text, None, i).await },
+                    async move { effects::send(&*p, &c, &text, i).await },
                     move |s, r, cx| {
                         s.apply(
                             Input::SendFinished {
@@ -3556,7 +3457,7 @@ impl WorkspaceSession {
                 let (lost_c, lost_id) = (root.conversation.clone(), id.clone());
                 self.run_or(
                     cx,
-                    async move { p.reply(&r.conversation, &r.ts, &text, broadcast, i).await },
+                    async move { effects::reply(&*p, &r, &text, broadcast, i).await },
                     move |s, r, cx| {
                         s.apply(
                             Input::SendFinished {
@@ -3581,7 +3482,7 @@ impl WorkspaceSession {
                 let r = root.clone();
                 self.run(
                     cx,
-                    async move { p.replies(&r.conversation, &r.ts, after, HISTORY_PAGE).await },
+                    async move { effects::replies(&*p, &r, after, HISTORY_PAGE).await },
                     move |s, r, cx| match r {
                         Ok(page) => {
                             s.replies_pending.remove(&root);
@@ -3608,7 +3509,7 @@ impl WorkspaceSession {
                 let (i, e) = (id.clone(), emoji.clone());
                 self.run(
                     cx,
-                    async move { p.react(&i, &e, add).await },
+                    async move { effects::react(&*p, &i, &e, add).await },
                     move |s, r, cx| {
                         s.apply(
                             Input::ReactFinished {
@@ -3629,7 +3530,7 @@ impl WorkspaceSession {
                 let p = self.provider.clone();
                 self.run(
                     cx,
-                    async move { p.mark_thread_read(&root.conversation, &root.ts, &ts).await },
+                    async move { effects::mark_thread_read(&*p, &root, &ts).await },
                     |_, r, _| {
                         if let Err(e) = r {
                             crate::log::warn(&format!(
@@ -3642,17 +3543,21 @@ impl WorkspaceSession {
             }
             Effect::FetchCustomEmoji => {
                 let p = self.provider.clone();
-                self.run(cx, async move { p.custom_emoji().await }, |s, r, cx| {
-                    if let Ok(all) = r {
-                        s.apply(Input::CustomEmojiLoaded(all), cx)
-                    }
-                });
+                self.run(
+                    cx,
+                    async move { effects::custom_emoji(&*p).await },
+                    |s, r, cx| {
+                        if let Ok(all) = r {
+                            s.apply(Input::CustomEmojiLoaded(all), cx)
+                        }
+                    },
+                );
             }
             Effect::FetchUserGroups => {
                 let p = self.provider.clone();
                 self.run(
                     cx,
-                    async move { p.user_groups().await },
+                    async move { effects::user_groups(&*p).await },
                     |s, r, cx| match r {
                         Ok(all) => s.apply(Input::UserGroupsLoaded(all), cx),
                         Err(e) => crate::log::warn(&format!(
@@ -3670,25 +3575,36 @@ impl WorkspaceSession {
             }
             Effect::CallEdit { id, text } => {
                 let p = self.provider.clone();
-                self.run(cx, async move { p.edit(&id, &text).await }, |s, r, cx| {
-                    if let Err(e) = r {
-                        crate::log::warn(&format!("message edit failed: {}", error_kind(&e)));
-                        // Nothing was changed locally: the message stays as it was.
-                        s.call_notice(i18n::LocalizedText::new("parla", "message-edit-failed"), cx);
-                    }
-                });
+                self.run(
+                    cx,
+                    async move { effects::edit(&*p, &id, &text).await },
+                    |s, r, cx| {
+                        if let Err(e) = r {
+                            crate::log::warn(&format!("message edit failed: {}", error_kind(&e)));
+                            // Nothing was changed locally: the message stays as it was.
+                            s.call_notice(
+                                i18n::LocalizedText::new("parla", "message-edit-failed"),
+                                cx,
+                            );
+                        }
+                    },
+                );
             }
             Effect::CallDelete { id } => {
                 let p = self.provider.clone();
-                self.run(cx, async move { p.delete(&id).await }, |s, r, cx| {
-                    if let Err(e) = r {
-                        crate::log::warn(&format!("message delete failed: {}", error_kind(&e)));
-                        s.call_notice(
-                            i18n::LocalizedText::new("parla", "message-delete-failed"),
-                            cx,
-                        );
-                    }
-                });
+                self.run(
+                    cx,
+                    async move { effects::delete(&*p, &id).await },
+                    |s, r, cx| {
+                        if let Err(e) = r {
+                            crate::log::warn(&format!("message delete failed: {}", error_kind(&e)));
+                            s.call_notice(
+                                i18n::LocalizedText::new("parla", "message-delete-failed"),
+                                cx,
+                            );
+                        }
+                    },
+                );
             }
             Effect::MaybeNotify {
                 conversation,

@@ -64,7 +64,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `scripts/site-shots.config.json` changes; `mise run site:check-shots`
   (part of `mise run lint`) fails on a stale image.
 - Performance budgets are hard limits. Changes to hot paths
-  (`domain`, `store`, `store_sqlite`, `store_rows`, `store_indexeddb`, `components`, `parla`, `calls`,
+  (`domain`, `store`, `store_sqlite`, `store_rows`, `store_indexeddb`, `effects`, `components`, `parla`, `calls`,
   `i18n`, provider realtime, markup and provider source, the perf budget
   file) run `mise run test:perf` and `mise run perf:suite` (3 runs of idle,
   scroll, scroll-input; waits for a quiet machine; `target/perf/suite.md`;
@@ -110,7 +110,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Layout: `apps/` holds the clients (`apps/desktop` is the `parla` binary
   crate; `apps/ios` and `apps/android` are the native mobile apps). Crates are
   unprefixed snake_case under `crates/` in role groups: `crates/core`
-  (provider-neutral: `domain`, `store`, `store_sqlite`, `store_rows`, `store_indexeddb`, `settings`, `i18n`,
+  (provider-neutral: `domain`, `store`, `store_sqlite`, `store_rows`, `store_indexeddb`, `effects`, `settings`, `i18n`,
   `redact`, `ai`, `chime_signal`, `write_confirm`), `crates/desktop` (GPUI UI:
   `components`, `themes`, `calls`, `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
