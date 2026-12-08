@@ -6,8 +6,8 @@ use std::sync::Arc;
 use domain::{ConversationId, Message, MessageId, MessageTs, NoExtCodec, PersistOp};
 use settings::WorkspaceKey;
 use store::{Store, StoreError};
-use store_indexeddb::IdbStore;
 use store_indexeddb::schema::{STEPS, Step, Upgrade};
+use store_indexeddb::{IdbStore, begin};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -52,11 +52,10 @@ fn store_names(s: &IdbStore) -> Vec<String> {
 }
 
 fn index_names(s: &IdbStore, store: &str) -> Vec<String> {
-    let tx = s
-        .raw_db()
-        .transaction_with_str(store)
-        .expect("read transaction");
-    let list = tx.object_store(store).expect("the store").index_names();
+    // Through `begin`, so a delete right after knows the transaction (a raw
+    // one is invisible to it and made `blocked` answers flaky).
+    let tx = begin(&s.raw_db(), &[store], false).expect("read transaction");
+    let list = tx.store(store).expect("the store").index_names();
     (0..list.length()).filter_map(|i| list.item(i)).collect()
 }
 

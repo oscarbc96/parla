@@ -4,6 +4,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -230,6 +231,176 @@ pub fn scan<T: 'static>(
     })
 }
 
+/// The transactions this page began on each database that have not ended yet,
+/// and who waits for them. A connection that closes (dropped, or told by
+/// another tab to) stays open for the browser until its transactions end, so
+/// a delete issued meanwhile is answered `blocked` although it would go
+/// through a moment later; [`delete`] waits for them first. An entry exists
+/// only while a transaction runs.
+#[derive(Default)]
+struct Running {
+    open: usize,
+    waiters: Vec<oneshot::Sender<()>>,
+}
+
+thread_local! {
+    static RUNNING: RefCell<HashMap<String, Running>> = RefCell::new(HashMap::new());
+    /// The databases this page is deleting, by how many deletes: [`open`] of
+    /// such a name waits for them to settle, so an open asked after a delete
+    /// is never run in front of it (and wiped by it). An entry exists only
+    /// while a delete is unsettled.
+    static DELETING: RefCell<HashMap<String, Deleting>> = RefCell::new(HashMap::new());
+}
+
+#[derive(Default)]
+struct Deleting {
+    count: usize,
+    waiters: Vec<oneshot::Sender<()>>,
+}
+
+fn running_begin(name: &str) {
+    RUNNING.with(|r| {
+        let mut r = r.borrow_mut();
+        match r.get_mut(name) {
+            Some(e) => e.open += 1,
+            None => {
+                r.insert(
+                    name.to_string(),
+                    Running {
+                        open: 1,
+                        waiters: Vec::new(),
+                    },
+                );
+            }
+        }
+    });
+}
+
+fn running_end(name: &str) {
+    let waiters = RUNNING.with(|r| {
+        let mut r = r.borrow_mut();
+        let Some(e) = r.get_mut(name) else {
+            return Vec::new();
+        };
+        e.open = e.open.saturating_sub(1);
+        if e.open > 0 {
+            return Vec::new();
+        }
+        r.remove(name).map(|e| e.waiters).unwrap_or_default()
+    });
+    for w in waiters {
+        let _ = w.send(());
+    }
+}
+
+/// Resolves once no transaction this page began on `name` is running (at once
+/// when none is). Unbounded while a live store on this page keeps starting
+/// transactions on `name`: callers drop their stores first.
+async fn transactions_ended(name: &str) {
+    let rx = RUNNING.with(|r| {
+        let mut r = r.borrow_mut();
+        let e = r.get_mut(name)?;
+        let (s, rx) = oneshot::channel();
+        e.waiters.push(s);
+        Some(rx)
+    });
+    if let Some(rx) = rx {
+        let _ = rx.await;
+    }
+}
+
+/// Counts `tx` as running until it completes or aborts, even when its [`Tx`]
+/// is dropped first (the handlers of a `Tx` go with it). One self-freeing
+/// listener serves both events (exactly one of them ends a transaction), and
+/// `ended` keeps the count to one decrement however it ends.
+fn track(tx: &IdbTransaction, name: String) {
+    running_begin(&name);
+    let ended = Rc::new(Cell::new(false));
+    let f = {
+        let (ended, name) = (ended.clone(), name.clone());
+        Closure::once_into_js(move |_: Event| {
+            if !ended.replace(true) {
+                running_end(&name);
+            }
+        })
+    };
+    // A listener that cannot be added would leave the count up for good and a
+    // delete waiting for it: count the transaction as ended at once.
+    for ev in ["complete", "abort"] {
+        if tx
+            .add_event_listener_with_callback(ev, f.unchecked_ref())
+            .is_err()
+            && !ended.replace(true)
+        {
+            running_end(&name);
+        }
+    }
+}
+
+/// Marks `name` as being deleted until dropped (the delete settled, or its
+/// future was dropped).
+struct DeleteMark(String);
+
+impl DeleteMark {
+    fn new(name: &str) -> Self {
+        DELETING.with(|d| {
+            let mut d = d.borrow_mut();
+            match d.get_mut(name) {
+                Some(e) => e.count += 1,
+                None => {
+                    d.insert(
+                        name.to_string(),
+                        Deleting {
+                            count: 1,
+                            waiters: Vec::new(),
+                        },
+                    );
+                }
+            }
+        });
+        Self(name.to_string())
+    }
+}
+
+impl Drop for DeleteMark {
+    fn drop(&mut self) {
+        let waiters = DELETING.with(|d| {
+            let mut d = d.borrow_mut();
+            let Some(e) = d.get_mut(&self.0) else {
+                return Vec::new();
+            };
+            e.count = e.count.saturating_sub(1);
+            if e.count > 0 {
+                return Vec::new();
+            }
+            d.remove(&self.0).map(|e| e.waiters).unwrap_or_default()
+        });
+        for w in waiters {
+            let _ = w.send(());
+        }
+    }
+}
+
+/// Resolves once no delete of `name` is pending (at once when none is).
+async fn deletes_settled(name: &str) {
+    loop {
+        let rx = DELETING.with(|d| {
+            let mut d = d.borrow_mut();
+            let e = d.get_mut(name)?;
+            let (s, rx) = oneshot::channel();
+            e.waiters.push(s);
+            Some(rx)
+        });
+        match rx {
+            // A delete asked meanwhile is waited for too.
+            Some(rx) => {
+                let _ = rx.await;
+            }
+            None => return,
+        }
+    }
+}
+
 /// A transaction and the future of its end. Dropping it before
 /// [`finish`](Tx::finish) aborts the transaction (nothing it wrote is kept)
 /// and unhooks its handlers, so a half-run operation never half-commits.
@@ -280,6 +451,7 @@ pub fn begin(db: &IdbDatabase, stores: &[&str], write: bool) -> Result<Tx, Store
     let tx = db
         .transaction_with_str_sequence_and_mode(&names, mode)
         .map_err(|e| map_js_error(&e))?;
+    track(&tx, db.name());
     let (s, rx) = oneshot::channel();
     let s: Sender<()> = Rc::new(RefCell::new(Some(s)));
     let complete = {
@@ -410,6 +582,12 @@ impl Drop for Live {
     }
 }
 
+/// Test seam: the transactions this page began on `name` that have not ended.
+#[cfg(feature = "test-support")]
+pub fn running_transactions(name: &str) -> usize {
+    RUNNING.with(|r| r.borrow().get(name).map_or(0, |e| e.open))
+}
+
 /// Test seam: the open or delete requests that still hold their handlers (a
 /// settled request holds none; a blocked one holds them until its own end).
 #[cfg(feature = "test-support")]
@@ -493,6 +671,8 @@ async fn settle(
 pub async fn open(name: &str, steps: &'static [Step]) -> Result<Conn, StoreError> {
     let version =
         u32::try_from(steps.len()).map_err(|_| StoreError::Other("too many steps".into()))?;
+    // After a delete of this name asked before: not in front of it.
+    deletes_settled(name).await;
     let open: IdbOpenDbRequest = factory()?
         .open_with_u32(name, version)
         .map_err(|e| map_open_js(&e))?;
@@ -580,8 +760,31 @@ pub async fn open(name: &str, steps: &'static [Step]) -> Result<Conn, StoreError
 
 /// Deletes the database `name`, waiting for the other connections to close.
 /// A connection that does not close answers [`BLOCKED`] (the deletion stays
-/// requested and completes when that connection closes).
+/// requested and completes when that connection closes; a second tab that is
+/// mid-transaction can still give a transient `blocked`). The transactions this
+/// page still has running on `name` (an operation of a dropped store that has
+/// not ended) are waited for first: a connection closes only after them, the
+/// browser reports `blocked` while they run, and a request cannot be asked
+/// again to get a fresh answer (it queues behind the blocked one). That wait
+/// is unbounded while a live store on this page keeps starting transactions on
+/// `name`, so drop the stores first. An [`open`] of `name` asked after this
+/// call waits until the delete has settled.
 pub async fn delete(name: &str) -> Result<(), StoreError> {
+    delete_marked(name, DeleteMark::new(name)).await
+}
+
+/// [`delete`] for a caller that must mark the delete before its first poll
+/// (`spawn_local` runs it later, and an open asked meanwhile must wait).
+pub fn delete_detached(name: &str) {
+    let mark = DeleteMark::new(name);
+    let name = name.to_string();
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = delete_marked(&name, mark).await;
+    });
+}
+
+async fn delete_marked(name: &str, _mark: DeleteMark) -> Result<(), StoreError> {
+    transactions_ended(name).await;
     let req = factory()?
         .delete_database(name)
         .map_err(|e| map_open_js(&e))?;

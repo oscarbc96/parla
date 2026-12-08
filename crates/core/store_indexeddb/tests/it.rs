@@ -1,6 +1,8 @@
 // The browser store runs in a headless browser (`mise run web:test-browser`);
 // on a host the crate is empty, so there is nothing to test.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod close;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod connections;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod contract;
