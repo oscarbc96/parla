@@ -210,9 +210,10 @@ pub const KNOWN: &[&str] = &[
     "picker::SelectRight",
 ];
 
-const DEFAULT_MACOS_KEYMAP: &str = include_str!("../../../assets/keymaps/default-macos.json");
-const DEFAULT_LINUX_KEYMAP: &str = include_str!("../../../assets/keymaps/default-linux.json");
-const DEFAULT_WINDOWS_KEYMAP: &str = include_str!("../../../assets/keymaps/default-windows.json");
+const DEFAULT_MACOS_KEYMAP: &str = include_str!("../../../../assets/keymaps/default-macos.json");
+const DEFAULT_LINUX_KEYMAP: &str = include_str!("../../../../assets/keymaps/default-linux.json");
+const DEFAULT_WINDOWS_KEYMAP: &str =
+    include_str!("../../../../assets/keymaps/default-windows.json");
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DefaultBinding {

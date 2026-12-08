@@ -14,11 +14,11 @@ use crate::actions;
 
 /// The default keymap of this platform.
 pub const DEFAULT_KEYMAP: &str = if cfg!(target_os = "macos") {
-    include_str!("../../../assets/keymaps/default-macos.json")
+    include_str!("../../../../assets/keymaps/default-macos.json")
 } else if cfg!(target_os = "windows") {
-    include_str!("../../../assets/keymaps/default-windows.json")
+    include_str!("../../../../assets/keymaps/default-windows.json")
 } else {
-    include_str!("../../../assets/keymaps/default-linux.json")
+    include_str!("../../../../assets/keymaps/default-linux.json")
 };
 
 /// Where a binding comes from.
@@ -362,7 +362,10 @@ pub fn sheet_groups(
                         caps.pop();
                         caps.push("1\u{2026}9".into());
                         return Some(ShortcutItem {
-                            label: t!(l, "shortcuts-workspace-range").into_owned().into(),
+                            label: l
+                                .format("parla", "shortcuts-workspace-range", None)
+                                .into_owned()
+                                .into(),
                             keystrokes: keys.to_string().into(),
                             keys: caps,
                         });
