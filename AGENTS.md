@@ -147,6 +147,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   provider types or names in core code, tests or paths: core tests use
   `domain`'s `FakeProvider`, and provider tests, fixtures and docs stay under
   `crates/providers/<codename>/` and `docs/providers/<codename>/`.
+  Neutral code says "live call" (`LiveCall`); the provider's word for it stays in the Slack
+  provider, and `scripts/vocabulary-offenders.txt` (the ratchet, `scripts/vocabulary.test.ts`)
+  only shrinks.
 - Licence `MPL-2.0`; docs are CC-BY-4.0.
 - JavaScript: Bun only (its built-in formatter and type checker). No Node, npm or pnpm.
 - No "slack" (or look-alike) in the product, binary, repo, domain or app names
