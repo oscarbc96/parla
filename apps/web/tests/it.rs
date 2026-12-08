@@ -7,6 +7,7 @@ mod call;
 mod call_bridge;
 mod callback;
 mod device_store;
+mod emoji;
 mod files;
 mod gate_store;
 mod jump;

@@ -241,4 +241,8 @@ impl ThreadSource for WebSession {
     fn react(&mut self, id: MessageId, emoji: EmojiRef, add: bool, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.react_message(id, emoji, add, cx));
     }
+
+    fn custom_emoji_image(&self, shortcode: &str) -> Option<domain::ImageRef> {
+        self.custom_image(shortcode)
+    }
 }

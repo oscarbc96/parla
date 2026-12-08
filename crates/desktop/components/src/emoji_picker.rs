@@ -203,7 +203,8 @@ pub fn canonical(mut e: EmojiRef) -> EmojiRef {
     e
 }
 
-fn same_emoji(a: &EmojiRef, b: &EmojiRef) -> bool {
+/// Whether `a` and `b` are the same emoji (a custom one never equals a standard one).
+pub fn same_emoji(a: &EmojiRef, b: &EmojiRef) -> bool {
     a.shortcode == b.shortcode && a.unicode.is_some() == b.unicode.is_some()
 }
 
