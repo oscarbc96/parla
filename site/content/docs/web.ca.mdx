@@ -6,7 +6,7 @@ description: "Fes servir Parla al navegador, servit pel teu Parla Server a /app/
 L'app web és Parla en una pestanya del navegador. Fa servir les mateixes
 pantalles, temes i traduccions que l'app d'escriptori, dibuixades en un llenç
 amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: pots iniciar la sessió, llegir els teus canals i enviar
-missatges. La cerca encara no és al navegador; els fitxers es poden veure i baixar, però encara no adjuntar; les trucades funcionen de manera bàsica (a sota).
+missatges. La cerca funciona; els fitxers es poden veure i baixar, però encara no adjuntar; les trucades funcionen de manera bàsica (a sota).
 
 ## Obre-la
 
@@ -236,5 +236,24 @@ envia un missatge, per tornar als missatges més recents; l'adreça torna
 llavors a la conversa. Mentre ets en un missatge, l'adreça el conserva, així que
 recarregar-la o compartir-la torna al mateix lloc. Un enllaç a una conversa que
 aquest espai de treball no llista s'obre en una pestanya nova, i un missatge
-que no es troba et deixa als missatges més recents. Omplir forats del que no has carregat i la
-cerca encara no són al navegador.
+que no es troba et deixa als missatges més recents. Omplir forats del que no has carregat encara no és al navegador.
+
+## Cerca missatges
+
+Prem **Cmd+Majús+F** (**Ctrl+Majús+F** en altres sistemes), o selecciona
+**Cerca** al peu de la llista de canals, per obrir la cerca al tauler lateral.
+Escriu una consulta; els resultats arriben del servidor un moment després que
+deixis d'escriure, i una consulta buida no pregunta res. Les pestanyes
+restringeixen els resultats a missatges, fitxers, persones o converses. Es
+mostra una pàgina de missatges cada vegada: selecciona **Mostra més resultats**
+per a la següent, fins a 200 en total. Selecciona un missatge per saltar-hi a la
+seva conversa, com a «Vés a un missatge», i el tauler es tanca. Escape, la
+mateixa drecera o el botó una altra vegada també el tanquen, i en tancar-lo
+s'obliden els resultats. La cerca s'obre al tauler lateral, així que substitueix
+un fil obert (la resposta sense enviar es conserva). Si el servidor no sap
+cercar, el botó i la drecera no apareixen. Si una cerca falla, el tauler ho diu,
+i quan falla la càrrega d'una altra pàgina, **Mostra més resultats** ho
+reintenta. Tancar la sessió esborra els resultats. No hi ha tauler de context
+al costat dels resultats. Només es mostren les converses de la teva llista: un
+resultat en una que l'app web no llista s'omet, i també les converses a les
+quals no t'has unit.

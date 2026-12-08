@@ -220,6 +220,7 @@ impl WebSession {
     /// changes nothing. Answers once the wipe settled.
     pub(super) fn forget_kept(&mut self) -> futures::channel::oneshot::Receiver<()> {
         self.closed = true;
+        self.drop_search();
         self.drafts.clear();
         self.writer.push(Write::Wipe(self.state.workspace.clone()));
         self.writer.flushed()

@@ -83,3 +83,4 @@ notification-title-channel = { $author } a #{ $channel }
 notification-unknown-author = Desconegut
 notification-body-file = Ha enviat un fitxer: { $name }
 notification-body-files = Ha enviat { $count } fitxers
+search = Cerca

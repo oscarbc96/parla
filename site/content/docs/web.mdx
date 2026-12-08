@@ -6,7 +6,7 @@ description: "Run Parla in the browser, served by your Parla Server at /app/. A 
 The web app is Parla in a browser tab. It uses the same screens, themes and
 translations as the desktop app, drawn on a canvas with WebGPU (or WebGL2 when
 WebGPU is missing). It is a **preview**: you can sign in, read your channels and send
-messages. Search is not in the browser yet; files can be viewed and downloaded but not attached yet; calls work in a basic form (below).
+messages. Search works; files can be viewed and downloaded but not attached yet; calls work in a basic form (below).
 
 ## Open it
 
@@ -227,5 +227,22 @@ message, to go back to the newest messages; the address then returns to the
 conversation. While you are at a message, the address keeps it, so reloading or
 sharing it comes back to the same place. A link to a conversation this
 workspace does not list opens in a new tab, and a message that cannot be found
-leaves you at the newest messages. Filling gaps in what you have not loaded and search are not in the
-browser yet.
+leaves you at the newest messages. Filling gaps in what you have not loaded is not in the browser yet.
+
+## Search messages
+
+Press **Cmd+Shift+F** (**Ctrl+Shift+F** on other systems), or select **Search**
+in the footer of the channel list, to open search in the side panel. Type a
+query; results come from the server a moment after you stop typing, and a blank
+query asks nothing. Tabs narrow the results to messages, files, people or
+conversations. A page of messages shows at a time: select **Show more results**
+for the next, up to 200 in all. Select a message to jump to it in its
+conversation, as in "Jump to a message", and the panel closes. Escape, the same
+shortcut or the button again closes it too, and closing forgets the results.
+Search opens in the side panel, so it replaces an open thread (an unsent reply
+is kept). If the server cannot search, the button and the shortcut are absent.
+If a search fails, the panel says so, and when loading a further page fails,
+**Show more results** tries again. Signing out clears the results. There is no
+context pane beside the hits. Only conversations in your list show: a hit in
+one the browser app does not list is left out, and so are conversations you
+have not joined.

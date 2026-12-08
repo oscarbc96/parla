@@ -39,7 +39,7 @@ pub use callback::Callback;
 pub use config::{BootConfig, BootError, Mode};
 pub use root::{Resume, RootEvent, Started, Starter, WebRoot};
 pub use route::Route;
-pub use session::{SessionEvent, THREAD_DRAFTS_MAX, WebSession};
+pub use session::{SEARCH_KEPT, SessionEvent, THREAD_DRAFTS_MAX, WebSession};
 pub use settings_panel::{SettingsPanel, SettingsPanelEvent};
 pub use shell::{FileViewer, MAIN_LANDMARK, SIDEBAR_LANDMARK, Shell, ShellEvent};
 

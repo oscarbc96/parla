@@ -23,12 +23,14 @@ mod call;
 mod files;
 mod message_actions;
 mod pane;
+mod search;
 mod switcher;
 mod threads;
 
 pub use files::FileViewer;
 use message_actions::DeleteConfirm;
 use pane::Pane;
+use search::SearchPane;
 use switcher::Switcher;
 use threads::ThreadPane;
 
@@ -76,6 +78,8 @@ pub struct Shell {
     side: Option<AnyView>,
     /// The open thread; its panel is what the side slot shows.
     thread: Option<ThreadPane>,
+    /// The open search; it takes the side slot (the thread's place).
+    search: Option<SearchPane>,
     /// A view over the whole window (a switcher, a dialog); none yet.
     overlay: Option<(AnyView, FocusHandle)>,
     /// What had focus before the overlay opened, given back when it closes.
@@ -99,6 +103,8 @@ pub struct Shell {
     settings: Option<(Entity<SettingsPanel>, Subscription)>,
     /// The Settings button: the keyboard focus goes back to it when the panel closes.
     settings_button: FocusHandle,
+    /// The sidebar's Search button, where the keyboard returns when it opened the panel.
+    search_button: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -164,6 +170,7 @@ impl Shell {
             call_bar: None,
             side: None,
             thread: None,
+            search: None,
             overlay: None,
             restore_focus: None,
             keyboard_in_main: false,
@@ -175,6 +182,7 @@ impl Shell {
             window: None,
             settings: None,
             settings_button: cx.focus_handle().tab_stop(true),
+            search_button: cx.focus_handle().tab_stop(true),
             _subs: vec![seen, picked, search],
         }
     }
@@ -323,7 +331,7 @@ impl Shell {
             self.set_overlay(None, window, cx);
             return true;
         }
-        if self.close_thread(window, cx) {
+        if self.close_search(window, cx) || self.close_thread(window, cx) {
             return true;
         }
         if self.side.take().is_none() {
@@ -528,6 +536,34 @@ impl Render for Shell {
             components::controls::on_activate_app(open_settings, move |window, cx| {
                 this.update(cx, |s, cx| s.open_settings(window, cx))
             });
+        // Where the provider searches on its server there is a button for it
+        // (Cmd+Shift+F, as on the desktop).
+        let open_search = self.can_search(cx).then(|| {
+            let this = cx.entity();
+            let ready = self.session.read(cx).ready();
+            let open = self.search.is_some();
+            components::controls::on_activate_app(
+                button(
+                    "open-search",
+                    say("search"),
+                    ButtonKind::Secondary,
+                    ready,
+                    &colors,
+                )
+                .debug_selector(|| "open-search".to_string())
+                .track_focus(&self.search_button)
+                .aria_toggled(if open {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                }),
+                move |window, cx| {
+                    this.update(cx, |s, cx| {
+                        s.toggle_search(true, window, cx);
+                    })
+                },
+            )
+        });
         // The roles come from `landmarks()`, the one place they are named.
         let [sidebar_role, main_role] = self.landmarks();
         let sidebar = div()
@@ -552,6 +588,7 @@ impl Render for Shell {
                     .flex()
                     .flex_col()
                     .gap(themes::metrics::SPACE_4)
+                    .children(open_search)
                     .child(open_settings)
                     .child(sign_out),
             );
@@ -697,6 +734,7 @@ impl Render for Shell {
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if (ev.keystroke.key == "escape" && this.escape(window, cx))
                     || this.switch_shortcut(ev, window, cx)
+                    || this.search_shortcut(ev, window, cx)
                 {
                     cx.stop_propagation();
                 }
