@@ -555,7 +555,7 @@ describe("release build cache warming", () => {
 
 describe("web build (wasm32-unknown-unknown)", () => {
   const mise = Bun.TOML.parse(read("mise.toml")) as any;
-  const task = mise.tasks["web:check"];
+  const task = { run: read("mise-tasks/web/check").replace(/^\s*#.*$/gm, "") }; // a file task, comments dropped
   const crates = [
     "parla_protocol",
     "parla_call_crypto",
@@ -603,10 +603,9 @@ describe("web build (wasm32-unknown-unknown)", () => {
   });
 
   test("web:test-browser runs the wasm tests in headless Chrome with the pinned runner; ci.yml gates a job on it", () => {
-    const t = mise.tasks["web:test-browser"];
-    expect(t.run).toBe("sh scripts/web/test-browser.sh");
-    expect(t.tools["github:wasm-bindgen/wasm-bindgen"]).toBe("0.2.130");
-    const script = read("scripts/web/test-browser.sh");
+    expect(mise.tasks["web:test-browser"]).toBeUndefined(); // a file task
+    expect(read("mise-tasks/web/test-browser")).toContain('#MISE tools={"github:wasm-bindgen/wasm-bindgen"="0.2.130"}');
+    const script = read("mise-tasks/web/test-browser");
     expect(script).toContain("WASM_BINDGEN=0.2.130");
     expect(script).toContain("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner");
     expect(script).toContain("cargo test --locked --target");
@@ -769,6 +768,7 @@ describe("pipeline cost invariants", () => {
     const serverPaths: string[] = wfs("release-server.yml").on.pull_request.paths;
     expect(serverPaths).toContain("apps/web/**");
     expect(serverPaths).toContain("scripts/web/**");
+    expect(serverPaths).toContain("mise-tasks/web/**");
     expect(serverPaths).toContain("!apps/web/inputs.sha256");
     for (const f of ["release-web.yml", "release-server.yml"])
       expect(wfs(f).on.pull_request.paths, f).toContain(".github/actions/setup/**");

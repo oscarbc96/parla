@@ -490,7 +490,7 @@ When the bundle has a `call/` directory (`index.html`, `assets/*.{js,wasm,css}`,
 `root/mic_encoder_*`), the build embeds it too (a bad name or type fails the
 build) and it serves the guest join page at `/call/<code>`; see "Guest links and
 the join page".
-Release builds (`scripts/server/release.sh`) set `PARLA_RELEASE_BUILD=1`: there a
+Release builds (`mise-tasks/release/server`) set `PARLA_RELEASE_BUILD=1`: there a
 missing `index.html` fails the build instead of warning, so a released server
 always embeds the client (docs/server/releases.md).
 

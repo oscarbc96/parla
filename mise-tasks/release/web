@@ -1,4 +1,5 @@
 #!/bin/sh
+#MISE description="Pack the browser app (run web:build first) for release (release-web.yml runs it): apps/web/dist and the licence into target/release-assets/parla-web-<apps/web/version.txt>.tar.gz, reproducible (sorted names, fixed mtime), plus its CycloneDX SBOM <same name>.cdx.json"
 # Packs one release of the Parla browser app (run through `mise run release:web`
 # by release-web.yml after `mise run web:build`):
 #
@@ -43,7 +44,7 @@ cp LICENSE "$work/$base/LICENSE"
 # The call module ships upstream's worker and worklet files verbatim: their licence texts travel
 # with them, copied from the checkout the build fetched (web:build runs first).
 if [ -d "$dist/call" ]; then
-  rev=$(sed -n 's/^REV=\([0-9a-f]*\).*/\1/p' scripts/web/build.sh | head -n 1)
+  rev=$(sed -n 's/^REV=\([0-9a-f]*\).*/\1/p' mise-tasks/web/build | head -n 1)
   up=${PARLA_WEB_CALL_UPSTREAM_DIR:-$repo/apps/web/call/.upstream/$rev}
   for pair in LICENSE-APACHE:LICENSE-videocall-rs-Apache-2.0 LICENSE-MIT:LICENSE-videocall-rs-MIT neteq/LICENSE-WEBRTC:LICENSE-neteq-WebRTC; do
     if [ ! -f "$up/${pair%%:*}" ]; then

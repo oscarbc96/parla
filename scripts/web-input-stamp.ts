@@ -38,8 +38,8 @@ const TARGET = "wasm32-unknown-unknown";
 
 /** What the build reads outside the crates, repo-relative (a directory or a file). */
 const EXTRA = [
-  "scripts/web/build.sh",
-  "scripts/web/release.sh",
+  "mise-tasks/web/build",
+  "mise-tasks/release/web",
   "scripts/web/base-path.sh",
   "scripts/web/check-budget.ts",
   "docs/design/tokens.css",
@@ -131,7 +131,10 @@ export function lockEntries(lock: string, external: string[]): string[] {
 export function buildConfig(root: string): string {
   const m = Bun.TOML.parse(readFileSync(join(root, "Cargo.toml"), "utf8")) as any;
   const mise = Bun.TOML.parse(readFileSync(join(root, "mise.toml"), "utf8")) as any;
-  const task = mise.tasks?.["web:build"]?.tools ?? {};
+  // web:build is a file task: its tool pins are the `#MISE tools=` header.
+  const header = readFileSync(join(root, "mise-tasks/web/build"), "utf8").match(/^#MISE (tools=\{.*\})$/m);
+  if (!header) throw new Error("mise-tasks/web/build has no `#MISE tools={...}` header");
+  const task = (Bun.TOML.parse(header[1]) as any).tools ?? {};
   return JSON.stringify({
     profile: m.profile ?? {},
     patch: m.patch ?? {},

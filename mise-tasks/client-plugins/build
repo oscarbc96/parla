@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Build the guest plugin workspace for wasm32-wasip2 into target/plugins"
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+cargo build --manifest-path plugins/client/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/client/target/build
+mkdir -p target/plugins
+cp plugins/client/target/build/wasm32-wasip2/release/*.wasm target/plugins/
+ls -l target/plugins/*.wasm

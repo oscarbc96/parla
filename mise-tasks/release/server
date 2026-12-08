@@ -1,4 +1,5 @@
 #!/bin/sh
+#MISE description="Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features web-client with the browser app and its call module (the guest join page) embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
 # Builds one release of the Parla server for a Linux target (design doc
 # 2026-11-29-independent-releases-design.md section 3; run through
 # `mise run release:server -- <target>` by release-server.yml, on a runner

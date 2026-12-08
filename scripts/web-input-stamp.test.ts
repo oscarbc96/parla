@@ -68,7 +68,7 @@ describe("web input stamp", () => {
   }, COLD);
   test("extra paths cover the build script, tokens, fonts and locales, not dist or target", () => {
     const paths = extraPaths(root);
-    for (const p of ["scripts/web/build.sh", "docs/design/tokens.css", "assets/fonts", "i18n/locales.toml"]) {
+    for (const p of ["mise-tasks/web/build", "docs/design/tokens.css", "assets/fonts", "i18n/locales.toml"]) {
       expect(paths).toContain(p);
     }
     expect(paths.some((p) => p.includes("dist") || p.includes("target") || p.startsWith("apps/web"))).toBe(false);

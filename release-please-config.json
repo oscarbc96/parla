@@ -71,7 +71,7 @@
         "apps/server",
         "crates/server",
         "docs/server",
-        "scripts/server",
+        "mise-tasks/server",
         "apps/web"
       ],
       "extra-files": [

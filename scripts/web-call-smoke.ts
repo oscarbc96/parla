@@ -1,4 +1,4 @@
-// Two members in the browser app against a fixture server (scripts/web/call-smoke.sh).
+// Two members in the browser app against a fixture server (mise-tasks/web/call-smoke).
 // Each member is a browser context of its own (own sessionStorage) with the
 // fake camera and microphone Chrome offers. The tab is seeded the way a
 // finished sign-in leaves it (the account list and the tokens; the fixture's

@@ -73,10 +73,6 @@ run = [
   "target/debug/Parla.app/Contents/MacOS/parla",
 ]
 
-[tasks."dev:cert"]
-description = "Create the local \"Parla Dev (local)\" signing identity once (macOS)"
-run = "scripts/dev-cert.sh"
-
 [tasks.test]
 description = "Run all tests with nextest (builds the plugin guests first)"
 # client-plugins:test builds target/plugins/*.wasm; the install tests pack them
@@ -111,14 +107,6 @@ run = "cargo nextest run -p ui_testing --features e2e --no-tests=pass"
 description = "Run timing-sensitive tests (best on an idle machine)"
 run = "cargo nextest run --workspace --profile perf --run-ignored ignored-only"
 
-[tasks."perf:measure"]
-description = "Measure one perf scenario on the release build: perf:measure -- <scenario> [--seconds <n>] [--workspaces <1|3>]"
-run = "scripts/perf-measure.sh"
-
-[tasks."perf:call"]
-description = "Sample call process memory on the release bundle (macOS)"
-run = "scripts/perf-call.sh"
-
 [tasks."perf:call-native"]
 description = "Native huddle budget with real audio, opt-in via PARLA_PERF_NATIVE_CALL=1"
 run = "cargo run -q --release -p parla --features fixture --example perf_call_native"
@@ -137,122 +125,14 @@ run = "bun scripts/perf-ab.ts"
 
 [tasks."perf:size"]
 description = "Report the stripped release binary size"
-run = "cargo build --release -p parla && scripts/perf-size.sh target/release/parla"
-
-[tasks."client-plugins:build"]
-description = "Build the guest plugin workspace for wasm32-wasip2 into target/plugins"
-run = """
-set -euo pipefail
-cargo build --manifest-path plugins/client/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/client/target/build
-mkdir -p target/plugins
-cp plugins/client/target/build/wasm32-wasip2/release/*.wasm target/plugins/
-ls -l target/plugins/*.wasm
-"""
-
-[tasks."client-plugins:test"]
-description = "Test the guest plugin workspace with the SDK's fake host"
-depends = ["client-plugins:build"]
-# The engine test guests are wasm-only; client_plugin_host's tests run them.
-# PARLA_CLIENT_PLUGIN=<id> tests only that official plugin (release-client-plugin.yml).
-run = """
-set -euo pipefail
-if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
-  set -- -p "$PARLA_CLIENT_PLUGIN"
-else
-  set -- --workspace --exclude 'test-guest-*'
-fi
-cargo test --manifest-path plugins/client/Cargo.toml --locked "$@" --features parla_client_plugin_sdk/testing --target-dir plugins/client/target/test
-"""
-
-[tasks."client-plugins:package"]
-description = "Pack the official plugins and write target/plugins/packages/index.json"
-depends = ["client-plugins:build"]
-# The packer looks up `<manifest id>.wasm`; each crate is named after its id.
-# The official plugins are the directories under plugins/client/ with a plugin.toml.
-# PARLA_CLIENT_PLUGIN=<id> packs only that official plugin (release-client-plugin.yml).
-run = """
-set -euo pipefail
-dirs=""
-for manifest in plugins/client/*/plugin.toml; do
-  dirs="$dirs ${manifest%/plugin.toml}"
-done
-if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
-  dirs="plugins/client/$PARLA_CLIENT_PLUGIN"
-fi
-# shellcheck disable=SC2086 # one word per plugin directory
-cargo run -q -p client_plugin_host --bin parla-client-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins $dirs
-"""
-
-[tasks."web:check"]
-description = "Check the crates the web client shares for wasm32-unknown-unknown (design: docs/specs/2026-12-05-web-client-design.md)"
-# One cargo check per crate, so a crate that builds only thanks to another's
-# features is caught. `crate[ extra cargo flags]`; settings and components turn
-# their native default features off, as the web build does. Never the native
-# provider or store_sqlite.
-run = """
-set -euo pipefail
-export CARGO_TARGET_DIR=target/wasm-check
-for spec in \
-  "parla_protocol" \
-  "parla_call_crypto" \
-  "domain" \
-  "store" \
-  "store_indexeddb" \
-  "effects" \
-  "settings --no-default-features" \
-  "i18n" \
-  "themes" \
-  "sign_in_api" \
-  "write_confirm" \
-  "components --no-default-features" \
-  "native --no-default-features" \
-  "native_web" \
-  "native_call_guest" \
-  "native_call_member" \
-  "parla_web"; do
-  echo "== wasm32: $spec"
-  # shellcheck disable=SC2086 # the spec is `crate [flags]`
-  cargo check --locked --target wasm32-unknown-unknown -p $spec
-done
-# The std calls that panic on this target (scripts/web/clippy/clippy.toml):
-# clippy lints every workspace crate it builds, so one pass per spec again.
-export CLIPPY_CONF_DIR=scripts/web/clippy
-for spec in \
-  "parla_protocol" \
-  "parla_call_crypto" \
-  "domain" \
-  "store" \
-  "store_indexeddb" \
-  "effects" \
-  "settings --no-default-features" \
-  "i18n" \
-  "themes" \
-  "sign_in_api" \
-  "write_confirm" \
-  "components --no-default-features" \
-  "native --no-default-features" \
-  "native_web" \
-  "parla_web"; do
-  echo "== wasm32 panics: $spec"
-  # shellcheck disable=SC2086 # the spec is `crate [flags]`
-  cargo clippy --locked --target wasm32-unknown-unknown -p $spec -- -A clippy::all -D clippy::disallowed_methods
-done
-"""
-
-[tasks."web:build"]
-description = "Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client, and the call module (apps/web/call, its own workspace, on the upstream videocall-client; fetched at its pinned tag) into dist/call (PARLA_WEB_MODE=embedded|site, PARLA_WEB_SKIP_DENY=1 skips cargo deny, PARLA_WEB_CALL_PROFILE=dev a debug call module; design: docs/specs/2026-12-05-web-client-design.md section 9)"
-tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/binaryen" = "133" }
-run = "sh scripts/web/build.sh"
-
-[tasks."web:test-browser"]
-description = "Run the wasm-bindgen tests of the browser-side crates (native_web: the real sessionStorage; store_indexeddb: the IndexedDB store) in headless Chrome with wasm-bindgen-test-runner; needs Chrome (CHROME=<path> overrides) and a chromedriver of its major version (CHROMEDRIVER=<path> or PATH; PARLA_FETCH_CHROMEDRIVER=1 installs it through mise)"
-tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
-run = "sh scripts/web/test-browser.sh"
+run = [
+  "cargo build --release -p parla",
+  "scripts/perf-size.sh target/release/parla",
+]
 
 [tasks."web:call-prepare"]
 description = "Fetch the upstream source and patch videocall-client for the browser app's call module (apps/web/call/.upstream), without building; needed once before plain cargo commands in apps/web/call"
-tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
-run = "sh scripts/web/build.sh --call-prepare"
+run = "mise run web:build -- --call-prepare"
 
 [tasks."web:serve"]
 description = "Preview: build the browser app, then run Parla Server with --features web-client on 127.0.0.1:8085 (dev tokens alice=tok1,bob=tok2, data in apps/server/target/dev-data); open http://127.0.0.1:8085/app/ (PARLA_SERVER_ADDR changes the port)"
@@ -480,25 +360,9 @@ run = [
 description = "Run the release bundle with logs in the terminal"
 run = "target/release/Parla.app/Contents/MacOS/parla"
 
-# The notarize, Linux and Windows scripts live outside mise-tasks/: a file task
-# must be executable, and API-made commits cannot set the executable bit.
-[tasks."release:notarize"]
-description = "Notarize and staple a Developer ID signed Parla.app or .dmg (developer-id mode only)"
-run = "sh scripts/release/notarize.sh"
-
 [tasks."release:client-plugin-index"]
 description = "Add a released plugin to the signed client plugin index and reconcile missed releases: release:client-plugin-index -- client-plugin-<id>-vX.Y.Z"
 run = "bun scripts/client-plugin-index.ts"
-
-[tasks."release:linux"]
-description = "Build the Linux packages (.deb and AppImage; x86_64, or PARLA_LINUX_TARGET) into target/release-assets"
-depends = ["release:notice"]
-run = "sh scripts/release/linux.sh"
-
-[tasks."release:windows"]
-description = "Build the Windows installer (NSIS setup .exe; x86_64, or PARLA_WINDOWS_TARGET) into target/release-assets"
-depends = ["release:notice"]
-run = "sh scripts/release/windows.sh"
 
 # The Parla server is its own cargo workspace (apps/server: own licence, own lockfile, own release);
 # its libraries live in crates/server; the guest join page is the browser app's call module (apps/web/call).
@@ -521,44 +385,6 @@ run = [
   "cargo deny check",
 ]
 
-[tasks."server:conformance"]
-description = "Start a temporary Parla server and run the protocol conformance suite against it (extra arguments go to parla-conformance, for example --only P10 --json target/conformance.json); to test another server run `cargo run -p parla_conformance -- --url ... --token ... --token ...`"
-dir = "apps/server"
-run = "cargo build -q -p parla_server --bin parla-server -p parla_conformance --bin parla-conformance && sh ../../scripts/server/conformance.sh"
-
-[tasks."server:perf"]
-description = "Measure the server budgets (spec section 12) with an optimised build: builds only the parla-server binary with the perf profile, runs the ignored apps/server/tests/perf.rs, copies the report to target/perf-summary.md and deletes target/perf (PARLA_PERF_KEEP=1 keeps it)"
-dir = "apps/server"
-run = "sh ../../scripts/server/perf.sh"
-
-[tasks."server:guest-page-smoke"]
-description = "Smoke-test the call guest route in headless Chrome (the system's, CHROME overrides the macOS default; Playwright's npm package through bun, no browser download), outside the default gates: builds the server with --features web-client (the browser app embedded) and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call on /call/<code> as the app build serves it (apps/web/dist/call, built first by web:build): two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending; the page's policy has no blob: script and any policy violation of a page or worker fails the run (screenshots and logs in target/guest-page-smoke). The server is built into its own target directory, apps/server/target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
-depends = ["web:build"]
-dir = "apps/server"
-run = "sh ../../scripts/server/guest-page-smoke.sh"
-
-[tasks."server:control-e2e"]
-description = "End-to-end check of call pointers and remote control (design doc 2026-11-28-call-remote-control-design.md) outside the default gates: a real parla-server with the media relay on, alice, bob and carol in one end-to-end encrypted relay call through the native provider and calls' RelayCall, alice's platform the recording fakes. Pointing, request and grant, input reaching the injector in order, a member without the grant ignored, the local-input pause, the stop shortcut, the 10 s and 60 s request rules and the end of the share, one PASS/FAIL line each (control_e2e, an example of the native provider crate; builds with $CARGO, default cargo; about two minutes)"
-dir = "apps/server"
-run = "sh ../../scripts/server/control-e2e.sh"
-
-[tasks."server:webinar-e2e"]
-description = "End-to-end check of webinars (design doc 2026-11-29-call-webinars-design.md) outside the default gates: a real parla-server with the media relay on, a host, a panelist and three attendees in one end-to-end encrypted webinar through the native provider and calls' RelayCall. Roles, one MLS group with passive attendees, a listening audience, the audience count, hands, promotion and demotion, Q&A and summed reactions, one PASS/FAIL line each (webinar_e2e, an example of the native provider crate; builds with $CARGO, default cargo; about a minute)"
-dir = "apps/server"
-run = "sh ../../scripts/server/webinar-e2e.sh"
-
-[tasks."release:server"]
-description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features web-client with the browser app and its call module (the guest join page) embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
-run = "sh scripts/server/release.sh"
-
-[tasks."release:server-smoke"]
-description = "Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, the app's wasm is served, and (media relay on) GET /call/<code> is 200 with the guest script policy and its call module main-*.js is served"
-run = "sh scripts/server/release-smoke.sh"
-
-[tasks."release:web"]
-description = "Pack the browser app (run web:build first) for release (release-web.yml runs it): apps/web/dist and the licence into target/release-assets/parla-web-<apps/web/version.txt>.tar.gz, reproducible (sorted names, fixed mtime), plus its CycloneDX SBOM <same name>.cdx.json"
-run = "sh scripts/web/release.sh"
-
 [tasks."server:run"]
 description = "Run the Parla server on 127.0.0.1:8085 with the demo organisation (data in target/dev-data) and tokens alice=tok1, bob=tok2 (PARLA_SERVER_ADDR, PARLA_SERVER_DATA_DIR, PARLA_SERVER_PUBLIC_URL, PARLA_SERVER_DEV_TOKENS override)"
 dir = "apps/server"
@@ -572,11 +398,6 @@ run = "bun scripts/server-input-stamp.ts"
 [tasks."web:stamp"]
 description = "Rewrite apps/web/inputs.sha256, the hash of every input of the browser app build outside apps/web (the wasm crates from cargo metadata, locked third-party crates, assets, the build script; release-please sees only apps/web; the stamps workflow writes it on main, never a pull request)"
 run = "bun scripts/web-input-stamp.ts"
-
-[tasks."web:call-smoke"]
-description = "Two signed-in members join a call in headless Chrome against a fixture server (parla-server built into its own target dir, relay on, fake camera and microphone), outside the default gates: checks the call module is fetched only on the join, the relay and end-to-end encryption requests are made, the camera shows video tiles in the stage and leaving removes it (needs `mise run web:build` and Chrome from the system; screenshots in target/web-call-smoke)"
-depends = ["web:build"]
-run = "sh scripts/web/call-smoke.sh"
 
 [tasks."web:shots"]
 description = "Headless Chrome screenshots of the browser app into target/web-shots: sign-in and unsupported browser, and signed-in channel list, history, composer and typed message from a local fixture server (PARLA_SERVER_BIN, else apps/server/target/{debug,release}/parla-server), light and dark; run web:build first"

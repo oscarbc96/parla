@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#MISE description="Create the local \"Parla Dev (local)\" signing identity once (macOS)"
 # Creates the "Parla Dev (local)" self-signed code-signing identity in the login
 # keychain, once. Idempotent. Signing dev builds with one stable identity keeps
 # their designated requirement constant across rebuilds, so the keychain's

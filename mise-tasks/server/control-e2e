@@ -1,4 +1,6 @@
 #!/bin/sh
+#MISE description="End-to-end check of call pointers and remote control (design doc 2026-11-28-call-remote-control-design.md) outside the default gates: a real parla-server with the media relay on, alice, bob and carol in one end-to-end encrypted relay call through the native provider and calls' RelayCall, alice's platform the recording fakes. Pointing, request and grant, input reaching the injector in order, a member without the grant ignored, the local-input pause, the stop shortcut, the 10 s and 60 s request rules and the end of the share, one PASS/FAIL line each (control_e2e, an example of the native provider crate; builds with $CARGO, default cargo; about two minutes)"
+#MISE dir="{{config_root}}/apps/server"
 # End-to-end check of pointers and remote control over a real relay with real
 # call encryption (outside the default gates; design doc
 # docs/specs/2026-11-28-call-remote-control-design.md): builds parla-server

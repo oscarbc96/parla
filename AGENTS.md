@@ -83,8 +83,18 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   file: `cargo nextest run -p <crate> -E 'test(/^<name>::/)'`. The server
   workspace follows the same rule (`apps/server/tests/it.rs`, run from
   `apps/server`; `mise run server:test`).
-- Repo tooling scripts (`scripts/*.ts`) are Bun, tested with `mise run
-  test:repo`.
+- Task code has one home each. `mise.toml` holds only one-line tasks: a
+  single command (cargo, bun, a binary) plus `depends`, `env` and
+  `description`, no shell logic (no multi-line `run`, `set -e`, `&&` or
+  `sh scripts/...`). Shell logic is a file task, `mise-tasks/<group>/<name>`
+  (task `<group>:<name>`): executable, `#!/bin/sh` (or bash when it needs it),
+  then `#MISE description="..."` and any `#MISE depends=[...]`,
+  `tools={...}` or `dir=...` header lines; copy `mise-tasks/mobile/check`.
+  Repo tooling is Bun TypeScript in `scripts/*.ts`, tested with `mise run
+  test:repo`; `scripts/` also keeps non-task support files (fixtures, config
+  json, the Swift helper and the few shell scripts that are sourced or called
+  by a task or hook, listed in `scripts/task-layout.test.ts`, which enforces
+  all of this).
 - PR title becomes a release-note line; write it for users. It is a
   Conventional Commit, `type(scope): summary`, with type `feat`, `fix`,
   `perf`, `docs`, `refactor`, `test`, `ci`, `build`, `chore` or `revert`

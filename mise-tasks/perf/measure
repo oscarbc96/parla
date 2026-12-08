@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs one perf scenario on the release build: perf-measure.sh <scenario> [--seconds <n>].
+#MISE description="Measure one perf scenario on the release build: perf:measure -- <scenario> [--seconds <n>] [--workspaces <1|3>]"
+# Runs one perf scenario on the release build: mise run perf:measure -- <scenario> [--seconds <n>].
 # On macOS a window that another app covers draws no frames, and the OS
 # refuses to raise an app that the app itself started from a background
 # process. So this script, started from the user's terminal, keeps asking

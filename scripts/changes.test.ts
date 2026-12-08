@@ -70,7 +70,7 @@ describe("classify", () => {
   test("repo tooling tests run with the site job, not the Rust jobs", () => {
     expect(classify(["scripts/changes.test.ts", "scripts/changes.ts"])).toMatchObject({ rust: false, site: true });
     expect(classify(["scripts/changes.test.ts"])).toMatchObject({ rust: false, site: true });
-    expect(classify(["scripts/perf-measure.sh"])).toMatchObject({ rust: true });
+    expect(classify(["mise-tasks/perf/measure"])).toMatchObject({ rust: true });
     // The web build and its budget check run from scripts/web, in TypeScript too.
     expect(classify(["scripts/web/check-budget.ts"])).toMatchObject({ rust: true });
   });

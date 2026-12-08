@@ -37,7 +37,11 @@ Never copy code from GPL-licensed projects such as Zed.
    features. The hk
    pre-commit and pre-push hooks enforce this.
    Tools are pinned to exact versions in `mise.toml`, and Renovate proposes
-   their bumps. Before a push, a check compares your commits and diff with a
+   their bumps. Task code has one home: `mise.toml` holds one-line tasks (one
+   command, plus `depends`, `env` and `description`); shell logic is a file
+   task in `mise-tasks/<group>/<name>` (`<group>:<name>`, executable, with a
+   `#MISE description="..."` header); `scripts/` holds the Bun tools and their
+   tests (`mise run test:repo` enforces the layout). Before a push, a check compares your commits and diff with a
    private list of terms kept outside the repo (`$PARLA_DENYLIST` or
    `~/.config/parla/denylist.txt`, one term per line); it prints counts only
    and is skipped when no list exists.

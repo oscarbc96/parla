@@ -1,4 +1,6 @@
 #!/bin/sh
+#MISE description="End-to-end check of webinars (design doc 2026-11-29-call-webinars-design.md) outside the default gates: a real parla-server with the media relay on, a host, a panelist and three attendees in one end-to-end encrypted webinar through the native provider and calls' RelayCall. Roles, one MLS group with passive attendees, a listening audience, the audience count, hands, promotion and demotion, Q&A and summed reactions, one PASS/FAIL line each (webinar_e2e, an example of the native provider crate; builds with $CARGO, default cargo; about a minute)"
+#MISE dir="{{config_root}}/apps/server"
 # End-to-end check of webinars over a real relay with real call encryption
 # (outside the default gates; design doc
 # docs/specs/2026-11-29-call-webinars-design.md): builds parla-server (debug)

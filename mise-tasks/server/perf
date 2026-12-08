@@ -1,4 +1,6 @@
 #!/bin/sh
+#MISE description="Measure the server budgets (spec section 12) with an optimised build: builds only the parla-server binary with the perf profile, runs the ignored apps/server/tests/perf.rs, copies the report to target/perf-summary.md and deletes target/perf (PARLA_PERF_KEEP=1 keeps it)"
+#MISE dir="{{config_root}}/apps/server"
 # Builds parla-server with the `perf` profile (only the binary: no dev
 # dependencies), runs the ignored perf test against it, keeps the report as
 # target/perf-summary.md and deletes target/perf unless PARLA_PERF_KEEP is set.

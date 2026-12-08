@@ -33,7 +33,7 @@ Parla Server is released on its own, separately from the desktop app.
   job (the shared `web-dist.yml`, also used by `release-web.yml`) from the tag's own commit (`mise run web:build`, with the app's own
   `apps/web/version.txt` stamped in) and hands it, with the app's CycloneDX SBOM
   from `mise run release:web`, to the build job of each target
-  (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `scripts/server/release.sh` fails when
+  (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `mise-tasks/release/server` fails when
   `index.html`, `call/index.html` or the SBOM is missing and sets `PARLA_RELEASE_BUILD=1`, which makes
   `apps/server/build.rs` fail (a dev build only warns and embeds nothing). Each
   archive holds `parla-server`, `LICENSE` (Elastic-2.0), `LICENSE-parla-web`
@@ -48,7 +48,7 @@ Parla Server is released on its own, separately from the desktop app.
   only at the next server release. To force one, land a `fix(server): ...`
   commit that touches `apps/server/**` (the server's release-please package
   path, `release-please-config.json`). The release dry run on pull requests
-  watches the workflow, the release scripts, `apps/server/**`, `apps/web/**`, `scripts/web/**`, `crates/providers/native/call_guest/**`
+  watches the workflow, the release scripts, `apps/server/**`, `apps/web/**`, `mise-tasks/web/**`, `scripts/web/**`, `crates/providers/native/call_guest/**`
   and `mise.toml`, so a web-side change that breaks the embedded call page fails
   on its own pull request (it still does not release the server).
 - Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
