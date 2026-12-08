@@ -1,4 +1,6 @@
 #!/bin/sh
+#MISE description="Two signed-in members join a call in headless Chrome against a fixture server (parla-server built into its own target dir, relay on, fake camera and microphone), outside the default gates: checks the call module is fetched only on the join, the relay and end-to-end encryption requests are made, the camera shows video tiles in the stage and leaving removes it (needs `mise run web:build` and Chrome from the system; screenshots in target/web-call-smoke)"
+#MISE depends=["web:build"]
 # Smoke test of calls in the browser app, in headless Chrome (outside the
 # default gates): builds parla-server (own target directory, deleted after),
 # starts it on a temporary data directory with the relay and the embedded

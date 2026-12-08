@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Test the guest plugin workspace with the SDK's fake host"
+#MISE depends=["client-plugins:build"]
+# The engine test guests are wasm-only; client_plugin_host's tests run them.
+# PARLA_CLIENT_PLUGIN=<id> tests only that official plugin (release-client-plugin.yml).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
+  set -- -p "$PARLA_CLIENT_PLUGIN"
+else
+  set -- --workspace --exclude 'test-guest-*'
+fi
+cargo test --manifest-path plugins/client/Cargo.toml --locked "$@" --features parla_client_plugin_sdk/testing --target-dir plugins/client/target/test

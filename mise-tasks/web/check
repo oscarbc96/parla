@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#MISE description="Check the crates the web client shares for wasm32-unknown-unknown (design: docs/specs/2026-12-05-web-client-design.md)"
+# One cargo check per crate, so a crate that builds only thanks to another's
+# features is caught. `crate[ extra cargo flags]`; settings and components turn
+# their native default features off, as the web build does. Never the native
+# provider or store_sqlite.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+export CARGO_TARGET_DIR=target/wasm-check
+for spec in \
+  "parla_protocol" \
+  "parla_call_crypto" \
+  "domain" \
+  "store" \
+  "store_indexeddb" \
+  "effects" \
+  "settings --no-default-features" \
+  "i18n" \
+  "themes" \
+  "sign_in_api" \
+  "write_confirm" \
+  "components --no-default-features" \
+  "native --no-default-features" \
+  "native_web" \
+  "native_call_guest" \
+  "native_call_member" \
+  "parla_web"; do
+  echo "== wasm32: $spec"
+  # shellcheck disable=SC2086 # the spec is `crate [flags]`
+  cargo check --locked --target wasm32-unknown-unknown -p $spec
+done
+# The std calls that panic on this target (scripts/web/clippy/clippy.toml):
+# clippy lints every workspace crate it builds, so one pass per spec again.
+export CLIPPY_CONF_DIR=scripts/web/clippy
+for spec in \
+  "parla_protocol" \
+  "parla_call_crypto" \
+  "domain" \
+  "store" \
+  "store_indexeddb" \
+  "effects" \
+  "settings --no-default-features" \
+  "i18n" \
+  "themes" \
+  "sign_in_api" \
+  "write_confirm" \
+  "components --no-default-features" \
+  "native --no-default-features" \
+  "native_web" \
+  "parla_web"; do
+  echo "== wasm32 panics: $spec"
+  # shellcheck disable=SC2086 # the spec is `crate [flags]`
+  cargo clippy --locked --target wasm32-unknown-unknown -p $spec -- -A clippy::all -D clippy::disallowed_methods
+done

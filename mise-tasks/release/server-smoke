@@ -1,4 +1,5 @@
 #!/bin/sh
+#MISE description="Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, the app's wasm is served, and (media relay on) GET /call/<code> is 200 with the guest script policy and its call module main-*.js is served"
 # Proves a built server release archive embeds the browser app, without the
 # network (run through `mise run release:server-smoke -- <archive>` by
 # release-server.yml after `mise run release:server`, on a runner of the

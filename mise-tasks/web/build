@@ -1,4 +1,6 @@
 #!/bin/sh
+#MISE description="Build the browser app (apps/web) into apps/web/dist: cargo build --locked for wasm32-unknown-unknown with the web-release profile, wasm-bindgen --target web, wasm-opt -Oz, content-hashed assets a server embeds with --features web-client, and the call module (apps/web/call, its own workspace, on the upstream videocall-client; fetched at its pinned tag) into dist/call (PARLA_WEB_MODE=embedded|site, PARLA_WEB_SKIP_DENY=1 skips cargo deny, PARLA_WEB_CALL_PROFILE=dev a debug call module; design: docs/specs/2026-12-05-web-client-design.md section 9)"
+#MISE tools={"github:wasm-bindgen/wasm-bindgen"="0.2.130", "aqua:WebAssembly/binaryen"="133"}
 # Builds the browser app (web client design 9) into apps/web/dist, which a
 # server embeds with `--features web-client` (or PARLA_WEB_DIST). Run through
 # `mise run web:build`, which provides the wasm-bindgen CLI of the version in

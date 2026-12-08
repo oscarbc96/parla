@@ -1,4 +1,7 @@
 #!/bin/sh
+#MISE description="Smoke-test the call guest route in headless Chrome (the system's, CHROME overrides the macOS default; Playwright's npm package through bun, no browser download), outside the default gates: builds the server with --features web-client (the browser app embedded) and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call on /call/<code> as the app build serves it (apps/web/dist/call, built first by web:build): two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending; the page's policy has no blob: script and any policy violation of a page or worker fails the run (screenshots and logs in target/guest-page-smoke). The server is built into its own target directory, apps/server/target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
+#MISE depends=["web:build"]
+#MISE dir="{{config_root}}/apps/server"
 # Smoke test of the call guest route in headless Chrome (outside the default
 # gates): builds the server with the browser app embedded (`--features
 # web-client`, own target directory, deleted after), starts it on a temporary

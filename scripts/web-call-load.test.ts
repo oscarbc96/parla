@@ -9,7 +9,7 @@ const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 const html = read("apps/web/web/index.html");
 const boot = read("apps/web/web/boot.js");
-const build = read("scripts/web/build.sh");
+const build = read("mise-tasks/web/build");
 
 describe("the call module's address", () => {
   test("index.html names it in two metas, as a path under the app's", () => {

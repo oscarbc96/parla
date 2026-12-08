@@ -142,8 +142,8 @@ crates/providers/native/provider/tests/server_e2e.rs
 docs/design/README.md
 docs/design/parla.tokens.json
 docs/licensing.md
+mise-tasks/perf/call
 mise.toml
-scripts/perf-call.sh
 scripts/site-shots.config.json
 scripts/web-call-smoke.ts
 site/content/docs/calls.ca.mdx

@@ -1,4 +1,5 @@
 #!/bin/sh
+#MISE description="Notarize and staple a Developer ID signed Parla.app or .dmg (developer-id mode only)"
 # Notarizes a Developer ID signed Parla.app or .dmg with Apple's notary
 # service, then staples the ticket to it. Only in developer-id mode; any other
 # PARLA_SIGNING_MODE is a no-op, so the release workflow runs it always.

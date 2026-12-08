@@ -218,7 +218,7 @@ export async function main(argv: string[]): Promise<number> {
       const why = await waitQuiet(args.waitQuietMin);
       const noisy = why.length > 0;
       console.log(`${sc} run ${i}/${args.runs} (${secs} s)${noisy ? ` NOISY: ${why.join("; ")}` : ""}`);
-      const p = Bun.spawnSync(["scripts/perf-measure.sh", sc, "--seconds", String(secs)], {
+      const p = Bun.spawnSync(["mise-tasks/perf/measure", sc, "--seconds", String(secs)], {
         stdout: "inherit",
         stderr: "inherit",
       });

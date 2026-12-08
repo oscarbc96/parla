@@ -1,6 +1,6 @@
 // Smoke test of the call guest route (S 8.6.7) in headless Chrome, outside
 // the default gates: `mise run server:guest-page-smoke`. The shell wrapper
-// (scripts/server/guest-page-smoke.sh) starts a server with the relay and the
+// (mise-tasks/server/guest-page-smoke) starts a server with the relay and the
 // browser app embedded (`--features web-client`): the guests open
 // `/call/<code>`, which the server serves from the app build's call module
 // (apps/web/dist/call). Chrome is the system's (CHROME, nothing downloaded).

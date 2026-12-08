@@ -65,7 +65,7 @@ describe("apps/web/call", () => {
 
   test("there is no standalone guest page left in the server", () => {
     expect(existsSync(join(root, "apps/server/guest-page"))).toBe(false);
-    expect(existsSync(join(root, "scripts/server/guest-page.sh"))).toBe(false);
+    expect(existsSync(join(root, "mise-tasks/server/guest-page"))).toBe(false);
     const mise = Object.keys(toml("mise.toml").tasks);
     expect(mise.filter((t) => /^server:guest-page(-prepare|-check)?$/.test(t))).toEqual([]);
     expect(toml("apps/server/Cargo.toml").features["guest-page"]).toEqual(["web-client"]);
@@ -114,7 +114,7 @@ describe("the member driver of the call module", () => {
 });
 
 describe("web build of the call module", () => {
-  const web = read("scripts/web/build.sh");
+  const web = read("mise-tasks/web/build");
 
   test("pins the upstream of the call module exactly", () => {
     const pins: Record<string, string> = {
@@ -142,7 +142,7 @@ describe("web build of the call module", () => {
 
   test("binaryen is one exact version, the same in the script and in mise, and checked against the installed wasm-opt", () => {
     const mise = toml("mise.toml");
-    const tool = mise.tasks["web:build"].tools["aqua:WebAssembly/binaryen"];
+    const tool = read("mise-tasks/web/build").match(/^#MISE tools=.*"aqua:WebAssembly\/binaryen"="([^"]+)"/m)![1];
     expect(tool).toMatch(/^\d+(\.\d+){0,3}$/);
     expect(tool).toBe(pinned(web, "BINARYEN")!.replace(/#.*/, ""));
     // Not a Homebrew or system install: the installed wasm-opt must report the pinned version.
@@ -176,8 +176,8 @@ describe("web build of the call module", () => {
 
   test("a mise task prepares the upstream source for plain cargo commands in apps/web/call", () => {
     const mise = toml("mise.toml");
-    expect(mise.tasks["web:call-prepare"].run).toContain("scripts/web/build.sh --call-prepare");
-    expect(Object.keys(mise.tasks["web:build"].tools)).toContain("aqua:WebAssembly/binaryen");
+    expect(mise.tasks["web:call-prepare"].run).toBe("mise run web:build -- --call-prepare");
+    expect(read("mise-tasks/web/build")).toContain("aqua:WebAssembly/binaryen");
   });
 });
 
@@ -244,7 +244,7 @@ describe("CI cache of the call module", () => {
 describe("third-party notices of the call module", () => {
   const notice = read("NOTICE").replace(/\s+/g, " ");
   test("NOTICE names the upstream videocall client, its pinned revision and licences", () => {
-    const rev = pinned(read("scripts/web/build.sh"), "REV")!.replace(/#.*/, "");
+    const rev = pinned(read("mise-tasks/web/build"), "REV")!.replace(/#.*/, "");
     expect(notice).toContain("security-union/videocall-rs");
     expect(notice).toContain(rev);
     expect(notice).toContain("MIT OR Apache-2.0");
@@ -270,9 +270,8 @@ describe("the guest call smoke", () => {
   const mise = toml("mise.toml").tasks;
   test("runs from apps/web/call/smoke against the app build, with the system's Chrome", () => {
     for (const f of ["smoke.ts", "package.json", "bun.lock"]) expect(existsSync(join(root, "apps/web/call/smoke", f)), f).toBe(true);
-    const task = mise["server:guest-page-smoke"];
-    expect(task.depends).toContain("web:build");
-    const sh = read("scripts/server/guest-page-smoke.sh");
+    const sh = read("mise-tasks/server/guest-page-smoke");
+    expect(sh).toContain('#MISE depends=["web:build"]');
     expect(sh).toContain("apps/web/call/smoke");
     expect(sh).toContain("--features web-client");
     expect(sh).not.toContain("--features guest-page");
@@ -282,7 +281,7 @@ describe("the guest call smoke", () => {
   test("the interop task is gone (its example does not exist)", () => {
     expect(mise["server:guest-page-interop"]).toBeUndefined();
     expect(existsSync(join(root, "crates/providers/native/provider/examples/interop_member.rs"))).toBe(false);
-    expect(read("scripts/server/guest-page-smoke.sh")).not.toContain("interop_member");
+    expect(read("mise-tasks/server/guest-page-smoke")).not.toContain("interop_member");
   });
   test("the smoke fails on a console error, a failed request and a policy violation", () => {
     const smoke = read("apps/web/call/smoke/smoke.ts");

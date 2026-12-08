@@ -19,11 +19,12 @@ on:
       - .github/workflows/release-server.yml
       - .github/workflows/web-dist.yml
       - .github/actions/setup/**
-      - scripts/server/release.sh
-      - scripts/server/release-smoke.sh
+      - mise-tasks/release/server
+      - mise-tasks/release/server-smoke
       - mise-tasks/release/version-check
       - apps/web/**
       - "!apps/web/inputs.sha256"
+      - mise-tasks/web/**
       - scripts/web/**
       - apps/server/**
       - "!apps/server/inputs.sha256"

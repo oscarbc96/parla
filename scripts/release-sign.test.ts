@@ -1818,7 +1818,7 @@ describe("release notarize task", () => {
     const dir = makeTemp("parla-notarize-");
     const app = makeApp(dir);
     const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
-    const out = run(["sh", "scripts/release/notarize.sh", "--", app], { env: notarizeEnv(dir, tools) });
+    const out = run(["sh", "mise-tasks/release/notarize", "--", app], { env: notarizeEnv(dir, tools) });
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
     const ditto = calls.find((l) => l.startsWith("ditto "));
@@ -1846,7 +1846,7 @@ describe("release notarize task", () => {
     const dmg = join(dir, "Parla-1.2.3-macos-universal.dmg");
     writeFileSync(dmg, "dmg");
     const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
-    const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], { env: notarizeEnv(dir, tools) });
+    const out = run(["sh", "mise-tasks/release/notarize", "--", dmg], { env: notarizeEnv(dir, tools) });
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
     expect(calls.some((l) => l.startsWith("ditto "))).toBe(false);
@@ -1862,7 +1862,7 @@ describe("release notarize task", () => {
     const dmg = join(dir, "Parla-1.2.3-macos-universal.dmg");
     writeFileSync(dmg, "dmg");
     const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Invalid", 1), ditto: dittoShim });
-    const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], { env: notarizeEnv(dir, tools) });
+    const out = run(["sh", "mise-tasks/release/notarize", "--", dmg], { env: notarizeEnv(dir, tools) });
     expect(out.code).not.toBe(0);
     const calls = tools.calls();
     expect(
@@ -1884,7 +1884,7 @@ describe("release notarize task", () => {
       const dmg = join(dir, "Parla.dmg");
       writeFileSync(dmg, "dmg");
       const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
-      const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], {
+      const out = run(["sh", "mise-tasks/release/notarize", "--", dmg], {
         env: { ...noSigningSecrets, ...tools.env, PARLA_SIGNING_MODE: mode },
       });
       expect(out.code, out.stderr).toBe(0);
@@ -1897,7 +1897,7 @@ describe("release notarize task", () => {
     const dmg = join(dir, "Parla.dmg");
     writeFileSync(dmg, "dmg");
     const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
-    const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], {
+    const out = run(["sh", "mise-tasks/release/notarize", "--", dmg], {
       env: notarizeEnv(dir, tools, { NOTARY_ISSUER: undefined }),
     });
     expect(out.code).not.toBe(0);
@@ -1906,10 +1906,10 @@ describe("release notarize task", () => {
     expectNoNotarySecrets(out.stdout + out.stderr);
   });
 
-  test("is a mise task", () => {
+  test("is a mise file task", () => {
     const toml = readFileSync(join(root, "mise.toml"), "utf8");
-    expect(toml).toContain('[tasks."release:notarize"]');
-    expect(toml).toContain('run = "sh scripts/release/notarize.sh"');
+    expect(toml).not.toContain('[tasks."release:notarize"]');
+    expect(readFileSync(join(root, "mise-tasks/release/notarize"), "utf8")).toContain("#MISE description=");
   });
 });
 
@@ -2050,9 +2050,9 @@ describe("developer-id tasks never print signing secrets", () => {
       ["mise-tasks/release/signing-mode"],
       ["mise-tasks/release/keychain"],
       ["mise-tasks/release/sign", "--", app, "--identity-file", identity],
-      ["sh", "scripts/release/notarize.sh", "--", app],
+      ["sh", "mise-tasks/release/notarize", "--", app],
       ["mise-tasks/release/dmg", "--", app, "0.0.0", "--identity-file", identity],
-      ["sh", "scripts/release/notarize.sh", "--", dmg],
+      ["sh", "mise-tasks/release/notarize", "--", dmg],
       ["mise-tasks/release/verify", "--", app, dmg, "--developer-id", teamId],
       ["mise-tasks/release/cleanup"],
     ];
