@@ -55,3 +55,4 @@ delete-message-title = Vols eliminar el missatge?
 delete-message-body = Això l'elimina per a tothom a { $channel }. No es pot desfer.
 delete-message-body-conversation = Això l'elimina per a tothom en aquesta conversa. No es pot desfer.
 delete-message-confirm = Elimina
+direct-message-failed = No s'ha pogut obrir el missatge directe. Torna-ho a provar.

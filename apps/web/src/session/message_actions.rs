@@ -90,7 +90,7 @@ impl WebSession {
     }
 
     /// Tells the person something went wrong, in a toast.
-    fn notice(&self, id: i18n::LocalizedText, cx: &mut Context<Self>) {
+    pub(super) fn notice(&self, id: i18n::LocalizedText, cx: &mut Context<Self>) {
         let l = i18n::gpui::localizer(cx);
         let text = l.text(&id).into_owned();
         components::Toasts::push(

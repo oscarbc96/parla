@@ -22,9 +22,11 @@ use crate::settings_panel::{SettingsPanel, SettingsPanelEvent};
 mod call;
 mod message_actions;
 mod pane;
+mod switcher;
 
 use message_actions::DeleteConfirm;
 use pane::Pane;
+use switcher::Switcher;
 
 /// What the shell asks of the page around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +60,8 @@ pub struct Shell {
     restore_focus: Option<FocusHandle>,
     /// The delete confirmation, while it is open (it is the overlay).
     delete: Option<DeleteConfirm>,
+    /// The quick switcher and what it remembers.
+    switcher: Switcher,
     /// Keeps Escape reaching the window while a slot is open.
     focus: FocusHandle,
     /// The settings panel, while it is open.
@@ -81,6 +85,7 @@ impl Shell {
             this.resolve(cx);
             this.sync_pane(window, cx);
             this.sync_call_bar(cx);
+            this.focus_chosen(window, cx);
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
@@ -90,11 +95,16 @@ impl Shell {
             };
             this.wanted = None;
             this.not_found = None;
+            this.remember(c);
             cx.emit(ShellEvent::Navigated(Route::Conversation {
                 ws: this.ws.clone(),
                 conv: c.0.to_string(),
             }));
         });
+        let search = Self::watch_sidebar(&sidebar, window, cx);
+        // Nothing is open yet: the shell holds the keyboard so its shortcuts work.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             session,
             sidebar,
@@ -107,10 +117,11 @@ impl Shell {
             overlay: None,
             restore_focus: None,
             delete: None,
-            focus: cx.focus_handle(),
+            switcher: Switcher::default(),
+            focus,
             settings: None,
             settings_button: cx.focus_handle().tab_stop(true),
-            _subs: vec![seen, picked],
+            _subs: vec![seen, picked, search],
         }
     }
 
@@ -147,6 +158,18 @@ impl Shell {
             }
         }
         cx.notify();
+    }
+
+    /// The keyboard goes to the open conversation's composer, or to the shell
+    /// itself where there is none (its shortcuts need focus inside it).
+    fn focus_pane(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.pane {
+            Some(p) => {
+                let h = gpui::Focusable::focus_handle(p.composer.read(cx), cx);
+                window.focus(&h, cx);
+            }
+            None => window.focus(&self.focus, cx),
+        }
     }
 
     /// The Settings button's focus handle (focus returns to it when the panel closes).
@@ -195,6 +218,10 @@ impl Shell {
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.delete.is_some() {
             self.close_delete(false, window, cx);
+            return true;
+        }
+        if self.switcher().is_some() {
+            self.close_switcher(window, cx);
             return true;
         }
         if self.overlay.is_some() {
@@ -431,15 +458,21 @@ impl Render for Shell {
                 .bg(tokens.bg_overlay)
                 .child(v)
         });
-        let open = self.side.is_some() || self.overlay.is_some();
         div()
             .id("shell")
             .key_context("Shell")
-            // Tracked only while a slot is open: a tracked root takes focus
-            // on a click in blank space, which would blur the composer.
-            .when(open, |d| d.track_focus(&self.focus))
+            // Tracked so the shell's shortcuts have somewhere to arrive when
+            // nothing inside holds the keyboard. A press on blank space must
+            // not move focus here and blur the composer, so it is claimed
+            // before the tracked root takes it.
+            .track_focus(&self.focus)
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.prevent_default()
+            })
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-                if ev.keystroke.key == "escape" && this.escape(window, cx) {
+                if (ev.keystroke.key == "escape" && this.escape(window, cx))
+                    || this.switch_shortcut(ev, window, cx)
+                {
                     cx.stop_propagation();
                 }
             }))
