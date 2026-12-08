@@ -24,6 +24,15 @@ impl Shell {
         }
         // The thread belongs to the conversation that is leaving.
         self.drop_thread(cx);
+        // The viewer shows the old conversation's images: it closes, and the
+        // keyboard goes to the new conversation's composer (the handle it
+        // would give back to may be gone with the old pane).
+        if self.viewer.is_some() {
+            self.drop_viewer(cx);
+            self.overlay = None;
+            self.restore_focus = None;
+            self.with_window(cx, |s, window, cx| s.focus_composer(window, cx));
+        }
         // The dialog and the editor belong to the pane that is leaving.
         self.close_delete(false, window, cx);
         if let Some(old) = &self.pane {
@@ -65,10 +74,19 @@ impl Shell {
                 }
             }));
         });
+        // Thumbnails show as they come: the web client has no setting for it yet.
+        if session.read(cx).state().caps.files {
+            timeline.update(cx, |t, cx| {
+                t.set_inline_images(settings::InlineImages::Always, cx)
+            });
+        }
         let composer = cx.new(|cx| {
             let mut c = Composer::new(session.clone(), c.clone(), cx);
             // Edits happen in the timeline row.
             c.set_inline_edits(true);
+            // The browser app has no filesystem to stage files in, whatever
+            // features the build was unified with: no attach, paste or drop.
+            c.clear_upload_dir(cx);
             c
         });
         let shown_draft = session.read(cx).draft(&c).is_some_and(|d| {

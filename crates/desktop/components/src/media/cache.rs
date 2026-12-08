@@ -337,17 +337,21 @@ impl ImageCache {
         if self.inflight.insert(key) {
             let id = self.id;
             let disk_budget = self.disk_budget.clone();
-            let path = self.disk.join(format!("{:032x}", key.src));
+            // An empty folder means no disk cache (the browser app has none):
+            // no path is built, so nothing is read or written.
+            let path = self.disk_file(key.src);
             let src = src.clone();
             // A local file is read again rather than copied into the cache.
-            let keep_on_disk = !matches!(src, ImageRef::Local(_));
+            let keep_on_disk = path.is_some() && !matches!(src, ImageRef::Local(_));
             let k = key;
             let now =
                 SystemTime::UNIX_EPOCH + Duration::from_secs(crate::now_secs(cx).max(0) as u64);
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let bg = cx.background_executor().clone();
-                let p = path.clone();
-                let cached = bg.spawn(async move { read_and_touch(&p, now) }).await;
+                let cached = match path.clone() {
+                    Some(p) => bg.spawn(async move { read_and_touch(&p, now) }).await,
+                    None => None,
+                };
                 let (raw, from_disk) = match cached {
                     Some(b) => (Ok(b), true),
                     None => {
@@ -369,19 +373,25 @@ impl ImageCache {
                     Err(e) => Err(e),
                     Ok(bytes) => {
                         bg.spawn(async move {
-                            if !from_disk && keep_on_disk {
+                            if !from_disk
+                                && keep_on_disk
+                                && let Some(path) = &path
+                            {
                                 if let Some(dir) = path.parent() {
                                     let _ = std::fs::create_dir_all(dir);
                                 }
                                 // Another size of the same image may have written it.
-                                if !path.is_file() && write_atomic(&path, &bytes).is_ok() {
+                                if !path.is_file() && write_atomic(path, &bytes).is_ok() {
                                     disk_budget.record(bytes.len() as u64);
                                 }
                             }
                             let decoded = decode(&bytes, w, h);
-                            if decoded.is_err() && from_disk {
+                            if decoded.is_err()
+                                && from_disk
+                                && let Some(path) = &path
+                            {
                                 // A bad cached file: drop it so the next start refetches.
-                                let _ = std::fs::remove_file(&path);
+                                let _ = std::fs::remove_file(path);
                             }
                             decoded.map(|d| {
                                 let gif = d.gif.then(|| Arc::new(bytes));
@@ -475,7 +485,16 @@ impl ImageCache {
 
     /// Whether `src`'s bytes are already in the disk cache (no fetch needed).
     pub fn on_disk(&self, src: &ImageRef) -> bool {
-        self.disk.join(key_hash(src_key(src))).is_file()
+        self.disk_file_of(src).is_some_and(|p| p.is_file())
+    }
+
+    /// The disk cache file of the key `src` (none without a disk folder).
+    fn disk_file(&self, src: u128) -> Option<PathBuf> {
+        (!self.disk.as_os_str().is_empty()).then(|| self.disk.join(format!("{src:032x}")))
+    }
+
+    fn disk_file_of(&self, src: &ImageRef) -> Option<PathBuf> {
+        (!self.disk.as_os_str().is_empty()).then(|| self.disk.join(key_hash(src_key(src))))
     }
 
     /// The fetcher the cache loads through (the media viewer shares it).

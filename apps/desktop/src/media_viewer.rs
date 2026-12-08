@@ -133,19 +133,6 @@ fn pair(s: gpui::Size<Pixels>) -> (f32, f32) {
     (s.width.as_f32(), s.height.as_f32())
 }
 
-/// The theme colours the shared controls read, set to the viewer's dark
-/// palette, so icon buttons, hover grounds and focus rings match the window.
-fn viewer_colors(colors: &ThemeColors, t: &ParlaTokens) -> ThemeColors {
-    let mut c = *colors;
-    c.text = t.viewer_text;
-    c.text_muted = t.viewer_muted;
-    c.element_hover = t.viewer_control_hover;
-    c.border = t.viewer_border;
-    c.border_focused = t.viewer_focus;
-    c.surface_background = t.viewer_bg;
-    c
-}
-
 /// The focus ring on the dark surface.
 fn ring(t: &ParlaTokens) -> Vec<BoxShadow> {
     vec![BoxShadow {
@@ -480,7 +467,9 @@ impl MediaViewer {
         if !matches!(self.images.state(&src), Some(ViewerState::Ready(_))) {
             return;
         }
-        let path = self.images.cached_path(&src);
+        let Some(path) = self.images.cached_path(&src) else {
+            return;
+        };
         cx.spawn(async move |this, cx| {
             let bytes = cx
                 .background_executor()
@@ -572,7 +561,7 @@ impl Render for MediaViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme_colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
-        let colors = viewer_colors(&theme_colors, &tokens);
+        let colors = themes::viewer_colors(&theme_colors, &tokens);
         let l = i18n::gpui::localizer(cx);
         let this = cx.entity();
         let stage = Self::stage(window);

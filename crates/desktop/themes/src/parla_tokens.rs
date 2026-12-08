@@ -216,3 +216,17 @@ pub(crate) fn resolve(
         code_type: o.code_type.unwrap_or(status.error),
     }
 }
+
+/// The theme colours the shared controls read, set to the always-dark media
+/// viewer's palette, so icon buttons, hover grounds and focus rings drawn on
+/// the viewer ground stay visible in a light theme too.
+pub fn viewer_colors(colors: &ThemeColors, t: &ParlaTokens) -> ThemeColors {
+    let mut c = *colors;
+    c.text = t.viewer_text;
+    c.text_muted = t.viewer_muted;
+    c.element_hover = t.viewer_control_hover;
+    c.border = t.viewer_border;
+    c.border_focused = t.viewer_focus;
+    c.surface_background = t.viewer_bg;
+    c
+}

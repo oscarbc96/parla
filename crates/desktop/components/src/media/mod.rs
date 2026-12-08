@@ -24,9 +24,9 @@ pub use element::{
     image_hook, image_hook_dimmed,
 };
 pub use viewer::{
-    VIEWER_DECODE_MAX_BYTES, VIEWER_DECODE_MAX_PIXELS, VIEWER_KEEP, VIEWER_MAX_PIXELS,
-    VIEWER_MAX_PX, VIEWER_THUMBS, ViewerCache, ViewerImage, ViewerState, clipboard_image,
-    decode_viewer,
+    DecodeBounds, VIEWER_DECODE_MAX_BYTES, VIEWER_DECODE_MAX_PIXELS, VIEWER_KEEP,
+    VIEWER_MAX_PIXELS, VIEWER_MAX_PX, VIEWER_THUMBS, ViewerCache, ViewerImage, ViewerState,
+    clipboard_image, decode_viewer, decode_viewer_bounded,
 };
 
 /// Largest image fetched (10 MB).

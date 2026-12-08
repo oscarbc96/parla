@@ -7,9 +7,18 @@ use std::fmt;
 /// token never follows one (protocol section 15).
 pub const REDIRECT_MODE: &str = "error";
 
-/// How long a call may take, answer body included, before it is aborted
-/// (the desktop client's timeout; `fetch` has none).
+/// How long the server may take to answer with its headers before the call
+/// is aborted (the desktop client's timeout; `fetch` has none). The body has
+/// its own, larger bound: [`body_timeout`].
 pub const FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long reading the answer body may take once the headers are in: the
+/// plain timeout plus one second per 64 KiB of the caller's size limit, so a
+/// large download on a slow link is not cut short.
+pub fn body_timeout(max_body: Option<u64>) -> std::time::Duration {
+    let extra = max_body.unwrap_or(0) / (64 * 1024);
+    FETCH_TIMEOUT + std::time::Duration::from_secs(extra)
+}
 
 /// One call.
 #[derive(Clone, PartialEq, Eq)]
@@ -18,6 +27,9 @@ pub struct HttpRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Option<Vec<u8>>,
+    /// The most the caller reads of the answer's body: a body the server
+    /// declares larger is not read at all.
+    pub max_body: Option<u64>,
 }
 
 impl fmt::Debug for HttpRequest {
@@ -59,6 +71,17 @@ impl fmt::Display for RequestError {
     }
 }
 
+/// Whether a `Content-Length` value says the body is over `max`.
+pub fn declared_over(content_length: Option<&str>, max: Option<u64>) -> bool {
+    match (
+        content_length.and_then(|v| v.trim().parse::<u64>().ok()),
+        max,
+    ) {
+        (Some(n), Some(max)) => n > max,
+        _ => false,
+    }
+}
+
 impl HttpRequest {
     pub fn new(method: &str, url: &str) -> HttpRequest {
         HttpRequest {
@@ -66,6 +89,7 @@ impl HttpRequest {
             url: url.to_owned(),
             headers: Vec::new(),
             body: None,
+            max_body: None,
         }
     }
 

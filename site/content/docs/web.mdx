@@ -6,7 +6,7 @@ description: "Run Parla in the browser, served by your Parla Server at /app/. A 
 The web app is Parla in a browser tab. It uses the same screens, themes and
 translations as the desktop app, drawn on a canvas with WebGPU (or WebGL2 when
 WebGPU is missing). It is a **preview**: you can sign in, read your channels and send
-messages. Files and search are not in the browser yet; calls work in a basic form (below).
+messages. Search is not in the browser yet; files can be viewed and downloaded but not attached yet; calls work in a basic form (below).
 
 ## Open it
 
@@ -55,8 +55,26 @@ you see who is typing there. The people shown in the channel list and the
 conversation you have open get a presence dot, active or away. All of this
 depends on what your server supports; what it does not support is left out.
 
-The attach button, pasting images, recording clips and **Open in editor** need
-a filesystem, so the browser app leaves them out for now.
+## Files
+
+When the server supports files, image attachments show as thumbnails in the
+conversation. Click one to open the viewer: **Previous** and **Next** (or the
+left and right keys) step through the images of the conversation, **Download**
+saves the current one, and **Escape** or **Close** returns you to where you
+were. Any other file shows as a file row with a download action.
+
+A download is fetched through the server and handed to the browser as a normal
+download under the file's name. Downloads are capped at 50 MB: the declared size
+is checked first and a larger file is refused without being fetched. The browser
+buffers the whole body in memory before the cap is checked on what arrived, so a
+file whose size was not declared is only refused after it has been received.
+One download runs at a time; a second asks you to try again in a moment.
+A refused or failed download shows a notice you can dismiss, inside the viewer
+when the download started there.
+
+Attaching files is still to come. The attach button, pasting images, recording
+clips and **Open in editor** need a filesystem, so the browser app leaves them
+out for now.
 
 ## Edit, delete and react
 

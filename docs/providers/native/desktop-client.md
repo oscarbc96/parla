@@ -36,6 +36,13 @@ While you use the app (key presses, mouse moves, the window coming to the
 front) it sends the `active` frame of protocol section 10.4, at most once per
 30 seconds. Nothing runs while you do nothing.
 
+## Files
+
+With capability `files` the client sends files (the three-step upload of protocol
+section 9.2: create, `PUT` the bytes, complete) and reads them back through the
+file's own address, with the token sent to the server's host only. The browser
+app shows and downloads files with the same capability; it does not attach yet.
+
 ## Calls
 
 When the server's own media relay is on (capability `calls_relay`), joining a

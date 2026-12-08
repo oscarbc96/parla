@@ -60,3 +60,37 @@ fn response_headers_match_any_case() {
     assert_eq!(r.header("retry-after"), Some("3"));
     assert!(r.ok());
 }
+
+#[test]
+fn a_body_declared_over_the_limit_is_not_read() {
+    use native_web::request::declared_over;
+    assert!(declared_over(Some("11"), Some(10)));
+    assert!(declared_over(Some(" 99999999999 "), Some(10)));
+    assert!(!declared_over(Some("10"), Some(10)));
+    // No limit, no declared length, or a length that is not a number: read it
+    // and let the caller's own check on the bytes decide.
+    assert!(!declared_over(Some("11"), None));
+    assert!(!declared_over(None, Some(10)));
+    assert!(!declared_over(Some("many"), Some(10)));
+}
+
+#[test]
+fn the_body_deadline_grows_with_the_size_limit() {
+    use native_web::request::{FETCH_TIMEOUT, body_timeout};
+    use std::time::Duration;
+    // No limit, or a small one: the plain timeout.
+    assert_eq!(body_timeout(None), FETCH_TIMEOUT);
+    assert_eq!(body_timeout(Some(0)), FETCH_TIMEOUT);
+    assert_eq!(body_timeout(Some(64 * 1024 - 1)), FETCH_TIMEOUT);
+    // One more second per 64 KiB of limit.
+    assert_eq!(
+        body_timeout(Some(64 * 1024)),
+        FETCH_TIMEOUT + Duration::from_secs(1)
+    );
+    assert_eq!(
+        body_timeout(Some(64 * 1024 * 1024)),
+        FETCH_TIMEOUT + Duration::from_secs(1024)
+    );
+    // Never overflows.
+    assert!(body_timeout(Some(u64::MAX)) >= FETCH_TIMEOUT);
+}

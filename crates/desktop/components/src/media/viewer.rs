@@ -46,6 +46,22 @@ pub const VIEWER_DECODE_MAX_PIXELS: u64 = 50_000_000;
 /// and its BGRA conversion (at most 64 MB).
 pub const VIEWER_DECODE_MAX_BYTES: u64 = VIEWER_DECODE_MAX_PIXELS * 4;
 
+/// How much the viewer decodes in full before it refuses an image from its
+/// header: the pixels, and the bytes that decode allocates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecodeBounds {
+    pub pixels: u64,
+    pub bytes: u64,
+}
+
+impl DecodeBounds {
+    /// The desktop's bounds ([`VIEWER_DECODE_MAX_PIXELS`], [`VIEWER_DECODE_MAX_BYTES`]).
+    pub const DESKTOP: DecodeBounds = DecodeBounds {
+        pixels: VIEWER_DECODE_MAX_PIXELS,
+        bytes: VIEWER_DECODE_MAX_BYTES,
+    };
+}
+
 /// Held while an image over [`VIEWER_MAX_PIXELS`] is decoded in full.
 static LARGE_DECODE: Mutex<()> = Mutex::new(());
 
@@ -94,6 +110,7 @@ pub struct ViewerCache {
     budget: Arc<DiskBudget>,
     slots: Vec<Slot>,
     thumbs: Vec<Slot>,
+    bounds: DecodeBounds,
 }
 
 /// Decodes `bytes` for the viewer. The size is read from the header first:
@@ -103,23 +120,41 @@ pub struct ViewerCache {
 /// shown downscaled to fit [`VIEWER_MAX_PX`]; anything above is refused
 /// without decoding it.
 pub fn decode_viewer(bytes: &[u8]) -> Result<ViewerImage, MediaError> {
-    decode_viewer_with(bytes, true).map(|img| img.expect("large images allowed"))
+    decode_viewer_bounded(bytes, DecodeBounds::DESKTOP)
+}
+
+/// [`decode_viewer`] under the given bounds (a client with less memory).
+pub fn decode_viewer_bounded(
+    bytes: &[u8],
+    bounds: DecodeBounds,
+) -> Result<ViewerImage, MediaError> {
+    decode_viewer_with(bytes, true, bounds).map(|img| img.expect("large images allowed"))
 }
 
 /// [`decode_viewer`]; `None` when the image is over the normal cap and
 /// `large` is false (a preload that waits until it is the current image).
-fn decode_viewer_with(bytes: &[u8], large: bool) -> Result<Option<ViewerImage>, MediaError> {
+fn decode_viewer_with(
+    bytes: &[u8],
+    large: bool,
+    bounds: DecodeBounds,
+) -> Result<Option<ViewerImage>, MediaError> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| MediaError::Decode)?;
-    reader.limits(limits());
+    let mut lim = limits();
+    // The desktop keeps the allocation limit it always had; only a client with
+    // tighter bounds lowers it.
+    if bounds.bytes < VIEWER_DECODE_MAX_BYTES {
+        lim.max_alloc = Some(lim.max_alloc.unwrap_or(u64::MAX).min(bounds.bytes));
+    }
+    reader.limits(lim);
     let decoder = reader.into_decoder().map_err(|e| match e {
         ImageError::Limits(_) => MediaError::TooLarge,
         _ => MediaError::Decode,
     })?;
     let (w, h) = decoder.dimensions();
     let pixels = u64::from(w) * u64::from(h);
-    if pixels > VIEWER_DECODE_MAX_PIXELS || decoder.total_bytes() > VIEWER_DECODE_MAX_BYTES {
+    if pixels > bounds.pixels || decoder.total_bytes() > bounds.bytes {
         return Err(MediaError::TooLarge);
     }
     let natural = (w, h);
@@ -163,7 +198,14 @@ impl ViewerCache {
             budget,
             slots: Vec::new(),
             thumbs: Vec::new(),
+            bounds: DecodeBounds::DESKTOP,
         }
+    }
+
+    /// Decodes under `bounds` instead of the desktop's.
+    pub fn with_bounds(mut self, bounds: DecodeBounds) -> Self {
+        self.bounds = bounds;
+        self
     }
 
     /// The fetcher images load through.
@@ -219,9 +261,10 @@ impl ViewerCache {
         slot.anim.clone()
     }
 
-    /// The disk cache file of `src` (its original bytes once fetched).
-    pub fn cached_path(&self, src: &ImageRef) -> PathBuf {
-        self.disk.join(key_hash(src_key(src)))
+    /// The disk cache file of `src` (its original bytes once fetched); none
+    /// when the cache has no folder (the browser app).
+    pub fn cached_path(&self, src: &ImageRef) -> Option<PathBuf> {
+        (!self.disk.as_os_str().is_empty()).then(|| self.disk.join(key_hash(src_key(src))))
     }
 
     /// Keeps exactly `wanted` (at most [`VIEWER_KEEP`]): drops every other
@@ -276,10 +319,19 @@ impl ViewerCache {
                 anim: None,
             });
             let (fetcher, budget) = (self.fetcher.clone(), self.budget.clone());
-            let path = self.disk.join(key_hash(&key));
-            let (src, cache) = (src.clone(), cache.clone());
+            // An empty folder means no disk cache (the browser app has none).
+            let path = (!self.disk.as_os_str().is_empty()).then(|| self.disk.join(key_hash(&key)));
+            let (src, cache, bounds) = (src.clone(), cache.clone(), self.bounds);
             cx.spawn(async move |this: WeakEntity<V>, cx: &mut AsyncApp| {
-                let result = load(&*fetcher, &budget, &path, &src, kind, large, cx).await;
+                let result = load(
+                    &*fetcher,
+                    &budget,
+                    path.as_deref(),
+                    &src,
+                    (kind, large, bounds),
+                    cx,
+                )
+                .await;
                 let _ = this.update(cx, |v, cx| {
                     // Dropped while loading: keep nothing.
                     let slots = cache(v).slots_mut(kind);
@@ -339,31 +391,35 @@ impl ViewerCache {
 async fn load(
     fetcher: &dyn MediaFetcher,
     budget: &Arc<DiskBudget>,
-    path: &Path,
+    path: Option<&Path>,
     src: &ImageRef,
-    kind: Kind,
-    large: bool,
+    (kind, large, bounds): (Kind, bool, DecodeBounds),
     cx: &mut AsyncApp,
 ) -> Result<Option<ViewerImage>, MediaError> {
     let bg = cx.background_executor().clone();
-    let p = path.to_path_buf();
-    let cached = bg.spawn(async move { std::fs::read(p).ok() }).await;
+    let cached = match path {
+        Some(p) => {
+            let p = p.to_path_buf();
+            bg.spawn(async move { std::fs::read(p).ok() }).await
+        }
+        None => None,
+    };
     let (bytes, from_disk) = match cached {
         Some(b) => (b, true),
         None => (fetcher.fetch(src, MAX_IMAGE_BYTES).await?, false),
     };
-    let (p, budget) = (path.to_path_buf(), budget.clone());
+    let (p, budget) = (path.map(Path::to_path_buf), budget.clone());
     bg.spawn(async move {
-        if !from_disk {
+        if !from_disk && let Some(p) = &p {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            if super::cache::write_atomic(&p, &bytes).is_ok() {
+            if super::cache::write_atomic(p, &bytes).is_ok() {
                 budget.record(bytes.len() as u64);
             }
         }
         let r = match kind {
-            Kind::Full => decode_viewer_with(&bytes, large),
+            Kind::Full => decode_viewer_with(&bytes, large, bounds),
             Kind::Thumb => decode(&bytes, THUMB_PX.0, THUMB_PX.1).map(|d| {
                 let s = d.image.size(0);
                 Some(ViewerImage {
@@ -373,8 +429,11 @@ async fn load(
                 })
             }),
         };
-        if matches!(r, Err(MediaError::Decode)) && from_disk {
-            let _ = std::fs::remove_file(&p);
+        if matches!(r, Err(MediaError::Decode))
+            && from_disk
+            && let Some(p) = &p
+        {
+            let _ = std::fs::remove_file(p);
         }
         // A GIF shown at full size keeps its bytes: the viewer plays it.
         let gif = matches!(kind, Kind::Full)

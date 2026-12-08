@@ -20,11 +20,13 @@ use crate::session::{SessionEvent, WebSession};
 use crate::settings_panel::{SettingsPanel, SettingsPanelEvent};
 
 mod call;
+mod files;
 mod message_actions;
 mod pane;
 mod switcher;
 mod threads;
 
+pub use files::FileViewer;
 use message_actions::DeleteConfirm;
 use pane::Pane;
 use switcher::Switcher;
@@ -87,6 +89,12 @@ pub struct Shell {
     switcher: Switcher,
     /// Keeps Escape reaching the window while a slot is open.
     focus: FocusHandle,
+    /// The image viewer in the overlay slot, while it is open.
+    viewer: Option<Entity<FileViewer>>,
+    viewer_sub: Option<Subscription>,
+    /// The window this shell is drawn in, known from its first draw: what a
+    /// session change needs to open or close a view that moves focus.
+    window: Option<gpui::AnyWindowHandle>,
     /// The settings panel, while it is open.
     settings: Option<(Entity<SettingsPanel>, Subscription)>,
     /// The Settings button: the keyboard focus goes back to it when the panel closes.
@@ -109,6 +117,10 @@ impl Shell {
             this.leave_message_address(cx);
             this.sync_pane(window, cx);
             this.sync_call_bar(cx);
+            // A click on an image asked for the viewer: open it here, not in a draw.
+            if this.session.read(cx).media_requested() {
+                this.with_window(cx, |s, window, cx| s.take_viewer_request(window, cx));
+            }
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
@@ -158,6 +170,9 @@ impl Shell {
             delete: None,
             switcher: Switcher::default(),
             focus,
+            viewer: None,
+            viewer_sub: None,
+            window: None,
             settings: None,
             settings_button: cx.focus_handle().tab_stop(true),
             _subs: vec![seen, picked, search],
@@ -180,6 +195,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.drop_viewer(cx);
         match view {
             Some((v, focus)) => {
                 if self.overlay.is_none() {
@@ -240,6 +256,9 @@ impl Shell {
         if self.settings.is_some() {
             return;
         }
+        if self.viewer.is_some() {
+            self.set_overlay(None, window, cx);
+        }
         let panel = cx.new(SettingsPanel::new);
         let sub = cx.subscribe_in(
             &panel,
@@ -265,9 +284,33 @@ impl Shell {
         }
     }
 
+    /// Runs `f` with the window once the current update is over (a session
+    /// change has no window of its own). Nothing happens before the first draw.
+    fn with_window(
+        &self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) {
+        let Some(handle) = self.window else {
+            return;
+        };
+        let shell = cx.entity();
+        cx.defer(move |cx| {
+            handle
+                .update(cx, |_, window, cx| {
+                    shell.update(cx, |s, cx| f(s, window, cx))
+                })
+                .ok();
+        });
+    }
+
     /// Escape closes the overlay first, then the side panel; with neither
     /// open it is not ours.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.viewer.is_some() {
+            self.close_viewer(window, cx);
+            return true;
+        }
         if self.delete.is_some() {
             self.close_delete(false, window, cx);
             return true;
@@ -456,6 +499,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window.get_or_insert_with(|| window.window_handle());
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);

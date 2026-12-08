@@ -691,7 +691,7 @@ impl ChatProvider for NativeProvider {
     fn fetch(&self, url: &RemoteUrl, max: u64) -> BoxFuture<'_, Result<Vec<u8>, ProviderError>> {
         let url = url.clone();
         Box::pin(crate::send::sendable(async move {
-            let resp = self.api.get_own(&url.0).await?;
+            let resp = self.api.get_own(&url.0, Some(max)).await?;
             read_limited(resp, max).await
         }))
     }
@@ -713,7 +713,7 @@ impl ChatProvider for NativeProvider {
         #[cfg(feature = "desktop")]
         Box::pin(crate::send::sendable(async move {
             use tokio::io::AsyncWriteExt;
-            let mut resp = self.api.get_own(&url.0).await?;
+            let mut resp = self.api.get_own(&url.0, None).await?;
             let io = |e: std::io::Error| ProviderError::Other(e.to_string());
             let mut f = tokio::fs::File::create(&dest).await.map_err(io)?;
             let mut n = 0u64;
@@ -1646,15 +1646,13 @@ async fn read_upload_file(_path: &std::path::Path) -> Result<Vec<u8>, ProviderEr
     Err(ProviderError::Unsupported)
 }
 
-const TOO_LARGE: &str = "the file is larger than allowed";
-
 /// The body of `resp`, refused as soon as it is over `max` bytes: by its
 /// length header, else piece by piece as it arrives. One loop for every
 /// target; the browser transport hands the body over whole as one piece, so
 /// there the check follows the transport's own read.
 async fn read_limited(mut resp: crate::http::Response, max: u64) -> Result<Vec<u8>, ProviderError> {
     if resp.content_length().is_some_and(|n| n > max) {
-        return Err(ProviderError::Other(TOO_LARGE.into()));
+        return Err(ProviderError::TooLarge);
     }
     let mut out = Vec::new();
     while let Some(chunk) = resp
@@ -1663,9 +1661,15 @@ async fn read_limited(mut resp: crate::http::Response, max: u64) -> Result<Vec<u
         .map_err(|e| ProviderError::Network(e.to_string()))?
     {
         if out.len() as u64 + chunk.len() as u64 > max {
-            return Err(ProviderError::Other(TOO_LARGE.into()));
+            return Err(ProviderError::TooLarge);
         }
-        out.extend_from_slice(&chunk);
+        if out.is_empty() {
+            // The first piece (the whole body, for a buffered answer) is
+            // taken as it is, not copied.
+            out = chunk;
+        } else {
+            out.extend_from_slice(&chunk);
+        }
     }
     Ok(out)
 }

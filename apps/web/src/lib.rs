@@ -14,6 +14,7 @@ mod callback;
 mod config;
 pub mod device_store;
 pub mod dom;
+pub mod download;
 mod root;
 mod route;
 mod session;
@@ -39,7 +40,7 @@ pub use root::{Resume, RootEvent, Started, Starter, WebRoot};
 pub use route::Route;
 pub use session::{SessionEvent, THREAD_DRAFTS_MAX, WebSession};
 pub use settings_panel::{SettingsPanel, SettingsPanelEvent};
-pub use shell::{MAIN_LANDMARK, SIDEBAR_LANDMARK, Shell, ShellEvent};
+pub use shell::{FileViewer, MAIN_LANDMARK, SIDEBAR_LANDMARK, Shell, ShellEvent};
 
 /// The `web` message catalog, for `i18n::gpui::add_catalog`.
 pub fn catalog() -> &'static i18n::Catalog {

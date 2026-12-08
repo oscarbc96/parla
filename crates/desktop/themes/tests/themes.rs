@@ -590,3 +590,19 @@ fn info_tokens_fall_back_to_the_status_info_colours(cx: &mut TestAppContext) {
 fn hex(text: &str) -> gpui::Hsla {
     themes::parse_color(text).unwrap()
 }
+
+#[gpui::test]
+fn viewer_colors_put_the_dark_viewer_palette_in_the_shared_controls(cx: &mut TestAppContext) {
+    setup(cx);
+    let theme = cx.update(|cx| cx.theme().clone());
+    let t = parla_tokens(&theme);
+    let c = themes::viewer_colors(theme.colors(), &t);
+    assert_eq!(c.text, t.viewer_text);
+    assert_eq!(c.text_muted, t.viewer_muted);
+    assert_eq!(c.element_hover, t.viewer_control_hover);
+    assert_eq!(c.border, t.viewer_border);
+    assert_eq!(c.border_focused, t.viewer_focus);
+    assert_eq!(c.surface_background, t.viewer_bg);
+    // Everything else is the theme's own.
+    assert_eq!(c.background, theme.colors().background);
+}

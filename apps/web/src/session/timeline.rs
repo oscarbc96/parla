@@ -61,6 +61,19 @@ impl TimelineSource for WebSession {
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
         self.state.conversations.get(id)
     }
+    fn download(&mut self, file: &domain::FileRef, cx: &mut App) {
+        let file = file.clone();
+        self.defer_to(cx, move |s, cx| s.save_file(&file, cx));
+    }
+    fn open_media(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.request_media(gallery, cx));
+    }
+    fn file_notice(&self) -> Option<components::FileNotice> {
+        WebSession::file_notice(self)
+    }
+    fn dismiss_file_notice(&mut self, cx: &mut App) {
+        self.defer_to(cx, |s, cx| s.dismiss_notice(cx));
+    }
     fn workspace_state(&self) -> Option<&WorkspaceState> {
         Some(&self.state)
     }
