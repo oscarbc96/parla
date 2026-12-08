@@ -853,25 +853,9 @@ impl WorkspaceSession {
         let want_drafts = drafts;
         self.run(
             cx,
-            async move {
-                let conversations = st.conversations(&ws).await.unwrap_or_default();
-                let members = st.members(&ws).await.unwrap_or_default();
-                let latest = st.latest_all(&ws).await.unwrap_or_default();
-                let conversation = latest
-                    .iter()
-                    .max_by(|a, b| a.1.cmp(b.1))
-                    .map(|(c, _)| c.clone());
-                let mut messages = match &conversation {
-                    Some(c) => st
-                        .messages_before(&ws, c, None, window)
-                        .await
-                        .unwrap_or_default(),
-                    None => Vec::new(),
-                };
-                messages.reverse();
-                let drafts = st.drafts(&ws).await.ok();
-                let groups = st.user_groups(&ws).await.unwrap_or_default();
-                (
+            async move { ::effects::cache::load(st.as_ref(), &ws, window, true).await },
+            move |s, cache, cx| {
+                let ::effects::cache::Cache {
                     conversations,
                     members,
                     conversation,
@@ -879,11 +863,7 @@ impl WorkspaceSession {
                     drafts,
                     groups,
                     latest,
-                )
-            },
-            move |s,
-                  (conversations, members, conversation, messages, drafts, groups, latest),
-                  cx| {
+                } = cache;
                 // What was stored before this connection wrote anything: the
                 // first sync starts there even when a conversation is opened
                 // (and its newest page stored) while the bootstrap runs.

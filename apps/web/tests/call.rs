@@ -475,7 +475,7 @@ fn an_ended_session_tells_only_the_port(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
     report(&rig, cx, CallReport::Connected);
-    rig.session.update(cx, |s, cx| s.session_gone(cx));
+    drop(rig.session.update(cx, |s, cx| s.session_gone(cx)));
     cx.run_until_parked();
     assert_eq!(left(&rig), vec!["c1".to_string()]);
     assert_eq!(provider_left(&rig), 0);
@@ -1439,7 +1439,7 @@ fn teardown_forgets_the_guest_link(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_gone_session_forgets_the_guest_link(cx: &mut TestAppContext) {
     let (rig, cx) = with_link(cx);
-    rig.session.update(cx, |s, cx| s.session_gone(cx));
+    drop(rig.session.update(cx, |s, cx| s.session_gone(cx)));
     cx.run_until_parked();
     assert_link_gone(&rig, cx);
 }

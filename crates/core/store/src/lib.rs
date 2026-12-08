@@ -305,4 +305,16 @@ pub trait Store: Send + Sync + 'static {
     /// Removes everything stored for one workspace (sign-out). Starts when
     /// called, like every method here.
     fn wipe(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>>;
+    /// Drops the stored messages of one workspace older than `cutoff`, in
+    /// every conversation (one at the cutoff stays); drafts, the outbox and
+    /// everything that is not a message are kept. A host that keeps its cache
+    /// small this way calls it once, at open. The default does nothing: a
+    /// store with its own retention (SQLite) does not need it.
+    fn prune_messages(
+        &self,
+        _ws: &WorkspaceKey,
+        _cutoff: &MessageTs,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(async { Ok(()) })
+    }
 }

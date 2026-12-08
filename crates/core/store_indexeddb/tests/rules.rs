@@ -362,3 +362,49 @@ async fn a_timestamp_beyond_i64_seconds_sorts_as_the_domain_orders_it() {
     drop(s);
     IdbStore::delete_database(&name).await.unwrap();
 }
+
+#[wasm_bindgen_test]
+async fn prune_drops_old_messages_in_every_conversation_and_keeps_the_rest() {
+    let name = unique_name("prune");
+    let s = IdbStore::open(&name, Arc::new(domain::NoExtCodec))
+        .await
+        .unwrap();
+    let w = ws();
+    let other = WorkspaceKey::new("fake", "w2");
+    for (w, conv, ts, text) in [
+        (&w, "c1", "5.000001", "old"),
+        (&w, "c1", "10.000000", "edge"),
+        (&w, "c1", "20.000001", "new"),
+        (&w, "c2", "7.000001", "old two"),
+        (&other, "c1", "5.000001", "other old"),
+    ] {
+        s.apply(
+            w,
+            PersistOp::Messages {
+                conversation: ConversationId(Arc::from(conv)),
+                messages: vec![message(conv, ts, text)],
+            },
+        )
+        .await
+        .unwrap();
+    }
+    s.prune_messages(&w, &MessageTs(Arc::from("10.000000")))
+        .await
+        .unwrap();
+    let texts = |w: WorkspaceKey, c: &'static str| {
+        let s = &s;
+        async move {
+            s.messages_before(&w, &ConversationId(Arc::from(c)), None, 10)
+                .await
+                .unwrap()
+                .iter()
+                .map(|m| m.text.to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(texts(ws(), "c1").await, ["new", "edge"]);
+    assert!(texts(ws(), "c2").await.is_empty());
+    assert_eq!(texts(other, "c1").await, ["other old"]);
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}

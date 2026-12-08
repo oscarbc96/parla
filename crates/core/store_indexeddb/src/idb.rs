@@ -775,11 +775,13 @@ pub async fn delete(name: &str) -> Result<(), StoreError> {
 
 /// [`delete`] for a caller that must mark the delete before its first poll
 /// (`spawn_local` runs it later, and an open asked meanwhile must wait).
-pub fn delete_detached(name: &str) {
+pub fn delete_detached(name: &str, on_error: impl FnOnce(StoreError) + 'static) {
     let mark = DeleteMark::new(name);
     let name = name.to_string();
     wasm_bindgen_futures::spawn_local(async move {
-        let _ = delete_marked(&name, mark).await;
+        if let Err(e) = delete_marked(&name, mark).await {
+            on_error(e);
+        }
     });
 }
 

@@ -45,8 +45,9 @@ la connexió, una vegada, mai dues. Si el servidor el rebutja, el missatge es
 marca com a fallit i ofereix **Torna-ho a provar** i **Elimina**.
 
 El que has escrit i no has enviat es conserva en obrir una altra conversa i
-torna quan hi tornes. Els esborranys viuen només a aquesta pàgina per ara: en
-recarregar es perden, i **Tanca la sessió** els esborra.
+torna quan hi tornes, també després de recarregar. El que hi ha al quadre de
+redacció de la conversa oberta en recarregar o tancar la pestanya no es conserva
+(mira [En aquest dispositiu](#en-aquest-dispositiu)).
 
 Una conversa que llegeixes es marca com a llegida per tu, i els comptadors de no
 llegits de la llista de canals coincideixen amb els de l'aplicació d'escriptori.
@@ -129,6 +130,37 @@ trucada diu quan l'enllaç és a punt o copiat. Continua dient copiat fins que
 acaba la trucada, i pots triar el botó una altra vegada per copiar de nou. Si el
 servidor ho rebutja, la trucada continua. Sense seminaris web al servidor
 no apareix Inicia un seminari web.
+
+## En aquest dispositiu
+
+El navegador desa una còpia de la teva llista de converses, de les persones que
+hi ha, dels missatges que llegeixes, dels missatges sense enviar i dels
+esborranys a la seva pròpia base de dades (IndexedDB), una per compte a cada
+servidor. La propera vegada que obris l'aplicació mostra a l'instant la llista
+de converses i les persones d'aquesta còpia mentre contacta amb el servidor; els
+missatges d'una conversa es continuen carregant des del servidor en obrir-la. El
+servidor continua sent la font de veritat. Els missatges de més de 30 dies
+s'esborren de la còpia cada vegada que arrenca l'aplicació; els missatges sense
+enviar i els esborranys es conserven.
+
+Aquesta còpia **encara no està xifrada**: qui pugui fer servir aquest perfil del
+navegador la pot llegir. En un ordinador compartit, fes servir una finestra
+privada: els navegadors actuals conserven la còpia només fins que es tanca la
+finestra privada. La còpia s'esborra en seleccionar **Tanca la sessió**, quan el
+servidor acaba la teva sessió i quan obris l'aplicació i la sessió ha caducat.
+Tancar la sessió, o una sessió acabada, en una pestanya esborra la còpia de
+totes les pestanyes d'aquest compte en aquest navegador: les altres pestanyes
+obertes continuen funcionant, però deixen de desar esborranys i missatges sense
+enviar fins que les tornis a carregar. Tancar la pestanya sense tancar la sessió
+deixa la còpia al dispositiu. Per esborrar-la llavors, torna a iniciar la sessió
+i selecciona **Tanca la sessió**, o esborra les dades d'aquest lloc a la
+configuració del navegador.
+
+Si el navegador es nega a desar dades (emmagatzematge desactivat o bloquejat, o
+un navegador que no ho permet en una finestra privada), l'aplicació funciona
+sense còpia i ho desa tot a la memòria: no es conserva res en tancar la
+pestanya, i els missatges sense enviar i els esborranys no sobreviuen a una
+recàrrega.
 
 ## Configuració
 

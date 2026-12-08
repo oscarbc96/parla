@@ -8113,6 +8113,7 @@ dependencies = [
  "serde_json",
  "settings",
  "store",
+ "store_indexeddb",
  "themes",
  "tokio",
  "url",

@@ -44,8 +44,9 @@ vuelve la conexión, una vez, nunca dos. Si el servidor lo rechaza, el mensaje
 se marca como fallido y ofrece **Reintentar** y **Eliminar**.
 
 Lo que escribiste y no enviaste se conserva al abrir otra conversación y vuelve
-cuando regresas a ella. Los borradores viven solo en esta página por ahora: al
-recargar se pierden, y **Cerrar sesión** los borra.
+cuando regresas a ella, también tras recargar. Lo que hay en el cuadro de
+redacción de la conversación abierta al recargar o cerrar la pestaña no se
+conserva (mira [En este dispositivo](#en-este-dispositivo)).
 
 Una conversación que lees se marca como leída por ti, y los contadores de no
 leídos de la lista de canales coinciden con los de la app de escritorio. Mientras
@@ -130,6 +131,36 @@ copiado. Sigue diciendo copiado hasta que termina la llamada, y puedes elegir el
 botón otra vez para copiar de nuevo. Si el servidor lo rechaza, la llamada
 sigue. Sin seminarios web
 en el servidor no aparece Iniciar un seminario web.
+
+## En este dispositivo
+
+El navegador guarda una copia de tu lista de conversaciones, de las personas que
+hay en ellas, de los mensajes que lees, de los mensajes sin enviar y de los
+borradores en su propia base de datos (IndexedDB), una por cuenta en cada
+servidor. La próxima vez que abras la app muestra al instante la lista de
+conversaciones y las personas de esa copia mientras contacta con el servidor;
+los mensajes de una conversación se siguen cargando desde el servidor al
+abrirla. El servidor sigue siendo la fuente de verdad. Los mensajes de más de 30
+días se borran de la copia cada vez que arranca la app; los mensajes sin enviar
+y los borradores se conservan.
+
+Esta copia **aún no está cifrada**: quien pueda usar este perfil del navegador
+puede leerla. En un ordenador compartido, usa una ventana privada: los
+navegadores actuales conservan la copia solo hasta que se cierra la ventana
+privada. La copia se borra al seleccionar **Cerrar sesión**, cuando el servidor
+termina tu sesión y cuando abres la app y tu sesión ha caducado. Cerrar sesión,
+o una sesión terminada, en una pestaña borra la copia de todas las pestañas de
+esa cuenta en este navegador: las demás pestañas abiertas siguen funcionando,
+pero dejan de guardar borradores y mensajes sin enviar hasta que las recargues.
+Cerrar la pestaña sin cerrar sesión deja la copia en el dispositivo. Para
+borrarla entonces, inicia sesión de nuevo y selecciona **Cerrar sesión**, o
+borra los datos de este sitio en los ajustes del navegador.
+
+Si el navegador se niega a guardar datos (almacenamiento desactivado o
+bloqueado, o un navegador que no lo permite en una ventana privada), la app
+funciona sin copia y lo guarda todo en memoria: nada se conserva al cerrar la
+pestaña, y los mensajes sin enviar y los borradores no sobreviven a una
+recarga.
 
 ## Ajustes
 

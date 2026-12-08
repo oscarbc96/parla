@@ -152,6 +152,29 @@ async fn guard_a_delete_still_answers_blocked_for_a_connection_held_open_while_a
 }
 
 #[wasm_bindgen_test]
+async fn a_detached_delete_the_browser_blocks_reports_the_error() {
+    let name = unique_name("detached-blocked");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    let factory: web_sys::IdbFactory = js_sys::Reflect::get(&js_sys::global(), &"indexedDB".into())
+        .unwrap()
+        .unchecked_into();
+    let held: web_sys::IdbDatabase = request(Ok(factory.open(&name).unwrap().into()))
+        .unwrap()
+        .await
+        .unwrap()
+        .unchecked_into();
+    drop(s);
+    let (tx, rx) = futures::channel::oneshot::channel();
+    IdbStore::delete_database_detached_or(&name, move |e| {
+        tx.send(e).ok();
+    });
+    let err = rx.await.expect("the delete reported");
+    assert!(is_blocked(&err), "{err:?}");
+    held.close();
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
 async fn an_open_right_after_a_detached_delete_keeps_the_new_store() {
     let w = WorkspaceKey::new("fake", "w1");
     for i in 0..10 {
@@ -174,4 +197,56 @@ async fn an_open_right_after_a_detached_delete_keeps_the_new_store() {
         drop(s);
         IdbStore::delete_database(&name).await.unwrap();
     }
+}
+
+/// The browser app's sign-out: wipe the workspace, drop the store, delete the
+/// database without waiting. What the next open sees is an empty database.
+#[wasm_bindgen_test]
+async fn guard_sign_out_leaves_nothing_on_the_device() {
+    let w = WorkspaceKey::new("fake", "w1");
+    let name = unique_name("sign-out");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&w, batch(5)).await.unwrap();
+    s.wipe(&w).await.unwrap();
+    drop(s);
+    IdbStore::delete_database_detached(&name);
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    let got = s
+        .messages_before(&w, &ConversationId(Arc::from("c1")), None, 10)
+        .await
+        .unwrap();
+    assert!(got.is_empty());
+    assert!(s.conversations(&w).await.unwrap().is_empty());
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+/// The database goes while the store is still alive (the root erases by name
+/// whenever the session ends): later operations answer closed, never hang or
+/// resurrect the data, and a reopen is empty.
+#[wasm_bindgen_test]
+async fn a_delete_while_the_store_is_alive_closes_it_and_a_reopen_is_empty() {
+    let w = WorkspaceKey::new("fake", "w1");
+    let name = unique_name("alive-delete");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(&w, batch(5)).await.unwrap();
+    IdbStore::delete_database(&name).await.unwrap();
+    let c1 = ConversationId(Arc::from("c1"));
+    let err = s
+        .messages_before(&w, &c1, None, 10)
+        .await
+        .expect_err("closed");
+    assert!(matches!(err, store::StoreError::Closed), "{err:?}");
+    let err = s.apply(&w, batch(1)).await.expect_err("closed");
+    assert!(matches!(err, store::StoreError::Closed), "{err:?}");
+    drop(s);
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    assert!(
+        s.messages_before(&w, &c1, None, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
 }

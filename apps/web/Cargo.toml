@@ -57,6 +57,7 @@ zeroize.workspace = true
 # `mise run web:build` installs.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 a11y_dom = { path = "../../crates/desktop/a11y_dom" }
+store_indexeddb = { path = "../../crates/core/store_indexeddb" }
 gpui_platform.workspace = true
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "=0.4.80"

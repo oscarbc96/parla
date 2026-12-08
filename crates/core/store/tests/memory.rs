@@ -209,3 +209,28 @@ fn outbox_ties_and_drafts_are_ordered_like_sqlite() {
     assert_eq!(order[3], ("B".to_string(), None));
     assert!(order[1].1 < order[2].1);
 }
+
+#[test]
+fn prune_drops_messages_older_than_the_cutoff_and_keeps_the_rest() {
+    let s = MemoryStore::default();
+    let (a, b) = (ws("w1"), ws("w2"));
+    let (c1, c2) = (cid(), ConversationId("C2".into()));
+    for w in [&a, &b] {
+        put(&s, w, &c1, vec![msg(&c1, 5, "old"), msg(&c1, 10, "edge")]);
+        put(&s, w, &c1, vec![msg(&c1, 20, "new")]);
+    }
+    put(&s, &a, &c2, vec![msg(&c2, 7, "old two")]);
+    block_on(s.prune_messages(&a, &ts(10))).unwrap();
+    let texts = |w: &WorkspaceKey, c: &ConversationId| -> Vec<String> {
+        block_on(s.messages_before(w, c, None, 10))
+            .unwrap()
+            .iter()
+            .map(|m| m.text.to_string())
+            .collect()
+    };
+    // Newest first; the message at the cutoff stays.
+    assert_eq!(texts(&a, &c1), ["new", "edge"]);
+    assert!(texts(&a, &c2).is_empty());
+    // Another workspace is not touched.
+    assert_eq!(texts(&b, &c1), ["new", "edge", "old"]);
+}

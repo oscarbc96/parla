@@ -1,5 +1,6 @@
 //! One integration binary: every test file is a `mod` here.
 
+mod cache;
 mod runner;
 mod window;
 mod writer;

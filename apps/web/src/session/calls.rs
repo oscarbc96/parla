@@ -301,10 +301,19 @@ impl WebSession {
     }
 
     /// The server ended the session: its tokens are dead, so only the port is
-    /// told.
-    pub fn session_gone(&mut self, cx: &mut Context<Self>) {
+    /// told (the provider is not). What the store kept is closed and wiped as at
+    /// sign-out; the returned future settles once it is.
+    pub fn session_gone(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> futures::future::BoxFuture<'static, ()> {
         self.thread_drafts.clear();
         self.leave_call_quietly(cx);
+        let wiped = self.forget_kept();
+        async move {
+            let _ = wiped.await;
+        }
+        .boxed()
     }
 
     fn leave_call_quietly(&mut self, cx: &mut Context<Self>) {

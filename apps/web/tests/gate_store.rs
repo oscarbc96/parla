@@ -2,6 +2,7 @@
 //! like a browser database that answers late.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use domain::{
@@ -17,17 +18,35 @@ type R<'a, T> = BoxFuture<'a, Result<T, StoreError>>;
 
 pub struct GateStore {
     pub inner: MemoryStore,
+    /// Reads of message rows so far (`messages_before` and `latest_all`).
+    message_reads: AtomicUsize,
+    /// Whether `prune_messages` never answers.
+    prune_hangs: AtomicBool,
     drafts_gate: Mutex<Option<oneshot::Receiver<()>>>,
     outbox_gate: Mutex<Option<oneshot::Receiver<()>>>,
+    conversations_gate: Mutex<Option<oneshot::Receiver<()>>>,
 }
 
 impl GateStore {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: MemoryStore::default(),
+            message_reads: AtomicUsize::new(0),
+            prune_hangs: AtomicBool::new(false),
             drafts_gate: Mutex::new(None),
             outbox_gate: Mutex::new(None),
+            conversations_gate: Mutex::new(None),
         })
+    }
+
+    /// The prune of old messages never answers (a slow browser database).
+    pub fn hang_prune(&self) {
+        self.prune_hangs.store(true, Ordering::SeqCst);
+    }
+
+    /// How many message reads the store has seen.
+    pub fn message_reads(&self) -> usize {
+        self.message_reads.load(Ordering::SeqCst)
     }
 
     /// The next read of the drafts answers only once the sender fires; what
@@ -35,6 +54,14 @@ impl GateStore {
     pub fn hold_drafts(&self) -> oneshot::Sender<()> {
         let (tx, rx) = oneshot::channel();
         *self.drafts_gate.lock().unwrap() = Some(rx);
+        tx
+    }
+
+    /// The same for the next read of the conversations (the first one the
+    /// cache read makes).
+    pub fn hold_conversations(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        *self.conversations_gate.lock().unwrap() = Some(rx);
         tx
     }
 
@@ -51,7 +78,16 @@ impl Store for GateStore {
         self.inner.apply(ws, op)
     }
     fn conversations(&self, ws: &WorkspaceKey) -> R<'_, Vec<Conversation>> {
-        self.inner.conversations(ws)
+        let (gate, snapshot) = (
+            self.conversations_gate.lock().unwrap().take(),
+            self.inner.conversations(ws),
+        );
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            snapshot.await
+        })
     }
     fn members(&self, ws: &WorkspaceKey) -> R<'_, Vec<Member>> {
         self.inner.members(ws)
@@ -63,6 +99,7 @@ impl Store for GateStore {
         before: Option<MessageTs>,
         limit: usize,
     ) -> R<'_, Vec<Message>> {
+        self.message_reads.fetch_add(1, Ordering::SeqCst);
         self.inner.messages_before(ws, c, before, limit)
     }
     fn message(
@@ -86,6 +123,7 @@ impl Store for GateStore {
         self.inner.thread(ws, c, root, limit)
     }
     fn latest_all(&self, ws: &WorkspaceKey) -> R<'_, HashMap<ConversationId, MessageTs>> {
+        self.message_reads.fetch_add(1, Ordering::SeqCst);
         self.inner.latest_all(ws)
     }
     fn gaps(&self, ws: &WorkspaceKey, c: &ConversationId) -> R<'_, Vec<Gap>> {
@@ -211,5 +249,11 @@ impl Store for GateStore {
     }
     fn wipe(&self, ws: &WorkspaceKey) -> R<'_, ()> {
         self.inner.wipe(ws)
+    }
+    fn prune_messages(&self, ws: &WorkspaceKey, cutoff: &MessageTs) -> R<'_, ()> {
+        if self.prune_hangs.load(Ordering::SeqCst) {
+            return Box::pin(std::future::pending());
+        }
+        self.inner.prune_messages(ws, cutoff)
     }
 }

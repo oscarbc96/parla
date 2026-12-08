@@ -2,7 +2,7 @@ use components::onboarding::OnboardingStep;
 use gpui::TestAppContext;
 use parla_web::{BootConfig, WebRoot};
 
-use crate::support::{fake, flow, starter};
+use crate::support::{fake, flow, no_eraser, starter};
 
 fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -26,6 +26,7 @@ fn embedded_starts_on_the_welcome_screen_for_its_server(cx: &mut TestAppContext)
             config,
             flow(Default::default()),
             starter(Ok(fake())),
+            no_eraser(),
             window,
             cx,
         )
@@ -45,6 +46,7 @@ fn the_site_asks_for_a_server_address(cx: &mut TestAppContext) {
             config,
             flow(Default::default()),
             starter(Ok(fake())),
+            no_eraser(),
             window,
             cx,
         )

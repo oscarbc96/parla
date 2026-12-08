@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use domain::ChatProvider;
 
+use crate::device_store;
 use crate::dom::LocalStorage;
 use crate::settings_state::SettingsState;
 use crate::web_settings::settings_changed;
@@ -89,10 +90,19 @@ async fn run() -> Result<(), JsValue> {
         // it answered is over either way, so its verifier goes.
         flow.clear_pending();
     }
+    // Removing a database by name needs no open store: the root asks it
+    // whenever a session ends.
+    let eraser: device_store::Eraser = Rc::new(|name| {
+        // The name holds the workspace, server and user: not logged.
+        store_indexeddb::IdbStore::delete_database_detached_or(name, |e| {
+            log::warn!("could not remove the device database: {e}");
+        })
+    });
     let starter: Starter = {
         let flow = flow.clone();
         Rc::new(move |ws, cx| {
             let flow = flow.clone();
+            let executor = cx.background_executor().clone();
             cx.spawn(async move |_| {
                 let provider = flow.start(&ws, native_web::transport()).await?;
                 let provider = provider as Arc<dyn ChatProvider>;
@@ -100,12 +110,43 @@ async fn run() -> Result<(), JsValue> {
                 // join: installing the port costs nothing until then.
                 let port: crate::call::SharedPort =
                     Rc::new(crate::call_module::ModulePort::new(provider.clone()));
+                // The browser's own database; memory when it refuses it, takes
+                // too long, or the tab holds no row naming it. The app starts
+                // either way.
+                let (store, _) = match device_store::database_for(&flow.accounts(), &ws) {
+                    Some(name) => {
+                        let opener = async move {
+                            store_indexeddb::IdbStore::open(&name, native::codec())
+                                .await
+                                .map(|s| Arc::new(s) as Arc<dyn store::Store>)
+                        };
+                        let timeout = executor.timer(device_store::OPEN_TIMEOUT);
+                        let (store, kept) = device_store::open_store(opener, timeout, |e| {
+                            store_indexeddb::is_unavailable(e) || store_indexeddb::is_blocked(e)
+                        })
+                        .await;
+                        if kept == device_store::Kept::Device {
+                            // After the open and detached: a slow prune costs
+                            // space, never the copy.
+                            let now = web_time::SystemTime::now()
+                                .duration_since(web_time::UNIX_EPOCH)
+                                .map_or(0, |d| d.as_secs());
+                            executor
+                                .spawn(device_store::prune_old(store.clone(), ws.clone(), now))
+                                .detach();
+                        }
+                        (store, kept)
+                    }
+                    None => (
+                        Arc::new(store::MemoryStore::default()) as Arc<dyn store::Store>,
+                        device_store::Kept::Memory,
+                    ),
+                };
                 Ok(Started {
                     provider,
                     encoder: native::encoder(),
                     port: Some(port),
-                    // Memory for now: the browser's own database plugs in here.
-                    store: Arc::new(store::MemoryStore::default()),
+                    store,
                 })
             })
         })
@@ -176,7 +217,7 @@ async fn run() -> Result<(), JsValue> {
                 })
                 .detach();
             SettingsState::follow_appearance(cx, window.appearance());
-            let root = cx.new(|cx| WebRoot::new(config, flow, starter, window, cx));
+            let root = cx.new(|cx| WebRoot::new(config, flow, starter, eraser, window, cx));
             root.update(cx, |root, cx| {
                 root.set_route(initial, cx);
                 root.resume(resume, cx);

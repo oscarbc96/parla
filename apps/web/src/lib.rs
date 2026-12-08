@@ -12,6 +12,7 @@ mod call;
 pub mod call_bridge;
 mod callback;
 mod config;
+pub mod device_store;
 pub mod dom;
 mod root;
 mod route;
