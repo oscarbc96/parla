@@ -35,6 +35,8 @@ jobs:
     if: github.repository == 'oscarbc96/parla'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The app key is a secret of this environment, which admits only main.
+    environment: ci-app
     permissions:
       contents: read
     steps:

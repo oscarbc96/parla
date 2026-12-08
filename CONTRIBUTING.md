@@ -360,7 +360,8 @@ which the `github-pages` environment refuses). Because the app, not
 `GITHUB_TOKEN`, pushes the release branches, CI and the path-filtered
 workflows (including the iOS and server release workflows' `pull_request`
 runs) now run on every update of a release PR. The CI app
-(`PARLA_CI_APP_ID` variable, `PARLA_CI_APP_PRIVATE_KEY` secret) must have
+(`PARLA_CI_APP_ID` variable; `PARLA_CI_APP_PRIVATE_KEY`, a secret of the
+`ci-app` environment, which admits only `main`) must have
 Contents write and Pull requests write on the repository; only `release.yml`
 and `stamps.yml` use its key, only `release.yml` may ask for pull requests, and
 `scripts/repo-config.test.ts` ("app token scoping") enforces that.

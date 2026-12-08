@@ -94,7 +94,7 @@ The browser app (`apps/web`) is released on its own too.
   (`apps/{ios,android}/bridge.sha256`, one component each) stamps with `scripts/release-stamps.ts`
   and, for each component whose stamp changed, makes one commit through the
   GitHub API (`createCommitOnBranch`, signed by GitHub) as the CI GitHub App
-  (`PARLA_CI_APP_ID`, `PARLA_CI_APP_PRIVATE_KEY`, contents write). The commit is
+  (`PARLA_CI_APP_ID`, `PARLA_CI_APP_PRIVATE_KEY` from the `ci-app` environment, contents write). The commit is
   `type(component): summary`, where the type is the strongest among the commits
   that changed the component's inputs since the previous stamp commit the
   workflow wrote (breaking, `feat`, `fix`, `perf`, `revert`, other visible

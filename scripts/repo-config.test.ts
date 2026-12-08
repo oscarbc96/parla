@@ -841,6 +841,16 @@ describe("app token scoping", () => {
     expect(minted).toBe(2);
   });
 
+  test("a job that mints a token runs in the ci-app environment, where the key lives", () => {
+    for (const f of APP_FILES) {
+      const w = parse(f);
+      for (const { job, st } of steps(w)) {
+        if (!(st.uses ?? "").startsWith(MINT)) continue;
+        expect(w.jobs[job].environment, `${f} ${job}`).toBe("ci-app");
+      }
+    }
+  });
+
   test("only the mint step references the app private key", () => {
     for (const f of APP_FILES) {
       const w = parse(f);
