@@ -305,6 +305,8 @@ pub fn icon_button_styled_hover(
     on_activate_app(
         div()
             .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
             .flex()
             .flex_none()
             .items_center()

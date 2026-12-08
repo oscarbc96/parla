@@ -637,8 +637,6 @@ fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
             move |window, cx| on(ScreenViewerEvent::FullScreen, window, cx),
         )
         .debug_selector(|| "video-screen-full-screen".to_string())
-        .role(gpui::Role::Button)
-        .aria_label(label)
     });
     div()
         .debug_selector(|| "video-screen-controls".to_string())

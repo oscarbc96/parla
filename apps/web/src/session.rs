@@ -13,6 +13,8 @@ mod message_actions;
 mod presence;
 mod sidebar;
 mod store;
+mod threads;
+pub use threads::THREAD_DRAFTS_MAX;
 mod timeline;
 mod timers;
 mod typing;
@@ -123,6 +125,11 @@ pub struct WebSession {
     drafts_loaded: bool,
     /// Signed out: nothing is written to the store and no read of it lands.
     closed: bool,
+    /// Threads whose replies are being fetched, and those that failed.
+    replies_pending: HashSet<MessageId>,
+    replies_failed: HashSet<MessageId>,
+    /// Unsent thread replies, oldest first (bounded; see `set_thread_draft`).
+    thread_drafts: Vec<(MessageId, domain::ComposedText)>,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -135,6 +142,9 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         presence: p.presence,
         presence_watch: p.presence_watch,
         typing: p.typing,
+        threads: p.threads,
+        // Following needs the thread panel that shows it.
+        thread_follow: p.threads && p.thread_follow,
         read_state: p.read_state,
         huddles: port && p.huddles,
         relay_calls: port && p.relay_calls,
@@ -254,6 +264,9 @@ impl WebSession {
             drafts_touched: HashSet::new(),
             drafts_loaded: false,
             closed: false,
+            replies_pending: HashSet::new(),
+            replies_failed: HashSet::new(),
+            thread_drafts: Vec::new(),
         };
         this.bootstrap(cx);
         let mut events = this.provider.events();

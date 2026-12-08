@@ -56,6 +56,15 @@ impl WebSession {
                 self.watch_presence(users, cx)
             }
             Effect::Changed(domain::Changed::Conversations) => self.people_dirty = true,
+            Effect::MarkThreadRead { root, ts } if self.caps.threads => {
+                let p = self.provider.clone();
+                cx.spawn(async move |_, _| {
+                    if let Err(e) = p.mark_thread_read(&root.conversation, &root.ts, &ts).await {
+                        log::debug!("mark thread read failed: {e}");
+                    }
+                })
+                .detach();
+            }
             Effect::StartRing(r) => {
                 // One one-shot at the ring's deadline; a stop drops it.
                 let (since, wait) = (r.since, domain::RING_TIMEOUT);
@@ -95,7 +104,12 @@ impl WebSession {
             Effect::CallEdit { .. } | Effect::CallDelete { .. } | Effect::CallReact { .. } => {
                 self.run_message_effect(e, cx)
             }
-            // The rest has no view yet (persistence, threads, notifications).
+            Effect::FetchReplies { .. }
+            | Effect::CallReply { .. }
+            | Effect::Call(domain::ProviderCall::SetThreadFollowed { .. }) => {
+                self.run_thread_effect(e, cx)
+            }
+            // The rest has no view yet (persistence, notifications).
             _ => {}
         }
     }

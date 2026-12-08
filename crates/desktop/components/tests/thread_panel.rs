@@ -386,6 +386,22 @@ fn header_can_be_hidden_for_a_host_with_its_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_pop_out_button_shows_by_default_and_a_host_without_windows_hides_it(
+    cx: &mut TestAppContext,
+) {
+    let (_src, view, vcx) = panel(cx);
+    assert!(vcx.debug_bounds("thread-pop-out").is_some());
+    view.update(vcx, |p, cx| {
+        p.set_can_pop_out(false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("thread-pop-out").is_none());
+    // The rest of the header stays.
+    assert!(vcx.debug_bounds("thread-close").is_some());
+}
+
+#[gpui::test]
 fn threads_hidden_without_capability(cx: &mut TestAppContext) {
     let (view, vcx) = timeline(cx, Capabilities::default());
     assert!(

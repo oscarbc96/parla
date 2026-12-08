@@ -6,7 +6,7 @@ description: "Fes servir Parla al navegador, servit pel teu Parla Server a /app/
 L'app web és Parla en una pestanya del navegador. Fa servir les mateixes
 pantalles, temes i traduccions que l'app d'escriptori, dibuixades en un llenç
 amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: pots iniciar la sessió, llegir els teus canals i enviar
-missatges. Els fils, els fitxers i la cerca encara no són al navegador; les trucades funcionen de manera bàsica (a sota).
+missatges. Els fitxers i la cerca encara no són al navegador; les trucades funcionen de manera bàsica (a sota).
 
 ## Obre-la
 
@@ -72,6 +72,22 @@ treure-la. Triar qualsevol emoji encara no és al navegador. Si el servidor
 rebutja una edició o una eliminació, un avís ho diu i el missatge es queda com
 estava; una reacció que rebutja es desfà. Edita i Elimina només apareixen on el
 servidor ho permet.
+
+## Fils
+
+On el servidor té fils, un missatge amb respostes mostra el seu nombre de
+respostes; selecciona'l i el fil s'obre al costat de la conversa, amb el primer
+missatge i les respostes, i el seu propi quadre de missatge. En un
+missatge sense respostes, tria **Respon al fil** al seu menú. Escriu una
+resposta i prem Retorn. Si no es poden carregar les respostes, el panell ho diu
+i ofereix **Torna-ho a provar**. On el servidor permet seguir fils, la campana
+de la capçalera del fil el segueix o deixa de seguir-lo. Tanca el fil amb el
+seu botó de tancar o amb Escape, i el teclat torna al quadre de missatge de la
+conversa. Canviar de conversa el tanca. Una resposta que no has enviat es
+conserva en memòria per als últims 8 fils i torna al quadre de missatge
+quan obres aquest fil de nou; en recarregar la pàgina o tancar la sessió es perd. En una finestra estreta, el fil ocupa el lloc de
+la conversa. Obrir un fil en una finestra pròpia no
+és al navegador.
 
 ## Trucades
 

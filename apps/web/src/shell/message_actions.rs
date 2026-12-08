@@ -16,7 +16,7 @@ pub(super) struct DeleteConfirm {
 
 impl Shell {
     /// What the timeline asks of the window. Each event is named so that a
-    /// new one cannot pass unseen; threads arrive with their panel.
+    /// new one cannot pass unseen.
     pub(super) fn on_timeline_event(
         &mut self,
         ev: &TimelineEvent,
@@ -35,7 +35,7 @@ impl Shell {
                 self.open_delete(id.clone(), text.clone(), window, cx)
             }
             TimelineEvent::DeleteCancelled => self.close_delete(false, window, cx),
-            TimelineEvent::OpenThread(_) => {}
+            TimelineEvent::OpenThread(root) => self.open_thread(root.clone(), window, cx),
             TimelineEvent::OpenInNewWindow(_) => {}
         }
     }

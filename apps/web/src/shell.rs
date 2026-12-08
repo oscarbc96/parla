@@ -23,10 +23,12 @@ mod call;
 mod message_actions;
 mod pane;
 mod switcher;
+mod threads;
 
 use message_actions::DeleteConfirm;
 use pane::Pane;
 use switcher::Switcher;
+use threads::ThreadPane;
 
 /// What the shell asks of the page around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,10 +56,15 @@ pub struct Shell {
     call_bar: Option<(Entity<CallBar>, Subscription)>,
     /// A panel beside the conversation (a thread, a profile); none yet.
     side: Option<AnyView>,
+    /// The open thread; its panel is what the side slot shows.
+    thread: Option<ThreadPane>,
     /// A view over the whole window (a switcher, a dialog); none yet.
     overlay: Option<(AnyView, FocusHandle)>,
     /// What had focus before the overlay opened, given back when it closes.
     restore_focus: Option<FocusHandle>,
+    /// Which composer last held the keyboard while a thread is open: where
+    /// `focus_pane` returns it (the thread's, unless the main one had it).
+    keyboard_in_main: bool,
     /// The delete confirmation, while it is open (it is the overlay).
     delete: Option<DeleteConfirm>,
     /// The quick switcher and what it remembers.
@@ -113,8 +120,10 @@ impl Shell {
             not_found: None,
             call_bar: None,
             side: None,
+            thread: None,
             overlay: None,
             restore_focus: None,
+            keyboard_in_main: false,
             delete: None,
             switcher: Switcher::default(),
             focus,
@@ -144,6 +153,7 @@ impl Shell {
             Some((v, focus)) => {
                 if self.overlay.is_none() {
                     self.restore_focus = window.focused(cx);
+                    self.note_composer(window, cx);
                 }
                 window.focus(&focus, cx);
                 self.overlay = Some((v, focus));
@@ -162,6 +172,12 @@ impl Shell {
     /// The keyboard goes to the open conversation's composer, or to the shell
     /// itself where there is none (its shortcuts need focus inside it).
     fn focus_pane(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.keyboard_in_main
+            && let Some(h) = self.thread_composer_focus(cx)
+        {
+            window.focus(&h, cx);
+            return;
+        }
         match &self.pane {
             Some(p) => {
                 let h = gpui::Focusable::focus_handle(p.composer.read(cx), cx);
@@ -225,6 +241,9 @@ impl Shell {
         }
         if self.overlay.is_some() {
             self.set_overlay(None, window, cx);
+            return true;
+        }
+        if self.close_thread(window, cx) {
             return true;
         }
         if self.side.take().is_none() {
@@ -372,6 +391,36 @@ impl Render for Shell {
         let ring = self.ring_banner(cx);
         let call = self.call_row(&say, cx);
         let main = main.children(ring);
+        // A browser tab has no minimum width: where the conversation would be
+        // squeezed out, the side panel takes its place.
+        let narrow = self.side.is_some()
+            && window.viewport_size().width
+                < themes::metrics::LAYOUT_SIDEBAR
+                    + themes::metrics::LAYOUT_TIMELINE_MIN
+                    + themes::metrics::LAYOUT_DETAIL_PANEL;
+        let side = self.side.clone().map(|v| {
+            div()
+                .debug_selector(|| "side-slot".to_string())
+                // A press that lands on no control of the thread keeps the
+                // keyboard in its composer: the panel root takes focus on a
+                // press, and this runs after it.
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.keep_thread_composer(window, cx)),
+                )
+                .when(narrow, |d| d.flex_1().min_w_0())
+                .when(!narrow, |d| {
+                    d.w(themes::metrics::LAYOUT_DETAIL_PANEL).flex_none()
+                })
+                .h_full()
+                .border_l_1()
+                .border_color(colors.border)
+                .bg(colors.panel_background)
+                .child(v)
+        });
+        // Narrow: the call bar, huddle bar and video row stay above the
+        // panel; only the timeline and the composer give way to it.
+        let (side_in_main, side) = if narrow { (side, None) } else { (None, side) };
         let main = match &self.pane {
             Some(p) => {
                 let s = self.session.read(cx);
@@ -398,53 +447,55 @@ impl Render for Shell {
                 let header = s.state().conversations.get(&p.conversation).map(|c| {
                     components::conversation_header(s, s.state(), c, &theme, &actions, cx)
                 });
-                main.children(header)
-                    .children(call)
-                    .children(p.huddles.clone())
-                    .child(
-                        div()
-                            .debug_selector(|| "main-timeline".to_string())
-                            .flex_1()
-                            .min_h_0()
-                            .child(p.timeline.clone()),
-                    )
-                    .children(self.video_row(window, cx))
-                    .child(
-                        div()
-                            .debug_selector(|| "main-composer".to_string())
-                            .child(p.composer.clone()),
-                    )
+                if narrow {
+                    main.children(call)
+                        .children(p.huddles.clone())
+                        .children(self.video_row(window, cx))
+                        .children(side_in_main)
+                } else {
+                    main.children(header)
+                        .children(call)
+                        .children(p.huddles.clone())
+                        .child(
+                            div()
+                                .debug_selector(|| "main-timeline".to_string())
+                                .flex_1()
+                                .min_h_0()
+                                .child(p.timeline.clone()),
+                        )
+                        .children(self.video_row(window, cx))
+                        .child(
+                            div()
+                                .debug_selector(|| "main-composer".to_string())
+                                .child(p.composer.clone()),
+                        )
+                }
             }
             None => {
                 // No pane, so no row for a video that goes on: take the stage back.
                 if !self.session.read(cx).call_video().is_empty() {
                     self.session.update(cx, |s, _| s.clear_stage());
                 }
-                main.children(call).child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_muted)
-                        .child(say(if self.not_found.is_some() {
-                            "conversation-not-found"
-                        } else {
-                            "pick-a-conversation"
-                        })),
-                )
+                let main = main.children(call);
+                if side_in_main.is_some() {
+                    main.children(side_in_main)
+                } else {
+                    main.child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(colors.text_muted)
+                            .child(say(if self.not_found.is_some() {
+                                "conversation-not-found"
+                            } else {
+                                "pick-a-conversation"
+                            })),
+                    )
+                }
             }
         };
-        let side = self.side.clone().map(|v| {
-            div()
-                .w(themes::metrics::LAYOUT_DETAIL_PANEL)
-                .h_full()
-                .flex_none()
-                .border_l_1()
-                .border_color(colors.border)
-                .bg(colors.surface_background)
-                .child(v)
-        });
         let overlay = self.overlay.clone().map(|(v, _)| {
             div()
                 .id("shell-scrim")

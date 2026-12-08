@@ -283,6 +283,8 @@ impl WebSession {
     /// request's own timeout). Dropping the session alone only frees the port.
     pub fn teardown(&mut self, cx: &mut Context<Self>) -> futures::future::BoxFuture<'static, ()> {
         let left = self.call.active().cloned();
+        // What was typed stays with this sign-in only.
+        self.thread_drafts.clear();
         self.leave_call_quietly(cx);
         let p = self.provider.clone();
         let wiped = self.forget_kept();
@@ -301,6 +303,7 @@ impl WebSession {
     /// The server ended the session: its tokens are dead, so only the port is
     /// told.
     pub fn session_gone(&mut self, cx: &mut Context<Self>) {
+        self.thread_drafts.clear();
         self.leave_call_quietly(cx);
     }
 

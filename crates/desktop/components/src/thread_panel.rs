@@ -83,6 +83,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     /// Draw the panel's own header (title, pop-out, close); a host with its own
     /// header turns it off.
     show_header: bool,
+    /// Offer the pop-out button; a host that cannot open a window turns it off.
+    can_pop_out: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -175,10 +177,16 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             code_font: crate::live_settings::code_font(cx),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             show_header: true,
+            can_pop_out: true,
             _subs: subs,
         };
         this.sync(cx);
         this
+    }
+
+    /// Offers or hides the pop-out button (a host without windows hides it).
+    pub fn set_can_pop_out(&mut self, can: bool) {
+        self.can_pop_out = can;
     }
 
     /// Shows or hides the panel's own header.
@@ -618,7 +626,10 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
             }
         });
         div()
+            .id("thread-panel")
             .key_context(KEY_CONTEXT)
+            .role(gpui::Role::Complementary)
+            .aria_label(t!(cx, "thread-title").into_owned())
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::close))
             .flex()
@@ -702,21 +713,23 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                         .debug_selector(|| "thread-follow".into()),
                                     )
                                 })
-                                .child(
-                                    crate::controls::icon_button(
-                                        "thread-pop-out",
-                                        crate::icon::IconName::External,
-                                        t!(cx, "thread-pop-out").into_owned(),
-                                        colors,
-                                        {
-                                            let this = cx.entity();
-                                            move |w, cx| {
-                                                this.update(cx, |this, cx| this.pop_out(w, cx))
-                                            }
-                                        },
+                                .when(self.can_pop_out, |d| {
+                                    d.child(
+                                        crate::controls::icon_button(
+                                            "thread-pop-out",
+                                            crate::icon::IconName::External,
+                                            t!(cx, "thread-pop-out").into_owned(),
+                                            colors,
+                                            {
+                                                let this = cx.entity();
+                                                move |w, cx| {
+                                                    this.update(cx, |this, cx| this.pop_out(w, cx))
+                                                }
+                                            },
+                                        )
+                                        .debug_selector(|| "thread-pop-out".into()),
                                     )
-                                    .debug_selector(|| "thread-pop-out".into()),
-                                )
+                                })
                                 .child(
                                     crate::controls::icon_button(
                                         "thread-close",
