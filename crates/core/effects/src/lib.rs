@@ -14,6 +14,7 @@ mod calls;
 mod messages;
 mod runner;
 mod window;
+mod writer;
 
 pub use calls::{call, load};
 pub use messages::{
@@ -22,3 +23,4 @@ pub use messages::{
 };
 pub use runner::{Runner, Settled};
 pub use window::{around, newer};
+pub use writer::{Write, Writer};

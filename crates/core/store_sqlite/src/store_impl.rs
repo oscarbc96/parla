@@ -1256,7 +1256,6 @@ impl Store for SqliteStore {
         })
     }
 
-    #[cfg(feature = "test-support")]
     fn wipe(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
         self.write(ws, |c, _| {
             c.execute_batch(

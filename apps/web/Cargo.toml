@@ -28,6 +28,8 @@ log.workspace = true
 url.workspace = true
 percent-encoding = "2"
 domain = { path = "../../crates/core/domain" }
+effects = { path = "../../crates/core/effects" }
+store = { path = "../../crates/core/store" }
 getrandom = "0.4"
 web-time.workspace = true
 jiff.workspace = true
@@ -41,6 +43,7 @@ base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 domain = { path = "../../crates/core/domain", features = ["test-support"] }
+store = { path = "../../crates/core/store", features = ["test-support"] }
 native = { path = "../../crates/providers/native/provider", features = ["desktop"] }
 # The sign-in tests run the real flow against a mock server.
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }

@@ -104,6 +104,8 @@ async fn run() -> Result<(), JsValue> {
                     provider,
                     encoder: native::encoder(),
                     port: Some(port),
+                    // Memory for now: the browser's own database plugs in here.
+                    store: Arc::new(store::MemoryStore::default()),
                 })
             })
         })

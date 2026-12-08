@@ -44,6 +44,8 @@ impl WebSession {
                 })
                 .detach();
             }
+            Effect::Persist(op) => self.write_persist(op),
+            Effect::Outbox(op) => self.write_outbox(op),
             Effect::MarkRead { conversation, ts } => self.run_mark_read(conversation, ts, cx),
             Effect::SendTyping {
                 conversation,

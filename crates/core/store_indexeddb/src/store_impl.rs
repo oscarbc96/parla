@@ -1610,7 +1610,6 @@ impl Inner {
         }
     }
 
-    #[cfg(feature = "test-support")]
     async fn wipe(&self, ws: &WorkspaceKey) -> Result<(), StoreError> {
         // Every store the database has, whichever schema step made it.
         let list = self.conn.db.object_store_names();
@@ -2013,7 +2012,6 @@ impl Store for IdbStore {
         self.run(move |i| async move { i.conversation_files(&ws, &c, before, limit).await })
     }
 
-    #[cfg(feature = "test-support")]
     fn wipe(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
         let ws = ws.clone();
         self.run(move |i| async move { i.wipe(&ws).await })

@@ -12,12 +12,13 @@ mod huddles;
 mod message_actions;
 mod presence;
 mod sidebar;
+mod store;
 mod timeline;
 mod timers;
 mod typing;
 mod unread;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use components::{
@@ -108,6 +109,20 @@ pub struct WebSession {
     /// The person whose direct message the switcher asked for, until the
     /// provider answers; the conversation opens when it does.
     pending_direct: Option<UserId>,
+    /// What is kept between sessions (see `store`): the store itself, the one
+    /// ordered writer to it, and the saved drafts.
+    store: Arc<dyn ::store::Store>,
+    writer: ::effects::Writer,
+    /// The outbox and drafts were asked of the store (once per session).
+    kept_loaded: bool,
+    drafts: HashMap<domain::DraftKey, (domain::ComposedText, i64)>,
+    /// Drafts saved or deleted this session: a store read answering later
+    /// does not bring them back.
+    drafts_touched: HashSet<domain::DraftKey>,
+    /// The saved drafts were read (or the read failed).
+    drafts_loaded: bool,
+    /// Signed out: nothing is written to the store and no read of it lands.
+    closed: bool,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -181,6 +196,22 @@ impl WebSession {
         port: Option<SharedPort>,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::start_with_store(
+            provider,
+            port,
+            Arc::new(::store::MemoryStore::default()),
+            cx,
+        )
+    }
+
+    /// Starts keeping the outbox and the drafts in `store`. Several sessions
+    /// of one workspace on one store see each other's unsent messages.
+    pub fn start_with_store(
+        provider: Arc<dyn ChatProvider>,
+        port: Option<SharedPort>,
+        store: Arc<dyn ::store::Store>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut state = WorkspaceState::new(provider.workspace().clone(), WINDOW);
         state.caps = offered(provider.capabilities(), port.is_some());
         if let Some(p) = &port {
@@ -216,6 +247,13 @@ impl WebSession {
             typing_wake: timers::TypingWake::default(),
             people_dirty: false,
             pending_direct: None,
+            writer: Self::start_writer(store.clone(), cx),
+            store,
+            kept_loaded: false,
+            drafts: HashMap::new(),
+            drafts_touched: HashSet::new(),
+            drafts_loaded: false,
+            closed: false,
         };
         this.bootstrap(cx);
         let mut events = this.provider.events();
@@ -270,7 +308,8 @@ impl WebSession {
                 Ok(b) => {
                     s.ready = true;
                     s.apply(Input::Bootstrapped(b), cx);
-                    s.load_counts(cx)
+                    s.load_counts(cx);
+                    s.load_kept(cx);
                 }
                 Err(e) => {
                     log::warn!("bootstrap failed: {e}");

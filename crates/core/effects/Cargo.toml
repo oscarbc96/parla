@@ -19,6 +19,7 @@ domain = { path = "../domain" }
 settings = { path = "../settings", default-features = false }
 store = { path = "../store" }
 futures.workspace = true
+log.workspace = true
 
 [dev-dependencies]
 domain = { path = "../domain", features = ["test-support"] }

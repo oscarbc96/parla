@@ -2620,6 +2620,7 @@ version = "0.0.7"
 dependencies = [
  "domain",
  "futures",
+ "log",
  "settings",
  "store",
 ]
@@ -8079,6 +8080,7 @@ dependencies = [
  "base64 0.22.1",
  "components",
  "domain",
+ "effects",
  "futures",
  "getrandom 0.4.3",
  "gpui-fast",
@@ -8095,6 +8097,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "store",
  "themes",
  "tokio",
  "url",

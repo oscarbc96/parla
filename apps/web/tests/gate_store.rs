@@ -1,0 +1,215 @@
+//! A `MemoryStore` whose reads of the outbox and drafts wait for the test,
+//! like a browser database that answers late.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use domain::{
+    ClientMsgId, Conversation, ConversationId, DraftKey, Gap, Member, Message, MessageId,
+    MessageTs, OutboxItem, PersistOp, SearchHit,
+};
+use futures::channel::oneshot;
+use futures::future::BoxFuture;
+use settings::WorkspaceKey;
+use store::{Draft, MemoryStore, Store, StoreError};
+
+type R<'a, T> = BoxFuture<'a, Result<T, StoreError>>;
+
+pub struct GateStore {
+    pub inner: MemoryStore,
+    drafts_gate: Mutex<Option<oneshot::Receiver<()>>>,
+    outbox_gate: Mutex<Option<oneshot::Receiver<()>>>,
+}
+
+impl GateStore {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: MemoryStore::default(),
+            drafts_gate: Mutex::new(None),
+            outbox_gate: Mutex::new(None),
+        })
+    }
+
+    /// The next read of the drafts answers only once the sender fires; what
+    /// it answers is what the store held when it was called.
+    pub fn hold_drafts(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        *self.drafts_gate.lock().unwrap() = Some(rx);
+        tx
+    }
+
+    /// The same for the next read of the outbox.
+    pub fn hold_outbox(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        *self.outbox_gate.lock().unwrap() = Some(rx);
+        tx
+    }
+}
+
+impl Store for GateStore {
+    fn apply(&self, ws: &WorkspaceKey, op: PersistOp) -> R<'_, ()> {
+        self.inner.apply(ws, op)
+    }
+    fn conversations(&self, ws: &WorkspaceKey) -> R<'_, Vec<Conversation>> {
+        self.inner.conversations(ws)
+    }
+    fn members(&self, ws: &WorkspaceKey) -> R<'_, Vec<Member>> {
+        self.inner.members(ws)
+    }
+    fn messages_before(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        before: Option<MessageTs>,
+        limit: usize,
+    ) -> R<'_, Vec<Message>> {
+        self.inner.messages_before(ws, c, before, limit)
+    }
+    fn message(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        t: &MessageTs,
+    ) -> R<'_, Option<Message>> {
+        self.inner.message(ws, c, t)
+    }
+    fn latest_ts(&self, ws: &WorkspaceKey, c: &ConversationId) -> R<'_, Option<MessageTs>> {
+        self.inner.latest_ts(ws, c)
+    }
+    fn thread(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        root: &MessageTs,
+        limit: usize,
+    ) -> R<'_, Vec<Message>> {
+        self.inner.thread(ws, c, root, limit)
+    }
+    fn latest_all(&self, ws: &WorkspaceKey) -> R<'_, HashMap<ConversationId, MessageTs>> {
+        self.inner.latest_all(ws)
+    }
+    fn gaps(&self, ws: &WorkspaceKey, c: &ConversationId) -> R<'_, Vec<Gap>> {
+        self.inner.gaps(ws, c)
+    }
+    fn outbox(&self, ws: &WorkspaceKey) -> R<'_, Vec<OutboxItem>> {
+        let (gate, snapshot) = (
+            self.outbox_gate.lock().unwrap().take(),
+            self.inner.outbox(ws),
+        );
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            snapshot.await
+        })
+    }
+    fn outbox_put(&self, ws: &WorkspaceKey, item: OutboxItem) -> R<'_, ()> {
+        self.inner.outbox_put(ws, item)
+    }
+    fn outbox_remove(&self, ws: &WorkspaceKey, id: &ClientMsgId) -> R<'_, ()> {
+        self.inner.outbox_remove(ws, id)
+    }
+    fn drafts(&self, ws: &WorkspaceKey) -> R<'_, Vec<Draft>> {
+        let (gate, snapshot) = (
+            self.drafts_gate.lock().unwrap().take(),
+            self.inner.drafts(ws),
+        );
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            snapshot.await
+        })
+    }
+    fn draft_put(
+        &self,
+        ws: &WorkspaceKey,
+        key: DraftKey,
+        body: Option<domain::ComposedText>,
+        edited: i64,
+    ) -> R<'_, ()> {
+        self.inner.draft_put(ws, key, body, edited)
+    }
+    fn search(&self, ws: &WorkspaceKey, q: &str, limit: usize) -> R<'_, Vec<SearchHit>> {
+        self.inner.search(ws, q, limit)
+    }
+    fn messages_by_ids(&self, ws: &WorkspaceKey, ids: &[MessageId]) -> R<'_, Vec<Message>> {
+        self.inner.messages_by_ids(ws, ids)
+    }
+    fn local_notify_prefs(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> R<'_, HashMap<ConversationId, domain::ConversationPrefs>> {
+        self.inner.local_notify_prefs(ws)
+    }
+    fn local_notify_extras(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> R<'_, HashMap<ConversationId, domain::NotifyExtras>> {
+        self.inner.local_notify_extras(ws)
+    }
+    fn local_starred(&self, ws: &WorkspaceKey) -> R<'_, std::collections::HashSet<ConversationId>> {
+        self.inner.local_starred(ws)
+    }
+    fn last_open(&self, ws: &WorkspaceKey) -> R<'_, Option<ConversationId>> {
+        self.inner.last_open(ws)
+    }
+    fn last_open_put(&self, ws: &WorkspaceKey, conversation: Option<ConversationId>) -> R<'_, ()> {
+        self.inner.last_open_put(ws, conversation)
+    }
+    fn sidebar_collapsed(&self, ws: &WorkspaceKey) -> R<'_, std::collections::BTreeSet<String>> {
+        self.inner.sidebar_collapsed(ws)
+    }
+    fn sidebar_collapsed_put(
+        &self,
+        ws: &WorkspaceKey,
+        section: String,
+        collapsed: bool,
+    ) -> R<'_, ()> {
+        self.inner.sidebar_collapsed_put(ws, section, collapsed)
+    }
+    fn local_reminders(&self, ws: &WorkspaceKey) -> R<'_, Vec<domain::Reminder>> {
+        self.inner.local_reminders(ws)
+    }
+    fn local_schedules(&self, ws: &WorkspaceKey) -> R<'_, Vec<domain::LocalSchedule>> {
+        self.inner.local_schedules(ws)
+    }
+    fn messages_after(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        after: &MessageTs,
+        limit: usize,
+    ) -> R<'_, Vec<Message>> {
+        self.inner.messages_after(ws, c, after, limit)
+    }
+    fn recent_emoji(&self, ws: &WorkspaceKey, limit: usize) -> R<'_, Vec<domain::EmojiRef>> {
+        self.inner.recent_emoji(ws, limit)
+    }
+    fn emoji_used(&self, ws: &WorkspaceKey, e: domain::EmojiRef, at_ms: i64) -> R<'_, ()> {
+        self.inner.emoji_used(ws, e, at_ms)
+    }
+    fn search_filtered(
+        &self,
+        ws: &WorkspaceKey,
+        q: &domain::SearchQuery,
+        limit: usize,
+    ) -> R<'_, Vec<domain::MessageHit>> {
+        self.inner.search_filtered(ws, q, limit)
+    }
+    fn user_groups(&self, ws: &WorkspaceKey) -> R<'_, Vec<domain::UserGroup>> {
+        self.inner.user_groups(ws)
+    }
+    fn conversation_files(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        before: Option<MessageTs>,
+        limit: usize,
+    ) -> R<'_, domain::Page<domain::FileHit>> {
+        self.inner.conversation_files(ws, c, before, limit)
+    }
+    fn wipe(&self, ws: &WorkspaceKey) -> R<'_, ()> {
+        self.inner.wipe(ws)
+    }
+}
