@@ -83,8 +83,13 @@ message; Up arrow in an empty composer edits your last message. Edit opens the m
 Escape leaves it as it was. Delete asks first: a dialog shows the message, and
 only **Delete** removes it, for everyone. Escape or Cancel keeps it. Reactions
 work on any message: pick one of the quick reactions, or select a reaction that
-is already there to add yours or take it back. Picking any emoji is not in the
-browser yet. If the server refuses an edit or a delete, a note says so and the
+is already there to add yours or take it back. The emoji button in the message box (and in a thread's) opens the emoji
+picker, and so does the add reaction button on a message: search, pick a
+category or choose a recent emoji, and Escape closes it and puts the keyboard
+back where it was. Where the server has custom emoji, they have their own tab
+in the picker; you can pick, react with and type them by name, and for now
+they appear as text (`:name:`) rather than pictures. Recently used emoji are
+remembered until you reload the page or sign out. If the server refuses an edit or a delete, a note says so and the
 message stays as it was; a reaction it refuses is taken back. Edit and Delete
 appear only where the server allows them.
 

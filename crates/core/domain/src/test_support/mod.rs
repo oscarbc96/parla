@@ -1185,7 +1185,7 @@ impl ChatProvider for FakeProvider {
             Some(e) => Err(e),
             None => Ok(g.emoji.clone()),
         };
-        Box::pin(ready(r))
+        Self::answer(&mut g, Op::CustomEmoji, r)
     }
 
     fn user_groups(&self) -> BoxFuture<'_, Result<Vec<crate::UserGroup>, ProviderError>> {

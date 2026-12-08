@@ -8,6 +8,7 @@ mod calls;
 mod composer;
 mod direct;
 mod effects;
+mod emoji;
 mod files;
 mod huddles;
 mod message_actions;
@@ -141,6 +142,11 @@ pub struct WebSession {
     files: files::Files,
     /// The page's notifier and the live post it decides on.
     notify: notify::NotifyState,
+    /// Emoji used in this session, newest first (bounded, see `emoji.rs`).
+    recent_emoji: Vec<EmojiRef>,
+    /// The custom emoji load: how many were asked for, and the one in flight.
+    emoji_wanted: u64,
+    emoji_inflight: Option<u64>,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -154,6 +160,8 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         presence_watch: p.presence_watch,
         typing: p.typing,
         threads: p.threads,
+        // The picker and the messages draw the workspace's own emoji.
+        custom_emoji: p.custom_emoji,
         // Following needs the thread panel that shows it.
         thread_follow: p.threads && p.thread_follow,
         read_state: p.read_state,
@@ -284,6 +292,9 @@ impl WebSession {
             thread_drafts: Vec::new(),
             files: files::Files::new(),
             notify: notify::NotifyState::new(cx),
+            recent_emoji: Vec::new(),
+            emoji_wanted: 0,
+            emoji_inflight: None,
         };
         // Queued before the bootstrap: the cache paints first when it can.
         this.load_cache(cx);

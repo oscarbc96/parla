@@ -1862,19 +1862,27 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             p.set_recent(recent, cx);
             p
         });
-        cx.subscribe(&picker, |this, _, ev: &EmojiPicked, cx| {
+        // The keyboard goes back to the timeline when the picker closes, or it
+        // would be lost with the picker.
+        cx.subscribe_in(&picker, window, |this, _, ev: &EmojiPicked, window, cx| {
             if let Some(id) = this.picker_target.take() {
                 this.picker = None;
                 this.toggle_reaction_to(id, ev.0.clone(), true, cx);
             }
+            window.focus(&this.focus, cx);
             cx.notify();
         })
         .detach();
-        cx.subscribe(&picker, |this, _, _: &PickerDismissed, cx| {
-            this.picker = None;
-            this.picker_target = None;
-            cx.notify();
-        })
+        cx.subscribe_in(
+            &picker,
+            window,
+            |this, _, _: &PickerDismissed, window, cx| {
+                this.picker = None;
+                this.picker_target = None;
+                window.focus(&this.focus, cx);
+                cx.notify();
+            },
+        )
         .detach();
         window.focus(&picker.focus_handle(cx), cx);
         self.picker = Some(picker);

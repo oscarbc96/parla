@@ -15,6 +15,18 @@ impl ComposerSource for WebSession {
     fn read_only(&self) -> bool {
         self.state.session == domain::Session::Expired
     }
+    fn recent_emoji(&self) -> Vec<domain::EmojiRef> {
+        self.recent_list()
+    }
+    fn emoji_used(&mut self, e: domain::EmojiRef, cx: &mut gpui::App) {
+        self.defer_to(cx, move |s, cx| s.use_emoji(e, cx));
+    }
+    fn picker_custom_emoji(&self) -> Vec<domain::CustomEmoji> {
+        self.custom_emoji_list()
+    }
+    fn custom_emoji_image(&self, shortcode: &str) -> Option<domain::ImageRef> {
+        self.custom_image(shortcode)
+    }
     fn encode(&self, t: &domain::ComposedText) -> String {
         self.encoder.encode(t)
     }

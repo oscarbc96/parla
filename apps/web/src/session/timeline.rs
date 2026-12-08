@@ -56,7 +56,13 @@ impl TimelineSource for WebSession {
         self.defer_to(cx, move |s, cx| s.react_message(id, emoji, add, cx));
     }
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
-        Vec::new()
+        self.custom_emoji_list()
+    }
+    fn custom_emoji_image(&self, shortcode: &str) -> Option<domain::ImageRef> {
+        self.custom_image(shortcode)
+    }
+    fn recent_emoji(&self) -> Vec<EmojiRef> {
+        self.recent_list()
     }
     fn conversation(&self, id: &ConversationId) -> Option<&Conversation> {
         self.state.conversations.get(id)

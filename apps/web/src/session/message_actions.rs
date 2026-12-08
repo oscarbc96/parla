@@ -35,6 +35,9 @@ impl WebSession {
         add: bool,
         cx: &mut Context<Self>,
     ) {
+        if add {
+            self.use_emoji(emoji.clone(), cx);
+        }
         self.apply(Input::React { id, emoji, add }, cx);
     }
 
