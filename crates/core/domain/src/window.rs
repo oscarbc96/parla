@@ -36,6 +36,12 @@ pub struct MessageWindow {
     /// A history page has arrived (even an empty one), so an empty window
     /// means an empty conversation, not one still loading.
     loaded: bool,
+    /// The rows came from the store and no newest page has reconciled them
+    /// with the server yet (see [`Self::is_painted`]).
+    painted: bool,
+    /// The newest confirmed row held when the window was painted: what a
+    /// newest page is compared with (a live post landing later is above it).
+    painted_top: Option<MessageTs>,
     /// See [`Self::revision`].
     rev: u64,
 }
@@ -48,6 +54,8 @@ impl MessageWindow {
             has_more_before: false,
             has_more_after: false,
             loaded: false,
+            painted: false,
+            painted_top: None,
             rev: next_rev(),
         }
     }
@@ -101,6 +109,40 @@ impl MessageWindow {
     /// History has been fetched at least once.
     pub fn is_loaded(&self) -> bool {
         self.loaded
+    }
+
+    /// The rows were painted from the store and the server has not answered
+    /// with their newest page yet: edits, deletes and reactions made since
+    /// are unknown. Only a host that asks for it sets this
+    /// (`Input::KeptPainted`).
+    pub fn is_painted(&self) -> bool {
+        self.painted
+    }
+
+    pub(crate) fn set_painted(&mut self, v: bool) {
+        self.painted_top = v.then(|| self.newest_delivered_ts().cloned()).flatten();
+        if self.painted != v {
+            self.painted = v;
+            self.touch();
+        }
+    }
+
+    /// The newest confirmed row the store painted (see [`Self::is_painted`]).
+    pub(crate) fn painted_top(&self) -> Option<&MessageTs> {
+        self.painted_top.as_ref()
+    }
+
+    /// The confirmed top-level rows the store painted (up to
+    /// [`Self::painted_top`]): what a server that holds nothing no longer has.
+    pub(crate) fn painted_rows(&self) -> Vec<MessageId> {
+        let Some(top) = &self.painted_top else {
+            return Vec::new();
+        };
+        self.msgs
+            .iter()
+            .filter(|m| !local(m) && m.thread_root.is_none() && m.id.ts <= *top)
+            .map(|m| m.id.clone())
+            .collect()
     }
 
     pub(crate) fn mark_loaded(&mut self) {
@@ -165,6 +207,8 @@ impl MessageWindow {
         self.msgs.make_contiguous();
         self.has_more_before = before;
         self.has_more_after = after;
+        self.painted = false;
+        self.painted_top = None;
         self.touch();
     }
 

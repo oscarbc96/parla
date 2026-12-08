@@ -22,6 +22,11 @@ pub struct GateStore {
     message_reads: AtomicUsize,
     /// Whether `prune_messages` never answers.
     prune_hangs: AtomicBool,
+    /// Whether the reads of conversations and messages fail.
+    reads_fail: AtomicBool,
+    /// Whether `latest_all` never answers.
+    latest_hangs: AtomicBool,
+    messages_gate: Mutex<Option<oneshot::Receiver<()>>>,
     drafts_gate: Mutex<Option<oneshot::Receiver<()>>>,
     outbox_gate: Mutex<Option<oneshot::Receiver<()>>>,
     conversations_gate: Mutex<Option<oneshot::Receiver<()>>>,
@@ -33,6 +38,9 @@ impl GateStore {
             inner: MemoryStore::default(),
             message_reads: AtomicUsize::new(0),
             prune_hangs: AtomicBool::new(false),
+            reads_fail: AtomicBool::new(false),
+            latest_hangs: AtomicBool::new(false),
+            messages_gate: Mutex::new(None),
             drafts_gate: Mutex::new(None),
             outbox_gate: Mutex::new(None),
             conversations_gate: Mutex::new(None),
@@ -42,6 +50,29 @@ impl GateStore {
     /// The prune of old messages never answers (a slow browser database).
     pub fn hang_prune(&self) {
         self.prune_hangs.store(true, Ordering::SeqCst);
+    }
+
+    /// Every read of the conversations and the messages fails (a browser
+    /// database that opened but cannot be read).
+    pub fn fail_reads(&self) {
+        self.reads_fail.store(true, Ordering::SeqCst);
+    }
+
+    /// The reads of where the store ends (`latest_all`) never answer.
+    pub fn hang_latest(&self) {
+        self.latest_hangs.store(true, Ordering::SeqCst);
+    }
+
+    /// The next read of message rows answers only once the sender fires; what
+    /// it answers is what the store held when it was called.
+    pub fn hold_messages(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        *self.messages_gate.lock().unwrap() = Some(rx);
+        tx
+    }
+
+    fn reads_failing(&self) -> bool {
+        self.reads_fail.load(Ordering::SeqCst)
     }
 
     /// How many message reads the store has seen.
@@ -78,13 +109,17 @@ impl Store for GateStore {
         self.inner.apply(ws, op)
     }
     fn conversations(&self, ws: &WorkspaceKey) -> R<'_, Vec<Conversation>> {
-        let (gate, snapshot) = (
+        let (gate, snapshot, fails) = (
             self.conversations_gate.lock().unwrap().take(),
             self.inner.conversations(ws),
+            self.reads_failing(),
         );
         Box::pin(async move {
             if let Some(rx) = gate {
                 rx.await.ok();
+            }
+            if fails {
+                return Err(StoreError::Other("unreadable".into()));
             }
             snapshot.await
         })
@@ -100,7 +135,19 @@ impl Store for GateStore {
         limit: usize,
     ) -> R<'_, Vec<Message>> {
         self.message_reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.messages_before(ws, c, before, limit)
+        if self.reads_failing() {
+            return Box::pin(async { Err(StoreError::Other("unreadable".into())) });
+        }
+        let (gate, rows) = (
+            self.messages_gate.lock().unwrap().take(),
+            self.inner.messages_before(ws, c, before, limit),
+        );
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            rows.await
+        })
     }
     fn message(
         &self,
@@ -124,6 +171,12 @@ impl Store for GateStore {
     }
     fn latest_all(&self, ws: &WorkspaceKey) -> R<'_, HashMap<ConversationId, MessageTs>> {
         self.message_reads.fetch_add(1, Ordering::SeqCst);
+        if self.reads_failing() {
+            return Box::pin(async { Err(StoreError::Other("unreadable".into())) });
+        }
+        if self.latest_hangs.load(Ordering::SeqCst) {
+            return Box::pin(std::future::pending());
+        }
         self.inner.latest_all(ws)
     }
     fn gaps(&self, ws: &WorkspaceKey, c: &ConversationId) -> R<'_, Vec<Gap>> {

@@ -638,6 +638,15 @@ impl FakeProvider {
         }
     }
 
+    /// Lets only the oldest held answer through (the newer ones keep waiting,
+    /// so an answer asked for earlier lands after a later request).
+    pub fn release_oldest(&self) {
+        let mut g = self.lock();
+        if !g.waiting.is_empty() {
+            g.waiting.remove(0).send(()).ok();
+        }
+    }
+
     /// Make every bootstrap call hang forever (a stalled connection).
     /// The bootstrap stops listing `c` (the provider still has it).
     pub fn hide_from_bootstrap(&self, c: ConversationId) {
@@ -1043,7 +1052,7 @@ impl ChatProvider for FakeProvider {
                 })
             }
         };
-        Box::pin(ready(r))
+        Self::answer(&mut g, Op::HistoryBetween, r)
     }
 
     fn replies(

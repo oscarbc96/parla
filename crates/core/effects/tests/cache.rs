@@ -102,3 +102,68 @@ fn drafts_are_read_only_when_asked() {
         1
     );
 }
+
+#[test]
+fn newest_reads_one_bounded_window_oldest_first() {
+    let st = MemoryStore::default();
+    let w = ws();
+    block_on(
+        st.apply(
+            &w,
+            PersistOp::Messages {
+                conversation: cid("c1"),
+                messages: (1..=5)
+                    .map(|i| msg("c1", &format!("{i}.000001"), &format!("m{i}")))
+                    .collect(),
+            },
+        ),
+    )
+    .unwrap();
+    let got = block_on(cache::newest(&st, &w, &cid("c1"), 3));
+    let texts: Vec<_> = got.iter().map(|m| m.text.to_string()).collect();
+    assert_eq!(texts, ["m3", "m4", "m5"]);
+}
+
+#[test]
+fn the_newest_page_stops_at_a_recorded_gap() {
+    let st = MemoryStore::default();
+    let w = ws();
+    let rows = |a: u32, b: u32| -> Vec<_> {
+        (a..=b)
+            .map(|i| msg("c1", &format!("{i}.000001"), &format!("m{i}")))
+            .collect()
+    };
+    block_on(async {
+        st.apply(&w, PersistOp::Conversations(vec![conv("c1", "a")]))
+            .await
+            .unwrap();
+        let mut all = rows(60, 100);
+        all.extend(rows(390, 400));
+        st.apply(
+            &w,
+            PersistOp::Messages {
+                conversation: cid("c1"),
+                messages: all,
+            },
+        )
+        .await
+        .unwrap();
+        st.apply(
+            &w,
+            PersistOp::AddGap(domain::Gap {
+                conversation: cid("c1"),
+                after: domain::test_support::ts("100.000001"),
+                before: domain::test_support::ts("390.000001"),
+            }),
+        )
+        .await
+        .unwrap();
+    });
+    let shown = block_on(cache::newest(&st, &w, &cid("c1"), 50));
+    assert_eq!(
+        shown.first().map(|m| &*m.text),
+        Some("m390"),
+        "only the rows above the hole are painted"
+    );
+    assert_eq!(shown.len(), 11);
+}

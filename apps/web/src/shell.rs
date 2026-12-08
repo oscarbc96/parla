@@ -71,6 +71,9 @@ pub struct Shell {
     app_url: String,
     /// The address named a conversation this workspace does not list.
     not_found: Option<ConversationId>,
+    /// A conversation opened from the cache before the server listed the
+    /// conversations: judged missing if the list turns out not to hold it.
+    unconfirmed: Option<ConversationId>,
     /// The call bar; exists only while a call is joining or running, so its
     /// second timer does too.
     call_bar: Option<(Entity<CallBar>, Subscription)>,
@@ -137,6 +140,9 @@ impl Shell {
             this.wanted = None;
             this.wanted_message = None;
             this.not_found = None;
+            if this.unconfirmed.as_ref() != Some(c) {
+                this.unconfirmed = None;
+            }
             this.remember(c);
             let at = this.opened_at.take().filter(|m| m.conversation == *c);
             this.address_at = at.clone();
@@ -167,6 +173,7 @@ impl Shell {
             address_at: None,
             app_url: String::new(),
             not_found: None,
+            unconfirmed: None,
             call_bar: None,
             side: None,
             thread: None,
@@ -458,10 +465,12 @@ impl Shell {
         }
     }
 
-    /// Opens the conversation the address names once the list is known; one
-    /// the workspace lacks is shown as not found (nothing is asked of the
-    /// server for a guess).
+    /// Opens the conversation the address names: at once when the cache
+    /// knows it (the kept messages are on screen without waiting for the
+    /// server), judged missing only once the server listed the conversations
+    /// (nothing is asked of the server for a guess).
     fn resolve(&mut self, cx: &mut Context<Self>) {
+        self.confirm_cached(cx);
         let Some(c) = self.wanted.clone() else {
             return;
         };
@@ -469,11 +478,12 @@ impl Shell {
             let s = self.session.read(cx);
             (s.ready(), s.knows(&c), s.selected() == Some(&c))
         };
-        if !ready {
+        if !ready && !known {
             return;
         }
         self.wanted = None;
         let message = self.wanted_message.take();
+        let cached = (!ready).then(|| c.clone());
         if known {
             self.not_found = None;
             match message {
@@ -497,11 +507,32 @@ impl Shell {
                     }
                 }),
             }
+            self.unconfirmed = cached;
         } else {
             self.not_found = Some(c);
             self.session.update(cx, |s, cx| s.close(cx));
         }
         cx.notify();
+    }
+
+    /// A conversation opened from the cache that the server's list lacks is
+    /// not found after all.
+    fn confirm_cached(&mut self, cx: &mut Context<Self>) {
+        let Some(c) = self.unconfirmed.clone() else {
+            return;
+        };
+        let (ready, known, open) = {
+            let s = self.session.read(cx);
+            (s.ready(), s.knows(&c), s.selected() == Some(&c))
+        };
+        if !open {
+            self.unconfirmed = None;
+        } else if ready && !known {
+            self.unconfirmed = None;
+            self.not_found = Some(c);
+            self.session.update(cx, |s, cx| s.close(cx));
+            cx.notify();
+        }
     }
 }
 

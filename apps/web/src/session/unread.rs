@@ -55,21 +55,4 @@ impl WebSession {
         })
         .detach();
     }
-
-    /// The server's unread counts, so the sidebar badges are right after a
-    /// bootstrap or a reconnect.
-    pub(super) fn load_counts(&self, cx: &mut Context<Self>) {
-        if !self.caps.read_state {
-            return;
-        }
-        let p = self.provider.clone();
-        cx.spawn(async move |this, cx| match p.counts().await {
-            Ok(counts) => {
-                this.update(cx, |s, cx| s.apply(Input::CountsLoaded(counts), cx))
-                    .ok();
-            }
-            Err(e) => log::debug!("counts failed: {e}"),
-        })
-        .detach();
-    }
 }

@@ -10,7 +10,9 @@
 
 use std::sync::Arc;
 
-use domain::{ComposedText, DraftKey, OutboxOp, PersistOp};
+use std::collections::HashMap;
+
+use domain::{ComposedText, ConversationId, DraftKey, MessageTs, OutboxOp, PersistOp};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -34,7 +36,13 @@ pub enum Write {
     Wipe(WorkspaceKey),
     /// Answers once every write before it has settled.
     Flush(oneshot::Sender<()>),
+    /// The newest stored message of each conversation, read ordered with the
+    /// writes: it sees every write pushed before it and none after.
+    Latest(WorkspaceKey, oneshot::Sender<Option<Latest>>),
 }
+
+/// The newest stored timestamp of each conversation.
+pub type Latest = HashMap<ConversationId, MessageTs>;
 
 impl Write {
     pub fn persist(ws: WorkspaceKey, op: PersistOp) -> Write {
@@ -79,6 +87,16 @@ impl Writer {
     pub fn push(&self, w: Write) {
         // A closed queue means the task is gone (the host is shutting down).
         let _ = self.tx.unbounded_send(w);
+    }
+
+    /// The newest stored message of each conversation, ordered with the
+    /// writes: those pushed before this call are in it, those after are not,
+    /// so a later write can never move what it answers. `None` when the store
+    /// cannot say; the receiver sees itself cancelled when the task is gone.
+    pub fn latest(&self, ws: &WorkspaceKey) -> oneshot::Receiver<Option<Latest>> {
+        let (tx, rx) = oneshot::channel();
+        self.push(Write::Latest(ws.clone(), tx));
+        rx
     }
 
     /// Answers once every write pushed so far has settled; the receiver sees
@@ -155,6 +173,14 @@ fn start(st: &dyn Store, w: Write) -> BoxFuture<'_, ()> {
                 if r.await.is_err() {
                     log::warn!("store wipe failed");
                 }
+            }
+            .boxed()
+        }
+        Write::Latest(ws, answer) => {
+            // Called now, so queued behind the writes before it.
+            let read = st.latest_all_ordered(&ws);
+            async move {
+                let _ = answer.send(read.await.ok());
             }
             .boxed()
         }

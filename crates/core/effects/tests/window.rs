@@ -299,3 +299,56 @@ fn a_window_that_moved_on_is_not_stuck() {
     assert!(!effects::newer_stuck(&st, &cid("c1"), &ts("2.0")));
     assert!(!effects::newer_stuck(&st, &cid("c2"), &ts("3.0")));
 }
+
+fn older(r: &Rig, oldest: &str, page: usize) -> effects::Older {
+    futures::executor::block_on(effects::older(
+        &*r.store,
+        &r.runner.workspace,
+        &cid("c1"),
+        &ts(oldest),
+        page,
+    ))
+}
+
+#[test]
+fn older_from_the_store_oldest_first() {
+    let r = rig(4);
+    store_all(&r, many(10));
+    let effects::Older::Store(v) = older(&r, "8.0", 3) else {
+        panic!("the store has it");
+    };
+    assert_eq!(texts(&v), ["m5", "m6", "m7"]);
+}
+
+#[test]
+fn older_with_nothing_stored_asks_the_provider_for_everything_before() {
+    let r = rig(4);
+    store_all(&r, some(&[8, 9]));
+    let effects::Older::Remote { after, before } = older(&r, "8.0", 3) else {
+        panic!("the provider is asked");
+    };
+    assert_eq!((after, before), (None, ts("8.0")));
+}
+
+#[test]
+fn older_crosses_a_recorded_hole_through_the_provider() {
+    let r = rig(4);
+    store_all(&r, some(&[1, 2, 8, 9]));
+    hole(&r, "2.0", "8.0");
+    let effects::Older::Remote { after, before } = older(&r, "8.0", 3) else {
+        panic!("the hole is the provider's");
+    };
+    assert_eq!((after, before), (Some(ts("2.0")), ts("8.0")));
+}
+
+#[test]
+fn older_stops_a_store_page_at_a_recorded_hole() {
+    let r = rig(10);
+    store_all(&r, some(&[1, 2, 8, 9, 10, 11]));
+    hole(&r, "2.0", "8.0");
+    let effects::Older::Store(page) = older(&r, "11.0", 10) else {
+        panic!("rows above the hole are the store's");
+    };
+    let got: Vec<_> = page.iter().map(|m| m.id.ts.clone()).collect();
+    assert_eq!(got, vec![ts("8.0"), ts("9.0"), ts("10.0")]);
+}

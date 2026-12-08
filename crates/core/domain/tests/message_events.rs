@@ -336,6 +336,55 @@ fn reconnect_refetches_the_open_channel_and_drops_what_was_deleted() {
 }
 
 #[test]
+fn a_refetch_reconciles_a_window_the_cache_painted() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: Vec::new(),
+            members: Vec::new(),
+            conversation: Some(cid("c1")),
+            messages: vec![
+                msg("c1", "1.000000", "M"),
+                msg("c1", "2.000000", "N"),
+                msg("c1", "3.000000", "O"),
+            ],
+        },
+    );
+    // Opening trusts the painted window: nothing is fetched.
+    let fx = reduce(&mut s, Input::Open(cid("c1")));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::FetchHistory { .. })));
+    let fx = reduce(&mut s, Input::Refetch(cid("c1")));
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::FetchHistory { conversation, before: None } if *conversation == cid("c1")
+    )));
+    let fx = reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "M edited"),
+                msg("c1", "3.000000", "O"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["M edited", "O"]);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::DeleteMessage(id)) if *id == mid("c1", "2.000000")
+    )));
+}
+
+#[test]
+fn a_refetch_of_a_window_that_holds_nothing_asks_for_nothing() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    assert!(reduce(&mut s, Input::Refetch(cid("c1"))).is_empty());
+}
+
+#[test]
 fn a_page_keeps_unsent_rows_and_rows_outside_its_span() {
     let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
     s.conversations.insert(cid("c1"), conv("c1", "general"));
@@ -497,4 +546,346 @@ fn a_pruned_unread_message_clears_its_count() {
         ),
     );
     assert_eq!(s.conversations[&cid("d1")].mentions, before - 1);
+}
+
+fn painted(rows: Vec<Message>) -> WorkspaceState {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: Vec::new(),
+            members: Vec::new(),
+            conversation: Some(cid("c1")),
+            messages: rows,
+        },
+    );
+    reduce(&mut s, Input::KeptPainted(cid("c1")));
+    s
+}
+
+fn more(c: &str, msgs: Vec<Message>) -> Input {
+    Input::HistoryLoaded {
+        conversation: cid(c),
+        page: HistoryPage {
+            messages: msgs,
+            has_more: true,
+            thread_read: None,
+        },
+    }
+}
+
+#[test]
+fn a_refetch_page_that_misses_the_painted_rows_marks_the_hole() {
+    let mut s = painted(vec![
+        msg("c1", "98.000000", "x98"),
+        msg("c1", "99.000000", "x99"),
+        msg("c1", "100.000000", "x100"),
+    ]);
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    let fx = reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![
+                msg("c1", "1051.000000", "n1051"),
+                msg("c1", "1052.000000", "n1052"),
+            ],
+        ),
+    );
+    assert_eq!(
+        texts(&s, "c1"),
+        vec!["n1051", "n1052"],
+        "no hole on screen: the kept rows below it are left to scrolling up"
+    );
+    assert!(s.windows[&cid("c1")].has_more_before());
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::AddGap(g))
+            if g.conversation == cid("c1")
+                && g.after == ts("100.000000")
+                && g.before == ts("1051.000000")
+    )));
+}
+
+#[test]
+fn a_page_reconciles_a_painted_window_even_after_an_older_page_landed() {
+    let mut s = painted(vec![
+        msg("c1", "10.000000", "ten"),
+        msg("c1", "11.000000", "eleven"),
+        msg("c1", "12.000000", "twelve"),
+    ]);
+    // Scrolling up before the server answered: a store page marks it loaded.
+    reduce(&mut s, more("c1", vec![msg("c1", "5.000000", "five")]));
+    let fx = reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![
+                msg("c1", "10.000000", "ten"),
+                msg("c1", "12.000000", "twelve"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["five", "ten", "twelve"]);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::DeleteMessage(id)) if *id == mid("c1", "11.000000")
+    )));
+    assert!(!s.windows[&cid("c1")].is_painted(), "reconciled");
+}
+
+#[test]
+fn a_failed_page_leaves_the_painted_window_to_reconcile_later() {
+    let mut s = painted(vec![msg("c1", "10.000000", "ten")]);
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    reduce(&mut s, Input::HistoryFailed(cid("c1")));
+    assert!(s.windows[&cid("c1")].is_painted());
+}
+
+#[test]
+fn a_late_cache_answer_does_not_paint_a_conversation_the_server_answered_empty() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(&mut s, page("c1", Vec::new()));
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: Vec::new(),
+            members: Vec::new(),
+            conversation: Some(cid("c1")),
+            messages: vec![msg("c1", "1.000000", "stale")],
+        },
+    );
+    assert!(texts(&s, "c1").is_empty());
+}
+
+#[test]
+fn reconnect_refetches_an_open_empty_conversation() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, page("c1", Vec::new()));
+    reduce(&mut s, Input::Provider(ProviderEvent::Disconnected));
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+    assert!(
+        fx.iter().any(|e| matches!(
+            e,
+            Effect::FetchHistory { conversation, before: None } if *conversation == cid("c1")
+        )),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn an_empty_page_clears_what_the_server_no_longer_has() {
+    let mut s = painted(vec![
+        msg("c1", "10.000000", "ten"),
+        msg("c1", "11.000000", "eleven"),
+    ]);
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    let fx = reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: Vec::new(),
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    assert!(texts(&s, "c1").is_empty(), "history cleared on the server");
+    let w = &s.windows[&cid("c1")];
+    assert!(!w.is_painted() && !w.has_more_before());
+    let deleted = fx
+        .iter()
+        .filter(|e| matches!(e, Effect::Persist(PersistOp::DeleteMessage(_))))
+        .count();
+    assert_eq!(deleted, 2, "the store forgets them too");
+}
+
+#[test]
+fn an_empty_older_page_keeps_a_painted_window() {
+    let mut s = painted(vec![msg("c1", "10.000000", "ten")]);
+    // No refetch asked: this is load more reaching the start of history.
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: Vec::new(),
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    assert_eq!(texts(&s, "c1"), vec!["ten"]);
+}
+
+#[test]
+fn a_live_post_does_not_hide_the_hole_under_the_refetch_page() {
+    let mut s = painted(vec![
+        msg("c1", "98.000000", "x98"),
+        msg("c1", "99.000000", "x99"),
+        msg("c1", "100.000000", "x100"),
+    ]);
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessagePosted(msg(
+            "c1",
+            "400.000000",
+            "live",
+        ))),
+    );
+    let fx = reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![
+                msg("c1", "351.000000", "n351"),
+                msg("c1", "360.000000", "n360"),
+                msg("c1", "400.000000", "live"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["n351", "n360", "live"]);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::AddGap(g))
+            if g.after == ts("100.000000") && g.before == ts("351.000000")
+    )));
+}
+
+#[test]
+fn a_catch_up_that_fills_a_refetch_hole_closes_its_gap() {
+    let mut s = painted(vec![msg("c1", "100.000000", "x100")]);
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    reduce(&mut s, more("c1", vec![msg("c1", "351.000000", "n351")]));
+    let fx = reduce(
+        &mut s,
+        Input::CaughtUp(domain::sync::CatchUpResult {
+            conversation: cid("c1"),
+            after: ts("100.000000"),
+            messages: vec![msg("c1", "200.000000", "mid")],
+            gap: None,
+        }),
+    );
+    assert!(
+        fx.iter().any(|e| matches!(
+            e,
+            Effect::Persist(PersistOp::CloseGap(g))
+                if g.after == ts("100.000000") && g.before == ts("351.000000")
+        )),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn a_page_does_not_join_a_painted_window_that_detached() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 3);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: Vec::new(),
+            members: Vec::new(),
+            conversation: Some(cid("c1")),
+            messages: vec![
+                msg("c1", "10.000000", "t10"),
+                msg("c1", "11.000000", "t11"),
+                msg("c1", "12.000000", "t12"),
+            ],
+        },
+    );
+    reduce(&mut s, Input::KeptPainted(cid("c1")));
+    // Scrolling up past the capacity before the server answered.
+    reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![msg("c1", "8.000000", "t8"), msg("c1", "9.000000", "t9")],
+        ),
+    );
+    assert!(!s.windows[&cid("c1")].is_live());
+    let fx = reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![msg("c1", "12.000000", "t12"), msg("c1", "13.000000", "t13")],
+        ),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["t8", "t9", "t10"], "no false join");
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Persist(PersistOp::Messages { .. }))),
+        "the store still keeps the page"
+    );
+}
+
+#[test]
+fn a_hole_replace_keeps_unsent_messages_and_posts_newer_than_the_page() {
+    let mut s = painted(vec![msg("c1", "100.000000", "x100")]);
+    s.self_user = Some(uid("me"));
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    reduce(
+        &mut s,
+        Input::Send {
+            conversation: cid("c1"),
+            text: Arc::from("unsent"),
+            thread: None,
+            id: domain::ClientMsgId(Arc::from("k1")),
+            now: ts("9999.000000"),
+            now_ms: 9_999_000,
+        },
+    );
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessagePosted(msg(
+            "c1",
+            "500.000000",
+            "newer",
+        ))),
+    );
+    reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![
+                msg("c1", "351.000000", "n351"),
+                msg("c1", "400.000000", "n400"),
+            ],
+        ),
+    );
+    assert_eq!(
+        texts(&s, "c1"),
+        vec!["n351", "n400", "newer", "unsent"],
+        "no kept row under the hole; what was sent or posted since stays"
+    );
+}
+
+#[test]
+fn an_empty_load_more_answer_does_not_spend_the_unpainted_refetch() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    // Load more reached the start of the history while the refetch is in flight.
+    reduce(&mut s, page("c1", Vec::new()));
+    let fx = reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "1.000000"),
+                msg("c1", "3.000000", "3.000000"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["1.000000", "3.000000"]);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::DeleteMessage(id)) if *id == mid("c1", "2.000000")
+    )));
 }

@@ -154,8 +154,15 @@ The browser keeps a copy of your conversation list, the people in them, the
 messages you read, unsent messages and drafts in the browser's own database
 (IndexedDB), one per account on each server. The next time you open the app it
 shows the conversation list and the people from that copy at once while it
-reaches the server; the messages of a conversation still load from the server
-when you open it. The server stays the source of truth. Messages older than 30
+reaches the server, and the latest messages of the conversation you were last
+active in. When the server answers, Parla fetches what was posted after the
+newest kept message, and loads the newest page of the conversation you open
+again, so messages edited or deleted while you were away are corrected. If a
+lot happened while you were away, the part in between is filled in as you
+scroll up. The same happens after the connection drops and comes back,
+for every conversation, not only the open one. Older messages that you scroll
+up to and that come from the copy are not checked again against the server.
+The server stays the source of truth. Messages older than 30
 days are dropped from the copy each time the app starts; unsent messages and
 drafts are kept.
 
