@@ -38,7 +38,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 
-use super::{Extracted, MAX_INPUT_BYTES, Skip, extract};
+use crate::{Extracted, MAX_INPUT_BYTES, Skip, extract};
 
 /// Wall-clock budget of one extraction.
 pub const BUDGET: Duration = Duration::from_secs(20);
@@ -481,7 +481,7 @@ fn note_sandbox(out: &[u8]) {
         return;
     };
     if cfg!(target_os = "linux")
-        && v["sandbox"].as_str() == Some(super::sandbox::UNAVAILABLE)
+        && v["sandbox"].as_str() == Some(crate::sandbox::UNAVAILABLE)
         && !WARNED.swap(true, Ordering::Relaxed)
     {
         eprintln!(
@@ -874,7 +874,7 @@ fn fault() {}
 pub fn child_main(_args: &[String]) -> ExitCode {
     limit_resources();
     new_session();
-    let _ = SANDBOX.set(super::sandbox::enter());
+    let _ = SANDBOX.set(crate::sandbox::enter());
     let mut bytes = Vec::new();
     let (mime, name) = {
         use std::io::{BufRead as _, Read as _};
@@ -907,7 +907,7 @@ pub fn child_main(_args: &[String]) -> ExitCode {
     let sandbox = SANDBOX
         .get()
         .copied()
-        .unwrap_or(super::sandbox::UNAVAILABLE);
+        .unwrap_or(crate::sandbox::UNAVAILABLE);
     let doc = match r {
         Ok(x) => json!({ "text": x.text, "pages": x.pages, "sandbox": sandbox }),
         Err(s) => json!({ "skip": skip_name(s), "sandbox": sandbox }),

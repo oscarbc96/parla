@@ -219,6 +219,7 @@
         {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version"},
         {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server')].version"},
         {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_ext')].version"},
+        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_extract')].version"},
         {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_conformance')].version"}
       ]
     },

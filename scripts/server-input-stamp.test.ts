@@ -45,6 +45,7 @@ describe("server input stamp", () => {
       "crates/core/protocol",
       "crates/server/conformance",
       "crates/server/ext",
+      "crates/server/extract",
     ]);
   });
 });
