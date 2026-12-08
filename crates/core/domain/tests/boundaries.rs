@@ -6,7 +6,7 @@
 //! on a provider crate nor name a provider in their sources or tests.
 //!
 //! What is checked:
-//! - the root workspace: the resolved dependency graph (`cargo metadata`, normal,
+//! - the root workspace: the declared dependency graph (`cargo metadata`, normal,
 //!   build and dev edges, transitively through workspace crates) never reaches a
 //!   provider crate from a core crate, except the pairs in `DEV_ALLOWLIST`;
 //! - the other workspaces, by reading their manifests (no cargo, so the
@@ -61,13 +61,23 @@ fn core_crate_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// The resolved workspace graph, read once and shared by the tests in this file.
+/// The workspace members and their declared dependencies, read once and shared
+/// by the tests in this file. `--no-deps` needs no registry crate on disk (a
+/// resolved graph wants every platform's crates downloaded, which a CI runner
+/// does not have); the walk only follows edges between workspace crates, and
+/// those are all in the members' own dependency lists.
 fn metadata() -> &'static serde_json::Value {
     static META: OnceLock<serde_json::Value> = OnceLock::new();
     META.get_or_init(|| {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let out = Command::new(cargo)
-            .args(["metadata", "--format-version", "1", "--offline"])
+            .args([
+                "metadata",
+                "--format-version",
+                "1",
+                "--no-deps",
+                "--offline",
+            ])
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .output()
             .expect("cargo metadata runs");
@@ -99,12 +109,6 @@ type Graph = BTreeMap<String, Vec<(String, bool)>>;
 
 fn resolved_graph() -> (Graph, BTreeSet<String>, BTreeSet<String>) {
     let meta = metadata();
-    let id_to_name: BTreeMap<&str, &str> = meta["packages"]
-        .as_array()
-        .expect("packages")
-        .iter()
-        .map(|p| (p["id"].as_str().unwrap(), p["name"].as_str().unwrap()))
-        .collect();
     let members: BTreeSet<&str> = meta["workspace_members"]
         .as_array()
         .expect("workspace_members")
@@ -124,21 +128,22 @@ fn resolved_graph() -> (Graph, BTreeSet<String>, BTreeSet<String>) {
         workspace.insert(name);
     }
     let mut graph = Graph::new();
-    for node in meta["resolve"]["nodes"].as_array().expect("resolve nodes") {
-        let id = node["id"].as_str().unwrap();
-        if !members.contains(id) {
+    for p in meta["packages"].as_array().unwrap() {
+        if !members.contains(p["id"].as_str().unwrap()) {
             continue;
         }
-        let edges = graph.entry(id_to_name[id].to_string()).or_default();
-        for dep in node["deps"].as_array().expect("deps") {
-            let target = id_to_name[dep["pkg"].as_str().unwrap()].to_string();
-            if !members.contains(dep["pkg"].as_str().unwrap()) {
+        let edges = graph
+            .entry(p["name"].as_str().unwrap().to_string())
+            .or_default();
+        for dep in p["dependencies"].as_array().expect("dependencies") {
+            // Workspace crates are path dependencies; `name` is the package name
+            // even when the dependency is renamed. Optional edges count too.
+            let target = dep["name"].as_str().unwrap();
+            if dep["path"].is_null() || !workspace.contains(target) {
                 continue;
             }
-            for kind in dep["dep_kinds"].as_array().expect("dep_kinds") {
-                // `kind` is null for a normal edge, "build" or "dev" otherwise.
-                edges.push((target.clone(), kind["kind"].as_str() == Some("dev")));
-            }
+            // `kind` is null for a normal edge, "build" or "dev" otherwise.
+            edges.push((target.to_string(), dep["kind"].as_str() == Some("dev")));
         }
     }
     (graph, providers, workspace)
