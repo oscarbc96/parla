@@ -11,6 +11,8 @@ mod rules;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod schema;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod search_index;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod support;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

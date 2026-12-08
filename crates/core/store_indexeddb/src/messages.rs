@@ -11,7 +11,7 @@ use domain::{
 use js_sys::Array;
 use settings::WorkspaceKey;
 use store::StoreError;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
 
 use crate::js::{self, Read, Row};
 
@@ -61,12 +61,55 @@ pub fn hidden_in_channel(m: &Message) -> bool {
     !m.broadcast && m.thread_root.as_ref().is_some_and(|r| *r != m.id.ts)
 }
 
-/// The row of `m` in `conversation`.
+/// The span (in `ts_key` units, microseconds) before the newest message of a
+/// workspace inside which a message is put in the token index: one year.
+pub const INDEX_WINDOW: f64 = 365.0 * 86_400.0 * 1_000_000.0;
+
+/// How far past the clock the newest message counts for the index window: a day
+/// (`ts_key` units, microseconds).
+pub const FUTURE_MARGIN: f64 = 86_400.0 * 1_000_000.0;
+
+/// Puts `row` in the token index (`tok`) or, when `tokens` is `None`, marks it
+/// `ux` so the search walks it. Replaces whatever either field held.
+pub fn set_index(
+    row: &JsValue,
+    ws: &WorkspaceKey,
+    tokens: Option<Vec<String>>,
+) -> Result<(), StoreError> {
+    let r = Read(row);
+    let (conv, ts, tk) = (r.str("c")?, r.str("t")?, r.num("tk")?);
+    for f in [js::F_TOKENS, js::F_UNINDEXED] {
+        let _ = js_sys::Reflect::delete_property(row.unchecked_ref::<js_sys::Object>(), &js::s(f));
+    }
+    let set = |f: &str, v: &JsValue| {
+        let _ = js_sys::Reflect::set(row, &js::s(f), v);
+    };
+    match tokens {
+        Some(toks) => {
+            let entries: Array = toks
+                .iter()
+                .map(|t| {
+                    JsValue::from(js::key(ws, [js::s(t), js::n(tk), js::s(&ts), js::s(&conv)]))
+                })
+                .collect();
+            set(js::F_TOKENS, &entries);
+        }
+        None => set(
+            js::F_UNINDEXED,
+            &js::key(ws, [js::n(tk), js::s(&ts), js::s(&conv)]),
+        ),
+    }
+    Ok(())
+}
+
+/// The row of `m` in `conversation`; `indexed` is false for a message older
+/// than the index window.
 pub fn encode(
     ws: &WorkspaceKey,
     codec: &Codec,
     conversation: &ConversationId,
     m: &Message,
+    indexed: bool,
 ) -> Result<JsValue, StoreError> {
     let conv: &str = &conversation.0;
     let key = msg_key(ws, conv, &m.id.ts);
@@ -123,7 +166,15 @@ pub fn encode(
         js::F_RECENT,
         &js::key(ws, ts_parts(&m.id.ts).into_iter().chain([js::s(conv)])),
     );
-    Ok(r.value())
+    let row = r.value();
+    set_index(
+        &row,
+        ws,
+        indexed
+            .then(|| crate::search::index_tokens(&m.plain))
+            .flatten(),
+    )?;
+    Ok(row)
 }
 
 pub fn decode(v: &JsValue, codec: &Codec) -> Result<Message, StoreError> {

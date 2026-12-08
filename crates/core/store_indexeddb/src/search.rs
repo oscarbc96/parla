@@ -1,8 +1,9 @@
 //! Matching a query against a message's plain text: the same terms, token
 //! split and snippet as the SQLite store's full-text search, evaluated one row
-//! at a time (the scan is bounded by the caller; a token index is a later
-//! step).
+//! at a time, and the tokens a row is indexed under (the token index only
+//! narrows the rows to evaluate; [`Matcher::score`] decides).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 struct Term {
@@ -65,6 +66,32 @@ fn tokens(s: &str) -> impl Iterator<Item = String> + '_ {
         .map(|t| domain::fold_diacritics(t).to_lowercase())
 }
 
+/// Longest token (in characters) the index keeps; a longer one is cut, and a
+/// query token is cut the same way, so the index returns a superset.
+pub const TOKEN_MAX_CHARS: usize = 32;
+
+/// Most distinct tokens one row is indexed under. A row with more is left out
+/// of the index (and searched through the `unindexed` fallback), so an index
+/// entry set is always complete or absent, never partial.
+pub const TOKENS_PER_MESSAGE_MAX: usize = 512;
+
+fn cut(t: &str) -> String {
+    t.chars().take(TOKEN_MAX_CHARS).collect()
+}
+
+/// The distinct (cut) tokens of `plain`, or `None` over
+/// [`TOKENS_PER_MESSAGE_MAX`].
+pub fn index_tokens(plain: &str) -> Option<Vec<String>> {
+    let mut set = BTreeSet::new();
+    for t in tokens(plain) {
+        set.insert(cut(&t));
+        if set.len() > TOKENS_PER_MESSAGE_MAX {
+            return None;
+        }
+    }
+    Some(set.into_iter().collect())
+}
+
 /// A parsed query: every term must match (as in the SQLite store).
 pub struct Matcher {
     terms: Vec<(Vec<String>, bool)>,
@@ -81,6 +108,23 @@ impl Matcher {
             })
             .collect();
         (!terms.is_empty()).then_some(Self { terms })
+    }
+
+    /// The token every matching row is indexed under: the longest first token
+    /// of the terms that are not prefixes (the rarest guess), else the longest
+    /// prefix (the flag says it is a prefix). Cut like the indexed tokens.
+    pub fn index_token(&self) -> (String, bool) {
+        let longest = |prefix: bool| {
+            self.terms
+                .iter()
+                .filter(|(toks, p)| (toks.len() > 1 || !*p) != prefix)
+                .map(|(toks, _)| cut(&toks[0]))
+                .max_by_key(|t| t.chars().count())
+        };
+        match longest(false) {
+            Some(t) => (t, false),
+            None => (longest(true).unwrap_or_default(), true),
+        }
     }
 
     /// How many times the terms occur in `plain`, or `None` when a term is missing.

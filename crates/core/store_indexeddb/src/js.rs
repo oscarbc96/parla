@@ -15,6 +15,11 @@ pub const F_THREAD: &str = "th";
 pub const F_FILES: &str = "fl";
 pub const F_FILE_ID: &str = "fid";
 pub const F_RECENT: &str = "wt";
+/// The token entries of a row (`[p, w, token, ts_key, ts, conversation]` each,
+/// in the multi-entry `tokens` index).
+pub const F_TOKENS: &str = "tok";
+/// Set (to the row's `recent` key) on a row that is not in the token index.
+pub const F_UNINDEXED: &str = "ux";
 /// The ordering key of the stores that read in a non-key order.
 pub const F_ORDER: &str = "o";
 
@@ -23,6 +28,8 @@ pub const IX_THREAD: &str = "thread";
 pub const IX_FILES: &str = "files";
 pub const IX_FILE_ID: &str = "file_id";
 pub const IX_RECENT: &str = "recent";
+pub const IX_TOKENS: &str = "tokens";
+pub const IX_UNINDEXED: &str = "unindexed";
 pub const IX_CREATED: &str = "created";
 pub const IX_DUE: &str = "due";
 pub const IX_USED: &str = "used";
