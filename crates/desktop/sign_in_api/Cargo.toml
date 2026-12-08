@@ -1,0 +1,18 @@
+[package]
+name = "sign_in_api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The provider-facing sign-in contract (SignIn, WorkspaceAdder and their data types), without any views"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+domain.path = "../../core/domain"
+settings.path = "../../core/settings"
+i18n.path = "../../core/i18n"
+themes.path = "../themes"
+gpui.workspace = true
+futures.workspace = true

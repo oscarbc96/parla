@@ -1,6 +1,6 @@
 //! Consent notice shown before sign-in.
 
-use components::sign_in::SignInText;
+use sign_in_api::SignInText;
 
 use super::text;
 

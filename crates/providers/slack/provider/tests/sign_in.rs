@@ -5,11 +5,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::sign_in::{SignIn as _, SignInError};
-use components::workspace_picker::{WorkspaceChoice, WorkspacePickerModel};
+use components::workspace_picker::WorkspacePickerModel;
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::LocalBoxFuture;
 use settings::WorkspaceKey;
+use sign_in_api::WorkspaceChoice;
+use sign_in_api::{SignIn as _, SignInError};
 use slack::CredentialBackend;
 use slack::sign_in::{
     SlackSignIn, capture_failure, complete_capture, complete_manual, early_session, sign_out,
@@ -394,7 +395,7 @@ async fn added_row_refresh_reports_updated_per_team() {
     let step = progress_rx.try_recv().expect("refresh outcome");
     assert_eq!(step.id, "T0000001");
     match step.outcome {
-        components::workspace_picker::RefreshOutcome::Updated(key) => {
+        sign_in_api::RefreshOutcome::Updated(key) => {
             assert_eq!(key, WorkspaceKey::new("slack", "T0000001"));
             model.refresh_updated(&step.id);
         }
@@ -443,7 +444,7 @@ async fn added_row_refresh_reports_needs_user() {
     assert_eq!(step.id, "T0000001");
     assert!(matches!(
         step.outcome,
-        components::workspace_picker::RefreshOutcome::NeedsUser
+        sign_in_api::RefreshOutcome::NeedsUser
     ));
     model.refresh_needs_user(&step.id);
     assert!(!model.workspaces()[0].updating);
@@ -574,7 +575,7 @@ async fn refresh_reports_each_updated_before_the_next_team_starts() {
             assert!(
                 matches!(
                     step.outcome,
-                    components::workspace_picker::RefreshOutcome::Updated(_)
+                    sign_in_api::RefreshOutcome::Updated(_)
                 ),
                 "T1 outcome: {:?}",
                 step.outcome
@@ -833,7 +834,7 @@ async fn refresh_reports_the_refreshed_key_without_a_pick() {
     assert!(
         matches!(
             step.outcome,
-            components::workspace_picker::RefreshOutcome::Updated(ref key)
+            sign_in_api::RefreshOutcome::Updated(ref key)
                 if *key == WorkspaceKey::new("slack", "T0000001")
         ),
         "refreshed key reported without a pick"

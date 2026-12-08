@@ -11,10 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use components::sign_in::{
-    Candidate, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
-};
-use components::workspace_picker::RefreshStep;
 use domain::ProviderError;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
@@ -22,6 +18,10 @@ use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
 use parla_protocol as p;
 use settings::WorkspaceKey;
+use sign_in_api::RefreshStep;
+use sign_in_api::{
+    Candidate, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
+};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 

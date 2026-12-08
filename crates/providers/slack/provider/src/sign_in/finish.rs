@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use components::sign_in::{Candidate, SignInError};
 use settings::WorkspaceKey;
+use sign_in_api::{Candidate, SignInError};
 use slack_api::SessionCookie;
 use slack_auth::{
     Account, AccountIndex, AuthError, CredentialStore, DiscoveredWorkspace, SessionStatus,

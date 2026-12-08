@@ -7,11 +7,10 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use domain::ImageRef;
-use futures::channel::mpsc::{UnboundedSender, unbounded};
+use futures::channel::mpsc::unbounded;
 use futures::stream::StreamExt as _;
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Render, Task, Window, div,
+    Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Render, Task, Window, div,
     prelude::*,
 };
 use settings::WorkspaceKey;
@@ -21,46 +20,9 @@ use crate::badge::{workspace_badge_dimmed_sized, workspace_badge_sized};
 use crate::controls::{ButtonKind, button_frame, check_box, error_banner, on_activate};
 use crate::icon::{Icon, IconName};
 use crate::sign_in::{Candidate, SignInError, SignInText};
-
-/// One workspace the signed-in session can add.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WorkspaceChoice {
-    /// Provider workspace id (never a secret).
-    pub id: String,
-    pub name: String,
-    /// Subdomain, shown under the name.
-    pub domain: String,
-    pub icon: Option<ImageRef>,
-    pub sso: bool,
-    pub two_factor: bool,
-    pub signed_out: bool,
-    /// Already in Parla: shown disabled with "Added".
-    pub added: bool,
-    /// Already in Parla and its credentials were just refreshed by this sign-in:
-    /// shown as "Updated".
-    pub updated: bool,
-    /// This added workspace is being refreshed in the hidden sign-in session.
-    pub updating: bool,
-    /// Refreshing this added workspace failed.
-    pub update_error: bool,
-    /// The session needs the user to sign in to this workspace (SSO or two-factor):
-    /// shown with the needs-user state and tickable, so the add runs its capture
-    /// with the webview shown for that workspace.
-    pub needs_sign_in: bool,
-}
-
-/// Where adding one workspace stands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AddState {
-    #[default]
-    Waiting,
-    SigningIn,
-    Done,
-    NeedsUser,
-    Failed,
-    /// The user chose to skip this workspace.
-    Skipped,
-}
+pub use sign_in_api::{
+    AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
+};
 
 /// What the picker is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,31 +30,6 @@ pub enum Phase {
     #[default]
     Choosing,
     Adding,
-}
-
-/// Per-row progress reported by a [`WorkspaceAdder`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AddStep {
-    pub id: String,
-    pub state: AddState,
-}
-
-/// The outcome of refreshing an added workspace in the background.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RefreshOutcome {
-    /// The workspace's credentials were refreshed; restart it with this key.
-    Updated(WorkspaceKey),
-    /// The user must sign in to this workspace again.
-    NeedsUser,
-    /// Refreshing failed.
-    Failed,
-}
-
-/// Progress reported while refreshing an added workspace.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RefreshStep {
-    pub id: String,
-    pub outcome: RefreshOutcome,
 }
 
 /// The picker's state: rows, ticks and progress. No GPUI here, so it can be
@@ -290,34 +227,6 @@ impl WorkspacePickerModel {
         }
         self.phase = Phase::Choosing;
     }
-}
-
-/// Adds the ticked workspaces, reporting each row's progress. The provider
-/// keeps whatever session it needs (for example a webview) alive and shows its
-/// own UI when a workspace needs the user.
-pub trait WorkspaceAdder: 'static {
-    /// The user chose to skip the workspace that waits for them: stop waiting
-    /// and go on with the next one.
-    fn skip(&self) {}
-
-    /// Refreshes added workspaces in the background, reporting each row's outcome.
-    /// The default does nothing.
-    fn refresh(
-        &self,
-        _ids: Vec<String>,
-        _progress: UnboundedSender<RefreshStep>,
-        _window: &mut Window,
-        _cx: &mut App,
-    ) {
-    }
-
-    fn add(
-        &self,
-        ids: Vec<String>,
-        progress: UnboundedSender<AddStep>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<Vec<Candidate>, SignInError>>;
 }
 
 /// What the picker reports to its host.

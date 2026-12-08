@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::sign_in::{Candidate, SignInError};
-use components::workspace_picker::{
-    AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
-};
 use domain::ImageRef;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
+use sign_in_api::{
+    AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
+};
+use sign_in_api::{Candidate, SignInError};
 use slack_api::{SessionCookie, SigninWorkspace};
 use slack_auth::webview::{
     AdderWebview, CaptureFailure, Start, TeamOutcome, WebviewDriver, capture_team, capture_teams,

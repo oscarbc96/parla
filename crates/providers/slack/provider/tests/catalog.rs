@@ -61,7 +61,7 @@ fn error_texts_exist_in_every_locale() {
 
 #[test]
 fn sign_in_texts_are_catalog_ids_translated_in_every_locale() {
-    use components::sign_in::{SignIn as _, SignInError, SignInText};
+    use sign_in_api::{SignIn as _, SignInError, SignInText};
     use slack_auth::webview::CaptureFailure;
     use std::sync::Arc;
 

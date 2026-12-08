@@ -33,6 +33,7 @@ client_plugin_view.path = "../../plugins/client_plugin_view"
 zeroize.workspace = true
 web-time.workspace = true
 themes.path = "../themes"
+sign_in_api.path = "../sign_in_api"
 gpui.workspace = true
 gpui_base.workspace = true
 jiff.workspace = true
