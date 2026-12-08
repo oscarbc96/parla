@@ -1491,7 +1491,7 @@ fn without_the_guest_capability_a_webinar_has_no_guest_link(cx: &mut TestAppCont
 #[gpui::test]
 fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestAppContext) {
     let c = Capabilities {
-        huddles: true,
+        live_calls: true,
         relay_calls: true,
         call_e2ee: true,
         ..crate::threads::caps(true, false)
@@ -1499,7 +1499,7 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
     let port = std::rc::Rc::new(crate::threads::QuietPort::default());
     let (r, cx) = crate::threads::rig_full(cx, c, None, Some(port.clone()));
     r.fake
-        .push_event(ProviderEvent::HuddleUpdated(domain::Huddle {
+        .push_event(ProviderEvent::LiveCallUpdated(domain::Huddle {
             id: domain::HuddleId("h1".into()),
             conversation: cid("c1"),
             participants: vec![uid("u2")].into(),
