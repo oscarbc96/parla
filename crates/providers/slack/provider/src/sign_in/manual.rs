@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use components::sign_in::{Candidate, SignInError};
+use sign_in_api::{Candidate, SignInError};
 use slack_api::SessionCookie;
 use slack_auth::{AuthError, parse_local_config};
 

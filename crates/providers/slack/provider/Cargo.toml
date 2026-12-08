@@ -18,7 +18,7 @@ path = "tests/it.rs"
 domain = { path = "../../../core/domain" }
 i18n = { path = "../../../core/i18n" }
 settings = { path = "../../../core/settings" }
-components = { path = "../../../desktop/components" }
+sign_in_api = { path = "../../../desktop/sign_in_api" }
 gpui.workspace = true
 slack_api = { path = "../api" }
 slack_auth = { path = "../auth" }
@@ -34,6 +34,8 @@ url.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+domain = { path = "../../../core/domain", features = ["test-support"] }
+components = { path = "../../../desktop/components" }
 jiff.workspace = true
 slack_api = { path = "../api", features = ["test-support"] }
 slack_auth = { path = "../auth", features = ["test-support"] }

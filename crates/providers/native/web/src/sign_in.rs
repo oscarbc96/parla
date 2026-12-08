@@ -8,10 +8,6 @@
 
 use std::sync::Arc;
 
-use components::sign_in::{
-    Candidate, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
-};
-use components::workspace_picker::RefreshStep;
 use domain::ProviderError;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
@@ -19,6 +15,10 @@ use native::auth::{self, Begin, Callback};
 use native::{Runtime, SecretStore};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
+use sign_in_api::RefreshStep;
+use sign_in_api::{
+    Candidate, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
+};
 
 use crate::storage::{KeyValue, WebAccount, WebAccounts, WebSecrets};
 

@@ -20,7 +20,7 @@ native = { path = "../provider", default-features = false }
 domain = { path = "../../../core/domain" }
 i18n = { path = "../../../core/i18n" }
 settings = { path = "../../../core/settings" }
-components = { path = "../../../desktop/components", default-features = false }
+sign_in_api = { path = "../../../desktop/sign_in_api" }
 gpui.workspace = true
 futures.workspace = true
 log.workspace = true

@@ -10,13 +10,13 @@ mod picker;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use components::sign_in::{
-    Capability, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
-};
-use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
 use settings::WorkspaceKey;
+use sign_in_api::RefreshStep;
+use sign_in_api::{
+    Capability, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
+};
 use slack_auth::webview::CaptureFailure;
 
 pub use finish::{complete_capture, sign_out};
@@ -76,7 +76,7 @@ pub struct SlackSignIn {
     backend: Arc<dyn CredentialBackend>,
     top_inset: std::cell::Cell<f32>,
     /// Space the host page leaves around the provider window (header, panel, note).
-    insets: std::cell::Cell<components::sign_in::SignInInsets>,
+    insets: std::cell::Cell<sign_in_api::SignInInsets>,
     /// Re-lays out the open provider window for the current viewport.
     relayout: Relayout,
 }
@@ -92,7 +92,7 @@ impl SlackSignIn {
             accounts_path,
             backend,
             top_inset: std::cell::Cell::new(0.0),
-            insets: std::cell::Cell::new(components::sign_in::SignInInsets::default()),
+            insets: std::cell::Cell::new(sign_in_api::SignInInsets::default()),
             relayout: Default::default(),
         }
     }
@@ -264,7 +264,7 @@ impl SignIn for SlackSignIn {
         self.top_inset.set(inset);
     }
 
-    fn set_window_insets(&self, insets: components::sign_in::SignInInsets) {
+    fn set_window_insets(&self, insets: sign_in_api::SignInInsets) {
         self.insets.set(insets);
     }
 
@@ -306,7 +306,7 @@ impl SlackSignIn {
         };
         // Below the host's top strip and our browser bar, right of the side
         // panel and above the note; re-laid out on every resize.
-        let top = gpui::px(components::sign_in::overlay_top(self.top_inset.get()));
+        let top = gpui::px(sign_in_api::overlay_top(self.top_inset.get()));
         let insets = self.insets.get();
         let layout = move |wv: &LoginWebview, window: &Window| {
             let size = window.viewport_size();
@@ -605,7 +605,7 @@ fn close_webview(wv: std::rc::Rc<slack_auth::webview::LoginWebview>, slot: &Rela
 #[cfg(target_os = "macos")]
 fn open_picker(
     ctx: SignInCtx<'_>,
-    rows: Vec<components::workspace_picker::WorkspaceChoice>,
+    rows: Vec<sign_in_api::WorkspaceChoice>,
     refreshed: Vec<WorkspaceKey>,
     refresh: Vec<String>,
 ) -> Result<SignInResult, SignInError> {
@@ -630,14 +630,12 @@ fn open_picker(
         urls,
         header,
     ));
-    Ok(SignInResult::Pick(
-        components::sign_in::WorkspacePickerSession {
-            choices: rows,
-            adder,
-            refreshed,
-            refresh,
-        },
-    ))
+    Ok(SignInResult::Pick(sign_in_api::WorkspacePickerSession {
+        choices: rows,
+        adder,
+        refreshed,
+        refresh,
+    }))
 }
 
 /// Lists the workspaces the session can open, or `None` when the lookup failed.
@@ -717,19 +715,19 @@ pub(crate) async fn refresh_all_added<D, S, V, Save, SaveFut>(
     driver: &D,
     urls: &mut S,
     ids: &[String],
-    rows: &[components::workspace_picker::WorkspaceChoice],
+    rows: &[sign_in_api::WorkspaceChoice],
     mut set_visible: V,
     mut save: Save,
-    progress: &futures::channel::mpsc::UnboundedSender<components::workspace_picker::RefreshStep>,
-) -> Vec<components::sign_in::Candidate>
+    progress: &futures::channel::mpsc::UnboundedSender<sign_in_api::RefreshStep>,
+) -> Vec<sign_in_api::Candidate>
 where
     D: slack_auth::webview::WebviewDriver,
     S: futures::Stream<Item = url::Url> + Unpin,
     V: FnMut(bool),
     Save: FnMut(Box<slack_auth::DiscoveredWorkspace>) -> SaveFut,
-    SaveFut: std::future::Future<Output = Result<Vec<components::sign_in::Candidate>, SignInError>>,
+    SaveFut: std::future::Future<Output = Result<Vec<sign_in_api::Candidate>, SignInError>>,
 {
-    use components::workspace_picker::{RefreshOutcome, RefreshStep};
+    use sign_in_api::{RefreshOutcome, RefreshStep};
     use slack_auth::webview::{CaptureFailure, Start, TeamOutcome, capture_team};
 
     set_visible(false);
@@ -759,7 +757,7 @@ where
                             .find(|r| r.id == *candidate.key.id.0)
                             .map(|r| r.name.clone())
                             .unwrap_or_default();
-                        refreshed.push(components::sign_in::Candidate {
+                        refreshed.push(sign_in_api::Candidate {
                             key: candidate.key,
                             name,
                             ready: true,
@@ -809,9 +807,9 @@ impl slack_auth::webview::TeamLookup for HandoffLookup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use components::workspace_picker::{RefreshOutcome, WorkspaceChoice};
     use futures::StreamExt as _;
     use settings::{ProviderId, WorkspaceId, WorkspaceKey};
+    use sign_in_api::{RefreshOutcome, WorkspaceChoice};
     use slack_auth::webview::testing::{C2, CONFIG2, FakeWebview, dcookie, scripted};
     use slack_auth::webview::{CaptureFailure, TeamOutcome};
 
@@ -910,7 +908,7 @@ mod tests {
             |ws| {
                 let id = ws.workspace.id.0.clone();
                 async move {
-                    Ok(vec![components::sign_in::Candidate {
+                    Ok(vec![sign_in_api::Candidate {
                         key: key(&id),
                         name: "Beta".to_string(),
                         ready: true,

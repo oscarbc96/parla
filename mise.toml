@@ -202,6 +202,7 @@ for spec in \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
+  "sign_in_api" \
   "write_confirm" \
   "components --no-default-features" \
   "native --no-default-features" \
@@ -226,6 +227,7 @@ for spec in \
   "settings --no-default-features" \
   "i18n" \
   "themes" \
+  "sign_in_api" \
   "write_confirm" \
   "components --no-default-features" \
   "native --no-default-features" \
