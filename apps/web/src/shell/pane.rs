@@ -10,7 +10,7 @@ pub(super) struct Pane {
     pub(super) timeline: Entity<Timeline<WebSession>>,
     pub(super) composer: Entity<Composer<WebSession>>,
     /// Draws nothing where the conversation has no live huddle.
-    pub(super) huddles: Option<Entity<HuddleBar<WebSession>>>,
+    pub(super) huddles: Option<Entity<LiveCallBar<WebSession>>>,
     pub(super) _subs: Vec<Subscription>,
 }
 
@@ -79,7 +79,7 @@ impl Shell {
         let huddles = session
             .read(cx)
             .has_port()
-            .then(|| cx.new(|cx| HuddleBar::new(session.clone(), c.clone(), cx)));
+            .then(|| cx.new(|cx| LiveCallBar::new(session.clone(), c.clone(), cx)));
         let mut subs = Vec::new();
         let (s, followed) = (session.clone(), timeline.clone());
         subs.push(cx.subscribe_in(

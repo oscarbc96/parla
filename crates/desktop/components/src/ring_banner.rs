@@ -1,4 +1,4 @@
-//! The incoming-huddle banner: who is calling (their avatar ringed in the
+//! The incoming-live call banner: who is calling (their avatar ringed in the
 //! presence colour), a "Huddle · ringing" line, a round Decline button and
 //! Join. Pure view; the shell owns the ring and decides when it is shown.
 
@@ -56,7 +56,7 @@ where
         .child(pulse(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
         .child(pulse(metrics::SPACE_4, metrics::RADIUS_XL, 0.22));
     let decline_label: SharedString = t!(l, "ring-banner-decline").into_owned().into();
-    // The raised card of the board's incoming-huddle ring.
+    // The raised card of the board's incoming-live call ring.
     let card = div()
         .debug_selector(|| "ring-banner".to_string())
         .flex()

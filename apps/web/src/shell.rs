@@ -4,8 +4,8 @@
 
 use components::controls::{ButtonKind, button};
 use components::{
-    CallBar, CallBarEvent, Composer, ComposerEvent, ComposerSource as _, HeaderActions, HuddleBar,
-    RingBannerData, Sidebar, Timeline, TimelineEvent, ring_banner,
+    CallBar, CallBarEvent, Composer, ComposerEvent, ComposerSource as _, HeaderActions,
+    LiveCallBar, RingBannerData, Sidebar, Timeline, TimelineEvent, ring_banner,
 };
 use domain::{ConversationId, MessageId, MessageTs};
 use gpui::{
@@ -300,7 +300,7 @@ impl Shell {
     }
 
     /// The huddle bar of the open conversation (only with a call port).
-    pub fn huddle_bar(&self) -> Option<&Entity<HuddleBar<WebSession>>> {
+    pub fn huddle_bar(&self) -> Option<&Entity<LiveCallBar<WebSession>>> {
         self.pane.as_ref().and_then(|p| p.huddles.as_ref())
     }
 
@@ -560,11 +560,11 @@ impl Render for Shell {
                 // The Huddle button: Start where no call runs, Join where one
                 // does (nothing without a call port or while in the call).
                 let mut actions = HeaderActions::default();
-                if components::huddle_action(s, &p.conversation, cx).is_some() {
+                if components::live_call_action(s, &p.conversation, cx).is_some() {
                     let session = self.session.clone();
-                    actions.huddle = Some(std::rc::Rc::new(move |c, _, cx| {
+                    actions.live_call = Some(std::rc::Rc::new(move |c, _, cx| {
                         session.update(cx, |s, cx| {
-                            components::HuddleSource::join_huddle(s, c.clone(), cx)
+                            components::LiveCallSource::join_live_call(s, c.clone(), cx)
                         });
                     }));
                 }

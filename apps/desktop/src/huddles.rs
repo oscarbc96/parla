@@ -2,7 +2,7 @@
 //! window or native audio (the call manager), else falls back to the
 //! provider's app or the browser.
 
-use components::{FileNotice, HuddleSource};
+use components::{FileNotice, LiveCallSource};
 use domain::{ConversationId, Huddle, Member, UserId};
 use gpui::{App, Context};
 use settings::JoinWith;
@@ -97,8 +97,8 @@ impl WorkspaceSession {
     }
 }
 
-impl HuddleSource for WorkspaceSession {
-    fn huddle(&self, c: &ConversationId) -> Option<&Huddle> {
+impl LiveCallSource for WorkspaceSession {
+    fn live_call(&self, c: &ConversationId) -> Option<&Huddle> {
         self.state.live_calls.get(c)
     }
 
@@ -110,11 +110,11 @@ impl HuddleSource for WorkspaceSession {
         self.state.members.get(u)
     }
 
-    fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
+    fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.apply(domain::Input::JoinLiveCall(c), cx));
     }
 
-    fn can_start_huddle(&self) -> bool {
+    fn can_start_live_call(&self) -> bool {
         self.state.caps.live_calls
     }
 

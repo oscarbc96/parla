@@ -202,7 +202,7 @@ fn phase(ctl: &Entity<CallController>, cx: &TestAppContext) -> CallPhase {
 }
 
 #[gpui::test]
-async fn non_empty_name_wraps_title_in_huddle_in(cx: &mut TestAppContext) {
+async fn non_empty_name_wraps_title_in_live_call_in(cx: &mut TestAppContext) {
     let (fake, p, ctl, _ev) = setup_with_title(cx, "#general");
     open(&ctl, &p, cx);
     let lines = fake.lines();
@@ -214,7 +214,7 @@ async fn non_empty_name_wraps_title_in_huddle_in(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn empty_name_uses_huddle_title(cx: &mut TestAppContext) {
+async fn empty_name_uses_live_call_title(cx: &mut TestAppContext) {
     let (fake, p, ctl, _ev) = setup_with_title(cx, "");
     open(&ctl, &p, cx);
     let lines = fake.lines();
@@ -315,7 +315,7 @@ async fn helper_crash_before_live_emits_fallback(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn window_closed_calls_leave_huddle(cx: &mut TestAppContext) {
+async fn window_closed_calls_leave_live_call(cx: &mut TestAppContext) {
     let (fake, p, ctl, _ev) = setup(cx);
     open(&ctl, &p, cx);
     fake.say(loaded());

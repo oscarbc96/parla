@@ -17,7 +17,7 @@ use crate::session::WorkspaceSession;
 pub(crate) struct ChatPane {
     pub conversation: ConversationId,
     pub bookmarks: Option<Entity<BookmarksBar<WorkspaceSession>>>,
-    pub huddle: Option<Entity<components::HuddleBar<WorkspaceSession>>>,
+    pub huddle: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
     pub timeline: Entity<Timeline<WorkspaceSession>>,
     pub composer: Entity<Composer<WorkspaceSession>>,
     pub subs: Vec<Subscription>,
@@ -65,7 +65,7 @@ impl ChatPane {
             .bookmarks
             .then(|| cx.new(|cx| BookmarksBar::new(session.clone(), conversation.clone(), cx)));
         let huddle = session.read(cx).state().caps.live_calls.then(|| {
-            cx.new(|cx| components::HuddleBar::new(session.clone(), conversation.clone(), cx))
+            cx.new(|cx| components::LiveCallBar::new(session.clone(), conversation.clone(), cx))
         });
         let mut subs = Vec::new();
         let c = composer.clone();

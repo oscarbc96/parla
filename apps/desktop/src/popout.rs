@@ -180,7 +180,7 @@ pub enum PopoutKind {
     Conversation {
         conversation: ConversationId,
         bookmarks: Option<Entity<BookmarksBar<WorkspaceSession>>>,
-        huddle: Option<Entity<components::HuddleBar<WorkspaceSession>>>,
+        huddle: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
         timeline: Entity<Timeline<WorkspaceSession>>,
         composer: Entity<Composer<WorkspaceSession>>,
         _subs: Vec<Subscription>,
@@ -601,16 +601,16 @@ impl Render for PopoutView {
                 // No conversation header here: the top strip carries the
                 // Huddle button where one can start (a live huddle shows the
                 // bar's Join instead).
-                let start = (components::huddle_action(self.session.read(cx), conversation, cx)
-                    == Some(components::HuddleAction::Start))
+                let start = (components::live_call_action(self.session.read(cx), conversation, cx)
+                    == Some(components::LiveCallAction::Start))
                 .then(|| {
                     let (session, c) = (self.session.clone(), conversation.clone());
-                    components::huddle_start_button(
+                    components::live_call_start_button(
                         "popout-huddle",
                         move |_, cx| {
                             let c = c.clone();
                             session.update(cx, |s, cx| {
-                                components::HuddleSource::join_huddle(s, c, cx)
+                                components::LiveCallSource::join_live_call(s, c, cx)
                             });
                         },
                         cx,

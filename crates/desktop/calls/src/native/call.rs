@@ -1,4 +1,4 @@
-//! `NativeCall`: one native huddle, from the join credentials to the leave.
+//! `NativeCall`: one native live call, from the join credentials to the leave.
 //!
 //! Provider-neutral. It takes a [`NativeCallJoin`] and two device factories
 //! and runs two threads: the media thread of [`MediaPipeline`] and one engine
@@ -550,7 +550,7 @@ enum End {
 /// What the engine is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
-    /// A person's huddle.
+    /// A person's live call.
     Normal,
     /// The screen share's second attendee: silent audio, no roster, no
     /// receive sections, and a camera section carrying the screen from the

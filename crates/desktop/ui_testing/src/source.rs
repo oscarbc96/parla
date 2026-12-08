@@ -450,7 +450,7 @@ impl components::ProfileSource for ScenarioSession {
     fn dnd(&self, u: &UserId) -> Option<&domain::DndStatus> {
         self.state.dnd.get(u)
     }
-    fn in_huddle(&self, u: &UserId) -> bool {
+    fn in_live_call(&self, u: &UserId) -> bool {
         self.state.in_live_call.contains(u)
     }
     fn shown_profile(&self) -> Option<&UserId> {
@@ -471,7 +471,7 @@ impl components::ProfileSource for ScenarioSession {
             .values()
             .any(|c| c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(u))
     }
-    fn can_huddle(&self, u: &UserId) -> bool {
+    fn can_call(&self, u: &UserId) -> bool {
         self.caps.live_calls && components::ProfileSource::has_dm(self, u)
     }
     fn presence(&self, u: &UserId) -> Option<bool> {
@@ -648,8 +648,8 @@ impl SidebarSource for ScenarioSession {
     }
 }
 
-impl components::HuddleSource for ScenarioSession {
-    fn huddle(&self, c: &ConversationId) -> Option<&domain::Huddle> {
+impl components::LiveCallSource for ScenarioSession {
+    fn live_call(&self, c: &ConversationId) -> Option<&domain::Huddle> {
         self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
@@ -658,8 +658,8 @@ impl components::HuddleSource for ScenarioSession {
     fn member(&self, u: &UserId) -> Option<&domain::Member> {
         self.state.members.get(u)
     }
-    fn join_huddle(&mut self, _: ConversationId, _: &mut App) {}
-    fn can_start_huddle(&self) -> bool {
+    fn join_live_call(&mut self, _: ConversationId, _: &mut App) {}
+    fn can_start_live_call(&self) -> bool {
         self.can_start_huddle
     }
     fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {

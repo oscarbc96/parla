@@ -38,13 +38,13 @@ pub mod files_tab;
 pub mod format_toolbar;
 pub mod gif_picker;
 pub mod header;
-pub mod huddle_bar;
 pub mod icon;
 pub mod index_progress;
 pub mod inline_editor;
 pub mod keycap;
 pub(crate) mod keys;
 pub mod links;
+pub mod live_call_bar;
 pub mod live_settings;
 pub mod load_state;
 pub mod logo;
@@ -158,12 +158,12 @@ pub use header::{
     ConversationTab, HeaderAction, HeaderActions, HeaderInfo, NotifyMenuFn, PinsFn, TabFn,
     ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
 };
-pub use huddle_bar::{
-    BarView, HuddleAction, HuddleBar, HuddleSource, huddle_action,
-    start_button as huddle_start_button,
-};
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
+pub use live_call_bar::{
+    BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action,
+    start_button as live_call_start_button,
+};
 pub use message_actions::{MessageAction, actions_for};
 pub use message_row::{
     AuthorLink, GROUP_WINDOW_SECS, MessageRow, PREVIEW_CHARS, PreviewLine, author_name,

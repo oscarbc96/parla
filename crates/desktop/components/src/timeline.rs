@@ -291,12 +291,12 @@ pub trait TimelineSource {
         None
     }
     fn open_conversation(&mut self, _id: ConversationId, _cx: &mut App) {}
-    /// A huddle is live in `c` (a call card may offer Join).
+    /// A live call is live in `c` (a call card may offer Join).
     fn has_live_call(&self, _c: &ConversationId) -> bool {
         false
     }
-    /// Joins the live huddle of `c` (opens it per the call settings).
-    fn join_huddle(&mut self, _c: ConversationId, _cx: &mut App) {}
+    /// Joins the live call of `c` (opens it per the call settings).
+    fn join_live_call(&mut self, _c: ConversationId, _cx: &mut App) {}
     /// Opens the direct message with `user`, when there is one.
     fn open_direct(&mut self, _user: UserId, _cx: &mut App) {}
     /// Shows the profile of `user` (an author or a mention was clicked).
@@ -676,7 +676,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
     status_wake: Option<(i64, gpui::Task<()>)>,
     follow_mode: gpui::FollowMode,
     open_url: Option<OpenUrl>,
-    /// The rows' open conversation, open user and join huddle callbacks: the
+    /// The rows' open conversation, open user and join live call callbacks: the
     /// same for every row, so built once instead of on each row's redraw.
     row_fns: Option<(OpenConversation, OpenUser, OpenConversation)>,
     /// Row density, refreshed from the settings global (never read per row).
@@ -3021,7 +3021,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let (open_c, open_u, join) = self
             .row_fns
             .get_or_insert_with(|| {
-                let for_huddle = session_entity.clone();
+                let for_live_call = session_entity.clone();
                 (
                     Rc::new(move |id, _, cx| {
                         session_entity.update(cx, |s, cx| s.open_conversation(id, cx))
@@ -3029,13 +3029,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     Rc::new(move |user, _, cx| {
                         for_user.update(cx, |s, cx| s.open_profile(user, cx))
                     }),
-                    Rc::new(move |c, _, cx| for_huddle.update(cx, |s, cx| s.join_huddle(c, cx))),
+                    Rc::new(move |c, _, cx| {
+                        for_live_call.update(cx, |s, cx| s.join_live_call(c, cx))
+                    }),
                 )
             })
             .clone();
         rcx.on_open_conversation = Some(open_c);
         rcx.on_open_user = Some(open_u);
-        rcx.on_join_huddle = Some(join);
+        rcx.on_join_live_call = Some(join);
         let author_id = m.author.clone();
         let avatar = author_member.and_then(|mem| {
             mem.avatar_for(themes::metrics::LAYOUT_MSG_AVATAR.as_f32())

@@ -222,11 +222,11 @@ pub struct HeaderActions {
     /// The member count and the avatar stack: open the details panel on its
     /// Members tab (and keep it open when it already is).
     pub members: Option<ToggleFn>,
-    /// The Huddle button. The host passes it only where the huddle bar would
-    /// offer Start or Join (nothing while the user is in that huddle or its
+    /// The Live call button. The host passes it only where the live call bar would
+    /// offer Start or Join (nothing while the user is in that live call or its
     /// call is open); it runs the bar's own action.
-    pub huddle: Option<ToggleFn>,
-    /// A second call action beside the huddle one (a webinar to start): the
+    pub live_call: Option<ToggleFn>,
+    /// A second call action beside the live call one (a webinar to start): the
     /// host passes it only where it applies and says its label. The desktop
     /// app passes none, so its header is as before.
     pub webinar: Option<HeaderAction>,
@@ -264,7 +264,7 @@ pub enum ConversationTab {
 pub type TabFn = std::rc::Rc<dyn Fn(ConversationTab, &mut gpui::Window, &mut App)>;
 
 /// Runs an action for a conversation (toggle pins, star or details, show its
-/// members, start or join its huddle).
+/// members, start or join its live call).
 pub type ToggleFn = std::rc::Rc<dyn Fn(&domain::ConversationId, &mut gpui::Window, &mut App)>;
 
 /// Toggles the pins popover of a conversation.
@@ -302,7 +302,7 @@ pub fn menu_anchor(b: gpui::Bounds<gpui::Pixels>) -> gpui::Point<gpui::Pixels> {
 /// People whose avatars the header stacks, at most.
 const STACK_MAX: usize = 3;
 
-/// A text-and-icon button on the header strip (Huddle, the member count): a tab
+/// A text-and-icon button on the header strip (Live call, the member count): a tab
 /// stop with the focus ring that Enter and Space activate.
 fn text_button(
     id: &'static str,
@@ -349,7 +349,7 @@ fn text_button_hover(
     )
 }
 
-/// The header's outlined action button (Huddle): 30 px, a 1 px frame on the
+/// The header's outlined action button (Live call): 30 px, a 1 px frame on the
 /// surface ground, muted label and medium weight, as on the Main board.
 fn outlined_button(
     id: &'static str,
@@ -697,7 +697,7 @@ pub fn conversation_header(
             ),
         };
     }
-    // A live huddle here: the "HUDDLE LIVE" pill, and Join is the success
+    // A live call here: the "HUDDLE LIVE" pill, and Join is the success
     // filled "Join huddle" (the board's HuddleInChannel header).
     let has_live_call = state.live_calls.contains_key(&c.id);
     if has_live_call {
@@ -710,14 +710,14 @@ pub fn conversation_header(
             .debug_selector(|| "header-huddle-live".into()),
         );
     }
-    if let Some(join) = actions.huddle.clone() {
+    if let Some(join) = actions.live_call.clone() {
         let id = c.id.clone();
         let label = t!(&l, "header-huddle").into_owned();
         let lead = Icon::new(IconName::Headphones)
             .size(themes::metrics::ICON_SIZE_BASE)
             .color(colors.text)
             .into_any_element();
-        // A live huddle draws the success-filled "Join huddle" (board
+        // A live call draws the success-filled "Join huddle" (board
         // HuddleInChannel); otherwise a direct message draws the board's small
         // bordered button and a channel the header's outlined action button.
         row = row.child(if has_live_call {

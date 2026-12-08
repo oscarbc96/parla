@@ -185,8 +185,8 @@ pub enum SidebarRow {
         presence: Option<bool>,
         /// A group's other members (the count on its avatar); 0 for others.
         members: u32,
-        /// A huddle is live here: the number of people in it.
-        huddle: Option<u32>,
+        /// A live call is live here: the number of people in it.
+        live_call: Option<u32>,
     },
     /// Ends the "Direct messages" section when it holds more than
     /// [`DIRECT_MESSAGES_SHOWN`]: expands the rest, or collapses it again.
@@ -485,7 +485,7 @@ fn row(
             }
             _ => 0,
         },
-        huddle: state
+        live_call: state
             .live_calls
             .get(&c.id)
             .map(|h| u32::try_from(h.participants.len()).unwrap_or(u32::MAX)),
@@ -1884,7 +1884,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     level,
                     presence,
                     members,
-                    huddle,
+                    live_call,
                 } => {
                     let cursor = ring_ix == Some(ix);
                     let in_section = self
@@ -2053,7 +2053,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .child(mark),
                         );
                     }
-                    if let Some(n) = *huddle {
+                    if let Some(n) = *live_call {
                         el = el.child(
                             div()
                                 .debug_selector(|| format!("sidebar-huddle-{ix}"))
@@ -3066,7 +3066,7 @@ mod tests {
                 level: NotifyLevel::Default,
                 presence: None,
                 members: 0,
-                huddle: None,
+                live_call: None,
             };
             let SidebarRow::Conversation { label, .. } = row else {
                 unreachable!()

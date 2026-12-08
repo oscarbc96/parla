@@ -112,7 +112,7 @@ fn huddle(p: &FakeProvider, c: &str, with_me: bool) {
 
 fn join(s: &Entity<WorkspaceSession>, c: &str, cx: &mut TestAppContext) {
     s.update(cx, |s, cx| {
-        components::HuddleSource::join_huddle(s, cid(c), cx)
+        components::LiveCallSource::join_live_call(s, cid(c), cx)
     });
     cx.run_until_parked();
 }

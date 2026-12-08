@@ -319,7 +319,7 @@ enum Body {
         /// The bookmarks bar, drawn in the header's tab row (the Main board).
         bookmarks: Option<Entity<components::BookmarksBar<ScenarioSession>>>,
         /// The huddle bar above the timeline.
-        huddle: Option<Entity<components::HuddleBar<ScenarioSession>>>,
+        huddle: Option<Entity<components::LiveCallBar<ScenarioSession>>>,
         /// The call bar of a running call.
         call_bar: Option<Entity<components::CallBar>>,
         /// The running call's conversation, for the rail's huddle tile.
@@ -833,7 +833,7 @@ impl Stage {
         let huddle = (!s.huddles.is_empty() || s.start_huddle).then(|| {
             let ss = session.clone();
             let o = open.clone();
-            cx.new(|cx| components::HuddleBar::new(ss, o, cx))
+            cx.new(|cx| components::LiveCallBar::new(ss, o, cx))
         });
         let profile = s.profile.as_ref().map(|_| {
             let ss = session.clone();
@@ -1290,9 +1290,9 @@ impl Render for Stage {
                                 ))
                             })
                             .flatten(),
-                        huddle: call_title
+                        live_call: call_title
                             .clone()
-                            .map(|title| components::rail::RailHuddle {
+                            .map(|title| components::rail::RailLiveCall {
                                 place: format!("#{title}").into(),
                                 open: std::rc::Rc::new(|_, _| {}),
                             }),
@@ -1338,9 +1338,9 @@ impl Render for Stage {
                             // As in the app: the Huddle button wherever one
                             // can be started (the bar above the timeline only
                             // shows a live huddle).
-                            huddle: (show_details
+                            live_call: (show_details
                                 || direct
-                                || components::HuddleSource::can_start_huddle(s))
+                                || components::LiveCallSource::can_start_live_call(s))
                             .then(noop_toggle),
                             user: direct.then(|| -> components::rich_text::OpenUser {
                                 std::rc::Rc::new(|_, _, _| {})
