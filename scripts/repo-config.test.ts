@@ -607,6 +607,12 @@ describe("web build (wasm32-unknown-unknown)", () => {
     expect(script).toContain("WASM_BINDGEN=0.2.130");
     expect(script).toContain("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner");
     expect(script).toContain("cargo test --locked --target");
+    // The runner gives one test binary 20 s in all by default, and reports a
+    // suite that is still passing at that point as "Failed to detect test as
+    // having been run". The store suite takes 13 to 19 s on a CI runner.
+    const budget = script.match(/^export WASM_BINDGEN_TEST_TIMEOUT="\$\{WASM_BINDGEN_TEST_TIMEOUT:-(\d+)\}"$/m);
+    expect(budget, "the script sets the runner's time budget").not.toBeNull();
+    expect(Number(budget![1])).toBeGreaterThanOrEqual(120);
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
     const job = ci.jobs["web-test-browser"];
     expect(job.needs).toBe("changes");

@@ -15,7 +15,14 @@
 # unless PARLA_FETCH_CHROMEDRIVER=1, which installs mise's chromedriver of
 # Chrome's major version.
 #
-# Environment: CARGO_TARGET_DIR (default target/wasm-test).
+# Time: the runner gives one test binary a fixed number of seconds in all (not
+# per test, 20 by default) and then reports "Failed to detect test as having
+# been run. It might have timed out." even when every test so far passed. The
+# store suite takes 13 to 19 s on a CI runner, so the budget here is 120 s;
+# WASM_BINDGEN_TEST_TIMEOUT=<seconds> overrides it.
+#
+# Environment: CARGO_TARGET_DIR (default target/wasm-test),
+# WASM_BINDGEN_TEST_TIMEOUT (default 120).
 set -eu
 
 WASM_BINDGEN=0.2.130 # the version in Cargo.lock
@@ -85,6 +92,7 @@ case $chrome in *'"'* | *'\'*) die "the Chrome path must not contain a quote or 
 printf '{"goog:chromeOptions":{"binary":"%s"}}\n' "$chrome" >"$caps"
 export WASM_BINDGEN_TEST_WEBDRIVER_JSON=$caps
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-120}"
 
 echo "$specs" | while IFS= read -r spec; do
   [ -n "$spec" ] || continue
