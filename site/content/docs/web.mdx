@@ -172,7 +172,13 @@ unsent messages and drafts do not survive a reload.
 
 ## Settings
 
-Open **Settings** from the side of the app to change the language (English, Spanish, Catalan, or follow the browser), the theme (System, Light or Dark, plus a list of the built-in themes) and whether notifications are for all messages, mentions only or none, with or without a message preview. Changes apply at once. They are kept in this browser, per browser and not per account, so they survive signing out; they are never sent to a server, and a different browser or device starts with the defaults. Notifications are not shown in the browser yet; the choice is saved for when they are.
+Open **Settings** from the side of the app to change the language (English, Spanish, Catalan, or follow the browser), the theme (System, Light or Dark, plus a list of the built-in themes) and whether notifications are for all messages, mentions only or none, with or without a message preview. Changes apply at once. They are kept in this browser, per browser and not per account, so they survive signing out; they are never sent to a server, and a different browser or device starts with the defaults.
+
+### Notifications and the tab title
+
+Parla asks the browser for permission only when you press **Turn on notifications** in Settings, never on its own. Once allowed, it notifies you of new messages following your choice above, while the page is open in a tab or in the background. Nothing shows for the conversation you are looking at in the visible tab, and nothing shows while your notifications are paused. Clicking a notification opens its conversation. If the browser blocks notifications, allow them in its site settings. A notification closes by itself once you read the conversation elsewhere. Some mobile browsers, such as Chrome on Android, grant the permission to a web page but do not show its notifications; there the tab title count still works.
+
+The tab title shows the number of unread mentions, like "(3) Parla", and goes back to "Parla" when you read them. While your notifications are paused, no count is shown.
 
 ## Screen readers
 

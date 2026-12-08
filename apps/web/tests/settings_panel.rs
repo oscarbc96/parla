@@ -651,3 +651,82 @@ fn the_cue_follows_the_room_the_body_has(cx: &mut TestAppContext) {
         "room again: no cue"
     );
 }
+
+fn with_notifier(
+    cx: &mut TestAppContext,
+    permission: parla_web::notify::Permission,
+) -> (
+    Rc<parla_web::notify::MemoryNotifier>,
+    &mut VisualTestContext,
+) {
+    let page = parla_web::notify::MemoryNotifier::new(permission);
+    let p = page.clone();
+    cx.update(|cx| parla_web::notify::install(cx, p));
+    let storage = Rc::new(MemoryStorage::default());
+    let (_shell, cx) = shell(cx, &storage);
+    click(cx, "open-settings");
+    (page, cx)
+}
+
+#[gpui::test]
+fn the_permission_is_asked_only_from_the_button(cx: &mut TestAppContext) {
+    use parla_web::notify::{PageNotifier as _, Permission};
+    let (page, cx) = with_notifier(cx, Permission::Default);
+    assert_eq!(page.requests(), 0, "not at load, not on opening the panel");
+    assert!(cx.debug_bounds("settings-notify-allow").is_some());
+    click(cx, "settings-notify-allow");
+    assert_eq!(page.requests(), 1);
+    assert_eq!(page.permission(), Permission::Granted);
+    // Answered: the button is gone and the panel says so.
+    assert!(cx.debug_bounds("settings-notify-allow").is_none());
+}
+
+#[gpui::test]
+fn a_denied_or_unsupported_browser_shows_no_button(cx: &mut TestAppContext) {
+    use parla_web::notify::Permission;
+    for p in [
+        Permission::Denied,
+        Permission::Unsupported,
+        Permission::Granted,
+    ] {
+        let (page, cx) = with_notifier(cx, p);
+        assert!(cx.debug_bounds("settings-notify-allow").is_none(), "{p:?}");
+        assert_eq!(page.requests(), 0);
+    }
+}
+
+#[gpui::test]
+fn the_permission_line_and_button_hide_while_notifications_are_off(cx: &mut TestAppContext) {
+    use parla_web::notify::Permission;
+    let (_page, cx) = with_notifier(cx, Permission::Default);
+    assert!(cx.debug_bounds("settings-notify-state").is_some());
+    click(cx, "settings-notify-none");
+    assert!(cx.debug_bounds("settings-notify-state").is_none());
+    assert!(cx.debug_bounds("settings-notify-allow").is_none());
+}
+
+#[gpui::test]
+fn the_allow_button_is_a_keyboard_stop_in_the_panel(cx: &mut TestAppContext) {
+    use parla_web::notify::Permission;
+    use parla_web::settings_state::SettingsState;
+    let (page, cx) = with_notifier(cx, Permission::Default);
+    // Room for the whole panel: a control below the fold is not painted.
+    cx.simulate_resize(gpui::size(gpui::px(1280.0), gpui::px(2400.0)));
+    draw(cx);
+    draw(cx);
+    // language, mode, light, dark, level, preview switch, allow button.
+    for _ in 0..6 {
+        cx.simulate_keystrokes("tab");
+        draw(cx);
+    }
+    cx.simulate_keystrokes("enter");
+    assert_eq!(page.requests(), 1);
+    draw(cx);
+    // The button is gone and the focus did not fall out of the panel: Space
+    // lands on the preview switch.
+    assert!(cx.debug_bounds("settings-notify-allow").is_none());
+    let before = cx.update(|_, cx| SettingsState::current(cx).notifications.show_preview);
+    cx.simulate_keystrokes("space");
+    let after = cx.update(|_, cx| SettingsState::current(cx).notifications.show_preview);
+    assert_ne!(before, after, "the focus moved to the preview switch");
+}

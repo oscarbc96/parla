@@ -11,6 +11,7 @@ mod effects;
 mod files;
 mod huddles;
 mod message_actions;
+mod notify;
 mod presence;
 mod sidebar;
 mod store;
@@ -59,6 +60,8 @@ pub struct WebSession {
     provider: Arc<dyn ChatProvider>,
     /// The provider's wire markup for what the composer sends.
     encoder: Arc<dyn domain::ContentEncoder>,
+    /// The provider's markup reader, for the text of a notification.
+    parser: Arc<dyn domain::ContentParser>,
     /// The first bootstrap landed: the conversation list is known.
     ready: bool,
     state: WorkspaceState,
@@ -136,6 +139,8 @@ pub struct WebSession {
     thread_drafts: Vec<(MessageId, domain::ComposedText)>,
     /// Thumbnails, viewer requests and downloads.
     files: files::Files,
+    /// The page's notifier and the live post it decides on.
+    notify: notify::NotifyState,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -240,6 +245,7 @@ impl WebSession {
             caps: state.caps.clone(),
             provider,
             encoder: Arc::new(domain::PlainEncoder),
+            parser: Arc::new(domain::PlainParser),
             ready: false,
             state,
             selected: None,
@@ -277,6 +283,7 @@ impl WebSession {
             replies_failed: HashSet::new(),
             thread_drafts: Vec::new(),
             files: files::Files::new(),
+            notify: notify::NotifyState::new(cx),
         };
         // Queued before the bootstrap: the cache paints first when it can.
         this.load_cache(cx);
@@ -284,6 +291,7 @@ impl WebSession {
             files::install_cache(&this.provider, &this.provider.workspace().clone(), cx);
         }
         this.bootstrap(cx);
+        this.watch_clicks(cx);
         let mut events = this.provider.events();
         cx.spawn(async move |this, cx| {
             while let Some(ev) = events.next().await {
@@ -356,6 +364,11 @@ impl WebSession {
     /// Uses the provider's own wire markup for sent text (plain by default).
     pub fn set_encoder(&mut self, encoder: Arc<dyn domain::ContentEncoder>) {
         self.encoder = encoder;
+    }
+
+    /// Reads the provider's markup in notification text (plain by default).
+    pub fn set_parser(&mut self, parser: Arc<dyn domain::ContentParser>) {
+        self.parser = parser;
     }
 
     /// Whether the conversation list is known (the bootstrap landed).
@@ -470,6 +483,11 @@ impl WebSession {
         }
     }
 
+    /// Feeds one input to the reducer (what a view or a test does).
+    pub fn dispatch(&mut self, input: Input, cx: &mut Context<Self>) {
+        self.apply(input, cx);
+    }
+
     fn apply(&mut self, input: Input, cx: &mut Context<Self>) {
         self.apply_input(input, cx);
         self.sync_presence_watch(cx);
@@ -482,6 +500,7 @@ impl WebSession {
         if self.port.is_none() && matches!(&input, Input::Provider(ev) if is_ring_event(ev)) {
             return;
         }
+        self.note_live_post(&input);
         self.answered_ring = match &input {
             Input::JoinLiveCall(c) => self
                 .state
@@ -502,6 +521,7 @@ impl WebSession {
             self.run_effect(e, cx);
         }
         self.answered_ring = None;
+        self.sync_notify();
         // The huddle of the call is over: the call is too.
         if let Some((c, id)) = ended
             && self.call.active() == Some(&c)

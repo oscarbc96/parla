@@ -55,7 +55,6 @@ impl WebSession {
             Effect::Call(domain::ProviderCall::WatchPresence(users)) => {
                 self.watch_presence(users, cx)
             }
-            Effect::Changed(domain::Changed::Conversations) => self.people_dirty = true,
             Effect::MarkThreadRead { root, ts } if self.caps.threads => {
                 let p = self.provider.clone();
                 cx.spawn(async move |_, _| {
@@ -177,7 +176,17 @@ impl WebSession {
             // Back to the newest messages after a jump: a page from the
             // provider (the window was dropped).
             Effect::Reload(conversation) => self.fetch_history(conversation, None, cx),
-            // The rest has no view yet (persistence, notifications).
+            Effect::MaybeNotify {
+                conversation,
+                message,
+            } => self.maybe_notify(&conversation, &message, cx),
+            Effect::Changed(c) => {
+                if matches!(c, domain::Changed::Conversations) {
+                    self.people_dirty = true;
+                }
+                self.notify_changed(&c, cx)
+            }
+            // The rest has no view yet (persistence).
             _ => {}
         }
     }

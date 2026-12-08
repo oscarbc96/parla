@@ -145,6 +145,7 @@ async fn run() -> Result<(), JsValue> {
                 Ok(Started {
                     provider,
                     encoder: native::encoder(),
+                    parser: native::parser(),
                     port: Some(port),
                     store,
                 })
@@ -210,6 +211,7 @@ async fn run() -> Result<(), JsValue> {
         );
         components::init(cx);
         configure_a11y(cx);
+        crate::notify::install(cx, Rc::new(crate::notify::BrowserNotifier::new()));
         let opened = cx.open_window(WindowOptions::default(), move |window, cx| {
             window
                 .observe_window_appearance(move |window, cx| {

@@ -93,6 +93,32 @@ impl WorkspaceState {
         })
     }
 
+    /// Whether the user wrote the root of the thread `root` in `conversation`,
+    /// read from the loaded thread or the conversation's window (unknown is
+    /// no). A reply in such a thread notifies even with thread replies off.
+    pub fn thread_started_by_self(
+        &self,
+        conversation: &crate::ids::ConversationId,
+        root: &crate::ids::MessageTs,
+    ) -> bool {
+        let Some(me) = self.self_user.as_ref() else {
+            return false;
+        };
+        let id = MessageId {
+            conversation: conversation.clone(),
+            ts: root.clone(),
+        };
+        self.threads
+            .get(&id)
+            .and_then(|t| t.root.as_ref())
+            .or_else(|| {
+                self.windows
+                    .get(conversation)
+                    .and_then(|w| w.messages().iter().find(|x| x.id == id))
+            })
+            .is_some_and(|r| r.author.as_ref() == Some(me))
+    }
+
     /// Follow states held (a test hook for the bound).
     pub fn thread_follow_len(&self) -> usize {
         self.thread_follow.len()
