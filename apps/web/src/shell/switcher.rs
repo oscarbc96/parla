@@ -22,8 +22,6 @@ const RECENT_KEPT: usize = 20;
 pub(super) struct Switcher {
     open: Option<Open>,
     recent: Vec<RecentKey>,
-    /// The choice whose composer gets the keyboard once it is on screen.
-    focus_after: Option<SwitchTarget>,
 }
 
 /// The open switcher.
@@ -94,7 +92,6 @@ impl Shell {
                 }
             },
         );
-        self.switcher.focus_after = None;
         let focus = picker.read(cx).focus_handle(cx);
         self.switcher.open = Some(Open {
             picker: picker.clone(),
@@ -114,9 +111,7 @@ impl Shell {
 
     /// Opens what was chosen. The sessions's own selection moves the address.
     fn choose(&mut self, target: SwitchTarget, cx: &mut Context<Self>) {
-        // Set first: the shell sees the opening through the session's notify.
-        self.switcher.focus_after = Some(target.clone());
-        let acted = self.session.update(cx, |s, cx| match target {
+        self.session.update(cx, |s, cx| match target {
             SwitchTarget::Conversation(c) => {
                 s.open(c, cx);
                 true
@@ -124,9 +119,6 @@ impl Shell {
             SwitchTarget::Person(u) => s.open_direct(u, cx),
             SwitchTarget::Thread(_) | SwitchTarget::File(_) => false,
         });
-        if !acted {
-            self.switcher.focus_after = None;
-        }
     }
 
     /// Remembers an opened conversation for the switcher's recents.
@@ -135,38 +127,6 @@ impl Shell {
         self.switcher.recent.retain(|k| *k != key);
         self.switcher.recent.insert(0, key);
         self.switcher.recent.truncate(RECENT_KEPT);
-    }
-
-    /// Once the chosen conversation is on screen its composer gets the
-    /// keyboard, unless a dialog or panel has the window meanwhile. The wish
-    /// ends when the choice cannot come any more (a failure, another opening).
-    pub(super) fn focus_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(target) = self.switcher.focus_after.clone() else {
-            return;
-        };
-        let session = self.session.read(cx);
-        let wanted = match &target {
-            SwitchTarget::Conversation(c) => Some(c.clone()),
-            SwitchTarget::Person(u) => session.direct_with(u),
-            _ => None,
-        };
-        let on_screen = self
-            .pane
-            .as_ref()
-            .is_some_and(|p| wanted.as_ref() == Some(&p.conversation));
-        if !on_screen {
-            // A direct message still on its way keeps the wish alive.
-            let waiting =
-                matches!(&target, SwitchTarget::Person(u) if session.direct_pending() == Some(u));
-            if !waiting {
-                self.switcher.focus_after = None;
-            }
-            return;
-        }
-        self.switcher.focus_after = None;
-        if self.overlay.is_none() && self.settings.is_none() {
-            self.focus_pane(window, cx);
-        }
     }
 
     fn workspace_key(&self) -> WorkspaceKey {

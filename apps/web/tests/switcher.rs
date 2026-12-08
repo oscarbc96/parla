@@ -93,18 +93,11 @@ fn rig_with(
         |_, _| gpui::div(),
     );
     if route {
-        focus_composer(&shell, cx);
+        // The initial route leaves the keyboard in the composer.
+        assert!(composer_focused(&shell, cx));
     }
     seen.lock().unwrap().clear();
     (Rig { shell, fake, seen }, cx)
-}
-
-fn focus_composer(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
-    let composer = shell.read_with(cx, |s, _| s.composer().cloned().unwrap());
-    cx.update(|window, cx| {
-        let h = gpui::Focusable::focus_handle(composer.read(cx), cx);
-        window.focus(&h, cx);
-    });
 }
 
 fn composer_focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
@@ -396,14 +389,63 @@ fn a_failed_pick_does_not_grab_the_keyboard_later(cx: &mut TestAppContext) {
     r.fake
         .fail_next(Op::OpenDirect, ProviderError::Other("no".into()));
     pick_person(&r, cx, "Carla");
+    // The keyboard goes to the timeline; an unrelated notify must not take it.
+    let t = r.shell.read_with(cx, |s, _| s.timeline().cloned().unwrap());
+    let h = t.read_with(cx, |t, cx| t.focus_handle(cx));
+    cx.update(|w, cx| w.focus(&h, cx));
+    let session = r.shell.read_with(cx, |s, _| s.session().clone());
+    session.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert!(cx.update(|w, _| h.is_focused(w)));
+    assert!(!composer_focused(&r.shell, cx));
+}
+
+#[gpui::test]
+fn going_home_drops_a_direct_message_still_on_its_way(cx: &mut TestAppContext) {
+    let (r, cx) = rig(cx, true);
+    r.fake.hold(Op::OpenDirect);
+    pick_person(&r, cx, "Carla");
+    r.shell.update(cx, |s, cx| s.set_route(&Route::Home, cx));
+    cx.run_until_parked();
+    r.seen.lock().unwrap().clear();
+    r.fake.release();
+    cx.run_until_parked();
+    assert_eq!(conversation(&r, cx), None);
+    assert!(r.seen.lock().unwrap().is_empty());
+}
+
+#[gpui::test]
+fn going_home_with_settings_open_leaves_the_keyboard_in_the_panel(cx: &mut TestAppContext) {
+    let (r, cx) = rig(cx, true);
     r.shell
         .update_in(cx, |s, window, cx| s.open_settings(window, cx));
     cx.run_until_parked();
-    // Carla's direct message arrives some other way and opens.
-    let session = r.shell.read_with(cx, |s, _| s.session().clone());
-    session.update(cx, |s, cx| s.open_direct(uid("u3"), cx));
+    let panel = r
+        .shell
+        .read_with(cx, |s, _| s.settings_panel().cloned().unwrap());
+    let h = panel.read_with(cx, |p, _| p.focus_handle().clone());
+    assert!(cx.update(|w, _| h.is_focused(w)));
+    r.shell.update(cx, |s, cx| s.set_route(&Route::Home, cx));
     cx.run_until_parked();
-    assert!(!composer_focused(&r.shell, cx));
+    assert_eq!(conversation(&r, cx), None);
+    assert!(cx.update(|w, _| h.is_focused(w)));
+}
+
+#[gpui::test]
+fn a_press_of_any_button_on_blank_space_keeps_the_composer_focus(cx: &mut TestAppContext) {
+    for button in [
+        gpui::MouseButton::Left,
+        gpui::MouseButton::Right,
+        gpui::MouseButton::Middle,
+    ] {
+        let (r, cx) = rig(cx, true);
+        // The corner of the sidebar's footer: no view there takes focus.
+        let at = gpui::point(gpui::px(2.0), gpui::px(1078.0));
+        cx.simulate_mouse_down(at, button, gpui::Modifiers::none());
+        cx.simulate_mouse_up(at, button, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(composer_focused(&r.shell, cx), "{button:?}");
+    }
 }
 
 #[gpui::test]

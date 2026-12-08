@@ -324,7 +324,10 @@ impl WebSession {
 
     /// Leaves the open conversation.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        if self.selected.take().is_some() {
+        // Leaving cancels a direct message still on its way, as opening does.
+        let waiting = self.pending_direct.take().is_some();
+        let was_open = self.selected.take().is_some();
+        if was_open {
             // Nothing is on screen: nothing is read, and its peer is no
             // longer one of the people shown.
             self.people_dirty = true;
@@ -336,6 +339,8 @@ impl WebSession {
                 },
                 cx,
             );
+        }
+        if was_open || waiting {
             cx.notify();
         }
     }

@@ -85,7 +85,6 @@ impl Shell {
             this.resolve(cx);
             this.sync_pane(window, cx);
             this.sync_call_bar(cx);
-            this.focus_chosen(window, cx);
         });
         // A pick (the open one again included) puts the address back on it.
         let picked = cx.subscribe(&session, |this, _, ev: &SessionEvent, cx| {
@@ -466,9 +465,7 @@ impl Render for Shell {
             // not move focus here and blur the composer, so it is claimed
             // before the tracked root takes it.
             .track_focus(&self.focus)
-            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-                window.prevent_default()
-            })
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if (ev.keystroke.key == "escape" && this.escape(window, cx))
                     || this.switch_shortcut(ev, window, cx)

@@ -28,7 +28,9 @@ impl Shell {
             self.pane = None;
             // The switcher's restore point was the dropped composer.
             self.close_switcher(window, cx);
-            self.focus_pane(window, cx);
+            if self.overlay.is_none() && self.settings.is_none() {
+                self.focus_pane(window, cx);
+            }
             cx.notify();
             return;
         };
