@@ -122,16 +122,22 @@ bridge so release-please releases for the right reason; see
 
 Neither app is in
 `.release-please-manifest.json`: release-please treats them as new packages and
-starts at `initial-version` 0.0.1 without a compare link. `release.yml` dispatches
-`.github/workflows/ios-release.yml` or
-`.github/workflows/android-release.yml` only when that app's package released.
+starts at `initial-version` 0.0.1 without a compare link. The `ios-v*` tag starts
+`.github/workflows/ios-release.yml` and the `android-v*` tag starts
+`.github/workflows/android-release.yml`, so each runs only when that app's
+package released.
 The iOS release attaches `ParlaFFI.xcframework.zip` and `ParlaKit.swift`; the
 Android release attaches nothing yet, because the tag build is unsigned and an
 unsigned APK/AAB is never published (the signed AAB goes to Google Play, see
 Stores). Both workflows publish the release (`gh release edit --draft=false
 --latest=false`) once their assets are uploaded, so a mobile release never stays
-a draft and never becomes the repository's latest release. A tag made with
-`GITHUB_TOKEN` starts no workflow of its own, so the dispatch is explicit.
+a draft and never becomes the repository's latest release. release-please
+creates the tag with the private CI GitHub App's token (Contents and Pull
+requests write), because a tag made with `GITHUB_TOKEN` starts no workflow
+(pushing an `ios-v*` or `android-v*` tag by hand starts the release too; the
+store environments' tag rules still gate signing). Release PRs now run CI on
+every update, including `ios.yml` and `android.yml`. After publishing, the job
+dispatches `pages.yml` on `main`.
 
 ## Stores
 

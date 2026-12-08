@@ -9,7 +9,9 @@ on:
     # read from the repo root, the Bun pin in mise.toml, and this workflow.
     # Visual baselines reach the site through the committed site/public/shots.
     # The changelog's "Unreleased" section refreshes on the next of these
-    # pushes, a release or a manual run.
+    # pushes or a manual run. Each release workflow's publish job dispatches
+    # this one on main after it publishes: a `release` event would run it on
+    # the tag, which the github-pages environment does not admit.
     paths:
       - "site/**"
       - "assets/brand/**"
@@ -22,8 +24,6 @@ on:
       - "mise.toml"
       - ".github/workflows/pages.yml"
       - ".github/actions/setup/**"
-  release:
-    types: [published, edited, deleted]
   workflow_dispatch:
 
 permissions:

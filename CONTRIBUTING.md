@@ -346,11 +346,25 @@ has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
 version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
 When a Release PR merges, `release.yml` tags the commit, creates a draft
-release and dispatches only what released: `release-build.yml` on a
-`desktop-v` tag, and `release-client-plugin.yml` once per plugin tag (the
-plugins are found from release-please's `paths_released` output, so no
-workflow or task names a plugin; the official plugins are the directories
-under `plugins/client/` with a `plugin.toml`).
+release. release-please runs with the private CI GitHub App's token, not
+`GITHUB_TOKEN` (which starts no workflow from a tag or release it creates), so
+each tag starts only the workflow of what released, by its own `push: tags`
+trigger: `release-build.yml` on `desktop-v*` and `release-client-plugin.yml` on
+`client-plugin-*-v*` (once per plugin tag; no workflow or task names a plugin,
+the official plugins are the directories under `plugins/client/` with a
+`plugin.toml`). A manual dispatch on a tag reruns a release, and pushing a
+matching tag by hand starts that release too (the environments' tag rules still
+gate the signing secrets). Each publish job publishes with `GITHUB_TOKEN`, then
+dispatches `pages.yml` on `main` (a `release` event would run Pages on the tag,
+which the `github-pages` environment refuses). Because the app, not
+`GITHUB_TOKEN`, pushes the release branches, CI and the path-filtered
+workflows (including the iOS and server release workflows' `pull_request`
+runs) now run on every update of a release PR. The CI app
+(`PARLA_CI_APP_ID` variable; `PARLA_CI_APP_PRIVATE_KEY`, a secret of the
+`ci-app` environment, which admits only `main`) must have
+Contents write and Pull requests write on the repository; only `release.yml`
+and `stamps.yml` use its key, only `release.yml` may ask for pull requests, and
+`scripts/repo-config.test.ts` ("app token scoping") enforces that.
 
 A new official plugin needs its package in `release-please-config.json` and
 `.release-please-manifest.json` (component `client-plugin-<id>`;
@@ -416,8 +430,8 @@ a separate Cargo workspace with its own version in `apps/server/version.txt`
 `apps/server/inputs.sha256` stamps the git-tracked contents of the server's
 path dependencies (`crates/core/protocol`, `crates/core/call_crypto`,
 `crates/server/*`): a change to one of them rewrites the stamp, so the change touches `apps/server` and releases it. A pull request
-never edits or checks a stamp (see "Release input stamps" in the browser app paragraph below). `release.yml` dispatches
-`release-server.yml` on the `server-v*` tag; it builds Linux x86_64 and arm64
+never edits or checks a stamp (see "Release input stamps" in the browser app paragraph below). `release-server.yml` starts on
+the `server-v*` tag; it builds Linux x86_64 and arm64
 and publishes with `--draft=false --latest=false`, so the server never becomes
 the "latest" release the desktop updater reads (it ignores `server-v*` tags).
 
@@ -425,7 +439,7 @@ The browser app (`apps/web`) works the same way, with `web-vX.Y.Z` and its versi
 in `apps/web/version.txt`. `apps/web/inputs.sha256` stamps what the wasm build
 compiles outside `apps/web`, derived from `cargo metadata` (the workspace crates
 `parla_web` depends on, their locked third-party crates, the path dependencies of
-`apps/web/call`, assets, tokens, the build script), so a change to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
+`apps/web/call`, assets, tokens, the build script), so a change to a shared crate releases it. `release-web.yml` starts on the
 `web-v*` tag (the `release-web` environment admits only `web-v*`): it builds with
 `mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`, with the call
 module's upstream licence texts),

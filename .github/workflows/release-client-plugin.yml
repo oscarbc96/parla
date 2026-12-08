@@ -1,7 +1,8 @@
 # Builds, tests and publishes ONE official plugin release. release.yml
-# dispatches it on the `client-plugin-<id>-vX.Y.Z` tag release-please creates
+# starts on the `client-plugin-<id>-vX.Y.Z` tag release-please creates
 # for that plugin (its own component, changelog and Release PR), once per
-# plugin that released, so an unchanged plugin never runs. The client release
+# plugin that released, so an unchanged plugin never runs (a manual dispatch
+# on a tag reruns it). The client release
 # (release-build.yml) is separate: neither starts the other.
 # The publish job runs in the plugin's own environment,
 # `release-client-plugin-<id>`, which admits only tags `client-plugin-<id>-v*`
@@ -22,6 +23,8 @@ name: Release plugin
 
 on:
   workflow_dispatch:
+  push:
+    tags: ["client-plugin-*-v*"]
 
 permissions: {}
 
@@ -110,6 +113,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -170,6 +174,10 @@ jobs:
             gh release create "$TAG" "$pkg" "$pkg.minisig" --verify-tag --latest=false \
               --title "$ID plugin $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+      - name: Dispatch Pages deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   update-index:
     name: update-index

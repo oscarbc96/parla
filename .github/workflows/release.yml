@@ -2,19 +2,20 @@
 # release-please-config.json: the desktop app `.` and each official plugin under
 # plugins/client/) and, when one merges, tags the commit and creates a draft GitHub
 # Release. A component releases only when its own files changed: the desktop app
-# excludes plugins/, and each plugin is its own path. A tag or Release made
-# with GITHUB_TOKEN triggers no other workflow, so the dispatch job starts
-# each released component's workflow on its tag, and only those:
+# excludes plugins/, and each plugin is its own path.
+# release-please runs with the CI GitHub App's token, not GITHUB_TOKEN: a tag
+# pushed with GITHUB_TOKEN starts no workflow, but one pushed by the app does,
+# so each component's release workflow starts on its own tag, and only that one:
 # release-build.yml on `desktop-vX.Y.Z` (build, sign, publish; the
-# `release-desktop` environment admits only tags `desktop-v*`) and
+# `release-desktop` environment admits only tags `desktop-v*`),
 # release-client-plugin.yml on `client-plugin-<id>-vX.Y.Z` (the
-# `release-client-plugin-<id>` environment admits only that plugin's tags).
-# The native apps are separate packages too: `ios-vX.Y.Z` starts ios-release.yml
-# and `android-vX.Y.Z` starts android-release.yml, only when that app released.
-# The server is its own package (apps/server): `server-vX.Y.Z` starts
-# release-server.yml (the `release-server` environment admits only `server-v*`).
-# The browser app is its own package (apps/web): `web-vX.Y.Z` starts
-# release-web.yml (the `release-web` environment admits only `web-v*`).
+# `release-client-plugin-<id>` environment admits only that plugin's tags),
+# ios-release.yml on `ios-vX.Y.Z`, android-release.yml on `android-vX.Y.Z`,
+# release-server.yml on `server-vX.Y.Z` (the `release-server` environment
+# admits only `server-v*`) and release-web.yml on `web-vX.Y.Z` (the
+# `release-web` environment admits only `web-v*`). Nothing here dispatches
+# them. The app must have Contents and Pull requests write on this repository
+# (CONTRIBUTING.md "Releases").
 name: Release
 
 on:
@@ -30,134 +31,29 @@ concurrency:
 jobs:
   release-please:
     name: release-please
+    if: github.repository == 'oscarbc96/parla'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
-      issues: write # its `autorelease:` labels
-    # The action names the root path's outputs bare and every other path's
-    # `<path>--<key>` (release-please-action v5.0.0 src/index.ts).
-    outputs:
-      releases_created: ${{ steps.rp.outputs.releases_created }}
-      release_created: ${{ steps.rp.outputs.release_created }}
-      tag_name: ${{ steps.rp.outputs.tag_name }}
-      version: ${{ steps.rp.outputs.version }}
-      # The tags of the plugins that released, as a JSON list.
-      plugin_tags: ${{ steps.plugins.outputs.tags }}
-      # Each mobile app releases on its own tag; empty when it did not release.
-      ios_tag: ${{ steps.mobile.outputs.ios_tag }}
-      android_tag: ${{ steps.mobile.outputs.android_tag }}
-      # The server releases on its own tag; empty when it did not release.
-      server_tag: ${{ steps.server.outputs.server_tag }}
-      # The browser app releases on its own tag (web-vX.Y.Z); empty when it did not release.
-      web_tag: ${{ steps.web.outputs.web_tag }}
+    # The app key is a secret of this environment, which admits only main.
+    environment: ci-app
+    # The job's own GITHUB_TOKEN gets nothing: the app token does the work.
+    permissions: {}
     steps:
+      - name: Mint the CI app token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # app-id is deprecated in v3.4.0 for client-id; only PARLA_CI_APP_ID exists as a variable.
+          app-id: ${{ vars.PARLA_CI_APP_ID }}
+          private-key: ${{ secrets.PARLA_CI_APP_PRIVATE_KEY }}
+          # The tag, the draft release and the release branch.
+          permission-contents: write
+          # The release PR and its `autorelease:` labels.
+          permission-pull-requests: write
       - name: Release PR
         id: rp
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          token: ${{ github.token }}
-      # paths_released lists every path that released (a JSON array); the
-      # plugins are the ones under plugins/client/, and each one's tag is the
-      # `<path>--tag_name` output. No plugin is named here, so a new plugin
-      # needs only its release-please package.
-      - name: Released plugins
-        id: plugins
-        env:
-          PATHS: ${{ steps.rp.outputs.paths_released }}
-          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
-        run: |
-          tags=$(jq -cn --argjson paths "${PATHS:-[]}" --argjson out "$OUTPUTS" \
-            '[$paths[] | select(startswith("plugins/client/")) | $out[. + "--tag_name"]]')
-          echo "tags=$tags" >> "$GITHUB_OUTPUT"
-          echo "released plugin tags: $tags"
-      # The mobile apps are independent release-please packages, so only the
-      # app whose path released gets a tag (and a workflow dispatch).
-      - name: Released mobile apps
-        id: mobile
-        env:
-          PATHS: ${{ steps.rp.outputs.paths_released }}
-          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
-        run: |
-          paths="${PATHS:-[]}"
-          out="$OUTPUTS"
-          ios=$(jq -nr --argjson paths "$paths" --argjson out "$out" \
-            '[ $paths[] | select(. == "apps/ios") | $out[. + "--tag_name"] ][0] // empty')
-          android=$(jq -nr --argjson paths "$paths" --argjson out "$out" \
-            '[ $paths[] | select(. == "apps/android") | $out[. + "--tag_name"] ][0] // empty')
-          echo "ios_tag=$ios" >> "$GITHUB_OUTPUT"
-          echo "android_tag=$android" >> "$GITHUB_OUTPUT"
-          echo "released mobile tags: ios=$ios android=$android"
-
-      - name: Released server
-        id: server
-        env:
-          PATHS: ${{ steps.rp.outputs.paths_released }}
-          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
-        run: |
-          tag=$(jq -nr --argjson paths "${PATHS:-[]}" --argjson out "$OUTPUTS" \
-            '[ $paths[] | select(. == "apps/server") | $out[. + "--tag_name"] ][0] // empty')
-          echo "server_tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "released server tag: $tag"
-
-      - name: Released web app
-        id: web
-        env:
-          PATHS: ${{ steps.rp.outputs.paths_released }}
-          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
-        run: |
-          tag=$(jq -nr --argjson paths "${PATHS:-[]}" --argjson out "$OUTPUTS" \
-            '[ $paths[] | select(. == "apps/web") | $out[. + "--tag_name"] ][0] // empty')
-          echo "web_tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "released web tag: $tag"
-
-  # `gh workflow run --ref <tag>`, not a reusable workflow call: the run's ref
-  # is then the tag, which the environments' tag rules check.
-  dispatch:
-    name: dispatch
-    needs: release-please
-    if: needs.release-please.outputs.releases_created == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Dispatch the desktop release build on its tag
-        if: needs.release-please.outputs.release_created == 'true'
-        env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: gh workflow run release-build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-      - name: Dispatch each released plugin's release on its tag
-        env:
-          PLUGIN_TAGS: ${{ needs.release-please.outputs.plugin_tags }}
-        run: |
-          jq -r '.[]' <<< "${PLUGIN_TAGS:-[]}" | while read -r tag; do
-            gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
-          done
-      # A tag created with GITHUB_TOKEN starts no workflow of its own, so each
-      # released mobile app is dispatched on its own tag.
-      - name: Dispatch the iOS release on its tag
-        if: needs.release-please.outputs.ios_tag != ''
-        env:
-          TAG: ${{ needs.release-please.outputs.ios_tag }}
-        run: gh workflow run ios-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-      - name: Dispatch the Android release on its tag
-        if: needs.release-please.outputs.android_tag != ''
-        env:
-          TAG: ${{ needs.release-please.outputs.android_tag }}
-        run: gh workflow run android-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-      - name: Dispatch the server release on its tag
-        if: needs.release-please.outputs.server_tag != ''
-        env:
-          TAG: ${{ needs.release-please.outputs.server_tag }}
-        run: gh workflow run release-server.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-      - name: Dispatch the web release on its tag
-        if: needs.release-please.outputs.web_tag != ''
-        env:
-          TAG: ${{ needs.release-please.outputs.web_tag }}
-        run: gh workflow run release-web.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          token: ${{ steps.app.outputs.token }}

@@ -1,6 +1,6 @@
 # Builds and publishes a server release (design doc
-# 2026-11-29-independent-releases-design.md section 3). Dispatched by
-# release.yml on the `server-vX.Y.Z` tag release-please creates (the
+# 2026-11-29-independent-releases-design.md section 3). Starts on
+# the `server-vX.Y.Z` tag release-please creates (release.yml; the
 # `release-server` environment admits only tags `server-v*`). Linux x86_64
 # and aarch64 binaries, each built natively with the browser app (built once
 # from the tag's own commit, with its call module that serves the guest join
@@ -14,6 +14,8 @@ name: Release server
 
 on:
   workflow_dispatch:
+  push:
+    tags: ["server-v*"]
   pull_request:
     paths:
       - .github/workflows/release-server.yml
@@ -78,7 +80,7 @@ jobs:
           ref: ${{ github.ref }}
           persist-credentials: false
       - name: Set up tools
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0 # zizmor: ignore[cache-poisoning] restores only; just main saves the cache
         with:
           install_args: rust aqua:jqlang/jq github:CycloneDX/cyclonedx-rust-cargo
           cache: true
@@ -125,6 +127,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       MISE_TASK_RUN_AUTO_INSTALL: "false"
@@ -142,7 +145,7 @@ jobs:
           echo "TAG=$REF_NAME" >> "$GITHUB_ENV"
           echo "VERSION=${REF_NAME#server-v}" >> "$GITHUB_ENV"
       - name: Set up tools
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0 # zizmor: ignore[cache-poisoning] restores only; just main saves the cache
         with:
           install: false
           cache_save: ${{ github.ref == 'refs/heads/main' }}
@@ -172,3 +175,7 @@ jobs:
         run: gh release upload "$TAG" apps/server/target/release-assets/parla-server-* apps/server/target/release-assets/SHA256SUMS --clobber
       - name: Publish release
         run: gh release edit "$TAG" --draft=false --latest=false
+      - name: Dispatch Pages deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

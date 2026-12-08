@@ -1,6 +1,6 @@
 // Covers the independent releases: the desktop app and each official plugin are
 // separate release-please components (release-please-config.json, the
-// manifest), release.yml dispatches only the components that released,
+// manifest), release-please's own tags start only the components that released,
 // release-client-plugin.yml builds and publishes one plugin, and
 // release:version-check accepts each component's tag.
 import { describe, expect, test } from "bun:test";
@@ -145,44 +145,13 @@ describe("release-please components", () => {
     });
   }
 
-  test("release.yml dispatches each mobile app only on its own tag", () => {
+  test("release.yml starts no workflow itself: the app token's tags do", () => {
     const rp = Bun.YAML.parse(workflow("release.yml")) as any;
-    const job = rp.jobs["release-please"];
-    expect(job.outputs.ios_tag).toBe("${{ steps.mobile.outputs.ios_tag }}");
-    expect(job.outputs.android_tag).toBe("${{ steps.mobile.outputs.android_tag }}");
-    const step = job.steps.find((s: any) => s.id === "mobile");
-    expect(step.run).toContain('select(. == "apps/ios")');
-    expect(step.run).toContain('select(. == "apps/android")');
-    const dispatch = rp.jobs.dispatch.steps;
-    const ios = dispatch.find((s: any) => (s.run ?? "").includes("ios-release.yml"));
-    const android = dispatch.find((s: any) => (s.run ?? "").includes("android-release.yml"));
-    expect(ios.if).toBe("needs.release-please.outputs.ios_tag != ''");
-    expect(android.if).toBe("needs.release-please.outputs.android_tag != ''");
-    expect(ios.run).toContain("gh workflow run ios-release.yml");
-    expect(android.run).toContain("gh workflow run android-release.yml");
-  });
-
-  test("mobile tags are extracted from the paths that actually released", () => {
-    const rp = Bun.YAML.parse(workflow("release.yml")) as any;
-    const step = rp.jobs["release-please"].steps.find((s: any) => s.id === "mobile");
-    const dir = mkdtempSync(join(tmpdir(), "parla-mobile-tags-"));
-    const output = join(dir, "github-output");
-    const run = Bun.spawnSync(["bash", "-c", step.run], {
-      env: {
-        ...process.env,
-        GITHUB_OUTPUT: output,
-        PATHS: JSON.stringify(["apps/ios", "."]),
-        OUTPUTS: JSON.stringify({
-          "apps/ios--tag_name": "ios-v0.0.1",
-          ".--tag_name": "desktop-v0.0.2",
-          "apps/android--tag_name": "android-v0.0.1",
-        }),
-      },
-    });
-    expect(run.exitCode).toBe(0);
-    const written = readFileSync(output, "utf8");
-    expect(written).toContain("ios_tag=ios-v0.0.1");
-    expect(written).toMatch(/android_tag=\n/);
+    expect(rp.jobs.dispatch).toBeUndefined();
+    expect(workflow("release.yml")).not.toContain("gh workflow run");
+    expect(rp.jobs["release-please"].outputs).toBeUndefined();
+    const ids = rp.jobs["release-please"].steps.map((s: any) => s.id);
+    expect(ids).toEqual(["app", "rp"]);
   });
 
   test("the app workflows and release tags are independent", () => {
@@ -270,27 +239,54 @@ describe("release-please components", () => {
   }
 });
 
-describe("release.yml dispatch", () => {
+describe("release.yml", () => {
   const release = workflow("release.yml");
 
-  test("the desktop build runs only when the desktop app released, on its tag", () => {
-    expect(release).toContain("if: needs.release-please.outputs.release_created == 'true'");
-    expect(release).toContain('gh workflow run release-build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
-  });
-
-  test("released plugins come from release-please's paths_released, not a list of ids", () => {
+  test("release-please runs with the CI app token, so its tags start the release workflows", () => {
     const rp = Bun.YAML.parse(release) as any;
     const job = rp.jobs["release-please"];
-    expect(job.outputs.plugin_tags).toBe("${{ steps.plugins.outputs.tags }}");
-    const step = job.steps.find((s: any) => s.id === "plugins");
-    expect(step.env.PATHS).toBe("${{ steps.rp.outputs.paths_released }}");
-    expect(step.env.OUTPUTS).toBe("${{ toJSON(steps.rp.outputs) }}");
-    expect(step.run).toContain('startswith("plugins/client/")');
-    expect(step.run).toContain('--tag_name"');
-    const loop = rp.jobs.dispatch.steps.find((s: any) => (s.run ?? "").includes("release-client-plugin.yml"));
-    expect(loop.env.PLUGIN_TAGS).toBe("${{ needs.release-please.outputs.plugin_tags }}");
-    expect(loop.run).toContain('gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"');
-    expect(loop.run).not.toContain("release-build.yml");
+    expect(job.if).toBe("github.repository == 'oscarbc96/parla'");
+    expect(release).toContain('CONTRIBUTING.md "Releases"');
+    expect(release).not.toContain("Release automation");
+    expect(job.permissions).toEqual({});
+    const [mint, action] = job.steps;
+    expect(mint.id).toBe("app");
+    expect(mint.uses).toContain("actions/create-github-app-token@");
+    expect(mint.with["permission-contents"]).toBe("write");
+    expect(mint.with["permission-pull-requests"]).toBe("write");
+    expect(Object.keys(mint.with).filter((k) => k.startsWith("permission-")).sort()).toEqual([
+      "permission-contents",
+      "permission-pull-requests",
+    ]);
+    expect(action.uses).toContain("googleapis/release-please-action@");
+    expect(action.with.token).toBe("${{ steps.app.outputs.token }}");
+    expect(release).not.toContain("github.token");
+  });
+
+  test("each release workflow starts on its component's tag, as release-please names it", () => {
+    const tags: Record<string, string> = {
+      "release-build.yml": "desktop-v*",
+      "release-client-plugin.yml": "client-plugin-*-v*",
+      "release-server.yml": "server-v*",
+      "release-web.yml": "web-v*",
+      "ios-release.yml": "ios-v*",
+      "android-release.yml": "android-v*",
+    };
+    for (const [file, tag] of Object.entries(tags)) {
+      const wf = Bun.YAML.parse(workflow(file)) as any;
+      expect(wf.on.push.tags, file).toEqual([tag]);
+      expect(wf.on.push.branches, file).toBeUndefined();
+      expect(wf.on, file).toHaveProperty("workflow_dispatch");
+    }
+    // Every released component's tag matches one of those patterns.
+    const patterns = Object.values(tags).map((t) => new RegExp("^" + t.replace(/\*/g, ".*") + "$"));
+    for (const pkg of Object.values<any>(config.packages)) {
+      const tag = `${pkg.component}-v1.2.3`;
+      expect(
+        patterns.some((r) => r.test(tag)),
+        tag,
+      ).toBe(true);
+    }
   });
 
   test("no workflow or mise task names a plugin", () => {
@@ -299,10 +295,6 @@ describe("release.yml dispatch", () => {
       for (const id of PLUGINS) expect(read(f), `${f}: ${id}`).not.toContain(`plugins/client/${id}`);
       expect(read(f), f).not.toMatch(/\bplugin_[a-z]+_(release_created|tag_name)\b/);
     }
-  });
-
-  test("the dispatch job runs when any component released", () => {
-    expect(release).toContain("if: needs.release-please.outputs.releases_created == 'true'");
   });
 });
 
@@ -332,8 +324,8 @@ describe("release-client-plugin.yml", () => {
     expect(set.stdout.toString() + set.stderr.toString()).not.toContain("secret");
   });
 
-  test("runs on dispatch, derives the plugin id and version from a client-plugin tag", () => {
-    expect(wf).toMatch(/\non:\n {2}workflow_dispatch:/);
+  test("runs on its tag or a dispatch, derives the plugin id and version from a client-plugin tag", () => {
+    expect(wf).toMatch(/\non:\n {2}workflow_dispatch:\n {2}push:\n {4}tags: \["client-plugin-\*-v\*"\]/);
     expect(wf).toContain("refs/tags/client-plugin-");
     expect(wf).toContain("mise run release:version-check");
   });
@@ -674,16 +666,10 @@ describe("web release", () => {
     expect(existsSync(join(root, WEB_APP, "CHANGELOG.md"))).toBe(true);
     expect(read(join(WEB_APP, "version.txt")).trim()).toBe(manifest[WEB_APP]);
   });
-  test("release.yml exposes the web tag only when the web app released", () => {
-    const rel = workflow("release.yml");
-    expect(rel).toContain('select(. == "apps/web")');
-    expect(rel).toContain("web_tag: ${{ steps.web.outputs.web_tag }}");
-  });
-  test("release.yml dispatches release-web.yml only on the web app's own tag", () => {
-    const rel = workflow("release.yml");
-    expect(rel).toContain("needs.release-please.outputs.web_tag != ''");
-    expect(rel).toContain('gh workflow run release-web.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
-    expect(rel.slice(0, rel.indexOf("name: Release\n"))).toContain("release-web.yml");
+  test("release-web.yml starts on the web app's own tag, not from release.yml", () => {
+    const wf = workflow("release-web.yml");
+    expect(wf).toContain('tags: ["web-v*"]');
+    expect(workflow("release.yml")).not.toContain("web_tag");
   });
   test("has no additional-paths: a stamp file under the package carries the inputs, written on main by the stamps workflow", () => {
     expect(web["additional-paths"]).toBeUndefined();
@@ -697,7 +683,7 @@ describe("web release", () => {
     const text = workflow("release-web.yml");
     const wf = Bun.YAML.parse(text) as any;
     expect(wf.permissions).toEqual({});
-    expect(Object.keys(wf.on).sort()).toEqual(["pull_request", "workflow_dispatch"]);
+    expect(Object.keys(wf.on).sort()).toEqual(["pull_request", "push", "workflow_dispatch"]);
     // Only the release files: ci.yml's web-build already builds the wasm on every crate PR.
     expect(wf.on.pull_request.paths).toEqual([
       ".github/workflows/release-web.yml",
@@ -731,7 +717,7 @@ describe("web release", () => {
     expect(publish.needs).toBe("build");
     expect(publish.if).toBe("startsWith(github.ref, 'refs/tags/web-v')");
     expect(publish.environment).toBe("release-web");
-    expect(publish.permissions).toEqual({ contents: "write", "id-token": "write", attestations: "write" });
+    expect(publish.permissions).toEqual({ actions: "write", contents: "write", "id-token": "write", attestations: "write" });
     expect(text).toContain("mise run release:sums -- ");
     expect(text).toContain("actions/attest-build-provenance@");
     expect(text).toContain("actions/attest-sbom@");
@@ -885,11 +871,9 @@ describe("server release", () => {
       expect(lock.package.find((x: any) => x.name === name)?.version, name).toBe("0.0.0");
     }
   });
-  test("release.yml dispatches release-server.yml only on the server's own tag", () => {
-    const rel = workflow("release.yml");
-    expect(rel).toContain('select(. == "apps/server")');
-    expect(rel).toContain("needs.release-please.outputs.server_tag != ''");
-    expect(rel).toContain('gh workflow run release-server.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
+  test("release-server.yml starts on the server's own tag, not from release.yml", () => {
+    expect(workflow("release-server.yml")).toContain('tags: ["server-v*"]');
+    expect(workflow("release.yml")).not.toContain("server_tag");
   });
   test("release-server.yml publishes from release-server on server-v tags, never as latest", () => {
     const wf = workflow("release-server.yml");

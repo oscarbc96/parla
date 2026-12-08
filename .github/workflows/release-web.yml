@@ -1,7 +1,7 @@
 # Builds and publishes a browser app release (design doc
 # 2026-11-29-independent-releases-design.md section 3, web client design
-# 9). Dispatched by release.yml on the `web-vX.Y.Z` tag release-please creates
-# (the `release-web` environment admits only tags `web-v*`). One archive,
+# 9). Starts on the `web-vX.Y.Z` tag release-please creates (release.yml;
+# the `release-web` environment admits only tags `web-v*`). One archive,
 # parla-web-<version>.tar.gz: the app built by `mise run web:build` (the same
 # build ci.yml checks, in web-dist.yml), reproducibly packed; one CycloneDX SBOM (the app's and the call
 # module's crates), SHA256SUMS and
@@ -17,6 +17,8 @@ name: Release web
 
 on:
   workflow_dispatch:
+  push:
+    tags: ["web-v*"]
   pull_request:
     paths:
       - .github/workflows/release-web.yml
@@ -86,6 +88,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       MISE_TASK_RUN_AUTO_INSTALL: "false"
@@ -103,7 +106,7 @@ jobs:
           echo "TAG=$REF_NAME" >> "$GITHUB_ENV"
           echo "VERSION=${REF_NAME#web-v}" >> "$GITHUB_ENV"
       - name: Set up tools
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0 # zizmor: ignore[cache-poisoning] restores only; just main saves the cache
         with:
           install: false
           cache_save: ${{ github.ref == 'refs/heads/main' }}
@@ -127,3 +130,7 @@ jobs:
         run: gh release upload "$TAG" target/release-assets/parla-web-* target/release-assets/SHA256SUMS --clobber
       - name: Publish release
         run: gh release edit "$TAG" --draft=false --latest=false
+      - name: Dispatch Pages deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

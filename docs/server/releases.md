@@ -19,6 +19,14 @@ Parla Server is released on its own, separately from the desktop app.
   `apps/server`. The `Stamps` workflow writes it on main after the merge (see
   below); a pull request does not edit or check it.
 - The `release-server` GitHub environment admits only `server-v*` tags.
+- release-please creates the `server-v*` and `web-v*` tags with the private CI
+  GitHub App's token (Contents and Pull requests write on the repository), so
+  the tag starts `release-server.yml` or `release-web.yml` itself; no job
+  dispatches them. A manual dispatch on a tag reruns a release, and so does
+  pushing a matching tag by hand (the `release-server` and `release-web`
+  environments' tag rules still gate the signing secrets). The release PRs now
+  run CI on every update, including `release-server.yml`'s `pull_request` run.
+  After publishing, the publish job dispatches `pages.yml` on `main`.
 - The archives embed the browser app (`--features web-client`), including its
   call module (`apps/web/dist/call`), from which the server serves guest call
   links. `release-server.yml` builds `apps/web/dist` once in its `web`
@@ -86,7 +94,7 @@ The browser app (`apps/web`) is released on its own too.
   (`apps/{ios,android}/bridge.sha256`, one component each) stamps with `scripts/release-stamps.ts`
   and, for each component whose stamp changed, makes one commit through the
   GitHub API (`createCommitOnBranch`, signed by GitHub) as the CI GitHub App
-  (`PARLA_CI_APP_ID`, `PARLA_CI_APP_PRIVATE_KEY`, contents write). The commit is
+  (`PARLA_CI_APP_ID`, `PARLA_CI_APP_PRIVATE_KEY` from the `ci-app` environment, contents write). The commit is
   `type(component): summary`, where the type is the strongest among the commits
   that changed the component's inputs since the previous stamp commit the
   workflow wrote (breaking, `feat`, `fix`, `perf`, `revert`, other visible
