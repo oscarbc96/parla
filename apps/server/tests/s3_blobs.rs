@@ -4,7 +4,7 @@
 //! ranged reads, delete and exists, the optional encryption header, and
 //! client-side sealing on top.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

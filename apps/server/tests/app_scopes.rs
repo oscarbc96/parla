@@ -3,7 +3,7 @@
 //! scopes at once and closes what they opened, the old names keep working, and
 //! admin-only actions need the `admin` scope.
 
-mod common;
+use crate::common;
 
 use common::adm::pat_client;
 use common::apps::{CB, Flow, flow};

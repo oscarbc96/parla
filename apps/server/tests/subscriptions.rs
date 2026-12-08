@@ -2,7 +2,7 @@
 //! deliveries, secrets, and the events of conversations, members, links and
 //! uninstalls.
 
-mod common;
+use crate::common;
 
 use common::apps::{CB, Flow, add_member, channel, count, got};
 use common::auth::*;

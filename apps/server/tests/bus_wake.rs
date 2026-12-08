@@ -1,7 +1,7 @@
 //! The bus wake-up: a `Wake` makes the server read the rows it has not
 //! delivered from storage, in order and without repeating any.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;

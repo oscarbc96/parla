@@ -5,6 +5,7 @@ edition.workspace = true
 license = "Elastic-2.0"
 publish = false
 description = "Parla chat server core"
+autotests = false
 
 [features]
 # Embeds the browser client (web client design 5.5) and its call module, which
@@ -23,6 +24,12 @@ path = "src/lib.rs"
 [[bin]]
 name = "parla-server"
 path = "src/main.rs"
+
+# One integration test binary: tests/it.rs declares every tests/<name>.rs as a
+# module, so the tests link once (scripts/test-binaries.test.ts checks it).
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [[example]]
 name = "custom"

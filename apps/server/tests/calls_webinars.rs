@@ -3,7 +3,7 @@
 //! straight into the audience, the relay's rights per role and the passive
 //! E2EE membership of attendees.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

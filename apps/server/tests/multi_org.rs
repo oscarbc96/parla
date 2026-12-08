@@ -7,7 +7,7 @@
 //! `PARLA_TEST_POSTGRES_URL` names a server that may create databases, on
 //! PostgreSQL (one database per organisation).
 
-mod common;
+use crate::common;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;

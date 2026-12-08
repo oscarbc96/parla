@@ -3,7 +3,7 @@
 //! surface and the browser sign-in end to end, including the second step of a
 //! passkey-only account.
 
-mod common;
+use crate::common;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;

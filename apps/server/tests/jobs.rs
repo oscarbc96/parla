@@ -3,7 +3,7 @@
 //! retries with backoff, crash safety, idempotent handlers, housekeeping, and
 //! claims that a run loses when it lapses.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{SEC, T0, clock, events_of, quiet};
 use common::http::{Opts, TestServer};
@@ -240,6 +240,7 @@ async fn wait_until(mut ok: impl FnMut() -> bool) {
     assert!(ok(), "condition not reached");
 }
 
+#[allow(clippy::module_inception)]
 mod jobs {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};

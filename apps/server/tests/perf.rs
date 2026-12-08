@@ -9,8 +9,6 @@
 //! Without `PARLA_PERF_BIN` it measures the debug binary, writes the summary
 //! and asserts nothing (the budgets are for an optimised build).
 
-mod common;
-
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;

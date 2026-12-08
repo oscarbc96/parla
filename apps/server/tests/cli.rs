@@ -1,7 +1,7 @@
 //! The `parla-server` binary, run for real in temporary directories: init,
 //! doctor, migrate, backup and restore, admin, and sign-in over HTTP.
 
-mod common;
+use crate::common;
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;

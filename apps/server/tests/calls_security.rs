@@ -11,7 +11,7 @@
 //! others run the whole server (both storage back ends through
 //! `PARLA_TEST_BACKEND`).
 
-mod common;
+use crate::common;
 
 use base64::Engine;
 use common::convs_people::{SEC, clock};

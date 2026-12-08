@@ -1,7 +1,7 @@
 //! Several workspaces in one organisation, joining by invite, leaving,
 //! isolation between them, and deleting, restoring and purging a workspace.
 
-mod common;
+use crate::common;
 
 use common::DAY;
 use common::auth::{GOOD_PASSWORD, clock, give_password, start, start_clocked};

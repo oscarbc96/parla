@@ -1,7 +1,7 @@
 //! Custom emoji (P 9.4): add from an uploaded image, aliases, removal,
 //! paging, name rules, the event, reactions and download.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{events_of, quiet, types};
 use common::files_search::png;

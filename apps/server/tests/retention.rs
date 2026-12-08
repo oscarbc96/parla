@@ -3,7 +3,7 @@
 //! and their files go; clients are told by one `conversation_updated`, not by an
 //! event per message.
 
-mod common;
+use crate::common;
 
 use common::DAY;
 use common::auth::*;

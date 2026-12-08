@@ -1,6 +1,6 @@
 //! Threads (P§8.4): replies, counters, followers, thread read state, inbox.
 
-mod common;
+use crate::common;
 
 use common::http::{TestServer, of_type};
 use parla_protocol::{ErrorCode, Event, MessageKind};

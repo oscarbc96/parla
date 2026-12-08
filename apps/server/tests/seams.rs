@@ -2,7 +2,7 @@
 //! observed over HTTP and WebSocket; message hooks on every way a post is made,
 //! and the roots the core reserves against extensions.
 
-mod common;
+use crate::common;
 
 use axum::routing::get;
 use axum::{Extension, Json, Router};

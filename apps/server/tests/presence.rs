@@ -2,7 +2,7 @@
 //! pushed only to subscribers, with a 30 s debounce before away; going away
 //! after inactivity and `@here`.
 
-mod common;
+use crate::common;
 
 use common::auth::*;
 use common::convs_people::{SEC, T0, clock, frames, presence, quiet};
@@ -333,6 +333,7 @@ async fn channel_still_reaches_an_idle_person() {
     assert_eq!(mentions_in(&c, &g.id).await, 1);
 }
 
+#[allow(clippy::module_inception)]
 mod presence {
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex, OnceLock};

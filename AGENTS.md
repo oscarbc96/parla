@@ -80,7 +80,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   file made linking the slowest part of CI). A new `tests/<name>.rs` file must
   be added there as `mod <name>;` or it does not run (`mise run test:repo`
   checks it); shared helpers are `crate::common` or `crate::support`. One
-  file: `cargo nextest run -p <crate> -E 'test(/^<name>::/)'`.
+  file: `cargo nextest run -p <crate> -E 'test(/^<name>::/)'`. The server
+  workspace follows the same rule (`apps/server/tests/it.rs`, run from
+  `apps/server`; `mise run server:test`).
 - Repo tooling scripts (`scripts/*.ts`) are Bun, tested with `mise run
   test:repo`.
 - PR title becomes a release-note line; write it for users. It is a

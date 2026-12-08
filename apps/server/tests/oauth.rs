@@ -1,6 +1,6 @@
 //! The OAuth issuer, driven over HTTP as a native client does.
 
-mod common;
+use crate::common;
 
 use common::auth::*;
 use common::convs_people::SEC;

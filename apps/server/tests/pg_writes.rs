@@ -2,8 +2,7 @@
 //! the write lock keeps `seq` gapless and `ts` increasing however many pool
 //! connections write at once. One server process per database.
 
-#[path = "common/pg.rs"]
-mod pg;
+use crate::common::pg;
 
 use std::sync::{Arc, Mutex};
 

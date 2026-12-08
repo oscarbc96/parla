@@ -2,7 +2,7 @@
 //! conversation deletion cleaning the index and files, avatar URLs and
 //! expired statuses.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{SEC, T0, clock, collect_events, has};
 use common::files_search::png;

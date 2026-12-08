@@ -3,7 +3,7 @@
 //! packets (media type 64) between members' sessions over a real WebSocket
 //! relay session, never to or from a guest, and the conformance checks.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

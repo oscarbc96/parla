@@ -2,7 +2,7 @@
 //! registrations, holding a push while the desktop is active, and the pushes of
 //! reminders, saved items, lists and calls.
 
-mod common;
+use crate::common;
 
 use common::adm::{pat_client, uid};
 use common::apps::device;

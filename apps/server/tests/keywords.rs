@@ -1,6 +1,6 @@
 //! Keyword notifications (P 9.8).
 
-mod common;
+use crate::common;
 
 use common::convs_people::{events_of, quiet};
 use common::feat::{event_names, of_json};

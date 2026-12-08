@@ -4,7 +4,7 @@
 //! name and port (the operator's allow list), and the security tests assert the
 //! defaults refuse everything.
 
-mod common;
+use crate::common;
 
 use common::apps::{count, got};
 use common::auth::{start, start_with};

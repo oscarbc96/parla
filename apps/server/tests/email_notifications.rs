@@ -1,7 +1,7 @@
 //! Email notifications for missed mentions and direct messages (P 9.8), the
 //! digest and who gets no mail.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{SEC, T0, clock};
 use common::docs::doc_shared_with;

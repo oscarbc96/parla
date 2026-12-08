@@ -2,7 +2,7 @@
 //! every body below is a response or frame of a running server, parsed into
 //! its type and written back to JSON equal to the original.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -1,7 +1,7 @@
 //! Token buckets per credential and per address, one tier per
 //! route class, lazy refill, bounded memory.
 
-mod common;
+use crate::common;
 
 use common::auth::{clock, start_clocked, start_with};
 use common::http::Client;

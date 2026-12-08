@@ -2,7 +2,7 @@
 //! `Accept-Language`, the owner's default, a member's own language, and the
 //! catalog and templates in every language.
 
-mod common;
+use crate::common;
 
 use common::auth::*;
 use parla_server::lang::{self, Lang, text};

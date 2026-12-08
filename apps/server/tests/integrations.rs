@@ -3,7 +3,7 @@
 //! requests, apps acting for a member with user tokens, the revoke of grants,
 //! and the integration log.
 
-mod common;
+use crate::common;
 
 use common::accounts::{PW, grant_for, pw};
 use common::adm::uid;

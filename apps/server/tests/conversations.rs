@@ -5,7 +5,7 @@
 //! channel-wide mention limits. Black box: HTTP result, the events each user
 //! gets, and that others get nothing.
 
-mod common;
+use crate::common;
 
 use common::adm::pat_client;
 use common::auth::start;

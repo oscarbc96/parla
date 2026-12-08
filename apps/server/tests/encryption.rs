@@ -1,7 +1,7 @@
 //! Encryption at rest. Blobs, secrets in the database, the password
 //! pepper and key rotation, tested against the files on disk.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::sync::Arc;

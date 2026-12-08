@@ -2,7 +2,7 @@
 //! per-recipient limit per organisation, mail sealed in the jobs table,
 //! retries through the scheduler, and the CLI.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{SEC, clock};
 use common::db::sql_one;

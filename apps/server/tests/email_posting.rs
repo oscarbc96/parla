@@ -5,7 +5,7 @@
 //! Every mail is a raw RFC 5322 message built here; every address is at
 //! `example.com`, `example.org` or the test domain below.
 
-mod common;
+use crate::common;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;

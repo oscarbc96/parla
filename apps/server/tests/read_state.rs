@@ -1,7 +1,7 @@
 //! Read markers, counts, bounded bootstrap and notification prefs (P 8.5,
 //! 8.6), and who has seen a message.
 
-mod common;
+use crate::common;
 
 use common::auth::start;
 use common::convs_people::{clock, events_of, has, of, quiet};

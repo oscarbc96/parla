@@ -1,6 +1,6 @@
 //! Operations (D5): health, readiness, drain, metrics and request ids.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

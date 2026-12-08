@@ -1,7 +1,7 @@
 //! Devices and sessions, revocation and socket closing, the session lifetime,
 //! anonymous browser sessions per address, and the sign-in records of a member.
 
-mod common;
+use crate::common;
 
 use common::accounts::PW;
 use common::adm::uid;

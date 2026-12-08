@@ -3,7 +3,7 @@
 //! larger than one buffer still imports back unchanged, archives never share a
 //! blob with files, and expired archives go after their rows.
 
-mod common;
+use crate::common;
 
 use axum::body::Bytes;
 use common::http::{Client, TestServer};

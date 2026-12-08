@@ -1,6 +1,6 @@
 //! Comments on list rows (protocol 9.40.5).
 
-mod common;
+use crate::common;
 
 use common::auth::*;
 use common::auto::{of_kind, quiet_jsons};
