@@ -50,7 +50,12 @@ Third-party software
 --------------------
 Parla is built on GPUI through the crates.io snapshots gpui-fast and
 gpui-fast-platform (GPUI Fast), and gpui-base (GPUI Base, from the gpui-kit
-project), all Apache-2.0, at the exact versions pinned in Cargo.toml. They
+project), all Apache-2.0, at the exact versions pinned in Cargo.toml. gpui-fast
+and gpui-fast-web are vendored in third_party/gpui, unpacked from their
+crates.io packages with their LICENSE files (Apache-2.0), and any Parla change
+to them is a patch in third_party/gpui/patches that names the Parla
+contributors as the modifier (Apache-2.0 section 4(b)); neither crate ships a
+NOTICE file. They
 depend on the gpui-pre-* utility crates (util, collections, sum-tree and
 others), also Apache-2.0 Zed-derived snapshots. No other Zed crate is a
 dependency and no code is copied from Zed. Zed's theme and keymap file

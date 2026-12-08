@@ -76,15 +76,20 @@ describe("release-please config", () => {
   });
 });
 
+const VENDORED = new Set(["gpui-fast", "gpui-fast-web"]);
+
 describe("versions", () => {
   test("manifest version equals the workspace version and every Cargo.lock workspace member", () => {
     const v = cargo.workspace.package.version;
     expect(manifest["."]).toBe(v);
-    const members = lock.package.filter((p: any) => !p.source);
+    // The vendored GPUI Fast crates (third_party/gpui) are sourceless but keep upstream versions.
+    const members = lock.package.filter((p: any) => !p.source && !VENDORED.has(p.name));
     expect(members.length).toBeGreaterThan(0);
     for (const p of members) expect(p.version).toBe(v);
   });
   test("extra-files target the workspace version and sourceless lock packages", () => {
+    // `@.name.value` is the tagged TOML parser form release-please evaluates (checked against
+    // release-please 17.6.0: 35 versions bumped, the vendored crates untouched).
     const files = config.packages["."]["extra-files"];
     expect(files).toContainEqual({
       type: "toml",
@@ -94,7 +99,8 @@ describe("versions", () => {
     expect(files).toContainEqual({
       type: "toml",
       path: "Cargo.lock",
-      jsonpath: "$.package[?(!@.source)].version",
+      jsonpath:
+        "$.package[?(!@.source && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version",
     });
   });
 });

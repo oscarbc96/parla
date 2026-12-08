@@ -21,3 +21,11 @@ targetRules = ["generic-api-key"]
 paths = [
   '''(^|/)Cargo\.lock$''',
 ]
+
+[[allowlists]]
+description = "Vendored GPUI Fast: sha256 file hashes of the upstream files"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^third_party/gpui/UPSTREAM\.toml$''',
+]

@@ -18,6 +18,8 @@ exclude = List(
   "site/dist/**",
   "site/.turbo/**",
   "target/**",
+  // Vendored upstream crates keep their exact bytes (third_party/gpui/README.md).
+  "third_party/**",
   // Verbatim upstream texts.
   "LICENSE",
   "CODE_OF_CONDUCT.md",

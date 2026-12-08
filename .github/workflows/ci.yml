@@ -106,11 +106,20 @@ jobs:
       - name: Set up
         uses: ./.github/actions/setup
         with:
-          tools: ${{ matrix.ecosystem == 'site' && 'bun' || '' }}
+          tools: bun
           bun-install: ${{ matrix.ecosystem == 'site' && 'site' || '' }}
       - name: Cargo deny
         if: matrix.ecosystem == 'rust'
         run: mise exec -- cargo deny check
+      # The vendored GPUI Fast files still equal their crates.io packages. The
+      # rust leg runs for third_party/** (scripts/changes.ts) and on every push
+      # to main (--all).
+      - name: Vendored GPUI Fast matches crates.io
+        if: matrix.ecosystem == 'rust'
+        # Only bun, set up above: `mise run` would otherwise install every tool.
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run vendor:gpui -- --check
       # bun audit, then every npm license (prod and dev) against deny.toml's
       # allowlist and site/license-exceptions.json.
       - name: Site audit and licenses

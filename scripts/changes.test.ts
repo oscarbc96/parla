@@ -60,6 +60,12 @@ describe("classify", () => {
     expect(classify([".github/workflows/ci.yml"])).toMatchObject({ rust: true, site: true });
     expect(classify([".github/workflows/release.yml"])).toMatchObject({ rust: false });
   });
+  test("vendored GPUI Fast changes run the Rust checks and the vendor test", () => {
+    const files = ["third_party/gpui/gpui-fast/src/window.rs", "third_party/gpui/UPSTREAM.toml"];
+    expect(classify(files)).toMatchObject({ rust: true });
+    expect(tasks(files)).toEqual(["test", "test:repo"]);
+    for (const f of files) expect(classify([f]).deps).toContain("rust");
+  });
   test("repo tooling tests run with the site job, not the Rust jobs", () => {
     expect(classify(["scripts/changes.test.ts", "scripts/changes.ts"])).toMatchObject({ rust: false, site: true });
     expect(classify(["scripts/changes.test.ts"])).toMatchObject({ rust: false, site: true });

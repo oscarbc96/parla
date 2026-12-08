@@ -280,6 +280,10 @@ run = "bun test ./scripts"
 # their fake `gh` scripts, `:` PATHs and GNU tar paths cannot work.
 run_windows = "echo test:repo skipped on Windows: the repo scripts are Unix tooling, tested on Linux"
 
+[tasks."vendor:gpui"]
+description = "Vendor gpui-fast and gpui-fast-web into third_party/gpui from crates.io (sha256 checked): vendor:gpui -- <version> | --check (re-download the pinned version and compare it with UPSTREAM.toml)"
+run = "bun scripts/vendor-gpui.ts"
+
 [tasks."docs:keymap"]
 description = "Rewrite the keymap action reference from the actions snapshot: docs:keymap -- [--check]"
 run = "bun scripts/keymap-reference.ts"

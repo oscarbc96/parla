@@ -67,7 +67,8 @@ const isSite = (f: string) =>
   starts(f, "i18n/");
 
 // deny.toml holds the license allowlist both legs check.
-const isRustDeps = (f: string) => /(^|\/)(Cargo\.toml|Cargo\.lock)$/.test(f) || f === "deny.toml";
+const isRustDeps = (f: string) =>
+  /(^|\/)(Cargo\.toml|Cargo\.lock)$/.test(f) || f === "deny.toml" || f === "scripts/vendor-gpui.ts" || starts(f, "third_party/");
 const SITE_DEPS = new Set([
   "site/bun.lock",
   "site/package.json",
@@ -104,7 +105,7 @@ export function prePushTasks(c: Changes, files: string[]): string[] {
   const tasks: string[] = [];
   if (c.rust) tasks.push("test");
   if (c.site && files.some((f) => starts(f, "site/"))) tasks.push("site:verify");
-  if (files.some((f) => starts(f, "scripts/", "mise-tasks/") || /^apps\/web\/call\/patches\//.test(f)))
+  if (files.some((f) => starts(f, "scripts/", "mise-tasks/", "third_party/") || /^apps\/web\/call\/patches\//.test(f)))
     tasks.push("test:repo");
   return tasks;
 }

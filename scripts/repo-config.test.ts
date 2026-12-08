@@ -627,3 +627,23 @@ describe("web build (wasm32-unknown-unknown)", () => {
     expect(features("crates/desktop/components/Cargo.toml").default).toEqual(["native"]);
   });
 });
+
+describe("vendored GPUI Fast (third_party/gpui)", () => {
+  test("renovate ignores third_party and keeps the preset's default ignored paths", () => {
+    const ignore = (JSON.parse(read("renovate.json")) as { ignorePaths: string[] }).ignorePaths;
+    // ignorePaths replaces the preset list, so the defaults are repeated here.
+    for (const p of ["**/node_modules/**", "**/vendor/**", "**/examples/**", "**/test/**", "**/tests/**", "third_party/**"]) {
+      expect(ignore).toContain(p);
+    }
+  });
+  test("the cargo-deny leg of ci.yml checks the vendored files against crates.io", () => {
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    const step = ci.jobs.deps.steps.find((s: any) => s.run === "mise run vendor:gpui -- --check");
+    expect(step?.if).toBe("matrix.ecosystem == 'rust'");
+  });
+  test("vendored crates are marked -text so a checkout keeps their bytes", () => {
+    const attrs = read(".gitattributes");
+    expect(attrs).toContain("third_party/gpui/gpui-fast/** -text");
+    expect(attrs).toContain("third_party/gpui/gpui-fast-web/** -text");
+  });
+});
