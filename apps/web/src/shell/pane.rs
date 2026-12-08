@@ -4,6 +4,9 @@ use super::*;
 
 pub(super) struct Pane {
     pub(super) conversation: ConversationId,
+    /// The composer has shown the saved draft (it can then be cleared on
+    /// purpose). Until then an empty composer says nothing about the draft.
+    pub(super) shown_draft: bool,
     pub(super) timeline: Entity<Timeline<WebSession>>,
     pub(super) composer: Entity<Composer<WebSession>>,
     /// Draws nothing where the conversation has no live huddle.
@@ -16,6 +19,7 @@ impl Shell {
     pub(super) fn sync_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selected = self.session.read(cx).selected().cloned();
         if self.pane.as_ref().map(|p| &p.conversation) == selected.as_ref() {
+            self.restore_late_draft(cx);
             return;
         }
         // The dialog and the editor belong to the pane that is leaving.
@@ -24,8 +28,17 @@ impl Shell {
             old.timeline
                 .update(cx, |t, cx| t.set_inline_editor(None, cx));
         }
+        // What was typed stays with the conversation that is being left. A
+        // blank composer that never showed the saved draft (it had not
+        // arrived) must not delete it.
+        if let Some(old) = self.pane.take() {
+            let text = old.composer.update(cx, |c, cx| c.release_draft(cx));
+            if old.shown_draft || !text.text.trim().is_empty() {
+                self.session
+                    .update(cx, |s, cx| s.set_draft(&old.conversation, text, cx));
+            }
+        }
         let Some(c) = selected else {
-            self.pane = None;
             // The switcher's restore point was the dropped composer.
             self.close_switcher(window, cx);
             if self.overlay.is_none() && self.settings.is_none() {
@@ -42,6 +55,10 @@ impl Shell {
             // Edits happen in the timeline row.
             c.set_inline_edits(true);
             c
+        });
+        let shown_draft = session.read(cx).draft(&c).is_some_and(|d| {
+            composer.update(cx, |comp, cx| comp.set_composed(&d, cx));
+            true
         });
         // Without a call port there is nothing to join: no bar, no timer.
         let huddles = session
@@ -76,6 +93,7 @@ impl Shell {
         ));
         self.pane = Some(Pane {
             conversation: c.clone(),
+            shown_draft,
             timeline,
             composer,
             huddles,
@@ -87,5 +105,21 @@ impl Shell {
             self.focus_pane(window, cx);
         }
         cx.notify();
+    }
+
+    /// The saved drafts arrived after the conversation opened: its composer
+    /// gets its draft, unless the user already typed something.
+    fn restore_late_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(pane) = self.pane.as_mut().filter(|p| !p.shown_draft) else {
+            return;
+        };
+        let Some(d) = self.session.read(cx).draft(&pane.conversation) else {
+            return;
+        };
+        if !pane.composer.read(cx).text(cx).is_empty() {
+            return;
+        }
+        pane.composer.update(cx, |c, cx| c.set_composed(&d, cx));
+        pane.shown_draft = true;
     }
 }

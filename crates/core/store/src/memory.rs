@@ -819,7 +819,6 @@ impl Store for MemoryStore {
         async move { r.map(|v| crate::files_page(v, limit)) }.boxed()
     }
 
-    #[cfg(feature = "test-support")]
     fn wipe(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
         let r = self
             .inner

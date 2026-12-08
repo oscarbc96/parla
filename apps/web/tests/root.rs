@@ -301,6 +301,7 @@ fn the_providers_encoder_reaches_the_composer(cx: &mut TestAppContext) {
             provider: fake(),
             encoder: Arc::new(Bracket),
             port: None,
+            store: Arc::new(store::MemoryStore::default()),
         }))
     });
     let (root, cx) =

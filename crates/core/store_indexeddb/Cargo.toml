@@ -11,7 +11,7 @@ autotests = false
 path = "src/lib.rs"
 
 [features]
-# The `Store` methods the shared contract suite needs (`latest_ts`, `wipe`).
+# The `Store` methods the shared contract suite needs (`latest_ts`).
 test-support = ["store/test-support"]
 
 # One integration test binary per crate keeps link time down; add new test files to tests/it.rs.

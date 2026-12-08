@@ -32,6 +32,8 @@ pub struct Started {
     /// The call port, when the page can run calls. Without one the session
     /// advertises no call capability.
     pub port: Option<crate::call::SharedPort>,
+    /// Where the session keeps what outlives it: unsent messages and drafts.
+    pub store: Arc<dyn store::Store>,
 }
 
 impl Started {
@@ -41,6 +43,7 @@ impl Started {
             provider,
             encoder: Arc::new(domain::PlainEncoder),
             port: None,
+            store: Arc::new(store::MemoryStore::default()),
         }
     }
 }
@@ -325,7 +328,8 @@ impl WebRoot {
     fn show(&mut self, ws: WorkspaceKey, started: Started, cx: &mut Context<Self>) {
         let id = ws.id.0.to_string();
         let session = cx.new(|cx| {
-            let mut s = WebSession::start_with_port(started.provider, started.port, cx);
+            let mut s =
+                WebSession::start_with_store(started.provider, started.port, started.store, cx);
             s.set_encoder(started.encoder);
             s
         });

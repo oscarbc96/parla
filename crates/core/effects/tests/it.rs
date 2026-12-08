@@ -2,6 +2,7 @@
 
 mod runner;
 mod window;
+mod writer;
 
 mod support {
     use std::sync::Arc;

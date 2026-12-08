@@ -285,12 +285,15 @@ impl WebSession {
         let left = self.call.active().cloned();
         self.leave_call_quietly(cx);
         let p = self.provider.clone();
+        let wiped = self.forget_kept();
         async move {
             if let Some(c) = left
                 && let Err(e) = p.leave_huddle(&c).await
             {
                 log::debug!("leave huddle failed: {e}");
             }
+            // The kept outbox and drafts belong to the account that leaves.
+            let _ = wiped.await;
         }
         .boxed()
     }

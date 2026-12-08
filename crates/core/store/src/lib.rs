@@ -99,6 +99,16 @@ pub fn day_start_secs(d: jiff::civil::Date) -> i64 {
 /// the user picked) and when it was last edited (Unix seconds).
 pub type Draft = (DraftKey, ComposedText, i64);
 
+/// The storage of one app.
+///
+/// A method starts its work when it is called, not when its future is first
+/// polled: the future only waits for the result, and dropping it or polling
+/// futures in another order changes nothing about what was written. A host
+/// (`effects::Writer`) relies on this to fix the order of writes by the order
+/// of its calls, so a write called before another reaches the store first.
+/// [`MemoryStore`] does its work in the call, `store_sqlite` queues a job on
+/// its writer thread in the call, and `store_indexeddb` spawns its operation
+/// in call order (see its module docs). A new backend keeps the rule.
 pub trait Store: Send + Sync + 'static {
     fn apply(&self, ws: &WorkspaceKey, op: PersistOp) -> BoxFuture<'_, Result<(), StoreError>>;
     fn conversations(
@@ -292,7 +302,7 @@ pub trait Store: Send + Sync + 'static {
         before: Option<MessageTs>,
         limit: usize,
     ) -> BoxFuture<'_, Result<domain::Page<domain::FileHit>, StoreError>>;
-    /// Test-support only: removes everything stored for one workspace.
-    #[cfg(feature = "test-support")]
+    /// Removes everything stored for one workspace (sign-out). Starts when
+    /// called, like every method here.
     fn wipe(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>>;
 }
