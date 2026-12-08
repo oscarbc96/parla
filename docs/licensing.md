@@ -97,7 +97,7 @@ includes the licence texts in the bundled `NOTICE`.
 | libopus 1.6.1 | `opusic-sys` 0.7.7 | BSD-3-Clause plus its patent licences |
 
 Vendored source is covered by its own notice: the Chime signalling protobuf
-in `crates/core/chime_signal` (Apache-2.0, `crates/core/chime_signal/NOTICE`) and the
+in `crates/desktop/chime_signal` (Apache-2.0, `crates/desktop/chime_signal/NOTICE`) and the
 gpui-ce text system in `crates/desktop/ui_testing` (Apache-2.0,
 `crates/desktop/ui_testing/NOTICE`). `gpui-fast` and `gpui-fast-web` are vendored
 unmodified from crates.io under `third_party/gpui` (Apache-2.0, the `LICENSE`

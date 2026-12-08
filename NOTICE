@@ -111,8 +111,8 @@ track-processor.js verbatim) and the licence texts, copied from the pinned
 upstream checkout: LICENSE-videocall-rs-Apache-2.0, LICENSE-videocall-rs-MIT
 and LICENSE-neteq-WebRTC, next to LICENSE.
 
-crates/core/chime_signal vendors the Apache-2.0 Chime signalling protobuf from
-aws/amazon-chime-sdk-js; see crates/core/chime_signal/NOTICE. The text system in
+crates/desktop/chime_signal vendors the Apache-2.0 Chime signalling protobuf from
+aws/amazon-chime-sdk-js; see crates/desktop/chime_signal/NOTICE. The text system in
 ui_testing is ported from gpui-ce under Apache-2.0; see
 crates/desktop/ui_testing/NOTICE.
 
