@@ -21,6 +21,7 @@ on:
       - .github/actions/setup/**
       - mise-tasks/release/server
       - mise-tasks/release/server-smoke
+      - mise-tasks/release/web
       - mise-tasks/release/version-check
       - apps/web/**
       - "!apps/web/inputs.sha256"

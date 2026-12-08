@@ -977,6 +977,7 @@ describe("server release", () => {
       const paths: string[] = wf.on.pull_request.paths;
       expect(paths).toContain("mise-tasks/release/server-smoke");
       expect(paths).toContain("mise-tasks/release/server");
+      expect(paths).toContain("mise-tasks/release/web");
       expect(paths).toContain("apps/server/**");
       // No other pull request job embeds the browser app into the server or runs the server smoke.
       for (const p of ["apps/web/**", "scripts/web/**", "mise-tasks/web/**", ".github/workflows/web-dist.yml", ".github/actions/setup/**", "crates/providers/native/call_guest/**", "mise.toml"])

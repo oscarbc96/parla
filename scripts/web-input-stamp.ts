@@ -133,7 +133,8 @@ export function buildConfig(root: string): string {
   const mise = Bun.TOML.parse(readFileSync(join(root, "mise.toml"), "utf8")) as any;
   // web:build is a file task: its tool pins are the `#MISE tools=` header.
   const header = readFileSync(join(root, "mise-tasks/web/build"), "utf8").match(/^#MISE (tools=\{.*\})$/m);
-  const task = header ? ((Bun.TOML.parse(header[1]) as any).tools ?? {}) : {};
+  if (!header) throw new Error("mise-tasks/web/build has no `#MISE tools={...}` header");
+  const task = (Bun.TOML.parse(header[1]) as any).tools ?? {};
   return JSON.stringify({
     profile: m.profile ?? {},
     patch: m.patch ?? {},
