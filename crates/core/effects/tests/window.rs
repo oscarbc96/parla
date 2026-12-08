@@ -257,3 +257,45 @@ fn newer_with_an_empty_hole_asks_the_provider_again_without_a_bound() {
             >= 2
     );
 }
+
+fn detached_state() -> domain::WorkspaceState {
+    window_state(true)
+}
+
+fn window_state(has_more_after: bool) -> domain::WorkspaceState {
+    use domain::{AroundPage, WorkspaceState, reduce};
+    let mut st = WorkspaceState::new(settings::WorkspaceKey::new("fake", "w1"), 200);
+    let _ = reduce(
+        &mut st,
+        Input::AroundLoaded {
+            target: mid("c1", "2.0"),
+            page: AroundPage {
+                messages: some(&[1, 2, 3]),
+                has_more_before: false,
+                has_more_after,
+            },
+        },
+    );
+    st
+}
+
+#[test]
+fn a_window_stuck_behind_the_live_end_is_known() {
+    let st = detached_state();
+    assert!(effects::newer_stuck(&st, &cid("c1"), &ts("3.0")));
+}
+
+#[test]
+fn a_live_window_ending_at_the_page_is_not_stuck() {
+    let st = window_state(false);
+    assert!(st.windows[&cid("c1")].is_live());
+    assert!(!effects::newer_stuck(&st, &cid("c1"), &ts("3.0")));
+}
+
+#[test]
+fn a_window_that_moved_on_is_not_stuck() {
+    let st = detached_state();
+    // The fetch asked after another message than the window now ends at.
+    assert!(!effects::newer_stuck(&st, &cid("c1"), &ts("2.0")));
+    assert!(!effects::newer_stuck(&st, &cid("c2"), &ts("3.0")));
+}

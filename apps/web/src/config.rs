@@ -104,6 +104,11 @@ impl BootConfig {
         &self.base_path
     }
 
+    /// The app's address with its trailing slash (`https://host/app/`).
+    pub fn app_url(&self) -> &str {
+        &self.app_url
+    }
+
     /// The path of a hashed asset next to the app.
     pub fn asset_url(&self, name: &str) -> String {
         format!("{}assets/{name}", self.base_path)

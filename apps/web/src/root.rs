@@ -79,7 +79,9 @@ impl Resume {
         route: &Route,
     ) -> Resume {
         let named = match route {
-            Route::Workspace { ws } | Route::Conversation { ws, .. } => Some(ws),
+            Route::Workspace { ws }
+            | Route::Conversation { ws, .. }
+            | Route::Message { ws, .. } => Some(ws),
             Route::Home => None,
         };
         let kept = named
@@ -123,6 +125,8 @@ pub struct WebRoot {
     starter: Starter,
     phase: Phase,
     route: Route,
+    /// The app's own address, for telling its links from others.
+    app_url: String,
     /// The workspace of the shell, for signing out.
     workspace: Option<WorkspaceKey>,
     /// The window the shell's views are made in.
@@ -186,6 +190,7 @@ impl WebRoot {
             starter,
             phase: Phase::SignIn,
             route: Route::Home,
+            app_url: config.app_url().to_owned(),
             workspace: None,
             window: window.window_handle(),
             _task: None,
@@ -374,6 +379,8 @@ impl WebRoot {
         }) else {
             return;
         };
+        let app_url = self.app_url.clone();
+        shell.update(cx, |s, _| s.set_app_url(&app_url));
         cx.subscribe(&shell, |this, _, ev: &ShellEvent, cx| match ev {
             ShellEvent::Navigated(route) => {
                 this.route = route.clone();
@@ -386,9 +393,9 @@ impl WebRoot {
         // An address naming a workspace this tab did not resume is put on the
         // one that is open.
         let names_other = match &self.route {
-            Route::Workspace { ws: w } | Route::Conversation { ws: w, .. } => {
-                *w != ws.id.0.as_ref() as &str
-            }
+            Route::Workspace { ws: w }
+            | Route::Conversation { ws: w, .. }
+            | Route::Message { ws: w, .. } => *w != ws.id.0.as_ref() as &str,
             Route::Home => false,
         };
         if names_other {

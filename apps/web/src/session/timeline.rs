@@ -24,6 +24,12 @@ impl TimelineSource for WebSession {
     fn history_failed(&self, c: &ConversationId) -> bool {
         self.history_failed.contains(c)
     }
+    fn jump(&self) -> Option<&MessageId> {
+        self.state.jump.as_ref()
+    }
+    fn jump_to_latest(&mut self, c: ConversationId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| WebSession::jump_to_latest(s, c, cx));
+    }
     fn retry_history(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
             if s.history_failed.contains(&c) {

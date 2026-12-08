@@ -22,5 +22,5 @@ pub use messages::{
     user_groups,
 };
 pub use runner::{Runner, Settled};
-pub use window::{around, newer};
+pub use window::{around, newer, newer_stuck};
 pub use writer::{Write, Writer};
