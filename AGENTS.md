@@ -111,8 +111,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   crate; `apps/ios` and `apps/android` are the native mobile apps). Crates are
   unprefixed snake_case under `crates/` in role groups: `crates/core`
   (provider-neutral: `domain`, `store`, `store_sqlite`, `store_rows`, `store_indexeddb`, `effects`, `settings`, `i18n`,
-  `redact`, `ai`, `chime_signal`, `write_confirm`), `crates/desktop` (GPUI UI:
-  `components`, `themes`, `calls`, `mcp`, `ui_testing`), `crates/plugins`
+  `redact`, `ai`, `write_confirm`), `crates/desktop` (GPUI UI:
+  `components`, `themes`, `calls`, `chime_signal`, `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
   bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named
   things keep the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars,
