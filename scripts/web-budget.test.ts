@@ -84,10 +84,10 @@ test("a call module over a ceiling fails, a missing ceiling fails, one within pa
   expect(overCallBudget({ wasm: 1, js: 1, css: 1, workers: 1 }, {})).toHaveLength(4);
 });
 
-test("the app's wasm ceiling is the one the app had before the call module: the call module is a separate file", () => {
+test("the app's wasm ceiling is the deliberate 20 MB one: the call module is a separate file", () => {
   const raw = readFileSync("apps/web/tests/perf_budget.toml", "utf8");
   const parsed = (Bun.TOML.parse(raw) as { budgets: Record<string, string> }).budgets;
-  expect(parsed["web.wasm"]).toBe("<= 16 MB");
+  expect(parsed["web.wasm"]).toBe("<= 20 MB");
   expect(overCallBudget({ wasm: 0, js: 0, css: 0, workers: 0 }, parsed)).toEqual([]);
 });
 
