@@ -66,17 +66,17 @@ literal = "bad cache path"
 reason = "internal error detail, logged and shown only as a diagnostic"
 
 [[allow]]
-path = "apps/desktop/src/log.rs"
+path = "crates/desktop/app_core/src/log.rs"
 literal = "parla {level}: {text}"
 reason = "log line format"
 
 [[allow]]
-path = "apps/desktop/src/log.rs"
+path = "crates/desktop/app_core/src/log.rs"
 literal = "{now} {level} {text}"
 reason = "log line format"
 
 [[allow]]
-path = "apps/desktop/src/log.rs"
+path = "crates/desktop/app_core/src/log.rs"
 literal = "Bearer "
 reason = "HTTP authorization scheme scrubbed from logs"
 
@@ -121,7 +121,7 @@ literal = "Parla"
 reason = "product name in the app menu (never translated)"
 
 [[allow]]
-path = "apps/desktop/src/titlebar.rs"
+path = "crates/desktop/app_core/src/titlebar.rs"
 literal = "Parla"
 reason = "product name in the window title (never translated)"
 
@@ -356,27 +356,27 @@ literal = "ZoneId=3"
 reason = "Windows Zone.Identifier key checked in the stream, not user-facing"
 
 [[allow]]
-path = "apps/desktop/src/shortcuts.rs"
+path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "Composer"
 reason = "keymap context name (keymap.json syntax), shown as written like action names"
 
 [[allow]]
-path = "apps/desktop/src/shortcuts.rs"
+path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "Sidebar"
 reason = "keymap context name (keymap.json syntax), shown as written like action names"
 
 [[allow]]
-path = "apps/desktop/src/shortcuts.rs"
+path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "TextInput"
 reason = "keymap context name (keymap.json syntax), shown as written like action names"
 
 [[allow]]
-path = "apps/desktop/src/shortcuts.rs"
+path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "Picker"
 reason = "keymap context name (keymap.json syntax), shown as written like action names"
 
 [[allow]]
-path = "apps/desktop/src/shortcuts.rs"
+path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "Esc"
 reason = "key cap label, printed on keyboards and kept like Ctrl and Shift"
 
@@ -716,7 +716,7 @@ literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/shortcuts.rs"
+path = "crates/desktop/app_core/src/shortcuts.rs"
 literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) a new binding of a timeline action is written under"
 
