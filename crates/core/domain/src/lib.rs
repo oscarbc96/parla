@@ -22,6 +22,7 @@ mod huddles_logic;
 mod ids;
 mod jump;
 mod lean;
+mod mark_read_queue;
 mod members_logic;
 mod message_events;
 mod model;
@@ -92,6 +93,7 @@ pub use files::{
 pub use huddle::{Huddle, HuddleId, HuddleWebinar};
 pub use huddles_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use mark_read_queue::MarkReadQueue;
 #[cfg(feature = "test-support")]
 pub use members_logic::MAX_BATCH as MEMBER_LOOKUP_BATCH;
 pub use model::{

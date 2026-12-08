@@ -198,6 +198,13 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// Whether a read mark of ours is on record for `c`: `Some(true)` once the
+    /// provider confirmed it, `Some(false)` while it is unsettled.
+    #[cfg(feature = "test-support")]
+    pub fn read_mark(&self, c: &ConversationId) -> Option<bool> {
+        self.read_marks.get(c).copied()
+    }
+
     /// The conversation's notification level and mute flag: the provider's
     /// when it keeps them (`caps.notify_prefs`), else Parla's own.
     pub fn prefs_for(&self, c: &ConversationId) -> Option<&ConversationPrefs> {

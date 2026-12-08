@@ -44,15 +44,16 @@ impl WebSession {
                 })
                 .detach();
             }
-            Effect::MarkRead { conversation, ts } => {
-                let p = self.provider.clone();
-                cx.spawn(async move |_, _| {
-                    if let Err(e) = p.mark_read(&conversation, &ts).await {
-                        log::debug!("mark read failed: {e}");
-                    }
-                })
-                .detach();
+            Effect::MarkRead { conversation, ts } => self.run_mark_read(conversation, ts, cx),
+            Effect::SendTyping {
+                conversation,
+                thread,
+            } => self.provider.typing(&conversation, thread.as_ref()),
+            Effect::TypingWakeAt(at) => self.typing_wake_at(at, cx),
+            Effect::Call(domain::ProviderCall::WatchPresence(users)) => {
+                self.watch_presence(users, cx)
             }
+            Effect::Changed(domain::Changed::Conversations) => self.people_dirty = true,
             Effect::StartRing(r) => {
                 // One one-shot at the ring's deadline; a stop drops it.
                 let (since, wait) = (r.since, domain::RING_TIMEOUT);

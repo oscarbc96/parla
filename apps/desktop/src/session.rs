@@ -314,11 +314,8 @@ pub struct WorkspaceSession {
     search_found: Vec<domain::Conversation>,
     /// Channels whose join is on its way (the composer's Join waits).
     joining: HashSet<ConversationId>,
-    /// Conversations with a read-marker request on the wire, each with the
-    /// latest request that arrived meanwhile. Requests of one conversation go
-    /// out one at a time, so the last one emitted is the one the server ends
-    /// with. Entries leave when idle.
-    mark_read_inflight: HashMap<ConversationId, Option<domain::MessageTs>>,
+    /// Read-marker requests on the wire, coalesced per conversation.
+    mark_read_inflight: domain::MarkReadQueue,
     search_seq: u64,
     /// Messages around the search hit shown in context when its
     /// conversation is not held: one hit, a few messages.
@@ -601,7 +598,7 @@ impl WorkspaceSession {
             search_results: SearchResults::default(),
             search_found: Vec::new(),
             joining: HashSet::new(),
-            mark_read_inflight: HashMap::new(),
+            mark_read_inflight: domain::MarkReadQueue::default(),
             search_seq: 0,
             search_context: std::collections::VecDeque::new(),
             search_context_pending: None,
@@ -3412,12 +3409,8 @@ impl WorkspaceSession {
                 );
             }
             Effect::MarkRead { conversation, ts } => {
-                match self.mark_read_inflight.get_mut(&conversation) {
-                    Some(pending) => *pending = Some(ts),
-                    None => {
-                        self.mark_read_inflight.insert(conversation.clone(), None);
-                        self.send_mark_read(conversation, ts, cx);
-                    }
+                if let Some(ts) = self.mark_read_inflight.request(conversation.clone(), ts) {
+                    self.send_mark_read(conversation, ts, cx);
                 }
             }
             Effect::CallSend {
@@ -3703,14 +3696,10 @@ impl WorkspaceSession {
         // one went: a failed mark lets the next counts snapshot win.
         let next = move |s: &mut Self, ok: bool, cx: &mut Context<Self>| match s
             .mark_read_inflight
-            .get_mut(&conversation)
-            .and_then(Option::take)
+            .settle(&conversation)
         {
             Some(ts) => s.send_mark_read(conversation, ts, cx),
-            None => {
-                s.mark_read_inflight.remove(&conversation);
-                s.apply(Input::MarkReadSettled { conversation, ok }, cx);
-            }
+            None => s.apply(Input::MarkReadSettled { conversation, ok }, cx),
         };
         let next = std::rc::Rc::new(std::cell::RefCell::new(Some(next)));
         let lost = next.clone();
