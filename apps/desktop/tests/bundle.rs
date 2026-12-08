@@ -208,6 +208,14 @@ fn bundle_version_is_crate_version() {
     assert_eq!(env!("CARGO_PKG_VERSION"), workspace_version);
 }
 
+/// Shared with the server, web call and plugin workspaces (their lockfiles).
+const UNVERSIONED: [&str; 4] = [
+    "parla_protocol",
+    "parla_call_crypto",
+    "native_call_guest",
+    "native_call_member",
+];
+
 #[test]
 fn every_member_inherits_the_workspace_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -233,6 +241,13 @@ fn every_member_inherits_the_workspace_version() {
                 .get("package")
                 .unwrap_or_else(|| panic!("{} has no [package]", manifest.display()));
             let ver = &pkg["version"];
+            // Crates other workspaces lock by path carry no version of their
+            // own: a desktop release must not rewrite those lockfiles.
+            if UNVERSIONED.contains(&pkg["name"].as_str().unwrap()) {
+                assert_eq!(ver.as_str(), Some("0.0.0"), "{}", manifest.display());
+                checked += 1;
+                continue;
+            }
             assert!(
                 ver.get("workspace").and_then(|v| v.as_bool()) == Some(true),
                 "{} does not use version.workspace = true: {ver}",
