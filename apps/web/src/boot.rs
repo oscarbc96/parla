@@ -173,7 +173,7 @@ async fn run() -> Result<(), JsValue> {
                 })
                 .detach();
             SettingsState::follow_appearance(cx, window.appearance());
-            let root = cx.new(|cx| WebRoot::new(config, flow, starter, cx));
+            let root = cx.new(|cx| WebRoot::new(config, flow, starter, window, cx));
             root.update(cx, |root, cx| {
                 root.set_route(initial, cx);
                 root.resume(resume, cx);

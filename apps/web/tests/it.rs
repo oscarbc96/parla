@@ -5,6 +5,7 @@ mod boot_config;
 mod call;
 mod call_bridge;
 mod callback;
+mod message_actions;
 mod read_typing_presence;
 mod root;
 mod route;

@@ -36,7 +36,7 @@ fn shell<'a>(
     let provider: Arc<dyn ChatProvider> = Arc::new(p);
     let session = cx.new(|cx| WebSession::start(provider, cx));
     cx.run_until_parked();
-    cx.add_window_view(|_, cx| Shell::new(session, "w1".into(), cx))
+    cx.add_window_view(|window, cx| Shell::new(session, "w1".into(), window, cx))
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {

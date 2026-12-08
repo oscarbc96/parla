@@ -20,8 +20,10 @@ use crate::session::{SessionEvent, WebSession};
 use crate::settings_panel::{SettingsPanel, SettingsPanelEvent};
 
 mod call;
+mod message_actions;
 mod pane;
 
+use message_actions::DeleteConfirm;
 use pane::Pane;
 
 /// What the shell asks of the page around it.
@@ -54,6 +56,8 @@ pub struct Shell {
     overlay: Option<(AnyView, FocusHandle)>,
     /// What had focus before the overlay opened, given back when it closes.
     restore_focus: Option<FocusHandle>,
+    /// The delete confirmation, while it is open (it is the overlay).
+    delete: Option<DeleteConfirm>,
     /// Keeps Escape reaching the window while a slot is open.
     focus: FocusHandle,
     /// The settings panel, while it is open.
@@ -66,11 +70,16 @@ pub struct Shell {
 impl EventEmitter<ShellEvent> for Shell {}
 
 impl Shell {
-    pub fn new(session: Entity<WebSession>, ws: String, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Entity<WebSession>,
+        ws: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
-        let seen = cx.observe(&session, |this, _, cx| {
+        let seen = cx.observe_in(&session, window, |this, _, window, cx| {
             this.resolve(cx);
-            this.sync_pane(cx);
+            this.sync_pane(window, cx);
             this.sync_call_bar(cx);
         });
         // A pick (the open one again included) puts the address back on it.
@@ -97,6 +106,7 @@ impl Shell {
             side: None,
             overlay: None,
             restore_focus: None,
+            delete: None,
             focus: cx.focus_handle(),
             settings: None,
             settings_button: cx.focus_handle().tab_stop(true),
@@ -183,6 +193,10 @@ impl Shell {
     /// Escape closes the overlay first, then the side panel; with neither
     /// open it is not ours.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.delete.is_some() {
+            self.close_delete(false, window, cx);
+            return true;
+        }
         if self.overlay.is_some() {
             self.set_overlay(None, window, cx);
             return true;
@@ -192,19 +206,6 @@ impl Shell {
         }
         cx.notify();
         true
-    }
-
-    /// What the timeline asks of the window. Each event is named so that a
-    /// new one cannot pass unseen; threads and the delete confirmation arrive
-    /// with their panels.
-    fn on_timeline_event(&mut self, ev: &TimelineEvent, _cx: &mut Context<Self>) {
-        match ev {
-            TimelineEvent::EditRequested { .. } => {}
-            TimelineEvent::DeleteRequested { .. } => {}
-            TimelineEvent::DeleteCancelled => {}
-            TimelineEvent::OpenThread(_) => {}
-            TimelineEvent::OpenInNewWindow(_) => {}
-        }
     }
 
     /// The conversation the address named that this workspace does not have.
@@ -450,5 +451,6 @@ impl Render for Shell {
             .children(side)
             .children(overlay)
             .children(self.settings.as_ref().map(|(p, _)| p.clone()))
+            .child(components::Toasts::overlay(window, cx))
     }
 }
