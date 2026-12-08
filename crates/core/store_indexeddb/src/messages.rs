@@ -1,5 +1,5 @@
 //! A message as a stored row and back: the key, the index fields and the
-//! columns (the same ones, and the same blobs through `store_rows`, as the
+//! columns (the same ones, and the same blobs through `store::rows`, as the
 //! SQLite store's `messages` table).
 
 use std::sync::Arc;
@@ -113,7 +113,7 @@ pub fn encode(
 ) -> Result<JsValue, StoreError> {
     let conv: &str = &conversation.0;
     let key = msg_key(ws, conv, &m.id.ts);
-    let files = store_rows::encode_files(&m.files, codec)?;
+    let files = store::rows::encode_files(&m.files, codec)?;
     let r = Row::new();
     r.set(js::F_KEY, &key)
         .str("c", conv)
@@ -124,17 +124,20 @@ pub fn encode(
         .opt_str("au", m.author.as_ref().map(|a| &*a.0))
         .str("tx", &m.text)
         .str("pl", &m.plain)
-        .bytes("me", store_rows::encode_mentions(&m.mentions)?.as_deref())
+        .bytes("me", store::rows::encode_mentions(&m.mentions)?.as_deref())
         .bytes("fi", files.as_deref())
-        .bytes("re", store_rows::encode_reactions(&m.reactions)?.as_deref())
+        .bytes(
+            "re",
+            store::rows::encode_reactions(&m.reactions)?.as_deref(),
+        )
         .int("rc", i64::from(m.reply_count))
         .opt_str("lr", m.latest_reply.as_ref().map(ts_text).as_deref())
-        .bytes("ru", store_rows::encode_users(&m.reply_users)?.as_deref())
+        .bytes("ru", store::rows::encode_users(&m.reply_users)?.as_deref())
         .opt_str("ed", m.edited.as_ref().map(ts_text).as_deref())
         .opt_str("cm", m.client_msg_id.as_ref().map(|c| &*c.0))
         .bytes(
             "ex",
-            store_rows::encode_ext(codec, ExtKind::Message, &m.ext).as_deref(),
+            store::rows::encode_ext(codec, ExtKind::Message, &m.ext).as_deref(),
         );
     // Index fields: a row without one is not in that index.
     if !hidden_in_channel(m) {
@@ -192,13 +195,13 @@ pub fn decode(v: &JsValue, codec: &Codec) -> Result<Message, StoreError> {
         edited: optional_ts("ed"),
         client_msg_id: r.opt_str("cm").map(|c| ClientMsgId(Arc::from(c))),
         state: DeliveryState::Delivered,
-        ext: store_rows::decode_ext(codec, ExtKind::Message, r.bytes("ex")),
+        ext: store::rows::decode_ext(codec, ExtKind::Message, r.bytes("ex")),
         plain: Arc::from(r.str("pl")?),
-        mentions: store_rows::decode_mentions(r.bytes("me"))?,
-        reactions: store_rows::decode_reactions(r.bytes("re"))?,
-        files: store_rows::decode_files(r.bytes("fi"), codec)?,
+        mentions: store::rows::decode_mentions(r.bytes("me"))?,
+        reactions: store::rows::decode_reactions(r.bytes("re"))?,
+        files: store::rows::decode_files(r.bytes("fi"), codec)?,
         latest_reply: optional_ts("lr"),
-        reply_users: store_rows::decode_users(r.bytes("ru"))?,
+        reply_users: store::rows::decode_users(r.bytes("ru"))?,
         broadcast: r.flag("bc"),
         pinned: false,
         saved: false,

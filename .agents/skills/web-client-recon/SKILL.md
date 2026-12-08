@@ -28,9 +28,9 @@ a failing test that the implementation then makes pass.
 
 ## Tools
 
-All commands are `slack_recon` subcommands (Rust, `crates/providers/slack/recon`:
-Slack's rules from `slack_redact` and read-only endpoint list plugged into the
-provider-agnostic `recon` crate), run through `mise`:
+All commands are `slack_recon` subcommands (Rust, the `slack_recon` bin of `slack_redact`,
+`crates/providers/slack/redact_rules`, feature `cli`: Slack's rules and read-only
+endpoint list plugged into the provider-agnostic `recon` crate), run through `mise`:
 
 ```sh
 mise run recon:redact -- <raw.har> --out <dir>   # redact + split per exchange/frame

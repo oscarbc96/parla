@@ -60,7 +60,7 @@ pub fn encode_conversation(ws: &WorkspaceKey, codec: &Codec, c: &Conversation) -
         .int("tm", i64::from(c.thread_mentions))
         .bytes(
             "ex",
-            store_rows::encode_ext(codec, ExtKind::Conversation, &c.ext).as_deref(),
+            store::rows::encode_ext(codec, ExtKind::Conversation, &c.ext).as_deref(),
         )
         .str("pt", &c.participants.join("\n"))
         .str("tp", &c.topic)
@@ -95,7 +95,7 @@ pub fn decode_conversation(v: &JsValue, codec: &Codec) -> Result<Conversation, S
         topic: r.opt_str("tp").map(Arc::<str>::from).unwrap_or_default(),
         member_count: r.opt_int("mc").map(|v| u32::try_from(v).unwrap_or(0)),
         purpose: r.opt_str("pp").map(Arc::<str>::from).unwrap_or_default(),
-        ext: store_rows::decode_ext(codec, ExtKind::Conversation, r.bytes("ex")),
+        ext: store::rows::decode_ext(codec, ExtKind::Conversation, r.bytes("ex")),
     })
 }
 
@@ -116,19 +116,19 @@ pub fn encode_member(ws: &WorkspaceKey, codec: &Codec, m: &Member) -> JsValue {
             "av",
             m.avatar
                 .as_ref()
-                .map(|a| store_rows::encode_avatar(&a.row))
+                .map(|a| store::rows::encode_avatar(&a.row))
                 .as_deref(),
         )
         .opt_str(
             "al",
             m.avatar
                 .as_ref()
-                .map(|a| store_rows::encode_avatar(&a.large))
+                .map(|a| store::rows::encode_avatar(&a.large))
                 .as_deref(),
         )
         .bytes(
             "ex",
-            store_rows::encode_ext(codec, ExtKind::Member, &m.ext).as_deref(),
+            store::rows::encode_ext(codec, ExtKind::Member, &m.ext).as_deref(),
         )
         .value()
 }
@@ -136,7 +136,7 @@ pub fn encode_member(ws: &WorkspaceKey, codec: &Codec, m: &Member) -> JsValue {
 pub fn decode_member(v: &JsValue, codec: &Codec) -> Result<Member, StoreError> {
     let r = Read(v);
     let text = |f: &str| Arc::<str>::from(r.opt_str(f).unwrap_or_default());
-    let image = |f: &str| r.opt_str(f).and_then(|v| store_rows::decode_avatar(&v));
+    let image = |f: &str| r.opt_str(f).and_then(|v| store::rows::decode_avatar(&v));
     Ok(Member {
         id: UserId(Arc::from(r.str("id")?)),
         display_name: text("dn"),
@@ -148,7 +148,7 @@ pub fn decode_member(v: &JsValue, codec: &Codec) -> Result<Member, StoreError> {
         title: r.opt_str("ti").map(Arc::from),
         tz: r.opt_str("tz").map(Arc::from),
         avatar: domain::Avatar::new(image("av"), image("al")),
-        ext: store_rows::decode_ext(codec, ExtKind::Member, r.bytes("ex")),
+        ext: store::rows::decode_ext(codec, ExtKind::Member, r.bytes("ex")),
     })
 }
 
@@ -172,7 +172,7 @@ pub fn encode_outbox(ws: &WorkspaceKey, item: &OutboxItem) -> Result<JsValue, St
         .str("tx", &item.text)
         .int("cr", item.created_ms)
         .int("at", i64::from(item.attempts))
-        .bytes("st", Some(&store_rows::encode_outbox_state(&item.state)?))
+        .bytes("st", Some(&store::rows::encode_outbox_state(&item.state)?))
         .value())
 }
 
@@ -186,7 +186,7 @@ pub fn decode_outbox(v: &JsValue) -> Result<OutboxItem, StoreError> {
         text: Arc::from(r.str("tx")?),
         created_ms: r.int("cr")?,
         attempts: r.count("at"),
-        state: store_rows::decode_outbox_state(r.bytes("st"))?,
+        state: store::rows::decode_outbox_state(r.bytes("st"))?,
     })
 }
 

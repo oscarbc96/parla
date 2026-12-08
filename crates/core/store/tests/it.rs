@@ -5,4 +5,5 @@
 
 mod app_memory;
 mod contract_memory;
+mod format;
 mod memory;

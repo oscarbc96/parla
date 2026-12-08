@@ -3,7 +3,7 @@
 `crates/core/store_indexeddb` implements `store::Store` on IndexedDB for the
 browser app. It is real code only on `wasm32-unknown-unknown` and an empty
 crate on the host. It stores the same row blobs as `store_sqlite` (through
-`store_rows`), so both stores encode alike, and it passes the shared contract
+`store::rows`), so both stores encode alike, and it passes the shared contract
 suite (`store::contract_tests!`) in headless Chrome (`mise run web:test-browser`).
 
 ## Schema

@@ -558,7 +558,6 @@ describe("web build (wasm32-unknown-unknown)", () => {
     "parla_call_crypto",
     "domain",
     "store",
-    "store_rows",
     "store_indexeddb",
     "effects",
     "settings",
