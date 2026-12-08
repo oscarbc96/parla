@@ -104,18 +104,19 @@ impl IdbStore {
         })
     }
 
-    /// Deletes the database `name` (sign-out). Close every store on it first,
-    /// or the deletion waits for them.
+    /// Deletes the database `name` (sign-out). Drop every store on it first:
+    /// the deletion waits for the transactions this page still has running on
+    /// it, and that wait has no bound while a live store keeps starting new
+    /// ones. An [`open`](Self::open) of `name` asked after this waits until the
+    /// delete has settled. `blocked` stays final: another tab mid-transaction
+    /// can still answer it although the browser completes the delete later.
     pub async fn delete_database(name: &str) -> Result<(), StoreError> {
         idb::delete(name).await
     }
 
     /// [`delete_database`](Self::delete_database) without waiting for it.
     pub fn delete_database_detached(name: &str) {
-        let name = name.to_string();
-        wasm_bindgen_futures::spawn_local(async move {
-            let _ = idb::delete(&name).await;
-        });
+        idb::delete_detached(name);
     }
 
     /// The schema version of the open database.

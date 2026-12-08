@@ -69,6 +69,28 @@ another tab can upgrade or delete. Storage that is unavailable (private mode,
 no factory) maps to a distinct `Other(UNAVAILABLE)` error (`is_unavailable`);
 `is_blocked` tests the blocked one.
 
+Dropping a store closes its connection, but an operation it already started
+keeps running on that connection, and the browser closes a connection only
+after its transactions end. So `delete_database` first waits for the
+transactions this page still has running on that database (tracked from
+`begin` until `complete` or `abort`, even when their `Tx` is dropped), then
+asks the browser. That removes the `blocked` answer caused by this page's own
+work; `blocked` remains the answer for a connection that stays open on its own
+(another tab, a stuck build). No timer or retry is involved. Notes:
+
+- The wait is unbounded while a live store on this page keeps starting
+  transactions on that database, so callers drop their stores before deleting.
+- Transactions made straight on `raw_db` are not tracked.
+- Ordering: a delete (`delete_database` or `delete_database_detached`) marks
+  its database as being deleted at once, and `open` of that name waits until
+  the delete has settled. So sign-out followed by sign-in never lets the new
+  store open in front of the delete and be wiped by it. The mark is removed
+  when the delete settles (its answer is not looked at by `open`).
+- `blocked` stays final for a request. A second tab that is mid-transaction
+  when the delete is asked can still give a transient `blocked` answer, and the
+  browser may complete the delete later, once that tab closes. Sign-out should
+  not treat `blocked` as a failure (follow-up).
+
 ## Limits
 
 - Reads are bounded: lists are capped at `LIST_MAX` (100 000 rows),

@@ -42,6 +42,6 @@ pub use idb::{BLOCKED, UNAVAILABLE, is_blocked, is_unavailable, map_js_error};
     feature = "test-support"
 ))]
 #[doc(hidden)]
-pub use idb::{Tx, begin, live_request_handlers, request};
+pub use idb::{Tx, begin, live_request_handlers, request, running_transactions};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub use store_impl::{IdbStore, LIST_MAX, SEARCH_SCAN_MAX};
