@@ -5,8 +5,8 @@
 #
 # What runs: `cargo test --locked --target wasm32-unknown-unknown` for each crate
 # below, with `wasm-bindgen-test-runner` as the cargo runner, which drives
-# chromedriver and Chrome headless. Add a crate to `specs` (native_web and
-# store_indexeddb are there); its browser tests set
+# chromedriver and Chrome headless. Add a crate to `specs` (native_web, store_indexeddb and
+# a11y_dom are there); its browser tests set
 # `wasm_bindgen_test_configure!(run_in_browser)`.
 #
 # Chrome: CHROME=<path>, else the macOS app or the first of google-chrome,
@@ -35,7 +35,8 @@ export CARGO_TARGET_DIR
 
 # `crate[ extra cargo test flags]`, one cargo test per entry.
 specs='native_web --test it
-store_indexeddb --test it'
+store_indexeddb --test it
+a11y_dom --test it'
 
 say() { printf 'web-test: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }

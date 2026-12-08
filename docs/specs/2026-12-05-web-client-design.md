@@ -40,7 +40,7 @@ Evidence (gpui-fast snapshot `=0.1.19`, `~/.cargo/registry/src/*/gpui-fast-web-0
 
 | Gap | Effect | Answer |
 |---|---|---|
-| No accessibility adapter (`a11y_tree_update` is a no-op in `gpui_web/window.rs`) | The canvas is invisible to screen readers; breaks design rule 8 on the web | Phase 3: an AccessKit to hidden-DOM bridge (ARIA tree) in `gpui-fast-web`, upstreamed. General release waits for it (Q6) |
+| The GPUI web backend had no accessibility adapter (`a11y_tree_update` was a no-op in `gpui_web/window.rs`) | The canvas is invisible to screen readers; breaks design rule 8 on the web | Phase 3: an AccessKit to hidden-DOM bridge (ARIA tree): the `a11y_dom` crate plus an in-tree patch of the vendored `gpui-fast-web` (`third_party/gpui/patches`), opt-in through an "Enable accessibility" button. Keyboard focus sync and landmarks follow. General release waits for it (Q6) |
 | One top-level window | No pop-out threads or separate call windows | In-window panels only |
 | `prompt_for_paths` unsupported | No native file dialog | DOM bridge: hidden `<input type=file>` plus drag and drop |
 | Empty font database at start | Fonts must load before the window opens | Load Inter from hashed assets with fetch, not `include_bytes!` |

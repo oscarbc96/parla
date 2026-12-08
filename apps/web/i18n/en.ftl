@@ -57,3 +57,4 @@ delete-message-body = This removes it for everyone in { $channel }. It can't be 
 delete-message-body-conversation = This removes it for everyone in this conversation. It can't be undone.
 delete-message-confirm = Delete
 direct-message-failed = Could not open the direct message. Try again.
+a11y-enable = Enable accessibility

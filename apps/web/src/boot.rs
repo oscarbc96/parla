@@ -168,6 +168,7 @@ async fn run() -> Result<(), JsValue> {
             None,
         );
         components::init(cx);
+        configure_a11y(cx);
         let opened = cx.open_window(WindowOptions::default(), move |window, cx| {
             window
                 .observe_window_appearance(move |window, cx| {
@@ -255,4 +256,26 @@ fn fail(detail: &str) {
     {
         let _ = window.dispatch_event(&event);
     }
+}
+
+/// Hands the accessibility bridge its button label (in the user's language) and
+/// the remembered choice, before the window opens. The bridge stays off until
+/// the user presses the button, or on a later visit when they did before.
+fn configure_a11y(cx: &gpui::App) {
+    let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+    let stored = storage
+        .as_ref()
+        .and_then(|s| s.get_item(crate::a11y_pref::STORAGE_KEY).ok().flatten());
+    let enable_label = i18n::gpui::localizer(cx)
+        .text(&i18n::LocalizedText::new("web", "a11y-enable"))
+        .into_owned();
+    a11y_dom::configure(a11y_dom::Config {
+        enable_label,
+        remembered: crate::a11y_pref::remembered(stored.as_deref()),
+        on_enable: Rc::new(move || {
+            if let Some(storage) = &storage {
+                let _ = storage.set_item(crate::a11y_pref::STORAGE_KEY, crate::a11y_pref::ENABLED);
+            }
+        }),
+    });
 }

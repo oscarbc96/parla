@@ -6,6 +6,7 @@
 
 i18n::namespace!("web");
 
+pub mod a11y_pref;
 mod address;
 mod call;
 pub mod call_bridge;

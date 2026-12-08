@@ -1,0 +1,142 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -59,6 +59,12 @@
+ [dependencies.unicode-segmentation]
+ version = "1.10"
+ 
++[target.'cfg(target_family = "wasm")'.dependencies.a11y_dom]
++path = "../../../crates/desktop/a11y_dom"
++
++[target.'cfg(target_family = "wasm")'.dependencies.accesskit]
++version = "0.24.0"
++
+ [target.'cfg(target_family = "wasm")'.dependencies.anyhow]
+ version = "1.0.86"
+ 
+diff --git a/src/ime_mirror.rs b/src/ime_mirror.rs
+--- a/src/ime_mirror.rs
++++ b/src/ime_mirror.rs
+@@ -59,6 +59,8 @@
+     /// element. `input` events diff the element's new value against this to
+     /// recover what edit the IME performed.
+     text: RefCell<String>,
++    /// Parla: the div that holds the textarea and the accessibility mirror.
++    wrapper: web_sys::HtmlElement,
+     /// The element's selection (in element-local UTF-16 offsets) as of the
+     /// last sync or imported edit. Gives IME edits their position relative
+     /// to the caret; deliberately element-local, never document
+@@ -108,8 +110,16 @@
+         // whose font is smaller than 16px; with page zoom disabled the user
+         // can never zoom back out, so keep the hidden IME input at 16px.
+         style.set_property("font-size", "16px").ok();
+-        body.append_child(&element)
+-            .map_err(|e| anyhow::anyhow!("Failed to append input to body: {e:?}"))?;
++        let wrapper: web_sys::HtmlElement = document
++            .create_element("div")
++            .map_err(|e| anyhow::anyhow!("Failed to create wrapper element: {e:?}"))?
++            .dyn_into()
++            .map_err(|e| anyhow::anyhow!("Created element is not an HTML element: {e:?}"))?;
++        wrapper
++            .append_child(&element)
++            .map_err(|e| anyhow::anyhow!("Failed to append input to wrapper: {e:?}"))?;
++        body.append_child(&wrapper)
++            .map_err(|e| anyhow::anyhow!("Failed to append wrapper to body: {e:?}"))?;
+         Self::focus_element(&element);
+         // The element must stay focused to receive hardware-key and IME
+         // events, but on touch-first devices a focused *editable* element
+@@ -124,6 +134,7 @@
+ 
+         let this = Self {
+             element,
++            wrapper,
+             text: RefCell::new(String::new()),
+             selection: Cell::new((0, 0)),
+             window_hint: Cell::new(0),
+@@ -226,8 +237,18 @@
+     }
+ 
+     pub(crate) fn remove(&self) {
+-        let element: &web_sys::Element = self.element.as_ref();
++        let element: &web_sys::Element = self.wrapper.as_ref();
+         element.remove();
++    }
++
++    /// The div around the textarea; the accessibility mirror goes in it.
++    pub(crate) fn wrapper(&self) -> &web_sys::HtmlElement {
++        &self.wrapper
++    }
++
++    /// Gives the keyboard back to the hidden input.
++    pub(crate) fn refocus(&self) {
++        Self::focus_element(&self.element);
+     }
+ 
+     pub(crate) fn value(&self) -> String {
+diff --git a/src/window.rs b/src/window.rs
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -1,4 +1,5 @@
+ // Modified by Longbridge for gpui-fast.
++// Modified by the Parla contributors: mirrors the accessibility tree into the DOM.
+ use crate::display::WebDisplay;
+ use crate::events::{
+     ClickState, EventListenerHandle, TouchIds, WebEventListeners, is_mac_platform,
+@@ -56,6 +57,7 @@
+     pub(crate) browser_window: web_sys::Window,
+     pub(crate) canvas: web_sys::HtmlCanvasElement,
+     pub(crate) ime_mirror: ImeMirror,
++    pub(crate) a11y: RefCell<Option<a11y_dom::WebA11y>>,
+     pub(crate) viewport: RefCell<WebViewport>,
+     pub(crate) has_device_pixel_support: bool,
+     pub(crate) is_mac: bool,
+@@ -209,6 +211,7 @@
+             browser_window,
+             canvas,
+             ime_mirror,
++            a11y: RefCell::new(None),
+             viewport: RefCell::new(viewport),
+             has_device_pixel_support,
+             is_mac,
+@@ -1039,4 +1042,41 @@
+     }
+ 
+     fn set_client_inset(&self, _inset: Pixels) {}
++
++    fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
++        let gpui::A11yCallbacks {
++            activation, action, ..
++        } = callbacks;
++        let inner = Rc::downgrade(&self.inner);
++        let bridge = a11y_dom::WebA11y::new(
++            &self.inner.browser_window.document().expect("document"),
++            self.inner.ime_mirror.wrapper(),
++            a11y_dom::Callbacks {
++                // The first tree arrives with the frame the activation forces.
++                activate: Box::new(move || {
++                    activation();
++                }),
++                action: Box::new(move |request| action(request)),
++            },
++            Box::new(move || {
++                if let Some(inner) = inner.upgrade() {
++                    inner.ime_mirror.refocus();
++                }
++            }),
++        );
++        match bridge {
++            Ok(bridge) => *self.inner.a11y.borrow_mut() = Some(bridge),
++            Err(error) => log::warn!("Failed to start the accessibility mirror: {error:?}"),
++        }
++    }
++
++    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
++        let scale = f64::from(self.inner.state.borrow().scale_factor);
++        let bridge = self.inner.a11y.borrow().clone();
++        if let Some(bridge) = bridge {
++            bridge.update(tree_update, scale);
++        }
++    }
++
++    fn a11y_update_window_bounds(&self) {}
+ }
