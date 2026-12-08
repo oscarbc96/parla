@@ -133,7 +133,7 @@ fn rig_caps(
     fake.push_event(ProviderEvent::Connected { reconnect: false });
     cx.run_until_parked();
     let s = session.clone();
-    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(s, "w1".into(), cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(s, "w1".into(), window, cx));
     (
         Rig {
             shell,

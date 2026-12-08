@@ -53,6 +53,18 @@ depends on what your server supports; what it does not support is left out.
 The attach button, pasting images, recording clips and **Open in editor** need
 a filesystem, so the browser app leaves them out for now.
 
+## Edit, delete and react
+
+Your own messages have an **Edit** and a **Delete** action, in the menu on a
+message; Up arrow in an empty composer edits your last message. Edit opens the message in its row; Enter saves and
+Escape leaves it as it was. Delete asks first: a dialog shows the message, and
+only **Delete** removes it, for everyone. Escape or Cancel keeps it. Reactions
+work on any message: pick one of the quick reactions, or select a reaction that
+is already there to add yours or take it back. Picking any emoji is not in the
+browser yet. If the server refuses an edit or a delete, a note says so and the
+message stays as it was; a reaction it refuses is taken back. Edit and Delete
+appear only where the server allows them.
+
 ## Calls
 
 Start a call, or join the one that runs, with the Huddle button in the

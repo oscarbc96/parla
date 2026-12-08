@@ -41,17 +41,13 @@ impl TimelineSource for WebSession {
         self.defer_to(cx, move |s, cx| s.apply(Input::Discard(id), cx));
     }
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App) {
-        self.call(cx, move |p| {
-            Box::pin(async move { p.edit(&id, &text).await })
-        });
+        self.defer_to(cx, move |s, cx| s.edit_message(id, text, cx));
     }
     fn delete(&mut self, id: MessageId, cx: &mut App) {
-        self.call(cx, move |p| Box::pin(async move { p.delete(&id).await }));
+        self.defer_to(cx, move |s, cx| s.delete_message(id, cx));
     }
     fn react(&mut self, id: MessageId, emoji: EmojiRef, add: bool, cx: &mut App) {
-        self.call(cx, move |p| {
-            Box::pin(async move { p.react(&id, &emoji, add).await })
-        });
+        self.defer_to(cx, move |s, cx| s.react_message(id, emoji, add, cx));
     }
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
         Vec::new()

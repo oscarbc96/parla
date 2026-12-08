@@ -89,6 +89,9 @@ impl WebSession {
                 .detach();
             }
             Effect::OpenHuddle { conversation } => self.open_call(conversation, false, cx),
+            Effect::CallEdit { .. } | Effect::CallDelete { .. } | Effect::CallReact { .. } => {
+                self.run_message_effect(e, cx)
+            }
             // The rest has no view yet (persistence, threads, notifications).
             _ => {}
         }
@@ -167,22 +170,5 @@ impl WebSession {
         };
         self.loading_older.insert(c.clone());
         self.fetch_history(c, Some(before), cx);
-    }
-
-    pub(super) fn call<F>(&self, cx: &mut App, f: F)
-    where
-        F: FnOnce(
-                Arc<dyn ChatProvider>,
-            )
-                -> futures::future::BoxFuture<'static, Result<(), domain::ProviderError>>
-            + 'static,
-    {
-        let fut = f(self.provider.clone());
-        cx.spawn(async move |_| {
-            if let Err(e) = fut.await {
-                log::warn!("the server refused the change: {e}");
-            }
-        })
-        .detach();
     }
 }

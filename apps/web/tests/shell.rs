@@ -24,7 +24,7 @@ fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext, Arc
     cx.run_until_parked();
     fake.push_event(ProviderEvent::Connected { reconnect: false });
     cx.run_until_parked();
-    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(session, "w1".into(), cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(session, "w1".into(), window, cx));
     (shell, cx, fake)
 }
 
@@ -162,7 +162,7 @@ fn an_address_that_comes_before_the_bootstrap_waits_for_it(cx: &mut TestAppConte
     fake.hold(domain::test_support::Op::Bootstrap);
     let provider: Arc<dyn ChatProvider> = fake.clone();
     let session = cx.new(|cx| WebSession::start(provider, cx));
-    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(session, "w1".into(), cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(session, "w1".into(), window, cx));
     shell.update(cx, |s, cx| s.set_route(&route("c1"), cx));
     cx.run_until_parked();
     shell.read_with(cx, |s, _| {

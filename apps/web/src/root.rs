@@ -122,6 +122,8 @@ pub struct WebRoot {
     route: Route,
     /// The workspace of the shell, for signing out.
     workspace: Option<WorkspaceKey>,
+    /// The window the shell's views are made in.
+    window: gpui::AnyWindowHandle,
     _task: Option<Task<()>>,
 }
 
@@ -138,6 +140,7 @@ impl WebRoot {
         config: BootConfig,
         flow: native_web::WebSignIn,
         starter: Starter,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let sign_in = WebSignIn::new(&config, flow.clone());
@@ -156,6 +159,7 @@ impl WebRoot {
             phase: Phase::SignIn,
             route: Route::Home,
             workspace: None,
+            window: window.window_handle(),
             _task: None,
         }
     }
@@ -325,7 +329,11 @@ impl WebRoot {
             s.set_encoder(started.encoder);
             s
         });
-        let shell = cx.new(|cx| Shell::new(session, id, cx));
+        let Ok(shell) = self.window.update(cx, |_, window, cx| {
+            cx.new(|cx| Shell::new(session, id, window, cx))
+        }) else {
+            return;
+        };
         cx.subscribe(&shell, |this, _, ev: &ShellEvent, cx| match ev {
             ShellEvent::Navigated(route) => {
                 this.route = route.clone();

@@ -8,6 +8,7 @@ mod calls;
 mod composer;
 mod effects;
 mod huddles;
+mod message_actions;
 mod presence;
 mod sidebar;
 mod timeline;

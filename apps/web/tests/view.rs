@@ -21,8 +21,14 @@ fn embedded_starts_on_the_welcome_screen_for_its_server(cx: &mut TestAppContext)
         "https://chat.example.com",
     )
     .unwrap();
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        WebRoot::new(config, flow(Default::default()), starter(Ok(fake())), cx)
+    let (root, cx) = cx.add_window_view(|window, cx| {
+        WebRoot::new(
+            config,
+            flow(Default::default()),
+            starter(Ok(fake())),
+            window,
+            cx,
+        )
     });
     root.read_with(cx, |r, cx| {
         assert_eq!(r.onboarding().read(cx).step(), OnboardingStep::Welcome);
@@ -34,8 +40,14 @@ fn embedded_starts_on_the_welcome_screen_for_its_server(cx: &mut TestAppContext)
 fn the_site_asks_for_a_server_address(cx: &mut TestAppContext) {
     init(cx);
     let config = BootConfig::from_page(Some("site"), "/app/", "https://parla.example.org").unwrap();
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        WebRoot::new(config, flow(Default::default()), starter(Ok(fake())), cx)
+    let (root, cx) = cx.add_window_view(|window, cx| {
+        WebRoot::new(
+            config,
+            flow(Default::default()),
+            starter(Ok(fake())),
+            window,
+            cx,
+        )
     });
     root.read_with(cx, |r, cx| {
         assert_eq!(r.sign_in_label(cx), "Sign in");

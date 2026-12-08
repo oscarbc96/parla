@@ -31,7 +31,7 @@ fn root<'a>(
     )
     .unwrap();
     let (flow, starter) = (flow(kv.clone()), starter(start));
-    cx.add_window_view(|_, cx| WebRoot::new(config, flow, starter, cx))
+    cx.add_window_view(|window, cx| WebRoot::new(config, flow, starter, window, cx))
 }
 
 fn ws() -> WorkspaceKey {
@@ -225,7 +225,8 @@ fn a_network_failure_keeps_the_session_and_offers_a_retry(cx: &mut TestAppContex
         "https://chat.example.com",
     )
     .unwrap();
-    let (root, cx) = cx.add_window_view(|_, cx| WebRoot::new(config, flow, starter, cx));
+    let (root, cx) =
+        cx.add_window_view(|window, cx| WebRoot::new(config, flow, starter, window, cx));
     root.update(cx, |r, cx| r.resume(Resume::Kept(ws), cx));
     cx.run_until_parked();
     root.read_with(cx, |r, _| {
@@ -302,7 +303,8 @@ fn the_providers_encoder_reaches_the_composer(cx: &mut TestAppContext) {
             port: None,
         }))
     });
-    let (root, cx) = cx.add_window_view(|_, cx| WebRoot::new(config, flow(kv), starter, cx));
+    let (root, cx) =
+        cx.add_window_view(|window, cx| WebRoot::new(config, flow(kv), starter, window, cx));
     root.update(cx, |r, cx| r.resume(Resume::Kept(ws()), cx));
     cx.run_until_parked();
     let shell = root.read_with(cx, |r, _| r.shell().cloned().unwrap());
