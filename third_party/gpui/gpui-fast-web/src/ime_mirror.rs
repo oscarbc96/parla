@@ -1,3 +1,4 @@
+// Modified by the Parla contributors: the accessibility mirror lives in the body; refocus hands the keyboard back.
 //! The hidden `<textarea>` that connects browser IMEs to GPUI.
 //!
 //! IMEs (software keyboards, composition engines) decide what backspace,
@@ -59,6 +60,8 @@ pub(crate) struct ImeMirror {
     /// element. `input` events diff the element's new value against this to
     /// recover what edit the IME performed.
     text: RefCell<String>,
+    /// Parla: the div that holds the textarea and the accessibility mirror.
+    wrapper: web_sys::HtmlElement,
     /// The element's selection (in element-local UTF-16 offsets) as of the
     /// last sync or imported edit. Gives IME edits their position relative
     /// to the caret; deliberately element-local, never document
@@ -108,8 +111,16 @@ impl ImeMirror {
         // whose font is smaller than 16px; with page zoom disabled the user
         // can never zoom back out, so keep the hidden IME input at 16px.
         style.set_property("font-size", "16px").ok();
-        body.append_child(&element)
-            .map_err(|e| anyhow::anyhow!("Failed to append input to body: {e:?}"))?;
+        let wrapper: web_sys::HtmlElement = document
+            .create_element("div")
+            .map_err(|e| anyhow::anyhow!("Failed to create wrapper element: {e:?}"))?
+            .dyn_into()
+            .map_err(|e| anyhow::anyhow!("Created element is not an HTML element: {e:?}"))?;
+        wrapper
+            .append_child(&element)
+            .map_err(|e| anyhow::anyhow!("Failed to append input to wrapper: {e:?}"))?;
+        body.append_child(&wrapper)
+            .map_err(|e| anyhow::anyhow!("Failed to append wrapper to body: {e:?}"))?;
         Self::focus_element(&element);
         // The element must stay focused to receive hardware-key and IME
         // events, but on touch-first devices a focused *editable* element
@@ -124,6 +135,7 @@ impl ImeMirror {
 
         let this = Self {
             element,
+            wrapper,
             text: RefCell::new(String::new()),
             selection: Cell::new((0, 0)),
             window_hint: Cell::new(0),
@@ -226,8 +238,13 @@ impl ImeMirror {
     }
 
     pub(crate) fn remove(&self) {
-        let element: &web_sys::Element = self.element.as_ref();
+        let element: &web_sys::Element = self.wrapper.as_ref();
         element.remove();
+    }
+
+    /// Gives the keyboard back to the hidden input.
+    pub(crate) fn refocus(&self) {
+        Self::focus_element(&self.element);
     }
 
     pub(crate) fn value(&self) -> String {

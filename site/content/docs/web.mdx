@@ -109,6 +109,10 @@ no Start a webinar button.
 
 Open **Settings** from the side of the app to change the language (English, Spanish, Catalan, or follow the browser), the theme (System, Light or Dark, plus a list of the built-in themes) and whether notifications are for all messages, mentions only or none, with or without a message preview. Changes apply at once. They are kept in this browser, per browser and not per account, so they survive signing out; they are never sent to a server, and a different browser or device starts with the defaults. Notifications are not shown in the browser yet; the choice is saved for when they are.
 
+## Screen readers
+
+The app draws on a canvas, so a screen reader sees nothing until you turn on the accessibility mirror. It is off by default, to keep the page light. The **Enable accessibility** button is the first thing on the page for a screen reader: read the page from the top and activate it. It is visually hidden until it takes keyboard focus, and its label does not follow a language change made before you press it. Parla then keeps a hidden copy of what is on screen (headings, buttons, lists, fields and their names and states) in the page, and your screen reader reads that copy. Activating a control in the copy clicks the matching control in the app, and new alerts and status messages are announced. The choice is remembered in this browser and the mirror starts on at your next visit; it is never sent to a server. Keyboard focus following and page landmarks are still being added, so keep using Tab and the app's own shortcuts to move around.
+
 ## Try it locally
 
 From a clone of the repository:

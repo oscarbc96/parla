@@ -10,7 +10,7 @@ whole crate. The root `Cargo.toml` excludes `third_party` from the workspace and
 lists both crates under `[patch.crates-io]`; the exact `=` pins stay.
 
 - `gpui-fast/`, `gpui-fast-web/`: the upstream files, byte for byte, plus the
-  Parla patches applied on top (none yet).
+  Parla patches applied on top (the accessibility bridge for wasm, see `patches/`).
 - `patches/<crate>/NNNN-name.patch`: Parla's changes, applied in order with
   `git apply -p1`, so they are crate-relative (make them with `git diff --relative` from inside
   the crate directory). A patched file gets a `// Modified by the Parla contributors`

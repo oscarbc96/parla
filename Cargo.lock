@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "a11y_dom"
+version = "0.0.7"
+dependencies = [
+ "accesskit",
+ "proptest",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+ "web-sys",
+]
+
+[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3966,6 +3977,8 @@ dependencies = [
 name = "gpui-fast-web"
 version = "0.1.19"
 dependencies = [
+ "a11y_dom",
+ "accesskit",
  "anyhow",
  "async-channel",
  "console_error_panic_hook",
@@ -8076,6 +8089,7 @@ dependencies = [
 name = "parla_web"
 version = "0.0.7"
 dependencies = [
+ "a11y_dom",
  "base64 0.22.1",
  "components",
  "domain",

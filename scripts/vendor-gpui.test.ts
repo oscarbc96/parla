@@ -38,7 +38,10 @@ describe("vendored GPUI Fast crates (third_party/gpui)", () => {
     const upstream = readUpstream(root);
     const tmp = mkdtempSync(join(tmpdir(), "vendor-gpui-test-"));
     try {
-      cpSync(join(vendorDir(root), "gpui-fast-web"), tmp, { recursive: true });
+      // The upstream tree: the vendored copy with the Parla patches reversed.
+      const upstreamCopy = upstreamTree("gpui-fast-web", root);
+      cpSync(upstreamCopy.dir, tmp, { recursive: true });
+      upstreamCopy.cleanup();
       expect(hashTree(tmp)).toEqual(upstream["gpui-fast-web"].files);
       writeFileSync(join(tmp, "README.md"), "edited\n");
       expect(hashTree(tmp)).not.toEqual(upstream["gpui-fast-web"].files);

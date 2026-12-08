@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: mirrors the accessibility tree into the DOM.
 use crate::display::WebDisplay;
 use crate::events::{
     ClickState, EventListenerHandle, TouchIds, WebEventListeners, is_mac_platform,
@@ -56,6 +57,7 @@ pub(crate) struct WebWindowInner {
     pub(crate) browser_window: web_sys::Window,
     pub(crate) canvas: web_sys::HtmlCanvasElement,
     pub(crate) ime_mirror: ImeMirror,
+    pub(crate) a11y: RefCell<Option<a11y_dom::WebA11y>>,
     pub(crate) viewport: RefCell<WebViewport>,
     pub(crate) has_device_pixel_support: bool,
     pub(crate) is_mac: bool,
@@ -209,6 +211,7 @@ impl WebWindow {
             browser_window,
             canvas,
             ime_mirror,
+            a11y: RefCell::new(None),
             viewport: RefCell::new(viewport),
             has_device_pixel_support,
             is_mac,
@@ -1039,4 +1042,48 @@ impl PlatformWindow for WebWindow {
     }
 
     fn set_client_inset(&self, _inset: Pixels) {}
+
+    fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
+        let gpui::A11yCallbacks {
+            activation, action, ..
+        } = callbacks;
+        let inner = Rc::downgrade(&self.inner);
+        let document = self.inner.browser_window.document().expect("document");
+        // The mirror goes first in the body, before the canvas and the hidden
+        // text input, so a screen reader's browse mode meets the button first.
+        let Some(body) = document.body() else {
+            log::warn!("Failed to start the accessibility mirror: no body");
+            return;
+        };
+        let bridge = a11y_dom::WebA11y::new(
+            &document,
+            &body,
+            a11y_dom::Callbacks {
+                // The first tree arrives with the frame the activation forces.
+                activate: Box::new(move || {
+                    activation();
+                }),
+                action: Box::new(move |request| action(request)),
+            },
+            Box::new(move || {
+                if let Some(inner) = inner.upgrade() {
+                    inner.ime_mirror.refocus();
+                }
+            }),
+        );
+        match bridge {
+            Ok(bridge) => *self.inner.a11y.borrow_mut() = Some(bridge),
+            Err(error) => log::warn!("Failed to start the accessibility mirror: {error:?}"),
+        }
+    }
+
+    fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+        let scale = f64::from(self.inner.state.borrow().scale_factor);
+        let bridge = self.inner.a11y.borrow().clone();
+        if let Some(bridge) = bridge {
+            bridge.update(tree_update, scale);
+        }
+    }
+
+    fn a11y_update_window_bounds(&self) {}
 }

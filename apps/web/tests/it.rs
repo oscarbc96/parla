@@ -1,5 +1,6 @@
 //! The one integration test binary of `parla_web`; add new test files here.
 
+mod a11y_pref;
 mod address;
 mod boot_config;
 mod call;
