@@ -14,6 +14,7 @@ mod fake_provider;
 mod huddles;
 mod jump;
 mod lean;
+mod mark_read_queue;
 mod mcp_surface;
 mod members_lookup;
 mod message_events;

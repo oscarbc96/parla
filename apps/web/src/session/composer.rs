@@ -21,4 +21,10 @@ impl ComposerSource for WebSession {
     fn decode(&self, markup: &str) -> domain::ComposedText {
         components::completion::relabel_decoded(&self.state, &self.encoder.decode(markup))
     }
+    fn typed(&mut self, c: ConversationId, thread: Option<MessageTs>, cx: &mut App) {
+        WebSession::typed(self, c, thread, cx);
+    }
+    fn typing(&self, c: &ConversationId, thread: Option<&MessageTs>) -> Vec<Option<&Member>> {
+        self.typers_now(c, thread)
+    }
 }

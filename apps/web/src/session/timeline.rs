@@ -62,4 +62,16 @@ impl TimelineSource for WebSession {
     fn workspace_state(&self) -> Option<&WorkspaceState> {
         Some(&self.state)
     }
+    fn focus(&mut self, c: ConversationId, at_bottom: bool, window_active: bool, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            s.apply(
+                Input::Focus {
+                    conversation: Some(c),
+                    at_bottom,
+                    window_active,
+                },
+                cx,
+            )
+        });
+    }
 }

@@ -8,8 +8,12 @@ mod calls;
 mod composer;
 mod effects;
 mod huddles;
+mod presence;
 mod sidebar;
 mod timeline;
+mod timers;
+mod typing;
+mod unread;
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -93,6 +97,12 @@ pub struct WebSession {
     /// The huddle of the ring a join is answering, read before the reducer
     /// takes the ring (it is gone when `OpenHuddle` runs).
     answered_ring: Option<domain::HuddleId>,
+    /// Read-marker requests on the wire, coalesced per conversation.
+    mark_read: domain::MarkReadQueue,
+    /// The one typing expiry timer.
+    typing_wake: timers::TypingWake,
+    /// The conversation list moved: the people on screen are looked at again.
+    people_dirty: bool,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -102,6 +112,8 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         edit: p.edit,
         delete: p.delete,
         presence: p.presence,
+        presence_watch: p.presence_watch,
+        typing: p.typing,
         read_state: p.read_state,
         huddles: port && p.huddles,
         relay_calls: port && p.relay_calls,
@@ -194,6 +206,9 @@ impl WebSession {
             guest_secret: None,
             may_invite: false,
             answered_ring: None,
+            mark_read: domain::MarkReadQueue::default(),
+            typing_wake: timers::TypingWake::default(),
+            people_dirty: false,
         };
         this.bootstrap(cx);
         let mut events = this.provider.events();
@@ -215,7 +230,7 @@ impl WebSession {
                             if ended {
                                 cx.emit(SessionEvent::Ended);
                             }
-                            s.apply(Input::Provider(ev), cx);
+                            s.apply_input(Input::Provider(ev), cx);
                             if again {
                                 // What came while the socket was away.
                                 s.bootstrap(cx);
@@ -224,6 +239,8 @@ impl WebSession {
                                 }
                             }
                         }
+                        // One look at the people on screen per batch.
+                        s.sync_presence_watch(cx);
                     })
                     .is_ok();
                 if !alive {
@@ -242,7 +259,8 @@ impl WebSession {
             this.update(cx, |s, cx| match r {
                 Ok(b) => {
                     s.ready = true;
-                    s.apply(Input::Bootstrapped(b), cx)
+                    s.apply(Input::Bootstrapped(b), cx);
+                    s.load_counts(cx)
                 }
                 Err(e) => {
                     log::warn!("bootstrap failed: {e}");
@@ -285,6 +303,7 @@ impl WebSession {
     /// Opens `c`: selects it and loads its newest messages.
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.selected = Some(c.clone());
+        self.people_dirty = true;
         self.apply(Input::Open(c.clone()), cx);
         cx.emit(SessionEvent::Opened(c));
         cx.notify();
@@ -293,6 +312,17 @@ impl WebSession {
     /// Leaves the open conversation.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if self.selected.take().is_some() {
+            // Nothing is on screen: nothing is read, and its peer is no
+            // longer one of the people shown.
+            self.people_dirty = true;
+            self.apply(
+                Input::Focus {
+                    conversation: None,
+                    at_bottom: false,
+                    window_active: false,
+                },
+                cx,
+            );
             cx.notify();
         }
     }
@@ -313,14 +343,10 @@ impl WebSession {
         );
     }
 
-    /// With a port, the reducer's clock moves once per batch of provider
-    /// events: rings and typing read it, and it would go stale between the
-    /// events that carry no time of their own. No timer: it only moves with
-    /// an event.
+    /// The reducer's clock moves once per batch of provider events: rings and
+    /// typing read it, and it would go stale between the events that carry no
+    /// time of their own. No timer: it only moves with an event.
     fn clock(&mut self, cx: &mut Context<Self>) {
-        if self.port.is_none() {
-            return;
-        }
         let unix = components::now(cx).as_second();
         let mono = web_time::Instant::now();
         for e in reduce(&mut self.state, Input::Clock { unix, mono }) {
@@ -329,6 +355,12 @@ impl WebSession {
     }
 
     fn apply(&mut self, input: Input, cx: &mut Context<Self>) {
+        self.apply_input(input, cx);
+        self.sync_presence_watch(cx);
+    }
+
+    /// `apply` without looking at presence: a batch of events does that once.
+    fn apply_input(&mut self, input: Input, cx: &mut Context<Self>) {
         // Rings belong to the call module: without a port there is none (the
         // live huddles still reach the reducer, as the header's pill reads them).
         if self.port.is_none() && matches!(&input, Input::Provider(ev) if is_ring_event(ev)) {
