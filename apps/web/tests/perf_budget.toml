@@ -10,11 +10,15 @@
 # Measured 2026-12-07: wasm 2.71 MB, js 88 KB, css 4 KB, workers 1.30 MB.
 # Measured 2026-12-08, mode embedded: web.wasm 15.47 MB (15,470,231 bytes; 15,612,053 before the
 # source path remap and the local CSE and const hoisting passes), call wasm 2.86 MB.
-# Headroom is thin: the WebGL2 fallback (naga, wgpu-core, wgpu-hal) is about 1.4 MB of it.
+# 2026-12-08, with the in-tree gpui-fast: web.wasm 15.57 MB (15,569,819 bytes).
+# Raised to 20 MB on 2026-12-08 by owner decision: phase 3 (threads, emoji, files, the
+# switcher, the accessibility bridge) does not fit in 16 MB, and the WebGL2 fallback
+# (naga, wgpu-core, wgpu-hal, about 1.4 MB) stays for browsers without WebGPU. Every
+# feature PR still reports its web.wasm delta.
 # The ceilings are generous on purpose; tighten them once the app is real.
 
 [budgets]
-"web.wasm" = "<= 16 MB"
+"web.wasm" = "<= 20 MB"
 "web.js" = "<= 400 KB"
 "web.css" = "<= 60 KB"
 "web.fonts" = "<= 3 MB"
