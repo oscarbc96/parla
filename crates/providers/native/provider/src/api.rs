@@ -317,6 +317,18 @@ impl Api {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<crate::http::Response, (ProviderError, Option<u16>, Vec<u8>)> {
+        self.send_limited(method, path, body, None).await
+    }
+
+    /// As [`send_full`](Api::send_full), telling the transport the most of the
+    /// answer's body the caller will read (see `RequestBuilder::max_body`).
+    async fn send_limited(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        max_body: Option<u64>,
+    ) -> Result<crate::http::Response, (ProviderError, Option<u16>, Vec<u8>)> {
         let net = |e| (net(e), None, Vec::new());
         let mut retried = false;
         let mut renewed = false;
@@ -338,6 +350,9 @@ impl Api {
                 .bearer_auth(&used);
             if let Some(b) = body {
                 r = r.json(b);
+            }
+            if let Some(max) = max_body {
+                r = r.max_body(max);
             }
             let resp = r.send().await.map_err(net)?;
             let status = resp.status();
@@ -492,11 +507,19 @@ impl Api {
 
     /// `GET` of a file URL of this server. Any other host is refused: the
     /// bearer token never leaves the server it belongs to.
-    pub async fn get_own(&self, url: &str) -> Result<crate::http::Response, ProviderError> {
+    /// `max_body` is what the caller will read of the body, for a transport
+    /// that buffers it.
+    pub async fn get_own(
+        &self,
+        url: &str,
+        max_body: Option<u64>,
+    ) -> Result<crate::http::Response, ProviderError> {
         let path = self
             .own_path(url)
             .ok_or_else(|| ProviderError::NotAllowed("the address is not on this server".into()))?;
-        self.send(Method::GET, &path, None).await
+        self.send_limited(Method::GET, &path, None, max_body)
+            .await
+            .map_err(|(e, _, _)| e)
     }
 
     /// Sends the bytes of an upload to the target of a ticket. The token is

@@ -52,6 +52,8 @@ wiremock.workspace = true
 native_call_member = { path = "../../crates/providers/native/call_member" }
 parla_protocol = { path = "../../crates/core/protocol" }
 zeroize.workspace = true
+image = { workspace = true, features = ["png"] }
+tempfile.workspace = true
 
 # The browser side. Exact pins that match the root lockfile and the wasm-bindgen CLI
 # `mise run web:build` installs.
@@ -82,4 +84,8 @@ web-sys = { version = "=0.3.107", features = [
   "Navigator",
   "Node",
   "HtmlCollection",
+  "Blob",
+  "BlobPropertyBag",
+  "Url",
+  "HtmlAnchorElement",
 ] }

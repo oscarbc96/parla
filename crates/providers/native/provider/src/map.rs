@@ -100,6 +100,7 @@ pub fn capabilities(names: &[String]) -> Capabilities {
             p::caps::MEMBER_LOOKUP => c.member_lookup = true,
             p::caps::USER_GROUPS => c.user_groups = true,
             p::caps::SEARCH => c.search = true,
+            p::caps::FILES => c.files = true,
             p::caps::CUSTOM_EMOJI => c.custom_emoji = true,
             p::caps::STATUS => c.status = true,
             p::caps::DND => c.dnd = true,
@@ -136,6 +137,8 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         open_direct: c.open_direct,
         member_lookup: c.member_lookup,
         search: c.search,
+        // Upload, fetch and download are driven (`upload_bytes`, `server_e2e`).
+        files: c.files,
         presence_watch: c.presence_watch,
         pins: c.pins,
         status: c.status,
@@ -1173,6 +1176,9 @@ mod tests {
         assert!(i.scheduled_send && i.reminders && i.dnd && i.bookmarks);
         assert!(i.saved && i.thread_inbox && i.notify_prefs && i.custom_emoji);
         assert!(i.live_calls && i.call_surface, "calls are driven now");
+        assert!(i.files, "upload and fetch are driven");
+        // Without the capability there are no files.
+        assert!(!implemented(capabilities(&["threads".to_owned()])).files);
         // No trait methods for these, so they stay off.
         assert!(!i.canvases && !i.lists && !i.workflows && !i.user_groups);
         // Without the capability there are no calls.

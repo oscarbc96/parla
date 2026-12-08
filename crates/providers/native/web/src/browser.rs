@@ -228,26 +228,35 @@ pub async fn fetch(req: HttpRequest) -> Result<HttpResponse, RequestError> {
     SendWrapper::new(async move {
         let abort = web_sys::AbortController::new()
             .map_err(|_| RequestError::Network("the request failed".into()))?;
-        let timer = gloo_timers::future::TimeoutFuture::new(timer_ms(FETCH_TIMEOUT));
-        match within(fetch_inner(req, abort.signal()), timer).await {
-            Some(done) => done,
-            None => {
-                // The browser stops the call and frees its connection.
-                abort.abort();
-                Err(RequestError::Network("the request timed out".into()))
-            }
-        }
+        fetch_inner(req, &abort).await
     })
     .await
 }
 
+/// `work`'s output, or a timeout error after `after`; the browser then stops
+/// the call and frees its connection.
+async fn timed<T>(
+    abort: &web_sys::AbortController,
+    after: std::time::Duration,
+    work: impl std::future::Future<Output = T>,
+) -> Result<T, RequestError> {
+    let timer = gloo_timers::future::TimeoutFuture::new(timer_ms(after));
+    match within(work, timer).await {
+        Some(v) => Ok(v),
+        None => {
+            abort.abort();
+            Err(RequestError::Network("the request timed out".into()))
+        }
+    }
+}
+
 async fn fetch_inner(
     req: HttpRequest,
-    signal: web_sys::AbortSignal,
+    abort: &web_sys::AbortController,
 ) -> Result<HttpResponse, RequestError> {
     let net = |_| RequestError::Network("the request failed".into());
     let init = web_sys::RequestInit::new();
-    init.set_signal(Some(&signal));
+    init.set_signal(Some(&abort.signal()));
     init.set_method(&req.method);
     init.set_redirect(web_sys::RequestRedirect::Error);
     debug_assert_eq!(REDIRECT_MODE, "error");
@@ -262,14 +271,33 @@ async fn fetch_inner(
     }
     let request = web_sys::Request::new_with_str_and_init(&req.url, &init).map_err(net)?;
     let window = web_sys::window().ok_or_else(|| RequestError::Network("no window".into()))?;
-    let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(net)?;
+    // The short timeout covers the wait for the headers only.
+    let resp = timed(
+        abort,
+        FETCH_TIMEOUT,
+        wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&request)),
+    )
+    .await?
+    .map_err(net)?;
     let resp: web_sys::Response = resp.dyn_into().map_err(net)?;
-    let buf = wasm_bindgen_futures::JsFuture::from(resp.array_buffer().map_err(net)?)
-        .await
+    // A body declared over the caller's limit is never read: the headers go
+    // back with an empty body, and the caller refuses it by its length.
+    let declared = resp.headers().get("content-length").ok().flatten();
+    let body = if crate::request::declared_over(declared.as_deref(), req.max_body) {
+        // Stop the transfer: the browser would otherwise keep receiving it.
+        abort.abort();
+        Vec::new()
+    } else {
+        // The body gets a bound that grows with the size limit.
+        let buf = timed(
+            abort,
+            crate::request::body_timeout(req.max_body),
+            wasm_bindgen_futures::JsFuture::from(resp.array_buffer().map_err(net)?),
+        )
+        .await?
         .map_err(net)?;
-    let body = js_sys::Uint8Array::new(&buf).to_vec();
+        js_sys::Uint8Array::new(&buf).to_vec()
+    };
     let mut headers_out = Vec::new();
     let it = js_sys::try_iter(&resp.headers())
         .map_err(net)?
@@ -312,6 +340,7 @@ impl native::http::Fetch for WebFetch {
                 url: req.url,
                 headers: req.headers,
                 body: req.body,
+                max_body: req.max_body,
             })
             .await
             .map_err(|e| e.to_string())?;

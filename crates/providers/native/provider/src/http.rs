@@ -26,6 +26,9 @@ pub struct FetchRequest {
     /// Lower-case names.
     pub headers: Vec<(String, String)>,
     pub body: Option<Vec<u8>>,
+    /// The most the caller will read of the answer: a transport that buffers
+    /// the body may skip it when the server declares more.
+    pub max_body: Option<u64>,
 }
 
 impl fmt::Debug for FetchRequest {
@@ -156,6 +159,7 @@ impl Client {
                     url: url.to_owned(),
                     headers: Vec::new(),
                     body: None,
+                    max_body: None,
                 },
                 error: None,
             }),
@@ -221,6 +225,23 @@ impl RequestBuilder {
                     name.as_ref().to_ascii_lowercase(),
                     value.as_ref().to_owned(),
                 ));
+                RequestBuilder(Builder::Fetch { fetch, req, error })
+            }
+        }
+    }
+
+    /// The most the caller reads of the answer. The browser transport reads
+    /// a body whole, so it checks the declared length against this first;
+    /// reqwest streams and ignores it.
+    pub fn max_body(self, max: u64) -> Self {
+        match self.0 {
+            Builder::Reqwest(r) => RequestBuilder(Builder::Reqwest(r)),
+            Builder::Fetch {
+                fetch,
+                mut req,
+                error,
+            } => {
+                req.max_body = Some(max);
                 RequestBuilder(Builder::Fetch { fetch, req, error })
             }
         }
@@ -465,6 +486,16 @@ mod tests {
         assert_eq!(r.chunk().await.unwrap(), None);
     }
 
+    #[tokio::test]
+    async fn the_body_limit_reaches_the_transport() {
+        let (f, c) = fake(200, "x");
+        c.get("https://x/f").max_body(7).send().await.unwrap();
+        c.get("https://x/g").send().await.unwrap();
+        let seen = f.seen.lock().unwrap();
+        assert_eq!(seen[0].max_body, Some(7));
+        assert_eq!(seen[1].max_body, None);
+    }
+
     #[test]
     fn the_request_debug_hides_the_token() {
         let r = FetchRequest {
@@ -472,6 +503,7 @@ mod tests {
             url: "https://x".into(),
             headers: vec![("authorization".into(), "Bearer SECRET".into())],
             body: None,
+            max_body: None,
         };
         assert!(!format!("{r:?}").contains("SECRET"));
     }

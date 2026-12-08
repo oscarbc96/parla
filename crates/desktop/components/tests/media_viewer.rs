@@ -507,6 +507,41 @@ fn images_above_the_decode_cap_are_refused_from_the_header() {
     );
 }
 
+#[test]
+fn a_cache_without_a_folder_builds_no_disk_path() {
+    let src = ImageRef::Provider(url("https://files.example/A/dl"));
+    let none = ViewerCache::new(Arc::new(Fixed(png())), std::path::PathBuf::new());
+    assert_eq!(none.cached_path(&src), None);
+    let some = ViewerCache::new(Arc::new(Fixed(png())), std::env::temp_dir());
+    assert!(some.cached_path(&src).is_some());
+}
+
+#[test]
+fn a_smaller_decode_bound_refuses_what_the_desktop_default_takes() {
+    use components::media::{DecodeBounds, decode_viewer_bounded};
+    // 20 MP: within the desktop bound (50 MP), over a small one.
+    let big = encoded(5000, 4000, ImageFormat::Png);
+    let small = DecodeBounds {
+        pixels: 16_000_000,
+        bytes: 64 * 1024 * 1024,
+    };
+    assert_eq!(
+        decode_viewer_bounded(&big, small).err(),
+        Some(MediaError::TooLarge)
+    );
+    // The byte bound refuses on its own.
+    let by_bytes = DecodeBounds {
+        pixels: u64::MAX,
+        bytes: 1_000_000,
+    };
+    assert_eq!(
+        decode_viewer_bounded(&encoded(2000, 2000, ImageFormat::Png), by_bytes).err(),
+        Some(MediaError::TooLarge)
+    );
+    // A small image is shown under the small bound.
+    assert!(decode_viewer_bounded(&png(), small).is_ok());
+}
+
 #[gpui::test]
 fn a_large_next_image_is_not_preloaded(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

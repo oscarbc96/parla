@@ -8,6 +8,7 @@ mod calls;
 mod composer;
 mod direct;
 mod effects;
+mod files;
 mod huddles;
 mod message_actions;
 mod presence;
@@ -133,6 +134,8 @@ pub struct WebSession {
     replies_failed: HashSet<MessageId>,
     /// Unsent thread replies, oldest first (bounded; see `set_thread_draft`).
     thread_drafts: Vec<(MessageId, domain::ComposedText)>,
+    /// Thumbnails, viewer requests and downloads.
+    files: files::Files,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -149,6 +152,8 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         // Following needs the thread panel that shows it.
         thread_follow: p.threads && p.thread_follow,
         read_state: p.read_state,
+        // Viewing and downloading; attaching has no view yet.
+        files: p.files,
         live_calls: port && p.live_calls,
         relay_calls: port && p.relay_calls,
         call_e2ee: port && p.call_e2ee,
@@ -271,9 +276,13 @@ impl WebSession {
             replies_pending: HashSet::new(),
             replies_failed: HashSet::new(),
             thread_drafts: Vec::new(),
+            files: files::Files::new(),
         };
         // Queued before the bootstrap: the cache paints first when it can.
         this.load_cache(cx);
+        if this.caps.files {
+            files::install_cache(&this.provider, &this.provider.workspace().clone(), cx);
+        }
         this.bootstrap(cx);
         let mut events = this.provider.events();
         cx.spawn(async move |this, cx| {

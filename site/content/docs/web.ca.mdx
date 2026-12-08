@@ -6,7 +6,7 @@ description: "Fes servir Parla al navegador, servit pel teu Parla Server a /app/
 L'app web és Parla en una pestanya del navegador. Fa servir les mateixes
 pantalles, temes i traduccions que l'app d'escriptori, dibuixades en un llenç
 amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: pots iniciar la sessió, llegir els teus canals i enviar
-missatges. Els fitxers i la cerca encara no són al navegador; les trucades funcionen de manera bàsica (a sota).
+missatges. La cerca encara no és al navegador; els fitxers es poden veure i baixar, però encara no adjuntar; les trucades funcionen de manera bàsica (a sota).
 
 ## Obre-la
 
@@ -57,9 +57,26 @@ llista de canals i de la conversa que tens oberta mostren un punt de presència,
 activa o absent. Tot això depèn del que admeti el teu servidor; el que no admet
 s'omet.
 
-El botó d'adjuntar, enganxar imatges, gravar clips i **Obre a l'editor**
-requereixen un sistema de fitxers, així que l'aplicació web els deixa fora per
-ara.
+## Fitxers
+
+Quan el servidor admet fitxers, les imatges adjuntes es mostren com a miniatures
+a la conversa. Fes clic en una per obrir el visor: **Anterior** i **Següent** (o
+les tecles esquerra i dreta) recorren les imatges de la conversa, **Baixa** desa
+l'actual, i **Escape** o **Tanca** et torna on eres. Qualsevol
+altre fitxer es mostra com una fila amb una acció de baixada.
+
+Una baixada s'obté a través del servidor i es lliura al navegador com una baixada
+normal amb el nom del fitxer. Les baixades tenen un topall de 50 MB: primer es
+comprova la mida declarada i un fitxer més gran es rebutja sense obtenir-lo. El
+navegador desa a la memòria tot el cos abans de comprovar el topall sobre el que
+ha arribat, així que un fitxer sense mida declarada només es rebutja després de
+rebre'l. S'executa una baixada alhora; a una segona se li demana que
+ho torni a provar d'aquí a un moment. Una baixada rebutjada o fallida mostra un
+avís que pots descartar, dins del visor si la baixada ha començat allà.
+
+Adjuntar fitxers arribarà més endavant. El botó d'adjuntar, enganxar imatges,
+gravar clips i **Obre a l'editor** requereixen un sistema de fitxers, així que
+l'aplicació web els deixa fora per ara.
 
 ## Edita, elimina i reacciona
 

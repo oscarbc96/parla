@@ -158,7 +158,11 @@ async fn a_download_to_bytes_returns_the_body_and_refuses_one_over_the_cap() {
     let p = provider(&s).await;
     let url = domain::RemoteUrl(format!("{}/v1/files/f1/raw", s.uri()).into());
     assert_eq!(p.fetch(&url, 1024).await.unwrap(), BODY);
-    assert!(p.fetch(&url, 5).await.is_err(), "the cap holds");
+    assert_eq!(
+        p.fetch(&url, 5).await,
+        Err(domain::ProviderError::TooLarge),
+        "the cap holds, as the too-large error"
+    );
 }
 
 #[tokio::test]
@@ -182,8 +186,9 @@ async fn a_chunked_download_without_a_length_is_cut_off_at_the_cap() {
     let p = provider(&s).await;
     let url = domain::RemoteUrl(url.into());
     assert_eq!(p.fetch(&url, 1024).await.unwrap(), BIG);
-    assert!(
-        p.fetch(&url, 5).await.is_err(),
+    assert_eq!(
+        p.fetch(&url, 5).await,
+        Err(domain::ProviderError::TooLarge),
         "the cap holds on the bytes"
     );
 }
