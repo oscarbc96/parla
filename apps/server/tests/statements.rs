@@ -3,7 +3,7 @@
 //! files, link cards, forwarded messages, drafts, stars, sections, bookmarks).
 //! The statement counter is per thread, so everything runs on one thread.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

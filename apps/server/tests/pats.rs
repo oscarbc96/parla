@@ -1,7 +1,7 @@
 //! Personal access tokens (protocol 5.5): scopes, lifetimes and who may mint
 //! them.
 
-mod common;
+use crate::common;
 
 use common::DAY;
 use common::accounts::PW;

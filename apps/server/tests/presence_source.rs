@@ -1,7 +1,7 @@
 //! A custom `PresenceSource` plugged through the builder is the one the
 //! server asks for presence and tells about socket transitions.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;

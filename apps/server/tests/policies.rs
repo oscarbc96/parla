@@ -1,7 +1,7 @@
 //! The policy object resolved per user from the role and the
 //! workspace settings, enforced on every route with `detail.policy`.
 
-mod common;
+use crate::common;
 
 use common::adm::*;
 use common::auth::{clock, start, start_clocked};

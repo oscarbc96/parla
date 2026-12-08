@@ -1,7 +1,7 @@
 //! Event socket black-box tests (protocol section 10): echo suppression,
 //! guests' sockets, per-viewer events, catching up and the marks of a write.
 
-mod common;
+use crate::common;
 
 use common::adm::{pat_client, uid};
 use common::auth::*;

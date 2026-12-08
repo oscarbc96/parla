@@ -1,7 +1,7 @@
 //! Scheduled messages (P 9.4, spec 5.6): create, list, edit, delete, send
 //! now, delivery through the write path, and failures.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{SEC, T0, clock, collect_events, events_of, has, quiet, types};
 use common::http::TestServer;

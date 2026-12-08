@@ -1,6 +1,6 @@
 //! Drafts synced across devices (P 9.6).
 
-mod common;
+use crate::common;
 
 use common::convs_people::{events_of, has, quiet};
 use common::feat::{event_names, of_json};

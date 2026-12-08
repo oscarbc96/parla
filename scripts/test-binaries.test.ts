@@ -17,10 +17,38 @@ const crates = ["crates/**/tests/it.rs", "apps/*/tests/it.rs"]
 
 type Target = { name?: string; path?: string };
 
+// The server workspace (`apps/server`, `crates/server/*`) is its own Cargo
+// workspace, but the rule is the same: a crate whose tests/ holds more than
+// one test file has a tests/it.rs, never one binary per file.
+const manifests = ["apps/server/Cargo.toml", "crates/server/*/Cargo.toml"]
+  .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: root })])
+  .filter((f) => !f.includes("/target/") && !f.includes("node_modules"))
+  .map((f) => dirname(f))
+  .filter((dir) => {
+    try {
+      return readdirSync(join(root, dir, "tests")).some((f) => f.endsWith(".rs"));
+    } catch {
+      return false;
+    }
+  })
+  .sort();
+
 describe("integration test binaries", () => {
   test("the crates with a tests/it.rs are found", () => {
     expect(crates.length).toBeGreaterThan(0);
     expect(crates).toContain("apps/desktop");
+  });
+
+  test("the server workspace is covered", () => {
+    expect(crates).toContain("apps/server");
+  });
+
+  test("every server crate with more than one tests/*.rs has a tests/it.rs", () => {
+    const missing = manifests.filter((dir) => {
+      const files = readdirSync(join(root, dir, "tests")).filter((f) => f.endsWith(".rs"));
+      return files.length > 1 && !crates.includes(dir);
+    });
+    expect(missing).toEqual([]);
   });
 
   for (const crate of crates) {

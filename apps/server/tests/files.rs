@@ -1,7 +1,7 @@
 //! Files (P§9.2): three-step upload, sniffing, limits, download headers and
 //! ranges, visibility, thumbnails, deletion cascades, orphan cleanup, quota.
 
-mod common;
+use crate::common;
 
 use common::convs_people::retry_unavailable;
 use common::files_search::{bomb_png, jpeg_with_orientation, png};

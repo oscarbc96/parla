@@ -2,7 +2,7 @@
 //! name conversations, single-conversation guests, admin invites, notes,
 //! resending, and the checks made when an invite is accepted.
 
-mod common;
+use crate::common;
 
 use common::accounts::{GUEST_PW, PW as MEMBER_PW, invite_token, invite_url, new_ws};
 use common::adm::{pat_client, uid};

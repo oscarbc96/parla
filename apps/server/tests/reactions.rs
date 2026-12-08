@@ -1,7 +1,7 @@
 //! Reactions (P 8.3): validation, idempotence, limits, per-viewer `me`,
 //! events, and who reacted.
 
-mod common;
+use crate::common;
 
 use common::convs_people::clock;
 use common::http::{Client, TestServer, of_type};

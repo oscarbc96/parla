@@ -8,7 +8,7 @@
 //! migration seeds, so a squash or a rewritten migration that drifts from the
 //! chain it replaces fails here.
 
-mod common;
+use crate::common;
 
 use std::fmt::Write as _;
 use std::path::PathBuf;

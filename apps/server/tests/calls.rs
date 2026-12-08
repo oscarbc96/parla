@@ -3,7 +3,7 @@
 //! on members, the media settings, and the workspace and channel switches that
 //! allow calls.
 
-mod common;
+use crate::common;
 
 use common::apps::channel;
 use common::convs_people::{

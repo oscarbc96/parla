@@ -2,7 +2,7 @@
 //! deactivation; people search, pickers, avatars, pronunciation, phone, email
 //! visibility and synced preferences. Black box over HTTP and the event socket.
 
-mod common;
+use crate::common;
 
 use common::accounts::labs_with_member;
 use common::adm::uid;

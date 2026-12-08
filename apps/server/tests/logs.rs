@@ -1,7 +1,7 @@
 //! Log and metrics redaction (D5, spec 9.5): drive a full flow with
 //! recognisable canaries and prove none of them reaches the logs or `/metrics`.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

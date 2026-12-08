@@ -50,18 +50,19 @@ pub struct TestServer {
     pub state: Arc<AppState>,
     shutdown: Option<oneshot::Sender<()>>,
     task: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
-    /// The object store behind the blobs when the test binary is `s3_*`.
+    /// The object store behind the blobs when the test is in an `s3_*` module.
     _fake_s3: Option<super::s3::FakeS3>,
     /// The throwaway database when the suite runs on PostgreSQL; dropped after the server.
     _pg: Option<super::pg::TempDb>,
 }
 
-/// The test binaries named `s3_*` (for example `s3_files`, which includes the
+/// The tests of the `s3_*` modules (for example `s3_files`, which includes the
 /// files tests) run every server on an in-process object store, so the same
-/// cases cover both blob back ends.
+/// cases cover both blob back ends. The test harness names each test's thread
+/// after the test path (`s3_files::files::...`), which selects them.
 async fn s3_for_this_binary(cfg: &mut Config) -> Option<super::s3::FakeS3> {
-    let exe = std::env::current_exe().ok()?;
-    if !exe.file_name()?.to_str()?.starts_with("s3_") {
+    let thread = std::thread::current();
+    if !thread.name()?.starts_with("s3_") {
         return None;
     }
     let fake = super::s3::FakeS3::start().await;

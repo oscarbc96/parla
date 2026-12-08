@@ -1,7 +1,7 @@
 //! Calls (S 8.6.7, P 9.5.2): guest links, admission and the
 //! guest socket.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

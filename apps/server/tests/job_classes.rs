@@ -2,7 +2,7 @@
 //! housekeeping work each run in their own loop, a running job keeps its
 //! lease, and the wake and next-due lookup is a seam.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

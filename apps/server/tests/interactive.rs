@@ -2,7 +2,7 @@
 //! submissions, display blocks (sections, context, images), app block text with
 //! inlines and mentions, and message selects whose options come from the app.
 
-mod common;
+use crate::common;
 
 use common::apps::{hook_path, start_images};
 use common::auth::{clock, start, start_clocked, start_with};

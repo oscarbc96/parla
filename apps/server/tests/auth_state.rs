@@ -2,7 +2,7 @@
 //! setup token and throttle counters are rows there, so they survive a
 //! restart; their writes run off the async threads and fail closed.
 
-mod common;
+use crate::common;
 
 use common::fx;
 use common::http::TestServer;

@@ -1,7 +1,7 @@
 //! HTTP API black-box tests: a real server on 127.0.0.1:0, spoken to over
 //! HTTP with `parla_protocol` types.
 
-mod common;
+use crate::common;
 
 use common::http::{Opts, TestServer};
 use parla_protocol::{

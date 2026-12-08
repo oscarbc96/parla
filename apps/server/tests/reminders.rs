@@ -2,7 +2,7 @@
 //! complete, snooze, delete, firing as an event, recurrence in the user's time
 //! zone.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{SEC, T0, clock, events_of, has, poll, quiet, types};
 use common::http::{Client, TestServer};

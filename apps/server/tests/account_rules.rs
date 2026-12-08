@@ -6,7 +6,7 @@
 //! Ending access ends everything it should: sessions, personal tokens, app
 //! grants and open sockets.
 
-mod common;
+use crate::common;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;

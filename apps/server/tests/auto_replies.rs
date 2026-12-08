@@ -1,6 +1,6 @@
 //! Automatic replies (protocol 9.9.5).
 
-mod common;
+use crate::common;
 
 use common::auth::start;
 use common::auto::*;

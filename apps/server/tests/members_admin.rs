@@ -1,7 +1,7 @@
 //! Member management, guest expiry, removal, the overview, the pending
 //! invites and the member list as CSV.
 
-mod common;
+use crate::common;
 
 use common::adm::*;
 use common::auth::*;

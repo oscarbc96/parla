@@ -1,7 +1,7 @@
 //! Slash commands (protocol 9.9.2): registration, invocation, the built-in
 //! `join`, `remove` and `msg` commands, and command response handles.
 
-mod common;
+use crate::common;
 
 use common::auth::{clock, start, start_clocked};
 use common::auto::*;

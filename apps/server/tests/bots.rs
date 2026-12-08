@@ -2,7 +2,7 @@
 //! messages, name and icon overrides, message metadata for apps, automatic
 //! replies, and the bot list per workspace.
 
-mod common;
+use crate::common;
 
 use common::accounts::new_ws;
 use common::adm::uid;

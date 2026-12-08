@@ -1,6 +1,6 @@
 //! First-owner setup on an empty database.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

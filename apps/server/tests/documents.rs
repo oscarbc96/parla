@@ -3,7 +3,7 @@
 //! notifications of mentions and comments in documents (push, email digest and
 //! the activity view).
 
-mod common;
+use crate::common;
 
 use common::adm::pat_client;
 use common::apps::{device, relay_key};

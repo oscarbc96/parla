@@ -2,7 +2,7 @@
 //! per workspace, person fields, the events of a profile change, and values
 //! across export, import and removal.
 
-mod common;
+use crate::common;
 
 use common::accounts::labs_with_member;
 use common::adm::pat_client;

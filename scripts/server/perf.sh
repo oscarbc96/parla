@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../apps/server" || exit
 target=${CARGO_TARGET_DIR:-target}
 cargo build --profile perf -p parla_server --bin parla-server || exit $?
 PARLA_PERF_BIN="$(pwd)/$target/perf/parla-server" \
-  cargo test -p parla_server --test perf -- --ignored --nocapture
+  cargo test -p parla_server --test it -- perf:: --ignored --nocapture
 status=$?
 if [ -f "$target/perf/summary.md" ]; then cp "$target/perf/summary.md" "$target/perf-summary.md"; fi
 if [ -z "${PARLA_PERF_KEEP:-}" ]; then rm -rf "$target/perf"; fi

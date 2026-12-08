@@ -1,6 +1,6 @@
 //! Search modifiers as structured parameters (protocol 9.3.1).
 
-mod common;
+use crate::common;
 
 use common::files_search::png;
 use common::http::TestServer;

@@ -3,7 +3,7 @@
 //! content hits, the workspace switch and the client-supplied preview image;
 //! file titles and upload idempotency keys.
 
-mod common;
+use crate::common;
 
 use common::DAY;
 use common::auth::*;

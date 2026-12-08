@@ -3,7 +3,7 @@
 //! imported content obeys the limits of the API, workspace exports by admins
 //! and their schedules, and the channel-json import.
 
-mod common;
+use crate::common;
 
 use common::DAY;
 use common::accounts::{GUEST_PW, new_ws};

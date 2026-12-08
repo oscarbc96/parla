@@ -1,7 +1,7 @@
 //! Saved-for-later `due` (P 9.4.1): one job per item fires at the due time,
 //! to the owner only, and is cancelled when the item changes.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{SEC, T0, clock, events_of, quiet};
 use common::http::TestServer;

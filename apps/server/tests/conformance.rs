@@ -1,6 +1,6 @@
 //! The protocol conformance suite (`parla_conformance`) against the real server.
 
-mod common;
+use crate::common;
 
 use common::http::TestServer;
 use parla_conformance::{Outcome, Settings, run};

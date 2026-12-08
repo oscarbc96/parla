@@ -1,6 +1,6 @@
 //! Roles, the primary owner, ownership transfer, leaving.
 
-mod common;
+use crate::common;
 
 use common::adm::*;
 use common::auth::start;

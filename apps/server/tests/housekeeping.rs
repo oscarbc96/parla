@@ -1,6 +1,6 @@
 //! Fallback: unknown paths under implemented families are plain 404s.
 
-mod common;
+use crate::common;
 
 use common::http::TestServer;
 use parla_protocol::ErrorCode;

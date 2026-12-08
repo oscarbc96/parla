@@ -1,6 +1,6 @@
 //! Bookmarks (P 9.4): per-conversation links with order and events.
 
-mod common;
+use crate::common;
 
 use common::convs_people::{events_of, has, quiet, types};
 use common::http::TestServer;

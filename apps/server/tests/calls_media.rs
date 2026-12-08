@@ -6,7 +6,7 @@
 //! clock), so every limit is exact. The second half runs the whole server
 //! with in-process clients over both transports.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

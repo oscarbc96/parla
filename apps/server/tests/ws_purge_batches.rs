@@ -4,8 +4,7 @@
 //! between batches leaves the workspace marked deleted and the next run
 //! resumes where it stopped. Both back ends.
 
-#[path = "common/pg.rs"]
-mod pg;
+use crate::common::pg;
 
 use std::path::Path;
 use std::sync::Arc;

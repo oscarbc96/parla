@@ -1,6 +1,6 @@
 //! Workspace and organisation settings (protocol 11).
 
-mod common;
+use crate::common;
 
 use common::adm::pat_client;
 use common::auth::{GOOD_PASSWORD, give_password, sign_in, start};

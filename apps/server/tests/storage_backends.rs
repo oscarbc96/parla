@@ -11,8 +11,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::Arc;
 
-#[path = "common/pg.rs"]
-mod pg;
+use crate::common::pg;
 
 fn id_len(s: &str) -> Option<usize> {
     let p = s.find('_')?;
