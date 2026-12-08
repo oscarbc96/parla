@@ -699,8 +699,8 @@ pub fn conversation_header(
     }
     // A live huddle here: the "HUDDLE LIVE" pill, and Join is the success
     // filled "Join huddle" (the board's HuddleInChannel header).
-    let huddle_live = state.huddles.contains_key(&c.id);
-    if huddle_live {
+    let has_live_call = state.live_calls.contains_key(&c.id);
+    if has_live_call {
         row = row.child(
             crate::call_card::live_pill(
                 t!(&l, "huddle-live-pill").to_uppercase(),
@@ -720,7 +720,7 @@ pub fn conversation_header(
         // A live huddle draws the success-filled "Join huddle" (board
         // HuddleInChannel); otherwise a direct message draws the board's small
         // bordered button and a channel the header's outlined action button.
-        row = row.child(if huddle_live {
+        row = row.child(if has_live_call {
             let success = theme.status().success;
             let on = colors.text_on_accent;
             // A colour change, not element opacity: GPUI Fast multiplies

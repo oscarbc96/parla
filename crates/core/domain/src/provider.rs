@@ -307,10 +307,10 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
-    fn huddles(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {
+    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {
         unsupported()
     }
-    fn decline_huddle(
+    fn decline_live_call(
         &self,
         _c: &ConversationId,
         _id: &LiveCallId,
@@ -499,7 +499,7 @@ pub trait ChatProvider: Send + Sync + 'static {
         unsupported()
     }
     /// Where the provider's live call for `c` can be joined in a browser.
-    fn huddle_url(&self, _c: &ConversationId) -> Option<String> {
+    fn live_call_url(&self, _c: &ConversationId) -> Option<String> {
         None
     }
     /// A URL that hands the conversation to the provider's own app.
@@ -665,7 +665,7 @@ pub trait ChatProvider: Send + Sync + 'static {
         unsupported()
     }
     /// Tells the provider we left the live call for `c` (default: nothing to do).
-    fn leave_huddle(&self, _c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+    fn leave_live_call(&self, _c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         Box::pin(std::future::ready(Ok(())))
     }
 }

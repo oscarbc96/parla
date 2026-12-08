@@ -405,9 +405,9 @@ async fn bad_token_is_a_session_error_and_other_features_are_unsupported() {
     };
     let _ = id;
     // This server has no media server, so it offers no calls.
-    let huddles = alice.huddles().await;
+    let huddles = alice.live_calls().await;
     assert!(matches!(huddles, Err(ProviderError::Unsupported)));
-    assert!(!alice.capabilities().huddles && !alice.capabilities().call_surface);
+    assert!(!alice.capabilities().live_calls && !alice.capabilities().call_surface);
 }
 
 #[tokio::test]
@@ -1752,7 +1752,7 @@ async fn a_channel_call_is_started_joined_listed_and_left() {
         return;
     };
     let (alice, bob) = (srv.provider("alice").await, srv.provider("bob").await);
-    assert!(alice.capabilities().huddles && alice.capabilities().call_surface);
+    assert!(alice.capabilities().live_calls && alice.capabilities().call_surface);
     let general = conv(&alice, "general").await;
     bob.bootstrap().await.unwrap();
     let mut bob_ev = bob.events();
@@ -1778,16 +1778,16 @@ async fn a_channel_call_is_started_joined_listed_and_left() {
 
     let started = match next(
         &mut bob_ev,
-        |e| matches!(e, ProviderEvent::HuddleUpdated(h) if h.conversation == general),
+        |e| matches!(e, ProviderEvent::LiveCallUpdated(h) if h.conversation == general),
     )
     .await
     {
-        ProviderEvent::HuddleUpdated(h) => h,
+        ProviderEvent::LiveCallUpdated(h) => h,
         _ => unreachable!(),
     };
     assert_eq!(started.participants.len(), 1);
     assert!(!started.is_dm);
-    let listed = bob.huddles().await.unwrap();
+    let listed = bob.live_calls().await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, started.id);
 
@@ -1797,21 +1797,21 @@ async fn a_channel_call_is_started_joined_listed_and_left() {
     bob.call_surface(&general).await.unwrap();
     match next(
         &mut alice_ev,
-        |e| matches!(e, ProviderEvent::HuddleUpdated(h) if h.participants.len() == 2),
+        |e| matches!(e, ProviderEvent::LiveCallUpdated(h) if h.participants.len() == 2),
     )
     .await
     {
-        ProviderEvent::HuddleUpdated(h) => assert_eq!(h.id, started.id),
+        ProviderEvent::LiveCallUpdated(h) => assert_eq!(h.id, started.id),
         _ => unreachable!(),
     }
-    bob.leave_huddle(&general).await.unwrap();
-    alice.leave_huddle(&general).await.unwrap();
+    bob.leave_live_call(&general).await.unwrap();
+    alice.leave_live_call(&general).await.unwrap();
     match next(&mut bob_ev, |e| {
-        matches!(e, ProviderEvent::HuddleEnded { .. })
+        matches!(e, ProviderEvent::LiveCallEnded { .. })
     })
     .await
     {
-        ProviderEvent::HuddleEnded {
+        ProviderEvent::LiveCallEnded {
             conversation,
             id,
             ended,
@@ -1821,7 +1821,7 @@ async fn a_channel_call_is_started_joined_listed_and_left() {
         }
         _ => unreachable!(),
     }
-    assert!(bob.huddles().await.unwrap().is_empty());
+    assert!(bob.live_calls().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1837,25 +1837,25 @@ async fn a_direct_call_rings_and_declining_stops_the_ring() {
     connected(&mut bob_ev).await;
     alice.call_surface(&dm.id).await.unwrap();
     let ring = match next(&mut bob_ev, |e| {
-        matches!(e, ProviderEvent::HuddleRing { .. })
+        matches!(e, ProviderEvent::LiveCallRing { .. })
     })
     .await
     {
-        ProviderEvent::HuddleRing {
+        ProviderEvent::LiveCallRing {
             conversation,
-            huddle,
+            live_call,
             from,
         } => {
             assert_eq!(conversation, dm.id);
             assert_eq!(from, user(&alice, "alice").await);
-            huddle
+            live_call
         }
         _ => unreachable!(),
     };
-    bob.decline_huddle(&dm.id, &ring).await.unwrap();
+    bob.decline_live_call(&dm.id, &ring).await.unwrap();
     next(
         &mut bob_ev,
-        |e| matches!(e, ProviderEvent::HuddleRingCancelled { conversation } if *conversation == dm.id),
+        |e| matches!(e, ProviderEvent::LiveCallRingCancelled { conversation } if *conversation == dm.id),
     )
     .await;
 }

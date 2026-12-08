@@ -50,7 +50,7 @@ fn default_call_surface_is_unsupported() {
 #[test]
 fn default_leave_is_ok() {
     let f = FakeProvider::new("w1", uid("me"));
-    assert!(block_on(f.leave_huddle(&cid("c1"))).is_ok());
+    assert!(block_on(f.leave_live_call(&cid("c1"))).is_ok());
 }
 
 #[test]
@@ -64,13 +64,13 @@ fn fake_scripts_surface_and_logs_calls() {
     let b = block_on(f.call_surface(&cid("c2"))).unwrap();
     assert_eq!(a.cookies[0].value.expose(), "v4lue");
     assert_eq!(b.title.as_ref(), "Huddle in #design");
-    block_on(f.leave_huddle(&cid("c1"))).unwrap();
+    block_on(f.leave_live_call(&cid("c1"))).unwrap();
     assert_eq!(
         f.calls(),
         vec![
             Call::CallSurface(cid("c1")),
             Call::CallSurface(cid("c2")),
-            Call::LeaveHuddle(cid("c1")),
+            Call::LeaveLiveCall(cid("c1")),
         ]
     );
     f.set_call_surface(|| Err(ProviderError::Other("boom".into())));

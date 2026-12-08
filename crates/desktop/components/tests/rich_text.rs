@@ -846,7 +846,7 @@ fn header_shows_the_live_huddle_pill_and_join_huddle(cx: &mut TestAppContext) {
     });
     let log: Rc<RefCell<Vec<String>>> = Rc::default();
     let mut s = src();
-    s.state.huddles.insert(
+    s.state.live_calls.insert(
         cid("C1"),
         domain::Huddle {
             id: domain::HuddleId(Arc::from("H1")),

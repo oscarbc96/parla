@@ -136,7 +136,7 @@ fn setup_with_title(cx: &mut TestAppContext, title: &str) -> Rig {
     let provider = Arc::new(
         FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
             call_surface: true,
-            huddles: true,
+            live_calls: true,
             ..Default::default()
         }),
     );
@@ -298,7 +298,7 @@ async fn leave_kills_helper_within_2s(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(fake.kills(), 1);
     assert_eq!(phase(&ctl, cx), CallPhase::Idle);
-    assert!(p.calls().contains(&Call::LeaveHuddle(key().conversation)));
+    assert!(p.calls().contains(&Call::LeaveLiveCall(key().conversation)));
 }
 
 #[gpui::test]
@@ -322,7 +322,7 @@ async fn window_closed_calls_leave_huddle(cx: &mut TestAppContext) {
     fake.say(HelperMsg::WindowClosed);
     cx.run_until_parked();
     assert_eq!(phase(&ctl, cx), CallPhase::Idle);
-    assert!(p.calls().contains(&Call::LeaveHuddle(key().conversation)));
+    assert!(p.calls().contains(&Call::LeaveLiveCall(key().conversation)));
     assert_eq!(fake.kills(), 1);
 }
 

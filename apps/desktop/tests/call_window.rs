@@ -26,7 +26,7 @@ use store::{MemoryStore, Store};
 
 fn native_caps() -> Capabilities {
     Capabilities {
-        huddles: true,
+        live_calls: true,
         call_surface: true,
         native_calls: true,
         ..Default::default()
@@ -146,7 +146,7 @@ fn setup(cx: &mut TestAppContext) -> Rig {
 
 fn join(r: &Rig, cx: &mut TestAppContext) {
     r.provider
-        .push(domain::ProviderEvent::HuddleUpdated(Huddle {
+        .push(domain::ProviderEvent::LiveCallUpdated(Huddle {
             id: HuddleId(Arc::from("H-C1")),
             conversation: cid("C1"),
             participants: vec![uid("u2")].into(),

@@ -22,7 +22,7 @@ pub(crate) const ARM_AFTER_SECS: i64 = 5;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ring {
     pub conversation: ConversationId,
-    pub huddle: LiveCallId,
+    pub live_call: LiveCallId,
     pub from: UserId,
     pub since: Instant,
 }
@@ -57,7 +57,7 @@ const TOUCHED_MAX: usize = 64;
 
 /// A `Load::Live calls` answer and the live changes that overtook it, grouped to
 /// keep `WorkspaceState` small. The answer is a snapshot taken when the load
-/// was issued, so a conversation a live `HuddleUpdated` touched since keeps
+/// was issued, so a conversation a live `LiveCallUpdated` touched since keeps
 /// its live state instead of being dropped or overwritten by that snapshot.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LiveCallLoad {
@@ -104,7 +104,7 @@ impl WorkspaceState {
 fn stop(state: &mut WorkspaceState, reason: RingEnd, fx: &mut Vec<Effect>) {
     if let Some(r) = state.ring.take() {
         if matches!(reason, RingEnd::Declined | RingEnd::TimedOut) {
-            dismiss(state, r.huddle.clone());
+            dismiss(state, r.live_call.clone());
         }
         fx.push(Effect::StopRing {
             conversation: r.conversation,
@@ -141,13 +141,13 @@ pub(crate) fn connected(state: &mut WorkspaceState, reconnect: bool, fx: &mut Ve
         state.ring_armed = false;
         state.ring_clock.arm_at = Some(state.now_unix.saturating_add(ARM_AFTER_SECS));
     }
-    if state.caps.huddles {
+    if state.caps.live_calls {
         state.live_call_load.in_flight = state.live_call_load.in_flight.saturating_add(1);
-        fx.push(Effect::Load(Load::Huddles));
+        fx.push(Effect::Load(Load::LiveCalls));
     }
 }
 
-/// Make `in_huddle` follow a live call's participants: add the new ones,
+/// Make `in_live_call` follow a live call's participants: add the new ones,
 /// remove those that left (only users this live call listed before).
 fn sync_participants(
     state: &mut WorkspaceState,
@@ -158,20 +158,20 @@ fn sync_participants(
     if let Some(o) = old {
         for u in o.participants.iter() {
             if !new.is_some_and(|n| n.participants.contains(u)) {
-                changed |= state.in_huddle.remove(u);
+                changed |= state.in_live_call.remove(u);
             }
         }
     }
     if let Some(n) = new {
         for u in n.participants.iter() {
-            changed |= state.in_huddle.insert(u.clone());
+            changed |= state.in_live_call.insert(u.clone());
         }
     }
     changed
 }
 
 fn upsert(state: &mut WorkspaceState, h: LiveCall) -> bool {
-    let old = state.huddles.insert(h.conversation.clone(), h.clone());
+    let old = state.live_calls.insert(h.conversation.clone(), h.clone());
     let changed = old.as_ref() != Some(&h);
     sync_participants(state, old.as_ref(), Some(&h)) | changed
 }
@@ -184,7 +184,7 @@ pub(crate) fn updated(state: &mut WorkspaceState, h: LiveCall, fx: &mut Vec<Effe
         .as_ref()
         .is_some_and(|me| h.participants.contains(me));
     if upsert(state, h) {
-        fx.push(Effect::Changed(Changed::Huddles));
+        fx.push(Effect::Changed(Changed::LiveCalls));
     }
     if me_in && ringing_for(state, &c) {
         stop(state, RingEnd::AnsweredElsewhere, fx);
@@ -197,14 +197,14 @@ pub(crate) fn ended(
     id: &LiveCallId,
     fx: &mut Vec<Effect>,
 ) {
-    if state.huddles.get(c).is_some_and(|h| h.id == *id)
-        && let Some(old) = state.huddles.remove(c)
+    if state.live_calls.get(c).is_some_and(|h| h.id == *id)
+        && let Some(old) = state.live_calls.remove(c)
     {
         sync_participants(state, Some(&old), None);
-        fx.push(Effect::Changed(Changed::Huddles));
+        fx.push(Effect::Changed(Changed::LiveCalls));
     }
     state.ring_clock.dismissed.retain(|d| d != id);
-    if state.ring.as_ref().is_some_and(|r| r.huddle == *id) {
+    if state.ring.as_ref().is_some_and(|r| r.live_call == *id) {
         stop(state, RingEnd::Ended, fx);
     }
 }
@@ -212,7 +212,7 @@ pub(crate) fn ended(
 pub(crate) fn ring(
     state: &mut WorkspaceState,
     conversation: ConversationId,
-    huddle: LiveCallId,
+    live_call: LiveCallId,
     from: UserId,
     fx: &mut Vec<Effect>,
 ) {
@@ -225,14 +225,14 @@ pub(crate) fn ring(
         .get(&conversation)
         .is_some_and(|c| matches!(c.kind, ConversationKind::Direct | ConversationKind::Group));
     let self_dnd = state.dnd.get(&me).is_some_and(|d| d.active(state.now_unix));
-    let in_it = state.in_huddle.contains(&me)
+    let in_it = state.in_live_call.contains(&me)
         || state
-            .huddles
+            .live_calls
             .get(&conversation)
             .is_some_and(|h| h.participants.contains(&me));
-    if !state.caps.huddles
+    if !state.caps.live_calls
         || !direct
-        || state.ring_clock.dismissed.contains(&huddle)
+        || state.ring_clock.dismissed.contains(&live_call)
         || !state.ring_enabled
         || !state.ring_armed
         || self_dnd
@@ -247,7 +247,7 @@ pub(crate) fn ring(
     };
     let r = Ring {
         conversation,
-        huddle,
+        live_call,
         from,
         since,
     };
@@ -262,28 +262,28 @@ pub(crate) fn cancelled(state: &mut WorkspaceState, c: &ConversationId, fx: &mut
     }
 }
 
-pub(crate) fn in_huddle(
+pub(crate) fn in_live_call(
     state: &mut WorkspaceState,
     user: UserId,
     active: bool,
     fx: &mut Vec<Effect>,
 ) {
     let changed = if active {
-        state.in_huddle.insert(user)
+        state.in_live_call.insert(user)
     } else {
-        state.in_huddle.remove(&user)
+        state.in_live_call.remove(&user)
     };
     if changed {
-        fx.push(Effect::Changed(Changed::Huddles));
+        fx.push(Effect::Changed(Changed::LiveCalls));
     }
 }
 
 pub(crate) fn decline(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     if let Some(r) = state.ring.clone() {
         stop(state, RingEnd::Declined, fx);
-        fx.push(Effect::Call(ProviderCall::DeclineHuddle {
+        fx.push(Effect::Call(ProviderCall::DeclineLiveCall {
             conversation: r.conversation,
-            id: r.huddle,
+            id: r.live_call,
         }));
     }
 }
@@ -300,13 +300,13 @@ pub(crate) fn timeout(state: &mut WorkspaceState, now: Instant, fx: &mut Vec<Eff
 
 pub(crate) fn join(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     let ringing = ringing_for(state, &c);
-    if !ringing && !state.huddles.contains_key(&c) {
+    if !ringing && !state.live_calls.contains_key(&c) {
         return;
     }
     if ringing {
         stop(state, RingEnd::Answered, fx);
     }
-    fx.push(Effect::OpenHuddle { conversation: c });
+    fx.push(Effect::OpenLiveCall { conversation: c });
 }
 
 /// Run after every input: a DND that starts ends a ring.
@@ -329,9 +329,9 @@ pub(crate) fn handle_loaded(
     r: &Result<Loaded, (Load, crate::model::ProviderError)>,
     fx: &mut Vec<Effect>,
 ) {
-    let Ok(Loaded::Huddles(all)) = r else {
+    let Ok(Loaded::LiveCalls(all)) = r else {
         // A failed live call load is still an answer: stop waiting for it.
-        if matches!(r, Err((Load::Huddles, _))) {
+        if matches!(r, Err((Load::LiveCalls, _))) {
             state.live_call_load.in_flight = state.live_call_load.in_flight.saturating_sub(1);
             if state.live_call_load.in_flight == 0 {
                 state.live_call_load.touched.clear();
@@ -353,7 +353,7 @@ pub(crate) fn handle_loaded(
     // A live call missing from the list ended while the connection was down,
     // so drop it (and the participants it listed).
     let gone: Vec<LiveCall> = state
-        .huddles
+        .live_calls
         .values()
         .filter(|h| {
             !stale(h)
@@ -365,7 +365,7 @@ pub(crate) fn handle_loaded(
         .collect();
     let mut changed = false;
     for h in gone {
-        state.huddles.remove(&h.conversation);
+        state.live_calls.remove(&h.conversation);
         sync_participants(state, Some(&h), None);
         state.ring_clock.dismissed.retain(|d| d != &h.id);
         changed = true;
@@ -377,14 +377,14 @@ pub(crate) fn handle_loaded(
         changed |= upsert(state, h.clone());
     }
     if changed {
-        fx.push(Effect::Changed(Changed::Huddles));
+        fx.push(Effect::Changed(Changed::LiveCalls));
     }
     // A ring for a live call the fresh list does not know has ended.
     let gone = state.ring.as_ref().is_some_and(|r| {
         !touched.contains(&r.conversation)
             && !all
                 .iter()
-                .any(|h| h.conversation == r.conversation && h.id == r.huddle)
+                .any(|h| h.conversation == r.conversation && h.id == r.live_call)
     });
     if gone {
         stop(state, RingEnd::Ended, fx);

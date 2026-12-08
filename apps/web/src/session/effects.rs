@@ -68,10 +68,10 @@ impl WebSession {
                     .ok();
                 }));
             }
-            Effect::Call(domain::ProviderCall::DeclineHuddle { conversation, id }) => {
+            Effect::Call(domain::ProviderCall::DeclineLiveCall { conversation, id }) => {
                 let p = self.provider.clone();
                 cx.spawn(async move |_, _| {
-                    if let Err(e) = p.decline_huddle(&conversation, &id).await {
+                    if let Err(e) = p.decline_live_call(&conversation, &id).await {
                         log::debug!("decline huddle failed: {e}");
                     }
                 })
@@ -79,19 +79,19 @@ impl WebSession {
             }
             Effect::Call(domain::ProviderCall::OpenDirect(u)) => self.run_open_direct(u, cx),
             Effect::StopRing { .. } => self.ring_timer = None,
-            Effect::Load(domain::Load::Huddles) => {
+            Effect::Load(domain::Load::LiveCalls) => {
                 let p = self.provider.clone();
                 cx.spawn(async move |this, cx| {
                     let r = p
-                        .huddles()
+                        .live_calls()
                         .await
-                        .map(domain::Loaded::Huddles)
-                        .map_err(|e| (domain::Load::Huddles, e));
+                        .map(domain::Loaded::LiveCalls)
+                        .map_err(|e| (domain::Load::LiveCalls, e));
                     this.update(cx, |s, cx| s.apply(Input::Loaded(r), cx)).ok();
                 })
                 .detach();
             }
-            Effect::OpenHuddle { conversation } => self.open_call(conversation, false, cx),
+            Effect::OpenLiveCall { conversation } => self.open_call(conversation, false, cx),
             Effect::CallEdit { .. } | Effect::CallDelete { .. } | Effect::CallReact { .. } => {
                 self.run_message_effect(e, cx)
             }

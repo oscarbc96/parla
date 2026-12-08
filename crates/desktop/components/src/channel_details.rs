@@ -525,7 +525,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             members: info.member_count,
             pins: st.pins.get(&c.id).map(Vec::len),
             starred: st.starred.contains(&c.id),
-            huddles: st.caps.huddles,
+            huddles: st.caps.live_calls,
             level: match s.conversation_prefs(&c.id).level {
                 NotifyLevel::Default => crate::notify_menu::default_level(cx),
                 l => l,

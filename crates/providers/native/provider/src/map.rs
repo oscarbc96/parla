@@ -110,7 +110,7 @@ pub fn capabilities(names: &[String]) -> Capabilities {
             p::caps::SCHEDULED_SEND => c.scheduled_send = true,
             p::caps::REMINDERS => c.reminders = true,
             p::caps::CALLS => {
-                c.huddles = true;
+                c.live_calls = true;
                 c.call_surface = true;
             }
             p::caps::CALLS_RELAY => c.relay_calls = true,
@@ -147,7 +147,7 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         thread_inbox: c.thread_inbox,
         notify_prefs: c.notify_prefs,
         custom_emoji: c.custom_emoji,
-        huddles: c.huddles,
+        live_calls: c.live_calls,
         call_surface: c.call_surface,
         relay_calls: c.relay_calls,
         // Encrypted calls go through the relay only.
@@ -787,13 +787,13 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
             conversation_prefs(&prefs),
         )])),
         E::CallStarted { call } | E::CallUpdated { call } => {
-            ProviderEvent::HuddleUpdated(huddle(&call))
+            ProviderEvent::LiveCallUpdated(huddle(&call))
         }
         E::CallEnded {
             conversation,
             call_id,
             ended,
-        } => ProviderEvent::HuddleEnded {
+        } => ProviderEvent::LiveCallEnded {
             conversation: cid(&conversation),
             id: domain::HuddleId(call_id.as_str().into()),
             ended: ended.map_or_else(|| jiff::Timestamp::now().as_second(), secs),
@@ -802,12 +802,12 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
             conversation,
             call_id,
             from,
-        } => ProviderEvent::HuddleRing {
+        } => ProviderEvent::LiveCallRing {
             conversation: cid(&conversation),
-            huddle: domain::HuddleId(call_id.as_str().into()),
+            live_call: domain::HuddleId(call_id.as_str().into()),
             from: uid(&from),
         },
-        E::CallRingCancelled { conversation, .. } => ProviderEvent::HuddleRingCancelled {
+        E::CallRingCancelled { conversation, .. } => ProviderEvent::LiveCallRingCancelled {
             conversation: cid(&conversation),
         },
         // No counterpart in the domain: mention counts, groups and user
@@ -1172,12 +1172,12 @@ mod tests {
         let i = implemented(all);
         assert!(i.scheduled_send && i.reminders && i.dnd && i.bookmarks);
         assert!(i.saved && i.thread_inbox && i.notify_prefs && i.custom_emoji);
-        assert!(i.huddles && i.call_surface, "calls are driven now");
+        assert!(i.live_calls && i.call_surface, "calls are driven now");
         // No trait methods for these, so they stay off.
         assert!(!i.canvases && !i.lists && !i.workflows && !i.user_groups);
         // Without the capability there are no calls.
         let none = implemented(capabilities(&["threads".to_owned()]));
-        assert!(!none.huddles && !none.call_surface);
+        assert!(!none.live_calls && !none.call_surface);
     }
 
     #[test]
@@ -1220,7 +1220,7 @@ mod tests {
             match event(ev(
                 serde_json::json!({"type": t, "call": call_json(&["u1", "u2"])}),
             )) {
-                Some(ProviderEvent::HuddleUpdated(h)) => {
+                Some(ProviderEvent::LiveCallUpdated(h)) => {
                     assert_eq!(&*h.id.0, "k1");
                     assert_eq!(&*h.conversation.0, "c1");
                     assert_eq!(h.participants.len(), 2);
@@ -1234,7 +1234,7 @@ mod tests {
         match event(ev(
             serde_json::json!({"type": "call_ended", "conversation": "c1", "call_id": "k1", "ended": 9_000_000}),
         )) {
-            Some(ProviderEvent::HuddleEnded { id, ended, .. }) => {
+            Some(ProviderEvent::LiveCallEnded { id, ended, .. }) => {
                 assert_eq!((&*id.0, ended), ("k1", 9));
             }
             other => panic!("{other:?}"),
@@ -1243,14 +1243,16 @@ mod tests {
         match event(ev(
             serde_json::json!({"type": "call_ended", "conversation": "c1", "call_id": "k1"}),
         )) {
-            Some(ProviderEvent::HuddleEnded { ended, .. }) => assert!(ended > 1_700_000_000),
+            Some(ProviderEvent::LiveCallEnded { ended, .. }) => assert!(ended > 1_700_000_000),
             other => panic!("{other:?}"),
         }
         match event(ev(
             serde_json::json!({"type": "call_ring", "conversation": "c1", "call_id": "k1", "from": "u2"}),
         )) {
-            Some(ProviderEvent::HuddleRing { huddle, from, .. }) => {
-                assert_eq!((&*huddle.0, from), ("k1", uid("u2")));
+            Some(ProviderEvent::LiveCallRing {
+                live_call, from, ..
+            }) => {
+                assert_eq!((&*live_call.0, from), ("k1", uid("u2")));
             }
             other => panic!("{other:?}"),
         }
@@ -1258,7 +1260,7 @@ mod tests {
             event(ev(
                 serde_json::json!({"type": "call_ring_cancelled", "conversation": "c1", "call_id": "k1", "from": "u2"})
             )),
-            Some(ProviderEvent::HuddleRingCancelled { .. })
+            Some(ProviderEvent::LiveCallRingCancelled { .. })
         ));
         // Flag changes are an ephemeral frame with no domain event.
         let e: p::Ephemeral = serde_json::from_value(serde_json::json!({
@@ -1304,7 +1306,7 @@ mod tests {
             p::caps::CALLS,
             p::caps::CALLS_RELAY,
         ])));
-        assert!(on.relay_calls && on.huddles);
+        assert!(on.relay_calls && on.live_calls);
         let off = implemented(capabilities(&names(&[p::caps::CALLS])));
         assert!(!off.relay_calls, "an external media server is not a relay");
     }

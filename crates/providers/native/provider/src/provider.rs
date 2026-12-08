@@ -896,7 +896,7 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
-    fn huddles(&self) -> BoxFuture<'_, Result<Vec<domain::Huddle>, ProviderError>> {
+    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<domain::Huddle>, ProviderError>> {
         Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=100", p::paths::calls(self.w()));
             // Each call as JSON too: whether it is a webinar is not in the
@@ -917,7 +917,7 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
-    fn decline_huddle(
+    fn decline_live_call(
         &self,
         _c: &ConversationId,
         id: &domain::HuddleId,
@@ -1186,7 +1186,7 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
-    fn leave_huddle(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+    fn leave_live_call(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
         Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=100", p::paths::calls(self.w()));

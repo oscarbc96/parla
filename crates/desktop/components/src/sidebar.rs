@@ -486,7 +486,7 @@ fn row(
             _ => 0,
         },
         huddle: state
-            .huddles
+            .live_calls
             .get(&c.id)
             .map(|h| u32::try_from(h.participants.len()).unwrap_or(u32::MAX)),
     }

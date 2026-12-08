@@ -25,7 +25,7 @@ use store::{MemoryStore, Store};
 
 fn caps() -> Capabilities {
     Capabilities {
-        huddles: true,
+        live_calls: true,
         call_surface: true,
         ..Default::default()
     }
@@ -99,7 +99,7 @@ fn huddle(p: &FakeProvider, c: &str, with_me: bool) {
     if with_me {
         who.push(uid("u1"));
     }
-    p.push(ProviderEvent::HuddleUpdated(Huddle {
+    p.push(ProviderEvent::LiveCallUpdated(Huddle {
         id: HuddleId(Arc::from(format!("H-{c}"))),
         conversation: cid(c),
         participants: who.into(),
@@ -186,7 +186,7 @@ async fn no_capability_uses_browser(cx: &mut TestAppContext) {
         cx,
         "w1",
         Capabilities {
-            huddles: true,
+            live_calls: true,
             ..Default::default()
         },
     );
@@ -215,9 +215,9 @@ async fn window_failure_opens_browser_once_with_toast(cx: &mut TestAppContext) {
 async fn ring_join_opens_call_window(cx: &mut TestAppContext) {
     let (_d, fake) = init(cx, "window", true);
     let (p, s) = session(cx, "w1", caps());
-    p.push(ProviderEvent::HuddleRing {
+    p.push(ProviderEvent::LiveCallRing {
         conversation: cid("D1"),
-        huddle: HuddleId(Arc::from("H1")),
+        live_call: HuddleId(Arc::from("H1")),
         from: uid("u2"),
     });
     cx.run_until_parked();
@@ -235,9 +235,9 @@ async fn ring_during_call_is_missed_only(cx: &mut TestAppContext) {
     let r = setup(cx, "window", true);
     join(&r.session, "C1", cx);
     assert_eq!(phase(cx), Some(CallBarPhase::Loading));
-    r.provider.push(ProviderEvent::HuddleRing {
+    r.provider.push(ProviderEvent::LiveCallRing {
         conversation: cid("D1"),
-        huddle: HuddleId(Arc::from("H9")),
+        live_call: HuddleId(Arc::from("H9")),
         from: uid("u2"),
     });
     cx.run_until_parked();
@@ -286,7 +286,7 @@ async fn provider_end_closes_window(cx: &mut TestAppContext) {
     r.fake.live();
     cx.run_until_parked();
     assert_eq!(phase(cx), Some(CallBarPhase::Live));
-    r.provider.push(ProviderEvent::HuddleEnded {
+    r.provider.push(ProviderEvent::LiveCallEnded {
         conversation: cid("C1"),
         id: HuddleId(Arc::from("H-C1")),
         ended: 0,
@@ -490,7 +490,7 @@ impl FakeEngine {
 
 fn native_caps() -> Capabilities {
     Capabilities {
-        huddles: true,
+        live_calls: true,
         call_surface: true,
         native_calls: true,
         ..Default::default()
@@ -627,7 +627,7 @@ async fn native_mute_and_leave_go_to_the_handle(cx: &mut TestAppContext) {
         r.provider
             .calls()
             .iter()
-            .any(|c| matches!(c, domain::test_support::Call::LeaveHuddle(_)))
+            .any(|c| matches!(c, domain::test_support::Call::LeaveLiveCall(_)))
     );
 }
 
@@ -646,7 +646,7 @@ async fn quit_leaves_a_native_call_and_tells_the_provider(cx: &mut TestAppContex
         r.provider
             .calls()
             .iter()
-            .any(|c| matches!(c, domain::test_support::Call::LeaveHuddle(_))),
+            .any(|c| matches!(c, domain::test_support::Call::LeaveLiveCall(_))),
         "provider told the user left"
     );
 }
@@ -666,7 +666,7 @@ async fn quit_tells_the_provider_a_window_call_ended(cx: &mut TestAppContext) {
         r.provider
             .calls()
             .iter()
-            .any(|c| matches!(c, domain::test_support::Call::LeaveHuddle(_)))
+            .any(|c| matches!(c, domain::test_support::Call::LeaveLiveCall(_)))
     );
 }
 
@@ -789,7 +789,7 @@ async fn huddle_end_closes_a_live_native_call(cx: &mut TestAppContext) {
     join(&r.session, "C1", cx);
     e.say(CallEvent::Live);
     cx.run_until_parked();
-    r.provider.push(ProviderEvent::HuddleEnded {
+    r.provider.push(ProviderEvent::LiveCallEnded {
         conversation: cid("C1"),
         id: HuddleId(Arc::from("H-C1")),
         ended: 0,
@@ -800,7 +800,7 @@ async fn huddle_end_closes_a_live_native_call(cx: &mut TestAppContext) {
 }
 
 fn end_huddle(r: &Rig) {
-    r.provider.push(ProviderEvent::HuddleEnded {
+    r.provider.push(ProviderEvent::LiveCallEnded {
         conversation: cid("C1"),
         id: HuddleId(Arc::from("H-C1")),
         ended: 0,
@@ -811,7 +811,7 @@ fn leave_huddle_calls(r: &Rig) -> usize {
     r.provider
         .calls()
         .iter()
-        .filter(|c| matches!(c, domain::test_support::Call::LeaveHuddle(_)))
+        .filter(|c| matches!(c, domain::test_support::Call::LeaveLiveCall(_)))
         .count()
 }
 

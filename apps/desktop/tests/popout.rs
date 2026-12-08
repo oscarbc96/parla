@@ -1235,7 +1235,7 @@ async fn start_huddle_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) {
     let p = Arc::new(
         domain::test_support::FakeProvider::new("w1", domain::test_support::uid("u1"))
             .with_capabilities(domain::Capabilities {
-                huddles: true,
+                live_calls: true,
                 ..Default::default()
             }),
     );

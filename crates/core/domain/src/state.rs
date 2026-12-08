@@ -138,9 +138,9 @@ pub struct WorkspaceState {
     /// Whether each watched person is active; absent while unknown.
     pub presence: HashMap<UserId, bool>,
     /// Live live call per conversation.
-    pub huddles: HashMap<ConversationId, LiveCall>,
+    pub live_calls: HashMap<ConversationId, LiveCall>,
     /// Users currently in any live call.
-    pub in_huddle: HashSet<UserId>,
+    pub in_live_call: HashSet<UserId>,
     /// The ring being shown, if any.
     pub ring: Option<Ring>,
     /// From `calls.ring` (`Input::SetRingEnabled`).
@@ -277,8 +277,8 @@ impl WorkspaceState {
             presence_setting: None,
             presence_watch: BTreeSet::new(),
             presence: HashMap::new(),
-            huddles: HashMap::new(),
-            in_huddle: HashSet::new(),
+            live_calls: HashMap::new(),
+            in_live_call: HashSet::new(),
             ring: None,
             ring_enabled: true,
             now_unix: 0,

@@ -136,7 +136,7 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         presence_watch: p.presence_watch,
         typing: p.typing,
         read_state: p.read_state,
-        huddles: port && p.huddles,
+        live_calls: port && p.live_calls,
         relay_calls: port && p.relay_calls,
         call_e2ee: port && p.call_e2ee,
         // Webinars are relay calls with a stage: they need the same module.
@@ -150,7 +150,7 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
 fn is_ring_event(ev: &ProviderEvent) -> bool {
     matches!(
         ev,
-        ProviderEvent::HuddleRing { .. } | ProviderEvent::HuddleRingCancelled { .. }
+        ProviderEvent::LiveCallRing { .. } | ProviderEvent::LiveCallRingCancelled { .. }
     )
 }
 
@@ -424,21 +424,21 @@ impl WebSession {
             return;
         }
         self.answered_ring = match &input {
-            Input::JoinHuddle(c) => self
+            Input::JoinLiveCall(c) => self
                 .state
                 .ring
                 .as_ref()
                 .filter(|r| r.conversation == *c)
-                .map(|r| r.huddle.clone()),
+                .map(|r| r.live_call.clone()),
             _ => None,
         };
         let ended = match &input {
-            Input::Provider(ProviderEvent::HuddleEnded {
+            Input::Provider(ProviderEvent::LiveCallEnded {
                 conversation, id, ..
             }) => Some((conversation.clone(), id.clone())),
             _ => None,
         };
-        let listed = matches!(&input, Input::Loaded(Ok(domain::Loaded::Huddles(_))));
+        let listed = matches!(&input, Input::Loaded(Ok(domain::Loaded::LiveCalls(_))));
         for e in reduce(&mut self.state, input) {
             self.run_effect(e, cx);
         }
@@ -455,7 +455,7 @@ impl WebSession {
             && let Some(c) = self.call.active().cloned()
             && self
                 .state
-                .huddles
+                .live_calls
                 .get(&c)
                 .is_none_or(|h| self.call_huddle.as_ref().is_some_and(|id| *id != h.id))
         {

@@ -80,7 +80,7 @@ fn session(
 
 fn huddle_caps() -> Capabilities {
     Capabilities {
-        huddles: true,
+        live_calls: true,
         dnd: true,
         ..Default::default()
     }
@@ -100,9 +100,9 @@ fn setup(cx: &mut TestAppContext, settings_json: &str) -> Fixture {
 const EN: &str = r#"{ "locale": "en" }"#;
 
 fn ring_event(p: &FakeProvider, id: &str) {
-    p.push(ProviderEvent::HuddleRing {
+    p.push(ProviderEvent::LiveCallRing {
         conversation: cid("D1"),
-        huddle: HuddleId(Arc::from(id)),
+        live_call: HuddleId(Arc::from(id)),
         from: uid("u2"),
     });
 }
@@ -152,7 +152,7 @@ async fn decline_from_notification_sends_call(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(f.provider.calls().iter().any(|c| matches!(
         c,
-        Call::DeclineHuddle { id, .. } if id.0.as_ref() == "H1"
+        Call::DeclineLiveCall { id, .. } if id.0.as_ref() == "H1"
     )));
     assert!(ring_notifications(cx).is_empty());
     assert!(!banner(cx));
@@ -210,7 +210,7 @@ async fn timeout_leaves_missed_notification(cx: &mut TestAppContext) {
 async fn answered_elsewhere_stops_everything(cx: &mut TestAppContext) {
     let f = setup(cx, EN);
     ring(&f, cx);
-    f.provider.push(ProviderEvent::HuddleUpdated(Huddle {
+    f.provider.push(ProviderEvent::LiveCallUpdated(Huddle {
         id: HuddleId(Arc::from("H1")),
         conversation: cid("D1"),
         participants: vec![uid("u1"), uid("u2")].into(),
@@ -230,7 +230,7 @@ async fn answered_elsewhere_stops_everything(cx: &mut TestAppContext) {
 async fn caller_cancelling_stops_without_missed(cx: &mut TestAppContext) {
     let f = setup(cx, EN);
     ring(&f, cx);
-    f.provider.push(ProviderEvent::HuddleRingCancelled {
+    f.provider.push(ProviderEvent::LiveCallRingCancelled {
         conversation: cid("D1"),
     });
     cx.run_until_parked();

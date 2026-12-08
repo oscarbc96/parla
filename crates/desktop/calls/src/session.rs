@@ -91,7 +91,7 @@ pub enum CallInput {
     Leave,
     ToggleMute,
     Show,
-    HuddleEnded(CallKey),
+    LiveCallEnded(CallKey),
 }
 
 #[derive(Debug)]
@@ -198,7 +198,7 @@ pub fn step(s: &mut CallState, input: CallInput, settings: &CallSettings) -> Vec
             }
         }
         CallInput::Leave => leave(s, &mut fx),
-        CallInput::HuddleEnded(key) => {
+        CallInput::LiveCallEnded(key) => {
             if s.key.as_ref() == Some(&key) {
                 s.provider_ended = true;
                 leave(s, &mut fx);

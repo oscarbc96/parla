@@ -157,7 +157,7 @@ impl RingtonePlayer for Silent {
 
 fn caps() -> Capabilities {
     Capabilities {
-        huddles: true,
+        live_calls: true,
         call_surface: true,
         ..Default::default()
     }
@@ -230,7 +230,7 @@ pub fn rig(cx: &mut TestAppContext) -> Rig {
     provider.add_conversation(dm);
     provider.add_member(member("u1", "Me"));
     provider.add_member(member("u2", "Ada"));
-    provider.set_huddles(vec![huddle()]);
+    provider.set_live_calls(vec![huddle()]);
     Rig {
         _dir: dir,
         fake,

@@ -35,7 +35,7 @@ fn first_call(rt: &domain::RichText) -> &CallCard {
 fn huddle_thread_message_has_card_first() {
     let rt = msg("huddle_thread_live.json");
     let c = first_call(&rt);
-    assert_eq!(c.kind, CallKind::Huddle);
+    assert_eq!(c.kind, CallKind::Live);
     assert_eq!(c.started, Some(1794526177));
     assert_eq!(c.ended, None);
     assert_eq!(

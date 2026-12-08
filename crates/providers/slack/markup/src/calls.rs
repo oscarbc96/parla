@@ -45,7 +45,7 @@ pub fn huddle_card(room: &Value) -> Option<CallCard> {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     Some(CallCard {
-        kind: CallKind::Huddle,
+        kind: CallKind::Live,
         title: str_of(room, "name").map(Into::into),
         join_url: str_of(room, "huddle_link")
             .filter(|_| !ended)
