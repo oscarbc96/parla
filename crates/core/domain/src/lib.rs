@@ -17,11 +17,11 @@ mod dnd_logic;
 mod ext;
 mod files;
 mod flight;
-mod huddle;
-mod huddles_logic;
 mod ids;
 mod jump;
 mod lean;
+mod live_call;
+mod live_calls_logic;
 mod mark_read_queue;
 mod members_logic;
 mod message_events;
@@ -90,9 +90,11 @@ pub use ext::ProviderExt;
 pub use files::{
     FileKind, FileRef, Rendition, Upload, UploadSource, VideoInfo, tombstone as tombstone_file,
 };
-pub use huddle::{Huddle, HuddleId, HuddleWebinar};
-pub use huddles_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
+pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
+// TODO(live-call): remove with the alias cleanup
+pub use live_call::{LiveCall as Huddle, LiveCallId as HuddleId, LiveCallWebinar as HuddleWebinar};
+pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use mark_read_queue::MarkReadQueue;
 #[cfg(feature = "test-support")]
 pub use members_logic::MAX_BATCH as MEMBER_LOOKUP_BATCH;

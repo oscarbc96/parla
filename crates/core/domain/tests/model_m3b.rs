@@ -1,11 +1,11 @@
-//! M3 model part 2: huddles, call cards, saved items, accounts, composed text.
+//! M3 model part 2: live calls, call cards, saved items, accounts, composed text.
 
 use std::sync::Arc;
 
 use domain::test_support::{Call, FakeFactory, FakeProvider, cid, conv, mid, msg, ts, uid};
 use domain::{
     AccountInfo, Block, BookmarkId, CallCard, CallKind, Capabilities, ChatProvider, ComposedSpan,
-    ComposedText, ContentEncoder, EmojiRef, Huddle, HuddleId, InboxThread, Inline, Page,
+    ComposedText, ContentEncoder, EmojiRef, InboxThread, Inline, LiveCall, LiveCallId, Page,
     PlainEncoder, ProviderError, ProviderFactory, RichText, SavedItem,
 };
 use futures::executor::block_on;
@@ -106,16 +106,16 @@ fn all_caps() -> Capabilities {
 }
 
 #[test]
-fn fake_scripts_huddles_and_pins() {
-    block_on(fake_scripts_huddles_and_pins_async());
+fn fake_scripts_live_calls_and_pins() {
+    block_on(fake_scripts_live_calls_and_pins_async());
 }
 
-async fn fake_scripts_huddles_and_pins_async() {
+async fn fake_scripts_live_calls_and_pins_async() {
     let p = FakeProvider::new("W1", uid("U1")).with_capabilities(all_caps());
     p.add_conversation(conv("C1", "general"));
     p.add_message(msg("C1", "1.000001", "a"));
-    let h = Huddle {
-        id: HuddleId(Arc::from("H1")),
+    let h = LiveCall {
+        id: LiveCallId(Arc::from("H1")),
         conversation: cid("C1"),
         participants: Arc::from([uid("U2")]),
         started: 100,
@@ -192,7 +192,7 @@ async fn m3b_unsupported_async() {
 }
 
 #[test]
-fn urls_default_none_and_fake_gives_one_with_huddles() {
+fn urls_default_none_and_fake_gives_one_with_live_calls() {
     let p = FakeProvider::new("W1", uid("U1")).with_capabilities(all_caps());
     assert!(p.huddle_url(&cid("C1")).unwrap().contains("C1"));
     assert!(p.app_url(&cid("C1")).is_some());

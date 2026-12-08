@@ -13,8 +13,8 @@ use crate::caps::Capabilities;
 use crate::compose::{ContentEncoder, PlainEncoder};
 use crate::content::{ContentParser, ExtCodec};
 use crate::files::Upload;
-use crate::huddle::{Huddle, HuddleId};
 use crate::ids::{ClientMsgId, ConversationId, MessageId, MessageTs, RemoteUrl, UserId};
+use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::{
     Bootstrap, Conversation, HistoryPage, Member, Message, ProviderError, ProviderEvent,
 };
@@ -307,13 +307,13 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
-    fn huddles(&self) -> BoxFuture<'_, Result<Vec<Huddle>, ProviderError>> {
+    fn huddles(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {
         unsupported()
     }
     fn decline_huddle(
         &self,
         _c: &ConversationId,
-        _id: &HuddleId,
+        _id: &LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
@@ -498,7 +498,7 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
-    /// Where the provider's huddle for `c` can be joined in a browser.
+    /// Where the provider's live call for `c` can be joined in a browser.
     fn huddle_url(&self, _c: &ConversationId) -> Option<String> {
         None
     }
@@ -506,7 +506,7 @@ pub trait ChatProvider: Send + Sync + 'static {
     fn app_url(&self, _c: &ConversationId) -> Option<String> {
         None
     }
-    /// What the call window needs to open the huddle for `c`.
+    /// What the call window needs to open the live call for `c`.
     fn call_surface(
         &self,
         _c: &ConversationId,
@@ -664,7 +664,7 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<String, ProviderError>> {
         unsupported()
     }
-    /// Tells the provider we left the huddle for `c` (default: nothing to do).
+    /// Tells the provider we left the live call for `c` (default: nothing to do).
     fn leave_huddle(&self, _c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         Box::pin(std::future::ready(Ok(())))
     }

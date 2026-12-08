@@ -7,11 +7,11 @@ use settings::WorkspaceKey;
 use crate::caps::Capabilities;
 use crate::collections::CollectionsBook;
 use crate::dnd_logic::NotifyBook;
-use crate::huddle::Huddle;
-use crate::huddles_logic::{HuddleLoad, Ring, RingClock};
 use crate::ids::ClientMsgId;
 use crate::ids::{ConversationId, UserId};
 use crate::ids::{MessageId, MessageTs};
+use crate::live_call::LiveCall;
+use crate::live_calls_logic::{LiveCallLoad, Ring, RingClock};
 use crate::model::{Conversation, Member, Message};
 use crate::outbox::OutboxItem;
 use crate::people::{ConversationPrefs, DndStatus, PresenceSetting, Profile};
@@ -137,9 +137,9 @@ pub struct WorkspaceState {
     pub presence_watch: BTreeSet<UserId>,
     /// Whether each watched person is active; absent while unknown.
     pub presence: HashMap<UserId, bool>,
-    /// Live huddle per conversation.
-    pub huddles: HashMap<ConversationId, Huddle>,
-    /// Users currently in any huddle.
+    /// Live live call per conversation.
+    pub huddles: HashMap<ConversationId, LiveCall>,
+    /// Users currently in any live call.
     pub in_huddle: HashSet<UserId>,
     /// The ring being shown, if any.
     pub ring: Option<Ring>,
@@ -147,12 +147,12 @@ pub struct WorkspaceState {
     pub ring_enabled: bool,
     /// Unix seconds, from `Input::Clock`.
     pub now_unix: i64,
-    /// False after a reconnect until the huddle list reloads or 5 s pass.
+    /// False after a reconnect until the live call list reloads or 5 s pass.
     pub ring_armed: bool,
     pub(crate) now_mono: Option<Instant>,
     pub(crate) ring_clock: RingClock,
-    /// Huddle list loads in flight and the live updates that overtook them.
-    pub(crate) huddle_load: HuddleLoad,
+    /// LiveCall list loads in flight and the live updates that overtook them.
+    pub(crate) live_call_load: LiveCallLoad,
     /// Who is typing where, and the outbound typing throttle.
     pub(crate) typing: crate::typing::TypingBook,
     /// What the provider supports, so the reducer can gate reads.
@@ -288,7 +288,7 @@ impl WorkspaceState {
                 arm_at: None,
                 dismissed: Vec::new(),
             },
-            huddle_load: HuddleLoad::default(),
+            live_call_load: LiveCallLoad::default(),
             typing: Default::default(),
             caps: Capabilities::default(),
             collections: CollectionsBook::default(),

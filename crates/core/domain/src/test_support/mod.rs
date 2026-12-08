@@ -17,8 +17,8 @@ use futures::stream::BoxStream;
 use settings::{ProviderId, WorkspaceKey};
 
 use crate::{
-    AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, Huddle, HuddleId, InboxThread,
-    MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin, RelayTransport,
+    AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, InboxThread, LiveCall,
+    LiveCallId, MediaCapability, NativeCallJoin, Pin, PlainEncoder, RelayCallJoin, RelayTransport,
     RelayTransportKind, SavedItem, SecretText,
 };
 use crate::{
@@ -265,7 +265,7 @@ pub enum Call {
     },
     DeclineHuddle {
         conversation: ConversationId,
-        id: HuddleId,
+        id: LiveCallId,
     },
     CallSurface(ConversationId),
     NativeCallJoin(ConversationId),
@@ -438,7 +438,7 @@ struct Inner {
     dnd: DndStatus,
     dnd_users: HashMap<UserId, DndStatus>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
-    huddles: Vec<Huddle>,
+    huddles: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
     /// The attendee list's pages, from the first (`call_attendees`).
@@ -711,7 +711,7 @@ impl FakeProvider {
         self.lock().dnd = d;
     }
 
-    pub fn set_huddles(&self, all: Vec<Huddle>) {
+    pub fn set_huddles(&self, all: Vec<LiveCall>) {
         self.lock().huddles = all;
     }
 
@@ -1752,14 +1752,14 @@ impl ChatProvider for FakeProvider {
         })
     }
 
-    fn huddles(&self) -> BoxFuture<'_, Result<Vec<Huddle>, ProviderError>> {
+    fn huddles(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {
         self.m3(self.caps.huddles, Op::Huddles, |g| g.huddles.clone())
     }
 
     fn decline_huddle(
         &self,
         c: &ConversationId,
-        id: &HuddleId,
+        id: &LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (conversation, id) = (c.clone(), id.clone());
         self.m3(self.caps.huddles, Op::DeclineHuddle, move |g| {

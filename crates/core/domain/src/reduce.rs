@@ -7,9 +7,9 @@ use web_time::Instant;
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::collections;
 use crate::dnd_logic;
-use crate::huddles_logic;
-use crate::huddles_logic::RingEnd;
 use crate::ids::{ClientMsgId, ConversationId, MessageId, MessageTs, UserId};
+use crate::live_calls_logic;
+use crate::live_calls_logic::RingEnd;
 use crate::message_events;
 use crate::model::{
     Bootstrap, DeliveryState, HistoryPage, Message, PersistOp, ProviderError, ProviderEvent,
@@ -360,7 +360,7 @@ pub enum Input {
     },
     /// From `calls.ring`, on start and on settings change.
     SetRingEnabled(bool),
-    /// Join the huddle of a conversation (also ends its ring).
+    /// Join the live call of a conversation (also ends its ring).
     JoinHuddle(ConversationId),
     /// Decline the active ring.
     DeclineRing,
@@ -411,7 +411,7 @@ pub enum Changed {
     Profile(crate::ids::UserId),
     /// Someone on screen became active or away, or the watched set changed.
     Presence,
-    /// Active huddles or `in_huddle` changed.
+    /// Active live calls or `in_huddle` changed.
     Huddles,
     /// `WorkspaceState::ring` changed.
     Ring,
@@ -509,15 +509,15 @@ pub enum Effect {
     WakeAt(Option<i64>),
     /// Raise the desktop alert of a due local reminder (already marked fired).
     ReminderDue(crate::reminder::Reminder),
-    /// Show and sound a huddle ring. The shell arms one one-shot deadline
+    /// Show and sound a live call ring. The shell arms one one-shot deadline
     /// at `since + RING_TIMEOUT` (answered by `Input::RingTimeout`) and
     /// cancels it on `StopRing`.
-    StartRing(huddles_logic::Ring),
+    StartRing(live_calls_logic::Ring),
     StopRing {
         conversation: ConversationId,
         reason: RingEnd,
     },
-    /// Open the huddle per `calls.join_with`.
+    /// Open the live call per `calls.join_with`.
     OpenHuddle {
         conversation: ConversationId,
     },
@@ -925,11 +925,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             crate::thread_follow::call_finished(state, &call, &result, &mut fx);
             reminders_logic::call_finished(state, call, result, &mut fx);
         }
-        Input::Clock { unix, mono } => huddles_logic::clock(state, unix, mono),
-        Input::SetRingEnabled(on) => huddles_logic::set_ring_enabled(state, on, &mut fx),
-        Input::JoinHuddle(c) => huddles_logic::join(state, c, &mut fx),
-        Input::DeclineRing => huddles_logic::decline(state, &mut fx),
-        Input::RingTimeout { now } => huddles_logic::timeout(state, now, &mut fx),
+        Input::Clock { unix, mono } => live_calls_logic::clock(state, unix, mono),
+        Input::SetRingEnabled(on) => live_calls_logic::set_ring_enabled(state, on, &mut fx),
+        Input::JoinHuddle(c) => live_calls_logic::join(state, c, &mut fx),
+        Input::DeclineRing => live_calls_logic::decline(state, &mut fx),
+        Input::RingTimeout { now } => live_calls_logic::timeout(state, now, &mut fx),
         Input::Typed {
             conversation,
             thread,
@@ -952,7 +952,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 }
                 _ => {}
             }
-            huddles_logic::handle_loaded(state, &r, &mut fx);
+            live_calls_logic::handle_loaded(state, &r, &mut fx);
             if matches!(
                 &r,
                 Ok(Loaded::Dnd(_) | Loaded::DndUsers(_) | Loaded::NotifyPrefs(_))
@@ -1058,7 +1058,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
         Input::Delete(id) => fx.push(Effect::CallDelete { id }),
     }
-    huddles_logic::dnd_check(state, &mut fx);
+    live_calls_logic::dnd_check(state, &mut fx);
     crate::members_logic::scan(state, &mut fx);
     fx
 }
@@ -1324,7 +1324,7 @@ fn forget_deleted(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect
 fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) {
     match e {
         ProviderEvent::Connected { reconnect } => {
-            huddles_logic::connected(state, reconnect, fx);
+            live_calls_logic::connected(state, reconnect, fx);
             state.connection = Connection::Online;
             fx.push(Effect::Changed(Changed::Connection));
             outbox_logic::flush(state, fx);
@@ -1479,20 +1479,20 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::ThreadInboxChanged => collections::inbox_event(state, fx),
         ProviderEvent::ThreadMentionCounts(by) => unread::thread_mention_counts(state, by, fx),
         ProviderEvent::ProfileChanged(u) => profiles::changed(state, u, fx),
-        ProviderEvent::HuddleUpdated(h) => huddles_logic::updated(state, h, fx),
+        ProviderEvent::HuddleUpdated(h) => live_calls_logic::updated(state, h, fx),
         ProviderEvent::HuddleEnded {
             conversation, id, ..
-        } => huddles_logic::ended(state, &conversation, &id, fx),
+        } => live_calls_logic::ended(state, &conversation, &id, fx),
         ProviderEvent::HuddleRing {
             conversation,
             huddle,
             from,
-        } => huddles_logic::ring(state, conversation, huddle, from, fx),
+        } => live_calls_logic::ring(state, conversation, huddle, from, fx),
         ProviderEvent::HuddleRingCancelled { conversation } => {
-            huddles_logic::cancelled(state, &conversation, fx)
+            live_calls_logic::cancelled(state, &conversation, fx)
         }
         ProviderEvent::InHuddle { user, active } => {
-            huddles_logic::in_huddle(state, user, active, fx)
+            live_calls_logic::in_huddle(state, user, active, fx)
         }
         ProviderEvent::PinChanged { id, pinned } => collections::pin_event(state, id, pinned, fx),
         ProviderEvent::BookmarksChanged(c) => collections::bookmarks_event(state, c, fx),
