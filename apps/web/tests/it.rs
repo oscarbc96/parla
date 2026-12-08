@@ -16,5 +16,6 @@ mod shell;
 mod store;
 mod support;
 mod switcher;
+mod threads;
 mod view;
 mod web_settings;

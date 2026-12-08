@@ -22,6 +22,8 @@ impl Shell {
             self.restore_late_draft(cx);
             return;
         }
+        // The thread belongs to the conversation that is leaving.
+        self.drop_thread(cx);
         // The dialog and the editor belong to the pane that is leaving.
         self.close_delete(false, window, cx);
         if let Some(old) = &self.pane {

@@ -1486,3 +1486,48 @@ fn without_the_guest_capability_a_webinar_has_no_guest_link(cx: &mut TestAppCont
     assert_eq!(guest_calls(&rig), 0);
     assert!(cx.debug_bounds("call-bar-guest-link-status").is_none());
 }
+
+#[gpui::test]
+fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestAppContext) {
+    let c = Capabilities {
+        huddles: true,
+        relay_calls: true,
+        call_e2ee: true,
+        ..crate::threads::caps(true, false)
+    };
+    let port = std::rc::Rc::new(crate::threads::QuietPort::default());
+    let (r, cx) = crate::threads::rig_full(cx, c, None, Some(port.clone()));
+    r.fake
+        .push_event(ProviderEvent::HuddleUpdated(domain::Huddle {
+            id: domain::HuddleId("h1".into()),
+            conversation: cid("c1"),
+            participants: vec![uid("u2")].into(),
+            started: 0,
+            created_by: Some(uid("u2")),
+            is_dm: false,
+            webinar: None,
+        }));
+    cx.run_until_parked();
+    r.session.update(cx, |s, cx| s.join(cid("c1"), cx));
+    cx.run_until_parked();
+    let reporter = port.reporter.borrow().clone().expect("bound");
+    let call = port.call.get().expect("a join");
+    cx.update(|_, cx| reporter.report(call, parla_web::CallReport::Connected, cx));
+    cx.run_until_parked();
+    crate::threads::open_thread(&r, cx);
+    crate::threads::redraw(cx, 360.);
+    assert!(
+        cx.debug_bounds("main-timeline").is_none(),
+        "timeline hidden"
+    );
+    assert!(
+        cx.debug_bounds("main-composer").is_none(),
+        "composer hidden"
+    );
+    assert!(cx.debug_bounds("thread-title").is_some(), "thread drawn");
+    assert!(
+        cx.debug_bounds("call-bar-title").is_some(),
+        "call bar drawn"
+    );
+    assert!(cx.debug_bounds("huddle-bar").is_some(), "huddle bar drawn");
+}

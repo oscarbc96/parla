@@ -35,7 +35,7 @@ pub use callback::Callback;
 pub use config::{BootConfig, BootError, Mode};
 pub use root::{Resume, RootEvent, Started, Starter, WebRoot};
 pub use route::Route;
-pub use session::{SessionEvent, WebSession};
+pub use session::{SessionEvent, THREAD_DRAFTS_MAX, WebSession};
 pub use settings_panel::{SettingsPanel, SettingsPanelEvent};
 pub use shell::{Shell, ShellEvent};
 

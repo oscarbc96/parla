@@ -6,7 +6,7 @@ description: "Usa Parla en el navegador, servido por tu Parla Server en /app/. E
 La app web es Parla en una pestaña del navegador. Usa las mismas pantallas,
 temas y traducciones que la app de escritorio, dibujadas en un lienzo con WebGPU
 (o WebGL2 si falta WebGPU). Es una **vista previa**: puedes iniciar sesión, leer tus canales y enviar
-mensajes. Los hilos, los archivos y la búsqueda aún no están en el navegador; las llamadas funcionan de forma básica (abajo).
+mensajes. Los archivos y la búsqueda aún no están en el navegador; las llamadas funcionan de forma básica (abajo).
 
 ## Ábrela
 
@@ -70,6 +70,22 @@ quitarla. Elegir cualquier emoji aún no está en el navegador. Si el servidor
 rechaza una edición o una eliminación, un aviso lo dice y el mensaje se queda
 como estaba; una reacción que rechaza se deshace. Editar y Eliminar solo
 aparecen donde el servidor los permite.
+
+## Hilos
+
+Donde el servidor tiene hilos, un mensaje con respuestas muestra su número de
+respuestas; selecciónalo y el hilo se abre junto a la conversación, con el
+primer mensaje y las respuestas, y su propio cuadro de mensaje. En un mensaje
+sin respuestas, elige **Responder en el hilo** en su menú. Escribe una
+respuesta y pulsa Intro. Si no se pueden cargar las respuestas, el panel lo
+dice y ofrece **Reintentar**. Donde el servidor permite seguir hilos, la
+campana de la cabecera del hilo lo sigue o deja de seguirlo. Cierra el hilo con
+su botón de cerrar o con Escape, y el teclado vuelve al cuadro de mensaje de
+la conversación. Cambiar de conversación lo cierra. Una respuesta que no has enviado se
+conserva en memoria para los últimos 8 hilos y vuelve al cuadro de mensaje
+cuando abres ese hilo de nuevo; al recargar la página o cerrar sesión se pierde. En una ventana estrecha, el hilo ocupa el lugar
+de la conversación. Abrir un hilo en su propia
+ventana no está en el navegador.
 
 ## Llamadas
 
