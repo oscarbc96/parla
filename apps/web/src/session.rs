@@ -6,6 +6,7 @@
 
 mod calls;
 mod composer;
+mod direct;
 mod effects;
 mod huddles;
 mod message_actions;
@@ -104,6 +105,9 @@ pub struct WebSession {
     typing_wake: timers::TypingWake,
     /// The conversation list moved: the people on screen are looked at again.
     people_dirty: bool,
+    /// The person whose direct message the switcher asked for, until the
+    /// provider answers; the conversation opens when it does.
+    pending_direct: Option<UserId>,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -112,6 +116,7 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
     Capabilities {
         edit: p.edit,
         delete: p.delete,
+        open_direct: p.open_direct,
         presence: p.presence,
         presence_watch: p.presence_watch,
         typing: p.typing,
@@ -210,6 +215,7 @@ impl WebSession {
             mark_read: domain::MarkReadQueue::default(),
             typing_wake: timers::TypingWake::default(),
             people_dirty: false,
+            pending_direct: None,
         };
         this.bootstrap(cx);
         let mut events = this.provider.events();
@@ -230,6 +236,9 @@ impl WebSession {
                             let ended = matches!(ev, ProviderEvent::SessionExpired);
                             if ended {
                                 cx.emit(SessionEvent::Ended);
+                            }
+                            if matches!(ev, ProviderEvent::Disconnected) {
+                                s.forget_direct(cx);
                             }
                             s.apply_input(Input::Provider(ev), cx);
                             if again {
@@ -265,6 +274,7 @@ impl WebSession {
                 }
                 Err(e) => {
                     log::warn!("bootstrap failed: {e}");
+                    s.forget_direct(cx);
                     s.apply(Input::Provider(ProviderEvent::Disconnected), cx);
                 }
             })
@@ -305,6 +315,8 @@ impl WebSession {
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.selected = Some(c.clone());
         self.people_dirty = true;
+        // Going somewhere cancels a direct message still on its way.
+        self.pending_direct = None;
         self.apply(Input::Open(c.clone()), cx);
         cx.emit(SessionEvent::Opened(c));
         cx.notify();
@@ -312,7 +324,10 @@ impl WebSession {
 
     /// Leaves the open conversation.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        if self.selected.take().is_some() {
+        // Leaving cancels a direct message still on its way, as opening does.
+        let waiting = self.pending_direct.take().is_some();
+        let was_open = self.selected.take().is_some();
+        if was_open {
             // Nothing is on screen: nothing is read, and its peer is no
             // longer one of the people shown.
             self.people_dirty = true;
@@ -324,6 +339,8 @@ impl WebSession {
                 },
                 cx,
             );
+        }
+        if was_open || waiting {
             cx.notify();
         }
     }

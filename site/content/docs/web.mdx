@@ -120,3 +120,16 @@ mise run web:serve
 This builds the app into `apps/web/dist` and starts Parla Server with test
 accounts on `127.0.0.1:8085`. Open `http://127.0.0.1:8085/app/`. Set
 `PARLA_SERVER_ADDR` to use another port.
+
+## Jump to a conversation or a person
+
+Press **Cmd+K** (**Ctrl+K** on other systems), or select the search field at
+the top of the channel list, to open the quick switcher. Type to filter your
+channels, groups, direct messages and people; Up and Down move, Enter opens the
+choice and Escape closes it with the cursor back in the message box. What you
+opened lately comes first. The address follows what you open. Choosing a person
+you have no direct message with starts one, and it opens when the server
+answers; if it refuses, a note says so and you stay where you were. People
+without a direct message are listed only where the server can start one. Some
+browsers keep Ctrl+K for themselves; the search field at the top of the channel
+list opens the same switcher.

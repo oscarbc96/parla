@@ -13,5 +13,6 @@ mod session;
 mod settings_panel;
 mod shell;
 mod support;
+mod switcher;
 mod view;
 mod web_settings;

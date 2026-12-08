@@ -75,6 +75,7 @@ impl WebSession {
                 })
                 .detach();
             }
+            Effect::Call(domain::ProviderCall::OpenDirect(u)) => self.run_open_direct(u, cx),
             Effect::StopRing { .. } => self.ring_timer = None,
             Effect::Load(domain::Load::Huddles) => {
                 let p = self.provider.clone();
