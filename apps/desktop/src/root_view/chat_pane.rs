@@ -1,5 +1,5 @@
 //! A conversation's timeline and composer, built the same in the main window
-//! and in a pop-out: the bookmarks and huddle bars when the provider has them,
+//! and in a pop-out: the bookmarks and live_call bars when the provider has them,
 //! and the subscriptions both windows need.
 
 use components::inline_editor::{InlineEditEvent, InlineEditor};
@@ -17,7 +17,7 @@ use crate::session::WorkspaceSession;
 pub(crate) struct ChatPane {
     pub conversation: ConversationId,
     pub bookmarks: Option<Entity<BookmarksBar<WorkspaceSession>>>,
-    pub huddle: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
+    pub live_call: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
     pub timeline: Entity<Timeline<WorkspaceSession>>,
     pub composer: Entity<Composer<WorkspaceSession>>,
     pub subs: Vec<Subscription>,
@@ -64,7 +64,7 @@ impl ChatPane {
             .caps
             .bookmarks
             .then(|| cx.new(|cx| BookmarksBar::new(session.clone(), conversation.clone(), cx)));
-        let huddle = session.read(cx).state().caps.live_calls.then(|| {
+        let live_call = session.read(cx).state().caps.live_calls.then(|| {
             cx.new(|cx| components::LiveCallBar::new(session.clone(), conversation.clone(), cx))
         });
         let mut subs = Vec::new();
@@ -127,7 +127,7 @@ impl ChatPane {
         ChatPane {
             conversation,
             bookmarks,
-            huddle,
+            live_call,
             timeline,
             composer,
             subs,

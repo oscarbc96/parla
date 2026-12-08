@@ -94,7 +94,7 @@ pub enum CallReport {
     Video(Vec<VideoTile>),
     /// The in-page call cannot run here (the module did not load, or the
     /// browser lacks what it needs): the session tries the provider's own
-    /// huddle page before it fails.
+    /// live_call page before it fails.
     Unavailable,
     /// The call could not start or broke. The text is for the port's own
     /// logs; the session shows a fixed message.

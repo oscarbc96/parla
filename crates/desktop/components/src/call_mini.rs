@@ -474,7 +474,7 @@ pub fn call_window_wide(window: &Window) -> bool {
     window.viewport_size().width >= metrics::LAYOUT_CALL_WINDOW_WIDTH
 }
 
-/// The call window's people count (board Huddle header, "4 in huddle"),
+/// The call window's people count (board LiveCall header, "4 in huddle"),
 /// shown left of the header's tools; `None` until the call reports anyone.
 pub fn call_window_people(count: u32, cx: &App) -> Option<gpui::Div> {
     (count > 0).then(|| {

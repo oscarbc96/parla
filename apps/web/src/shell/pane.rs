@@ -9,8 +9,8 @@ pub(super) struct Pane {
     pub(super) shown_draft: bool,
     pub(super) timeline: Entity<Timeline<WebSession>>,
     pub(super) composer: Entity<Composer<WebSession>>,
-    /// Draws nothing where the conversation has no live huddle.
-    pub(super) huddles: Option<Entity<LiveCallBar<WebSession>>>,
+    /// Draws nothing where the conversation has no live live_call.
+    pub(super) live_calls: Option<Entity<LiveCallBar<WebSession>>>,
     pub(super) _subs: Vec<Subscription>,
 }
 
@@ -94,7 +94,7 @@ impl Shell {
             true
         });
         // Without a call port there is nothing to join: no bar, no timer.
-        let huddles = session
+        let live_calls = session
             .read(cx)
             .has_port()
             .then(|| cx.new(|cx| LiveCallBar::new(session.clone(), c.clone(), cx)));
@@ -129,7 +129,7 @@ impl Shell {
             shown_draft,
             timeline,
             composer,
-            huddles,
+            live_calls,
             _subs: subs,
         });
         // The switcher's restore point was the old composer.

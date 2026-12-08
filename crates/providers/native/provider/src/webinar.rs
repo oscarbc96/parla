@@ -319,12 +319,12 @@ pub struct GuestLinkBody {
     pub lobby: bool,
 }
 
-/// What a call object adds for a huddle: the webinar's numbers, `None` for
+/// What a call object adds for a live_call: the webinar's numbers, `None` for
 /// a meeting.
-pub fn huddle_webinar(k: &CallKind) -> Option<domain::HuddleWebinar> {
+pub fn live_call_webinar(k: &CallKind) -> Option<domain::LiveCallWebinar> {
     k.is_webinar().then(|| {
         let w = k.webinar.clone().unwrap_or_default();
-        domain::HuddleWebinar {
+        domain::LiveCallWebinar {
             attendees: w.attendees,
             hands: w.hands,
             qa: w.qa,
@@ -467,8 +467,8 @@ mod tests {
             r#"{"type":"call_updated","seq":3,"call":{"id":"c1","conversation":"C1","kind":"webinar","webinar":{"roles":{"u1":"host"},"attendees":12,"hands":2,"qa":true}}}"#,
         );
         assert_eq!(
-            huddle_webinar(&k),
-            Some(domain::HuddleWebinar {
+            live_call_webinar(&k),
+            Some(domain::LiveCallWebinar {
                 attendees: 12,
                 hands: 2,
                 qa: true,
@@ -476,8 +476,8 @@ mod tests {
             })
         );
         let k = frame_call_kind(r#"{"type":"call_updated","call":{"id":"c1","kind":"meeting"}}"#);
-        assert_eq!(huddle_webinar(&k), None);
-        assert_eq!(huddle_webinar(&frame_call_kind("not json")), None);
+        assert_eq!(live_call_webinar(&k), None);
+        assert_eq!(live_call_webinar(&frame_call_kind("not json")), None);
     }
 
     #[test]

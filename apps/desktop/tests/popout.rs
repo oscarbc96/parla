@@ -1227,11 +1227,11 @@ fn tiny_png() -> Vec<u8> {
     out
 }
 
-/// Where no huddle runs, no "Start huddle" row sits above the timeline: the
-/// main window starts one from the header's Huddle button, and a pop-out (which
-/// has no conversation header) from the Huddle button in its top strip.
+/// Where no live_call runs, no "Start huddle" row sits above the timeline: the
+/// main window starts one from the header's LiveCall button, and a pop-out (which
+/// has no conversation header) from the LiveCall button in its top strip.
 #[gpui::test]
-async fn start_huddle_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) {
+async fn start_live_call_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) {
     let p = Arc::new(
         domain::test_support::FakeProvider::new("w1", domain::test_support::uid("u1"))
             .with_capabilities(domain::Capabilities {

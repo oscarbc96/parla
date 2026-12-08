@@ -1,9 +1,9 @@
-//! What the huddle bar reads.
+//! What the live_call bar reads.
 
 use super::*;
 
 impl components::LiveCallSource for WebSession {
-    fn live_call(&self, c: &ConversationId) -> Option<&domain::Huddle> {
+    fn live_call(&self, c: &ConversationId) -> Option<&domain::LiveCall> {
         self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {

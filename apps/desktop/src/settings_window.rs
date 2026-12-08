@@ -414,7 +414,7 @@ pub enum NotificationsChange {
     /// `None` turns quiet hours off (`null` in the file).
     QuietHours(Option<QuietHours>),
     ShowPreview(bool),
-    HuddleRing(bool),
+    LiveCallRing(bool),
 }
 
 impl NotificationsChange {
@@ -425,7 +425,7 @@ impl NotificationsChange {
             Self::Sound(_) => &["notifications", "sound"],
             Self::QuietHours(_) => &["notifications", "quiet_hours"],
             Self::ShowPreview(_) => &["notifications", "show_preview"],
-            Self::HuddleRing(_) => &["calls", "ring"],
+            Self::LiveCallRing(_) => &["calls", "ring"],
         }
     }
 
@@ -436,7 +436,7 @@ impl NotificationsChange {
             Self::Sound(v) => json_text(v),
             Self::QuietHours(v) => json_text(v),
             Self::ShowPreview(v) => json_text(v),
-            Self::HuddleRing(v) => json_text(v),
+            Self::LiveCallRing(v) => json_text(v),
         }
     }
 
@@ -514,7 +514,7 @@ pub struct NotificationsModel {
     pub sound_on: bool,
     pub quiet_hours: Option<QuietHours>,
     pub show_preview: bool,
-    pub huddle_ring: bool,
+    pub live_call_ring: bool,
 }
 
 impl NotificationsModel {
@@ -525,7 +525,7 @@ impl NotificationsModel {
             sound_on: s.notifications.sound != SOUND_OFF,
             quiet_hours: s.notifications.quiet_hours.clone(),
             show_preview: s.notifications.show_preview,
-            huddle_ring: s.calls.ring,
+            live_call_ring: s.calls.ring,
         }
     }
 
@@ -637,7 +637,7 @@ pub struct SettingsView {
     code_font_open: bool,
     /// The Calls page's microphone or speaker select is open.
     pub(crate) device_open: Option<calls_page::DeviceSide>,
-    /// The Notifications page's huddle ringtone select is open.
+    /// The Notifications page's live_call ringtone select is open.
     ringtone_open: bool,
     /// The overrides table's open pill menu, if any.
     override_menu: Option<notify_overrides::OverrideMenu>,
@@ -3110,7 +3110,7 @@ impl SettingsView {
         let ring = self.wire(
             switch(
                 "settings-huddle-ring",
-                m.huddle_ring,
+                m.live_call_ring,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
             )
@@ -3118,7 +3118,7 @@ impl SettingsView {
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).calls.ring;
-                v.apply(NotificationsChange::HuddleRing(on), cx)
+                v.apply(NotificationsChange::LiveCallRing(on), cx)
             },
         );
         // The board's row: the switch, its label, then the ringtone pill.
@@ -3181,7 +3181,7 @@ impl SettingsView {
             window,
             cx,
         );
-        let huddles_body = div()
+        let live_calls_body = div()
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
@@ -3250,7 +3250,7 @@ impl SettingsView {
                 l,
                 "settings-huddles-title",
                 "settings-huddles-desc",
-                huddles_body,
+                live_calls_body,
                 false,
                 cx,
             ))

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{ChatProvider, ConversationId, HuddleId, ProviderError, ProviderEvent};
+use domain::{ChatProvider, ConversationId, LiveCallId, ProviderError, ProviderEvent};
 use settings::{ProviderId, WorkspaceId, WorkspaceKey};
 use slack::{SlackProvider, WsOptions, map_events_as};
 use slack_api::{ClientConfig, SessionCookie, XoxcToken};
@@ -148,7 +148,7 @@ async fn decline_params_match_the_plan_and_a_failure_is_structured() {
     let (p, _ws) = provider(&server).await;
     p.decline_live_call(
         &ConversationId(Arc::from("D0000007")),
-        &HuddleId(Arc::from("R0000031")),
+        &LiveCallId(Arc::from("R0000031")),
     )
     .await
     .unwrap();
@@ -163,7 +163,7 @@ async fn decline_params_match_the_plan_and_a_failure_is_structured() {
     let e = p
         .decline_live_call(
             &ConversationId(Arc::from("D0000007")),
-            &HuddleId(Arc::from("R0000031")),
+            &LiveCallId(Arc::from("R0000031")),
         )
         .await
         .unwrap_err();
@@ -183,7 +183,7 @@ async fn decline_is_not_resent_after_a_server_error() {
     let e = p
         .decline_live_call(
             &ConversationId(Arc::from("D0000007")),
-            &HuddleId(Arc::from("R0000031")),
+            &LiveCallId(Arc::from("R0000031")),
         )
         .await
         .unwrap_err();

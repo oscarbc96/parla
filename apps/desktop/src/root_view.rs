@@ -210,8 +210,8 @@ struct Chat {
     conversation: ConversationId,
     /// The bookmarks bar under the header, when the provider has bookmarks.
     bookmarks: Option<Entity<BookmarksBar<WorkspaceSession>>>,
-    /// The huddle bar above the timeline, when the provider has huddles.
-    huddle: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
+    /// The live_call bar above the timeline, when the provider has live_calls.
+    live_call: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
     timeline: Entity<Timeline<WorkspaceSession>>,
     composer: Entity<Composer<WorkspaceSession>>,
     /// The Files tab, while it is the one shown (built on each visit, so it
@@ -2215,7 +2215,7 @@ impl RootView {
                 if let Some(b) = &chat.bookmarks {
                     b.update(cx, |b, cx| b.set_conversation(selected.clone(), cx));
                 }
-                if let Some(h) = &chat.huddle {
+                if let Some(h) = &chat.live_call {
                     h.update(cx, |h, cx| h.set_conversation(selected.clone(), cx));
                 }
                 chat.timeline
@@ -2258,7 +2258,7 @@ impl RootView {
             ready.chat = Some(Chat {
                 conversation: pane.conversation,
                 bookmarks: pane.bookmarks,
-                huddle: pane.huddle,
+                live_call: pane.live_call,
                 timeline: pane.timeline,
                 composer: pane.composer,
                 files: None,
@@ -5733,7 +5733,7 @@ impl RootView {
                                 )
                             })
                         })
-                        .children(chat.huddle.clone())
+                        .children(chat.live_call.clone())
                         .map(|col| match &chat.files {
                             Some(files) => col.child(div().flex_1().min_h_0().child(files.clone())),
                             None => col
@@ -6657,7 +6657,7 @@ fn header_actions(
     root: gpui::WeakEntity<RootView>,
 ) -> components::HeaderActions {
     let for_user = session.clone();
-    let for_huddle = session.clone();
+    let for_live_call = session.clone();
     let menu_root = root.clone();
     let details_root = root.clone();
     let members_root = root.clone();
@@ -6726,7 +6726,7 @@ fn header_actions(
         live_call: Some(std::rc::Rc::new(
             move |id: &ConversationId, _: &mut Window, cx: &mut App| {
                 let id = id.clone();
-                for_huddle.update(cx, |s, cx| {
+                for_live_call.update(cx, |s, cx| {
                     components::LiveCallSource::join_live_call(s, id, cx)
                 });
             },

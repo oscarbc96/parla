@@ -990,7 +990,7 @@ async fn reminder_notification_has_no_actions(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn missed_huddle_notification_has_no_actions(cx: &mut TestAppContext) {
+async fn missed_live_call_notification_has_no_actions(cx: &mut TestAppContext) {
     let n = notif("D1", "missed-H1", None);
     assert!(system_actions(cx, &n).is_empty());
 }

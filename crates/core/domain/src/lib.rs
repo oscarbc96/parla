@@ -92,8 +92,6 @@ pub use files::{
 };
 pub use ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
 pub use live_call::{LiveCall, LiveCallId, LiveCallWebinar};
-// TODO(live-call): remove with the alias cleanup
-pub use live_call::{LiveCall as Huddle, LiveCallId as HuddleId, LiveCallWebinar as HuddleWebinar};
 pub use live_calls_logic::{RING_TIMEOUT, Ring, RingEnd};
 pub use mark_read_queue::MarkReadQueue;
 #[cfg(feature = "test-support")]

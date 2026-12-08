@@ -395,7 +395,7 @@ pub fn video_stage_with(
                 .border_2()
                 .border_color(tokens.signal)
         });
-        // Muted (board Huddle `.mute`): a mic-off badge in the top right
+        // Muted (board LiveCall `.mute`): a mic-off badge in the top right
         // corner, on the danger colour; the tile's label says it in words.
         let muted = t.muted.then(|| {
             div()

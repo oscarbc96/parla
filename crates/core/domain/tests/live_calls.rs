@@ -443,7 +443,7 @@ fn live_update_during_reload_survives_the_stale_answer() {
 }
 
 #[test]
-fn reload_rebuilds_in_huddle_from_participants() {
+fn reload_rebuilds_in_live_call_from_participants() {
     let (mut s, _) = state();
     ev(
         &mut s,

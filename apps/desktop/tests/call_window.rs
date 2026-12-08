@@ -11,7 +11,7 @@ use calls::frames::LocalVideoState;
 use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, Participant, RemoteVideo};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
-use domain::{Capabilities, ChatProvider, Huddle, HuddleId, NativeCallJoin};
+use domain::{Capabilities, ChatProvider, LiveCall, LiveCallId, NativeCallJoin};
 use futures::channel::mpsc;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::call_manager::{
@@ -146,8 +146,8 @@ fn setup(cx: &mut TestAppContext) -> Rig {
 
 fn join(r: &Rig, cx: &mut TestAppContext) {
     r.provider
-        .push(domain::ProviderEvent::LiveCallUpdated(Huddle {
-            id: HuddleId(Arc::from("H-C1")),
+        .push(domain::ProviderEvent::LiveCallUpdated(LiveCall {
+            id: LiveCallId(Arc::from("H-C1")),
             conversation: cid("C1"),
             participants: vec![uid("u2")].into(),
             started: 0,
@@ -308,7 +308,7 @@ async fn the_call_windows_bar_is_its_control_row(cx: &mut TestAppContext) {
         })
         .expect("the call window's model during a call");
     // Larger centred controls, no title (the top strip has it) and no button
-    // to open the window it is in; the huddle's start for the elapsed time.
+    // to open the window it is in; the live_call's start for the elapsed time.
     assert!(m.in_window);
     assert!(!m.show_window);
     assert!(m.channel);
@@ -743,7 +743,7 @@ async fn a_tile_carries_the_mute_the_call_reports(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn chat_opens_the_huddles_conversation_in_the_main_window(cx: &mut TestAppContext) {
+async fn chat_opens_the_live_calls_conversation_in_the_main_window(cx: &mut TestAppContext) {
     let r = setup(cx);
     r.provider.add_conversation(conv("C2", "random"));
     cx.run_until_parked();

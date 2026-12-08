@@ -405,8 +405,8 @@ async fn bad_token_is_a_session_error_and_other_features_are_unsupported() {
     };
     let _ = id;
     // This server has no media server, so it offers no calls.
-    let huddles = alice.live_calls().await;
-    assert!(matches!(huddles, Err(ProviderError::Unsupported)));
+    let live_calls = alice.live_calls().await;
+    assert!(matches!(live_calls, Err(ProviderError::Unsupported)));
     assert!(!alice.capabilities().live_calls && !alice.capabilities().call_surface);
 }
 

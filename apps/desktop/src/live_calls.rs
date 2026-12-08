@@ -1,18 +1,18 @@
-//! Huddles on the session: joining a live huddle starts the app's own call
+//! LiveCalls on the session: joining a live live_call starts the app's own call
 //! window or native audio (the call manager), else falls back to the
 //! provider's app or the browser.
 
 use components::{FileNotice, LiveCallSource};
-use domain::{ConversationId, Huddle, Member, UserId};
+use domain::{ConversationId, LiveCall, Member, UserId};
 use gpui::{App, Context};
 use settings::JoinWith;
 
 use crate::call_manager::CallManagerHandle;
 use crate::session::WorkspaceSession;
 
-/// What joining a huddle did.
+/// What joining a live_call did.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HuddleOpen {
+pub enum LiveCallOpen {
     /// Opened in the default browser.
     Browser(String),
     /// Handed to the provider's own app through the OS.
@@ -30,22 +30,22 @@ pub enum HuddleOpen {
 /// builds the full ladder. Pure, so the choice is tested without a window.
 pub(crate) fn choose(
     join_with: JoinWith,
-    huddle_url: Option<String>,
+    live_call_url: Option<String>,
     app_url: Option<String>,
-) -> HuddleOpen {
-    match (join_with, huddle_url, app_url) {
-        (JoinWith::ProviderApp, _, Some(u)) => HuddleOpen::App(u),
+) -> LiveCallOpen {
+    match (join_with, live_call_url, app_url) {
+        (JoinWith::ProviderApp, _, Some(u)) => LiveCallOpen::App(u),
         (JoinWith::Native | JoinWith::Window | JoinWith::Browser, Some(u), _) => {
-            HuddleOpen::Browser(u)
+            LiveCallOpen::Browser(u)
         }
-        _ => HuddleOpen::Toast,
+        _ => LiveCallOpen::Toast,
     }
 }
 
 impl WorkspaceSession {
-    /// Opens the huddle of `c` per `calls.join_with`: through the call manager
+    /// Opens the live_call of `c` per `calls.join_with`: through the call manager
     /// (call window, then the fallback ladder) when the app installed one.
-    pub fn open_huddle(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> HuddleOpen {
+    pub fn open_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
         let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
         let out = match manager {
             Some(m) => {
@@ -60,19 +60,19 @@ impl WorkspaceSession {
                     self.provider.live_call_url(c),
                     self.provider.app_url(c),
                 );
-                if let HuddleOpen::Browser(u) | HuddleOpen::App(u) = &out {
+                if let LiveCallOpen::Browser(u) | LiveCallOpen::App(u) = &out {
                     cx.open_url(u);
                 }
                 out
             }
         };
-        if out == HuddleOpen::Toast {
+        if out == LiveCallOpen::Toast {
             self.call_notice(i18n::LocalizedText::new("parla", "huddle-open-in"), cx);
         }
         out
     }
 
-    /// Shows a call notice as the workspace's toast. "Open this huddle in
+    /// Shows a call notice as the workspace's toast. "Open this live_call in
     /// {provider}" gets the provider's name.
     pub(crate) fn call_notice(&mut self, text: i18n::LocalizedText, cx: &mut Context<Self>) {
         let text = if text.id.as_ref() == "huddle-open-in" {
@@ -87,18 +87,18 @@ impl WorkspaceSession {
         cx.notify();
     }
 
-    /// The workspace's huddles changed: lets the call manager end a call whose
-    /// huddle is over.
+    /// The workspace's live_calls changed: lets the call manager end a call whose
+    /// live_call is over.
     pub(crate) fn sync_call(&self, cx: &mut Context<Self>) {
         if let Some(m) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) {
             let ws = self.provider.workspace().clone();
-            m.update(cx, |m, cx| m.huddles_changed(&ws, &self.state, cx));
+            m.update(cx, |m, cx| m.live_calls_changed(&ws, &self.state, cx));
         }
     }
 }
 
 impl LiveCallSource for WorkspaceSession {
-    fn live_call(&self, c: &ConversationId) -> Option<&Huddle> {
+    fn live_call(&self, c: &ConversationId) -> Option<&LiveCall> {
         self.state.live_calls.get(c)
     }
 

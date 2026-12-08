@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use domain::test_support::{Call, FakeProvider, cid, conv, member, uid};
 use domain::{
-    Capabilities, ChatProvider, ConversationKind, DndStatus, Huddle, HuddleId, ProviderEvent,
+    Capabilities, ChatProvider, ConversationKind, DndStatus, LiveCall, LiveCallId, ProviderEvent,
     RING_TIMEOUT,
 };
 use gpui::{AppContext as _, Entity, SystemNotificationResponse, TestAppContext};
@@ -78,7 +78,7 @@ fn session(
     (provider, s)
 }
 
-fn huddle_caps() -> Capabilities {
+fn live_call_caps() -> Capabilities {
     Capabilities {
         live_calls: true,
         dnd: true,
@@ -88,7 +88,7 @@ fn huddle_caps() -> Capabilities {
 
 fn setup(cx: &mut TestAppContext, settings_json: &str) -> Fixture {
     let (dir, player) = init(cx, settings_json);
-    let (provider, session) = session(cx, "w1", huddle_caps());
+    let (provider, session) = session(cx, "w1", live_call_caps());
     Fixture {
         _dir: dir,
         player,
@@ -102,7 +102,7 @@ const EN: &str = r#"{ "locale": "en" }"#;
 fn ring_event(p: &FakeProvider, id: &str) {
     p.push(ProviderEvent::LiveCallRing {
         conversation: cid("D1"),
-        live_call: HuddleId(Arc::from(id)),
+        live_call: LiveCallId(Arc::from(id)),
         from: uid("u2"),
     });
 }
@@ -160,7 +160,7 @@ async fn decline_from_notification_sends_call(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn join_from_banner_opens_huddle(cx: &mut TestAppContext) {
+async fn join_from_banner_opens_live_call(cx: &mut TestAppContext) {
     let f = setup(cx, EN);
     ring(&f, cx);
     cx.update(Ringer::join);
@@ -176,7 +176,7 @@ async fn join_from_banner_opens_huddle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn join_from_notification_action_opens_huddle(cx: &mut TestAppContext) {
+async fn join_from_notification_action_opens_live_call(cx: &mut TestAppContext) {
     let f = setup(cx, EN);
     ring(&f, cx);
     cx.simulate_system_notification_response(SystemNotificationResponse {
@@ -210,8 +210,8 @@ async fn timeout_leaves_missed_notification(cx: &mut TestAppContext) {
 async fn answered_elsewhere_stops_everything(cx: &mut TestAppContext) {
     let f = setup(cx, EN);
     ring(&f, cx);
-    f.provider.push(ProviderEvent::LiveCallUpdated(Huddle {
-        id: HuddleId(Arc::from("H1")),
+    f.provider.push(ProviderEvent::LiveCallUpdated(LiveCall {
+        id: LiveCallId(Arc::from("H1")),
         conversation: cid("D1"),
         participants: vec![uid("u1"), uid("u2")].into(),
         started: 0,
@@ -251,7 +251,7 @@ async fn dnd_suppresses_ring(cx: &mut TestAppContext) {
     });
     let (provider, _s) = {
         let provider =
-            Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(huddle_caps()));
+            Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(live_call_caps()));
         provider.set_dnd(DndStatus {
             enabled: false,
             next_start: None,
@@ -340,8 +340,8 @@ async fn focused_conversation_plays_once(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn second_ring_is_missed_only(cx: &mut TestAppContext) {
     let (_d, player) = init(cx, EN);
-    let (p1, _s1) = session(cx, "w1", huddle_caps());
-    let (p2, _s2) = session(cx, "w2", huddle_caps());
+    let (p1, _s1) = session(cx, "w1", live_call_caps());
+    let (p2, _s2) = session(cx, "w2", live_call_caps());
     ring_event(&p1, "H1");
     cx.run_until_parked();
     ring_event(&p2, "H2");
@@ -399,7 +399,7 @@ async fn dnd_starting_mid_ring_stops_banner_and_chime(cx: &mut TestAppContext) {
         })
     };
     set_now(cx, 1_000);
-    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(huddle_caps()));
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(live_call_caps()));
     provider.set_dnd(DndStatus {
         enabled: true,
         next_start: Some(2_000),

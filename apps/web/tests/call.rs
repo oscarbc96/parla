@@ -1,4 +1,4 @@
-//! Huddles and rings in the session: the ring banner, the huddle bar and the
+//! LiveCalls and rings in the session: the ring banner, the live_call bar and the
 //! call bar, driven through a fake `CallPort`.
 
 use std::cell::RefCell;
@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use domain::test_support::{Call, FakeProvider, cid, conv, member, msg, uid};
 use domain::{
-    Capabilities, ChatProvider, ConversationKind, Huddle, HuddleId, ProviderEvent, RelayCallJoin,
+    Capabilities, ChatProvider, ConversationKind, LiveCall, LiveCallId, ProviderEvent,
+    RelayCallJoin,
 };
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use parla_web::{
@@ -57,9 +58,9 @@ impl CallPort for FakePort {
     }
 }
 
-fn huddle(c: &str) -> Huddle {
-    Huddle {
-        id: HuddleId("h1".into()),
+fn live_call(c: &str) -> LiveCall {
+    LiveCall {
+        id: LiveCallId("h1".into()),
         conversation: cid(c),
         participants: vec![uid("u2")].into(),
         started: 0,
@@ -147,10 +148,10 @@ fn rig_caps(
 
 fn ring(rig: &Rig, cx: &mut VisualTestContext) {
     rig.fake
-        .push_event(ProviderEvent::LiveCallUpdated(huddle("d1")));
+        .push_event(ProviderEvent::LiveCallUpdated(live_call("d1")));
     rig.fake.push_event(ProviderEvent::LiveCallRing {
         conversation: cid("d1"),
-        live_call: HuddleId("h1".into()),
+        live_call: LiveCallId("h1".into()),
         from: uid("u2"),
     });
     cx.run_until_parked();
@@ -173,7 +174,7 @@ fn report(rig: &Rig, cx: &mut VisualTestContext, r: CallReport) {
 
 fn live(rig: &Rig, cx: &mut VisualTestContext, c: &str) {
     rig.fake
-        .push_event(ProviderEvent::LiveCallUpdated(huddle(c)));
+        .push_event(ProviderEvent::LiveCallUpdated(live_call(c)));
     cx.run_until_parked();
 }
 
@@ -339,7 +340,7 @@ fn no_timer_while_idle(cx: &mut TestAppContext) {
     assert_eq!(bar(&rig, cx), None);
     // In a call: the bar counts seconds.
     rig.fake
-        .push_event(ProviderEvent::LiveCallUpdated(huddle("c1")));
+        .push_event(ProviderEvent::LiveCallUpdated(live_call("c1")));
     cx.run_until_parked();
     rig.session.update(cx, |s, cx| s.join(cid("c1"), cx));
     cx.run_until_parked();
@@ -373,11 +374,11 @@ fn without_a_port_nothing_of_a_call_is_drawn_or_armed(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("ring-banner").is_none());
     assert!(cx.debug_bounds("huddle-bar").is_none());
     assert!(cx.debug_bounds("huddle-join").is_none());
-    assert!(rig.shell.read_with(cx, |s, _| s.huddle_bar().is_none()));
+    assert!(rig.shell.read_with(cx, |s, _| s.live_call_bar().is_none()));
     rig.session.read_with(cx, |s, _| {
         assert_eq!(s.call_state(), CallState::Idle);
         assert!(!s.ring_timer_armed());
-        // The header's "HUDDLE LIVE" pill still reads the live huddle, as on main.
+        // The header's "HUDDLE LIVE" pill still reads the live live_call, as on main.
         assert!(s.state().live_calls.contains_key(&cid("c1")));
         assert!(s.state().ring.is_none());
     });
@@ -406,34 +407,36 @@ fn an_unanswered_ring_times_out(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_huddle_bar_and_its_timer_exist_only_with_a_port(cx: &mut TestAppContext) {
+fn the_live_call_bar_and_its_timer_exist_only_with_a_port(cx: &mut TestAppContext) {
     let (with, cx) = rig(cx, true);
     open_c1(&with, cx);
-    assert!(with.shell.read_with(cx, |s, _| s.huddle_bar().is_some()));
-    // No live huddle: nothing drawn and no timer.
+    assert!(with.shell.read_with(cx, |s, _| s.live_call_bar().is_some()));
+    // No live live_call: nothing drawn and no timer.
     assert_eq!(
-        with.shell
-            .read_with(cx, |s, cx| s.huddle_bar().map(|b| b.read(cx).timer_armed())),
+        with.shell.read_with(cx, |s, cx| s
+            .live_call_bar()
+            .map(|b| b.read(cx).timer_armed())),
         Some(false)
     );
     live(&with, cx, "c1");
     cx.run_until_parked();
     assert!(cx.debug_bounds("huddle-bar").is_some());
     assert_eq!(
-        with.shell
-            .read_with(cx, |s, cx| s.huddle_bar().map(|b| b.read(cx).timer_armed())),
+        with.shell.read_with(cx, |s, cx| s
+            .live_call_bar()
+            .map(|b| b.read(cx).timer_armed())),
         Some(true)
     );
 }
 
 #[gpui::test]
-fn a_huddle_ending_mid_call_tells_the_port_and_the_provider(cx: &mut TestAppContext) {
+fn a_live_call_ending_mid_call_tells_the_port_and_the_provider(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
     report(&rig, cx, CallReport::Connected);
     rig.fake.push_event(ProviderEvent::LiveCallEnded {
         conversation: cid("c1"),
-        id: HuddleId("h1".into()),
+        id: LiveCallId("h1".into()),
         ended: 10,
     });
     cx.run_until_parked();
@@ -443,13 +446,13 @@ fn a_huddle_ending_mid_call_tells_the_port_and_the_provider(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn another_huddle_ending_does_not_end_the_call(cx: &mut TestAppContext) {
+fn another_live_call_ending_does_not_end_the_call(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
     report(&rig, cx, CallReport::Connected);
     rig.fake.push_event(ProviderEvent::LiveCallEnded {
         conversation: cid("c1"),
-        id: HuddleId("other".into()),
+        id: LiveCallId("other".into()),
         ended: 10,
     });
     cx.run_until_parked();
@@ -494,7 +497,7 @@ fn dropping_the_session_mid_call_still_tells_the_port(cx: &mut TestAppContext) {
     let session = cx.new(|cx| WebSession::start_with_port(provider, Some(p), cx));
     cx.run_until_parked();
     fake.push_event(ProviderEvent::Connected { reconnect: false });
-    fake.push_event(ProviderEvent::LiveCallUpdated(huddle("c1")));
+    fake.push_event(ProviderEvent::LiveCallUpdated(live_call("c1")));
     cx.run_until_parked();
     session.update(cx, |s, cx| s.join(cid("c1"), cx));
     cx.run_until_parked();
@@ -506,10 +509,10 @@ fn dropping_the_session_mid_call_still_tells_the_port(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_provider_listing_huddles_on_connect_is_read(cx: &mut TestAppContext) {
+fn the_provider_listing_live_calls_on_connect_is_read(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
-    // A listed huddle shows; a reconnect with an empty list drops the ended one.
-    rig.fake.set_live_calls(vec![huddle("c1")]);
+    // A listed live_call shows; a reconnect with an empty list drops the ended one.
+    rig.fake.set_live_calls(vec![live_call("c1")]);
     rig.fake
         .push_event(ProviderEvent::Connected { reconnect: true });
     cx.run_until_parked();
@@ -670,7 +673,7 @@ fn mic_and_camera_toggles_reach_the_port(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn join_is_not_offered_on_other_huddles_during_a_call(cx: &mut TestAppContext) {
+fn join_is_not_offered_on_other_live_calls_during_a_call(cx: &mut TestAppContext) {
     use components::{LiveCallAction, live_call_action};
     let (rig, cx) = rig(cx, true);
     live(&rig, cx, "d1");
@@ -686,7 +689,7 @@ fn join_is_not_offered_on_other_huddles_during_a_call(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_huddle_gone_while_offline_ends_the_call(cx: &mut TestAppContext) {
+fn a_live_call_gone_while_offline_ends_the_call(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
     report(&rig, cx, CallReport::Connected);
@@ -699,11 +702,11 @@ fn a_huddle_gone_while_offline_ends_the_call(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_listed_huddle_keeps_the_call(cx: &mut TestAppContext) {
+fn a_listed_live_call_keeps_the_call(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
     report(&rig, cx, CallReport::Connected);
-    rig.fake.set_live_calls(vec![huddle("c1")]);
+    rig.fake.set_live_calls(vec![live_call("c1")]);
     rig.fake
         .push_event(ProviderEvent::Connected { reconnect: true });
     cx.run_until_parked();
@@ -711,12 +714,12 @@ fn a_listed_huddle_keeps_the_call(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_call_answered_from_a_ring_knows_its_huddle(cx: &mut TestAppContext) {
+fn a_call_answered_from_a_ring_knows_its_live_call(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
-    // The ring comes before any update of the huddle itself.
+    // The ring comes before any update of the live_call itself.
     rig.fake.push_event(ProviderEvent::LiveCallRing {
         conversation: cid("d1"),
-        live_call: HuddleId("h1".into()),
+        live_call: LiveCallId("h1".into()),
         from: uid("u2"),
     });
     cx.run_until_parked();
@@ -724,14 +727,14 @@ fn a_call_answered_from_a_ring_knows_its_huddle(cx: &mut TestAppContext) {
     report(&rig, cx, CallReport::Connected);
     rig.fake.push_event(ProviderEvent::LiveCallEnded {
         conversation: cid("d1"),
-        id: HuddleId("other".into()),
+        id: LiveCallId("other".into()),
         ended: 10,
     });
     cx.run_until_parked();
     assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
     rig.fake.push_event(ProviderEvent::LiveCallEnded {
         conversation: cid("d1"),
-        id: HuddleId("h1".into()),
+        id: LiveCallId("h1".into()),
         ended: 11,
     });
     cx.run_until_parked();
@@ -774,7 +777,7 @@ fn the_module_turning_media_off_by_itself_updates_the_call(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn an_unavailable_module_falls_back_to_the_huddle_page(cx: &mut TestAppContext) {
+fn an_unavailable_module_falls_back_to_the_live_call_page(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     join_c1(&rig, cx);
     report(&rig, cx, CallReport::Unavailable);
@@ -1085,9 +1088,9 @@ fn the_webinar_entry_is_in_the_header_not_in_a_row_of_its_own(cx: &mut TestAppCo
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
     assert!(cx.debug_bounds("webinar-row").is_none());
-    let huddle = cx.debug_bounds("header-huddle").expect("huddle");
+    let live_call = cx.debug_bounds("header-huddle").expect("huddle");
     let webinar = cx.debug_bounds("header-webinar").expect("webinar");
-    assert!((huddle.center().y - webinar.center().y).abs() < gpui::px(2.0));
+    assert!((live_call.center().y - webinar.center().y).abs() < gpui::px(2.0));
     let _ = rig;
 }
 
@@ -1401,11 +1404,11 @@ fn leaving_the_call_forgets_the_guest_link(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_remote_huddle_ending_forgets_the_guest_link(cx: &mut TestAppContext) {
+fn the_remote_live_call_ending_forgets_the_guest_link(cx: &mut TestAppContext) {
     let (rig, cx) = with_link(cx);
     rig.fake.push_event(ProviderEvent::LiveCallEnded {
         conversation: cid("c1"),
-        id: HuddleId("h1".into()),
+        id: LiveCallId("h1".into()),
         ended: 10,
     });
     cx.run_until_parked();
@@ -1499,8 +1502,8 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
     let port = std::rc::Rc::new(crate::threads::QuietPort::default());
     let (r, cx) = crate::threads::rig_full(cx, c, None, Some(port.clone()));
     r.fake
-        .push_event(ProviderEvent::LiveCallUpdated(domain::Huddle {
-            id: domain::HuddleId("h1".into()),
+        .push_event(ProviderEvent::LiveCallUpdated(domain::LiveCall {
+            id: domain::LiveCallId("h1".into()),
             conversation: cid("c1"),
             participants: vec![uid("u2")].into(),
             started: 0,

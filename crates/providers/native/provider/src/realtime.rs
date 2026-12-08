@@ -524,7 +524,7 @@ async fn session(
                 if let Some(mut ev) = map::event(event) {
                     // Whether the call is a webinar is in the JSON only.
                     if is_call && let ProviderEvent::LiveCallUpdated(h) = &mut ev {
-                        h.webinar = crate::webinar::huddle_webinar(
+                        h.webinar = crate::webinar::live_call_webinar(
                             &crate::webinar::frame_call_kind(text.as_str()),
                         );
                     }

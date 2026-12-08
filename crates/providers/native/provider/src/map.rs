@@ -191,17 +191,17 @@ pub fn effective(b: &p::Bootstrap) -> Capabilities {
 
 // ---- calls
 
-/// A call as a huddle. A direct conversation's call is a DM huddle.
-pub fn huddle(c: &p::Call) -> domain::Huddle {
-    domain::Huddle {
-        id: domain::HuddleId(c.id.as_str().into()),
+/// A call as a live_call. A direct conversation's call is a DM live_call.
+pub fn live_call(c: &p::Call) -> domain::LiveCall {
+    domain::LiveCall {
+        id: domain::LiveCallId(c.id.as_str().into()),
         conversation: cid(&c.conversation),
         participants: c.participants.iter().map(|u| uid(u)).collect(),
         started: secs(c.started),
         created_by: (!c.created_by.is_empty()).then(|| uid(&c.created_by)),
         is_dm: c.is_direct,
         // The typed call keeps no kind: the caller adds it from the JSON
-        // (`webinar::huddle_webinar`).
+        // (`webinar::live_call_webinar`).
         webinar: None,
     }
 }
@@ -790,7 +790,7 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
             conversation_prefs(&prefs),
         )])),
         E::CallStarted { call } | E::CallUpdated { call } => {
-            ProviderEvent::LiveCallUpdated(huddle(&call))
+            ProviderEvent::LiveCallUpdated(live_call(&call))
         }
         E::CallEnded {
             conversation,
@@ -798,7 +798,7 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
             ended,
         } => ProviderEvent::LiveCallEnded {
             conversation: cid(&conversation),
-            id: domain::HuddleId(call_id.as_str().into()),
+            id: domain::LiveCallId(call_id.as_str().into()),
             ended: ended.map_or_else(|| jiff::Timestamp::now().as_second(), secs),
         },
         E::CallRing {
@@ -807,7 +807,7 @@ pub fn event(e: p::Event) -> Option<ProviderEvent> {
             from,
         } => ProviderEvent::LiveCallRing {
             conversation: cid(&conversation),
-            live_call: domain::HuddleId(call_id.as_str().into()),
+            live_call: domain::LiveCallId(call_id.as_str().into()),
             from: uid(&from),
         },
         E::CallRingCancelled { conversation, .. } => ProviderEvent::LiveCallRingCancelled {
@@ -1220,7 +1220,7 @@ mod tests {
     }
 
     #[test]
-    fn calls_map_to_huddles() {
+    fn calls_map_to_live_calls() {
         let ev = |v: serde_json::Value| -> p::Event { serde_json::from_value(v).unwrap() };
         for t in ["call_started", "call_updated"] {
             match event(ev(

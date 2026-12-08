@@ -6,9 +6,9 @@ use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
 use domain::{
     Bootstrap, CallSurface, Capabilities, ChatProvider, ClientMsgId, ContentParser,
     ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec,
-    HistoryPage, Huddle, HuddleId, MediaCapability, Message, MessageId, MessageTs, NativeCallJoin,
-    Page, ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl, ScheduleId,
-    ScheduledMessage, SecretText, SurfaceCookie, Upload, UserId,
+    HistoryPage, LiveCall, LiveCallId, MediaCapability, Message, MessageId, MessageTs,
+    NativeCallJoin, Page, ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl,
+    ScheduleId, ScheduledMessage, SecretText, SurfaceCookie, Upload, UserId,
 };
 use domain::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Status};
 use futures::StreamExt;
@@ -2078,7 +2078,7 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_admin(AdminOp::Star(&c.0, starred)).await })
     }
 
-    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<Huddle>, ProviderError>> {
+    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {
         Box::pin(async move {
             let rooms = self
                 .sh
@@ -2093,7 +2093,7 @@ impl ChatProvider for SlackProvider {
     fn decline_live_call(
         &self,
         c: &ConversationId,
-        id: &HuddleId,
+        id: &LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (c, id) = (c.clone(), id.clone());
         Box::pin(async move {

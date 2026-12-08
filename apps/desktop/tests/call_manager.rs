@@ -11,7 +11,7 @@ use crate::support::call_fake::{Fake, Silent};
 use components::{CallBarPhase, VideoControl};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{
-    CallSurface, Capabilities, ChatProvider, ConversationKind, Huddle, HuddleId, ProviderEvent,
+    CallSurface, Capabilities, ChatProvider, ConversationKind, LiveCall, LiveCallId, ProviderEvent,
     SecretText,
 };
 use futures::channel::mpsc;
@@ -94,13 +94,13 @@ fn session(
     (provider, s)
 }
 
-fn huddle(p: &FakeProvider, c: &str, with_me: bool) {
+fn live_call(p: &FakeProvider, c: &str, with_me: bool) {
     let mut who = vec![uid("u2")];
     if with_me {
         who.push(uid("u1"));
     }
-    p.push(ProviderEvent::LiveCallUpdated(Huddle {
-        id: HuddleId(Arc::from(format!("H-{c}"))),
+    p.push(ProviderEvent::LiveCallUpdated(LiveCall {
+        id: LiveCallId(Arc::from(format!("H-{c}"))),
         conversation: cid(c),
         participants: who.into(),
         started: 0,
@@ -120,7 +120,7 @@ fn join(s: &Entity<WorkspaceSession>, c: &str, cx: &mut TestAppContext) {
 fn setup(cx: &mut TestAppContext, join_with: &str, window_ok: bool) -> Rig {
     let (dir, fake) = init(cx, join_with, window_ok);
     let (provider, session) = session(cx, "w1", caps());
-    huddle(&provider, "C1", false);
+    live_call(&provider, "C1", false);
     cx.run_until_parked();
     Rig {
         _dir: dir,
@@ -190,7 +190,7 @@ async fn no_capability_uses_browser(cx: &mut TestAppContext) {
             ..Default::default()
         },
     );
-    huddle(&p, "C1", false);
+    live_call(&p, "C1", false);
     cx.run_until_parked();
     join(&s, "C1", cx);
     assert_eq!(fake.spawns(), 0);
@@ -217,7 +217,7 @@ async fn ring_join_opens_call_window(cx: &mut TestAppContext) {
     let (p, s) = session(cx, "w1", caps());
     p.push(ProviderEvent::LiveCallRing {
         conversation: cid("D1"),
-        live_call: HuddleId(Arc::from("H1")),
+        live_call: LiveCallId(Arc::from("H1")),
         from: uid("u2"),
     });
     cx.run_until_parked();
@@ -237,7 +237,7 @@ async fn ring_during_call_is_missed_only(cx: &mut TestAppContext) {
     assert_eq!(phase(cx), Some(CallBarPhase::Loading));
     r.provider.push(ProviderEvent::LiveCallRing {
         conversation: cid("D1"),
-        live_call: HuddleId(Arc::from("H9")),
+        live_call: LiveCallId(Arc::from("H9")),
         from: uid("u2"),
     });
     cx.run_until_parked();
@@ -255,7 +255,7 @@ async fn ring_during_call_is_missed_only(cx: &mut TestAppContext) {
 async fn second_workspace_join_asks(cx: &mut TestAppContext) {
     let r = setup(cx, "window", true);
     let (p2, s2) = session(cx, "w2", caps());
-    huddle(&p2, "C1", false);
+    live_call(&p2, "C1", false);
     cx.run_until_parked();
     cx.add_empty_window();
     join(&r.session, "C1", cx);
@@ -288,7 +288,7 @@ async fn provider_end_closes_window(cx: &mut TestAppContext) {
     assert_eq!(phase(cx), Some(CallBarPhase::Live));
     r.provider.push(ProviderEvent::LiveCallEnded {
         conversation: cid("C1"),
-        id: HuddleId(Arc::from("H-C1")),
+        id: LiveCallId(Arc::from("H-C1")),
         ended: 0,
     });
     cx.run_until_parked();
@@ -328,7 +328,7 @@ async fn bar_model_follows_the_call(cx: &mut TestAppContext) {
     });
     assert_eq!(m.phase, CallBarPhase::Live);
     assert_eq!(m.title.as_ref(), "general");
-    // The huddle's start drives the bar's elapsed time; a channel's huddle
+    // The live_call's start drives the bar's elapsed time; a channel's live_call
     // reads "#general huddle"; the main window's bar is not the call window's
     // control row.
     assert_eq!(m.started, Some(0));
@@ -504,7 +504,7 @@ fn native_setup(cx: &mut TestAppContext, join_with: &str, window_ok: bool) -> (R
     cx.update(|cx| cx.global::<CallManagerHandle>().0.clone())
         .update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
     let (provider, session) = session(cx, "w1", native_caps());
-    huddle(&provider, "C1", false);
+    live_call(&provider, "C1", false);
     cx.run_until_parked();
     (
         Rig {
@@ -572,7 +572,7 @@ fn mute_while_connecting(cx: &mut TestAppContext, mute_on_join: bool) -> FakeEng
     cx.update(|cx| cx.global::<CallManagerHandle>().0.clone())
         .update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
     let (provider, session) = session(cx, "w1", native_caps());
-    huddle(&provider, "C1", false);
+    live_call(&provider, "C1", false);
     cx.run_until_parked();
     provider.hold(Op::NativeCallJoin);
     join(&session, "C1", cx);
@@ -777,21 +777,21 @@ async fn other_settings_and_capability_skip_native(cx: &mut TestAppContext) {
     // The provider cannot do native calls: the window it is.
     let (_d, fake) = init(cx, "native", true);
     let (p, s) = session(cx, "w1", caps());
-    huddle(&p, "C1", false);
+    live_call(&p, "C1", false);
     cx.run_until_parked();
     join(&s, "C1", cx);
     assert_eq!(fake.spawns(), 1);
 }
 
 #[gpui::test]
-async fn huddle_end_closes_a_live_native_call(cx: &mut TestAppContext) {
+async fn live_call_end_closes_a_live_native_call(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "native", true);
     join(&r.session, "C1", cx);
     e.say(CallEvent::Live);
     cx.run_until_parked();
     r.provider.push(ProviderEvent::LiveCallEnded {
         conversation: cid("C1"),
-        id: HuddleId(Arc::from("H-C1")),
+        id: LiveCallId(Arc::from("H-C1")),
         ended: 0,
     });
     cx.run_until_parked();
@@ -799,15 +799,15 @@ async fn huddle_end_closes_a_live_native_call(cx: &mut TestAppContext) {
     assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1);
 }
 
-fn end_huddle(r: &Rig) {
+fn end_live_call(r: &Rig) {
     r.provider.push(ProviderEvent::LiveCallEnded {
         conversation: cid("C1"),
-        id: HuddleId(Arc::from("H-C1")),
+        id: LiveCallId(Arc::from("H-C1")),
         ended: 0,
     });
 }
 
-fn leave_huddle_calls(r: &Rig) -> usize {
+fn leave_live_call_calls(r: &Rig) -> usize {
     r.provider
         .calls()
         .iter()
@@ -816,13 +816,13 @@ fn leave_huddle_calls(r: &Rig) -> usize {
 }
 
 #[gpui::test]
-async fn huddle_end_while_connecting_closes_the_native_call_without_fallback(
+async fn live_call_end_while_connecting_closes_the_native_call_without_fallback(
     cx: &mut TestAppContext,
 ) {
     let (r, e) = native_setup(cx, "native", true);
     join(&r.session, "C1", cx);
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Loading);
-    end_huddle(&r);
+    end_live_call(&r);
     cx.run_until_parked();
     assert!(bar(cx).is_none(), "the call is gone");
     assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1);
@@ -837,14 +837,14 @@ async fn leaving_from_another_device_ends_a_native_call(cx: &mut TestAppContext)
     e.say(CallEvent::Live);
     cx.run_until_parked();
     // A stale list without this user does not end the call.
-    huddle(&r.provider, "C1", false);
+    live_call(&r.provider, "C1", false);
     cx.run_until_parked();
     assert!(bar(cx).is_some());
     // The user shows up, then vanishes: left from another device.
-    huddle(&r.provider, "C1", true);
+    live_call(&r.provider, "C1", true);
     cx.run_until_parked();
     assert!(bar(cx).is_some());
-    huddle(&r.provider, "C1", false);
+    live_call(&r.provider, "C1", false);
     cx.run_until_parked();
     assert!(bar(cx).is_none(), "the call ended");
     assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1, "mic released");
@@ -861,16 +861,16 @@ async fn failure_after_media_tells_the_provider_the_user_left(cx: &mut TestAppCo
     });
     cx.run_until_parked();
     assert!(bar(cx).is_none());
-    assert_eq!(leave_huddle_calls(&r), 1, "provider told the user left");
+    assert_eq!(leave_live_call_calls(&r), 1, "provider told the user left");
 }
 
 #[gpui::test]
-async fn a_native_call_for_a_huddle_not_yet_in_state_survives_until_it_ends(
+async fn a_native_call_for_a_live_call_not_yet_in_state_survives_until_it_ends(
     cx: &mut TestAppContext,
 ) {
     let (r, e) = native_setup(cx, "native", true);
-    // Starting a huddle: the provider's event for it has not arrived.
-    end_huddle(&r);
+    // Starting a live_call: the provider's event for it has not arrived.
+    end_live_call(&r);
     cx.run_until_parked();
     let calls = r
         .session
@@ -880,19 +880,19 @@ async fn a_native_call_for_a_huddle_not_yet_in_state_survives_until_it_ends(
     manager(cx).update(cx, |m, cx| m.join(&ws, cid("C1"), provider, &calls, cx));
     cx.run_until_parked();
     assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Loading);
-    // An unrelated change with the huddle still absent.
-    huddle(&r.provider, "C2", false);
+    // An unrelated change with the live_call still absent.
+    live_call(&r.provider, "C2", false);
     cx.run_until_parked();
     assert_eq!(
         bar(cx).unwrap().phase,
         CallBarPhase::Loading,
         "still joining"
     );
-    // The huddle shows up, then ends.
-    huddle(&r.provider, "C1", false);
+    // The live_call shows up, then ends.
+    live_call(&r.provider, "C1", false);
     cx.run_until_parked();
     assert!(bar(cx).is_some());
-    end_huddle(&r);
+    end_live_call(&r);
     cx.run_until_parked();
     assert!(bar(cx).is_none());
     assert_eq!(r.fake.spawns(), 0, "no window fallback");
@@ -1008,7 +1008,7 @@ async fn a_default_device_change_reopens_what_follows_the_default(cx: &mut TestA
     let en = engine.clone();
     manager(cx).update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
     let (provider, session) = session(cx, "w1", native_caps());
-    huddle(&provider, "C1", false);
+    live_call(&provider, "C1", false);
     cx.run_until_parked();
     join(&session, "C1", cx);
     assert_eq!(
@@ -1226,7 +1226,7 @@ fn gated_setup(
     manager(cx).update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
     let (provider, session) = session(cx, "w1", native_caps());
     provider.set_native_call_media(video, content);
-    huddle(&provider, "C1", false);
+    live_call(&provider, "C1", false);
     cx.run_until_parked();
     (
         Rig {
@@ -1319,7 +1319,7 @@ async fn the_chosen_camera_reaches_the_engine_when_video_starts(cx: &mut TestApp
     let en = engine.clone();
     manager(cx).update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
     let (provider, session) = session(cx, "w1", native_caps());
-    huddle(&provider, "C1", false);
+    live_call(&provider, "C1", false);
     cx.run_until_parked();
     join(&session, "C1", cx);
     engine.say(CallEvent::Live);

@@ -1,7 +1,7 @@
 //! The signed-in session: one workspace's state (the shared reducer), its
 //! provider and what the views read. The same reducer as the desktop app runs
 //! here, so the channel list, history, live messages and sending behave the
-//! same; the effects the web client has no view for yet are dropped. Huddles
+//! same; the effects the web client has no view for yet are dropped. LiveCalls
 //! and rings are kept when a call port is installed (see [`crate::call`]).
 
 mod calls;
@@ -9,7 +9,7 @@ mod composer;
 mod direct;
 mod effects;
 mod files;
-mod huddles;
+mod live_calls;
 mod message_actions;
 mod notify;
 mod presence;
@@ -91,8 +91,8 @@ pub struct WebSession {
     call_video: Vec<VideoTile>,
     /// Where the page was last told the video goes.
     stage_rect: Option<StageRect>,
-    /// The huddle the call joined, when the reducer knew it.
-    call_huddle: Option<domain::HuddleId>,
+    /// The live_call the call joined, when the reducer knew it.
+    joined_live_call: Option<domain::LiveCallId>,
     /// The server's id of the call the join answered, for its guest link.
     call_remote: Option<Arc<str>>,
     /// Where the call's guest link is.
@@ -103,9 +103,9 @@ pub struct WebSession {
     /// The user may make guest links in the call: not an attendee of a
     /// webinar (only its host does).
     may_invite: bool,
-    /// The huddle of the ring a join is answering, read before the reducer
-    /// takes the ring (it is gone when `OpenHuddle` runs).
-    answered_ring: Option<domain::HuddleId>,
+    /// The live_call of the ring a join is answering, read before the reducer
+    /// takes the ring (it is gone when `OpenLiveCall` runs).
+    answered_ring: Option<domain::LiveCallId>,
     /// Read-marker requests on the wire, coalesced per conversation.
     mark_read: domain::MarkReadQueue,
     /// The one typing expiry timer.
@@ -212,7 +212,7 @@ impl WebSession {
         Self::start_with_port(provider, None, cx)
     }
 
-    /// Starts with a call port: the huddle and call capabilities the provider
+    /// Starts with a call port: the live_call and call capabilities the provider
     /// has are offered and the port runs the calls.
     pub fn start_with_port(
         provider: Arc<dyn ChatProvider>,
@@ -261,7 +261,7 @@ impl WebSession {
             handed: false,
             call_video: Vec::new(),
             stage_rect: None,
-            call_huddle: None,
+            joined_live_call: None,
             call_remote: None,
             guest_link: crate::call::GuestLink::Idle,
             guest_secret: None,
@@ -496,7 +496,7 @@ impl WebSession {
     /// `apply` without looking at presence: a batch of events does that once.
     fn apply_input(&mut self, input: Input, cx: &mut Context<Self>) {
         // Rings belong to the call module: without a port there is none (the
-        // live huddles still reach the reducer, as the header's pill reads them).
+        // live live_calls still reach the reducer, as the header's pill reads them).
         if self.port.is_none() && matches!(&input, Input::Provider(ev) if is_ring_event(ev)) {
             return;
         }
@@ -522,21 +522,21 @@ impl WebSession {
         }
         self.answered_ring = None;
         self.sync_notify();
-        // The huddle of the call is over: the call is too.
+        // The live call of the call is over: the call is too.
         if let Some((c, id)) = ended
             && self.call.active() == Some(&c)
-            && self.call_huddle.as_ref().is_none_or(|h| *h == id)
+            && self.joined_live_call.as_ref().is_none_or(|h| *h == id)
         {
             self.finish_call(true, cx);
         }
-        // The list of live huddles no longer has it (it ended while offline).
+        // The list of live live_calls no longer has it (it ended while offline).
         if listed
             && let Some(c) = self.call.active().cloned()
             && self
                 .state
                 .live_calls
                 .get(&c)
-                .is_none_or(|h| self.call_huddle.as_ref().is_some_and(|id| *id != h.id))
+                .is_none_or(|h| self.joined_live_call.as_ref().is_some_and(|id| *id != h.id))
         {
             self.finish_call(true, cx);
         }

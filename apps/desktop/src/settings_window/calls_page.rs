@@ -1,5 +1,5 @@
 //! The Calls page of the Settings window (the SettingsCalls board): ringing
-//! and its ringtone, how Parla joins a huddle and mute on join, and the
+//! and its ringtone, how Parla joins a live_call and mute on join, and the
 //! microphone, speaker and camera of native calls. Every key is read when a
 //! ring or a join happens, so a change applies to the next one; a microphone
 //! or speaker change also applies to the running call at once, a camera

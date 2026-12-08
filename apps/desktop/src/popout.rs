@@ -180,7 +180,7 @@ pub enum PopoutKind {
     Conversation {
         conversation: ConversationId,
         bookmarks: Option<Entity<BookmarksBar<WorkspaceSession>>>,
-        huddle: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
+        live_call: Option<Entity<components::LiveCallBar<WorkspaceSession>>>,
         timeline: Entity<Timeline<WorkspaceSession>>,
         composer: Entity<Composer<WorkspaceSession>>,
         _subs: Vec<Subscription>,
@@ -563,13 +563,13 @@ impl Render for PopoutView {
         let body = match &self.kind {
             PopoutKind::Conversation {
                 bookmarks,
-                huddle,
+                live_call,
                 timeline,
                 composer,
                 ..
             } => {
                 let mut col = div().flex().flex_col().flex_1().min_w_0().h_full();
-                if let Some(h) = huddle {
+                if let Some(h) = live_call {
                     col = col.child(h.clone());
                 }
                 if let Some(b) = bookmarks {
@@ -599,7 +599,7 @@ impl Render for PopoutView {
         let content = match &self.kind {
             PopoutKind::Conversation { conversation, .. } => {
                 // No conversation header here: the top strip carries the
-                // Huddle button where one can start (a live huddle shows the
+                // LiveCall button where one can start (a live live_call shows the
                 // bar's Join instead).
                 let start = (components::live_call_action(self.session.read(cx), conversation, cx)
                     == Some(components::LiveCallAction::Start))
@@ -992,7 +992,7 @@ fn build_view(
                 PopoutKind::Conversation {
                     conversation: pane.conversation,
                     bookmarks: pane.bookmarks,
-                    huddle: pane.huddle,
+                    live_call: pane.live_call,
                     timeline: pane.timeline,
                     composer: pane.composer,
                     _subs: pane.subs,

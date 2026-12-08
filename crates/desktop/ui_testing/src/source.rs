@@ -134,7 +134,7 @@ pub struct ScenarioSession {
     remote_search: bool,
     server_sorts: bool,
     own_presence: Option<domain::PresenceSetting>,
-    can_start_huddle: bool,
+    can_start_live_call: bool,
     in_call: bool,
     history_failed: bool,
     replies_failed: bool,
@@ -299,13 +299,13 @@ impl ScenarioSession {
                     },
                 );
             }
-            if pf.huddle {
+            if pf.live_call {
                 state.in_live_call.insert(u);
             }
             own_presence = pf.presence_setting;
         }
         state.live_calls = s
-            .huddles
+            .live_calls
             .iter()
             .map(|h| (h.conversation.clone(), h.clone()))
             .collect();
@@ -339,7 +339,7 @@ impl ScenarioSession {
                 bookmarks: s.collections.is_some(),
                 saved: s.collections.is_some(),
                 thread_inbox: s.collections.is_some(),
-                live_calls: !s.huddles.is_empty(),
+                live_calls: !s.live_calls.is_empty(),
                 thread_follow: s.followed.is_some(),
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
@@ -371,7 +371,7 @@ impl ScenarioSession {
             remote_search: s.search.as_ref().is_some_and(|x| x.remote),
             server_sorts: s.search.as_ref().is_some_and(|x| x.server_sorts),
             own_presence,
-            can_start_huddle: s.start_huddle,
+            can_start_live_call: s.start_live_call,
             in_call: s.call.is_some(),
             history_failed: s.history == LoadStage::Failed,
             replies_failed: s.replies == LoadStage::Failed,
@@ -649,7 +649,7 @@ impl SidebarSource for ScenarioSession {
 }
 
 impl components::LiveCallSource for ScenarioSession {
-    fn live_call(&self, c: &ConversationId) -> Option<&domain::Huddle> {
+    fn live_call(&self, c: &ConversationId) -> Option<&domain::LiveCall> {
         self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
@@ -660,7 +660,7 @@ impl components::LiveCallSource for ScenarioSession {
     }
     fn join_live_call(&mut self, _: ConversationId, _: &mut App) {}
     fn can_start_live_call(&self) -> bool {
-        self.can_start_huddle
+        self.can_start_live_call
     }
     fn in_call_here(&self, _: &ConversationId, _: &App) -> bool {
         self.in_call
