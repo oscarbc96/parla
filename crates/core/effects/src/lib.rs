@@ -10,6 +10,7 @@
 //! the per-arm functions ([`call`], [`send`], [`around`], ...) are what a host
 //! with its own bookkeeping around one arm calls directly.
 
+pub mod cache;
 mod calls;
 mod messages;
 mod runner;

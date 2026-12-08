@@ -16,6 +16,86 @@ impl WebSession {
         writer
     }
 
+    /// Paints what the store kept (the conversations, the members, the user
+    /// groups) while the server has not answered. Messages are not painted:
+    /// the reducer treats a painted window as current and would not fetch the
+    /// history on open, and the browser app has no catch-up yet, so a returning
+    /// user would see old rows only. Once the bootstrap landed the server's
+    /// list is newer, so a late answer changes nothing. Never waits for the
+    /// provider.
+    pub(super) fn load_cache(&self, cx: &mut Context<Self>) {
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        cx.spawn(async move |this, cx| {
+            let cache = ::effects::cache::load_lists(st.as_ref(), &ws).await;
+            this.update(cx, |s, cx| {
+                if s.closed || s.ready {
+                    return;
+                }
+                log::debug!(
+                    "cache painted: {} conversations, {} members",
+                    cache.conversations.len(),
+                    cache.members.len()
+                );
+                s.painted = cache.conversations.iter().map(|c| c.id.clone()).collect();
+                s.apply(
+                    Input::CacheLoaded {
+                        conversations: cache.conversations,
+                        members: cache.members,
+                        conversation: None,
+                        messages: Vec::new(),
+                    },
+                    cx,
+                );
+                if !cache.groups.is_empty() {
+                    s.apply(Input::UserGroupsCached(cache.groups), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// After the first bootstrap: the conversations the cache painted that the
+    /// server's listing lacks are gone for good (a channel deleted while the
+    /// tab was closed). The native provider has no lookup to confirm them, so
+    /// the full listing is the word. One holding an unsent message or a draft is
+    /// kept; a store that cannot say keeps all of them. Once per session.
+    pub(super) fn drop_unlisted(
+        &mut self,
+        listed: HashSet<ConversationId>,
+        cx: &mut Context<Self>,
+    ) {
+        let stale: Vec<ConversationId> = std::mem::take(&mut self.painted)
+            .into_iter()
+            .filter(|c| !listed.contains(c))
+            .collect();
+        if stale.is_empty() || self.closed {
+            return;
+        }
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        cx.spawn(async move |this, cx| {
+            let (outbox, drafts) = (st.outbox(&ws).await, st.drafts(&ws).await);
+            let (Ok(outbox), Ok(drafts)) = (outbox, drafts) else {
+                return;
+            };
+            this.update(cx, |s, cx| {
+                let gone: Vec<ConversationId> = stale
+                    .into_iter()
+                    .filter(|c| {
+                        !outbox.iter().any(|o| &o.conversation == c)
+                            && !drafts.iter().any(|(k, _, _)| &k.conversation == c)
+                            && !s.drafts.keys().any(|k| &k.conversation == c)
+                    })
+                    .collect();
+                if !s.closed && !gone.is_empty() {
+                    s.apply(Input::ConversationsUnlisted(gone), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Reads the unsent messages once the bootstrap told who the user is
     /// (pending messages have an author), and the saved drafts. Once per
     /// session: a reconnect keeps what memory holds, which is newer.

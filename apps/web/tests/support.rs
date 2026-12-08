@@ -56,6 +56,11 @@ pub fn fake() -> Arc<FakeProvider> {
     Arc::new(p)
 }
 
+/// An eraser for the tests that do not look at the device database.
+pub fn no_eraser() -> parla_web::device_store::Eraser {
+    std::rc::Rc::new(|_| {})
+}
+
 pub fn starter(result: Result<Arc<FakeProvider>, ProviderError>) -> Starter {
     starter_seq(vec![result])
 }

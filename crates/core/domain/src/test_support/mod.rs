@@ -653,6 +653,11 @@ impl FakeProvider {
         self.lock().hang_bootstrap = true;
     }
 
+    /// Later bootstraps answer again (see [`FakeProvider::hang_bootstrap`]).
+    pub fn release_bootstrap(&self) {
+        self.lock().hang_bootstrap = false;
+    }
+
     /// `open_direct` answers with `is_member` false, as a provider whose
     /// open reply lacks the membership flag does.
     pub fn open_direct_without_membership(&self) {

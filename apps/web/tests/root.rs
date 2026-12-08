@@ -9,8 +9,8 @@ use parla_web::{BootConfig, Resume, Route, WebRoot};
 use settings::WorkspaceKey;
 
 use crate::support::{
-    fake, flow, has_pending, keep_account, keep_pending, mock_server, starter, starter_seq,
-    wait_for,
+    fake, flow, has_pending, keep_account, keep_pending, mock_server, no_eraser, starter,
+    starter_seq, wait_for,
 };
 
 fn root<'a>(
@@ -31,7 +31,7 @@ fn root<'a>(
     )
     .unwrap();
     let (flow, starter) = (flow(kv.clone()), starter(start));
-    cx.add_window_view(|window, cx| WebRoot::new(config, flow, starter, window, cx))
+    cx.add_window_view(|window, cx| WebRoot::new(config, flow, starter, no_eraser(), window, cx))
 }
 
 fn ws() -> WorkspaceKey {
@@ -225,8 +225,8 @@ fn a_network_failure_keeps_the_session_and_offers_a_retry(cx: &mut TestAppContex
         "https://chat.example.com",
     )
     .unwrap();
-    let (root, cx) =
-        cx.add_window_view(|window, cx| WebRoot::new(config, flow, starter, window, cx));
+    let (root, cx) = cx
+        .add_window_view(|window, cx| WebRoot::new(config, flow, starter, no_eraser(), window, cx));
     root.update(cx, |r, cx| r.resume(Resume::Kept(ws), cx));
     cx.run_until_parked();
     root.read_with(cx, |r, _| {
@@ -304,8 +304,9 @@ fn the_providers_encoder_reaches_the_composer(cx: &mut TestAppContext) {
             store: Arc::new(store::MemoryStore::default()),
         }))
     });
-    let (root, cx) =
-        cx.add_window_view(|window, cx| WebRoot::new(config, flow(kv), starter, window, cx));
+    let (root, cx) = cx.add_window_view(|window, cx| {
+        WebRoot::new(config, flow(kv), starter, no_eraser(), window, cx)
+    });
     root.update(cx, |r, cx| r.resume(Resume::Kept(ws()), cx));
     cx.run_until_parked();
     let shell = root.read_with(cx, |r, _| r.shell().cloned().unwrap());

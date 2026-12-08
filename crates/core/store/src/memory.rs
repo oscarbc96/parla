@@ -829,6 +829,27 @@ impl Store for MemoryStore {
             });
         async move { r }.boxed()
     }
+
+    fn prune_messages(
+        &self,
+        ws: &WorkspaceKey,
+        cutoff: &MessageTs,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.prune(ws, cutoff);
+        async move { r }.boxed()
+    }
+}
+
+impl MemoryStore {
+    fn prune(&self, ws: &WorkspaceKey, cutoff: &MessageTs) -> Result<(), StoreError> {
+        let mut g = self.inner.lock().map_err(|_| StoreError::Closed)?;
+        if let Some(w) = g.get_mut(ws) {
+            for map in w.messages.values_mut() {
+                map.retain(|ts, _| ts >= cutoff);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl crate::VectorIndex for MemoryStore {

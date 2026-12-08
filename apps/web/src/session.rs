@@ -117,6 +117,9 @@ pub struct WebSession {
     writer: ::effects::Writer,
     /// The outbox and drafts were asked of the store (once per session).
     kept_loaded: bool,
+    /// The conversations the cache painted, until the first bootstrap tells
+    /// which of them the server still lists.
+    painted: HashSet<ConversationId>,
     drafts: HashMap<domain::DraftKey, (domain::ComposedText, i64)>,
     /// Drafts saved or deleted this session: a store read answering later
     /// does not bring them back.
@@ -260,6 +263,7 @@ impl WebSession {
             writer: Self::start_writer(store.clone(), cx),
             store,
             kept_loaded: false,
+            painted: HashSet::new(),
             drafts: HashMap::new(),
             drafts_touched: HashSet::new(),
             drafts_loaded: false,
@@ -268,6 +272,8 @@ impl WebSession {
             replies_failed: HashSet::new(),
             thread_drafts: Vec::new(),
         };
+        // Queued before the bootstrap: the cache paints first when it can.
+        this.load_cache(cx);
         this.bootstrap(cx);
         let mut events = this.provider.events();
         cx.spawn(async move |this, cx| {
@@ -319,8 +325,11 @@ impl WebSession {
             let r = p.bootstrap().await;
             this.update(cx, |s, cx| match r {
                 Ok(b) => {
+                    let listed: HashSet<ConversationId> =
+                        b.conversations.iter().map(|c| c.id.clone()).collect();
                     s.ready = true;
                     s.apply(Input::Bootstrapped(b), cx);
+                    s.drop_unlisted(listed, cx);
                     s.load_counts(cx);
                     s.load_kept(cx);
                 }

@@ -92,6 +92,12 @@ pub enum Input {
     /// (answer to `Effect::ConfirmGone`); they are dropped from the sidebar and
     /// the store.
     ConversationsGone(Vec<ConversationId>),
+    /// The host holds a complete first listing and these cached channels were
+    /// not in it, for a provider that cannot confirm one by lookup
+    /// (`Capabilities::conversation_lookup` off): they are dropped like a
+    /// confirmed `ConversationsGone`. Direct chats, groups, archived channels
+    /// and rows the user is not a member of are never dropped.
+    ConversationsUnlisted(Vec<ConversationId>),
     Retry(ClientMsgId),
     /// The retry timer of `Effect::RetryOutbox` fired: send the next queued item.
     OutboxRetry,
@@ -540,6 +546,18 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
     match input {
         Input::Bootstrapped(b) => bootstrapped(state, b, &mut fx),
         Input::ConversationsGone(ids) => conversations_gone(state, ids, &mut fx),
+        Input::ConversationsUnlisted(ids) => {
+            use crate::model::ConversationKind::{Channel, PrivateChannel};
+            for id in &ids {
+                let channel = state.conversations.get(id).is_some_and(|c| {
+                    matches!(c.kind, Channel | PrivateChannel) && c.is_member && !c.is_archived
+                });
+                if channel {
+                    state.gone_candidates.insert(id.clone());
+                }
+            }
+            conversations_gone(state, ids, &mut fx)
+        }
         Input::CacheLoaded {
             conversations,
             members,

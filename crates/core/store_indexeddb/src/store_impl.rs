@@ -116,7 +116,14 @@ impl IdbStore {
 
     /// [`delete_database`](Self::delete_database) without waiting for it.
     pub fn delete_database_detached(name: &str) {
-        idb::delete_detached(name);
+        idb::delete_detached(name, drop);
+    }
+
+    /// [`delete_database_detached`](Self::delete_database_detached) that tells
+    /// `on_error` when the browser refused or blocked the delete, so the caller
+    /// can log it (nothing else is left to do with a delete nobody waits for).
+    pub fn delete_database_detached_or(name: &str, on_error: impl FnOnce(StoreError) + 'static) {
+        idb::delete_detached(name, on_error);
     }
 
     /// The schema version of the open database.
@@ -1610,6 +1617,39 @@ impl Inner {
         }
     }
 
+    /// Deletes the messages of `ws` older than `cutoff`: the keys come from
+    /// the workspace-wide `recent` index (time order), so only the rows being
+    /// deleted are read. At most `LIST_MAX` rows go in one call; a larger
+    /// backlog goes at the next one.
+    async fn prune_messages(
+        &self,
+        ws: &WorkspaceKey,
+        cutoff: &MessageTs,
+    ) -> Result<(), StoreError> {
+        let tx = self.tx(&["messages"], true)?;
+        let r = async {
+            let store = tx.store("messages")?;
+            // `[p, w, tk]` sorts before every `[p, w, tk, ..]`: a row at the
+            // cutoff is outside the open range and stays.
+            let upper = js::key(ws, [js::n(ts_key(cutoff))]);
+            let range = js::up_to(ws, [], &upper, true)?;
+            let open = store
+                .index(js::IX_RECENT)
+                .map_err(err)?
+                .open_key_cursor_with_range_and_direction(range.as_ref(), IdbCursorDirection::Next);
+            let keys = scan(open, LIST_MAX, |c| {
+                Ok(Visit::Item(c.primary_key().map_err(err)?))
+            })?
+            .await?;
+            for k in &keys {
+                del(&store, k)?;
+            }
+            Ok(())
+        }
+        .await;
+        end(tx, r).await
+    }
+
     async fn wipe(&self, ws: &WorkspaceKey) -> Result<(), StoreError> {
         // Every store the database has, whichever schema step made it.
         let list = self.conn.db.object_store_names();
@@ -2015,5 +2055,14 @@ impl Store for IdbStore {
     fn wipe(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
         let ws = ws.clone();
         self.run(move |i| async move { i.wipe(&ws).await })
+    }
+
+    fn prune_messages(
+        &self,
+        ws: &WorkspaceKey,
+        cutoff: &MessageTs,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let (ws, cutoff) = (ws.clone(), cutoff.clone());
+        self.run(move |i| async move { i.prune_messages(&ws, &cutoff).await })
     }
 }

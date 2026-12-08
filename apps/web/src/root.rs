@@ -18,6 +18,7 @@ use themes::ActiveTheme;
 
 use crate::callback::Callback;
 use crate::config::BootConfig;
+use crate::device_store::{self, Eraser};
 use crate::route::Route;
 use crate::session::WebSession;
 use crate::shell::{Shell, ShellEvent};
@@ -125,6 +126,9 @@ pub struct WebRoot {
     route: Route,
     /// The workspace of the shell, for signing out.
     workspace: Option<WorkspaceKey>,
+    /// Removes a device database by name: asked whenever a session ends for
+    /// good (sign-out, the server ending it, an expired one at start).
+    eraser: Eraser,
     /// The window the shell's views are made in.
     window: gpui::AnyWindowHandle,
     _task: Option<Task<()>>,
@@ -143,6 +147,7 @@ impl WebRoot {
         config: BootConfig,
         flow: native_web::WebSignIn,
         starter: Starter,
+        eraser: Eraser,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -162,6 +167,7 @@ impl WebRoot {
             phase: Phase::SignIn,
             route: Route::Home,
             workspace: None,
+            eraser,
             window: window.window_handle(),
             _task: None,
         }
@@ -246,8 +252,20 @@ impl WebRoot {
             Resume::Callback(url, kept) => {
                 self.phase = Phase::Starting;
                 let flow = self.flow.clone();
+                let eraser = self.eraser.clone();
+                // Read before the sign-in replaces the row of its workspace.
+                let before = flow.accounts();
                 self._task = Some(cx.spawn(async move |this, cx| {
                     let done = flow.complete(&url).await;
+                    if let Ok(c) = &done {
+                        // Another user or server on the same workspace took the
+                        // row: the earlier database has no row to be found by.
+                        if let Some(name) =
+                            device_store::replaced_database(&before, &flow.accounts(), &c.key)
+                        {
+                            eraser(&name);
+                        }
+                    }
                     this.update(cx, |this, cx| match done {
                         Ok(c) => this.start(c.key, cx),
                         Err(native_web::sign_in::FlowError::NotStarted) if kept.is_some() => {
@@ -294,11 +312,18 @@ impl WebRoot {
         self.phase = Phase::Starting;
         let started = (self.starter)(ws.clone(), cx);
         let flow = self.flow.clone();
+        // Read before the row goes: it names the database.
+        let database = self.database_of(&ws);
+        let eraser = self.eraser.clone();
         self._task = Some(cx.spawn(async move |this, cx| {
             let result = started.await;
             if matches!(result, Err(ProviderError::SessionExpired)) {
-                // The session is over for good: the dead tokens go too, so a
-                // reload does not try them again.
+                // The session is over for good: the copy of what it kept
+                // goes (no store is open this visit, so it goes by name), and
+                // the dead tokens, so a reload does not try them again.
+                if let Some(name) = &database {
+                    eraser(name);
+                }
                 if let Err(e) = flow.forget(&ws).await {
                     log::warn!("could not drop the ended session: {e}");
                 }
@@ -376,16 +401,20 @@ impl WebRoot {
         }
     }
 
-    /// The server ended the running session: the dead tokens go, as at start.
+    /// The server ended the running session: the dead tokens go, as at start,
+    /// and so does what the session kept on this device.
     fn session_ended(&mut self, cx: &mut Context<Self>) {
-        // Its tokens are dead: only the call port is told.
-        if let Some(session) = self.shell_session(cx) {
-            session.update(cx, |s, cx| s.session_gone(cx));
-        }
+        // Its tokens are dead: the port is told, and the store is closed and
+        // wiped as at sign-out (nothing needs the server for that).
+        let wiped = self
+            .shell_session(cx)
+            .map(|session| session.update(cx, |s, cx| s.session_gone(cx)));
         let Some(ws) = self.workspace.take() else {
             return;
         };
         let flow = self.flow.clone();
+        let database = self.database_of(&ws);
+        let eraser = self.eraser.clone();
         self.phase = Phase::Notice {
             id: "session-ended",
             retry: None,
@@ -393,11 +422,23 @@ impl WebRoot {
         self.route = Route::Home;
         cx.emit(RootEvent::Navigated(Route::Home));
         self._task = Some(cx.spawn(async move |_, _| {
+            if let Some(wiped) = wiped {
+                wiped.await;
+            }
+            if let Some(name) = &database {
+                eraser(name);
+            }
             if let Err(e) = flow.forget(&ws).await {
                 log::warn!("could not drop the ended session: {e}");
             }
         }));
         cx.notify();
+    }
+
+    /// The name of the device database of `ws`, from its account row (which
+    /// must still be there).
+    fn database_of(&self, ws: &WorkspaceKey) -> Option<String> {
+        device_store::database_for(&self.flow.accounts(), ws)
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
@@ -409,12 +450,19 @@ impl WebRoot {
             return;
         };
         let flow = self.flow.clone();
+        let database = self.database_of(&ws);
+        let eraser = self.eraser.clone();
         self.phase = Phase::Starting;
         self.route = Route::Home;
         cx.emit(RootEvent::Navigated(Route::Home));
         self._task = Some(cx.spawn(async move |this, cx| {
             if let Some(left) = left {
                 left.await;
+            }
+            // The store was closed and wiped by the teardown: the database
+            // goes too, so nothing of it stays on the device.
+            if let Some(name) = &database {
+                eraser(name);
             }
             if let Err(e) = flow.sign_out_account(&ws).await {
                 log::warn!("sign-out: {e}");

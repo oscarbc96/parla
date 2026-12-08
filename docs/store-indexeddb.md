@@ -151,11 +151,74 @@ work; `blocked` remains the answer for a connection that stays open on its own
   before the index stay searchable through the unindexed walk.
 - `DeleteConversation` clears the conversation's own scope only.
 - `wipe` iterates the real object store names of the open database.
-- Open item, retention: the `opened` marker is not stored, and SQLite's
-  `retention.rs` is not on the `Store` trait, so the browser store has no
-  pruning yet. It needs a trait method first.
+- Retention: the `opened` marker is not stored, and SQLite's `retention.rs`
+  is not on the `Store` trait. The trait has `prune_messages(ws, cutoff)`
+  (default: nothing) and `IdbStore` implements it: it walks the `recent`
+  index (workspace-wide time order) up to the cutoff, reading only the rows it
+  deletes (at most `LIST_MAX` per call, the rest at the next one), and deletes
+  them in one transaction. A message at the cutoff stays; drafts, the outbox
+  and everything that is not a message are not touched. The browser app calls
+  it once per visit, right after the open and detached (`device_store::prune_old`,
+  not part of the open's timeout), with `RETENTION_SECS` (30 days) before now.
+  No timer: a tab open for weeks is pruned at its next start. The bound is
+  therefore by age: the size inside the window follows the server's traffic.
+  The prune writes **no gap marker**: a catch-up reader added later must not
+  treat the store running out of messages as the start of history, only a
+  conversation's own history-start marker.
 - Errors map by `DOMException` name only (`QuotaExceededError` is `Limit`,
   `VersionError` is `Migration`, `InvalidStateError` is `Closed`, else
   `Other`); the browser message is never kept, so no message content leaks.
 - The contract `vectors_*` cases (7) are skipped by name in
   `tests/contract.rs`; two guard tests keep the list honest.
+
+## Wiring in the browser app
+
+`apps/web` opens one database per account on each server in the starter,
+before the session starts. Its name (`device_store::database_name`) is
+`parla` followed by four length-prefixed parts, `:<len>:<value>` each: the
+provider, the workspace id, the server address and the signed-in user id (the
+last two come from the `WebAccount` row). Length prefixes mean no value can run
+into its neighbour, so two accounts, or two servers that return the same
+workspace id, never share a database.
+
+`device_store::open_store` opens through an injected opener and keeps the
+store when that finished; only the open is raced against the timer. The
+prune of old messages (see above) then runs detached, so a slow one never costs
+the copy. It falls back to `MemoryStore` on any failure (storage unavailable
+or blocked, a browser that refuses it in a private window, a newer schema; current
+browsers accept it there and discard it when the private window closes) and when `OPEN_TIMEOUT` (5 s, one one-shot timer, no
+polling) passes first. The app starts either way, with a debug log for
+unavailable and blocked and a warning for the rest. No notice is shown, as the
+desktop shows none when its cache is unavailable.
+
+At start the session paints the lists from `effects::cache::load_lists` (the
+lists half of the read the desktop does in full, with no message read) through `Input::CacheLoaded`: conversations, members and
+user groups, in parallel with the bootstrap and only until the bootstrap lands.
+It passes no conversation and no messages: the reducer treats a painted window
+as current and would not fetch the history on open, and the browser app has no
+catch-up yet, so a returning user would see old rows only. The messages are
+stored for a later catch-up task, not shown yet.
+
+The native provider cannot look a conversation up, so nothing confirms a cached
+channel gone (`Effect::ConfirmGone` is never emitted). After the first
+bootstrap the session drops the cache-painted channels the full listing lacks
+(`Input::ConversationsUnlisted`, which deletes them from state and store like a
+confirmed `ConversationsGone`); one holding an unsent message or a draft is
+kept, and a store that cannot say keeps them all.
+
+The root owns the erase: a function from a database name to a delete
+(`device_store::Eraser`, `IdbStore::delete_database_detached` in the browser),
+passed at construction. It runs on every path that ends a session for good:
+sign-out, the server ending a running session (both after the session closed
+its side and wiped the workspace, `forget_kept`), and an expired session found
+at start (no store is open that visit, so only the name erases). The name is
+read from the account row before the row is dropped. A sign-in that replaces
+the row of its workspace with another user or server erases the database the
+old row named (`device_store::replaced_database`). A delete the browser blocks
+or refuses is logged as a warning (no name). The erase is per account on the
+browser, not per tab: signing out or an ended session in one tab removes the
+database every tab of that account uses, so the other tabs keep running on a
+closed store and stop saving drafts and unsent messages until reloaded. Closing the tab without
+signing out leaves the database; the user docs say so and how to clear it.
+The cache is **not encrypted** yet (encryption is a later task); the user docs
+say so.

@@ -44,8 +44,9 @@ connection returns, once, never twice. If the server refuses it, the message is
 marked as failed and offers **Retry** and **Delete**.
 
 What you typed and did not send is kept when you open another conversation, and
-is back when you return to it. Drafts live in this page only for now: a reload
-starts without them, and **Sign out** clears them.
+is back when you return to it, also after a reload. What is in the composer of
+the conversation that is open when you reload or close the tab is not kept (see
+[On this device](#on-this-device)).
 
 A conversation you read is marked read for you, and the unread counts in the
 channel list match the ones in the desktop app. While you type, the others in the
@@ -123,6 +124,33 @@ call controls says when the link is ready or copied. It keeps saying copied
 until the call ends, and you can select the button again to copy again. If the
 server refuses, the call goes on. Without webinars on the server there is
 no Start a webinar button.
+
+## On this device
+
+The browser keeps a copy of your conversation list, the people in them, the
+messages you read, unsent messages and drafts in the browser's own database
+(IndexedDB), one per account on each server. The next time you open the app it
+shows the conversation list and the people from that copy at once while it
+reaches the server; the messages of a conversation still load from the server
+when you open it. The server stays the source of truth. Messages older than 30
+days are dropped from the copy each time the app starts; unsent messages and
+drafts are kept.
+
+This copy is **not encrypted yet**: anyone who can use this browser profile can
+read it. On a shared computer, use a private window: current browsers keep
+the copy only until the private window closes. The copy is removed when
+you select **Sign out**, when the server ends your session, and when you open
+the app and your session has expired. Signing out, or an ended session, in one
+tab removes the copy for every tab of that account in this browser: the other
+open tabs keep working, but stop saving drafts and unsent messages until you
+reload them. Closing the tab without signing out leaves the copy on the device.
+To clear it then, sign in again and select **Sign out**, or clear this site's
+data in the browser's settings.
+
+When the browser refuses to keep data (storage turned off or blocked, or a
+browser that does not allow it in a private window), the app runs without a
+copy and keeps everything in memory: nothing is kept after the tab closes, and
+unsent messages and drafts do not survive a reload.
 
 ## Settings
 

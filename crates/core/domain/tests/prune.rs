@@ -265,3 +265,38 @@ fn a_reply_while_the_provider_confirms_keeps_the_channel() {
     let fx = reduce(&mut s, Input::ConversationsGone(vec![cid("b")]));
     assert!(deleted(&fx).is_empty());
 }
+
+#[test]
+fn channels_a_full_listing_lacks_are_dropped_without_a_lookup() {
+    // A provider with no lookup is never asked: the host says which cached
+    // channels its complete listing did not hold.
+    let mut s = state(false);
+    reduce(&mut s, boot(&["a"]));
+    let fx = reduce(&mut s, Input::ConversationsUnlisted(vec![cid("b")]));
+    assert_eq!(deleted(&fx), vec!["b"]);
+    assert!(!s.conversations.contains_key(&cid("b")));
+    assert!(s.conversations.contains_key(&cid("a")));
+}
+
+#[test]
+fn an_unlisted_channel_with_an_unsent_message_is_kept() {
+    let mut s = state(false);
+    reduce(&mut s, boot(&["a"]));
+    reduce(&mut s, unsent("b"));
+    let fx = reduce(&mut s, Input::ConversationsUnlisted(vec![cid("b")]));
+    assert!(deleted(&fx).is_empty());
+    assert!(s.conversations.contains_key(&cid("b")));
+}
+
+#[test]
+fn an_unlisted_id_the_state_never_held_or_a_direct_chat_is_ignored() {
+    let mut s = state(false);
+    reduce(&mut s, boot(&["a"]));
+    s.conversations.get_mut(&cid("b")).unwrap().kind = ConversationKind::Direct;
+    let fx = reduce(
+        &mut s,
+        Input::ConversationsUnlisted(vec![cid("zz"), cid("b")]),
+    );
+    assert!(deleted(&fx).is_empty());
+    assert!(s.conversations.contains_key(&cid("b")));
+}
