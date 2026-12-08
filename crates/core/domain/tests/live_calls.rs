@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use domain::test_support::{cid, conv, uid};
 use domain::{
-    Bootstrap, Changed, ConversationKind, DndStatus, Effect, Huddle, HuddleId, Input, Load, Loaded,
-    ProviderCall, ProviderEvent, RING_TIMEOUT, RingEnd, WorkspaceState, reduce,
+    Bootstrap, Changed, ConversationKind, DndStatus, Effect, Input, LiveCall, LiveCallId, Load,
+    Loaded, ProviderCall, ProviderEvent, RING_TIMEOUT, RingEnd, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
@@ -33,11 +33,11 @@ fn state() -> (WorkspaceState, Instant) {
     (s, t0)
 }
 
-fn hid(s: &str) -> HuddleId {
-    HuddleId(Arc::from(s))
+fn hid(s: &str) -> LiveCallId {
+    LiveCallId(Arc::from(s))
 }
-fn huddle(c: &str, id: &str, who: &[&str]) -> Huddle {
-    Huddle {
+fn live_call(c: &str, id: &str, who: &[&str]) -> LiveCall {
+    LiveCall {
         id: hid(id),
         conversation: cid(c),
         participants: who.iter().map(|u| uid(u)).collect(),
@@ -72,11 +72,11 @@ fn stops(fx: &[Effect]) -> Vec<RingEnd> {
 }
 
 #[test]
-fn channel_huddle_upserts_and_ends() {
+fn channel_live_call_upserts_and_ends() {
     let (mut s, _) = state();
     let fx = ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a"])),
     );
     assert!(
         fx.iter()
@@ -84,7 +84,7 @@ fn channel_huddle_upserts_and_ends() {
     );
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a", "b"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a", "b"])),
     );
     assert_eq!(s.huddles[&cid("C1")].participants.len(), 2);
     ev(
@@ -126,7 +126,7 @@ fn ring_stops_on_every_exit() {
             Box::new(|s, _| {
                 ev(
                     s,
-                    ProviderEvent::HuddleUpdated(huddle("D1", "H1", &["other", "me"])),
+                    ProviderEvent::HuddleUpdated(live_call("D1", "H1", &["other", "me"])),
                 )
             }),
         ),
@@ -231,11 +231,11 @@ fn ring_respects_setting_and_dnd() {
 }
 
 #[test]
-fn ring_skips_huddle_self_is_in() {
+fn ring_skips_live_call_self_is_in() {
     let (mut s, _) = state();
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("D1", "H1", &["other", "me"])),
+        ProviderEvent::HuddleUpdated(live_call("D1", "H1", &["other", "me"])),
     );
     assert_eq!(starts(&ev(&mut s, ring_ev("D1"))), 0);
 }
@@ -266,7 +266,7 @@ fn reconnect_never_rings() {
 }
 
 #[test]
-fn reconnect_rearms_on_huddle_reload() {
+fn reconnect_rearms_on_live_call_reload() {
     let (mut s, _) = state();
     ev(&mut s, ProviderEvent::Connected { reconnect: true });
     reduce(&mut s, Input::Loaded(Ok(Loaded::Huddles(vec![]))));
@@ -274,7 +274,7 @@ fn reconnect_rearms_on_huddle_reload() {
 }
 
 #[test]
-fn reload_ends_ring_of_vanished_huddle() {
+fn reload_ends_ring_of_vanished_live_call() {
     let (mut s, _) = state();
     ev(&mut s, ring_ev("D1"));
     let fx = reduce(&mut s, Input::Loaded(Ok(Loaded::Huddles(vec![]))));
@@ -282,7 +282,7 @@ fn reload_ends_ring_of_vanished_huddle() {
 }
 
 #[test]
-fn connect_loads_huddles_when_supported() {
+fn connect_loads_live_calls_when_supported() {
     let (mut s, _) = state();
     s.caps.huddles = false;
     let fx = ev(&mut s, ProviderEvent::Connected { reconnect: false });
@@ -305,11 +305,11 @@ fn decline_sends_call() {
 }
 
 #[test]
-fn join_opens_huddle() {
+fn join_opens_live_call() {
     let (mut s, _) = state();
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a"])),
     );
     let fx = reduce(&mut s, Input::JoinHuddle(cid("C1")));
     assert!(
@@ -358,19 +358,19 @@ fn stale_end_leaves_live_ring() {
 }
 
 #[test]
-fn reload_drops_huddles_missing_from_the_list() {
+fn reload_drops_live_calls_missing_from_the_list() {
     let (mut s, _) = state();
     reduce(
         &mut s,
         Input::Loaded(Ok(Loaded::Huddles(vec![
-            huddle("C1", "H1", &["a"]),
-            huddle("C2", "H2", &["c"]),
+            live_call("C1", "H1", &["a"]),
+            live_call("C2", "H2", &["c"]),
         ]))),
     );
     assert!(s.in_huddle.contains(&uid("c")));
     let fx = reduce(
         &mut s,
-        Input::Loaded(Ok(Loaded::Huddles(vec![huddle("C1", "H1", &["a"])]))),
+        Input::Loaded(Ok(Loaded::Huddles(vec![live_call("C1", "H1", &["a"])]))),
     );
     assert!(!s.huddles.contains_key(&cid("C2")));
     assert!(!s.in_huddle.contains(&uid("c")));
@@ -392,7 +392,7 @@ fn live_update_during_reload_survives_the_stale_answer() {
     // carries, so the answer must not drop it.
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a", "b"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a", "b"])),
     );
     reduce(&mut s, Input::Loaded(Ok(Loaded::Huddles(vec![]))));
     assert_eq!(s.huddles[&cid("C1")].participants.len(), 2);
@@ -402,11 +402,11 @@ fn live_update_during_reload_survives_the_stale_answer() {
     ev(&mut s, ProviderEvent::Connected { reconnect: true });
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a", "b", "c"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a", "b", "c"])),
     );
     reduce(
         &mut s,
-        Input::Loaded(Ok(Loaded::Huddles(vec![huddle("C1", "H1", &["a"])]))),
+        Input::Loaded(Ok(Loaded::Huddles(vec![live_call("C1", "H1", &["a"])]))),
     );
     assert_eq!(s.huddles[&cid("C1")].participants.len(), 3);
     assert!(s.in_huddle.contains(&uid("b")) && s.in_huddle.contains(&uid("c")));
@@ -429,7 +429,7 @@ fn live_update_during_reload_survives_the_stale_answer() {
     );
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a"])),
     );
     reduce(&mut s, Input::Loaded(Ok(Loaded::Huddles(vec![]))));
     assert!(s.huddles.is_empty());
@@ -447,24 +447,28 @@ fn reload_rebuilds_in_huddle_from_participants() {
     );
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a", "b"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a", "b"])),
     );
     assert!(s.in_huddle.contains(&uid("a")) && s.in_huddle.contains(&uid("x")));
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a"])),
     );
     assert!(!s.in_huddle.contains(&uid("b")) && s.in_huddle.contains(&uid("a")));
-    // A reload lists only one huddle: the other ended while the connection
-    // was down, so its huddle and participants go. A user tracked on its own
+    // A reload lists only one live call: the other ended while the connection
+    // was down, so its live call and participants go. A user tracked on its own
     // (`x`) stays.
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C2", "H2", &["c"])),
+        ProviderEvent::HuddleUpdated(live_call("C2", "H2", &["c"])),
     );
     reduce(
         &mut s,
-        Input::Loaded(Ok(Loaded::Huddles(vec![huddle("C1", "H1", &["a", "d"])]))),
+        Input::Loaded(Ok(Loaded::Huddles(vec![live_call(
+            "C1",
+            "H1",
+            &["a", "d"],
+        )]))),
     );
     assert!(s.in_huddle.contains(&uid("a")) && s.in_huddle.contains(&uid("d")));
     assert!(!s.huddles.contains_key(&cid("C2")));
@@ -485,7 +489,7 @@ fn reload_rebuilds_in_huddle_from_participants() {
 #[test]
 fn unchanged_reload_does_not_signal() {
     let (mut s, _) = state();
-    let l = || Input::Loaded(Ok(Loaded::Huddles(vec![huddle("C1", "H1", &["a"])])));
+    let l = || Input::Loaded(Ok(Loaded::Huddles(vec![live_call("C1", "H1", &["a"])])));
     assert!(
         reduce(&mut s, l())
             .iter()
@@ -551,7 +555,7 @@ fn stale_timeout_leaves_newer_ring() {
             mono: later,
         },
     );
-    // A new huddle (the declined one would stay quiet).
+    // A new live call (the declined one would stay quiet).
     ev(
         &mut s,
         ProviderEvent::HuddleRing {
@@ -585,19 +589,19 @@ fn ring_from_self_is_ignored() {
 }
 
 #[test]
-fn declined_huddle_does_not_ring_again() {
+fn declined_live_call_does_not_ring_again() {
     let (mut s, _) = state();
     ev(&mut s, ring_ev("D1"));
     reduce(&mut s, Input::DeclineRing);
-    // A later update, then a repeated invite frame for the same huddle.
+    // A later update, then a repeated invite frame for the same live call.
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("D1", "H1", &["other", "third"])),
+        ProviderEvent::HuddleUpdated(live_call("D1", "H1", &["other", "third"])),
     );
     let fx = ev(&mut s, ring_ev("D1"));
     assert_eq!(starts(&fx), 0);
     assert!(s.ring.is_none());
-    // A different huddle in the same conversation rings.
+    // A different live call in the same conversation rings.
     let fx = ev(
         &mut s,
         ProviderEvent::HuddleRing {
@@ -610,7 +614,7 @@ fn declined_huddle_does_not_ring_again() {
 }
 
 #[test]
-fn timed_out_huddle_does_not_ring_again() {
+fn timed_out_live_call_does_not_ring_again() {
     let (mut s, t0) = state();
     ev(&mut s, ring_ev("D1"));
     reduce(
@@ -622,7 +626,7 @@ fn timed_out_huddle_does_not_ring_again() {
     assert!(s.ring.is_none());
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("D1", "H1", &["other", "third"])),
+        ProviderEvent::HuddleUpdated(live_call("D1", "H1", &["other", "third"])),
     );
     assert_eq!(starts(&ev(&mut s, ring_ev("D1"))), 0);
 }
@@ -663,7 +667,7 @@ fn dismissed_memory_is_bounded_and_cleared_by_the_end() {
 }
 
 #[test]
-fn ring_needs_the_huddles_capability() {
+fn ring_needs_the_live_calls_capability() {
     let (mut s, _) = state();
     s.caps.huddles = false;
     let fx = ev(&mut s, ring_ev("D1"));
@@ -681,7 +685,7 @@ fn in_huddle_event_is_advisory() {
     let (mut s, _) = state();
     ev(
         &mut s,
-        ProviderEvent::HuddleUpdated(huddle("C1", "H1", &["a"])),
+        ProviderEvent::HuddleUpdated(live_call("C1", "H1", &["a"])),
     );
     ev(&mut s, ring_ev("D1"));
     for active in [true, false, true] {

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::ext::ProviderExt;
 use crate::files::FileRef;
-use crate::huddle::{Huddle, HuddleId};
 use crate::ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, UserId};
+use crate::live_call::{LiveCall, LiveCallId};
 use crate::people::{ConversationPrefs, DndStatus, Status};
 use crate::reactions::Reaction;
 use crate::rich::{EmojiRef, ImageRef, Mention};
@@ -310,22 +310,22 @@ pub enum ProviderEvent {
     /// Reserved: no bundled provider emits it yet; a provider with
     /// scheduled messages may, and tests drive it directly.
     ScheduledChanged,
-    HuddleUpdated(Huddle),
+    HuddleUpdated(LiveCall),
     HuddleEnded {
         conversation: ConversationId,
-        id: HuddleId,
+        id: LiveCallId,
         /// Unix seconds.
         ended: i64,
     },
     HuddleRing {
         conversation: ConversationId,
-        huddle: HuddleId,
+        huddle: LiveCallId,
         from: UserId,
     },
     HuddleRingCancelled {
         conversation: ConversationId,
     },
-    /// Whether `user` is in any huddle.
+    /// Whether `user` is in any live call.
     InHuddle {
         user: UserId,
         active: bool,

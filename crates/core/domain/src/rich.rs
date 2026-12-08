@@ -123,7 +123,7 @@ pub enum CallKind {
     External { provider: Arc<str> },
 }
 
-/// A huddle or third-party call shown in a message.
+/// A live call or third-party call shown in a message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CallCard {
     pub kind: CallKind,

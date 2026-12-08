@@ -1,12 +1,12 @@
-//! Huddle state and the ring machine. Pure: time arrives as inputs
+//! LiveCall state and the ring machine. Pure: time arrives as inputs
 //! (`Input::Clock`, `Input::RingTimeout`), never from a clock or a timer.
 
 use std::time::Duration;
 use web_time::Instant;
 
 use crate::calls::{Load, Loaded, ProviderCall};
-use crate::huddle::{Huddle, HuddleId};
 use crate::ids::{ConversationId, UserId};
+use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::ConversationKind;
 use crate::reduce::{Changed, Effect};
 use crate::state::WorkspaceState;
@@ -16,13 +16,13 @@ use crate::state::WorkspaceState;
 pub const RING_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// After a reconnect, rings are ignored for this long (seconds) unless the
-/// huddle list is reloaded first.
+/// live call list is reloaded first.
 pub(crate) const ARM_AFTER_SECS: i64 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ring {
     pub conversation: ConversationId,
-    pub huddle: HuddleId,
+    pub huddle: LiveCallId,
     pub from: UserId,
     pub since: Instant,
 }
@@ -43,24 +43,24 @@ pub enum RingEnd {
 pub(crate) struct RingClock {
     /// Unix time after which rings are live again (set on reconnect).
     pub(crate) arm_at: Option<i64>,
-    /// Huddles whose ring the user declined or that timed out, oldest first.
-    /// A later frame for the same huddle must not ring again; bounded by
-    /// [`DISMISSED_MAX`] and forgotten when the huddle ends.
-    pub(crate) dismissed: Vec<HuddleId>,
+    /// Live calls whose ring the user declined or that timed out, oldest first.
+    /// A later frame for the same live call must not ring again; bounded by
+    /// [`DISMISSED_MAX`] and forgotten when the live call ends.
+    pub(crate) dismissed: Vec<LiveCallId>,
 }
 
-/// Most dismissed huddles remembered per workspace.
+/// Most dismissed live calls remembered per workspace.
 const DISMISSED_MAX: usize = 16;
 
-/// Most conversations whose live huddle state wins over a stale list answer.
+/// Most conversations whose live live call state wins over a stale list answer.
 const TOUCHED_MAX: usize = 64;
 
-/// A `Load::Huddles` answer and the live changes that overtook it, grouped to
+/// A `Load::Live calls` answer and the live changes that overtook it, grouped to
 /// keep `WorkspaceState` small. The answer is a snapshot taken when the load
 /// was issued, so a conversation a live `HuddleUpdated` touched since keeps
 /// its live state instead of being dropped or overwritten by that snapshot.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct HuddleLoad {
+pub(crate) struct LiveCallLoad {
     /// Requests waiting for an answer.
     pub(crate) in_flight: u32,
     /// Conversations touched by live updates since the first request,
@@ -69,10 +69,10 @@ pub(crate) struct HuddleLoad {
 }
 
 fn touch(state: &mut WorkspaceState, c: &ConversationId) {
-    if state.huddle_load.in_flight == 0 {
+    if state.live_call_load.in_flight == 0 {
         return;
     }
-    let t = &mut state.huddle_load.touched;
+    let t = &mut state.live_call_load.touched;
     if t.contains(c) {
         return;
     }
@@ -82,7 +82,7 @@ fn touch(state: &mut WorkspaceState, c: &ConversationId) {
     t.push(c.clone());
 }
 
-fn dismiss(state: &mut WorkspaceState, id: HuddleId) {
+fn dismiss(state: &mut WorkspaceState, id: LiveCallId) {
     let d = &mut state.ring_clock.dismissed;
     if d.contains(&id) {
         return;
@@ -94,7 +94,7 @@ fn dismiss(state: &mut WorkspaceState, id: HuddleId) {
 }
 
 impl WorkspaceState {
-    /// How many dismissed huddles are remembered (tests).
+    /// How many dismissed live calls are remembered (tests).
     #[cfg(feature = "test-support")]
     pub fn dismissed_rings(&self) -> usize {
         self.ring_clock.dismissed.len()
@@ -142,17 +142,17 @@ pub(crate) fn connected(state: &mut WorkspaceState, reconnect: bool, fx: &mut Ve
         state.ring_clock.arm_at = Some(state.now_unix.saturating_add(ARM_AFTER_SECS));
     }
     if state.caps.huddles {
-        state.huddle_load.in_flight = state.huddle_load.in_flight.saturating_add(1);
+        state.live_call_load.in_flight = state.live_call_load.in_flight.saturating_add(1);
         fx.push(Effect::Load(Load::Huddles));
     }
 }
 
-/// Make `in_huddle` follow a huddle's participants: add the new ones,
-/// remove those that left (only users this huddle listed before).
+/// Make `in_huddle` follow a live call's participants: add the new ones,
+/// remove those that left (only users this live call listed before).
 fn sync_participants(
     state: &mut WorkspaceState,
-    old: Option<&Huddle>,
-    new: Option<&Huddle>,
+    old: Option<&LiveCall>,
+    new: Option<&LiveCall>,
 ) -> bool {
     let mut changed = false;
     if let Some(o) = old {
@@ -170,13 +170,13 @@ fn sync_participants(
     changed
 }
 
-fn upsert(state: &mut WorkspaceState, h: Huddle) -> bool {
+fn upsert(state: &mut WorkspaceState, h: LiveCall) -> bool {
     let old = state.huddles.insert(h.conversation.clone(), h.clone());
     let changed = old.as_ref() != Some(&h);
     sync_participants(state, old.as_ref(), Some(&h)) | changed
 }
 
-pub(crate) fn updated(state: &mut WorkspaceState, h: Huddle, fx: &mut Vec<Effect>) {
+pub(crate) fn updated(state: &mut WorkspaceState, h: LiveCall, fx: &mut Vec<Effect>) {
     let c = h.conversation.clone();
     touch(state, &c);
     let me_in = state
@@ -194,7 +194,7 @@ pub(crate) fn updated(state: &mut WorkspaceState, h: Huddle, fx: &mut Vec<Effect
 pub(crate) fn ended(
     state: &mut WorkspaceState,
     c: &ConversationId,
-    id: &HuddleId,
+    id: &LiveCallId,
     fx: &mut Vec<Effect>,
 ) {
     if state.huddles.get(c).is_some_and(|h| h.id == *id)
@@ -212,7 +212,7 @@ pub(crate) fn ended(
 pub(crate) fn ring(
     state: &mut WorkspaceState,
     conversation: ConversationId,
-    huddle: HuddleId,
+    huddle: LiveCallId,
     from: UserId,
     fx: &mut Vec<Effect>,
 ) {
@@ -330,11 +330,11 @@ pub(crate) fn handle_loaded(
     fx: &mut Vec<Effect>,
 ) {
     let Ok(Loaded::Huddles(all)) = r else {
-        // A failed huddle load is still an answer: stop waiting for it.
+        // A failed live call load is still an answer: stop waiting for it.
         if matches!(r, Err((Load::Huddles, _))) {
-            state.huddle_load.in_flight = state.huddle_load.in_flight.saturating_sub(1);
-            if state.huddle_load.in_flight == 0 {
-                state.huddle_load.touched.clear();
+            state.live_call_load.in_flight = state.live_call_load.in_flight.saturating_sub(1);
+            if state.live_call_load.in_flight == 0 {
+                state.live_call_load.touched.clear();
             }
         }
         return;
@@ -343,16 +343,16 @@ pub(crate) fn handle_loaded(
     state.ring_clock.arm_at = None;
     // A full list is the truth for the conversations no live update overtook
     // since the load was issued; for those, the later live state wins.
-    let touched = if state.huddle_load.in_flight > 1 {
-        state.huddle_load.touched.clone()
+    let touched = if state.live_call_load.in_flight > 1 {
+        state.live_call_load.touched.clone()
     } else {
-        std::mem::take(&mut state.huddle_load.touched)
+        std::mem::take(&mut state.live_call_load.touched)
     };
-    state.huddle_load.in_flight = state.huddle_load.in_flight.saturating_sub(1);
-    let stale = |h: &Huddle| touched.contains(&h.conversation);
-    // A huddle missing from the list ended while the connection was down,
+    state.live_call_load.in_flight = state.live_call_load.in_flight.saturating_sub(1);
+    let stale = |h: &LiveCall| touched.contains(&h.conversation);
+    // A live call missing from the list ended while the connection was down,
     // so drop it (and the participants it listed).
-    let gone: Vec<Huddle> = state
+    let gone: Vec<LiveCall> = state
         .huddles
         .values()
         .filter(|h| {
@@ -379,7 +379,7 @@ pub(crate) fn handle_loaded(
     if changed {
         fx.push(Effect::Changed(Changed::Huddles));
     }
-    // A ring for a huddle the fresh list does not know has ended.
+    // A ring for a live call the fresh list does not know has ended.
     let gone = state.ring.as_ref().is_some_and(|r| {
         !touched.contains(&r.conversation)
             && !all

@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::huddle::{Huddle, HuddleId};
 use crate::ids::{ConversationId, MessageId, MessageTs, UserId};
+use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::{Conversation, Member, Message};
 use crate::people::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Status};
 use crate::reminder::{Reminder, ReminderId};
@@ -43,7 +43,7 @@ pub enum ProviderCall {
     },
     DeclineHuddle {
         conversation: ConversationId,
-        id: HuddleId,
+        id: LiveCallId,
     },
     SetPinned {
         id: MessageId,
@@ -125,7 +125,7 @@ pub enum Loaded {
     DndUsers(HashMap<UserId, DndStatus>),
     NotifyPrefs(HashMap<ConversationId, ConversationPrefs>),
     Profile(Profile),
-    Huddles(Vec<Huddle>),
+    Huddles(Vec<LiveCall>),
     Pins(ConversationId, Vec<Pin>),
     Bookmarks(ConversationId, Vec<Bookmark>),
     Saved(Page<SavedItem>),
