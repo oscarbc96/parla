@@ -54,6 +54,22 @@ pub fn tree(root: u64, nodes: Vec<N>) -> TreeUpdate {
     }
 }
 
+/// A full tree whose keyboard focus is on node `focus`.
+pub fn tree_focused(root: u64, focus: u64, nodes: Vec<N>) -> TreeUpdate {
+    TreeUpdate {
+        focus: NodeId(focus),
+        ..tree(root, nodes)
+    }
+}
+
+/// What the page's hidden text input was told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Input {
+    pub name: String,
+    pub placeholder: Option<String>,
+    pub multiline: bool,
+}
+
 /// One element of the fake page.
 #[derive(Clone, Debug, Default)]
 pub struct El {
@@ -74,6 +90,13 @@ pub struct FakeDom {
     pub root: Option<Id>,
     pub polite: Vec<String>,
     pub assertive: Vec<String>,
+    /// The mirror element with DOM focus; `None`: the text input has it.
+    pub focus: Option<Id>,
+    pub input: Option<Input>,
+    /// What else the text input says, as `name=value`.
+    pub input_extra: Vec<(&'static str, String)>,
+    /// Counts of `refocus` operations.
+    pub refocused: usize,
 }
 
 impl FakeDom {
@@ -198,6 +221,34 @@ impl Backend for FakeDom {
         for gone in self.table.remove_subtree(id) {
             self.els.remove(&gone);
         }
+    }
+
+    fn focus(&mut self, id: Option<Id>) -> bool {
+        if id.is_some_and(|i| !self.els.contains_key(&i)) {
+            self.focus = None;
+            return false;
+        }
+        self.focus = id;
+        true
+    }
+
+    fn refocus(&mut self) {
+        self.refocused += 1;
+    }
+
+    fn input(
+        &mut self,
+        name: &str,
+        placeholder: Option<&str>,
+        multiline: bool,
+        extra: &[(&'static str, String)],
+    ) {
+        self.input_extra = extra.to_vec();
+        self.input = Some(Input {
+            name: name.to_owned(),
+            placeholder: placeholder.map(str::to_owned),
+            multiline,
+        });
     }
 
     fn announce(&mut self, assertive: bool, text: &str) {

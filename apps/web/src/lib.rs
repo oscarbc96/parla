@@ -38,7 +38,7 @@ pub use root::{Resume, RootEvent, Started, Starter, WebRoot};
 pub use route::Route;
 pub use session::{SessionEvent, WebSession};
 pub use settings_panel::{SettingsPanel, SettingsPanelEvent};
-pub use shell::{Shell, ShellEvent};
+pub use shell::{MAIN_LANDMARK, SIDEBAR_LANDMARK, Shell, ShellEvent};
 
 /// The `web` message catalog, for `i18n::gpui::add_catalog`.
 pub fn catalog() -> &'static i18n::Catalog {

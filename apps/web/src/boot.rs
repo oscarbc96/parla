@@ -269,8 +269,12 @@ fn configure_a11y(cx: &gpui::App) {
     let enable_label = i18n::gpui::localizer(cx)
         .text(&i18n::LocalizedText::new("web", "a11y-enable"))
         .into_owned();
+    let input_label = i18n::gpui::localizer(cx)
+        .text(&i18n::LocalizedText::new("web", "a11y-text-input"))
+        .into_owned();
     a11y_dom::configure(a11y_dom::Config {
         enable_label,
+        input_label,
         remembered: crate::a11y_pref::remembered(stored.as_deref()),
         on_enable: Rc::new(move || {
             if let Some(storage) = &storage {

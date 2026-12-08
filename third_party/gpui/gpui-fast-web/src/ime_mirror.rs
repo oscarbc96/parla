@@ -1,4 +1,4 @@
-// Modified by the Parla contributors: the accessibility mirror lives in the body; refocus hands the keyboard back.
+// Modified by the Parla contributors: the accessibility mirror lives in the body; the hidden input is shared with it.
 //! The hidden `<textarea>` that connects browser IMEs to GPUI.
 //!
 //! IMEs (software keyboards, composition engines) decide what backspace,
@@ -242,9 +242,9 @@ impl ImeMirror {
         element.remove();
     }
 
-    /// Gives the keyboard back to the hidden input.
-    pub(crate) fn refocus(&self) {
-        Self::focus_element(&self.element);
+    /// The hidden input as a plain element, for the accessibility mirror to name.
+    pub(crate) fn html_element(&self) -> &web_sys::HtmlElement {
+        self.element.as_ref()
     }
 
     pub(crate) fn value(&self) -> String {

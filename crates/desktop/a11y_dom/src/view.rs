@@ -183,6 +183,11 @@ pub fn build(
     if hidden {
         push(&mut attrs, "aria-hidden", "true");
     }
+    // A node GPUI can focus can hold DOM focus too, so a screen reader can
+    // land on it; it stays out of the tab order (the page's keys go to GPUI).
+    if node.supports_action(accesskit::Action::Focus) {
+        push(&mut attrs, "tabindex", "-1");
+    }
     if node.is_busy() {
         push(&mut attrs, "aria-busy", "true");
     }

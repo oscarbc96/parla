@@ -37,6 +37,7 @@ fn first_build_creates_every_element_then_the_child_lists() {
             "root 1",
             "children 1 [2 3]",
             "text 3 \"Hello\"",
+            "input \"Parla\" - single",
         ]
     );
 }

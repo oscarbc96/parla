@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: key events from the accessibility mirror reach GPUI.
 use std::{collections::HashMap, rc::Rc};
 
 use gpui::{
@@ -210,6 +211,27 @@ impl WebWindowInner {
         handler: impl FnMut(JsValue) + 'static,
     ) -> EventListenerHandle {
         EventListenerHandle::add(self.ime_mirror.event_target(), event_name, handler)
+    }
+
+    /// Keys go to GPUI from the hidden input and from the accessibility
+    /// mirror's elements (a screen reader's focus can sit on one). Both are
+    /// reached from the body, so the listener is there.
+    fn listen_keys(
+        self: &Rc<Self>,
+        event_name: &'static str,
+        mut handler: impl FnMut(JsValue) + 'static,
+    ) -> EventListenerHandle {
+        let input = self.ime_mirror.event_target().clone();
+        let target: web_sys::EventTarget = self
+            .browser_window
+            .document()
+            .and_then(|document| document.body())
+            .map_or_else(|| input.clone(), |body| body.unchecked_into());
+        EventListenerHandle::add(&target, event_name, move |event: JsValue| {
+            if a11y_dom::route_key(event.unchecked_ref(), &input).is_some() {
+                handler(event);
+            }
+        })
     }
 
     fn listen_non_passive(
@@ -703,7 +725,7 @@ impl WebWindowInner {
 
     fn register_key_down(self: &Rc<Self>) -> EventListenerHandle {
         let this = Rc::clone(self);
-        self.listen_input("keydown", move |event: JsValue| {
+        self.listen_keys("keydown", move |event: JsValue| {
             let event: web_sys::KeyboardEvent = event.unchecked_into();
 
             let modifiers = modifiers_from_keyboard_event(&event, this.is_mac);
@@ -781,7 +803,7 @@ impl WebWindowInner {
 
     fn register_key_up(self: &Rc<Self>) -> EventListenerHandle {
         let this = Rc::clone(self);
-        self.listen_input("keyup", move |event: JsValue| {
+        self.listen_keys("keyup", move |event: JsValue| {
             let event: web_sys::KeyboardEvent = event.unchecked_into();
 
             let modifiers = modifiers_from_keyboard_event(&event, this.is_mac);

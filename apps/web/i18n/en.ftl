@@ -58,3 +58,4 @@ delete-message-body-conversation = This removes it for everyone in this conversa
 delete-message-confirm = Delete
 direct-message-failed = Could not open the direct message. Try again.
 a11y-enable = Enable accessibility
+a11y-text-input = Text input

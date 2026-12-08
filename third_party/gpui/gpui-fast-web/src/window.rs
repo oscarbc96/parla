@@ -1,5 +1,5 @@
 // Modified by Longbridge for gpui-fast.
-// Modified by the Parla contributors: mirrors the accessibility tree into the DOM.
+// Modified by the Parla contributors: mirrors the accessibility tree into the DOM and its focus.
 use crate::display::WebDisplay;
 use crate::events::{
     ClickState, EventListenerHandle, TouchIds, WebEventListeners, is_mac_platform,
@@ -794,6 +794,11 @@ impl PlatformWindow for WebWindow {
                 if let Some(inner) = inner.upgrade()
                     && !inner.ime_mirror.virtual_keyboard_enabled()
                     && inner.state.borrow().is_active
+                    && !inner
+                        .browser_window
+                        .document()
+                        .and_then(|document| document.active_element())
+                        .is_some_and(|active| a11y_dom::in_mirror(&active))
                 {
                     inner.suppress_focus_status_events.set(true);
                     inner.ime_mirror.focus();
@@ -1058,6 +1063,8 @@ impl PlatformWindow for WebWindow {
         let bridge = a11y_dom::WebA11y::new(
             &document,
             &body,
+            self.inner.ime_mirror.html_element(),
+            self.inner.touch_input,
             a11y_dom::Callbacks {
                 // The first tree arrives with the frame the activation forces.
                 activate: Box::new(move || {
@@ -1067,7 +1074,10 @@ impl PlatformWindow for WebWindow {
             },
             Box::new(move || {
                 if let Some(inner) = inner.upgrade() {
-                    inner.ime_mirror.refocus();
+                    // A blur would end an IME composition in progress.
+                    if !(inner.is_composing.get() && inner.ime_mirror.is_focused()) {
+                        inner.focus_ime_mirror();
+                    }
                 }
             }),
         );

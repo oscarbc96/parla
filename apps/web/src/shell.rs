@@ -28,6 +28,11 @@ use message_actions::DeleteConfirm;
 use pane::Pane;
 use switcher::Switcher;
 
+/// The role of the conversation pane: the page's one main landmark.
+pub const MAIN_LANDMARK: gpui::Role = gpui::Role::Main;
+/// The role of the sidebar: the page's navigation landmark.
+pub const SIDEBAR_LANDMARK: gpui::Role = gpui::Role::Navigation;
+
 /// What the shell asks of the page around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellEvent {
@@ -172,6 +177,12 @@ impl Shell {
     }
 
     /// The Settings button's focus handle (focus returns to it when the panel closes).
+    /// The landmark roles the shell draws, outermost first: the sidebar's
+    /// navigation and the conversation's main.
+    pub fn landmarks(&self) -> [gpui::Role; 2] {
+        [SIDEBAR_LANDMARK, MAIN_LANDMARK]
+    }
+
     pub fn settings_button(&self) -> &FocusHandle {
         &self.settings_button
     }
@@ -340,7 +351,12 @@ impl Render for Shell {
             components::controls::on_activate_app(open_settings, move |window, cx| {
                 this.update(cx, |s, cx| s.open_settings(window, cx))
             });
+        // The roles come from `landmarks()`, the one place they are named.
+        let [sidebar_role, main_role] = self.landmarks();
         let sidebar = div()
+            .id("sidebar")
+            .role(sidebar_role)
+            .debug_selector(|| "landmark-navigation".to_string())
             .w(themes::metrics::LAYOUT_SIDEBAR)
             .h_full()
             .flex()
@@ -363,6 +379,9 @@ impl Render for Shell {
                     .child(sign_out),
             );
         let main = div()
+            .id("main")
+            .role(main_role)
+            .debug_selector(|| "landmark-main".to_string())
             .flex()
             .flex_col()
             .flex_1()
