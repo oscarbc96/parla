@@ -132,6 +132,31 @@ pub struct WebRoot {
 
 impl EventEmitter<RootEvent> for WebRoot {}
 
+impl Phase {
+    /// The role the root gives the whole phase: the shell draws its own main
+    /// landmark, every other phase is one.
+    fn landmark(&self) -> Option<gpui::Role> {
+        match self {
+            Phase::Shell(_) => None,
+            _ => Some(crate::shell::MAIN_LANDMARK),
+        }
+    }
+}
+
+/// The phase's content, in the main landmark when the phase has one.
+fn in_landmark(role: Option<gpui::Role>, content: impl IntoElement) -> gpui::AnyElement {
+    match role {
+        Some(role) => div()
+            .id("phase-main")
+            .role(role)
+            .debug_selector(|| "landmark-phase-main".to_string())
+            .size_full()
+            .child(content)
+            .into_any_element(),
+        None => content.into_any_element(),
+    }
+}
+
 fn say(cx: &App, id: &str) -> String {
     i18n::gpui::localizer(cx)
         .text(&LocalizedText::new("web", id))
@@ -165,6 +190,17 @@ impl WebRoot {
             window: window.window_handle(),
             _task: None,
         }
+    }
+
+    /// The landmark roles the page has in this phase, outermost first: exactly
+    /// one main in every phase (the shell's own, or the root's around the
+    /// sign-in, starting and notice screens).
+    pub fn landmarks(&self, cx: &App) -> Vec<gpui::Role> {
+        let mut roles: Vec<gpui::Role> = self.phase.landmark().into_iter().collect();
+        if let Phase::Shell(shell) = &self.phase {
+            roles.extend(shell.read(cx).landmarks());
+        }
+        roles
     }
 
     pub fn onboarding(&self) -> &Entity<Onboarding> {
@@ -449,10 +485,11 @@ impl Render for WebRoot {
                 .justify_center()
                 .child(text)
         };
+        let landmark = self.phase.landmark();
         match &self.phase {
-            Phase::SignIn => frame.child(self.onboarding.clone()),
-            Phase::Shell(shell) => frame.child(shell.clone()),
-            Phase::Starting => frame.child(centered(say(cx, "starting"))),
+            Phase::SignIn => frame.child(in_landmark(landmark, self.onboarding.clone())),
+            Phase::Shell(shell) => frame.child(in_landmark(landmark, shell.clone())),
+            Phase::Starting => frame.child(in_landmark(landmark, centered(say(cx, "starting")))),
             Phase::Notice { id, retry } => {
                 let mut view = centered(say(cx, id));
                 if retry.is_some() {
@@ -467,7 +504,8 @@ impl Render for WebRoot {
                         .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     );
                 }
-                frame.child(
+                frame.child(in_landmark(
+                    landmark,
                     view.child(
                         button(
                             "back-to-sign-in",
@@ -485,7 +523,7 @@ impl Render for WebRoot {
                             cx.notify();
                         })),
                     ),
-                )
+                ))
             }
         }
     }

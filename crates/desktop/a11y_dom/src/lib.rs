@@ -28,7 +28,7 @@ mod web;
 
 pub use backend::{Backend, Table, apply};
 pub use config::{Config, configure, current};
-pub use mirror::{Mirror, Op};
+pub use mirror::{INPUT_ATTRS, Mirror, Op};
 pub use view::{Announce, Id, Rect, Tag, View};
 #[cfg(target_arch = "wasm32")]
-pub use web::{Callbacks, WebA11y};
+pub use web::{Callbacks, KeySource, WebA11y, in_mirror, route_key};

@@ -377,3 +377,48 @@ fn an_address_naming_another_workspace_is_rewritten_to_the_resumed_one(cx: &mut 
         assert_eq!(r.route(), &Route::Workspace { ws: "w1".into() })
     });
 }
+
+#[gpui::test]
+fn the_root_has_exactly_one_main_in_every_phase(cx: &mut TestAppContext) {
+    // The test platform builds no accessibility tree (`TestAppContext` turns
+    // accessibility off), so this checks the landmark roles the root hands
+    // each phase and that the wrapper is drawn only where the root owns the
+    // main landmark.
+    let mains = |roles: &[gpui::Role]| roles.iter().filter(|r| **r == gpui::Role::Main).count();
+    let kv = Arc::new(MemoryKeyValue::default());
+    let (root, cx) = root(cx, &kv, Ok(fake()));
+    // Sign-in.
+    cx.run_until_parked();
+    let roles = root.read_with(cx, |r, cx| r.landmarks(cx));
+    assert_eq!(roles, [gpui::Role::Main]);
+    assert!(cx.debug_bounds("landmark-phase-main").is_some());
+    // Starting.
+    root.update(cx, |r, cx| r.resume(Resume::Kept(ws()), cx));
+    root.read_with(cx, |r, cx| {
+        assert!(r.is_starting());
+        assert_eq!(mains(&r.landmarks(cx)), 1);
+    });
+    // The shell draws its own main and the root adds none.
+    cx.run_until_parked();
+    let roles = root.read_with(cx, |r, cx| r.landmarks(cx));
+    assert_eq!(roles, [gpui::Role::Navigation, gpui::Role::Main]);
+    assert!(cx.debug_bounds("landmark-phase-main").is_none());
+    assert!(cx.debug_bounds("landmark-main").is_some());
+}
+
+#[gpui::test]
+fn a_notice_is_the_main_landmark(cx: &mut TestAppContext) {
+    let kv = Arc::new(MemoryKeyValue::default());
+    keep_account(&kv);
+    kv_secret(&kv);
+    let (root, cx) = root(cx, &kv, Err(ProviderError::SessionExpired));
+    root.update(cx, |r, cx| {
+        r.resume(Resume::Kept(WorkspaceKey::new("native", "w1")), cx)
+    });
+    cx.run_until_parked();
+    root.read_with(cx, |r, cx| {
+        assert!(r.notice().is_some());
+        assert_eq!(r.landmarks(cx), [gpui::Role::Main]);
+    });
+    assert!(cx.debug_bounds("landmark-phase-main").is_some());
+}

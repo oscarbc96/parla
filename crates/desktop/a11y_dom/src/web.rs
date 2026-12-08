@@ -20,6 +20,10 @@ use crate::view::{Id, Rect, Tag};
 
 /// Attribute that maps a mirror element back to its AccessKit node.
 const ID_ATTR: &str = "data-a11y-id";
+/// Matches a mirror element (a constant, so a lookup allocates nothing).
+const ID_SELECTOR: &str = "[data-a11y-id]";
+/// Matches an element a screen reader skips.
+const HIDDEN_SELECTOR: &str = "[aria-hidden=\"true\"]";
 
 /// What the bridge needs from GPUI.
 pub struct Callbacks {
@@ -49,11 +53,95 @@ struct DomBackend {
     table: Table<HtmlElement>,
     polite: HtmlElement,
     assertive: HtmlElement,
+    /// The page's hidden text input: it keeps DOM focus while a text field is
+    /// focused, and it is what a screen reader reads for that field.
+    input: HtmlElement,
+    /// Gives DOM focus back to the text input (blur, then focus).
+    refocus: Rc<dyn Fn()>,
+    /// What the text input is called when the tree gives no name and the page
+    /// has no title.
+    input_label: String,
+    /// A touch device: blurring the text input would close the soft keyboard.
+    touch: bool,
+    /// True while the bridge itself moves DOM focus, so the `focusin` that
+    /// causes is not reported back to GPUI as the user's move.
+    syncing: Rc<Cell<bool>>,
+    /// A move of the page's elements dropped DOM focus and it could not be put
+    /// back on the same element: the mirror computes its focus again.
+    lost: bool,
 }
 
 impl DomBackend {
     fn el(&self, id: Id) -> Option<&HtmlElement> {
         self.table.get(id)
+    }
+
+    /// Whether DOM focus is on a mirror element, or on nothing (a removed
+    /// element drops it to the body).
+    fn focus_is_lost_or_mirrored(&self) -> bool {
+        match self.document.active_element() {
+            None => true,
+            Some(active) => {
+                active.tag_name().eq_ignore_ascii_case("body")
+                    || self.host.contains(Some(active.as_ref()))
+            }
+        }
+    }
+
+    /// Whether the bridge may move DOM focus: it is on nothing, on the mirror
+    /// or on the text input, not on an input the page owns.
+    fn focus_is_ours(&self) -> bool {
+        self.focus_is_lost_or_mirrored()
+            || self.document.active_element().as_ref() == Some(self.input.as_ref())
+    }
+
+    /// Runs `change` on the page's elements, which moves or detaches `node`
+    /// and what is under it. The browser drops DOM focus when the focused
+    /// element is moved, so the element that held it is focused again after
+    /// (the text input when it cannot be). The focus events this causes are
+    /// not the user's.
+    fn keeping_focus(&mut self, node: &web_sys::Node, change: impl FnOnce()) {
+        let held = self
+            .document
+            .active_element()
+            .filter(|a| node.contains(Some(a.as_ref())));
+        self.syncing.set(true);
+        change();
+        self.syncing.set(false);
+        let Some(held) = held.and_then(|a| a.dyn_into::<HtmlElement>().ok()) else {
+            return;
+        };
+        if self.document.active_element().as_ref() == Some(held.as_ref()) {
+            return;
+        }
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        self.syncing.set(true);
+        let _ = held.focus_with_options(&options);
+        self.syncing.set(false);
+        if self.document.active_element().as_ref() != Some(held.as_ref()) {
+            if self.focus_is_lost_or_mirrored() {
+                self.give_back_focus();
+            }
+            self.lost = true;
+        }
+    }
+
+    fn give_back_focus(&self) {
+        self.syncing.set(true);
+        (self.refocus)();
+        self.syncing.set(false);
+    }
+
+    /// The text input's name when the tree gives none: the page's title, else
+    /// the localized fallback (a focused control always has a name).
+    fn default_name(&self) -> String {
+        let title = self.document.title();
+        if title.trim().is_empty() {
+            self.input_label.clone()
+        } else {
+            title
+        }
     }
 }
 
@@ -77,10 +165,12 @@ impl Backend for DomBackend {
         el.style().set_css_text(NODE_STYLE);
         if let Some(old) = self.table.insert(id, el.clone()) {
             // Same id, new tag: the new element takes the old one's place.
-            while let Some(child) = old.first_child() {
-                let _ = el.append_child(&child);
-            }
-            let _ = old.replace_with_with_node_1(&el);
+            self.keeping_focus(old.as_ref(), || {
+                while let Some(child) = old.first_child() {
+                    let _ = el.append_child(&child);
+                }
+                let _ = old.replace_with_with_node_1(&el);
+            });
         }
     }
 
@@ -129,36 +219,132 @@ impl Backend for DomBackend {
         let Some(parent) = self.el(id).cloned() else {
             return;
         };
-        for gone in self.table.set_children(id, children) {
-            if let Some(c) = self.el(gone)
-                && c.parent_node().as_ref() == Some(parent.as_ref())
-            {
-                let _ = parent.remove_child(c);
+        let gone = self.table.set_children(id, children);
+        let wanted: Vec<Option<HtmlElement>> =
+            children.iter().map(|c| self.el(*c).cloned()).collect();
+        let gone: Vec<HtmlElement> = gone
+            .into_iter()
+            .filter_map(|g| self.el(g).cloned())
+            .collect();
+        self.keeping_focus(parent.as_ref(), || {
+            for c in &gone {
+                if c.parent_node().as_ref() == Some(parent.as_ref()) {
+                    let _ = parent.remove_child(c);
+                }
             }
-        }
-        // Walk the wanted order against what is there: leave what is in
-        // place, insert (or move) what is not, drop the strays.
-        let mut cursor = parent.first_child();
-        for c in children {
-            let Some(el) = self.el(*c) else { continue };
-            let node: &web_sys::Node = el.as_ref();
-            if cursor.as_ref() == Some(node) {
-                cursor = node.next_sibling();
-            } else {
-                let _ = parent.insert_before(node, cursor.as_ref());
+            // Walk the wanted order against what is there: leave what is in
+            // place, insert (or move) what is not, drop the strays.
+            let mut cursor = parent.first_child();
+            for el in wanted.iter().flatten() {
+                let node: &web_sys::Node = el.as_ref();
+                if cursor.as_ref() == Some(node) {
+                    cursor = node.next_sibling();
+                } else {
+                    let _ = parent.insert_before(node, cursor.as_ref());
+                }
             }
-        }
-        while let Some(stray) = cursor {
-            cursor = stray.next_sibling();
-            let _ = parent.remove_child(&stray);
-        }
+            while let Some(stray) = cursor {
+                cursor = stray.next_sibling();
+                let _ = parent.remove_child(&stray);
+            }
+        });
     }
 
     fn remove(&mut self, id: Id) {
+        let held_focus = self.el(id).is_some_and(|el| {
+            self.document
+                .active_element()
+                .is_some_and(|a| el.contains(Some(a.as_ref())))
+        });
         if let Some(el) = self.el(id) {
+            // The removal can fire a focusout: it is not the user's move.
+            self.syncing.set(true);
             el.remove();
+            self.syncing.set(false);
         }
         self.table.remove_subtree(id);
+        if held_focus {
+            // The browser drops focus to the body; keys would go nowhere.
+            self.give_back_focus();
+        }
+    }
+
+    fn focus(&mut self, id: Option<Id>) -> bool {
+        let Some(id) = id else {
+            if self.focus_is_lost_or_mirrored() {
+                self.give_back_focus();
+            }
+            return true;
+        };
+        let el = self.el(id).cloned();
+        // No element, or one a screen reader skips: the text input keeps the
+        // keyboard and the core is told.
+        let Some(el) = el.filter(|el| !matches!(el.closest(HIDDEN_SELECTOR), Ok(Some(_)))) else {
+            if self.focus_is_lost_or_mirrored() {
+                self.give_back_focus();
+            }
+            return false;
+        };
+        if self.document.active_element().as_ref() == Some(el.as_ref()) {
+            return true;
+        }
+        // Focus is in an input the page owns: the user is typing there.
+        if !self.focus_is_ours() {
+            return true;
+        }
+        if !el.has_attribute("tabindex") {
+            let _ = el.set_attribute("tabindex", "-1");
+        }
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        self.syncing.set(true);
+        let _ = el.focus_with_options(&options);
+        self.syncing.set(false);
+        if self.document.active_element().as_ref() == Some(el.as_ref()) {
+            return true;
+        }
+        // The browser would not focus it (detached, not rendered).
+        if self.focus_is_lost_or_mirrored() {
+            self.give_back_focus();
+        }
+        false
+    }
+
+    fn refocus(&mut self) {
+        // On a touch device the blur would close the soft keyboard.
+        if !self.touch {
+            self.give_back_focus();
+        }
+    }
+
+    fn input(
+        &mut self,
+        name: &str,
+        placeholder: Option<&str>,
+        multiline: bool,
+        extra: &[(&'static str, String)],
+    ) {
+        let fallback;
+        let name = if name.is_empty() {
+            fallback = self.default_name();
+            fallback.as_str()
+        } else {
+            name
+        };
+        let _ = self.input.set_attribute("aria-label", name);
+        match placeholder {
+            Some(p) => drop(self.input.set_attribute("aria-placeholder", p)),
+            None => drop(self.input.remove_attribute("aria-placeholder")),
+        }
+        let _ = self
+            .input
+            .set_attribute("aria-multiline", if multiline { "true" } else { "false" });
+        for name in crate::INPUT_ATTRS {
+            match extra.iter().find(|(n, _)| *n == name) {
+                Some((_, v)) => drop(self.input.set_attribute(name, v)),
+                None => drop(self.input.remove_attribute(name)),
+            }
+        }
     }
 
     fn announce(&mut self, assertive: bool, text: &str) {
@@ -173,14 +359,65 @@ impl Backend for DomBackend {
     }
 }
 
+/// The mirror element an element is (or is under).
+fn mirror_of(target: &Element) -> Option<Element> {
+    target.closest(ID_SELECTOR).ok().flatten()
+}
+
+/// Whether `el` is a mirror element, or under one.
+pub fn in_mirror(el: &Element) -> bool {
+    mirror_of(el).is_some()
+}
+
+/// The node id of the mirror element an event is on (or under).
+fn mirror_id(event: &web_sys::Event) -> Option<u64> {
+    let target = event.target()?.dyn_into::<Element>().ok()?;
+    mirror_of(&target)?.get_attribute(ID_ATTR)?.parse().ok()
+}
+
+/// Where a key the page sees came from, when it is for GPUI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeySource {
+    /// The hidden text input.
+    Input,
+    /// An element of the accessibility mirror (a screen reader's focus is on it).
+    Mirror,
+}
+
+/// Decides, for a key event that reached the body, whether it is for GPUI:
+/// from the hidden `input`, or from a mirror element; a key in any other
+/// element (a page input that is not ours) is ignored. Checks the input first,
+/// so the common typing case never searches the mirror. A key GPUI acts on
+/// (Enter, Space) is kept from the page's own handling on a mirror element.
+pub fn route_key(event: &web_sys::Event, input: &web_sys::EventTarget) -> Option<KeySource> {
+    let target = event.target()?;
+    if &target == input {
+        return Some(KeySource::Input);
+    }
+    if !in_mirror(target.dyn_ref::<Element>()?) {
+        return None;
+    }
+    if let Some(key) = event.dyn_ref::<web_sys::KeyboardEvent>()
+        && matches!(key.key().as_str(), "Enter" | " ")
+    {
+        // GPUI activates on the key; the page must not also scroll or turn
+        // it into a click on the mirror element.
+        event.prevent_default();
+    }
+    Some(KeySource::Mirror)
+}
+
+type Listener = Closure<dyn FnMut(web_sys::Event)>;
+
 struct Inner {
     mirror: RefCell<Mirror>,
     backend: RefCell<DomBackend>,
     active: Cell<bool>,
     callbacks: Callbacks,
     button: RefCell<Option<HtmlElement>>,
-    closures: RefCell<Vec<Closure<dyn FnMut(web_sys::Event)>>>,
-    on_enabled: Box<dyn Fn()>,
+    closures: RefCell<Vec<Listener>>,
+    on_enabled: Rc<dyn Fn()>,
+    syncing: Rc<Cell<bool>>,
 }
 
 impl Drop for Inner {
@@ -204,14 +441,21 @@ impl WebA11y {
     /// Puts the "Enable accessibility" button and the mirror root into
     /// `container` (before everything else in it; the page passes `body`, so
     /// they come before the canvas and the text input in reading order). With a remembered choice the
-    /// bridge starts on and there is no button. `on_enabled` runs after the
-    /// button is pressed (the page gives focus back to its text input).
+    /// bridge starts on and there is no button. `input` is the page's hidden
+    /// text input, which the bridge names. `refocus` gives the keyboard back
+    /// to it: it runs after the button is pressed and whenever the tree's
+    /// focus leaves a control. `touch`: a touch device, where the text input is
+    /// never blurred (that would close the soft keyboard).
     pub fn new(
         document: &Document,
         container: &HtmlElement,
+        input: &HtmlElement,
+        touch: bool,
         callbacks: Callbacks,
-        on_enabled: Box<dyn Fn()>,
+        refocus: Box<dyn Fn()>,
     ) -> Result<Self, wasm_bindgen::JsValue> {
+        let refocus: Rc<dyn Fn()> = Rc::from(refocus);
+        let syncing = Rc::new(Cell::new(false));
         let config = crate::config::current();
         let make = |style: &str| -> Result<HtmlElement, wasm_bindgen::JsValue> {
             let el: HtmlElement = document.create_element("div")?.dyn_into()?;
@@ -236,15 +480,28 @@ impl WebA11y {
                     table: Table::new(),
                     polite,
                     assertive,
+                    input: input.clone(),
+                    refocus: refocus.clone(),
+                    input_label: config.input_label.clone(),
+                    touch,
+                    syncing: syncing.clone(),
+                    lost: false,
                 }),
                 active: Cell::new(false),
                 callbacks,
                 button: RefCell::new(None),
                 closures: RefCell::new(Vec::new()),
-                on_enabled,
+                on_enabled: refocus,
+                syncing,
             }),
         };
+        // The text input has a name from the start, bridge on or not.
+        {
+            let backend = this.inner.backend.borrow();
+            let _ = input.set_attribute("aria-label", &backend.default_name());
+        }
         this.listen_clicks(&host)?;
+        this.listen_focus(&host)?;
         if config.remembered {
             this.activate();
         } else {
@@ -281,16 +538,7 @@ impl WebA11y {
             let Some(this) = Self::strong(&weak) else {
                 return;
             };
-            let Some(target) = event.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
-                return;
-            };
-            let Ok(Some(hit)) = target.closest(&format!("[{ID_ATTR}]")) else {
-                return;
-            };
-            let Some(id) = hit
-                .get_attribute(ID_ATTR)
-                .and_then(|v| v.parse::<u64>().ok())
-            else {
+            let Some(id) = mirror_id(&event) else {
                 return;
             };
             (this.inner.callbacks.action)(ActionRequest {
@@ -299,6 +547,62 @@ impl WebA11y {
                 target_node: NodeId(id),
                 data: None,
             });
+        })
+    }
+
+    /// `focusin` and `focusout` listeners on the root. A mirror element that
+    /// took DOM focus from the user (a screen reader moving its cursor onto
+    /// it) moves GPUI's focus there; on a text field the keyboard goes
+    /// straight on to the hidden text input, which speaks for it. DOM focus
+    /// leaving the mirror by a move the bridge did not make (a press on the
+    /// canvas) makes the next frame set it again. The bridge's own focus moves
+    /// are not reported.
+    fn listen_focus(&self, host: &HtmlElement) -> Result<(), wasm_bindgen::JsValue> {
+        let weak = self.weak();
+        self.keep(host, "focusin", move |event| {
+            let Some(this) = Self::strong(&weak) else {
+                return;
+            };
+            if this.inner.syncing.get() {
+                return;
+            }
+            let Some(id) = mirror_id(&event) else {
+                return;
+            };
+            (this.inner.callbacks.action)(ActionRequest {
+                action: Action::Focus,
+                target_tree: TreeId::ROOT,
+                target_node: NodeId(id),
+                data: None,
+            });
+            let text = this
+                .inner
+                .mirror
+                .try_borrow()
+                .is_ok_and(|m| m.is_text_field(id));
+            if text && let Ok(backend) = this.inner.backend.try_borrow() {
+                backend.give_back_focus();
+            }
+        })?;
+        let weak = self.weak();
+        let root = host.clone();
+        self.keep(host, "focusout", move |event| {
+            let Some(this) = Self::strong(&weak) else {
+                return;
+            };
+            if this.inner.syncing.get() {
+                return;
+            }
+            let into_mirror = event
+                .dyn_ref::<web_sys::FocusEvent>()
+                .and_then(web_sys::FocusEvent::related_target)
+                .is_some_and(|t| {
+                    t.dyn_ref::<web_sys::Node>()
+                        .is_some_and(|n| root.contains(Some(n)))
+                });
+            if !into_mirror && let Ok(mut mirror) = this.inner.mirror.try_borrow_mut() {
+                mirror.focus_lost();
+            }
         })
     }
 
@@ -351,8 +655,19 @@ impl WebA11y {
             return;
         }
         let ops = self.inner.mirror.borrow_mut().update(update, scale);
-        if !ops.is_empty() {
-            apply(&ops, &mut *self.inner.backend.borrow_mut());
+        if ops.is_empty() {
+            return;
+        }
+        let (failed, lost) = {
+            let mut backend = self.inner.backend.borrow_mut();
+            let failed = apply(&ops, &mut *backend);
+            (failed, std::mem::take(&mut backend.lost))
+        };
+        if let Some(id) = failed {
+            self.inner.mirror.borrow_mut().focus_failed(id);
+        }
+        if lost {
+            self.inner.mirror.borrow_mut().focus_lost();
         }
     }
 }

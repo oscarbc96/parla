@@ -9,6 +9,9 @@ pub struct Config {
     /// The visible name of the "Enable accessibility" button (already in the
     /// user's language).
     pub enable_label: String,
+    /// What the hidden text input is called when the window has no title and
+    /// the tree names nothing (already in the user's language).
+    pub input_label: String,
     /// The user turned it on before (on a previous visit): start on, no button.
     pub remembered: bool,
     /// Called once when the user presses the button, so the page can remember it.
@@ -31,6 +34,7 @@ pub fn current() -> Config {
         .with(|c| c.borrow().clone())
         .unwrap_or_else(|| Config {
             enable_label: "Enable accessibility".to_owned(),
+            input_label: "Text input".to_owned(),
             remembered: false,
             on_enable: Rc::new(|| {}),
         })

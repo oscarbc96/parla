@@ -12,6 +12,7 @@ use std::fmt;
 
 use accesskit::{Node, TreeUpdate};
 
+use crate::roles;
 use crate::view::{self, Announce, Context, Id, Rect, Tag, View};
 
 /// One DOM operation, in the order the applier must run them.
@@ -61,7 +62,40 @@ pub enum Op {
         assertive: bool,
         text: String,
     },
+    /// Gives DOM focus to the element of `id` (the tree's focus moved to a
+    /// control), or back to the hidden text input with `None` (the tree's
+    /// focus is on a text field, or on nothing a screen reader can land on).
+    Focus {
+        id: Option<Id>,
+    },
+    /// Names the hidden text input: the focused text field's label, else its
+    /// placeholder, else (a name is always there) the window title. An empty
+    /// `name` means the window has no title; the page uses its own.
+    SetInput {
+        name: String,
+        placeholder: Option<String>,
+        multiline: bool,
+        /// What else the focused field says about itself, by attribute name
+        /// (`role` for a search box or combobox, `aria-expanded`, ...). The
+        /// names in [`INPUT_ATTRS`] that are not here are cleared.
+        extra: Vec<(&'static str, String)>,
+    },
+    /// Hands DOM focus to the hidden text input again (blur, then focus): the
+    /// tree's focus moved to another text field, and a screen reader only
+    /// reads the new name when focus lands on the input anew.
+    Refocus,
 }
+
+/// The attributes the hidden text input takes from the focused field (the
+/// `extra` of [`Op::SetInput`]); every other one is cleared.
+pub const INPUT_ATTRS: [&str; 6] = [
+    "role",
+    "aria-expanded",
+    "aria-description",
+    "aria-required",
+    "aria-invalid",
+    "aria-readonly",
+];
 
 impl fmt::Display for Op {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -98,8 +132,48 @@ impl fmt::Display for Op {
                 let how = if *assertive { "assertive" } else { "polite" };
                 write!(f, "announce {how} {text:?}")
             }
+            Op::Focus { id: Some(id) } => write!(f, "focus {id}"),
+            Op::Focus { id: None } => write!(f, "focus -"),
+            Op::SetInput {
+                name,
+                placeholder,
+                multiline,
+                extra,
+            } => {
+                let how = if *multiline { "multi" } else { "single" };
+                match placeholder {
+                    Some(p) => write!(f, "input {name:?} {p:?} {how}")?,
+                    None => write!(f, "input {name:?} - {how}")?,
+                }
+                for (n, v) in extra {
+                    write!(f, " {n}={v:?}")?;
+                }
+                Ok(())
+            }
+            Op::Refocus => write!(f, "refocus"),
         }
     }
+}
+
+/// Where the tree's keyboard focus is, as far as the page cares.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Focus {
+    /// On the window or on a node a screen reader cannot land on.
+    #[default]
+    Nowhere,
+    /// On a control that has a mirror element to hold DOM focus.
+    Control(Id),
+    /// On a text field: DOM focus stays on the hidden text input.
+    Text(Id),
+}
+
+/// What the hidden text input is called.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Input {
+    name: String,
+    placeholder: Option<String>,
+    multiline: bool,
+    extra: Vec<(&'static str, String)>,
 }
 
 /// The previous tree and what is on the page for it.
@@ -109,6 +183,16 @@ pub struct Mirror {
     root: Option<Id>,
     views: HashMap<Id, View>,
     scale: f64,
+    /// The node the tree focuses.
+    focus_node: Option<Id>,
+    focus: Focus,
+    input: Option<Input>,
+    /// The page's focus is not where `focus` says: compute it again even if
+    /// the tree did not change.
+    resync: bool,
+    /// A control the page could not focus (its element is missing); skipped
+    /// until the tree changes.
+    blocked: Option<Id>,
 }
 
 impl Mirror {
@@ -120,9 +204,16 @@ impl Mirror {
     /// window's device pixels per CSS pixel.
     pub fn update(&mut self, update: TreeUpdate, scale: f64) -> Vec<Op> {
         let mut changed = (scale - self.scale).abs() > f64::EPSILON;
+        changed |= std::mem::take(&mut self.resync);
+        if self.focus_node != Some(update.focus.0) {
+            self.focus_node = Some(update.focus.0);
+            self.blocked = None;
+            changed = true;
+        }
         for (id, node) in update.nodes {
             if self.nodes.get(&id.0) != Some(&node) {
                 self.nodes.insert(id.0, node);
+                self.blocked = None;
                 changed = true;
             }
         }
@@ -140,7 +231,8 @@ impl Mirror {
             return Vec::new();
         };
 
-        let (order, new_views) = self.build_views(root);
+        let (order, mut new_views) = self.build_views(root);
+        let (focus, input) = self.focus_state(root, &mut new_views);
         // What the tree does not reach is gone from the store too.
         self.nodes.retain(|id, _| new_views.contains_key(id));
 
@@ -221,8 +313,127 @@ impl Mirror {
                 }
             }
         }
+        if self.input.as_ref() != Some(&input) {
+            ops.push(Op::SetInput {
+                name: input.name.clone(),
+                placeholder: input.placeholder.clone(),
+                multiline: input.multiline,
+                extra: input.extra.clone(),
+            });
+            self.input = Some(input);
+        }
+        if focus != self.focus {
+            match (self.focus, focus) {
+                // The hidden input has DOM focus already.
+                (Focus::Text(_), Focus::Nowhere) => {}
+                // Another field: focus the input anew so it is read again.
+                (Focus::Text(_), Focus::Text(_)) => ops.push(Op::Refocus),
+                (_, Focus::Control(id)) => ops.push(Op::Focus { id: Some(id) }),
+                (_, _) => ops.push(Op::Focus { id: None }),
+            }
+            self.focus = focus;
+        }
         self.views = new_views;
         ops
+    }
+
+    /// Whether `id` is a field whose text is typed in the hidden text input
+    /// (a combobox that is not editable is a control, not a field).
+    pub fn is_text_field(&self, id: Id) -> bool {
+        match (self.views.get(&id), self.nodes.get(&id)) {
+            (Some(view), Some(node)) => is_field(view, node),
+            _ => false,
+        }
+    }
+
+    /// DOM focus left the mirror by a move the page did not make (a pointer
+    /// press on the canvas): the next frame sets it again.
+    pub fn focus_lost(&mut self) {
+        self.focus = Focus::Nowhere;
+        self.resync = true;
+    }
+
+    /// The page had no element for the control it was asked to focus (and put
+    /// the focus on the text input). It is skipped until the tree changes.
+    pub fn focus_failed(&mut self, id: Id) {
+        if self.focus == Focus::Control(id) {
+            self.focus = Focus::Nowhere;
+        }
+        self.blocked = Some(id);
+    }
+
+    /// Whether `target` or an ancestor is hidden.
+    fn hidden_at(views: &HashMap<Id, View>, root: Id, target: Id) -> bool {
+        let is_hidden = |v: &View| v.attrs.iter().any(|(n, _)| *n == "aria-hidden");
+        let mut stack = vec![(root, false)];
+        while let Some((id, above)) = stack.pop() {
+            let Some(v) = views.get(&id) else { continue };
+            let hidden = above || is_hidden(v);
+            if id == target {
+                return hidden;
+            }
+            stack.extend(v.children.iter().map(|c| (*c, hidden)));
+        }
+        false
+    }
+
+    /// Where the focus is and what the hidden text input is called. A focused
+    /// text field hides its own mirror element (the text input speaks for it).
+    fn focus_state(&self, root: Id, views: &mut HashMap<Id, View>) -> (Focus, Input) {
+        let title = self
+            .nodes
+            .get(&root)
+            .and_then(|n| n.label())
+            .unwrap_or_default()
+            .to_owned();
+        let idle = Input {
+            name: title.clone(),
+            placeholder: None,
+            multiline: false,
+            extra: Vec::new(),
+        };
+        let Some(id) = self.focus_node else {
+            return (Focus::Nowhere, idle);
+        };
+        if !views.contains_key(&id) {
+            return (Focus::Nowhere, idle);
+        }
+        // A hidden node is not on the page for a screen reader: never focus it.
+        if Self::hidden_at(views, root, id) || self.blocked == Some(id) {
+            return (Focus::Nowhere, idle);
+        }
+        let (Some(view), Some(node)) = (views.get_mut(&id), self.nodes.get(&id)) else {
+            return (Focus::Nowhere, idle);
+        };
+        if is_field(view, node) {
+            let extra: Vec<(&'static str, String)> = view
+                .role
+                .filter(|r| *r != "textbox")
+                .map(|r| ("role", r.to_owned()))
+                .into_iter()
+                .chain(
+                    view.attrs
+                        .iter()
+                        .filter(|(n, _)| INPUT_ATTRS.contains(n))
+                        .cloned(),
+                )
+                .collect();
+            view.attrs.push(("aria-hidden", "true".to_owned()));
+            view.attrs.sort_by(|a, b| a.0.cmp(b.0));
+            let label = node.label().filter(|s| !s.is_empty());
+            let placeholder = node.placeholder().filter(|s| !s.is_empty());
+            let input = Input {
+                name: label.or(placeholder).map_or(title, str::to_owned),
+                placeholder: placeholder.map(str::to_owned),
+                multiline: node.role() == accesskit::Role::MultilineTextInput,
+                extra,
+            };
+            return (Focus::Text(id), input);
+        }
+        if node.supports_action(accesskit::Action::Focus) {
+            return (Focus::Control(id), idle);
+        }
+        (Focus::Nowhere, idle)
     }
 
     /// Roots of the removed subtrees: gone from the tree, and not under another
@@ -298,6 +509,11 @@ impl Mirror {
         }
         (order, views)
     }
+}
+
+/// A field typed in through the hidden text input.
+fn is_field(view: &View, node: &Node) -> bool {
+    view.role.is_some_and(roles::is_text_field) && node.role() != accesskit::Role::ComboBox
 }
 
 fn diff_props(id: Id, old: &View, new: &View, ops: &mut Vec<Op>, texts: &mut Vec<Op>) {

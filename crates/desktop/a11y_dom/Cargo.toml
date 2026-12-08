@@ -31,6 +31,9 @@ web-sys = { version = "=0.3.107", features = [
   "HtmlButtonElement",
   "CssStyleDeclaration",
   "EventTarget",
+  "FocusOptions",
+  "FocusEvent",
+  "KeyboardEvent",
   "Event",
 ] }
 
@@ -39,3 +42,4 @@ proptest.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.80"
+web-sys = { version = "=0.3.107", features = ["KeyboardEventInit", "FocusEventInit"] }

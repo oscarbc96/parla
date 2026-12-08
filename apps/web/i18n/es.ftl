@@ -57,3 +57,4 @@ delete-message-body-conversation = Esto lo elimina para todos en esta conversaci
 delete-message-confirm = Eliminar
 direct-message-failed = No se pudo abrir el mensaje directo. Inténtalo de nuevo.
 a11y-enable = Activar la accesibilidad
+a11y-text-input = Campo de texto

@@ -20,10 +20,26 @@ pub trait Backend {
     fn children(&mut self, id: Id, children: &[Id]);
     fn remove(&mut self, id: Id);
     fn announce(&mut self, assertive: bool, text: &str);
+    /// Gives DOM focus to the element of `id`, or to the hidden text input.
+    /// `false`: there is no element to focus (the hidden text input has focus
+    /// instead).
+    fn focus(&mut self, id: Option<Id>) -> bool;
+    /// Names the hidden text input (see [`Op::SetInput`]). `extra` is what
+    /// else it says; the attributes of [`INPUT_ATTRS`] not in it are cleared.
+    fn input(
+        &mut self,
+        name: &str,
+        placeholder: Option<&str>,
+        multiline: bool,
+        extra: &[(&'static str, String)],
+    );
+    /// Blurs the hidden text input and focuses it again.
+    fn refocus(&mut self);
 }
 
-/// Runs `ops` in order.
-pub fn apply<B: Backend + ?Sized>(ops: &[Op], backend: &mut B) {
+/// Runs `ops` in order. Returns the control the page could not focus, if any.
+pub fn apply<B: Backend + ?Sized>(ops: &[Op], backend: &mut B) -> Option<Id> {
+    let mut failed = None;
     for op in ops {
         match op {
             Op::SetRoot { id } => backend.root(*id),
@@ -35,8 +51,21 @@ pub fn apply<B: Backend + ?Sized>(ops: &[Op], backend: &mut B) {
             Op::SetChildren { id, children } => backend.children(*id, children),
             Op::Remove { id } => backend.remove(*id),
             Op::Announce { assertive, text } => backend.announce(*assertive, text),
+            Op::Focus { id } => {
+                if !backend.focus(*id) {
+                    failed = *id;
+                }
+            }
+            Op::SetInput {
+                name,
+                placeholder,
+                multiline,
+                extra,
+            } => backend.input(name, placeholder.as_deref(), *multiline, extra),
+            Op::Refocus => backend.refocus(),
         }
     }
+    failed
 }
 
 struct Entry<T> {

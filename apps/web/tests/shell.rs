@@ -367,3 +367,21 @@ fn the_layout_is_the_same_after_the_slots_are_cleared(cx: &mut TestAppContext) {
     );
     assert_eq!(before, after);
 }
+
+#[gpui::test]
+fn the_shell_draws_both_its_landmarks(cx: &mut TestAppContext) {
+    // The test platform builds no accessibility tree, so the render takes
+    // its roles from `landmarks()` (one source; see `the_root_has_exactly_one_main_in_every_phase`
+    // in `root.rs`); here each landmark is drawn, with and without a conversation.
+    let (shell, cx, _) = shell(cx);
+    cx.run_until_parked();
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.landmarks()),
+        [gpui::Role::Navigation, gpui::Role::Main]
+    );
+    assert!(cx.debug_bounds("landmark-navigation").is_some());
+    assert!(cx.debug_bounds("landmark-main").is_some());
+    open_conversation(&shell, cx);
+    assert!(cx.debug_bounds("landmark-navigation").is_some());
+    assert!(cx.debug_bounds("landmark-main").is_some());
+}
