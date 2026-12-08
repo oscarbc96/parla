@@ -524,8 +524,8 @@ describe("visual baselines workflow", () => {
 describe("release build cache warming", () => {
   const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
 
-  test("no push trigger: a dispatch on main warms the release caches", () => {
-    expect(wf.on.push).toBeUndefined();
+  test("no branch push trigger: a dispatch on main warms the release caches; a tag starts a release", () => {
+    expect(wf.on.push).toEqual({ tags: ["desktop-v*"] });
     expect(wf.on).toHaveProperty("workflow_dispatch");
     // Cold fat-LTO builds need the headroom when nothing warmed the cache.
     expect(wf.jobs["macos-build"]["timeout-minutes"]).toBe(90);
@@ -794,5 +794,158 @@ describe("pipeline cost invariants", () => {
     expect(wf.jobs.render.concurrency.group).toContain("${{ matrix.os }}");
     expect(wf.jobs.render.if).toContain("update-baselines");
     expect(read(".github/workflows/visual-baselines.yml")).toContain("macOS, Linux and Windows");
+  });
+});
+
+describe("app token scoping", () => {
+  const dir = join(import.meta.dir, "..", ".github/workflows");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".yml"));
+  const text = (f: string) => readFileSync(join(dir, f), "utf8");
+  const parse = (f: string) => Bun.YAML.parse(text(f)) as any;
+  const steps = (w: any) => Object.entries<any>(w.jobs).flatMap(([job, j]) => (j.steps ?? []).map((st: any) => ({ job, st })));
+  const MINT = "actions/create-github-app-token@";
+  const APP_FILES = ["release.yml", "stamps.yml"];
+  const TAGS: Record<string, string> = {
+    "release-build.yml": "desktop-v*",
+    "release-client-plugin.yml": "client-plugin-*-v*",
+    "release-server.yml": "server-v*",
+    "release-web.yml": "web-v*",
+    "ios-release.yml": "ios-v*",
+    "android-release.yml": "android-v*",
+  };
+  const glob = (g: string) => new RegExp("^" + g.replace(/[.+]/g, "\\$&").replace(/\*/g, "[^/]*") + "$");
+
+  test("only release.yml and stamps.yml hold the app key or mint a token; none inherit secrets", () => {
+    for (const f of files) {
+      const t = text(f);
+      if (APP_FILES.includes(f)) continue;
+      expect(t, f).not.toContain("create-github-app-token");
+      expect(t, f).not.toContain("PARLA_CI_APP_PRIVATE_KEY");
+      expect(t, f).not.toContain("PARLA_CI_APP_ID");
+    }
+    for (const f of files) expect(text(f), f).not.toMatch(/secrets:\s*inherit/);
+  });
+
+  test("every minted token names its permissions; only release.yml may touch pull requests", () => {
+    let minted = 0;
+    for (const f of APP_FILES) {
+      for (const { job, st } of steps(parse(f))) {
+        if (!(st.uses ?? "").startsWith(MINT)) continue;
+        minted++;
+        const perms = Object.keys(st.with).filter((k) => k.startsWith("permission-"));
+        expect(perms.length, `${f} ${job}`).toBeGreaterThan(0);
+        if (f !== "release.yml") expect(perms, `${f} ${job}`).not.toContain("permission-pull-requests");
+        expect(st.with["permission-contents"], `${f} ${job}`).toBe("write");
+      }
+    }
+    expect(minted).toBe(2);
+  });
+
+  test("only the mint step references the app private key", () => {
+    for (const f of APP_FILES) {
+      const w = parse(f);
+      expect(JSON.stringify({ ...w, jobs: undefined }), f).not.toContain("PARLA_CI_APP_PRIVATE_KEY");
+      for (const { job, st } of steps(w)) {
+        if ((st.uses ?? "").startsWith(MINT)) continue;
+        expect(JSON.stringify(st), `${f} ${job}`).not.toContain("PARLA_CI_APP_PRIVATE_KEY");
+      }
+      for (const [job, j] of Object.entries<any>(w.jobs)) {
+        expect(JSON.stringify({ ...j, steps: undefined }), `${f} ${job}`).not.toContain("PARLA_CI_APP_PRIVATE_KEY");
+      }
+    }
+  });
+
+  test("the token output is referenced by exactly one step per job, in with.token or env, never job or workflow env", () => {
+    for (const f of APP_FILES) {
+      const w = parse(f);
+      expect(JSON.stringify(w.env ?? {}), f).not.toContain("steps.");
+      for (const [job, j] of Object.entries<any>(w.jobs)) {
+        expect(JSON.stringify({ ...j, steps: undefined }), `${f} ${job}`).not.toMatch(/outputs\.token/);
+        const users = (j.steps ?? []).filter((st: any) => /outputs\.token/.test(JSON.stringify(st)));
+        expect(users.length, `${f} ${job}`).toBe(1);
+        const st = users[0];
+        expect(st.run ?? "", `${f} ${job}`).not.toMatch(/outputs\.token/);
+        expect(JSON.stringify({ with: st.with, env: st.env }).match(/outputs\.token/g)!.length, `${f} ${job}`).toBe(1);
+      }
+    }
+  });
+
+  test("release.yml has no dispatch job", () => {
+    expect(parse("release.yml").jobs.dispatch).toBeUndefined();
+  });
+
+  // `on: push` or `on: [push]` starts on every branch and tag push.
+  const pushOf = (on: any) => {
+    if (typeof on === "string") return on === "push" ? {} : undefined;
+    if (Array.isArray(on)) return on.includes("push") ? {} : undefined;
+    return on?.push === null ? {} : on?.push;
+  };
+  const pushes = (f: string) => pushOf(parse(f).on);
+
+  test("no workflow starts on a tag push except each release workflow on its own tag", () => {
+    expect(files.length).toBeGreaterThan(10);
+    for (const f of files) {
+      const push = pushes(f);
+      if (!push) continue;
+      if (TAGS[f]) {
+        expect(push.tags, f).toEqual([TAGS[f]]);
+        expect(push.branches, f).toBeUndefined();
+      } else {
+        expect(push.tags, f).toBeUndefined();
+        expect(push["tags-ignore"], f).toBeUndefined();
+        expect(push.branches, f).toEqual(["main"]);
+      }
+    }
+    for (const f of Object.keys(TAGS)) expect(pushes(f), f).toBeDefined();
+  });
+
+  test("the shorthand push triggers are caught", () => {
+    expect(pushOf("push")).toEqual({});
+    expect(pushOf(["push", "pull_request"])).toEqual({});
+    expect(pushOf({ push: null })).toEqual({});
+    expect(pushOf({ push: { branches: ["main"] } })).toEqual({ branches: ["main"] });
+    expect(pushOf("pull_request")).toBeUndefined();
+    // A bare push has no branch filter, so the rule above rejects it.
+    expect((pushOf("push") as any).branches).not.toEqual(["main"]);
+  });
+
+  test("each release-please component tag matches exactly one workflow's tag pattern", () => {
+    const patterns = files.flatMap((f) => ((pushes(f) as any)?.tags ?? []).map((t: string) => ({ f, t })));
+    const config = JSON.parse(read("release-please-config.json"));
+    for (const pkg of Object.values<any>(config.packages)) {
+      const tag = `${pkg.component}-v1.2.3`;
+      const hits = patterns.filter(({ t }: any) => glob(t).test(tag));
+      expect(hits.length, `${tag}: ${JSON.stringify(hits)}`).toBe(1);
+    }
+  });
+
+  // A release published by GITHUB_TOKEN fires no `release` event, and one that
+  // did would run Pages on the tag, which the github-pages environment refuses.
+  // So each publish job dispatches Pages on main itself.
+  test("pages.yml has no release trigger and can be dispatched", () => {
+    const on = parse("pages.yml").on;
+    expect(on.release).toBeUndefined();
+    expect(on).toHaveProperty("workflow_dispatch");
+    expect(text("pages.yml")).not.toMatch(/\n  release:/);
+  });
+
+  for (const f of Object.keys(TAGS)) {
+    test(`${f}: the publish job dispatches Pages on main after publishing, with the job token`, () => {
+      const job = parse(f).jobs.publish;
+      const list = job.steps as any[];
+      const at = list.findIndex((s) => s.name === "Publish release");
+      expect(at).toBeGreaterThanOrEqual(0);
+      const next = list[at + 1];
+      expect(next.name).toBe("Dispatch Pages deploy");
+      expect(next.run).toBe('gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main');
+      expect(next.env.GH_TOKEN).toBe("${{ github.token }}");
+      expect(next.if).toBe(list[at].if);
+      expect(job.permissions.actions).toBe("write");
+      expect(text(f)).not.toContain("create-github-app-token");
+    });
+  }
+
+  test("release-build.yml dispatches Pages once", () => {
+    expect(text("release-build.yml").match(/gh workflow run pages\.yml/g)!.length).toBe(1);
   });
 });

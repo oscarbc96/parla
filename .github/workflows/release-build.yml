@@ -1,6 +1,7 @@
-# Builds, signs and publishes a release. Dispatched by release.yml on the tag
-# release-please creates. Configure the `release-desktop` environment to admit only
-# tags `desktop-v*` (deployment branch and tag rules).
+# Builds, signs and publishes a release. Starts on the `desktop-v*` tag
+# release-please creates (release.yml; a manual dispatch on a tag reruns it).
+# Configure the `release-desktop` environment to admit only tags `desktop-v*`
+# (deployment branch and tag rules).
 # Tag builds sign with the owner's Developer ID certificate and notarize the
 # app and the dmg when MACOS_DEVELOPER_ID_* and NOTARY_* are set (see
 # CONTRIBUTING.md "Release signing"); those open with no Gatekeeper prompt.
@@ -28,12 +29,14 @@
 # provenance is attested.
 name: Release build
 
-# No push trigger: tag builds restore the per-target Cargo caches that runs on
-# main save, so dispatch this workflow on main after a build input changes
+# Only a release tag pushes (no branch push trigger): tag builds restore the
+# per-target Cargo caches that runs on main save, so dispatch this workflow on main after a build input changes
 # (the lock files, the Rust pin, Cargo config, the setup action) to warm them
 # before a release. Cold fat-LTO builds fit in macos-build's 90 minutes.
 on:
   workflow_dispatch:
+  push:
+    tags: ["desktop-v*"]
   # A pull request that changes a packaging input (the app bundle, its icons,
   # the release tasks, the manifests and lock file, the actions and the
   # release workflows) builds, packages and self-signs every variant.
@@ -375,7 +378,7 @@ jobs:
           cache: false
       - name: Set up mise
         if: ${{ !startsWith(github.ref, 'refs/tags/desktop-v') }}
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0 # zizmor: ignore[cache-poisoning] skipped on tag runs; restores only, just main saves
         with:
           install: false
           cache_save: ${{ github.ref == 'refs/heads/main' }}
@@ -622,7 +625,7 @@ jobs:
           echo "TAG=$REF_NAME" >> "$GITHUB_ENV"
           echo "VERSION=${REF_NAME#desktop-v}" >> "$GITHUB_ENV"
       - name: Set up tools
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0 # zizmor: ignore[cache-poisoning] restores only; just main saves the cache
         with:
           install: false
           cache_save: ${{ github.ref == 'refs/heads/main' }}
@@ -761,4 +764,6 @@ jobs:
             gh release edit "$TAG" --draft=false --latest
           fi
       - name: Dispatch Pages deploy
-        run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

@@ -79,6 +79,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -93,6 +94,10 @@ jobs:
       # release-please made the release as a draft; nothing else publishes it.
       - name: Publish release
         run: gh release edit "$TAG" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
+      - name: Dispatch Pages deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   ios-store:
     name: ios-store
