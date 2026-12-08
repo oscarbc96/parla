@@ -1,4 +1,4 @@
-//! `Effect::OpenHuddle` opens the huddle per `calls.join_with`.
+//! `Effect::OpenLiveCall` opens the huddle per `calls.join_with`.
 
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ fn setup(
     cx.update(|cx| parla::init_without_watcher(cx, paths));
     let provider = Arc::new(
         FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
-            huddles: true,
+            live_calls: true,
             ..Default::default()
         }),
     );
@@ -80,7 +80,7 @@ async fn no_url_shows_open_in_toast(cx: &mut TestAppContext) {
     // And the effect itself runs the same path.
     s2.update(cx, |s, cx| {
         s.run_effect_now(
-            Effect::OpenHuddle {
+            Effect::OpenLiveCall {
                 conversation: cid("C1"),
             },
             cx,

@@ -197,7 +197,7 @@ impl From<Changed> for SessionEvent {
             Changed::NotifyPrefs => SessionEvent::NotifyPrefs,
             Changed::Profile(u) => SessionEvent::Profile(u),
             Changed::Presence => SessionEvent::Presence,
-            Changed::Huddles => SessionEvent::Huddles,
+            Changed::LiveCalls => SessionEvent::Huddles,
             Changed::Ring => SessionEvent::Ring,
             Changed::Typing(id) => SessionEvent::Typing(id),
             Changed::Pins(id) => SessionEvent::Pins(id),
@@ -1571,7 +1571,7 @@ impl WorkspaceSession {
             | Changed::Lean
             | Changed::NotifyPrefs
             | Changed::Presence
-            | Changed::Huddles => cache.rows = None,
+            | Changed::LiveCalls => cache.rows = None,
             _ => {}
         }
     }
@@ -2819,7 +2819,7 @@ impl WorkspaceSession {
         if let Input::Provider(ProviderEvent::MemberUpdated(m)) = &input {
             self.patch_sidebar_member(m);
         }
-        if matches!(input, Input::Provider(ProviderEvent::HuddleRing { .. })) {
+        if matches!(input, Input::Provider(ProviderEvent::LiveCallRing { .. })) {
             self.sync_ring_setting(cx);
         }
         // One wall and one monotonic read per batch, no timer.
@@ -3617,7 +3617,7 @@ impl WorkspaceSession {
                 .detach();
             }
             Effect::ReminderDue(r) => self.alert_reminder(&r, cx),
-            Effect::OpenHuddle { conversation } => {
+            Effect::OpenLiveCall { conversation } => {
                 self.open_huddle(&conversation, cx);
             }
             Effect::StartRing(r) => self.start_ring(r, cx),
@@ -3644,7 +3644,7 @@ impl WorkspaceSession {
                 if c == Changed::Conversations {
                     self.sync_notifications(cx);
                 }
-                if c == Changed::Huddles {
+                if c == Changed::LiveCalls {
                     self.sync_call(cx);
                 }
                 if c == Changed::NotifyPrefs {
@@ -4650,8 +4650,8 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| WorkspaceSession::open(s, id, cx));
     }
 
-    fn huddle_live(&self, c: &ConversationId) -> bool {
-        self.state.huddles.contains_key(c)
+    fn has_live_call(&self, c: &ConversationId) -> bool {
+        self.state.live_calls.contains_key(c)
     }
 
     fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
@@ -5468,7 +5468,7 @@ impl components::ProfileSource for WorkspaceSession {
     }
 
     fn in_huddle(&self, u: &UserId) -> bool {
-        self.state.in_huddle.contains(u)
+        self.state.in_live_call.contains(u)
     }
 
     fn shown_profile(&self) -> Option<&UserId> {
@@ -5510,7 +5510,7 @@ impl components::ProfileSource for WorkspaceSession {
     }
 
     fn can_huddle(&self, u: &UserId) -> bool {
-        self.state.caps.huddles && components::ProfileSource::has_dm(self, u)
+        self.state.caps.live_calls && components::ProfileSource::has_dm(self, u)
     }
 
     fn huddle_with(&mut self, u: &UserId, cx: &mut App) {

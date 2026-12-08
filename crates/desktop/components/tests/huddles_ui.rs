@@ -60,7 +60,7 @@ fn sidebar_shows_huddle_count() {
     let (a, b) = (conv("C1", "general"), conv("C2", "random"));
     s.conversations.insert(a.id.clone(), a);
     s.conversations.insert(b.id.clone(), b);
-    s.huddles
+    s.live_calls
         .insert(cid("C1"), huddle("C1", &["u2", "u3", "u4"], NOW));
     let rows = build_rows(
         &s,
@@ -89,7 +89,7 @@ struct Src {
 
 impl HuddleSource for Src {
     fn huddle(&self, c: &ConversationId) -> Option<&Huddle> {
-        self.state.huddles.get(c)
+        self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
         self.state.self_user.as_ref()
@@ -115,7 +115,7 @@ fn setup(cx: &mut TestAppContext, h: Option<Huddle>) -> Entity<Src> {
     });
     let mut state = state();
     if let Some(h) = h {
-        state.huddles.insert(h.conversation.clone(), h);
+        state.live_calls.insert(h.conversation.clone(), h);
     }
     cx.new(|_| Src {
         state,
@@ -265,7 +265,7 @@ fn duration_timer_only_while_painted(cx: &mut TestAppContext) {
     assert!(bar.read_with(vcx, |b, _| b.timer_armed()));
     // The huddle ends: the next paint drops the timer.
     s.update(vcx, |s, _| {
-        s.state.huddles.clear();
+        s.state.live_calls.clear();
     });
     bar.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
@@ -300,7 +300,7 @@ impl TimelineSource for Tl {
     fn custom_emoji(&self) -> Vec<domain::CustomEmoji> {
         Vec::new()
     }
-    fn huddle_live(&self, _: &ConversationId) -> bool {
+    fn has_live_call(&self, _: &ConversationId) -> bool {
         self.live
     }
     fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
@@ -350,7 +350,7 @@ fn card(kind: CallKind, ended: Option<i64>) -> CallCard {
 
 #[test]
 fn live_and_ended_huddle_cards() {
-    let live = nodes(&tl(true), card(CallKind::Huddle, None));
+    let live = nodes(&tl(true), card(CallKind::Live, None));
     let Node::Call(c) = &live[0] else {
         panic!("{:?}", live[0])
     };
@@ -366,10 +366,7 @@ fn live_and_ended_huddle_cards() {
     assert_eq!(action, CallAction::JoinHuddle(cid("C1")));
 
     // Ended: "Huddle ended", how long it lasted and how many joined, no Join.
-    let ended = nodes(
-        &tl(false),
-        card(CallKind::Huddle, Some(NOW - 600 + 15 * 60)),
-    );
+    let ended = nodes(&tl(false), card(CallKind::Live, Some(NOW - 600 + 15 * 60)));
     let Node::Call(c) = &ended[0] else { panic!() };
     assert_eq!(c.heading, "Huddle ended");
     assert_eq!(c.pill, None);
@@ -378,7 +375,7 @@ fn live_and_ended_huddle_cards() {
 
     // A card that never recorded an end, for a huddle that is gone: no Join,
     // no claim that it is live.
-    let stale = nodes(&tl(false), card(CallKind::Huddle, None));
+    let stale = nodes(&tl(false), card(CallKind::Live, None));
     let Node::Call(c) = &stale[0] else { panic!() };
     assert_eq!(c.heading, "Huddle ended");
     assert_eq!(c.detail, "2 people joined");
@@ -388,7 +385,7 @@ fn live_and_ended_huddle_cards() {
 
 #[test]
 fn a_huddle_card_shows_three_avatars_then_more() {
-    let mut c = card(CallKind::Huddle, Some(NOW));
+    let mut c = card(CallKind::Live, Some(NOW));
     c.participants = Arc::from([uid("u2"), uid("u3"), uid("u4"), uid("u5"), uid("u6")]);
     let n = nodes(&tl(false), c);
     let Node::Call(c) = &n[0] else { panic!() };
@@ -402,7 +399,7 @@ fn a_huddle_card_shows_three_avatars_then_more() {
 fn a_direct_message_huddle_card_is_just_huddle() {
     let mut s = tl(true);
     s.state.conversations.clear();
-    let n = nodes(&s, card(CallKind::Huddle, None));
+    let n = nodes(&s, card(CallKind::Live, None));
     let Node::Call(c) = &n[0] else { panic!() };
     assert_eq!(c.heading, "Huddle");
 }
@@ -410,12 +407,12 @@ fn a_direct_message_huddle_card_is_just_huddle() {
 #[test]
 fn huddle_card_names_the_creator_not_the_sender() {
     // `cx.message` is a message by someone else; the card's creator is Bob.
-    let mut c = card(CallKind::Huddle, None);
+    let mut c = card(CallKind::Live, None);
     c.created_by = Some(uid("u2"));
     let n = nodes(&tl(true), c);
     let Node::Call(c) = &n[0] else { panic!() };
     assert_eq!(c.detail, "Started by Bob \u{b7} 2 here");
-    let n = nodes(&tl(true), card(CallKind::Huddle, None));
+    let n = nodes(&tl(true), card(CallKind::Live, None));
     let Node::Call(c) = &n[0] else { panic!() };
     assert_eq!(c.detail, "2 here");
 }

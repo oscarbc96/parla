@@ -279,7 +279,7 @@ impl CallController {
         self.feed(CallInput::Show, cx);
     }
     pub fn huddle_ended(&mut self, key: CallKey, cx: &mut Context<Self>) {
-        self.feed(CallInput::HuddleEnded(key), cx);
+        self.feed(CallInput::LiveCallEnded(key), cx);
     }
 
     fn feed(&mut self, input: CallInput, cx: &mut Context<Self>) {
@@ -383,7 +383,7 @@ impl CallController {
         let conv = key.conversation;
         let rt = self.rt.clone();
         cx.spawn(async move |_, _| {
-            let fut = async move { p.leave_huddle(&conv).await };
+            let fut = async move { p.leave_live_call(&conv).await };
             let res = match rt {
                 Some(rt) => rt.spawn(fut).await.ok(),
                 None => Some(fut.await),

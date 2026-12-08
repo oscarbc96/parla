@@ -64,7 +64,7 @@ impl ChatPane {
             .caps
             .bookmarks
             .then(|| cx.new(|cx| BookmarksBar::new(session.clone(), conversation.clone(), cx)));
-        let huddle = session.read(cx).state().caps.huddles.then(|| {
+        let huddle = session.read(cx).state().caps.live_calls.then(|| {
             cx.new(|cx| components::HuddleBar::new(session.clone(), conversation.clone(), cx))
         });
         let mut subs = Vec::new();

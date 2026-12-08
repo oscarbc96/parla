@@ -125,8 +125,8 @@ async fn running_huddles_load_once_from_the_edge_list() {
         .mount(&server)
         .await;
     let (p, _ws) = provider(&server).await;
-    assert!(p.capabilities().huddles);
-    let all = p.huddles().await.unwrap();
+    assert!(p.capabilities().live_calls);
+    let all = p.live_calls().await.unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!(&*all[0].id.0, "R0000014");
     assert_eq!(&*all[0].conversation.0, "C0000010");
@@ -146,7 +146,7 @@ async fn decline_params_match_the_plan_and_a_failure_is_structured() {
         .mount(&server)
         .await;
     let (p, _ws) = provider(&server).await;
-    p.decline_huddle(
+    p.decline_live_call(
         &ConversationId(Arc::from("D0000007")),
         &HuddleId(Arc::from("R0000031")),
     )
@@ -161,7 +161,7 @@ async fn decline_params_match_the_plan_and_a_failure_is_structured() {
         .await;
     let (p, _ws) = provider(&server).await;
     let e = p
-        .decline_huddle(
+        .decline_live_call(
             &ConversationId(Arc::from("D0000007")),
             &HuddleId(Arc::from("R0000031")),
         )
@@ -181,7 +181,7 @@ async fn decline_is_not_resent_after_a_server_error() {
         .await;
     let (p, _ws) = provider(&server).await;
     let e = p
-        .decline_huddle(
+        .decline_live_call(
             &ConversationId(Arc::from("D0000007")),
             &HuddleId(Arc::from("R0000031")),
         )
@@ -196,7 +196,7 @@ async fn huddle_url_matches_link_shape() {
     let (p, _ws) = provider(&server).await;
     let c = ConversationId(Arc::from("C0000005"));
     assert_eq!(
-        p.huddle_url(&c).as_deref(),
+        p.live_call_url(&c).as_deref(),
         Some("https://app.slack.com/huddle/T0000001/C0000005")
     );
     assert_eq!(
@@ -204,7 +204,8 @@ async fn huddle_url_matches_link_shape() {
         Some("https://app.slack.com/client/T0000001/C0000005")
     );
     assert!(
-        p.huddle_url(&ConversationId(Arc::from("bad/id"))).is_none(),
+        p.live_call_url(&ConversationId(Arc::from("bad/id")))
+            .is_none(),
         "a malformed id builds no URL"
     );
 }
@@ -214,7 +215,7 @@ fn map_final_update_is_ended() {
     let ev = map_events_as(frame("room_update_final.json"), Some("U0000001"));
     match ev.as_slice() {
         [
-            ProviderEvent::HuddleEnded {
+            ProviderEvent::LiveCallEnded {
                 conversation,
                 id,
                 ended,
@@ -232,7 +233,7 @@ fn map_final_update_is_ended() {
 fn join_and_leave_update_the_huddle() {
     let ev = map_events_as(frame("room_leave.json"), None);
     match ev.as_slice() {
-        [ProviderEvent::HuddleUpdated(h)] => {
+        [ProviderEvent::LiveCallUpdated(h)] => {
             assert_eq!(&*h.id.0, "R0000021");
             assert_eq!(h.participants.len(), 1);
             assert!(h.created_by.is_none());
@@ -244,15 +245,15 @@ fn join_and_leave_update_the_huddle() {
 #[test]
 fn ring_only_for_self_invitee() {
     let ev = map_events_as(frame("room_join_ring.json"), Some("U0000001"));
-    assert!(matches!(ev[0], ProviderEvent::HuddleUpdated(_)), "{ev:?}");
+    assert!(matches!(ev[0], ProviderEvent::LiveCallUpdated(_)), "{ev:?}");
     match &ev[1] {
-        ProviderEvent::HuddleRing {
+        ProviderEvent::LiveCallRing {
             conversation,
-            huddle,
+            live_call,
             from,
         } => {
             assert_eq!(&*conversation.0, "D0000007");
-            assert_eq!(&*huddle.0, "R0000020");
+            assert_eq!(&*live_call.0, "R0000020");
             assert_eq!(&*from.0, "U0000002");
         }
         other => panic!("{other:?}"),
@@ -262,7 +263,7 @@ fn ring_only_for_self_invitee() {
         let ev = map_events_as(frame("room_join_ring.json"), me);
         assert!(
             ev.iter()
-                .all(|e| !matches!(e, ProviderEvent::HuddleRing { .. })),
+                .all(|e| !matches!(e, ProviderEvent::LiveCallRing { .. })),
             "{me:?}"
         );
     }
@@ -272,14 +273,14 @@ fn ring_only_for_self_invitee() {
 fn user_state_and_invite_cancel_map() {
     assert!(matches!(
         map_events_as(frame("user_in_huddle.json"), None).as_slice(),
-        [ProviderEvent::InHuddle { active: true, .. }]
+        [ProviderEvent::InLiveCall { active: true, .. }]
     ));
     assert!(matches!(
         map_events_as(frame("user_left_huddle.json"), None).as_slice(),
-        [ProviderEvent::InHuddle { active: false, .. }]
+        [ProviderEvent::InLiveCall { active: false, .. }]
     ));
     match map_events_as(frame("invite_cancel.json"), None).as_slice() {
-        [ProviderEvent::HuddleRingCancelled { conversation }] => {
+        [ProviderEvent::LiveCallRingCancelled { conversation }] => {
             assert_eq!(&*conversation.0, "D0000007");
         }
         other => panic!("{other:?}"),
@@ -291,7 +292,7 @@ fn user_huddle_changed_only_updates_presence() {
     for name in ["user_in_huddle.json", "user_left_huddle.json"] {
         let evs = map_events_as(frame(name), Some("U0000001"));
         assert!(
-            matches!(evs.as_slice(), [ProviderEvent::InHuddle { .. }]),
+            matches!(evs.as_slice(), [ProviderEvent::InLiveCall { .. }]),
             "{name}: {evs:?}"
         );
     }
@@ -303,7 +304,7 @@ fn updates_and_leaves_never_ring() {
         let evs = map_events_as(frame(name), Some("U0000001"));
         assert!(
             !evs.iter()
-                .any(|e| matches!(e, ProviderEvent::HuddleRing { .. })),
+                .any(|e| matches!(e, ProviderEvent::LiveCallRing { .. })),
             "{name}: {evs:?}"
         );
     }
@@ -325,8 +326,8 @@ fn live_huddle_appears_rings_updates_and_ends() {
     let ev = map_events_as(live_frame("ws-7087-sh_room_join.json"), Some("U0000014"));
     match ev.as_slice() {
         [
-            ProviderEvent::HuddleUpdated(h),
-            ProviderEvent::HuddleRing { from, .. },
+            ProviderEvent::LiveCallUpdated(h),
+            ProviderEvent::LiveCallRing { from, .. },
         ] => {
             assert_eq!(&*h.id.0, "R0000016");
             assert_eq!(&*h.conversation.0, "D0000012");
@@ -336,7 +337,7 @@ fn live_huddle_appears_rings_updates_and_ends() {
         other => panic!("{other:?}"),
     }
     let ev = map_events_as(live_frame("ws-7080-sh_room_update.json"), None);
-    assert!(matches!(ev.as_slice(), [ProviderEvent::HuddleUpdated(_)]));
+    assert!(matches!(ev.as_slice(), [ProviderEvent::LiveCallUpdated(_)]));
     for f in [
         "ws-7069-sh_room_update.json",
         "ws-7072-ended_huddle_update.json",
@@ -344,7 +345,7 @@ fn live_huddle_appears_rings_updates_and_ends() {
         let ev = map_events_as(live_frame(f), Some("U0000014"));
         match ev.as_slice() {
             [
-                ProviderEvent::HuddleEnded {
+                ProviderEvent::LiveCallEnded {
                     conversation,
                     id,
                     ended,

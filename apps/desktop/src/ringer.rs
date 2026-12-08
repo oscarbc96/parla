@@ -169,7 +169,7 @@ impl Ringer {
                 &s.ring.conversation,
                 &s.caller,
                 &s.conversation,
-                &s.ring.huddle,
+                &s.ring.live_call,
                 cx,
             );
             let ws = s.workspace.clone();
@@ -194,7 +194,7 @@ impl Ringer {
         *self.0.active.borrow_mut() = Some(Active {
             workspace: s.workspace,
             conversation: s.ring.conversation,
-            huddle: s.ring.huddle,
+            huddle: s.ring.live_call,
             caller: s.caller,
             name: s.conversation,
             chime,
@@ -247,7 +247,7 @@ impl Ringer {
 
     /// Join (banner or notification button): opens the huddle.
     pub fn join(cx: &mut App) {
-        Self::with_active(cx, |s, cx, c| s.apply(Input::JoinHuddle(c), cx));
+        Self::with_active(cx, |s, cx, c| s.apply(Input::JoinLiveCall(c), cx));
     }
 
     /// Decline (banner or notification button): tells the provider.

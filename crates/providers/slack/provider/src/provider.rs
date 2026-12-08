@@ -444,7 +444,7 @@ impl SlackProvider {
             members_partial: true,
             scheduled_send: true,
             // Confirmed by the huddle captures (docs/providers/slack/web-client/huddles.md).
-            huddles: true,
+            live_calls: true,
             call_surface: true,
             native_calls: true,
             custom_emoji: true,
@@ -2078,7 +2078,7 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_admin(AdminOp::Star(&c.0, starred)).await })
     }
 
-    fn huddles(&self) -> BoxFuture<'_, Result<Vec<Huddle>, ProviderError>> {
+    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<Huddle>, ProviderError>> {
         Box::pin(async move {
             let rooms = self
                 .sh
@@ -2090,7 +2090,7 @@ impl ChatProvider for SlackProvider {
         })
     }
 
-    fn decline_huddle(
+    fn decline_live_call(
         &self,
         c: &ConversationId,
         id: &HuddleId,
@@ -2105,7 +2105,7 @@ impl ChatProvider for SlackProvider {
         })
     }
 
-    fn huddle_url(&self, c: &ConversationId) -> Option<String> {
+    fn live_call_url(&self, c: &ConversationId) -> Option<String> {
         slack_auth::webview::huddle_url(&self.ws.id.0, &c.0).map(String::from)
     }
 

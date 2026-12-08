@@ -246,7 +246,7 @@ fn block(b: &p::Block, files: &[FileRef]) -> R<Vec<d::Block>> {
         }),
         p::Block::Call { kind, .. } => d::Block::Call(d::CallCard {
             kind: match kind.as_deref() {
-                Some("huddle") | None => d::CallKind::Huddle,
+                Some("huddle") | None => d::CallKind::Live,
                 Some(other) => d::CallKind::External {
                     provider: other.into(),
                 },

@@ -41,7 +41,7 @@ pub enum ProviderCall {
         conversation: ConversationId,
         prefs: ConversationPrefs,
     },
-    DeclineHuddle {
+    DeclineLiveCall {
         conversation: ConversationId,
         id: LiveCallId,
     },
@@ -98,7 +98,7 @@ pub enum Load {
     DndUsers(Vec<UserId>),
     NotifyPrefs,
     Profile(UserId),
-    Huddles,
+    LiveCalls,
     Pins(ConversationId),
     Bookmarks(ConversationId),
     Saved {
@@ -125,7 +125,7 @@ pub enum Loaded {
     DndUsers(HashMap<UserId, DndStatus>),
     NotifyPrefs(HashMap<ConversationId, ConversationPrefs>),
     Profile(Profile),
-    Huddles(Vec<LiveCall>),
+    LiveCalls(Vec<LiveCall>),
     Pins(ConversationId, Vec<Pin>),
     Bookmarks(ConversationId, Vec<Bookmark>),
     Saved(Page<SavedItem>),

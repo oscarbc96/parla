@@ -38,8 +38,8 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .set_notify_prefs(&conversation, prefs)
             .await
             .map(|()| CallOutput::None),
-        ProviderCall::DeclineHuddle { conversation, id } => p
-            .decline_huddle(&conversation, &id)
+        ProviderCall::DeclineLiveCall { conversation, id } => p
+            .decline_live_call(&conversation, &id)
             .await
             .map(|()| CallOutput::None),
         ProviderCall::SetPinned { id, pinned } => {
@@ -88,7 +88,7 @@ pub async fn load(p: &dyn ChatProvider, l: Load) -> Result<Loaded, ProviderError
         Load::DndUsers(users) => p.dnd_users(&users).await.map(Loaded::DndUsers),
         Load::NotifyPrefs => p.notify_prefs().await.map(Loaded::NotifyPrefs),
         Load::Profile(u) => p.profile(&u).await.map(Loaded::Profile),
-        Load::Huddles => p.huddles().await.map(Loaded::Huddles),
+        Load::LiveCalls => p.live_calls().await.map(Loaded::LiveCalls),
         Load::Pins(c) => p.pins(&c).await.map(|v| Loaded::Pins(c, v)),
         Load::Bookmarks(c) => p.bookmarks(&c).await.map(|v| Loaded::Bookmarks(c, v)),
         Load::Saved { cursor } => p.saved(cursor).await.map(Loaded::Saved),

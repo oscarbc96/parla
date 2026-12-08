@@ -19,7 +19,7 @@ impl WebSession {
         self.call_id = Some(id);
         self.call_huddle = self
             .state
-            .huddles
+            .live_calls
             .get(&c)
             .map(|h| h.id.clone())
             .or_else(|| self.answered_ring.take());
@@ -112,7 +112,7 @@ impl WebSession {
             // The in-page call cannot run here: the provider's own huddle page,
             // if it has one, else the call fails like any other.
             CallReport::Unavailable => {
-                match crate::call_bridge::fallback(self.provider.huddle_url(&c)) {
+                match crate::call_bridge::fallback(self.provider.live_call_url(&c)) {
                     crate::call_bridge::Fallback::Tab(url) => {
                         log::debug!("the call module is unavailable: opening the huddle page");
                         cx.open_url(&url);
@@ -214,7 +214,7 @@ impl WebSession {
     fn tell_provider_left(&self, c: &ConversationId, cx: &mut Context<Self>) {
         let (p, c) = (self.provider.clone(), c.clone());
         cx.spawn(async move |_, _| {
-            if let Err(e) = p.leave_huddle(&c).await {
+            if let Err(e) = p.leave_live_call(&c).await {
                 log::debug!("leave huddle failed: {e}");
             }
         })
@@ -290,7 +290,7 @@ impl WebSession {
         let wiped = self.forget_kept();
         async move {
             if let Some(c) = left
-                && let Err(e) = p.leave_huddle(&c).await
+                && let Err(e) = p.leave_live_call(&c).await
             {
                 log::debug!("leave huddle failed: {e}");
             }
@@ -316,7 +316,7 @@ impl WebSession {
 
     /// Joins the huddle or answers the ring of `c`.
     pub fn join(&mut self, c: ConversationId, cx: &mut Context<Self>) {
-        self.apply(Input::JoinHuddle(c), cx);
+        self.apply(Input::JoinLiveCall(c), cx);
     }
 
     /// Declines the ring.
@@ -366,7 +366,7 @@ impl WebSession {
         self.caps.call_webinars
             && self.call.active().is_none()
             && self.state.ring.is_none()
-            && !self.state.huddles.contains_key(c)
+            && !self.state.live_calls.contains_key(c)
             && self.state.conversations.get(c).is_some_and(|c| {
                 matches!(
                     c.kind,
@@ -557,7 +557,7 @@ impl WebSession {
             camera,
             participants: self
                 .state
-                .huddles
+                .live_calls
                 .get(c)
                 .map_or(1, |h| h.participants.len().max(1) as u32),
             load_slow: false,

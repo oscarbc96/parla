@@ -292,7 +292,7 @@ pub trait TimelineSource {
     }
     fn open_conversation(&mut self, _id: ConversationId, _cx: &mut App) {}
     /// A huddle is live in `c` (a call card may offer Join).
-    fn huddle_live(&self, _c: &ConversationId) -> bool {
+    fn has_live_call(&self, _c: &ConversationId) -> bool {
         false
     }
     /// Joins the live huddle of `c` (opens it per the call settings).

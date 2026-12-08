@@ -11,7 +11,7 @@ pub struct Capabilities {
     /// A direct message can be opened with anyone (`ChatProvider::open_direct`).
     pub open_direct: bool,
     pub scheduled_send: bool,
-    pub huddles: bool,
+    pub live_calls: bool,
     /// A call window surface can be built (`ChatProvider::call_surface`).
     pub call_surface: bool,
     /// A native call join can be built (`ChatProvider::native_call_join`).

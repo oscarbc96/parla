@@ -300,11 +300,11 @@ impl ScenarioSession {
                 );
             }
             if pf.huddle {
-                state.in_huddle.insert(u);
+                state.in_live_call.insert(u);
             }
             own_presence = pf.presence_setting;
         }
-        state.huddles = s
+        state.live_calls = s
             .huddles
             .iter()
             .map(|h| (h.conversation.clone(), h.clone()))
@@ -339,7 +339,7 @@ impl ScenarioSession {
                 bookmarks: s.collections.is_some(),
                 saved: s.collections.is_some(),
                 thread_inbox: s.collections.is_some(),
-                huddles: !s.huddles.is_empty(),
+                live_calls: !s.huddles.is_empty(),
                 thread_follow: s.followed.is_some(),
                 // Clip scenarios: the record button needs file uploads.
                 files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
@@ -451,7 +451,7 @@ impl components::ProfileSource for ScenarioSession {
         self.state.dnd.get(u)
     }
     fn in_huddle(&self, u: &UserId) -> bool {
-        self.state.in_huddle.contains(u)
+        self.state.in_live_call.contains(u)
     }
     fn shown_profile(&self) -> Option<&UserId> {
         self.state.open_profile.as_ref()
@@ -472,7 +472,7 @@ impl components::ProfileSource for ScenarioSession {
             .any(|c| c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(u))
     }
     fn can_huddle(&self, u: &UserId) -> bool {
-        self.caps.huddles && components::ProfileSource::has_dm(self, u)
+        self.caps.live_calls && components::ProfileSource::has_dm(self, u)
     }
     fn presence(&self, u: &UserId) -> Option<bool> {
         self.state.presence.get(u).copied()
@@ -650,7 +650,7 @@ impl SidebarSource for ScenarioSession {
 
 impl components::HuddleSource for ScenarioSession {
     fn huddle(&self, c: &ConversationId) -> Option<&domain::Huddle> {
-        self.state.huddles.get(c)
+        self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
         self.state.self_user.as_ref()
@@ -705,8 +705,8 @@ impl TimelineSource for ScenarioSession {
         &self.caps
     }
     fn load_older(&mut self, _c: ConversationId, _cx: &mut App) {}
-    fn huddle_live(&self, c: &ConversationId) -> bool {
-        self.state.huddles.contains_key(c)
+    fn has_live_call(&self, c: &ConversationId) -> bool {
+        self.state.live_calls.contains_key(c)
     }
     fn jump(&self) -> Option<&MessageId> {
         self.state.jump.as_ref()

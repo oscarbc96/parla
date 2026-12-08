@@ -63,7 +63,7 @@ fn not_a_round_trip_goes_back_to_the_host() {
     };
     let ring = domain::Ring {
         conversation: cid("c1"),
-        huddle: domain::HuddleId("h1".into()),
+        live_call: domain::HuddleId("h1".into()),
         from: uid("u2"),
         since: std::time::Instant::now(),
     };
@@ -90,7 +90,7 @@ fn not_a_round_trip_goes_back_to_the_host() {
             conversation: cid("c1"),
             reason: domain::RingEnd::Cancelled,
         },
-        Effect::OpenHuddle {
+        Effect::OpenLiveCall {
             conversation: cid("c1"),
         },
         Effect::SendTyping {
@@ -494,7 +494,7 @@ fn open() -> Rig {
             presence_watch: true,
             open_direct: true,
             dnd: true,
-            huddles: true,
+            live_calls: true,
             pins: true,
             saved: true,
             bookmarks: true,
@@ -591,11 +591,11 @@ fn every_call_reaches_the_provider_as_that_call() {
             },
         ),
         (
-            ProviderCall::DeclineHuddle {
+            ProviderCall::DeclineLiveCall {
                 conversation: cid("c1"),
                 id: domain::HuddleId("h1".into()),
             },
-            Call::DeclineHuddle {
+            Call::DeclineLiveCall {
                 conversation: cid("c1"),
                 id: domain::HuddleId("h1".into()),
             },
@@ -736,7 +736,7 @@ fn every_load_asks_the_provider_once_and_answers_as_that_load() {
         (Load::DndUsers(vec![uid("u2")]), "DndUsers("),
         (Load::NotifyPrefs, "NotifyPrefs("),
         (Load::Profile(uid("u1")), "Profile("),
-        (Load::Huddles, "Huddles("),
+        (Load::LiveCalls, "LiveCalls("),
         (Load::Pins(cid("c1")), "Pins("),
         (Load::Bookmarks(cid("c1")), "Bookmarks("),
         (Load::Saved { cursor: None }, "Saved("),

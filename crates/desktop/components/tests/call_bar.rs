@@ -879,7 +879,7 @@ struct Src {
 
 impl HuddleSource for Src {
     fn huddle(&self, c: &ConversationId) -> Option<&Huddle> {
-        self.state.huddles.get(c)
+        self.state.live_calls.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
         self.state.self_user.as_ref()
@@ -904,7 +904,7 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
     state.self_user = Some(uid("u1"));
     state.members.insert(uid("u2"), member("u2", "Bob"));
     if live {
-        state.huddles.insert(
+        state.live_calls.insert(
             cid("C1"),
             Huddle {
                 id: HuddleId(Arc::from("H1")),

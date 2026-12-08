@@ -310,23 +310,23 @@ pub enum ProviderEvent {
     /// Reserved: no bundled provider emits it yet; a provider with
     /// scheduled messages may, and tests drive it directly.
     ScheduledChanged,
-    HuddleUpdated(LiveCall),
-    HuddleEnded {
+    LiveCallUpdated(LiveCall),
+    LiveCallEnded {
         conversation: ConversationId,
         id: LiveCallId,
         /// Unix seconds.
         ended: i64,
     },
-    HuddleRing {
+    LiveCallRing {
         conversation: ConversationId,
-        huddle: LiveCallId,
+        live_call: LiveCallId,
         from: UserId,
     },
-    HuddleRingCancelled {
+    LiveCallRingCancelled {
         conversation: ConversationId,
     },
     /// Whether `user` is in any live call.
-    InHuddle {
+    InLiveCall {
         user: UserId,
         active: bool,
     },

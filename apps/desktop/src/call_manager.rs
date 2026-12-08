@@ -567,7 +567,7 @@ impl CallManager {
             };
             let provider = async {
                 if let Some((p, conv)) = provider_leave {
-                    let fut = async move { p.leave_huddle(&conv).await };
+                    let fut = async move { p.leave_live_call(&conv).await };
                     match rt {
                         Some(rt) => {
                             rt.spawn(fut).await.ok();
@@ -656,7 +656,7 @@ impl CallManager {
             calls.join_with,
             native_ok,
             window_ok,
-            provider.huddle_url(&c),
+            provider.live_call_url(&c),
             provider.app_url(&c),
         );
         if routes.is_empty() {
@@ -1011,7 +1011,7 @@ impl CallManager {
         let (p, conv) = (n.provider, n.key.conversation);
         let rt = self.rt.clone();
         cx.spawn(async move |_, _| {
-            let fut = async move { p.leave_huddle(&conv).await };
+            let fut = async move { p.leave_live_call(&conv).await };
             match rt {
                 Some(rt) => {
                     rt.spawn(fut).await.ok();
@@ -1076,7 +1076,7 @@ impl CallManager {
         if let Some(n) = self.native.as_mut()
             && n.key.workspace == *ws
         {
-            let h = state.huddles.get(&n.key.conversation);
+            let h = state.live_calls.get(&n.key.conversation);
             let me_in = h
                 .zip(state.self_user.as_ref())
                 .is_some_and(|(h, me)| h.participants.contains(me));
@@ -1096,7 +1096,7 @@ impl CallManager {
         if ctx.key.workspace != *ws {
             return;
         }
-        let h = state.huddles.get(&ctx.key.conversation);
+        let h = state.live_calls.get(&ctx.key.conversation);
         let me_in = h
             .zip(state.self_user.as_ref())
             .is_some_and(|(h, me)| h.participants.contains(me));
@@ -1173,7 +1173,7 @@ impl CallManager {
                         .map(|c| c.name.to_string())
                         .unwrap_or_default(),
                     state
-                        .huddles
+                        .live_calls
                         .get(&key.conversation)
                         .map_or(0, |h| h.participants.len() as u32),
                 )
@@ -1484,7 +1484,7 @@ impl CallManager {
         };
         let state = s.read(cx).state();
         (
-            state.huddles.get(&key.conversation).map(|h| h.started),
+            state.live_calls.get(&key.conversation).map(|h| h.started),
             state.conversations.get(&key.conversation).is_some_and(|c| {
                 matches!(
                     c.kind,
@@ -1547,11 +1547,11 @@ impl CallManager {
         };
         let m = h.read(cx);
         let url = match &m.native {
-            Some(n) => n.provider.huddle_url(&n.key.conversation),
+            Some(n) => n.provider.live_call_url(&n.key.conversation),
             None => m
                 .current
                 .as_ref()
-                .and_then(|c| c.provider.huddle_url(&c.key.conversation)),
+                .and_then(|c| c.provider.live_call_url(&c.key.conversation)),
         };
         if let Some(u) = url {
             cx.open_url(&u);

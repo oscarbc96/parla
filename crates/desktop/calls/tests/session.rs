@@ -293,9 +293,9 @@ fn slow_load_marks_but_keeps_loading() {
 #[test]
 fn provider_end_closes_window() {
     let mut m = M::live("c1");
-    let fx = m.go(CallInput::HuddleEnded(key("other")));
+    let fx = m.go(CallInput::LiveCallEnded(key("other")));
     assert!(fx.is_empty());
-    let fx = m.go(CallInput::HuddleEnded(key("c1")));
+    let fx = m.go(CallInput::LiveCallEnded(key("c1")));
     assert!(matches!(
         fx.as_slice(),
         [CallEffect::Send(ParentMsg::Leave)]

@@ -27,7 +27,7 @@ fn card(kind: CallKind) -> RichText {
 
 #[test]
 fn call_card_plain_text() {
-    assert_eq!(card(CallKind::Huddle).plain_text(), "Huddle");
+    assert_eq!(card(CallKind::Live).plain_text(), "Huddle");
     let ext = CallKind::External {
         provider: Arc::from("Meet"),
     };
@@ -96,7 +96,7 @@ fn fake_factory_scripts_accounts_and_remove() {
 
 fn all_caps() -> Capabilities {
     Capabilities {
-        huddles: true,
+        live_calls: true,
         pins: true,
         bookmarks: true,
         saved: true,
@@ -123,9 +123,9 @@ async fn fake_scripts_live_calls_and_pins_async() {
         is_dm: false,
         webinar: None,
     };
-    p.set_huddles(vec![h.clone()]);
-    assert_eq!(p.huddles().await.unwrap().len(), 1);
-    p.decline_huddle(&cid("C1"), &h.id).await.unwrap();
+    p.set_live_calls(vec![h.clone()]);
+    assert_eq!(p.live_calls().await.unwrap().len(), 1);
+    p.decline_live_call(&cid("C1"), &h.id).await.unwrap();
 
     let id = mid("C1", "1.000001");
     p.set_pinned(&id, true).await.unwrap();
@@ -160,7 +160,7 @@ async fn fake_scripts_live_calls_and_pins_async() {
     );
 
     let calls = p.calls();
-    assert!(matches!(&calls[0], Call::DeclineHuddle { .. }));
+    assert!(matches!(&calls[0], Call::DeclineLiveCall { .. }));
     assert!(
         calls
             .iter()
@@ -186,15 +186,18 @@ fn m3b_methods_unsupported_without_caps() {
 
 async fn m3b_unsupported_async() {
     let p = FakeProvider::new("W1", uid("U1"));
-    assert_eq!(p.huddles().await.unwrap_err(), ProviderError::Unsupported);
+    assert_eq!(
+        p.live_calls().await.unwrap_err(),
+        ProviderError::Unsupported
+    );
     assert_eq!(p.saved(None).await.unwrap_err(), ProviderError::Unsupported);
-    assert!(p.huddle_url(&cid("C1")).is_none());
+    assert!(p.live_call_url(&cid("C1")).is_none());
 }
 
 #[test]
 fn urls_default_none_and_fake_gives_one_with_live_calls() {
     let p = FakeProvider::new("W1", uid("U1")).with_capabilities(all_caps());
-    assert!(p.huddle_url(&cid("C1")).unwrap().contains("C1"));
+    assert!(p.live_call_url(&cid("C1")).unwrap().contains("C1"));
     assert!(p.app_url(&cid("C1")).is_some());
 }
 

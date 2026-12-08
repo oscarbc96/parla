@@ -30,7 +30,7 @@ fn room_events(r: &Room, ring_for: Option<(&str, &str)>) -> Vec<ProviderEvent> {
         return Vec::new();
     };
     if !r.is_active() {
-        return vec![ProviderEvent::HuddleEnded {
+        return vec![ProviderEvent::LiveCallEnded {
             conversation: h.conversation,
             id: h.id,
             ended: r.date_end.max(r.date_start),
@@ -39,14 +39,14 @@ fn room_events(r: &Room, ring_for: Option<(&str, &str)>) -> Vec<ProviderEvent> {
     let ring = ring_for.and_then(|(me, caller)| {
         r.pending_invitees.iter().any(|u| u == me).then(|| {
             let from = r.created_by.as_deref().unwrap_or(caller);
-            ProviderEvent::HuddleRing {
+            ProviderEvent::LiveCallRing {
                 conversation: h.conversation.clone(),
-                huddle: h.id.clone(),
+                live_call: h.id.clone(),
                 from: UserId(Arc::from(from)),
             }
         })
     });
-    let mut out = vec![ProviderEvent::HuddleUpdated(h)];
+    let mut out = vec![ProviderEvent::LiveCallUpdated(h)];
     out.extend(ring);
     out
 }
@@ -61,11 +61,11 @@ pub(crate) fn map_huddle(e: HuddleEvent, me: Option<&str>) -> Vec<ProviderEvent>
         | HuddleEvent::RoomLeave { room, .. }
         | HuddleEvent::Ended { room } => room_events(&room, None),
         // Advisory: only the displayed in-huddle flag. It never starts, ends or rings a huddle.
-        HuddleEvent::UserHuddleChanged { user, in_huddle } => vec![ProviderEvent::InHuddle {
+        HuddleEvent::UserHuddleChanged { user, in_huddle } => vec![ProviderEvent::InLiveCall {
             user: UserId(Arc::from(user.as_str())),
             active: in_huddle,
         }],
-        HuddleEvent::InviteCancel { channel } => vec![ProviderEvent::HuddleRingCancelled {
+        HuddleEvent::InviteCancel { channel } => vec![ProviderEvent::LiveCallRingCancelled {
             conversation: ConversationId(Arc::from(channel.as_str())),
         }],
     }

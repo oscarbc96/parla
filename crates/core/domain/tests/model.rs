@@ -75,7 +75,7 @@ fn provider_is_object_safe() {
 #[test]
 fn capabilities_default_all_off() {
     let c = domain::Capabilities::default();
-    assert!(!c.threads && !c.edit && !c.delete && !c.huddles && !c.user_groups);
+    assert!(!c.threads && !c.edit && !c.delete && !c.live_calls && !c.user_groups);
 }
 
 #[test]

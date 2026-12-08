@@ -147,15 +147,15 @@ pub enum Op {
     EndSnooze,
     NotifyPrefs,
     SetNotifyPrefs,
-    Huddles,
-    DeclineHuddle,
+    LiveCalls,
+    DeclineLiveCall,
     CallSurface,
     NativeCallJoin,
     RelayCallJoin,
     SetCallMedia,
     /// Every webinar call (`start_webinar` ... `call_guest_link`).
     Webinar,
-    LeaveHuddle,
+    LeaveLiveCall,
     Message,
     Conversation,
     Members,
@@ -263,7 +263,7 @@ pub enum Call {
         conversation: ConversationId,
         prefs: ConversationPrefs,
     },
-    DeclineHuddle {
+    DeclineLiveCall {
         conversation: ConversationId,
         id: LiveCallId,
     },
@@ -322,7 +322,7 @@ pub enum Call {
         user: String,
     },
     CallGuestLink(String),
-    LeaveHuddle(ConversationId),
+    LeaveLiveCall(ConversationId),
     SetPinned {
         id: MessageId,
         pinned: bool,
@@ -438,7 +438,7 @@ struct Inner {
     dnd: DndStatus,
     dnd_users: HashMap<UserId, DndStatus>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
-    huddles: Vec<LiveCall>,
+    live_calls: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
     /// The attendee list's pages, from the first (`call_attendees`).
@@ -711,8 +711,8 @@ impl FakeProvider {
         self.lock().dnd = d;
     }
 
-    pub fn set_huddles(&self, all: Vec<LiveCall>) {
-        self.lock().huddles = all;
+    pub fn set_live_calls(&self, all: Vec<LiveCall>) {
+        self.lock().live_calls = all;
     }
 
     /// Scripts `call_surface`: `f` runs on every call so each gets a fresh
@@ -1752,18 +1752,20 @@ impl ChatProvider for FakeProvider {
         })
     }
 
-    fn huddles(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {
-        self.m3(self.caps.huddles, Op::Huddles, |g| g.huddles.clone())
+    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {
+        self.m3(self.caps.live_calls, Op::LiveCalls, |g| {
+            g.live_calls.clone()
+        })
     }
 
-    fn decline_huddle(
+    fn decline_live_call(
         &self,
         c: &ConversationId,
         id: &LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (conversation, id) = (c.clone(), id.clone());
-        self.m3(self.caps.huddles, Op::DeclineHuddle, move |g| {
-            g.calls.push(Call::DeclineHuddle { conversation, id });
+        self.m3(self.caps.live_calls, Op::DeclineLiveCall, move |g| {
+            g.calls.push(Call::DeclineLiveCall { conversation, id });
         })
     }
 
@@ -2064,10 +2066,10 @@ impl ChatProvider for FakeProvider {
         })
     }
 
-    fn leave_huddle(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
+    fn leave_live_call(&self, c: &ConversationId) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
-        self.m3(true, Op::LeaveHuddle, move |g| {
-            g.calls.push(Call::LeaveHuddle(c));
+        self.m3(true, Op::LeaveLiveCall, move |g| {
+            g.calls.push(Call::LeaveLiveCall(c));
         })
     }
 
@@ -2241,15 +2243,15 @@ impl ChatProvider for FakeProvider {
         })
     }
 
-    fn huddle_url(&self, c: &ConversationId) -> Option<String> {
+    fn live_call_url(&self, c: &ConversationId) -> Option<String> {
         self.caps
-            .huddles
+            .live_calls
             .then(|| format!("https://fake.example.test/huddle/{}", c.0))
     }
 
     fn app_url(&self, c: &ConversationId) -> Option<String> {
         self.caps
-            .huddles
+            .live_calls
             .then(|| format!("fake-app://open/{}", c.0))
     }
 

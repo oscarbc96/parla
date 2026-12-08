@@ -67,12 +67,12 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
         .then(|| t!(l, "huddle-card-more", count = count - MAX_CARD_AVATARS).into_owned());
     let join_label = t!(l, "call-card-join").into_owned();
     match &card.kind {
-        CallKind::Huddle => {
+        CallKind::Live => {
             let conversation = cx.message.as_ref().map(|m| m.conversation.clone());
             let live = card.ended.is_none()
                 && conversation
                     .as_ref()
-                    .is_some_and(|c| cx.source.huddle_live(c));
+                    .is_some_and(|c| cx.source.has_live_call(c));
             let (heading, line) = if live {
                 // "Huddle in #name" for a channel; a direct message's huddle
                 // is just "Huddle" (the conversation says who).
@@ -191,7 +191,7 @@ pub(crate) fn render_call(
     id: (&'static str, usize),
     on_join: impl Fn(CallAction, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let live_huddle = n.huddle && n.live;
+    let live_call = n.huddle && n.live;
     // Only a live huddle (joined through the session) gets the success Join;
     // a third-party call keeps the link colour of its outlined button.
     let huddle_join = n.live && matches!(n.join, Some((_, CallAction::JoinHuddle(_))));
@@ -239,9 +239,9 @@ pub(crate) fn render_call(
         .p(metrics::SPACE_5)
         .rounded(metrics::RADIUS_LG)
         .border_1()
-        .border_color(if live_huddle { c.success } else { c.border })
+        .border_color(if live_call { c.success } else { c.border })
         .bg(c.raised)
-        .when(live_huddle, |d| {
+        .when(live_call, |d| {
             d.shadow(vec![gpui::BoxShadow {
                 color: c.success_soft,
                 offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
@@ -260,15 +260,11 @@ pub(crate) fn render_call(
                 .justify_center()
                 .size(metrics::SPACE_10)
                 .rounded(metrics::RADIUS_MD)
-                .bg(if live_huddle {
-                    c.success_soft
-                } else {
-                    c.code_bg
-                })
+                .bg(if live_call { c.success_soft } else { c.code_bg })
                 .child(
                     Icon::new(IconName::Headphones)
                         .size(metrics::ICON_SIZE_XL)
-                        .color(if live_huddle { c.success } else { c.muted }),
+                        .color(if live_call { c.success } else { c.muted }),
                 ),
         );
     }
@@ -354,13 +350,13 @@ pub(crate) fn render_call(
 /// whole button to 0.9 as one image; GPUI Fast multiplies opacity into each
 /// paint, so the fill and the border that sits on it must be the same opaque
 /// colour or the border draws as a darker ring.
-fn join_hover(huddle_live: bool, c: &RichColors) -> (Hsla, Hsla, Hsla) {
+fn join_hover(has_live_call: bool, c: &RichColors) -> (Hsla, Hsla, Hsla) {
     // Main drew the whole button at 0.9 as one image. Each colour is
     // composited once over the card's raised ground instead: GPUI Fast would
     // multiply the opacity into the border paint, which sits on the faded
     // fill, and draw a darker ring.
     let strength = 0.9;
-    if huddle_live {
+    if has_live_call {
         let fill = themes::color::faded(c.success, c.raised, strength);
         let text = themes::color::faded(c.on_success, c.raised, strength);
         (fill, fill, text)

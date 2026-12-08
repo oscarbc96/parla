@@ -57,7 +57,7 @@ impl WorkspaceSession {
                 let join_with = self.settings(cx).calls.join_with;
                 let out = choose(
                     join_with,
-                    self.provider.huddle_url(c),
+                    self.provider.live_call_url(c),
                     self.provider.app_url(c),
                 );
                 if let HuddleOpen::Browser(u) | HuddleOpen::App(u) = &out {
@@ -99,7 +99,7 @@ impl WorkspaceSession {
 
 impl HuddleSource for WorkspaceSession {
     fn huddle(&self, c: &ConversationId) -> Option<&Huddle> {
-        self.state.huddles.get(c)
+        self.state.live_calls.get(c)
     }
 
     fn self_user(&self) -> Option<&UserId> {
@@ -111,11 +111,11 @@ impl HuddleSource for WorkspaceSession {
     }
 
     fn join_huddle(&mut self, c: ConversationId, cx: &mut App) {
-        self.defer_to(cx, move |s, cx| s.apply(domain::Input::JoinHuddle(c), cx));
+        self.defer_to(cx, move |s, cx| s.apply(domain::Input::JoinLiveCall(c), cx));
     }
 
     fn can_start_huddle(&self) -> bool {
-        self.state.caps.huddles
+        self.state.caps.live_calls
     }
 
     fn in_call_here(&self, c: &ConversationId, cx: &App) -> bool {

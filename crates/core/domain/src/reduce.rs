@@ -361,7 +361,7 @@ pub enum Input {
     /// From `calls.ring`, on start and on settings change.
     SetRingEnabled(bool),
     /// Join the live call of a conversation (also ends its ring).
-    JoinHuddle(ConversationId),
+    JoinLiveCall(ConversationId),
     /// Decline the active ring.
     DeclineRing,
     /// The ring timer fired.
@@ -411,8 +411,8 @@ pub enum Changed {
     Profile(crate::ids::UserId),
     /// Someone on screen became active or away, or the watched set changed.
     Presence,
-    /// Active live calls or `in_huddle` changed.
-    Huddles,
+    /// Active live calls or `in_live_call` changed.
+    LiveCalls,
     /// `WorkspaceState::ring` changed.
     Ring,
     /// Who is typing in this conversation (or one of its threads) changed.
@@ -518,7 +518,7 @@ pub enum Effect {
         reason: RingEnd,
     },
     /// Open the live call per `calls.join_with`.
-    OpenHuddle {
+    OpenLiveCall {
         conversation: ConversationId,
     },
     /// Tell the provider the user is typing (already throttled); nothing is
@@ -927,7 +927,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::Clock { unix, mono } => live_calls_logic::clock(state, unix, mono),
         Input::SetRingEnabled(on) => live_calls_logic::set_ring_enabled(state, on, &mut fx),
-        Input::JoinHuddle(c) => live_calls_logic::join(state, c, &mut fx),
+        Input::JoinLiveCall(c) => live_calls_logic::join(state, c, &mut fx),
         Input::DeclineRing => live_calls_logic::decline(state, &mut fx),
         Input::RingTimeout { now } => live_calls_logic::timeout(state, now, &mut fx),
         Input::Typed {
@@ -1218,7 +1218,7 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         state.starred.remove(&id);
         state.pins.remove(&id);
         state.bookmarks.remove(&id);
-        state.huddles.remove(&id);
+        state.live_calls.remove(&id);
         state.failed_catch_up.forget(&id);
         if state.jump.as_ref().is_some_and(|j| j.conversation == id) {
             state.jump = None;
@@ -1479,20 +1479,20 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::ThreadInboxChanged => collections::inbox_event(state, fx),
         ProviderEvent::ThreadMentionCounts(by) => unread::thread_mention_counts(state, by, fx),
         ProviderEvent::ProfileChanged(u) => profiles::changed(state, u, fx),
-        ProviderEvent::HuddleUpdated(h) => live_calls_logic::updated(state, h, fx),
-        ProviderEvent::HuddleEnded {
+        ProviderEvent::LiveCallUpdated(h) => live_calls_logic::updated(state, h, fx),
+        ProviderEvent::LiveCallEnded {
             conversation, id, ..
         } => live_calls_logic::ended(state, &conversation, &id, fx),
-        ProviderEvent::HuddleRing {
+        ProviderEvent::LiveCallRing {
             conversation,
-            huddle,
+            live_call,
             from,
-        } => live_calls_logic::ring(state, conversation, huddle, from, fx),
-        ProviderEvent::HuddleRingCancelled { conversation } => {
+        } => live_calls_logic::ring(state, conversation, live_call, from, fx),
+        ProviderEvent::LiveCallRingCancelled { conversation } => {
             live_calls_logic::cancelled(state, &conversation, fx)
         }
-        ProviderEvent::InHuddle { user, active } => {
-            live_calls_logic::in_huddle(state, user, active, fx)
+        ProviderEvent::InLiveCall { user, active } => {
+            live_calls_logic::in_live_call(state, user, active, fx)
         }
         ProviderEvent::PinChanged { id, pinned } => collections::pin_event(state, id, pinned, fx),
         ProviderEvent::BookmarksChanged(c) => collections::bookmarks_event(state, c, fx),

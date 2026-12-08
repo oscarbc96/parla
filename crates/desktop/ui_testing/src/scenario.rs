@@ -604,7 +604,7 @@ fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
 }
 
 /// A live huddle `mins` minutes before the scripted now.
-fn live_huddle(c: &str, who: &[&str], mins: u64) -> domain::Huddle {
+fn live_call(c: &str, who: &[&str], mins: u64) -> domain::Huddle {
     domain::Huddle {
         id: domain::HuddleId(Arc::from(format!("H-{c}"))),
         conversation: cid(c),
@@ -642,7 +642,7 @@ fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
             "u2",
             "Huddle",
             domain::CallCard {
-                kind: domain::CallKind::Huddle,
+                kind: domain::CallKind::Live,
                 title: None,
                 join_url: None,
                 started: Some(T0 as i64 + 60),
@@ -672,7 +672,7 @@ fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
             "u2",
             "Huddle",
             domain::CallCard {
-                kind: domain::CallKind::Huddle,
+                kind: domain::CallKind::Live,
                 title: None,
                 join_url: None,
                 started: Some(started),
@@ -687,10 +687,7 @@ fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
         s.provider.add_member(member(id, n));
     }
     s.provider.add_conversation(conv("C2", "random"));
-    s.huddles = vec![
-        live_huddle("C1", who, 12),
-        live_huddle("C2", &["u3", "u4"], 3),
-    ];
+    s.huddles = vec![live_call("C1", who, 12), live_call("C2", &["u3", "u4"], 3)];
     s.chrome = Some(Chrome {
         me: false,
         icon: None,
@@ -705,7 +702,7 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
     use components::{CallBarModel, CallBarPhase, MediaState};
     let mut s = general(name, Vec::new());
     s.provider.add_member(member("u2", "Bob Reyes"));
-    s.huddles = vec![live_huddle("C1", &["u1", "u2"], 4)];
+    s.huddles = vec![live_call("C1", &["u1", "u2"], 4)];
     s.call = Some(CallBarModel {
         // Started 6 min 12 s before the fixed clock: "06:12".
         started: Some(NOW_SECS as i64 - 372),
@@ -756,7 +753,7 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -814,7 +811,7 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -887,7 +884,7 @@ fn call_video_live() -> Scenario {
     for (id, n) in [("u2", "Bob Reyes"), ("u3", "Cleo Diaz")] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3"], 3)];
+    s.huddles = vec![live_call("C1", &["u1", "u2", "u3"], 3)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -1025,7 +1022,7 @@ fn call_window_screen() -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -1096,7 +1093,7 @@ fn call_window_huddle() -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool, muted: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
