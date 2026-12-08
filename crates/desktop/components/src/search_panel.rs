@@ -148,6 +148,11 @@ pub trait SearchSource {
     fn provider_name(&self) -> &str {
         "provider"
     }
+    /// Whether results are also kept on this device. Without it the offline
+    /// and failure notes do not say they show stored results.
+    fn local_index(&self) -> bool {
+        true
+    }
     /// The messages around hit `id`, the hit included, oldest first (at most
     /// [`CONTEXT_AROUND`] on each side); empty while they are not known.
     fn context(&self, _id: &MessageId, _cx: &App) -> Vec<PreviewLine> {
@@ -575,10 +580,19 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         let r = self.session.read(cx).search_results();
         let l = cx.localizer();
         let mut out = Vec::new();
+        let local = self.session.read(cx).local_index();
         if r.offline {
-            out.push(t!(l, "search-offline-note").into_owned());
+            out.push(if local {
+                t!(l, "search-offline-note").into_owned()
+            } else {
+                t!(l, "search-offline-note-server").into_owned()
+            });
         } else if r.remote_error {
-            out.push(t!(l, "search-remote-error").into_owned());
+            out.push(if local {
+                t!(l, "search-remote-error").into_owned()
+            } else {
+                t!(l, "search-remote-error-server").into_owned()
+            });
         }
         if !r.warnings.is_empty() {
             let names = r.warnings.join(", ");

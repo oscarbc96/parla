@@ -16,6 +16,7 @@ mod notify;
 mod read_typing_presence;
 mod root;
 mod route;
+mod search;
 mod session;
 mod settings_panel;
 mod shell;

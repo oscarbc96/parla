@@ -6,7 +6,7 @@ description: "Usa Parla en el navegador, servido por tu Parla Server en /app/. E
 La app web es Parla en una pestaña del navegador. Usa las mismas pantallas,
 temas y traducciones que la app de escritorio, dibujadas en un lienzo con WebGPU
 (o WebGL2 si falta WebGPU). Es una **vista previa**: puedes iniciar sesión, leer tus canales y enviar
-mensajes. La búsqueda aún no está en el navegador; los archivos se pueden ver y descargar, pero aún no adjuntar; las llamadas funcionan de forma básica (abajo).
+mensajes. La búsqueda funciona; los archivos se pueden ver y descargar, pero aún no adjuntar; las llamadas funcionan de forma básica (abajo).
 
 ## Ábrela
 
@@ -241,5 +241,24 @@ vuelve entonces a la conversación. Mientras estás en un mensaje, la dirección
 conserva, así que recargar o compartirla vuelve al mismo sitio. Un enlace a una
 conversación que este espacio de trabajo no lista se abre en una pestaña nueva,
 y un mensaje que no se encuentra te deja en los mensajes más recientes.
-Rellenar huecos de lo que no has cargado y
-la búsqueda aún no están en el navegador.
+Rellenar huecos de lo que no has cargado aún no está en el navegador.
+
+## Buscar mensajes
+
+Pulsa **Cmd+Mayús+F** (**Ctrl+Mayús+F** en otros sistemas), o selecciona
+**Buscar** en el pie de la lista de canales, para abrir la búsqueda en el panel
+lateral. Escribe una consulta; los resultados llegan del servidor un momento
+después de dejar de escribir, y una consulta vacía no pregunta nada. Las
+pestañas acotan los resultados a mensajes, archivos, personas o conversaciones.
+Se muestra una página de mensajes cada vez: selecciona **Mostrar más
+resultados** para la siguiente, hasta 200 en total. Selecciona un mensaje para
+saltar a él en su conversación, como en «Ir a un mensaje», y el panel se cierra.
+Escape, el mismo atajo o el botón otra vez también lo cierran, y al cerrarlo se
+olvidan los resultados. La búsqueda se abre en el panel lateral, así que
+sustituye a un hilo abierto (la respuesta sin enviar se conserva). Si el
+servidor no sabe buscar, el botón y el atajo no aparecen. Si una búsqueda falla,
+el panel lo dice, y cuando falla la carga de otra página, **Mostrar más
+resultados** lo reintenta. Cerrar sesión borra los resultados. No hay panel de
+contexto junto a los resultados. Solo se muestran las conversaciones de tu
+lista: un resultado en una que la app web no lista se omite, y también las
+conversaciones a las que no te has unido.

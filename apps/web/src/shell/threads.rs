@@ -47,6 +47,8 @@ impl Shell {
         if !allowed {
             return;
         }
+        // The side slot holds one panel: an open search makes room.
+        self.drop_search(cx);
         if self
             .thread
             .as_ref()

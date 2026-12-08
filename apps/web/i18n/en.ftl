@@ -1,4 +1,4 @@
-# unused-ok: sign-out pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer start-webinar guest-link guest-link-create guest-link-ready guest-link-creating guest-link-copied guest-link-failed
+# unused-ok: sign-out search pick-a-conversation starting sign-in-denied sign-in-failed session-ended start-failed try-again conversation-not-found call-failed call-interrupted call-dismiss call-stage call-camera-self call-camera-of call-camera-peer start-webinar guest-link guest-link-create guest-link-ready guest-link-creating guest-link-copied guest-link-failed
 provider-description = Your Parla Server, in the browser
 sign-in = Sign in
 sign-in-to = Sign in to { $server }
@@ -84,3 +84,4 @@ notification-title-channel = { $author } in #{ $channel }
 notification-unknown-author = Unknown
 notification-body-file = Sent a file: { $name }
 notification-body-files = Sent { $count } files
+search = Search

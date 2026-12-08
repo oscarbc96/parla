@@ -14,6 +14,8 @@ mod huddles;
 mod message_actions;
 mod notify;
 mod presence;
+mod search;
+pub use search::SEARCH_KEPT;
 mod sidebar;
 mod store;
 mod threads;
@@ -147,6 +149,8 @@ pub struct WebSession {
     /// The custom emoji load: how many were asked for, and the one in flight.
     emoji_wanted: u64,
     emoji_inflight: Option<u64>,
+    /// The search the panel shows (see `search`).
+    search: search::Search,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -167,6 +171,9 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         read_state: p.read_state,
         // Viewing and downloading; attaching has no view yet.
         files: p.files,
+        // The panel searches on the server: there is no index on the device.
+        search: p.search,
+        search_sorts: if p.search { p.search_sorts } else { &[] },
         live_calls: port && p.live_calls,
         relay_calls: port && p.relay_calls,
         call_e2ee: port && p.call_e2ee,
@@ -295,6 +302,7 @@ impl WebSession {
             recent_emoji: Vec::new(),
             emoji_wanted: 0,
             emoji_inflight: None,
+            search: search::Search::default(),
         };
         // Queued before the bootstrap: the cache paints first when it can.
         this.load_cache(cx);
