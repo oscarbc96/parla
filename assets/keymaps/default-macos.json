@@ -78,7 +78,8 @@
       "cmd-shift-u": "composer::Link",
       "cmd-shift-g": "composer::GifPicker",
       "cmd-shift-enter": "composer::SendLater",
-      "tab": "composer::AcceptCompletion"
+      "tab": "composer::AcceptCompletion",
+      "shift-tab": "composer::FocusPrevious"
     }
   },
   {

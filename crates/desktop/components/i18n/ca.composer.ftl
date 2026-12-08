@@ -115,3 +115,4 @@ completion-emoji = Emojis
 completion-matching = Coincidències amb «{ $query }»
 slash-unsupported = /{ $name } no és compatible amb Parla
 slash-unknown-name = No hi ha cap persona ni conversa anomenada { $name }
+composer-send-later-files = Enviar més tard no està disponible amb fitxers adjunts

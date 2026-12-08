@@ -118,3 +118,4 @@ completion-emoji = Emoji
 completion-matching = Matching “{ $query }”
 slash-unsupported = /{ $name } is not supported in Parla
 slash-unknown-name = No person or conversation is named { $name }
+composer-send-later-files = Send later is not available while files are attached

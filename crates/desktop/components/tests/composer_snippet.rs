@@ -545,3 +545,27 @@ fn send_as_a_file_instead_stages_a_plain_file(cx: &mut TestAppContext) {
         "{entries:?}"
     );
 }
+
+#[gpui::test]
+fn enter_on_the_focused_paste_as_file_button_attaches_and_does_not_send(cx: &mut TestAppContext) {
+    let (comp, src, log, vcx) = setup(cx, false);
+    let text = "x\n".repeat(components::snippet::MAX_SNIPPET_BYTES);
+    paste(vcx, &text);
+    comp.update(vcx, |c, cx| c.set_text("hello".into(), cx));
+    settle(&src, vcx);
+    // Focus the button with the mouse press only.
+    let at = vcx
+        .debug_bounds("composer-paste-as-file")
+        .expect("button")
+        .center();
+    vcx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_keystrokes("enter");
+    settle(&src, vcx);
+    let l = log.borrow();
+    assert!(!l.iter().any(|x| x.starts_with("send")), "{l:?}");
+    assert!(
+        l.iter().any(|x| x.starts_with("file name=paste.txt")),
+        "{l:?}"
+    );
+    drop(l);
+}

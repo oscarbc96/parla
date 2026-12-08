@@ -39,4 +39,50 @@ impl ComposerSource for WebSession {
     fn typing(&self, c: &ConversationId, thread: Option<&MessageTs>) -> Vec<Option<&Member>> {
         self.typers_now(c, thread)
     }
+    fn can_upload(&self) -> bool {
+        self.attach_can_upload()
+    }
+    fn picks_files(&self) -> bool {
+        self.can_attach()
+    }
+    fn pick_files(&mut self, c: ConversationId, thread: Option<MessageTs>, cx: &mut App) {
+        self.open_chooser(c, thread, cx);
+    }
+    fn staged(
+        &self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+    ) -> Vec<components::StagedFile> {
+        self.staged_chips(c, thread)
+    }
+    fn unstage(&mut self, _c: ConversationId, _thread: Option<MessageTs>, id: u64, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.unstage_file(id, cx));
+    }
+    fn cancel_staged(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        id: u64,
+        cx: &mut App,
+    ) {
+        self.defer_to(cx, move |s, cx| s.cancel_staged_file(id, cx));
+    }
+    fn retry_staged(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        id: u64,
+        cx: &mut App,
+    ) {
+        self.defer_to(cx, move |s, cx| s.retry_staged_file(id, cx));
+    }
+    fn send_staged(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        text: Option<String>,
+        cx: &mut App,
+    ) {
+        self.defer_to(cx, move |s, cx| s.send_staged_files(c, thread, text, cx));
+    }
 }

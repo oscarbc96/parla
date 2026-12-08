@@ -25,6 +25,7 @@ struct Src {
     log: Log,
     online: bool,
     restored: Option<String>,
+    picks: bool,
 }
 
 impl ComposerSource for Src {
@@ -39,6 +40,12 @@ impl ComposerSource for Src {
     }
     fn can_upload(&self) -> bool {
         self.online
+    }
+    fn picks_files(&self) -> bool {
+        self.picks
+    }
+    fn pick_files(&mut self, _: ConversationId, _: Option<MessageTs>, _: &mut gpui::App) {
+        self.log.borrow_mut().push("pick".into());
     }
     fn take_restored_text(&mut self, _: &ConversationId, _: Option<&MessageTs>) -> Option<String> {
         self.restored.take()
@@ -137,6 +144,19 @@ fn setup(
     Log,
     &mut VisualTestContext,
 ) {
+    setup_with(cx, reply, false)
+}
+
+fn setup_with(
+    cx: &mut TestAppContext,
+    reply: bool,
+    picks: bool,
+) -> (
+    Entity<Composer<Src>>,
+    Entity<Src>,
+    Log,
+    &mut VisualTestContext,
+) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -152,6 +172,7 @@ fn setup(
         log: l,
         online: true,
         restored: None,
+        picks,
     });
     let s = src.clone();
     let (view, vcx) = cx.add_window_view(move |_w, cx| {
@@ -572,4 +593,101 @@ fn the_attach_button_is_only_there_where_files_can_be_attached(cx: &mut TestAppC
         vcx.debug_bounds("composer-attach").is_none(),
         "a dead button is not drawn"
     );
+}
+
+#[gpui::test]
+fn clicking_attach_keeps_the_keyboard_in_the_message_box(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup_with(cx, false, true);
+    settle(&src, vcx);
+    click(vcx, "composer-attach");
+    settle(&src, vcx);
+    vcx.run_until_parked();
+    settle(&src, vcx);
+    vcx.simulate_input("hi");
+    assert_eq!(comp.read_with(vcx, |c, cx| c.text(cx).to_string()), "hi");
+}
+
+#[gpui::test]
+fn enter_and_space_on_the_focused_attach_button_open_the_chooser_not_send(cx: &mut TestAppContext) {
+    for key in ["enter", "space"] {
+        let (comp, src, log, vcx) = setup_with(cx, false, true);
+        vcx.simulate_input("draft");
+        settle(&src, vcx);
+        vcx.simulate_keystrokes("tab");
+        vcx.simulate_keystrokes(key);
+        settle(&src, vcx);
+        assert_eq!(*log.borrow(), ["pick"], "{key} opens the chooser only");
+        assert_eq!(comp.read_with(vcx, |c, cx| c.text(cx).to_string()), "draft");
+    }
+}
+
+#[gpui::test]
+fn enter_on_the_broadcast_checkbox_toggles_it_and_does_not_send(cx: &mut TestAppContext) {
+    let (comp, src, log, vcx) = setup_with(cx, true, true);
+    vcx.simulate_input("x");
+    settle(&src, vcx);
+    click(vcx, "composer-broadcast-checkbox");
+    settle(&src, vcx);
+    assert!(
+        comp.read_with(vcx, |c, _| c.broadcast()),
+        "the click ticks it"
+    );
+    vcx.simulate_keystrokes("enter");
+    settle(&src, vcx);
+    assert!(
+        !log.borrow().iter().any(|l| l.starts_with("send")),
+        "{:?}",
+        log.borrow()
+    );
+    assert!(
+        !comp.read_with(vcx, |c, _| c.broadcast()),
+        "enter unticks it"
+    );
+    assert_eq!(
+        comp.read_with(vcx, |c, cx| c.text(cx).to_string()),
+        "x",
+        "the draft was not sent"
+    );
+}
+
+#[gpui::test]
+fn the_send_later_refusal_goes_when_the_files_do(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup_with(cx, false, true);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = files(dir.path(), &["a.txt"]);
+    comp.update(vcx, |c, cx| c.attach_paths(paths, cx));
+    comp.update(vcx, |c, cx| c.set_text("later".into(), cx));
+    settle(&src, vcx);
+    comp.update(vcx, |c, cx| c.open_send_later(cx));
+    assert!(
+        comp.read_with(vcx, |c, _| c.notice(&common::en()))
+            .is_some()
+    );
+    click(vcx, "composer-staged-remove-1");
+    settle(&src, vcx);
+    assert_eq!(
+        comp.read_with(vcx, |c, _| c.notice(&common::en())),
+        None,
+        "no files, no refusal"
+    );
+}
+
+#[gpui::test]
+fn the_send_later_refusal_goes_when_send_later_opens(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup_with(cx, false, true);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = files(dir.path(), &["a.txt"]);
+    comp.update(vcx, |c, cx| c.attach_paths(paths, cx));
+    comp.update(vcx, |c, cx| c.set_text("later".into(), cx));
+    settle(&src, vcx);
+    comp.update(vcx, |c, cx| c.open_send_later(cx));
+    assert!(
+        comp.read_with(vcx, |c, _| c.notice(&common::en()))
+            .is_some()
+    );
+    src.update(vcx, |s, _| s.staged.clear());
+    settle(&src, vcx);
+    comp.update(vcx, |c, cx| c.open_send_later(cx));
+    assert!(comp.read_with(vcx, |c, _| c.send_later_open()));
+    assert_eq!(comp.read_with(vcx, |c, _| c.notice(&common::en())), None);
 }

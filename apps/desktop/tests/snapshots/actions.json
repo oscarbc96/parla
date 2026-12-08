@@ -528,6 +528,29 @@
     }
   },
   {
+    "action": "composer::FocusPrevious",
+    "defaults": {
+      "linux": [
+        {
+          "context": "Composer",
+          "keys": "shift-tab"
+        }
+      ],
+      "macos": [
+        {
+          "context": "Composer",
+          "keys": "shift-tab"
+        }
+      ],
+      "windows": [
+        {
+          "context": "Composer",
+          "keys": "shift-tab"
+        }
+      ]
+    }
+  },
+  {
     "action": "composer::GifPicker",
     "defaults": {
       "linux": [

@@ -21,6 +21,38 @@ impl Shell {
         self.thread.as_ref().map(|t| &t.panel)
     }
 
+    /// Whether a dropped or pasted file would be staged now: files are on, the
+    /// session is live, a conversation is open and no overlay (the switcher, a
+    /// dialog) holds the keyboard. The image viewer does not count: it covers
+    /// the timeline but the draft behind it still takes files, and says why
+    /// one is refused inside it.
+    pub fn accepts_files(&self, cx: &App) -> bool {
+        let s = self.session.read(cx);
+        s.can_attach()
+            && s.selected().is_some()
+            && (self.overlay.is_none() || self.viewer.is_some())
+            && self.settings.is_none()
+    }
+
+    /// Files dropped on the window or pasted: staged on the draft of the
+    /// composer that has the keyboard (the thread's while it does, the
+    /// conversation's otherwise).
+    pub fn attach_files(&mut self, files: Vec<crate::attach::PickedFile>, cx: &mut Context<Self>) {
+        if !self.accepts_files(cx) {
+            return;
+        }
+        let Some(c) = self.session.read(cx).selected().cloned() else {
+            return;
+        };
+        let thread = self
+            .thread
+            .as_ref()
+            .filter(|_| !self.keyboard_in_main)
+            .map(|t| t.panel.read(cx).root().ts.clone());
+        self.session
+            .update(cx, |s, cx| s.stage_files(c, thread, files, cx));
+    }
+
     /// The open thread's composer, where the keyboard goes while it is open.
     pub(super) fn thread_composer_focus(&self, cx: &App) -> Option<FocusHandle> {
         let t = self.thread.as_ref()?;

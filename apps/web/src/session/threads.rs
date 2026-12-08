@@ -71,6 +71,7 @@ impl WebSession {
 
     /// Closes one view of the thread; its error goes with the thread entry.
     fn close_thread_view(&mut self, root: MessageId, cx: &mut Context<Self>) {
+        self.drop_staged_thread(&root);
         self.apply(Input::CloseThread(root.clone()), cx);
         if !self.state.threads.contains_key(&root) {
             self.replies_failed.remove(&root);

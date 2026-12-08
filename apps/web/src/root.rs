@@ -238,6 +238,14 @@ impl WebRoot {
         &self.route
     }
 
+    /// Files dropped on the page or pasted from the clipboard: staged on the
+    /// open conversation. Nothing without a signed-in shell.
+    pub fn attach_files(&mut self, files: Vec<crate::attach::PickedFile>, cx: &mut Context<Self>) {
+        if let Phase::Shell(shell) = &self.phase {
+            shell.update(cx, |s, cx| s.attach_files(files, cx));
+        }
+    }
+
     /// The signed-in window, once there is one.
     pub fn shell(&self) -> Option<&Entity<Shell>> {
         match &self.phase {
@@ -525,6 +533,10 @@ impl WebRoot {
 
 impl Render for WebRoot {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !matches!(self.phase, Phase::Shell(_)) {
+            // No window to stage a file on: the page keeps its own paste.
+            crate::attach::set_accepting(false);
+        }
         let colors = *cx.theme().colors();
         let (family, size) = components::live_settings::ui_font(cx);
         let frame = div()

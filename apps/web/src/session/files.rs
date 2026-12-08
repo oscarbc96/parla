@@ -22,7 +22,7 @@ use settings::WorkspaceKey;
 use super::*;
 use crate::download::{Downloader, default_downloader, safe_file_name};
 
-/// The largest file a download fetches (50 MB). The browser holds the whole
+/// The largest file a download fetches (50 MiB). The browser holds the whole
 /// body in memory before the cap is checked on it, so the declared size is
 /// what keeps a large file from being fetched at all.
 pub const FILE_LIMIT: u64 = 50 * 1024 * 1024;
@@ -39,7 +39,7 @@ const IMAGE_BUDGET: usize = 32 * 1024 * 1024;
 /// What the session keeps about files.
 pub(super) struct Files {
     downloader: Rc<dyn Downloader>,
-    limit: u64,
+    pub(super) limit: u64,
     /// Downloads under way, one per file.
     inflight: HashSet<FileId>,
     /// The last download failure, shown under the timeline, or inside the
@@ -228,7 +228,12 @@ impl WebSession {
 
     /// Shows `notice`, in the viewer if the download started there and the
     /// viewer is still open.
-    fn fail_file(&mut self, notice: FileNotice, in_viewer: bool, cx: &mut Context<Self>) {
+    pub(super) fn fail_file(
+        &mut self,
+        notice: FileNotice,
+        in_viewer: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.files.notice = Some(notice);
         self.files.notice_in_viewer = in_viewer && self.files.viewer_open;
         cx.notify();
@@ -239,7 +244,11 @@ impl WebSession {
         self.files.viewer_open = open;
         if !open && self.files.notice_in_viewer {
             self.files.notice_in_viewer = false;
-            self.files.notice = None;
+            // A refusal of an attach is not about the viewer: it moves to the
+            // timeline. A download's failure belonged to the viewer.
+            if !self.attach_notice_is(self.files.notice.as_ref()) {
+                self.files.notice = None;
+            }
             cx.notify();
         }
     }
@@ -284,6 +293,11 @@ impl WebSession {
             self.files.notice_in_viewer = false;
             cx.notify();
         }
+    }
+
+    /// `n` is the notice on show (in the timeline or the viewer).
+    pub(super) fn notice_is(&self, n: &FileNotice) -> bool {
+        self.files.notice.as_ref() == Some(n)
     }
 
     /// Dismisses the viewer's own notice.

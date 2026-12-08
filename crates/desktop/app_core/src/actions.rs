@@ -156,6 +156,7 @@ pub const KNOWN: &[&str] = &[
     "composer::SendLater",
     "composer::Paste",
     "composer::AcceptCompletion",
+    "composer::FocusPrevious",
     "composer::Bold",
     "composer::Italic",
     "composer::Strike",
