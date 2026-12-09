@@ -4,5 +4,6 @@
   "plugins/client/klipy": "0.1.0",
   "plugins/client/github": "0.1.0",
   "apps/web": "0.0.5",
-  "apps/server": "0.0.1"
+  "apps/server": "0.0.1",
+  "apps/android": "0.0.1"
 }
