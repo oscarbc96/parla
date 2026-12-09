@@ -1,8 +1,8 @@
 #!/bin/sh
-#MISE description="Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features web-client with the browser app and its call module (the guest join page) embedded (needs `mise run web:build` and `mise run release:web` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
+#MISE description="Build one Parla server release for a Linux target (server:release -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features web-client with the browser app and its call module (the guest join page) embedded (needs `mise run web:build` and `mise run web:release` first, PARLA_WEB_DIST and PARLA_WEB_SBOM name the build and its SBOM; a missing client fails the build, PARLA_RELEASE_BUILD=1), packed with the server licence, the app's licence and SBOM into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
 # Builds one release of the Parla server for a Linux target (design doc
 # 2026-11-29-independent-releases-design.md section 3; run through
-# `mise run release:server -- <target>` by release-server.yml, on a runner
+# `mise run server:release -- <target>` by release-server.yml, on a runner
 # of that architecture):
 #
 # - parla-server in release, --locked, with `--features web-client`: the
@@ -13,7 +13,7 @@
 # - target/release-assets/parla-server-<version>-<target>.tar.gz with the
 #   binary, apps/server/LICENSE and, for the embedded app, the repository
 #   LICENSE (MPL-2.0) as LICENSE-parla-web and its CycloneDX SBOM
-#   (PARLA_WEB_SBOM, made by `mise run release:web`) as parla-web.cdx.json, in
+#   (PARLA_WEB_SBOM, made by `mise run web:release`) as parla-web.cdx.json, in
 #   a parla-server-<version>-<target>/ folder;
 # - target/release-assets/parla-server-<version>-<target>.cdx.json, a
 #   CycloneDX SBOM of parla_server with the same features and target.
@@ -31,7 +31,7 @@ done
 
 target=${1:-}
 if [ -z "$target" ]; then
-  echo "usage: mise run release:server -- <target triple, e.g. x86_64-unknown-linux-gnu>" >&2
+  echo "usage: mise run server:release -- <target triple, e.g. x86_64-unknown-linux-gnu>" >&2
   exit 2
 fi
 
@@ -57,7 +57,7 @@ fi
 echo "embedding the browser app in $webdist (call module: $(basename "$callmain"))" >&2
 websbom=${PARLA_WEB_SBOM:-}
 if [ -z "$websbom" ] || [ ! -f "$websbom" ]; then
-  echo "no browser app SBOM (PARLA_WEB_SBOM='$websbom'): \`mise run release:web\` writes one" >&2
+  echo "no browser app SBOM (PARLA_WEB_SBOM='$websbom'): \`mise run web:release\` writes one" >&2
   exit 1
 fi
 

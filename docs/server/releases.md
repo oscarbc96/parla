@@ -32,13 +32,13 @@ Parla Server is released on its own, separately from the desktop app.
   links. `release-server.yml` builds `apps/web/dist` once in its `web`
   job (the shared `web-dist.yml`, also used by `release-web.yml`) from the tag's own commit (`mise run web:build`, with the app's own
   `apps/web/version.txt` stamped in) and hands it, with the app's CycloneDX SBOM
-  from `mise run release:web`, to the build job of each target
-  (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `mise-tasks/release/server` fails when
+  from `mise run web:release`, to the build job of each target
+  (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `mise-tasks/server/release` fails when
   `index.html`, `call/index.html` or the SBOM is missing and sets `PARLA_RELEASE_BUILD=1`, which makes
   `crates/server/http/build.rs` fail (a dev build only warns and embeds nothing). Each
   archive holds `parla-server`, `LICENSE` (Elastic-2.0), `LICENSE-parla-web`
   (MPL-2.0) and `parla-web.cdx.json`. After the build, `mise run
-  release:server-smoke` starts the built binary on loopback and asserts
+  server:release-smoke` starts the built binary on loopback and asserts
   `GET /app/` is 200, discovery announces `web_url` and `web`, and the wasm is
   served; no network is used.
 - `apps/web/inputs.sha256` is not part of the server stamp: a web-only change

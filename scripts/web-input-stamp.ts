@@ -39,7 +39,7 @@ const TARGET = "wasm32-unknown-unknown";
 /** What the build reads outside the crates, repo-relative (a directory or a file). */
 const EXTRA = [
   "mise-tasks/web/build",
-  "mise-tasks/release/web",
+  "mise-tasks/web/release",
   "scripts/web/base-path.sh",
   "scripts/web/check-budget.ts",
   "docs/design/tokens.css",

@@ -1,7 +1,7 @@
 // Folds the CycloneDX SBOM of the call module (apps/web/call, its own cargo workspace) into
 // the browser app's, so the one file shipped with the release covers every crate in the
 // tarball: `bun scripts/web/merge-sbom.ts <app.json> <call.json> <out.json>`
-// (mise-tasks/release/web runs it). The app stays the root; the call module becomes a
+// (mise-tasks/web/release runs it). The app stays the root; the call module becomes a
 // component the app depends on. cargo-cyclonedx has no merge of its own.
 import { readFileSync, writeFileSync } from "node:fs";
 

@@ -449,7 +449,7 @@ compiles outside `apps/web`, derived from `cargo metadata` (the workspace crates
 `parla_web` depends on, their locked third-party crates, the path dependencies of
 `apps/web/call`, assets, tokens, the build script), so a change to a shared crate releases it. `release-web.yml` starts on the
 `web-v*` tag (the `release-web` environment admits only `web-v*`): it builds with
-`mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`, with the call
+`mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run web:release`, with the call
 module's upstream licence texts),
 and publishes it with its SBOM (the app's and the call module's crates), `SHA256SUMS` and attestations, never as latest.
 The stamp only lets release-please see the change: a release is still cut only for

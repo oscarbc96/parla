@@ -1,8 +1,8 @@
 #!/bin/sh
-#MISE description="Prove a server release archive embeds the browser app, offline (release:server-smoke -- <archive>; release-server.yml runs it after release:server): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, the app's wasm is served, and (media relay on) GET /call/<code> is 200 with the guest script policy and its call module main-*.js is served"
+#MISE description="Prove a server release archive embeds the browser app, offline (server:release-smoke -- <archive>; release-server.yml runs it after server:release): unpacks it, starts its parla-server on 127.0.0.1 (PARLA_SMOKE_PORT, default 18085) and asserts GET /app/ is 200, discovery advertises web_url and web, the app's wasm is served, and (media relay on) GET /call/<code> is 200 with the guest script policy and its call module main-*.js is served"
 # Proves a built server release archive embeds the browser app, without the
-# network (run through `mise run release:server-smoke -- <archive>` by
-# release-server.yml after `mise run release:server`, on a runner of the
+# network (run through `mise run server:release-smoke -- <archive>` by
+# release-server.yml after `mise run server:release`, on a runner of the
 # archive's architecture). It unpacks the archive, starts its parla-server on
 # loopback with a temporary data directory and a dev token, and asserts:
 #
@@ -25,7 +25,7 @@ for arg do
 done
 archive=${1:-}
 if [ -z "$archive" ] || [ ! -f "$archive" ]; then
-  echo "usage: mise run release:server-smoke -- <parla-server-<version>-<target>.tar.gz>" >&2
+  echo "usage: mise run server:release-smoke -- <parla-server-<version>-<target>.tar.gz>" >&2
   exit 2
 fi
 port=${PARLA_SMOKE_PORT:-18085}

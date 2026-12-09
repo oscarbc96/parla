@@ -3,7 +3,7 @@
 //! `web_client::WebClient::embedded`; without a real `index.html` there it
 //! lists nothing and warns, and the server serves no client and no guest call
 //! page; a release build (`PARLA_RELEASE_BUILD` set, as
-//! `mise-tasks/release/server` does) fails instead, so a released server never
+//! `mise-tasks/server/release` does) fails instead, so a released server never
 //! ships without the app (or without its call module). Without the feature, nothing.
 //!
 //! The deprecated `guest-page` feature (an alias of `web-client`) fails
