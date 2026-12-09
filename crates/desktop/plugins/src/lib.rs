@@ -9,9 +9,9 @@
 
 // The texts this crate shows (the consent rows, the permission toast, the
 // turned-off notice) are messages of the app's own catalog, `parla`: this `t!`
-// looks them up there. The ids live in `apps/desktop/i18n`; `i18n:check` does
-// not validate them (the app catalog has no `en.ftl`, so the workspace check
-// skips it).
+// looks them up there. The ids live in `apps/desktop/i18n`; `i18n:check`
+// finds this macro (it forwards to `"parla"`), counts its ids as uses and
+// fails on an id the app catalog lacks.
 macro_rules! t {
     ($cx:expr, $id:literal $(, $k:ident = $v:expr)* $(,)?) => {{
         match i18n::__private::args([

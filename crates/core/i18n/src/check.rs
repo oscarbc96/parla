@@ -20,8 +20,9 @@ struct Item {
 
 type Items = BTreeMap<String, Item>;
 
-/// Checks every crate under `<root>/crates` and `<root>/apps` that has `i18n/en.ftl`, with the
-/// locales of `<root>/i18n/locales.toml`. Returns one line per problem.
+/// Checks every crate under `<root>/crates`, `<root>/apps` and `<root>/plugins/client` whose `i18n/`
+/// folder holds the source catalog (`<source>.ftl` or split `<source>.<component>.ftl` files),
+/// with the locales of `<root>/i18n/locales.toml`. Returns one line per problem.
 pub fn check_workspace(root: &Path) -> Vec<String> {
     let toml = match std::fs::read_to_string(root.join("i18n/locales.toml")) {
         Ok(t) => t,
@@ -32,25 +33,103 @@ pub fn check_workspace(root: &Path) -> Vec<String> {
         Err(e) => return vec![format!("i18n/locales.toml: {e}")],
     };
     let mut crates = Vec::new();
-    find_crates(&root.join("crates"), &mut crates);
-    find_crates(&root.join("apps"), &mut crates);
+    let source = locales.source.to_string();
+    find_crates(&root.join("crates"), &source, &mut crates);
+    find_crates(&root.join("apps"), &source, &mut crates);
     // The client plugins carry their own catalogs; the client never keeps a
     // copy of their text.
-    find_crates(&root.join("plugins/client"), &mut crates);
+    find_crates(&root.join("plugins/client"), &source, &mut crates);
     crates.sort();
+    // Crates that look texts up in another crate's catalog (the app's `parla`
+    // namespace is read by `settings_window`, `plugins`, ...).
+    let foreign = foreign_uses(root);
     let mut errors = Vec::new();
+    let mut foreign_errors = BTreeSet::new();
     for dir in crates {
         let rel = dir.strip_prefix(root).unwrap_or(&dir).display().to_string();
-        errors.extend(
-            check_crate(&dir, &locales)
-                .into_iter()
-                .map(|e| format!("{rel}/{e}")),
-        );
+        let uses = namespace_of(&dir)
+            .and_then(|ns| foreign.get(&ns))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let (own, others) = check_crate_with(&dir, &locales, uses);
+        errors.extend(own.into_iter().map(|e| format!("{rel}/{e}")));
+        foreign_errors.extend(others);
     }
+    errors.extend(foreign_errors);
     errors
 }
 
-fn find_crates(dir: &Path, out: &mut Vec<PathBuf>) {
+/// One use of a catalog id from a crate other than the catalog's own: the file
+/// (relative to the workspace root) and the id.
+type ForeignUse = (String, String);
+
+/// The namespace a crate declares with `i18n::namespace!("<ns>")`.
+fn namespace_of(crate_dir: &Path) -> Option<String> {
+    let re = Regex::new(r#"namespace!\(\s*"([^"]+)""#).expect("valid regex");
+    let mut files = Vec::new();
+    rs_files(&crate_dir.join("src"), &mut files);
+    files.sort();
+    files.iter().find_map(|f| {
+        let text = std::fs::read_to_string(f).ok()?;
+        re.captures(&text).map(|c| c[1].to_string())
+    })
+}
+
+/// Uses of a catalog namespace from other crates, by namespace: calls that name
+/// it (`.format("ns", "id"`, `LocalizedText::new("ns", "id"`), and every `t!`
+/// of a crate whose local `t!` forwards to it (`.format("ns", $id`).
+fn foreign_uses(root: &Path) -> BTreeMap<String, Vec<ForeignUse>> {
+    let mut crate_roots = Vec::new();
+    for sub in ["crates", "apps", "plugins/client"] {
+        find_src_roots(&root.join(sub), &mut crate_roots);
+    }
+    let named = Regex::new(r#"(?:\.format|LocalizedText::new)\(\s*"([^"]+)"\s*,\s*"([^"]+)""#)
+        .expect("valid regex");
+    let forward = Regex::new(r#"\.format\(\s*"([^"]+)"\s*,\s*\$id\b"#).expect("valid regex");
+    let t_use = Regex::new(r#"\bt!\(\s*[^,()]+,\s*"([^"]+)""#).expect("valid regex");
+    let mut out: BTreeMap<String, Vec<ForeignUse>> = BTreeMap::new();
+    for src in crate_roots {
+        let mut files = Vec::new();
+        rs_files(&src, &mut files);
+        files.sort();
+        let texts: Vec<(String, String)> = files
+            .iter()
+            .filter_map(|f| {
+                let text = std::fs::read_to_string(f).ok()?;
+                let code = text
+                    .lines()
+                    .filter(|l| !l.trim_start().starts_with("//"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let rel = f.strip_prefix(root).unwrap_or(f).display().to_string();
+                Some((rel.replace('\\', "/"), code))
+            })
+            .collect();
+        let forwarded: BTreeSet<String> = texts
+            .iter()
+            .filter(|(_, t)| t.contains("macro_rules! t"))
+            .flat_map(|(_, t)| forward.captures_iter(t).map(|c| c[1].to_string()))
+            .collect();
+        for (rel, text) in &texts {
+            for c in named.captures_iter(text) {
+                out.entry(c[1].to_string())
+                    .or_default()
+                    .push((rel.clone(), c[2].to_string()));
+            }
+            for ns in &forwarded {
+                for c in t_use.captures_iter(text) {
+                    out.entry(ns.clone())
+                        .or_default()
+                        .push((rel.clone(), c[1].to_string()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every `<crate>/src` folder under `dir`.
+fn find_src_roots(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -63,19 +142,63 @@ fn find_crates(dir: &Path, out: &mut Vec<PathBuf>) {
         if name == "target" || name == "node_modules" || name == "fixtures" {
             continue;
         }
-        if name == "i18n" && path.join("en.ftl").is_file() {
+        if name == "src" {
+            out.push(path);
+        } else {
+            find_src_roots(&path, out);
+        }
+    }
+}
+
+fn find_crates(dir: &Path, source: &str, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        if name == "target" || name == "node_modules" || name == "fixtures" {
+            continue;
+        }
+        if name == "i18n" && has_source_catalog(&path, source) {
             if let Some(parent) = path.parent() {
                 out.push(parent.to_path_buf());
             }
         } else {
-            find_crates(&path, out);
+            find_crates(&path, source, out);
         }
     }
+}
+
+fn has_source_catalog(i18n_dir: &Path, source: &str) -> bool {
+    let Ok(rd) = std::fs::read_dir(i18n_dir) else {
+        return false;
+    };
+    let prefix = format!("{source}.");
+    rd.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        name.starts_with(&prefix) && name.ends_with(".ftl") && e.path().is_file()
+    })
 }
 
 /// Checks one crate directory holding `i18n/*.ftl` and `src/`. Lines are
 /// relative to `crate_dir`.
 pub fn check_crate(crate_dir: &Path, locales: &LocaleSet) -> Vec<String> {
+    check_crate_with(crate_dir, locales, &[]).0
+}
+
+/// Like [`check_crate`], with the uses of this catalog from other crates. Returns the crate's own
+/// problems (relative to `crate_dir`) and the problems in the other crates' files (relative to
+/// the workspace root).
+fn check_crate_with(
+    crate_dir: &Path,
+    locales: &LocaleSet,
+    foreign: &[ForeignUse],
+) -> (Vec<String>, Vec<String>) {
+    let mut foreign_errors = Vec::new();
     let mut errors = Vec::new();
     let i18n_dir = crate_dir.join("i18n");
     let source = locales.source.to_string();
@@ -104,7 +227,7 @@ pub fn check_crate(crate_dir: &Path, locales: &LocaleSet) -> Vec<String> {
 
     let Some(en_files) = by_code.get(&source) else {
         errors.push(format!("i18n/{source}.ftl: file is missing"));
-        return errors;
+        return (errors, foreign_errors);
     };
     let en_text = read_files(en_files);
     let en = parse_files(&i18n_dir, en_files, &mut errors);
@@ -122,7 +245,14 @@ pub fn check_crate(crate_dir: &Path, locales: &LocaleSet) -> Vec<String> {
 
     // 5. `t!` ids exist in en.ftl; en.ftl ids are used.
     if let Some(en) = &en {
-        let used = scan_t_ids(&crate_dir.join("src"), crate_dir, &mut errors, en);
+        let mut used = scan_t_ids(&crate_dir.join("src"), crate_dir, &mut errors, en);
+        for (file, id) in foreign {
+            if en.contains_key(id) {
+                used.insert(id.clone());
+            } else {
+                foreign_errors.push(format!("{file}: t! id \"{id}\" is not in {source}.ftl"));
+            }
+        }
         let ok = unused_ok(&en_text);
         for id in en.keys().filter(|id| !id.starts_with('-')) {
             if !used.contains(id) && !ok.contains(id) {
@@ -132,7 +262,7 @@ pub fn check_crate(crate_dir: &Path, locales: &LocaleSet) -> Vec<String> {
             }
         }
     }
-    errors
+    (errors, foreign_errors)
 }
 
 fn read_files(files: &[PathBuf]) -> String {

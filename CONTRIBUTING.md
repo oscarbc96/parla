@@ -231,7 +231,11 @@ A large crate splits its catalog per component, one file per area:
 `crates/<crate>/i18n/en.composer.ftl`, `en.timeline.ftl`, ... (and the same
 for `es` and `ca`). The whole locale is still one catalog at run time, and
 `mise run i18n:check` compares every component file together. Keep a small
-crate in one `<code>.ftl`.
+crate in one `<code>.ftl`. The check finds every `i18n/` folder with `en.ftl`
+or any `en.<component>.ftl` (the app's `apps/desktop/i18n` included). A crate
+that reads another crate's catalog through a local `t!` forwarding to its
+namespace (the settings window and `plugins` read the app's `parla`) has its ids
+checked and counted as uses.
 
 The client plugins carry their own text under
 `plugins/client/<id>/i18n/<code>.ftl`. The client resolves those keys through
