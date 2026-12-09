@@ -66,6 +66,7 @@ calls = { path = "../../crates/desktop/calls" }
 components.path = "../../crates/desktop/components"
 app_core.path = "../../crates/desktop/app_core"
 plugins.path = "../../crates/desktop/plugins"
+settings_window.path = "../../crates/desktop/settings_window"
 themes.path = "../../crates/desktop/themes"
 i18n = { path = "../../crates/core/i18n", features = ["gpui"] }
 futures.workspace = true

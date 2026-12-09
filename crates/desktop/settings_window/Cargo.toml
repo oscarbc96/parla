@@ -1,0 +1,37 @@
+[package]
+name = "settings_window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+ai.path = "../../core/ai"
+app_core.path = "../app_core"
+calls = { path = "../calls" }
+components.path = "../components"
+themes.path = "../themes"
+mcp = { path = "../mcp" }
+plugins.path = "../plugins"
+settings.path = "../../core/settings"
+domain.path = "../../core/domain"
+store.path = "../../core/store"
+i18n = { path = "../../core/i18n", features = ["gpui"] }
+client_plugin_host = { path = "../../plugins/client_plugin_host" }
+gpui.workspace = true
+log.workspace = true
+futures.workspace = true
+tokio.workspace = true
+jiff.workspace = true
+dirs.workspace = true
+url.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+domain = { path = "../../core/domain", features = ["test-support"] }

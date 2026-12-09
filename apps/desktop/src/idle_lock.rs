@@ -156,7 +156,7 @@ pub fn is_locked(cx: &App) -> bool {
 
 /// Records input in a Parla window (mouse down, scroll) on platforms without
 /// an OS idle clock.
-fn note_app_input(cx: &mut App) {
+pub fn note_app_input(cx: &mut App) {
     if let Some(h) = cx.try_global::<IdleLockHandle>().map(|h| h.0.clone()) {
         h.update(cx, |l, cx| l.note_input(cx));
     }

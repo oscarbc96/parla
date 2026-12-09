@@ -288,8 +288,8 @@ impl SettingsView {
                     .flex_none()
                     .debug_selector(|| "settings-calls-test-sound".into()),
                     // The call chime, once: it ends by itself.
-                    |_, _| {
-                        let _ = crate::platform::play_ringtone(false);
+                    |_, cx| {
+                        let _ = super::host(cx).play_ringtone();
                     },
                 ),
                 &colors,
@@ -454,7 +454,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        let list = crate::call_manager::device_lister(cx);
+        let list = super::host(cx).device_lister(cx);
         cx.spawn(async move |this, cx| {
             let names = cx.background_spawn(async move { list() }).await;
             this.update(cx, |v, cx| {

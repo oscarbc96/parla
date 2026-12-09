@@ -6,9 +6,12 @@
 //! re-exports each module at its old path.
 
 pub mod actions;
+pub mod ai_backend;
+pub mod app_confirm;
 pub mod dev_credentials;
 pub mod link_handler;
 pub mod log;
+pub mod process_stats;
 pub mod release;
 pub mod runtime;
 pub mod secret_store;

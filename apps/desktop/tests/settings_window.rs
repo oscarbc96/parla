@@ -24,6 +24,7 @@ fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
             LocalePref::Code("en".parse().unwrap()),
         );
         cx.set_global(SettingsStore::load(p));
+        parla::settings_window::install_host(cx);
     });
     (dir, paths)
 }

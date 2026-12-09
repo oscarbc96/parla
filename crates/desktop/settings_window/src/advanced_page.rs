@@ -330,9 +330,10 @@ impl SettingsView {
         let settings = self.settings(cx);
         let now = components::now_secs(cx);
         let dir = settings::paths::data_dir();
-        let job = cx.background_executor().spawn(async move {
-            crate::diagnostics::export(&dir, &settings, now, crate::providers::redaction_rules())
-        });
+        let host = super::host(cx);
+        let job = cx
+            .background_executor()
+            .spawn(async move { host.export_diagnostics(&dir, &settings, now) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             this.update(cx, |v, cx| {

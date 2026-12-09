@@ -87,7 +87,7 @@ pub fn mcp_client_config(exe: &Path) -> String {
 fn workspace_rows(s: &Settings, cx: &gpui::App) -> Vec<(String, String)> {
     let mut rows: Vec<(String, String)> = super::accounts(cx)
         .into_iter()
-        .map(|a| (a.key.to_string(), a.name.to_string()))
+        .map(|a| (a.info.key.to_string(), a.info.name.to_string()))
         .collect();
     for key in s.mcp.workspaces.keys() {
         if !rows.iter().any(|(k, _)| k == key) {
@@ -392,7 +392,7 @@ impl SettingsView {
                 .children(self.mcp_recent.as_ref().map(|rows| {
                     components::audit_log::recent_table(
                         rows,
-                        &crate::mcp_status::workspace_names(cx),
+                        &super::host(cx).workspace_names(cx),
                         cx,
                     )
                 }))

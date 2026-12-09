@@ -8,12 +8,11 @@
 
 use components::controls::{ButtonKind, small_button_with_icon};
 use components::settings_controls::{segment, segmented_group, settings_row, status_pill};
-use domain::Session;
 use gpui::{Context, div, prelude::*};
 use settings::CrashReports;
 use themes::{ActiveTheme as _, metrics};
 
-use super::{SettingChange, SettingsView, json_text, owned};
+use super::{AccountStatus, SettingChange, SettingsView, json_text, owned};
 
 /// Steps of the cache limit, in MB.
 pub const CACHE_MB_STEPS: &[u32] = &[4, 8, 16, 32, 64, 128];
@@ -83,15 +82,6 @@ impl SettingChange for PrivacyChange {
     }
 }
 
-/// How a workspace's session stands, for its row.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
-    Connected,
-    Expired,
-    /// No session runs (it could not start, or is still starting).
-    Stopped,
-}
-
 /// Where the saved sign-ins live on this build and platform.
 fn credentials_location(l: &i18n::Localizer) -> String {
     if cfg!(debug_assertions) {
@@ -120,10 +110,6 @@ impl SettingsView {
         );
         let s = self.settings(cx);
 
-        let workspaces = cx
-            .try_global::<crate::workspaces::WorkspacesHandle>()
-            .map(|h| h.0.clone());
-
         // One card of workspace rows, as on the board.
         let mut rows = div().flex().flex_col();
         let accounts = super::accounts(cx);
@@ -136,37 +122,20 @@ impl SettingsView {
                     .child(t!(l, "settings-accounts-none").into_owned()),
             );
         }
-        for (i, account) in accounts.into_iter().enumerate() {
-            let session = workspaces
-                .as_ref()
-                .and_then(|w| w.read(cx).session(&account.key));
-            let state = match &session {
-                Some(session) if session.read(cx).state().session == Session::Expired => {
-                    State::Expired
-                }
-                Some(_) => State::Connected,
-                None => State::Stopped,
-            };
-            // The signed-in person, when the session has loaded the directory.
-            let user = session.as_ref().and_then(|session| {
-                let st = session.read(cx).state();
-                st.self_user
-                    .as_ref()
-                    .and_then(|u| st.members.get(u))
-                    .map(|m| m.display_name.to_string())
-            });
+        for (i, row) in accounts.into_iter().enumerate() {
+            let (account, state, user) = (row.info, row.status, row.user);
             let (label, soft, text) = match state {
-                State::Connected => (
+                AccountStatus::Connected => (
                     t!(l, "settings-accounts-connected").into_owned(),
                     tokens.success_soft,
                     success,
                 ),
-                State::Expired => (
+                AccountStatus::Expired => (
                     t!(l, "settings-accounts-expired").into_owned(),
                     tokens.warning_soft,
                     warning,
                 ),
-                State::Stopped => (
+                AccountStatus::Stopped => (
                     t!(l, "settings-accounts-stopped").into_owned(),
                     tokens.bg_sunken,
                     colors.text_muted,
@@ -177,7 +146,7 @@ impl SettingsView {
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_3);
-            if state != State::Connected {
+            if state != AccountStatus::Connected {
                 let key = account.key.clone();
                 let id = format!("settings-account-{i}-signin");
                 let sel = id.clone();
@@ -191,7 +160,7 @@ impl SettingsView {
                 .debug_selector(move || sel.clone());
                 actions = actions.child(self.wire(el, cx, move |_, _, cx| {
                     let key = key.clone();
-                    super::with_root(cx, move |root, _, cx| root.sign_in_again_for(&key, cx));
+                    super::host(cx).sign_in_again(&key, cx);
                 }));
             }
             let key = account.key.clone();
@@ -219,9 +188,7 @@ impl SettingsView {
                     window,
                     cx,
                     move |_, _, cx| {
-                        super::with_root(cx, move |root, window, cx| {
-                            root.sign_out_key(key, window, cx)
-                        });
+                        super::host(cx).sign_out(key, cx);
                     },
                 );
             }));
@@ -271,9 +238,9 @@ impl SettingsView {
                                     let sel = format!(
                                         "settings-account-{i}-{}",
                                         match state {
-                                            State::Connected => "connected",
-                                            State::Expired => "expired",
-                                            State::Stopped => "stopped",
+                                            AccountStatus::Connected => "connected",
+                                            AccountStatus::Expired => "expired",
+                                            AccountStatus::Stopped => "stopped",
                                         }
                                     );
                                     status_pill(label, soft, text)
@@ -362,7 +329,7 @@ impl SettingsView {
                     Default::default(),
                     window,
                     cx,
-                    |_, _, cx| super::clear_cache(cx),
+                    |_, _, cx| super::host(cx).clear_cache(cx),
                 );
             },
         );
@@ -586,7 +553,7 @@ impl SettingsView {
             .debug_selector(|| "settings-add-workspace".into()),
             cx,
             |_, _, cx| {
-                super::with_root(cx, |root, window, cx| root.add_workspace(window, cx));
+                super::host(cx).add_workspace(cx);
             },
         );
 

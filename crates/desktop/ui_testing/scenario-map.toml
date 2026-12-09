@@ -171,23 +171,23 @@ glob = "crates/desktop/components/src/settings_controls.rs"
 scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window.rs"
+glob = "crates/desktop/settings_window/src/lib.rs"
 scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/notify_overrides.rs"
+glob = "crates/desktop/settings_window/src/notify_overrides.rs"
 scenarios = ["settings_notifications*"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/gif_page.rs"
+glob = "crates/desktop/settings_window/src/gif_page.rs"
 scenarios = ["settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
-glob = "apps/desktop/src/{settings_window/plugin_browser,plugins/browser}.rs"
+glob = "{crates/desktop/settings_window/src/plugin_browser,crates/desktop/plugins/src/browser}.rs"
 scenarios = ["settings_plugin_browser"]
 
 [[map]]
-glob = "apps/desktop/src/{settings_window/keymap_page,shortcuts}.rs"
+glob = "{crates/desktop/settings_window/src/keymap_page,crates/desktop/app_core/src/shortcuts}.rs"
 scenarios = ["settings_keymap*", "shortcuts_sheet"]
 
 [[map]]
@@ -211,35 +211,35 @@ glob = "{apps/desktop/src/code_viewer,crates/desktop/components/src/code_viewer,
 scenarios = ["code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/theme_editor*.rs"
+glob = "crates/desktop/settings_window/src/theme_editor*.rs"
 scenarios = ["settings_theme_editor"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/mcp_page.rs"
+glob = "crates/desktop/settings_window/src/mcp_page.rs"
 scenarios = ["settings_mcp"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/calls_page.rs"
+glob = "crates/desktop/settings_window/src/calls_page.rs"
 scenarios = ["settings_calls*"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/device_tests.rs"
+glob = "crates/desktop/settings_window/src/device_tests.rs"
 scenarios = ["settings_calls*"]
 
 [[map]]
-glob = "apps/desktop/src/device_check.rs"
+glob = "crates/desktop/settings_window/src/device_check.rs"
 scenarios = ["settings_calls*"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/accounts_page.rs"
+glob = "crates/desktop/settings_window/src/accounts_page.rs"
 scenarios = ["settings_accounts"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/advanced_page.rs"
+glob = "crates/desktop/settings_window/src/advanced_page.rs"
 scenarios = ["settings_advanced*"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/live_readout.rs"
+glob = "crates/desktop/settings_window/src/live_readout.rs"
 scenarios = ["settings_advanced*"]
 
 [[map]]
@@ -263,11 +263,11 @@ glob = "{crates/desktop/components/src/plugin_install.rs,crates/desktop/plugins/
 scenarios = ["plugin_install_giphy", "plugin_install_local_file"]
 
 [[map]]
-glob = "apps/desktop/src/settings_window/ai_page.rs"
+glob = "crates/desktop/settings_window/src/ai_page.rs"
 scenarios = ["settings_ai*"]
 
 [[map]]
-glob = "apps/desktop/src/ai_backend.rs"
+glob = "crates/desktop/app_core/src/ai_backend.rs"
 scenarios = ["settings_ai*"]
 
 [[map]]

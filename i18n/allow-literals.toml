@@ -411,7 +411,7 @@ literal = "(omitted: log.include_content is on)"
 reason = "diagnostics report file content, English by design like crash reports"
 
 [[allow]]
-path = "apps/desktop/src/process_stats.rs"
+path = "crates/desktop/app_core/src/process_stats.rs"
 literal = "Pss:"
 reason = "Linux /proc smaps_rollup field name, parsed not shown"
 
@@ -636,7 +636,7 @@ literal = "the plugin does not use this program"
 reason = "diagnostic detail of a re-grant error; the settings page shows its own localized failure message"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/gif_page.rs"
+path = "crates/desktop/settings_window/src/gif_page.rs"
 literal = "{program} {args}"
 reason = "command line built from a manifest exec shape and shown as monospace data on the permission card, not prose"
 
@@ -646,57 +646,57 @@ literal = "GitHub"
 reason = "official plugin's name, an identifier; the settings card uses the localized title key"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Composer"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Composer && send_cmd_enter"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Timeline"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Sidebar"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Workspace"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "TextInput"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Picker"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "ConfirmWrite"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
-path = "apps/desktop/src/settings_window.rs"
+path = "crates/desktop/settings_window/src/lib.rs"
 literal = "Parla"
 reason = "product name on the Appearance live preview, not translated"
 
 [[allow]]
-path = "apps/desktop/src/settings_window.rs"
+path = "crates/desktop/settings_window/src/lib.rs"
 literal = "Aiko"
 reason = "sample author name on the Appearance live preview, not translated"
 
 [[allow]]
-path = "apps/desktop/src/settings_window.rs"
+path = "crates/desktop/settings_window/src/lib.rs"
 literal = "Jonas"
 reason = "sample author name on the Appearance live preview, not translated"
 
@@ -711,7 +711,7 @@ literal = "{name}\t{unread}"
 reason = "tray menu item layout: the workspace name and its unread count, tab-aligned by the native menu; no words"
 
 [[allow]]
-path = "apps/desktop/src/settings_window/keymap_page.rs"
+path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
