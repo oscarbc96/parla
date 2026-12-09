@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.4](https://github.com/oscarbc96/parla/compare/web-v0.0.3...web-v0.0.4) (2026-12-09)
+
+
+### Features
+
+* **calls:** say call instead of one provider's word for it ([#418](https://github.com/oscarbc96/parla/issues/418)) ([dce6002](https://github.com/oscarbc96/parla/commit/dce60028391354894c317f0d7e677495e856ca23))
+* **web:** show custom emoji as pictures ([#417](https://github.com/oscarbc96/parla/issues/417)) ([565c274](https://github.com/oscarbc96/parla/commit/565c274b0dcdc9b1cba07f9ac3f3fcee0ee897ac))
+
+
+### Fixes
+
+* do not miss messages when a reconnect overlaps a catch-up ([#422](https://github.com/oscarbc96/parla/issues/422)) ([d25f317](https://github.com/oscarbc96/parla/commit/d25f3177f619d7af6329613b9c818831d3cfcef0))
+* **web:** keep conversations read after a reload ([#426](https://github.com/oscarbc96/parla/issues/426)) ([f33b729](https://github.com/oscarbc96/parla/commit/f33b729f47b948c30ee881daea2c025fe5357ed0))
+* **web:** keep the keyboard and staged files right when attaching ([#423](https://github.com/oscarbc96/parla/issues/423)) ([12b45d8](https://github.com/oscarbc96/parla/commit/12b45d8469d5e0ce2d94fb7315493872af378cbe))
+
 ## [0.0.3](https://github.com/oscarbc96/parla/compare/web-v0.0.2...web-v0.0.3) (2026-12-09)
 
 
