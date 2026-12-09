@@ -104,7 +104,7 @@ async fn run(mode: Mode) {
     }
     let posted = got
         .iter()
-        .filter(|e| matches!(e.event, parla_protocol::Event::MessagePosted { .. }))
+        .filter(|e| matches!(e.event, protocol::Event::MessagePosted { .. }))
         .count();
     assert_eq!(posted, 6, "{seqs:?}");
 }

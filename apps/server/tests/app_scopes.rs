@@ -12,8 +12,8 @@ use common::auto::*;
 use common::convs_people::types;
 use common::db::sql_one;
 use common::http::{Client, Resp, TestServer};
-use parla_protocol::scopes::{NAMED, READ_SET};
 use parla_server::auth::scopes::{self, Need, TABLE};
+use protocol::scopes::{NAMED, READ_SET};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -1239,7 +1239,7 @@ async fn narrowing_closes_the_open_socket_of_a_token_that_lives() {
     .expect(200);
     assert_eq!(
         e.close_code().await,
-        Some(parla_protocol::CLOSE_GOING_AWAY),
+        Some(protocol::CLOSE_GOING_AWAY),
         "the socket was opened under a scope the token no longer has"
     );
     assert!(

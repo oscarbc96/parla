@@ -479,14 +479,14 @@ describe("release:version-check desktop tag", () => {
   };
 
   test("accepts a tag that matches the versioned members, ignoring 0.0.0 shared crates", () => {
-    const r = run({ parla: "0.0.8", domain: "0.0.8", parla_protocol: "0.0.0" }, "desktop-v0.0.8");
+    const r = run({ parla: "0.0.8", domain: "0.0.8", protocol: "0.0.0" }, "desktop-v0.0.8");
     expect(r.out).toContain("ok: desktop-v0.0.8");
     expect(r.code).toBe(0);
   });
 
   test("still rejects versioned members that disagree and a wrong tag", () => {
-    expect(run({ parla: "0.0.8", domain: "0.0.7", parla_protocol: "0.0.0" }, "desktop-v0.0.8").code).not.toBe(0);
-    expect(run({ parla: "0.0.8", parla_protocol: "0.0.0" }, "desktop-v0.0.9").code).not.toBe(0);
+    expect(run({ parla: "0.0.8", domain: "0.0.7", protocol: "0.0.0" }, "desktop-v0.0.8").code).not.toBe(0);
+    expect(run({ parla: "0.0.8", protocol: "0.0.0" }, "desktop-v0.0.9").code).not.toBe(0);
   });
 });
 
@@ -855,7 +855,7 @@ describe("server release", () => {
   test("bumps its workspace version and each server crate's lock entry", () => {
     const files = server["extra-files"];
     expect(files).toContainEqual({ type: "toml", path: "Cargo.toml", jsonpath: "$.workspace.package.version" });
-    for (const name of ["parla_server", "parla_server_base", "parla_server_store", "parla_server_realtime", "parla_server_media", "parla_server_ext", "parla_server_extract", "parla_conformance"]) {
+    for (const name of ["parla_server", "server_base", "server_store", "server_realtime", "server_media", "parla_server_ext", "server_extract", "server_conformance"]) {
       expect(files).toContainEqual({
         type: "toml",
         path: "Cargo.lock",
@@ -867,7 +867,7 @@ describe("server release", () => {
     const files = config.packages["."]["extra-files"];
     expect(files.some((f: any) => f.path === "/apps/server/Cargo.lock")).toBe(false);
     const lock = Bun.TOML.parse(read("apps/server/Cargo.lock")) as any;
-    for (const name of ["parla_protocol", "parla_call_crypto"]) {
+    for (const name of ["protocol", "call_crypto"]) {
       expect(lock.package.find((x: any) => x.name === name)?.version, name).toBe("0.0.0");
     }
   });

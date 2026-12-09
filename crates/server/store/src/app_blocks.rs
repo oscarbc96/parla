@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use parla_protocol::{Inline, app_blocks as lim, views};
+use protocol::{Inline, app_blocks as lim, views};
 use serde_json::{Map, Value};
 
 use super::content::{inline_text, text_len, validate_control, validate_inlines};
@@ -528,7 +528,7 @@ pub(crate) fn validate_display_blocks(v: &Value) -> Result<()> {
 
 /// The metadata an app attached to a message: a short event type and a JSON
 /// object of at most 8 KiB.
-pub(crate) fn check_metadata(m: &parla_protocol::MessageMetadata) -> Result<()> {
+pub(crate) fn check_metadata(m: &protocol::MessageMetadata) -> Result<()> {
     let t = &m.event_type;
     if !(1..=64).contains(&t.len())
         || !t.bytes().all(|b| {
@@ -542,7 +542,7 @@ pub(crate) fn check_metadata(m: &parla_protocol::MessageMetadata) -> Result<()> 
     if !m.payload.is_object() {
         return Err(bad("metadata.payload is an object"));
     }
-    if serde_json::to_string(&m.payload)?.len() > parla_protocol::MAX_METADATA_PAYLOAD {
+    if serde_json::to_string(&m.payload)?.len() > protocol::MAX_METADATA_PAYLOAD {
         return Err(bad("metadata.payload is at most 8 KiB"));
     }
     Ok(())

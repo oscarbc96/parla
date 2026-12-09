@@ -7,7 +7,7 @@ use common::auth::{clock, start, start_clocked};
 use common::auto::*;
 use common::http::Client;
 use common::waits::next_frame;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -82,7 +82,7 @@ async fn names_are_validated_and_unique_per_workspace() {
     register(&bot, "deploy").await.expect(201);
     register(&other, "deploy")
         .await
-        .expect_error(409, parla_protocol::ErrorCode::Conflict);
+        .expect_error(409, protocol::ErrorCode::Conflict);
     // Names are case-folded, so this is the same command.
     register(&other, "Deploy").await.expect(409);
     // A built-in name is always taken.
@@ -294,7 +294,7 @@ async fn a_handle_belongs_to_its_bot_expires_and_has_a_use_limit() {
     }
     bot.wpost(&format!("/responses/{h}"), &body)
         .await
-        .expect_error(410, parla_protocol::ErrorCode::Gone);
+        .expect_error(410, protocol::ErrorCode::Gone);
 
     invoke(&b, "deploy", &g.id, "2").await.expect(202);
     let h = handle_of(quiet_jsons(&mut bot_ev).await);
@@ -319,7 +319,7 @@ async fn a_command_of_a_bot_nobody_listens_for_is_unavailable_and_others_are_ref
     // No socket, no subscription.
     invoke(&b, "deploy", &g.id, "x")
         .await
-        .expect_error(503, parla_protocol::ErrorCode::Unavailable);
+        .expect_error(503, protocol::ErrorCode::Unavailable);
     // A conversation the invoker is not in.
     let _live = bot.live().await;
     assert!(matches!(
@@ -328,7 +328,7 @@ async fn a_command_of_a_bot_nobody_listens_for_is_unavailable_and_others_are_ref
     ));
     // Unknown command: a clear error naming it.
     let r = invoke(&b, "nosuch", &g.id, "x").await;
-    r.expect_error(404, parla_protocol::ErrorCode::NotFound);
+    r.expect_error(404, protocol::ErrorCode::NotFound);
     assert_eq!(r.json()["error"]["detail"]["command"], "nosuch");
     assert!(
         r.json()["error"]["message"]

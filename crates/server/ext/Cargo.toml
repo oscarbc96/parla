@@ -8,7 +8,7 @@ publish = false
 description = "Extension seams of the Parla server (traits other crates implement)"
 
 [dependencies]
-parla_protocol.workspace = true
+protocol.workspace = true
 axum.workspace = true
 futures-util.workspace = true
 thiserror = "2"

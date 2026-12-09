@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use parla_protocol::*;
+use protocol::*;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 use super::clock::Clock;

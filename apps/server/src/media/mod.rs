@@ -1,8 +1,8 @@
 //! The media relay for calls (spec 8.6): the relay itself is the
-//! `parla_server_media` crate; this module keeps what needs the server state
+//! `server_media` crate; this module keeps what needs the server state
 //! (the WebSocket route, the reports back into the calls and the call sync).
 
-pub use parla_server_media::{
+pub use server_media::{
     Attached, DEPARTURE_US, E2eeGate, HARD_ATTENDEES, HARD_BITRATE_KBPS, HARD_PACKET_BYTES,
     HARD_PEOPLE, HARD_SCREEN, HARD_VIDEO, Inbound, OrgCaps, Relay, RelayConfig, Stats,
     TICKET_TTL_US, TICKETS_PER_ORG, TicketData, Wire, WtConfig, filter, serve, sframe, wt,
@@ -46,7 +46,7 @@ impl MediaSink for Reports {
                     {
                         let participants = names
                             .into_iter()
-                            .map(|n| parla_protocol::CallGuestParticipant {
+                            .map(|n| protocol::CallGuestParticipant {
                                 user: n.user,
                                 display_name: n.display_name,
                                 guest: n.guest,
@@ -55,7 +55,7 @@ impl MediaSink for Reports {
                         st.guests.send_to_call(
                             &org,
                             &call,
-                            crate::guests::frame(&parla_protocol::CallGuestFrame::Participants {
+                            crate::guests::frame(&protocol::CallGuestFrame::Participants {
                                 call: call.clone(),
                                 participants,
                             }),
@@ -150,11 +150,11 @@ pub fn sync_calls(
         guests.send_to_call(
             org,
             call,
-            crate::guests::frame(&parla_protocol::CallGuestFrame::Participants {
+            crate::guests::frame(&protocol::CallGuestFrame::Participants {
                 call: call.to_owned(),
                 participants: names
                     .into_iter()
-                    .map(|n| parla_protocol::CallGuestParticipant {
+                    .map(|n| protocol::CallGuestParticipant {
                         user: n.user,
                         display_name: n.display_name,
                         guest: n.guest,

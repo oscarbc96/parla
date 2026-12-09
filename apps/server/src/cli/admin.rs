@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use parla_protocol::{ConversationKind, CreateConversation};
+use protocol::{ConversationKind, CreateConversation};
 
 use crate::Config;
 use crate::auth::password::{self, ArgonParams};

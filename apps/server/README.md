@@ -8,20 +8,20 @@ This directory is its own cargo workspace, separate from the client, with its
 own lockfile, `deny.toml` and licences. Run it through `mise run server:*`.
 
 - `core/` (`parla_server`): the HTTP and event-socket layer over the
-  storage layer (`parla_server_store`), and the `parla-server` binary.
-- `base/` (`parla_server_base`): leaf pieces below the store (tokens and scopes,
+  storage layer (`server_store`), and the `parla-server` binary.
+- `base/` (`server_base`): leaf pieces below the store (tokens and scopes,
   blob stores, the language catalogue, workflow element checks).
-- `store/` (`parla_server_store`): the storage layer (SQLite and PostgreSQL back
+- `store/` (`server_store`): the storage layer (SQLite and PostgreSQL back
   ends, migrations, jobs, flows).
-- `realtime/` (`parla_server_realtime`): the bus, the socket registry and fan-out.
-- `media/` (`parla_server_media`): the call media relay (hub, packet filter, wire
+- `realtime/` (`server_realtime`): the bus, the socket registry and fan-out.
+- `media/` (`server_media`): the call media relay (hub, packet filter, wire
   loop, WebTransport listener).
 - `ext/` (`parla_server_ext`): the extension seams (`OrgResolver`,
-  `TokenValidator`), depending only on `parla_protocol`.
-- `extract/` (`parla_server_extract`): text extraction from uploaded files
+  `TokenValidator`), depending only on `protocol`.
+- `extract/` (`server_extract`): text extraction from uploaded files
   (PDF, office and plain-text parsers, the child-process isolation and the
   sandbox); no dependency on the server crate.
-- `conformance/` (`parla_conformance`, binary `parla-conformance`): the
+- `conformance/` (`server_conformance`, binary `parla-conformance`): the
   black-box protocol conformance suite; it runs against any server.
 
 ## Run
@@ -216,7 +216,7 @@ curl -s -H 'Authorization: Bearer tok2' "localhost:8085/v1/workspaces/$W/convers
 
 `mise run server:test` starts the real server on `127.0.0.1:0` with a temporary
 data directory and speaks HTTP (`reqwest`) and WebSocket (`tokio-tungstenite`)
-with `parla_protocol` types. The reusable client is `core/tests/common/http.rs`
+with `protocol` types. The reusable client is `core/tests/common/http.rs`
 (`TestServer`, `Client`, `Events`).
 
 Beyond the per-feature tests:
@@ -241,7 +241,7 @@ go to the suite (`--only P10`, `--skip P9.2`, `--list`, `--json FILE`,
 `--strict`). To test another implementation, run the binary directly:
 
 ```sh
-cargo run -p parla_conformance -- --url https://chat.example.org \
+cargo run -p server_conformance -- --url https://chat.example.org \
   --token ADMIN_TOKEN --token MEMBER_TOKEN --token MEMBER2_TOKEN
 ```
 
@@ -276,5 +276,5 @@ write clients and servers for the protocol, as is `call_crypto`. The guest page 
 server embeds also builds in `native_call_guest` (MPL-2.0, in the root workspace), so
 the server binary carries that MPL-2.0 code. The client is MPL-2.0.
 
-Dependency direction: server code may depend on `parla_protocol`; client code
+Dependency direction: server code may depend on `protocol`; client code
 never depends on anything under `server/`.

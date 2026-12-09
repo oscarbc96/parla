@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use crate::db::{Connection, params};
-use parla_protocol::Event;
+use protocol::Event;
 use serde_json::{Value, json};
 
 use super::clock::new_id;

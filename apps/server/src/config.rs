@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use parla_protocol::Limits;
+use protocol::Limits;
 
 /// Everything `AppState::open` needs.
 #[derive(Clone, Debug)]
@@ -121,7 +121,7 @@ impl Cidr {
     }
 }
 
-pub(crate) use parla_server_base::net::client_key;
+pub(crate) use server_base::net::client_key;
 
 impl Config {
     pub fn new(public_url: &str, data_dir: impl AsRef<Path>) -> Self {

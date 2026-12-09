@@ -15,17 +15,17 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use base64::Engine;
 use bytes::Bytes;
-use parla_protocol::{CLOSE_MEDIA_ENDED, CLOSE_MEDIA_LIMIT};
 use parla_server_ext::{
     BoxFuture, MediaAccess, MediaError, MediaJoin, MediaJoinRequest, MediaLimits, MediaRights,
     MediaServer, MediaSink, MediaTransport,
 };
+use protocol::{CLOSE_MEDIA_ENDED, CLOSE_MEDIA_LIMIT};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, watch};
 use videocall_types::protos::meeting_packet::meeting_packet::MeetingEventType;
 
 use crate::filter::{self, Dropped, Kind, Sender, Verdict};
-use parla_server_store::Clock;
+use server_store::Clock;
 
 /// How long a ticket lives, microseconds.
 pub const TICKET_TTL_US: u64 = 60_000_000;
@@ -94,7 +94,7 @@ pub const HARD_VIDEO: u32 = 16;
 pub const HARD_SCREEN: u32 = 4;
 pub const HARD_BITRATE_KBPS: u32 = 8_000;
 pub const HARD_PACKET_BYTES: usize = 4 * 1024 * 1024;
-pub const HARD_ATTENDEES: u32 = parla_server_store::HARD_ATTENDEES;
+pub const HARD_ATTENDEES: u32 = server_store::HARD_ATTENDEES;
 
 impl Default for RelayConfig {
     fn default() -> Self {
@@ -129,8 +129,8 @@ impl RelayConfig {
     }
 
     /// What a webinar is held to: the stage is the call limit.
-    pub fn webinar_limits(&self) -> parla_server_store::WebinarLimits {
-        parla_server_store::WebinarLimits {
+    pub fn webinar_limits(&self) -> server_store::WebinarLimits {
+        server_store::WebinarLimits {
             stage: self.max_people,
             attendees: self.webinar_attendees,
         }
@@ -1192,7 +1192,7 @@ impl Relay {
             let mut st = write(&self.state);
             let keys: Vec<RoomKey> = st.rooms.keys().filter(|k| k.0 == org).cloned().collect();
             for k in keys {
-                if st.drop_user(&k, user, parla_protocol::CLOSE_TOKEN_REVOKED) {
+                if st.drop_user(&k, user, protocol::CLOSE_TOKEN_REVOKED) {
                     gone.push(k.1);
                 }
             }
@@ -1227,8 +1227,7 @@ impl Relay {
                     let Some(s) = r.sessions.remove(&id) else {
                         continue;
                     };
-                    s.close
-                        .send_replace(Some(parla_protocol::CLOSE_TOKEN_REVOKED));
+                    s.close.send_replace(Some(protocol::CLOSE_TOKEN_REVOKED));
                     for o in r.sessions.values_mut() {
                         o.drops.remove(&id);
                     }
@@ -1250,7 +1249,7 @@ impl Relay {
         let mut st = write(&self.state);
         for r in st.rooms.values() {
             for s in lock(r).sessions.values() {
-                s.close.send_replace(Some(parla_protocol::CLOSE_GOING_AWAY));
+                s.close.send_replace(Some(protocol::CLOSE_GOING_AWAY));
             }
         }
         st.rooms.clear();
@@ -1494,7 +1493,7 @@ impl Relay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parla_server_store::ManualClock;
+    use server_store::ManualClock;
 
     impl Relay {
         /// Holds what a packet of `room` takes while it is handled.

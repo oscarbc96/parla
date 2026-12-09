@@ -1072,6 +1072,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "call_crypto"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "aes-gcm",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "getrandom 0.4.3",
+ "hex",
+ "hkdf 0.13.0",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "calloop"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6673,6 +6694,7 @@ version = "0.0.7"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "call_crypto",
  "domain",
  "futures",
  "getrandom 0.4.3",
@@ -6682,8 +6704,7 @@ dependencies = [
  "jiff",
  "log",
  "native_call_member",
- "parla_call_crypto",
- "parla_protocol",
+ "protocol",
  "rcgen",
  "reqwest",
  "send_wrapper",
@@ -6707,10 +6728,10 @@ name = "native_call_guest"
 version = "0.0.0"
 dependencies = [
  "base64ct",
+ "call_crypto",
  "fluent-bundle",
- "parla_call_crypto",
- "parla_protocol",
  "protobuf",
+ "protocol",
  "serde",
  "serde_json",
  "unic-langid",
@@ -6722,13 +6743,13 @@ name = "native_call_member"
 version = "0.0.0"
 dependencies = [
  "base64ct",
+ "call_crypto",
  "native_call_guest",
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",
- "parla_call_crypto",
- "parla_protocol",
  "protobuf",
+ "protocol",
  "serde_json",
  "videocall-types",
 ]
@@ -6745,7 +6766,7 @@ dependencies = [
  "js-sys",
  "log",
  "native",
- "parla_protocol",
+ "protocol",
  "reqwest",
  "send_wrapper",
  "serde",
@@ -8056,39 +8077,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "parla_call_crypto"
-version = "0.0.0"
-dependencies = [
- "aes",
- "aes-gcm",
- "ed25519-dalek",
- "getrandom 0.2.17",
- "getrandom 0.4.3",
- "hex",
- "hkdf 0.13.0",
- "openmls",
- "openmls_basic_credential",
- "openmls_rust_crypto",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
 name = "parla_client_plugin_api"
 version = "0.0.7"
 dependencies = [
  "wit-parser",
-]
-
-[[package]]
-name = "parla_protocol"
-version = "0.0.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -8112,8 +8104,8 @@ dependencies = [
  "native",
  "native_call_member",
  "native_web",
- "parla_protocol",
  "percent-encoding",
+ "protocol",
  "serde",
  "serde_json",
  "settings",
@@ -8959,6 +8951,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e36c2f31e0a47f9280fb347ef5e461ffcd2c52dd520d8e216b52f93b0b0d7d6"
 dependencies = [
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "protocol"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

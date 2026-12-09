@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use parla_call_crypto::EpochKeys;
+use call_crypto::EpochKeys;
 
 use crate::engine::{
     Config, ConfigError, Effect, Failure, Input, MemberState, OutgoingCommit, Phase, RosterDevice,
@@ -157,7 +157,7 @@ impl Port {
     }
 
     /// The safety code of the current epoch, while in the group.
-    pub fn safety_code(&self) -> Option<parla_call_crypto::SafetyCode> {
+    pub fn safety_code(&self) -> Option<call_crypto::SafetyCode> {
         self.state.safety_code()
     }
 

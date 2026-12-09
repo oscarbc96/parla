@@ -6,8 +6,8 @@ use common::adm::pat_client;
 use common::auth::{GOOD_PASSWORD, give_password, sign_in, start};
 use common::convs_people::{of, types};
 use common::policy_of;
-use parla_protocol::{ErrorCode, Event, MessageKind};
 use parla_server::store::{NewUser, sql};
+use protocol::{ErrorCode, Event, MessageKind};
 use serde_json::json;
 
 #[tokio::test]
@@ -150,7 +150,7 @@ async fn a_new_name_description_or_icon_sends_workspace_updated() {
 
     // The icon is one of the admin's own uploaded files.
     let png = common::files_search::png(16, 16);
-    let t: parla_protocol::UploadTicket = a
+    let t: protocol::UploadTicket = a
         .create_file_resp("icon.png", "image/png", png.len(), None)
         .await
         .expect(201)
@@ -173,7 +173,7 @@ async fn a_new_name_description_or_icon_sends_workspace_updated() {
         b.bootstrap().await.workspace.icon_url.as_deref(),
         Some(url.as_str())
     );
-    let s: parla_protocol::Session = b.get("/v1/session").await.expect(200).typed();
+    let s: protocol::Session = b.get("/v1/session").await.expect(200).typed();
     assert_eq!(s.workspaces[0].icon_url.as_deref(), Some(url.as_str()));
     // Clearing it.
     a.patch_settings(&json!({ "icon_file": null }))

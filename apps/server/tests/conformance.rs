@@ -1,9 +1,9 @@
-//! The protocol conformance suite (`parla_conformance`) against the real server.
+//! The protocol conformance suite (`server_conformance`) against the real server.
 
 use crate::common;
 
 use common::http::TestServer;
-use parla_conformance::{Outcome, Settings, run};
+use server_conformance::{Outcome, Settings, run};
 
 fn settings(base: &str) -> Settings {
     Settings::new(

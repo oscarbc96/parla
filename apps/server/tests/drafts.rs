@@ -5,7 +5,7 @@ use crate::common;
 use common::convs_people::{events_of, has, quiet};
 use common::feat::{event_names, of_json};
 use common::http::TestServer;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 #[tokio::test]
@@ -158,7 +158,7 @@ async fn posting_with_the_draft_id_clears_it_and_only_that_one() {
         .post_resp(&g.id, &json!({"text": "ship it", "draft_id": id}))
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     assert_eq!(m.text, "ship it");
     a.wget(&path).await.expect_error(404, ErrorCode::NotFound);
     let evs = events_of(&quiet(&mut wa).await);

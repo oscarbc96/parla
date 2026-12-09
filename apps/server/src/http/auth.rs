@@ -14,7 +14,7 @@ use axum::http::{HeaderValue, StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use base64::Engine;
-use parla_protocol::{CLOSE_TOKEN_REVOKED, ErrorBody, ErrorCode};
+use protocol::{CLOSE_TOKEN_REVOKED, ErrorBody, ErrorCode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

@@ -12,7 +12,7 @@ use domain::{
     FileId, FileRef, Member, Message, MessageId, MessageTs, ProviderEvent, ProviderExt, RemoteUrl,
     UserId,
 };
-use parla_protocol as p;
+use protocol as p;
 
 use crate::ext::NativeMessageExt;
 use crate::richtext;

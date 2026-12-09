@@ -12,8 +12,8 @@ use common::db::jobs;
 use common::docs::{add_row, make_list, new_list, patch_row};
 use common::http::Client;
 use common::waits::until;
-use parla_protocol::ErrorCode;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::time::Duration;
 

@@ -5,7 +5,7 @@
 //! Most tests use raw JSON and hand-built MLS and SFrame headers: the server
 //! parses headers only, so blobs with correct framing are enough. The tests
 //! under "real MLS" feed it what the clients really send: openmls output made
-//! through `parla_call_crypto`, the clients' own crate.
+//! through `call_crypto`, the clients' own crate.
 
 use crate::common;
 
@@ -274,7 +274,7 @@ async fn an_identity_key_is_set_once_and_shown_on_the_device() {
             &json!({ "public_key": b64(&[9u8; 32]) }),
         )
         .await;
-    other.expect_error(409, parla_protocol::ErrorCode::Conflict);
+    other.expect_error(409, protocol::ErrorCode::Conflict);
 
     // Exactly 32 bytes in base64url.
     for bad in ["", "AAAA", &b64(&[1u8; 31]), &b64(&[1u8; 33])] {
@@ -284,7 +284,7 @@ async fn an_identity_key_is_set_once_and_shown_on_the_device() {
                 &json!({ "public_key": bad }),
             )
             .await;
-        let e = r.expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+        let e = r.expect_error(400, protocol::ErrorCode::InvalidRequest);
         assert_eq!(e.error.detail["field"], "public_key", "{bad:?}");
     }
 }
@@ -354,7 +354,7 @@ async fn a_join_creates_the_group_once_and_the_roster_follows_the_call() {
         .await
         .expect(204);
     let lost = b.wpost(&p, &json!({ "group_id": group_id })).await;
-    let e = lost.expect_error(409, parla_protocol::ErrorCode::Conflict);
+    let e = lost.expect_error(409, protocol::ErrorCode::Conflict);
     assert_eq!(e.error.detail["epoch"], 0, "{e:?}");
 
     // An unknown suite is refused, never downgraded.
@@ -364,7 +364,7 @@ async fn a_join_creates_the_group_once_and_the_roster_follows_the_call() {
             &json!({ "e2ee": { "suite": "mls9-0xffff" } }),
         )
         .await;
-    let e = r.expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+    let e = r.expect_error(400, protocol::ErrorCode::InvalidRequest);
     assert_eq!(e.error.detail["field"], "suite");
 }
 
@@ -401,22 +401,22 @@ async fn key_packages_are_bound_to_the_device_and_replayed() {
     let e = b
         .wpost(&path, &json!({ "key_package": b64(&wrong) }))
         .await
-        .expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+        .expect_error(400, protocol::ErrorCode::InvalidRequest);
     assert_eq!(e.error.detail["field"], "key_package");
     // ... and its signature key the device's call identity.
     let forged = key_package(&credential, &unb64(&kc));
     b.wpost(&path, &json!({ "key_package": b64(&forged) }))
         .await
-        .expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+        .expect_error(400, protocol::ErrorCode::InvalidRequest);
     // Garbage does not parse.
     b.wpost(&path, &json!({ "key_package": "AAAA" }))
         .await
-        .expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+        .expect_error(400, protocol::ErrorCode::InvalidRequest);
     // 4 KiB at most, the whole encoded string.
     let big = b64(&vec![0u8; 4097]);
     b.wpost(&path, &json!({ "key_package": big }))
         .await
-        .expect_error(413, parla_protocol::ErrorCode::TooLarge);
+        .expect_error(413, protocol::ErrorCode::TooLarge);
 
     // Five a minute per device and call.
     for _ in 0..4 {
@@ -427,13 +427,13 @@ async fn key_packages_are_bound_to_the_device_and_replayed() {
     let e = b
         .wpost(&path, &json!({ "key_package": b64(&kp) }))
         .await
-        .expect_error(429, parla_protocol::ErrorCode::RateLimited);
+        .expect_error(429, protocol::ErrorCode::RateLimited);
     assert!(e.error.detail["retry_after_s"].as_u64().is_some(), "{e:?}");
 
     // Someone not in the call cannot publish one.
     c.wpost(&path, &json!({ "key_package": b64(&kp) }))
         .await
-        .expect_error(404, parla_protocol::ErrorCode::NotFound);
+        .expect_error(404, protocol::ErrorCode::NotFound);
 }
 
 #[tokio::test]
@@ -467,7 +467,7 @@ async fn commits_are_ordered_by_epoch_and_delivered_to_the_group() {
     let e = a
         .wpost(&path, &json!({ "epoch": 0, "commit": b64(&first) }))
         .await
-        .expect_error(409, parla_protocol::ErrorCode::Conflict);
+        .expect_error(409, protocol::ErrorCode::Conflict);
     assert_eq!(e.error.detail["epoch"], 1, "{e:?}");
 
     // The next epoch is accepted and reaches the author too, except itself.
@@ -511,21 +511,21 @@ async fn commits_are_ordered_by_epoch_and_delivered_to_the_group() {
         let e = a
             .wpost(&path, &body)
             .await
-            .expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+            .expect_error(400, protocol::ErrorCode::InvalidRequest);
         assert_eq!(e.error.detail["field"], "commit", "{body}");
     }
     // 64 KiB at most.
     let big = b64(&vec![0u8; 65_537]);
     a.wpost(&path, &json!({ "epoch": 2, "commit": big }))
         .await
-        .expect_error(413, parla_protocol::ErrorCode::TooLarge);
+        .expect_error(413, protocol::ErrorCode::TooLarge);
     // Only a device in the group commits.
     c.wpost(
         &path,
         &json!({ "epoch": 2, "commit": b64(&mls_commit(&group, 2)) }),
     )
     .await
-    .expect_error(404, parla_protocol::ErrorCode::NotFound);
+    .expect_error(404, protocol::ErrorCode::NotFound);
 }
 
 #[tokio::test]
@@ -582,7 +582,7 @@ async fn welcomes_go_to_the_named_devices_only() {
         }),
     )
     .await
-    .expect_error(413, parla_protocol::ErrorCode::TooLarge);
+    .expect_error(413, protocol::ErrorCode::TooLarge);
 }
 
 #[tokio::test]
@@ -613,7 +613,7 @@ async fn a_fetch_older_than_the_last_sixteen_commits_is_gone() {
     let p = format!("/calls/{call}/e2ee/commits?after=0");
     a.wget(&p)
         .await
-        .expect_error(410, parla_protocol::ErrorCode::Gone);
+        .expect_error(410, protocol::ErrorCode::Gone);
     let p = format!("/calls/{call}/e2ee/commits?after=2");
     let page: Value = a.wget(&p).await.expect(200).json();
     let epochs: Vec<u64> = page["commits"]
@@ -890,12 +890,10 @@ async fn a_guest_key_package_reaches_the_members_after_admission() {
     // The guest registers its per-call key package before anyone admits it:
     // a real one, as the guest page makes it.
     let identity = format!("guest:{guest}");
-    let guest_key = parla_call_crypto::DeviceKey::generate().unwrap();
-    let (_, kp) = parla_call_crypto::PendingJoin::new(
-        &guest_key,
-        parla_call_crypto::Identity::guest(&guest).unwrap(),
-    )
-    .unwrap();
+    let guest_key = call_crypto::DeviceKey::generate().unwrap();
+    let (_, kp) =
+        call_crypto::PendingJoin::new(&guest_key, call_crypto::Identity::guest(&guest).unwrap())
+            .unwrap();
     ws.send(Ws::Text(
         json!({ "type": "key_package", "key_package": b64(&kp) })
             .to_string()
@@ -1032,10 +1030,10 @@ async fn a_group_survives_until_the_call_ends() {
 // ---------------------------------------------------------------- real MLS
 //
 // What the clients really send: openmls output made through the clients' own
-// crate, `parla_call_crypto` (a dev-dependency; the server has no MLS library).
+// crate, `call_crypto` (a dev-dependency; the server has no MLS library).
 
 mod real {
-    use parla_call_crypto::{CallContext, CallGroup, DeviceKey, Identity, PendingJoin};
+    use call_crypto::{CallContext, CallGroup, DeviceKey, Identity, PendingJoin};
     use parla_server::e2ee::{parse_key_package, parse_message_header};
 
     use super::*;
@@ -1196,7 +1194,7 @@ mod real {
         let e = b
             .wpost(&kp_path, &json!({ "key_package": b64(&stolen) }))
             .await
-            .expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+            .expect_error(400, protocol::ErrorCode::InvalidRequest);
         assert_eq!(e.error.detail["field"], "key_package");
 
         // Alice gets both, byte for byte, and adds them in one commit.
@@ -1247,7 +1245,7 @@ mod real {
                 &json!({ "epoch": 1, "commit": b64(&carol_update.commit) }),
             )
             .await
-            .expect_error(409, parla_protocol::ErrorCode::Conflict);
+            .expect_error(409, protocol::ErrorCode::Conflict);
         assert_eq!(e.error.detail["epoch"], 2, "{e:?}");
         bob.confirm_commit().unwrap();
         carol.discard_commit().unwrap();

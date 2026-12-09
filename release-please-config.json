@@ -188,13 +188,13 @@
       "extra-files": [
         {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version"},
         {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_base')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_store')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_realtime')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_media')].version"},
+        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_base')].version"},
+        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_store')].version"},
+        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_realtime')].version"},
+        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_media')].version"},
         {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_ext')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_extract')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_conformance')].version"}
+        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_extract')].version"},
+        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_conformance')].version"}
       ]
     },
     "apps/web": {

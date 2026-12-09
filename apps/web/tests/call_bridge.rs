@@ -291,7 +291,7 @@ fn request_bodies_are_read_back_into_what_the_delivery_takes() {
 
 #[test]
 fn key_events_become_the_frames_the_module_reads() {
-    use parla_protocol::Ephemeral;
+    use protocol::Ephemeral;
     let ev = CallKeyEvent::Commit {
         epoch: 5,
         commit: vec![1, 2, 3],
@@ -346,7 +346,7 @@ fn key_events_become_the_frames_the_module_reads() {
     let Some(call_bridge::Frame::Roster(json)) = event_frame("k1", &ev) else {
         panic!("a roster")
     };
-    let entries: Vec<parla_protocol::CallRosterEntry> = serde_json::from_str(&json).unwrap();
+    let entries: Vec<protocol::CallRosterEntry> = serde_json::from_str(&json).unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].device, "de_2");
     assert_eq!(

@@ -3,11 +3,11 @@
 
 use std::time::Duration;
 
+use call_crypto::{CallContext, DeviceKey};
 use native_call_member::port::{Action, Host, Notice, Port, Request, input_of_host};
 use native_call_member::{
     CommitAnswer, CommitsAfter, Config, Effect, GroupClaim, Input, RequestFailure,
 };
-use parla_call_crypto::{CallContext, DeviceKey};
 use serde_json::json;
 
 use crate::support::{CALL, ORG, SERVER, error_body, secs};
@@ -154,7 +154,7 @@ fn a_taken_claim_carries_the_servers_epoch_and_the_device_asks_to_be_added() {
 fn clear_keys_resets_before_new_keys_install() {
     // Two engines make two epochs' keys; the effects are the engine's order, with stale keys
     // in front of a ClearKeys.
-    fn keys() -> Box<parla_call_crypto::EpochKeys> {
+    fn keys() -> Box<call_crypto::EpochKeys> {
         let mut s = native_call_member::MemberState::new(config(true)).unwrap();
         native_call_member::step(&mut s, secs(0), Input::Begin);
         for e in native_call_member::step(&mut s, secs(0), Input::GroupClaimed(GroupClaim::Created))

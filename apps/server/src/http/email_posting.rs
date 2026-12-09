@@ -18,7 +18,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
-use parla_protocol::{CreateFile, ErrorCode, PostMessage};
+use protocol::{CreateFile, ErrorCode, PostMessage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -343,7 +343,7 @@ async fn post_it(
     file_ids: &mut Vec<String>,
     mid: Option<String>,
     max_text: usize,
-) -> ApiResult<Option<(String, parla_protocol::Message)>> {
+) -> ApiResult<Option<(String, protocol::Message)>> {
     // The body is cut to the limit before it is rendered, on the blocking
     // pool: a huge body costs a copy, not millions of nodes.
     let (m2, notes, on_behalf) = (

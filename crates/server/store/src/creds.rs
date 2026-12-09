@@ -2,7 +2,7 @@
 //! webhooks. Secrets arrive here already hashed (SHA-256 hex).
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Content, Message};
+use protocol::{Content, Message};
 use serde_json::{Value, json};
 
 use super::admin::{self, HOOK_PREFIX, PAT_PREFIX};
@@ -501,7 +501,7 @@ pub struct WebhookOpts {
     pub thread_root: Option<u64>,
     pub display_name: Option<String>,
     pub icon_emoji: Option<String>,
-    pub metadata: Option<parla_protocol::MessageMetadata>,
+    pub metadata: Option<protocol::MessageMetadata>,
 }
 
 fn post_webhook(

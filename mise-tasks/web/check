@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 export CARGO_TARGET_DIR=target/wasm-check
 for spec in \
-  "parla_protocol" \
-  "parla_call_crypto" \
+  "protocol" \
+  "call_crypto" \
   "domain" \
   "store" \
   "store_indexeddb" \
@@ -33,8 +33,8 @@ done
 # clippy lints every workspace crate it builds, so one pass per spec again.
 export CLIPPY_CONF_DIR=scripts/web/clippy
 for spec in \
-  "parla_protocol" \
-  "parla_call_crypto" \
+  "protocol" \
+  "call_crypto" \
   "domain" \
   "store" \
   "store_indexeddb" \

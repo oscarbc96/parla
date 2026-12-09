@@ -1,5 +1,5 @@
 //! The native provider: `domain::ChatProvider` over the Parla protocol
-//! version 1 (`parla_protocol`, `docs/providers/native/protocol.md`).
+//! version 1 (`protocol`, `docs/providers/native/protocol.md`).
 //! Accounts are given by the caller (`NativeFactory::new`) or kept by the app
 //! (`NativeFactory::stored`: an account index file and a `SecretStore`).
 //! `NativeSignIn` is the sign-in screen: the server's own pages in the system

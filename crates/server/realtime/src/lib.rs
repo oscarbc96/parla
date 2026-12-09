@@ -1,6 +1,6 @@
 //! Realtime: the bus, the socket registry and fan-out (spec 5.5).
 
-use parla_protocol::CallRosterEntry;
+use protocol::CallRosterEntry;
 
 mod bus;
 mod fanout;

@@ -1,7 +1,7 @@
 //! Default policies and capabilities (protocol 7.2, 12). The built-in policy
 //! is role based; a `PolicyProvider` seam will replace it later.
 
-use parla_protocol::{Policies, caps};
+use protocol::{Policies, caps};
 
 /// Capabilities this server implements.
 pub fn capabilities() -> Vec<String> {
@@ -94,4 +94,4 @@ pub fn policies_for(role: &str) -> Policies {
 }
 
 /// What the storage layer needs to judge an edit or delete by this user.
-pub use parla_server_store::policy::perms_for;
+pub use server_store::policy::perms_for;

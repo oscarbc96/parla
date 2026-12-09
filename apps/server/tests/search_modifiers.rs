@@ -4,7 +4,7 @@ use crate::common;
 
 use common::files_search::png;
 use common::http::TestServer;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 #[tokio::test]

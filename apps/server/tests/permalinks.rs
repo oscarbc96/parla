@@ -6,7 +6,7 @@ use common::auth::start;
 use common::blocks::s;
 use common::docs::{new_doc, new_list};
 use common::http::{Client, TestServer};
-use parla_protocol::{Block, ErrorCode, Message};
+use protocol::{Block, ErrorCode, Message};
 use serde_json::json;
 
 #[tokio::test]

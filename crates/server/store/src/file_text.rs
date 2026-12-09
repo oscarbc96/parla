@@ -8,7 +8,7 @@
 //! With the workspace switch `file_content_search` off the rows are deleted.
 
 use crate::db::{Connection, OptionalExtension, params, params_from_iter};
-use parla_protocol::{File, Thumb};
+use protocol::{File, Thumb};
 use serde_json::json;
 
 use super::error::{Result, StoreError};

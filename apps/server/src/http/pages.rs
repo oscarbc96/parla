@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use parla_protocol::{ConversationKind, CreateConversation};
+use protocol::{ConversationKind, CreateConversation};
 use serde::{Deserialize, Serialize};
 
 use super::auth::{

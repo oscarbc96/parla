@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::clock::{Clock, SystemClock};
-use parla_protocol::{Id, Micros};
+use protocol::{Id, Micros};
 
 /// What a mutation returns: its result, and the events it appended to the
 /// workspace log, in `seq` order, already committed. The caller publishes
@@ -278,5 +278,5 @@ pub struct Seed {
     pub org: OrgInfo,
     pub workspace: Id,
     pub users: Vec<User>,
-    pub conversations: Vec<parla_protocol::Conversation>,
+    pub conversations: Vec<protocol::Conversation>,
 }

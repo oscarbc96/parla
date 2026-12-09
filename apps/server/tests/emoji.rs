@@ -7,7 +7,7 @@ use common::convs_people::{events_of, quiet, types};
 use common::files_search::png;
 use common::http::TestServer;
 use common::kept::count;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 #[tokio::test]

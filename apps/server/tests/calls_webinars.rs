@@ -10,9 +10,9 @@ use std::time::Duration;
 use base64::Engine;
 use common::http::{Client, Events, Got, Opts, TestServer};
 use futures_util::{SinkExt, StreamExt};
-use parla_protocol::ErrorCode;
 use parla_server::media::RelayConfig;
 use protobuf::Message as _;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as Ws;
@@ -1206,7 +1206,7 @@ async fn attendees_are_passive_members_of_the_group() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_webinar_conformance_checks_pass_on_the_relay() {
-    use parla_conformance::{Outcome, Settings, run};
+    use server_conformance::{Outcome, Settings, run};
     let srv = server().await;
     let mut s = Settings::new(
         &srv.base,

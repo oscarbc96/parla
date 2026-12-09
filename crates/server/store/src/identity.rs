@@ -7,7 +7,7 @@
 //! Methods are blocking, like the rest of the store.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::Id;
+use protocol::Id;
 
 use super::clock::{new_id, prefix};
 use super::error::{Result, StoreError};

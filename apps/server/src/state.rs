@@ -560,9 +560,9 @@ impl AppState {
             // are queued for them (a socket flushes its queue before it closes).
             for (user, ids) in &c.ended_access {
                 for d in ids {
-                    fanout.close_device(&org_id, d, parla_protocol::CLOSE_TOKEN_REVOKED);
+                    fanout.close_device(&org_id, d, protocol::CLOSE_TOKEN_REVOKED);
                 }
-                fanout.close_user(&org_id, user, parla_protocol::CLOSE_TOKEN_REVOKED);
+                fanout.close_user(&org_id, user, protocol::CLOSE_TOKEN_REVOKED);
             }
             drop(rows);
             // A write path queued a job it cannot wake the scheduler for: wake
@@ -669,27 +669,27 @@ impl AppState {
     /// the operator switched off.
     pub fn capabilities(&self) -> Vec<String> {
         let mut caps = crate::services::policy::capabilities();
-        caps.push(parla_protocol::caps::EVENTS_AUTH_FRAME.to_owned());
+        caps.push(protocol::caps::EVENTS_AUTH_FRAME.to_owned());
         if self.previews.enabled() {
-            caps.push(parla_protocol::caps::LINK_PREVIEWS.to_owned());
+            caps.push(protocol::caps::LINK_PREVIEWS.to_owned());
         }
         if self.features.media().enabled() {
-            caps.push(parla_protocol::caps::CALLS.to_owned());
+            caps.push(protocol::caps::CALLS.to_owned());
             if self.features.relay().is_some() {
-                caps.push(parla_protocol::caps::CALLS_RELAY.to_owned());
+                caps.push(protocol::caps::CALLS_RELAY.to_owned());
                 // Guest links need the join page as well (S 8.6.10).
                 if crate::guest_page::available(self).is_some() {
-                    caps.push(parla_protocol::caps::CALL_GUESTS.to_owned());
+                    caps.push(protocol::caps::CALL_GUESTS.to_owned());
                 }
-                caps.push(parla_protocol::caps::CALL_E2EE.to_owned());
+                caps.push(protocol::caps::CALL_E2EE.to_owned());
                 // Pointers and remote control ride the relay sealed (P 9.5.4).
-                caps.push(parla_protocol::caps::CALL_CONTROL.to_owned());
+                caps.push(protocol::caps::CALL_CONTROL.to_owned());
                 // Webinars need the relay's roles and the calls' groups (P 9.5.5).
-                caps.push(parla_protocol::caps::CALL_WEBINARS.to_owned());
+                caps.push(protocol::caps::CALL_WEBINARS.to_owned());
             }
         }
         if self.auth.mailer().enabled() {
-            caps.push(parla_protocol::caps::EMAIL_NOTIFICATIONS.to_owned());
+            caps.push(protocol::caps::EMAIL_NOTIFICATIONS.to_owned());
         }
         if self.features.push().enabled() {
             caps.push("push".to_owned());
@@ -698,14 +698,14 @@ impl AppState {
             caps.push("email_posting".to_owned());
         }
         for c in [
-            parla_protocol::caps::CLIPS,
-            parla_protocol::caps::SNIPPETS,
-            parla_protocol::caps::POLLS,
-            parla_protocol::caps::LISTS,
-            parla_protocol::caps::TEMPLATES,
-            parla_protocol::caps::BOOKMARK_FOLDERS,
-            parla_protocol::caps::ANALYTICS,
-            parla_protocol::caps::FILE_CONTENT_SEARCH,
+            protocol::caps::CLIPS,
+            protocol::caps::SNIPPETS,
+            protocol::caps::POLLS,
+            protocol::caps::LISTS,
+            protocol::caps::TEMPLATES,
+            protocol::caps::BOOKMARK_FOLDERS,
+            protocol::caps::ANALYTICS,
+            protocol::caps::FILE_CONTENT_SEARCH,
         ] {
             caps.push(c.to_owned());
         }

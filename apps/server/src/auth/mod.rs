@@ -24,8 +24,8 @@ use tokio::sync::watch;
 
 use crate::store::Clock;
 pub use mail::{CapturingMailer, Mail, Mailer, NoopMailer};
-pub use parla_server_base::auth::{pat, scopes, tokens};
 pub use password::ArgonParams;
+pub use server_base::auth::{pat, scopes, tokens};
 pub use throttle::{Denied, Throttle, ThrottleConfig};
 pub use validator::Validator;
 

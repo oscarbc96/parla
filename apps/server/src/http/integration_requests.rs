@@ -42,10 +42,8 @@ pub async fn create(
         })
         .await
         .map_err(|e| match e.code() {
-            parla_protocol::ErrorCode::TooLarge => {
-                ApiError::invalid("Too many app requests today.")
-                    .status(StatusCode::TOO_MANY_REQUESTS)
-            }
+            protocol::ErrorCode::TooLarge => ApiError::invalid("Too many app requests today.")
+                .status(StatusCode::TOO_MANY_REQUESTS),
             _ => ApiError::from(e),
         })?;
     Ok((StatusCode::CREATED, Json(r.value)))

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Block, Content, Inline, Message, MessageKind};
+use protocol::{Block, Content, Inline, Message, MessageKind};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 

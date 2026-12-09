@@ -1,11 +1,11 @@
 # Parla protocol conformance suite
 
 - Status: **draft** (2026-11-21). Companion to `protocol.md` section 16.
-- Code: `crates/server/conformance` (crate `parla_conformance`, binary `parla-conformance`).
+- Code: `crates/server/conformance` (crate `server_conformance`, binary `parla-conformance`).
 
 The suite is a black-box client. It needs an address and two or three bearer
 tokens of users in one workspace, and nothing from the reference server: it
-depends only on `parla_protocol`, an HTTP client and a WebSocket client. Any
+depends only on `protocol`, an HTTP client and a WebSocket client. Any
 server that implements the protocol can run it unchanged, which is what keeps
 rules R1 and R4 true in practice.
 

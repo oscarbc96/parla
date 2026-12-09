@@ -2,7 +2,7 @@
 //! supplies for audio and video files, and text files made from JSON.
 
 use crate::db::{Connection, params};
-use parla_protocol::{Clip, File, Thumb, Video};
+use protocol::{Clip, File, Thumb, Video};
 use serde_json::json;
 
 use super::clock::{new_id, prefix};

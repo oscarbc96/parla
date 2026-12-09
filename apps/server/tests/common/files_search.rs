@@ -1,7 +1,7 @@
 //! Helpers for the files and search tests (additive to the shared client).
 #![allow(dead_code)]
 
-use parla_protocol::{File, FileHit, MessageHit, Page, UploadTicket};
+use protocol::{File, FileHit, MessageHit, Page, UploadTicket};
 use serde_json::json;
 
 use super::http::{Client, Resp};

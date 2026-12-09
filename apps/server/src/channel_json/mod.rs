@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::store::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Block, Content, Inline, TextStyle};
+use protocol::{Block, Content, Inline, TextStyle};
 use serde_json::Value;
 
 use crate::Config;

@@ -165,7 +165,7 @@ pub async fn main_with(args: impl IntoIterator<Item = String>) -> ExitCode {
             println!(
                 "parla-server {} (protocol {}, schema {}, binary level {})",
                 env!("CARGO_PKG_VERSION"),
-                parla_protocol::PROTOCOL_VERSION,
+                protocol::PROTOCOL_VERSION,
                 latest_version(),
                 BINARY_LEVEL
             );

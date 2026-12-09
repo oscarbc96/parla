@@ -2,7 +2,7 @@
 
 - Status: **draft for owner review** (2026-11-20). Normative once approved.
 - Design context: `docs/specs/2026-11-20-server-design.md` ("server spec").
-- Types: `protocol/` (`parla_protocol`). The spike
+- Types: `protocol/` (`protocol`). The spike
   implements a subset with some older shapes; §17 lists the differences.
 
 The words MUST, SHOULD and MAY are used as in RFC 2119 and RFC 8174.

@@ -6,9 +6,9 @@ use crate::common::pg;
 
 use std::sync::{Arc, Mutex};
 
-use parla_protocol::*;
 use parla_server::store::*;
 use pg::TempDb;
+use protocol::*;
 
 fn node(db: &TempDb, clock: &Arc<ManualClock>, migrate: bool) -> Arc<SqlStorage> {
     Arc::new(

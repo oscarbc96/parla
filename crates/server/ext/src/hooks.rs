@@ -1,6 +1,6 @@
 //! `MessageHook` and `EventObserver` (spec 11).
 
-use parla_protocol::{EditMessage, Id, Message, PostMessage};
+use protocol::{EditMessage, Id, Message, PostMessage};
 
 use crate::BoxFuture;
 

@@ -4,7 +4,7 @@
 use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
-use parla_protocol::DndSchedule;
+use protocol::DndSchedule;
 
 /// What a user's do-not-disturb settings mean at one moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

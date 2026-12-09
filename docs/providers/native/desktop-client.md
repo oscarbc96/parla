@@ -66,7 +66,7 @@ protocol section 9.5.3).
 The relay call itself, with its `calls::relay` modules, is not in this tree yet, so
 nothing below that names them is built. What is built, and where:
 
-- `crates/core/call_crypto` (`parla_call_crypto`): the MLS group, the SFrame keys
+- `crates/core/call_crypto` (`call_crypto`): the MLS group, the SFrame keys
   and the committer rules, shared by every client and the server.
 - `crates/providers/native/provider/src/e2ee.rs`: the device's call identity key,
   the `KeyRouter` that turns the event socket's key frames into

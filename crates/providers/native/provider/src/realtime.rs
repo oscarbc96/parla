@@ -15,7 +15,7 @@ use std::time::Duration;
 use domain::ProviderEvent;
 use futures::StreamExt;
 use futures::stream::BoxStream;
-use parla_protocol as p;
+use protocol as p;
 use tokio::sync::mpsc;
 use web_time::Instant;
 

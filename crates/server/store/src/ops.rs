@@ -2,7 +2,7 @@
 //! reads take a plain connection. Nothing here logs content.
 
 use crate::db::{Connection, OptionalExtension, Row, params};
-use parla_protocol::*;
+use protocol::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -1434,7 +1434,7 @@ fn fill_metadata(
         .collect::<std::result::Result<_, _>>()?;
     for (ts, raw) in rows {
         if let Some(m) = messages.iter_mut().find(|m| m.ts == u(ts))
-            && let Ok(meta) = serde_json::from_str::<parla_protocol::MessageMetadata>(&raw)
+            && let Ok(meta) = serde_json::from_str::<protocol::MessageMetadata>(&raw)
         {
             m.metadata = Some(Box::new(meta));
         }
@@ -1482,7 +1482,7 @@ fn message_row(r: &Row, conv: &str) -> rusqlite::Result<Message> {
         } else {
             let name: Option<String> = r.get(14)?;
             let icon: Option<String> = r.get(15)?;
-            (name.is_some() || icon.is_some()).then_some(parla_protocol::AppOverride {
+            (name.is_some() || icon.is_some()).then_some(protocol::AppOverride {
                 app: true,
                 display_name: name,
                 icon_emoji: icon,

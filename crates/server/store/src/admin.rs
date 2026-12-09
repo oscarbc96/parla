@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{
+use protocol::{
     ConversationKind, CreateConversation, Member, Policies, WebhookAuthor, WorkspaceInfo,
 };
 use serde_json::{Map, Value, json};

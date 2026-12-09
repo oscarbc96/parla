@@ -17,16 +17,16 @@ use common::convs_people::{SEC, clock};
 use common::feat::MEDIA_KEY;
 use common::http::{Client, Opts, TestServer};
 use futures_util::{SinkExt, StreamExt};
-use parla_protocol::{
-    CLOSE_MEDIA_ENDED, CLOSE_MEDIA_LIMIT, CLOSE_MEDIA_PACKET, CLOSE_MEDIA_TICKET,
-    CLOSE_TOKEN_REVOKED, MediaTransport, StartCallResponse,
-};
 use parla_server::media::{
     Attached, DEPARTURE_US, OrgCaps, Relay, RelayConfig, TICKET_TTL_US, TicketData, WtConfig,
 };
 use parla_server::store::ManualClock;
 use parla_server_ext::{BoxFuture, MediaJoinRequest, MediaRights, MediaServer, MediaSink};
 use protobuf::Message as _;
+use protocol::{
+    CLOSE_MEDIA_ENDED, CLOSE_MEDIA_LIMIT, CLOSE_MEDIA_PACKET, CLOSE_MEDIA_TICKET,
+    CLOSE_TOKEN_REVOKED, MediaTransport, StartCallResponse,
+};
 use serde_json::json;
 use tokio_tungstenite::tungstenite::Message as Ws;
 use videocall_types::protos::media_packet::media_packet::MediaType;
@@ -1115,7 +1115,7 @@ impl Fixture {
     async fn participants(&self) -> Vec<String> {
         let r = self.alice.wget(&format!("/calls/{}", self.call)).await;
         r.expect(200);
-        let c: parla_protocol::Call = r.typed();
+        let c: protocol::Call = r.typed();
         if c.ended.is_some() {
             vec![]
         } else {
@@ -1298,7 +1298,7 @@ async fn a_ticket_is_refused_once_its_holder_left_the_call() {
     f.carol
         .call_action(&started.call.id, "join")
         .await
-        .expect_error(404, parla_protocol::ErrorCode::NotFound);
+        .expect_error(404, protocol::ErrorCode::NotFound);
 }
 
 #[tokio::test]
@@ -1321,7 +1321,7 @@ async fn a_camera_or_screen_over_the_cap_is_a_conflict() {
     set(&f.alice, json!({"camera": true})).await.expect(204);
     set(&f.bob, json!({"camera": true}))
         .await
-        .expect_error(409, parla_protocol::ErrorCode::Conflict);
+        .expect_error(409, protocol::ErrorCode::Conflict);
     // Audio state and the hand are not limited.
     set(&f.bob, json!({"muted": true, "hand": true}))
         .await
@@ -1331,7 +1331,7 @@ async fn a_camera_or_screen_over_the_cap_is_a_conflict() {
     set(&f.alice, json!({"screen": true})).await.expect(204);
     set(&f.bob, json!({"screen": true}))
         .await
-        .expect_error(409, parla_protocol::ErrorCode::Conflict);
+        .expect_error(409, protocol::ErrorCode::Conflict);
     // A place is free again once its holder turns it off.
     f.srv.advance(&clock, 1);
     set(&f.alice, json!({"camera": false})).await.expect(204);
@@ -1457,7 +1457,7 @@ async fn removal_from_the_conversation_cuts_the_media() {
     // Bob cannot get back in.
     bob.call_action(&call, "join")
         .await
-        .expect_error(404, parla_protocol::ErrorCode::NotFound);
+        .expect_error(404, protocol::ErrorCode::NotFound);
 }
 
 #[tokio::test]
@@ -1520,7 +1520,7 @@ async fn the_departure_rule_removes_a_ghost_after_twenty_seconds() {
     eventually(|| relay.pending_departures() == 1).await;
     f.srv.advance(&clock, 21);
     eventually_async(|| async { f.participants().await.is_empty() }).await;
-    let call: parla_protocol::Call = f.alice.wget(&format!("/calls/{}", f.call)).await.typed();
+    let call: protocol::Call = f.alice.wget(&format!("/calls/{}", f.call)).await.typed();
     assert!(call.ended.is_some());
     assert_eq!(relay.stats().rooms, 0);
 }

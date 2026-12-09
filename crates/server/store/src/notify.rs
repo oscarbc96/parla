@@ -185,11 +185,7 @@ pub(crate) fn add_keywords(
 // window counts. A VIP's message counts as a direct notification.
 
 /// The email preferences of `user`, when they have any.
-fn email_prefs(
-    conn: &Connection,
-    ws: &str,
-    user: &str,
-) -> Result<Option<parla_protocol::EmailPrefs>> {
+fn email_prefs(conn: &Connection, ws: &str, user: &str) -> Result<Option<protocol::EmailPrefs>> {
     let json: Option<String> = conn
         .query_row(
             "SELECT value_json FROM user_settings WHERE workspace = ?1 AND user = ?2 AND key = 'email'",
@@ -272,7 +268,7 @@ pub(crate) fn on_post(
         .collect::<std::result::Result<_, _>>()?;
     drop(st);
     for (user, json, muted, level) in found {
-        let Ok(p) = serde_json::from_str::<parla_protocol::EmailPrefs>(&json) else {
+        let Ok(p) = serde_json::from_str::<protocol::EmailPrefs>(&json) else {
             continue;
         };
         if muted || level == "none" {

@@ -1,8 +1,8 @@
 use crate::common;
 
 use common::*;
-use parla_protocol::{EditMessage, ErrorCode, HistoryQuery, MessageKind, PostMessage};
 use parla_server::store::{ManualClock, Perms, SqliteStorage, Storage, StoreError};
+use protocol::{EditMessage, ErrorCode, HistoryQuery, MessageKind, PostMessage};
 use rusqlite::Connection;
 use std::sync::Arc;
 
@@ -396,9 +396,9 @@ fn conversations_membership() {
     let r = f.s.create_conversation(
         &f.ws,
         &f.bob,
-        parla_protocol::CreateConversation {
+        protocol::CreateConversation {
             name: Some("General".into()),
-            kind: Some(parla_protocol::ConversationKind::Channel),
+            kind: Some(protocol::ConversationKind::Channel),
             ..Default::default()
         },
     );

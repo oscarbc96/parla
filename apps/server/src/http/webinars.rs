@@ -9,11 +9,11 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post, put};
-use parla_protocol::{
+use parla_server_ext::MediaRights;
+use protocol::{
     CallAttendee, CallGuestFrame, CallQuestion, Ephemeral, Page, PatchCallQuestion,
     PostCallQuestion, PutCallRole, ROLE_ATTENDEE,
 };
-use parla_server_ext::MediaRights;
 use serde::Deserialize;
 
 use super::commands::take;

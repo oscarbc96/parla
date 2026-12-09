@@ -2,7 +2,7 @@
 //! private to the author, synced by `draft_changed` to the author's sockets.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Content, Draft, Event, Micros, Page, PutDraft};
+use protocol::{Content, Draft, Event, Micros, Page, PutDraft};
 use serde_json::json;
 
 use super::clock::new_id;

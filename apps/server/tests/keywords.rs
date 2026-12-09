@@ -5,7 +5,7 @@ use crate::common;
 use common::convs_people::{events_of, quiet};
 use common::feat::{event_names, of_json};
 use common::http::TestServer;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 
 async fn mentions(c: &common::http::Client, conv: &str) -> u32 {

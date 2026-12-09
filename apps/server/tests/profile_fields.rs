@@ -10,7 +10,7 @@ use common::auth::start;
 use common::auto::*;
 use common::db::run_cli;
 use common::http::{Client, TestServer};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 
 async fn put_fields(c: &Client, v: Value) -> common::http::Resp {

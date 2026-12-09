@@ -1,7 +1,7 @@
 //! The `RouterExt` seam: extra HTTP routes (spec 11, protocol 13).
 
 use axum::Router;
-use parla_protocol::Id;
+use protocol::Id;
 
 use crate::Principal;
 

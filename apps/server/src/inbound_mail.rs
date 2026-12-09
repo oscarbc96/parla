@@ -8,7 +8,7 @@
 //! interprets the text it extracts.
 
 use mail_parser::{HeaderName, MessageParser, PartKind, PartRole};
-use parla_protocol::{Block, Content, Inline, TextStyle};
+use protocol::{Block, Content, Inline, TextStyle};
 
 use crate::auth::tokens::{hex, random_bytes, sha256_hex};
 

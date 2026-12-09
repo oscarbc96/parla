@@ -12,12 +12,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use parla_protocol::{
+use parla_server_ext::{MediaJoinRequest, MediaServer};
+use protocol::{
     CallGuestFrame, CallGuestHello, CallGuestInbound, CallGuestLink, CallGuestParticipant,
     CallGuestSession, CreateCallGuestLink, CreatedCallGuestLink, ErrorCode, MediaLimits,
     MediaTransport, Page, StartCallGuest,
 };
-use parla_server_ext::{MediaJoinRequest, MediaServer};
 use serde_json::json;
 
 use super::error::{ApiError, ApiResult};
@@ -230,7 +230,7 @@ pub async fn admit(
                     ws: w.clone(),
                 },
                 &admitted.devices,
-                &parla_protocol::Ephemeral::CallE2eeKeyPackage {
+                &protocol::Ephemeral::CallE2eeKeyPackage {
                     call: id.clone(),
                     device: who.clone(),
                     user: who,
@@ -756,7 +756,7 @@ async fn guest_message(
                     ws: row.workspace.clone(),
                 },
                 &pkg.devices,
-                &parla_protocol::Ephemeral::CallE2eeKeyPackage {
+                &protocol::Ephemeral::CallE2eeKeyPackage {
                     call: row.call.clone(),
                     device: who.clone(),
                     identity_key: pkg
@@ -883,7 +883,7 @@ async fn webinar_message(
                         .cloned()
                         .collect(),
                     exclude: None,
-                    event: parla_protocol::CallReaction {
+                    event: protocol::CallReaction {
                         call,
                         user: who,
                         emoji,

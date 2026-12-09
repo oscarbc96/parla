@@ -7,7 +7,7 @@
 
 use axum::http::Method;
 
-pub use parla_protocol::scopes::{NAMED, READ_SET, expand, expand_str, is_read_only, known};
+pub use protocol::scopes::{NAMED, READ_SET, expand, expand_str, is_read_only, known};
 
 /// What a request needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

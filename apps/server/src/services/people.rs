@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use parla_protocol::{Ephemeral, Id};
 use parla_server_ext::{BoxFuture, PresenceSink, PresenceSource};
+use protocol::{Ephemeral, Id};
 use tokio::sync::Notify;
 
 use crate::realtime::{SocketObserver, WsKey};

@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
-use parla_protocol::{Content, ErrorCode};
+use protocol::{Content, ErrorCode};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -463,7 +463,7 @@ pub struct OptionsReq {
 
 /// What a bot's answer holds as options, or why it does not count.
 fn parse_options(body: &[u8]) -> Result<Vec<Value>, &'static str> {
-    use parla_protocol::views::{MAX_OPTION_LABEL, MAX_QUERY_OPTIONS};
+    use protocol::views::{MAX_OPTION_LABEL, MAX_QUERY_OPTIONS};
     let v: Value = serde_json::from_slice(body).map_err(|_| "invalid_response")?;
     let list = v["options"].as_array().ok_or("invalid_response")?;
     let mut out: Vec<Value> = Vec::with_capacity(list.len().min(MAX_QUERY_OPTIONS));
@@ -566,7 +566,7 @@ async fn ask_options(
             "action": { "id": target.action, "kind": target.kind },
         },
     });
-    let limit = std::time::Duration::from_secs(parla_protocol::views::OPTIONS_TIMEOUT_S);
+    let limit = std::time::Duration::from_secs(protocol::views::OPTIONS_TIMEOUT_S);
     let answer = crate::automation::deliver::send_within(
         st,
         &sub.url,
@@ -1097,7 +1097,7 @@ pub async fn client_rotate(
 fn close_tokens(st: &AppState, org: &str, toks: Vec<String>) {
     for t in toks {
         st.fanout
-            .close_device(org, &t, parla_protocol::CLOSE_TOKEN_REVOKED);
+            .close_device(org, &t, protocol::CLOSE_TOKEN_REVOKED);
     }
 }
 

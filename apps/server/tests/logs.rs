@@ -46,7 +46,7 @@ async fn drive(srv: &TestServer) -> Vec<String> {
     m.expect(201);
     // Upload a file with a canary name and body.
     let body = b"CANARY-FILE-BODY-0008".to_vec();
-    let t: parla_protocol::UploadTicket = a
+    let t: protocol::UploadTicket = a
         .create_file_resp("CANARY-FILE-NAME-0009.txt", "text/plain", body.len(), None)
         .await
         .expect(201)

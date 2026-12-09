@@ -20,6 +20,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
 
+use call_crypto::{CallContext, CallGroup, DeviceKey};
 use native_call_guest::e2ee::{FrameKeys, Refusal};
 use native_call_guest::group::{Action, GuestE2ee, b64, unb64};
 use native_call_member::wire;
@@ -27,9 +28,8 @@ use native_call_member::{
     CommitAnswer, Config, Effect, Failure, Input, MemberState, OutgoingCommit, Phase, RosterDevice,
     UnknownLeaf, step,
 };
-use parla_call_crypto::{CallContext, CallGroup, DeviceKey};
-use parla_protocol::{CallE2eeCommitEntry, CallE2eeCommits, CallGuestFrame};
 use protobuf::{Message, MessageField};
+use protocol::{CallE2eeCommitEntry, CallE2eeCommits, CallGuestFrame};
 use serde_json::json;
 use videocall_types::protos::media_packet::media_packet::MediaType;
 use videocall_types::protos::media_packet::{AudioMetadata, MediaPacket};

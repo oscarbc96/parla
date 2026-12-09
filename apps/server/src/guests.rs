@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use parla_protocol::CallGuestFrame;
+use protocol::CallGuestFrame;
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 

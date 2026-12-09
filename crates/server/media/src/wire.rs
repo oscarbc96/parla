@@ -5,7 +5,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use bytes::Bytes;
-use parla_protocol::{CLOSE_MEDIA_PACKET, CLOSE_MEDIA_TICKET};
+use protocol::{CLOSE_MEDIA_PACKET, CLOSE_MEDIA_TICKET};
 use tokio::sync::{mpsc, watch};
 
 use super::hub::{Attached, Relay};

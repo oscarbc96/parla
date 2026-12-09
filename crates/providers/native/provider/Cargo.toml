@@ -38,7 +38,7 @@ settings = { path = "../../../core/settings" }
 sign_in_api = { path = "../../../desktop/sign_in_api", optional = true }
 gpui = { workspace = true, optional = true }
 zeroize.workspace = true
-parla_protocol = { path = "../../../core/protocol" }
+protocol = { path = "../../../core/protocol" }
 futures.workspace = true
 jiff.workspace = true
 log.workspace = true
@@ -56,7 +56,7 @@ sha2 = "0.10"
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
 # The call identity key's public half (an Ed25519 key, call E2EE).
-parla_call_crypto = { path = "../../../core/call_crypto" }
+call_crypto = { path = "../../../core/call_crypto" }
 # The member engine's mapping of the server's answers (epochs, refusals) for the key delivery.
 native_call_member = { path = "../call_member" }
 

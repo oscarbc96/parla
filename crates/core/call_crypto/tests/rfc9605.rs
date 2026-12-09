@@ -1,8 +1,8 @@
 //! RFC 9605 Appendix C test vectors: header encoding (C.1, every case) and SFrame
 //! encryption (C.3) for the suites this crate implements (0x0004 and 0x0005).
 
-use parla_call_crypto::SframeSuite;
-use parla_call_crypto::sframe::{self, Header};
+use call_crypto::SframeSuite;
+use call_crypto::sframe::{self, Header};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

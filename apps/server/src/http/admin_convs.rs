@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use parla_protocol::{
+use protocol::{
     Conversation, CreateGroup, Group, Page, PatchConversation, PatchGroup, SetMemberRole,
 };
 
@@ -95,7 +95,7 @@ pub async fn admin_list(
     auth: Authed,
     P(w): P<String>,
     super::extract::Q(q): super::extract::Q<AdminChannelParams>,
-) -> ApiResult<Json<Page<parla_protocol::AdminChannel>>> {
+) -> ApiResult<Json<Page<protocol::AdminChannel>>> {
     super::admin::admin_scope(&auth)?;
     let u = auth.user().to_owned();
     let (items, next_cursor) = st

@@ -187,7 +187,7 @@ describe("what must know about the call module", () => {
     const files = config.packages["."]["extra-files"];
     expect(files.some((f: any) => f.path === "/apps/web/call/Cargo.lock")).toBe(false);
     const lock = Bun.TOML.parse(read("apps/web/call/Cargo.lock")) as any;
-    for (const name of ["parla_protocol", "parla_call_crypto", "native_call_guest", "native_call_member"]) {
+    for (const name of ["protocol", "call_crypto", "native_call_guest", "native_call_member"]) {
       const p = lock.package.find((x: any) => x.name === name);
       expect(p?.version, name).toBe("0.0.0");
     }

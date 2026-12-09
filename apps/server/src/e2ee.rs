@@ -19,16 +19,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine;
-use parla_protocol::{
-    CALL_E2EE_SUITE, CallE2ee, CallE2eeCommitEntry, CallE2eeCommits, CallRosterEntry,
-};
+use protocol::{CALL_E2EE_SUITE, CallE2ee, CallE2eeCommitEntry, CallE2eeCommits, CallRosterEntry};
 
 use crate::ratelimit::{LocalBucket, Tier};
 use crate::store::{Clock, EventRow, Storage, sql as store_of};
 
-pub use parla_server_realtime::CallRosters;
+pub use server_realtime::CallRosters;
 
-impl parla_server_media::E2eeGate for Groups {
+impl server_media::E2eeGate for Groups {
     fn on(&self, org: &str, call: &str) -> bool {
         Groups::on(self, org, call)
     }

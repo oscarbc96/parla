@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{CreateSection, EmailPrefs, Event, PatchSection, Section, SidebarPrefs};
+use protocol::{CreateSection, EmailPrefs, Event, PatchSection, Section, SidebarPrefs};
 use serde_json::{Value, json};
 
 use super::clock::new_id;

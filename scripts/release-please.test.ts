@@ -92,7 +92,7 @@ describe("versions", () => {
     const shared = sharedCrates();
     // Guard: the derivation finds the known shared crates, so the loop below is not vacuous.
     expect(shared).toEqual(
-      expect.arrayContaining(["parla_protocol", "parla_call_crypto", "native_call_guest", "native_call_member"]),
+      expect.arrayContaining(["protocol", "call_crypto", "native_call_guest", "native_call_member"]),
     );
     for (const name of shared) {
       const manifestPath = crateManifest(name);

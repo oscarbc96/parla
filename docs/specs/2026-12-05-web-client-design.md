@@ -55,8 +55,8 @@ Static analysis; PR 1.0 turns it into a CI check (`mise run web:check`, a `cargo
 
 | Crate | Status | What blocks it | Fix |
 |---|---|---|---|
-| `parla_protocol` | builds | none | none |
-| `parla_call_crypto` | builds | none (has wasm target deps) | none |
+| `protocol` | builds | none | none |
+| `call_crypto` | builds | none (has wasm target deps) | none |
 | `domain` | builds, panics at run time | `std::time::Instant::now()` panics on wasm32-unknown-unknown; pulls `settings` | `web_time::Instant` |
 | `store` (trait + `MemoryStore`) | as `domain` | through `domain` and `settings` | none; `MemoryStore` is the phase 1 store |
 | `effects` | builds | none (provider round trips as plain async functions over `domain` and `store`; no spawn, timer or clock) | none |

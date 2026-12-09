@@ -1,4 +1,4 @@
-//! The typed wire structs of `parla_protocol` read what the real server sends:
+//! The typed wire structs of `protocol` read what the real server sends:
 //! every body below is a response or frame of a running server, parsed into
 //! its type and written back to JSON equal to the original.
 
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::auth::start;
 use common::auto::*;
-use parla_protocol as p;
+use protocol as p;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 

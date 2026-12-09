@@ -17,13 +17,13 @@ use base64::Engine;
 use common::convs_people::{SEC, clock};
 use common::http::{Client, Opts, TestServer};
 use futures_util::{SinkExt, StreamExt};
-use parla_protocol::{CLOSE_MEDIA_ENDED, CLOSE_MEDIA_TICKET, ErrorCode, StartCallResponse};
 use parla_server::media::{
     Attached, Inbound, Relay, RelayConfig, TICKETS_PER_ORG, Wire, WtConfig, serve,
 };
 use parla_server::store::ManualClock;
 use parla_server_ext::{BoxFuture, MediaJoinRequest, MediaRights, MediaSink};
 use protobuf::Message as _;
+use protocol::{CLOSE_MEDIA_ENDED, CLOSE_MEDIA_TICKET, ErrorCode, StartCallResponse};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

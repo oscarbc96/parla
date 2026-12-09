@@ -12,9 +12,9 @@ use common::auto::*;
 use common::files_search::png;
 use common::http::{Client, Opts, TestServer, event_type};
 use common::site::{Reply, Site, start_site};
-use parla_protocol::{Block, ErrorCode, Message};
 use parla_server::previews::fetch::{FetchConfig, FetchError, Fetcher, Kind, Resolver};
 use parla_server::store::sql;
+use protocol::{Block, ErrorCode, Message};
 use serde_json::{Value, json};
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -576,7 +576,7 @@ async fn authors_and_admins_remove_a_preview_others_cannot() {
     wait_cards(&b, &g.id, m1.ts, 1).await;
     c.delete(&p(m1.ts))
         .await
-        .expect_error(403, parla_protocol::ErrorCode::Forbidden);
+        .expect_error(403, protocol::ErrorCode::Forbidden);
     b.delete(&p(m1.ts)).await.expect(204);
     assert!(cards(&a.message(&g.id, m1.ts).await).is_empty());
     // Removing again is harmless, and an edit does not bring it back.

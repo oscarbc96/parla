@@ -3,7 +3,7 @@
 //! inputs in the file. `PARLA_WRITE_CALL_VECTORS=1` regenerates the file from the inputs
 //! below (do that only for a deliberate format change, with a new `parla-mN` version).
 
-use parla_call_crypto::{
+use call_crypto::{
     ClearFields, EpochKeys, HeartbeatFlags, MediaKind, SFRAME_SUITE, Stream, kid, safety_code,
     sframe,
 };
@@ -280,7 +280,7 @@ fn generate() -> Value {
         .collect();
     json!({
         "description": "Parla call media E2EE vectors (docs/specs/2026-11-27-call-e2ee-design.md, section 11.2). Suite mls1-0x0001+sframe-0x0004, KID epoch bits E=4, metadata format parla-m1. Hex strings are bytes; kid is a 16-digit hex number; media_type is the protobuf MediaType value.",
-        "suite": parla_call_crypto::SUITE_NAME,
+        "suite": call_crypto::SUITE_NAME,
         "kids": kids,
         "packets": aad,
         "frames": frames,
@@ -296,7 +296,7 @@ fn vectors_file_is_the_contract() {
     }
     let file: Value =
         serde_json::from_str(&std::fs::read_to_string(PATH).expect("tests/vectors.json")).unwrap();
-    assert_eq!(file["suite"], parla_call_crypto::SUITE_NAME);
+    assert_eq!(file["suite"], call_crypto::SUITE_NAME);
     for c in file["kids"].as_array().unwrap() {
         assert_eq!(compute_kid(c), c["kid"], "kid case {c}");
     }

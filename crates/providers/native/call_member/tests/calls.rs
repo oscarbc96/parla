@@ -2,8 +2,8 @@
 //! the roster, leave (design doc sections 5.3 to 5.5 and 7.2). The hub in `support` plays
 //! the server; the members are `native_call_member` engines, the guest is `native_call_guest`.
 
+use call_crypto::{CallGroup, DeviceKey, Identity, PendingJoin};
 use native_call_member::Phase;
-use parla_call_crypto::{CallGroup, DeviceKey, Identity, PendingJoin};
 
 use crate::support::*;
 

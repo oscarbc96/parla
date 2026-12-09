@@ -1,11 +1,11 @@
 //! A join that outlives its first key package, a rejoin that goes wrong, and the retries a
 //! person asks for: every path ends in a coherent phase, a clear effect and no stale keys.
 
+use call_crypto::DeviceKey;
 use native_call_member::{
     CommitsAfter, Config, Effect, Failure, Input, JOIN_RESEND, JOIN_TIMEOUT, MemberState, Phase,
     RequestFailure, step,
 };
-use parla_call_crypto::DeviceKey;
 use serde_json::json;
 
 use crate::support::*;

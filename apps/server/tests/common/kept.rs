@@ -1,7 +1,7 @@
 //! Helpers of the kept-lists, scheduler and retention tests.
 #![allow(dead_code, clippy::missing_panics_doc)]
 
-use parla_protocol::DurableEvent;
+use protocol::DurableEvent;
 use serde_json::{Value, json};
 
 use super::http::{Client, Resp};

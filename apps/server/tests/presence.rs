@@ -9,8 +9,8 @@ use common::convs_people::{SEC, T0, clock, frames, presence, quiet};
 use common::db::jobs;
 use common::http::{Client, Events, TestServer};
 use common::waits::active;
-use parla_protocol::ErrorCode;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::time::Duration;
 

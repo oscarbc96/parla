@@ -978,7 +978,7 @@ const MAX_CONTENT_BYTES: usize = 16 * 1024;
 /// conversation inlines may take their id from the variables the engine sets;
 /// links are literal addresses.
 pub fn validate_message_content(v: &Value, path: &str) -> Res<()> {
-    use parla_protocol::Content;
+    use protocol::Content;
     let o = obj(v, path)?;
     only(o, &["blocks"], path)?;
     if serde_json::to_string(v).map_or(true, |j| j.len() > MAX_CONTENT_BYTES) {
@@ -1000,13 +1000,8 @@ pub fn validate_message_content(v: &Value, path: &str) -> Res<()> {
     Ok(())
 }
 
-fn check_blocks(
-    blocks: &[parla_protocol::Block],
-    depth: usize,
-    p: &str,
-    chars: &mut usize,
-) -> Res<()> {
-    use parla_protocol::Block;
+fn check_blocks(blocks: &[protocol::Block], depth: usize, p: &str, chars: &mut usize) -> Res<()> {
+    use protocol::Block;
     if depth > 2 {
         return err(p, "blocks nest at most 2 levels");
     }
@@ -1039,8 +1034,8 @@ fn check_blocks(
     Ok(())
 }
 
-fn check_inlines(inlines: &[parla_protocol::Inline], p: &str, chars: &mut usize) -> Res<()> {
-    use parla_protocol::Inline;
+fn check_inlines(inlines: &[protocol::Inline], p: &str, chars: &mut usize) -> Res<()> {
+    use protocol::Inline;
     for i in inlines {
         match i {
             Inline::Text { text, .. } => *chars += text.chars().count(),

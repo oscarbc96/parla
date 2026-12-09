@@ -3,7 +3,7 @@
 //! are guarded by a revision number; the last 50 revisions are kept.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{AppliedOp, Block, Content, DocOp, DocOpConflict, Event};
+use protocol::{AppliedOp, Block, Content, DocOp, DocOpConflict, Event};
 use serde_json::{Value, json};
 
 use super::clock::new_id;

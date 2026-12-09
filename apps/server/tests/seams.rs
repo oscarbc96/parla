@@ -10,7 +10,6 @@ use common::auth::*;
 use common::auto::*;
 use common::convs_people::{SEC, T0, clock, events_of, has, quiet};
 use common::http::{Client, TestServer};
-use parla_protocol::{ErrorCode, Message, PostMessage};
 use parla_server::Server;
 use parla_server::orgs::DevTokens;
 use parla_server::realtime::{BusMessage, LocalBus};
@@ -22,6 +21,7 @@ use parla_server_ext::{
     ObservedEvent, OrgContext, OrgResolver, PolicyContext, PolicyProvider, Principal, Rejection,
     RouterExt, SignIn, TokenValidator,
 };
+use protocol::{ErrorCode, Message, PostMessage};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -243,11 +243,7 @@ async fn the_authenticator_replaces_the_password_flow() {
 struct Strict;
 
 impl PolicyProvider for Strict {
-    fn adjust(
-        &self,
-        _ctx: &PolicyContext<'_>,
-        mut p: parla_protocol::Policies,
-    ) -> parla_protocol::Policies {
+    fn adjust(&self, _ctx: &PolicyContext<'_>, mut p: protocol::Policies) -> protocol::Policies {
         p.edit_window_s = Some(7);
         p.can.insert("demo_flag".into(), true);
         p
@@ -312,8 +308,8 @@ impl MessageHook for Words {
         &'a self,
         _ctx: &'a HookContext,
         _current: &'a Message,
-        edit: parla_protocol::EditMessage,
-    ) -> BoxFuture<'a, Result<parla_protocol::EditMessage, Rejection>> {
+        edit: protocol::EditMessage,
+    ) -> BoxFuture<'a, Result<protocol::EditMessage, Rejection>> {
         Box::pin(async move {
             if edit
                 .text
@@ -1034,13 +1030,13 @@ async fn a_conversation_can_live_in_another_storage() {
             &ws,
             &user,
             &general.id,
-            parla_protocol::PatchConversation {
+            protocol::PatchConversation {
                 topic: Some("shared topic".into()),
                 ..Default::default()
             },
         )
         .unwrap();
-    let one: parla_protocol::Conversation = alice
+    let one: protocol::Conversation = alice
         .get(&alice.wpath(&format!("/conversations/{}", general.id)))
         .await
         .expect(200)

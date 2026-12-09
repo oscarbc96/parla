@@ -1,12 +1,12 @@
 //! The protocol mapping of the engine's inputs and effects (P§9.5.3).
 
+use call_crypto::SUITE_NAME;
 use native_call_member::wire::{
     b64, commit_body, commits_input, group_body, group_id, input_of, key_package_body, roster,
     unb64,
 };
 use native_call_member::{CommitsAfter, Input, OutgoingCommit, RosterDevice};
-use parla_call_crypto::SUITE_NAME;
-use parla_protocol as p;
+use protocol as p;
 use serde_json::json;
 
 fn frame(v: serde_json::Value) -> p::Ephemeral {
@@ -249,8 +249,8 @@ fn base64_is_strict_like_the_servers() {
 
 #[test]
 fn a_zero_rekey_interval_is_refused() {
+    use call_crypto::{CallContext, DeviceKey};
     use native_call_member::{Config, ConfigError, MemberState};
-    use parla_call_crypto::{CallContext, DeviceKey};
     use std::time::Duration;
     let cfg = |rekey_every| Config {
         device: DeviceKey::generate().unwrap(),

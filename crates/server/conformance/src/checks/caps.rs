@@ -703,7 +703,7 @@ async fn g_notify_anyway(c: &Ctx) -> Res {
 async fn registry(c: &Ctx) -> Res {
     for cap in &c.caps {
         ensure!(
-            parla_protocol::caps::ALL.contains(&cap.as_str()) || cap.contains('.'),
+            protocol::caps::ALL.contains(&cap.as_str()) || cap.contains('.'),
             "unknown core capability `{cap}`"
         );
     }

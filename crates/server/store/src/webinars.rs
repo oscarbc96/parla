@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use parla_protocol::{
+use protocol::{
     CallAttendee, CallQuestion, ErrorCode, Page, ROLE_ATTENDEE, ROLE_HOST, ROLE_PANELIST,
     StartWebinar, Webinar,
 };
@@ -78,7 +78,7 @@ pub(crate) fn attendee_only_hand() -> StoreError {
 }
 
 pub(crate) fn is_webinar(row: &CallRow) -> bool {
-    row.kind == parla_protocol::CALL_KIND_WEBINAR
+    row.kind == protocol::CALL_KIND_WEBINAR
 }
 
 /// The stage role of `who` (a user id or `guest:<id>`), when they have one.

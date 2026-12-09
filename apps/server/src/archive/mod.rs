@@ -79,7 +79,7 @@ pub struct Manifest {
 /// A reason an archive was refused or an export failed.
 pub type ArchiveError = String;
 
-pub use parla_server_base::archive::ExportOptions;
+pub use server_base::archive::ExportOptions;
 /// Parses `--since`: microseconds, or an RFC 3339 timestamp.
 pub fn parse_since(s: &str) -> Result<u64, String> {
     if let Ok(n) = s.parse::<u64>() {

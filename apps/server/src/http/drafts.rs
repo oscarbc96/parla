@@ -8,7 +8,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, patch, put};
-use parla_protocol::{
+use protocol::{
     CreateSection, Draft, EmailPrefs, ErrorCode, Keywords, Page, PatchSection, PutDraft, Section,
     SectionOrder, SidebarPrefs,
 };

@@ -4,11 +4,11 @@
 //! the page's own glue: its sample packet rebuilt as a `MediaPacket`, opened by
 //! a receiving device of the same epoch.
 
-use native_call_guest::e2ee::FrameKeys;
-use parla_call_crypto::{
+use call_crypto::{
     ClearFields, EpochKeys, HeartbeatFlags, MediaKind, SFRAME_SUITE, Stream, kid, safety_code,
     sframe,
 };
+use native_call_guest::e2ee::FrameKeys;
 use serde_json::Value;
 use videocall_types::protos::media_packet::{
     AudioMetadata, HeartbeatMetadata, MediaPacket, VideoMetadata,
@@ -118,7 +118,7 @@ fn media_packet(f: &Value, data: Vec<u8>) -> MediaPacket {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn call_crypto_vectors_hold_in_this_build() {
     let file: Value = serde_json::from_str(VECTORS).unwrap();
-    assert_eq!(file["suite"], parla_call_crypto::SUITE_NAME);
+    assert_eq!(file["suite"], call_crypto::SUITE_NAME);
 
     for c in file["kids"].as_array().unwrap() {
         let k = kid::encode(

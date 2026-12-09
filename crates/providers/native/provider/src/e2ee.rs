@@ -19,7 +19,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use native_call_member::wire;
 use native_call_member::{self as member, Input, RequestFailure};
-use parla_protocol as p;
+use protocol as p;
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 use tokio::sync::mpsc;

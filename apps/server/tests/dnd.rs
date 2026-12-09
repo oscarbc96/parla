@@ -8,7 +8,7 @@ use common::apps::relay_key;
 use common::auth::*;
 use common::convs_people::{SEC, T0, clock, clock as b34_clock, events_of, of, quiet};
 use common::http::{Client, TestServer};
-use parla_protocol::{Dnd, ErrorCode, Event};
+use protocol::{Dnd, ErrorCode, Event};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

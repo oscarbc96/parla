@@ -1,5 +1,5 @@
 [package]
-name = "parla_server_media"
+name = "server_media"
 workspace = "../../../apps/server"
 version.workspace = true
 edition.workspace = true
@@ -8,10 +8,10 @@ publish = false
 description = "Call media relay of the Parla server (hub, packet filter, wire loop, WebTransport listener)"
 
 [dependencies]
-parla_protocol.workspace = true
+protocol.workspace = true
 parla_server_ext.workspace = true
-parla_server_base.workspace = true
-parla_server_store.workspace = true
+server_base.workspace = true
+server_store.workspace = true
 tokio.workspace = true
 bytes = "1"
 base64 = { version = "0.23", default-features = false, features = ["alloc"] }

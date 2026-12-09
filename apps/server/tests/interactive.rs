@@ -11,8 +11,8 @@ use common::blocks::{button, button_block, context, image_url, para, section, t}
 use common::files_search::png;
 use common::http::{Client, Resp, TestServer};
 use common::waits::{next_frame, none_of};
-use parla_protocol::ErrorCode;
 use parla_server::store::NewUser;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -61,7 +61,7 @@ async fn only_bots_and_webhooks_may_post_or_edit_in_controls() {
     let (_, bot) = full_bot(&srv, &a, "approver", Some(&g.id)).await;
 
     let r = a.post_resp(&g.id, &body_with(approve_buttons())).await;
-    r.expect_error(403, parla_protocol::ErrorCode::Forbidden);
+    r.expect_error(403, protocol::ErrorCode::Forbidden);
     let m = bot.post_resp(&g.id, &body_with(approve_buttons())).await;
     m.expect(201);
     let posted = m.json();
@@ -224,7 +224,7 @@ async fn a_click_needs_read_access_and_a_real_action_of_a_bot_message() {
     // Bob cannot read the private conversation: indistinguishable from missing.
     click(&b, &p.id, secret_ts, "approve", None)
         .await
-        .expect_error(404, parla_protocol::ErrorCode::NotFound);
+        .expect_error(404, protocol::ErrorCode::NotFound);
     click(&b, &g.id, ts, "nosuchaction", None).await.expect(404);
     click(&b, &g.id, ts + 1, "approve", None).await.expect(404);
     let plain = a.post(&g.id, "not a bot message").await;
@@ -367,7 +367,7 @@ async fn webhook_messages_have_no_bot_and_unlistened_bots_are_unavailable() {
         .unwrap();
     click(&b, &g.id, ts, "approve", None)
         .await
-        .expect_error(422, parla_protocol::ErrorCode::Unsupported);
+        .expect_error(422, protocol::ErrorCode::Unsupported);
 
     let (_, bot) = full_bot(&srv, &a, "approver", Some(&g.id)).await;
     let ts = bot
@@ -378,7 +378,7 @@ async fn webhook_messages_have_no_bot_and_unlistened_bots_are_unavailable() {
         .unwrap();
     click(&b, &g.id, ts, "approve", None)
         .await
-        .expect_error(503, parla_protocol::ErrorCode::Unavailable);
+        .expect_error(503, protocol::ErrorCode::Unavailable);
 }
 
 #[tokio::test]

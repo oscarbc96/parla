@@ -383,6 +383,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "call_crypto"
+version = "0.0.0"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "sha2 0.11.2",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "cbc"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2892,44 +2910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "parla_call_crypto"
-version = "0.0.0"
-dependencies = [
- "aes 0.8.4",
- "aes-gcm",
- "ed25519-dalek",
- "getrandom 0.2.17",
- "getrandom 0.4.3",
- "hkdf 0.13.0",
- "openmls",
- "openmls_basic_credential",
- "openmls_rust_crypto",
- "sha2 0.11.2",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "parla_conformance"
-version = "0.0.0"
-dependencies = [
- "futures-util",
- "parla_protocol",
- "reqwest",
- "serde_json",
- "tokio",
- "tokio-tungstenite 0.30.0",
-]
-
-[[package]]
-name = "parla_protocol"
-version = "0.0.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "parla_server"
 version = "0.0.0"
 dependencies = [
@@ -2937,6 +2917,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
+ "call_crypto",
  "chacha20poly1305 0.11.0",
  "clap",
  "flate2",
@@ -2954,18 +2935,11 @@ dependencies = [
  "lopdf",
  "mail-parser",
  "p256 0.14.0",
- "parla_call_crypto",
- "parla_conformance",
- "parla_protocol",
- "parla_server_base",
  "parla_server_ext",
- "parla_server_extract",
- "parla_server_media",
- "parla_server_realtime",
- "parla_server_store",
  "postgres",
  "proptest",
  "protobuf",
+ "protocol",
  "rcgen",
  "reqwest",
  "rusqlite",
@@ -2974,6 +2948,12 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
+ "server_base",
+ "server_conformance",
+ "server_extract",
+ "server_media",
+ "server_realtime",
+ "server_store",
  "sha1 0.11.0",
  "sha2 0.11.2",
  "similar",
@@ -2994,125 +2974,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "parla_server_base"
-version = "0.0.0"
-dependencies = [
- "axum",
- "chacha20poly1305 0.11.0",
- "futures-util",
- "getrandom 0.4.3",
- "hkdf 0.13.0",
- "hmac 0.13.0",
- "http-body-util",
- "hyper",
- "hyper-util",
- "image",
- "infer",
- "jiff",
- "parla_protocol",
- "parla_server_ext",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.2",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "url",
- "uuid",
- "webpki-roots",
- "zeroize",
-]
-
-[[package]]
 name = "parla_server_ext"
 version = "0.0.0"
 dependencies = [
  "axum",
  "futures-util",
- "parla_protocol",
+ "protocol",
  "thiserror 2.0.21",
  "tokio",
- "zeroize",
-]
-
-[[package]]
-name = "parla_server_extract"
-version = "0.0.0"
-dependencies = [
- "flate2",
- "futures-util",
- "landlock",
- "libc",
- "lopdf",
- "rustix",
- "serde_json",
- "tokio",
- "zip",
-]
-
-[[package]]
-name = "parla_server_media"
-version = "0.0.0"
-dependencies = [
- "base64 0.23.1",
- "bytes",
- "getrandom 0.4.3",
- "parla_protocol",
- "parla_server_base",
- "parla_server_ext",
- "parla_server_store",
- "protobuf",
- "rustls",
- "sha2 0.11.2",
- "tokio",
- "url",
- "videocall-types",
- "web-transport-quinn",
-]
-
-[[package]]
-name = "parla_server_realtime"
-version = "0.0.0"
-dependencies = [
- "axum",
- "parla_protocol",
- "parla_server_base",
- "parla_server_ext",
- "parla_server_store",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "parla_server_store"
-version = "0.0.0"
-dependencies = [
- "base64 0.23.1",
- "bytes",
- "chacha20poly1305 0.11.0",
- "getrandom 0.4.3",
- "hkdf 0.13.0",
- "hmac 0.13.0",
- "jiff",
- "parla_protocol",
- "parla_server_base",
- "parla_server_ext",
- "parla_server_extract",
- "postgres",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.2",
- "similar",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-postgres-rustls",
- "url",
- "uuid",
- "webpki-roots",
  "zeroize",
 ]
 
@@ -3454,6 +3323,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e36c2f31e0a47f9280fb347ef5e461ffcd2c52dd520d8e216b52f93b0b0d7d6"
 dependencies = [
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "protocol"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4148,6 +4025,129 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "server_base"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "chacha20poly1305 0.11.0",
+ "futures-util",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "image",
+ "infer",
+ "jiff",
+ "parla_server_ext",
+ "protocol",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "url",
+ "uuid",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
+name = "server_conformance"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "protocol",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+]
+
+[[package]]
+name = "server_extract"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "futures-util",
+ "landlock",
+ "libc",
+ "lopdf",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "zip",
+]
+
+[[package]]
+name = "server_media"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "getrandom 0.4.3",
+ "parla_server_ext",
+ "protobuf",
+ "protocol",
+ "rustls",
+ "server_base",
+ "server_store",
+ "sha2 0.11.2",
+ "tokio",
+ "url",
+ "videocall-types",
+ "web-transport-quinn",
+]
+
+[[package]]
+name = "server_realtime"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "parla_server_ext",
+ "protocol",
+ "serde_json",
+ "server_base",
+ "server_store",
+ "tokio",
+]
+
+[[package]]
+name = "server_store"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "chacha20poly1305 0.11.0",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
+ "jiff",
+ "parla_server_ext",
+ "postgres",
+ "protocol",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "server_base",
+ "server_extract",
+ "sha2 0.11.2",
+ "similar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres-rustls",
+ "url",
+ "uuid",
+ "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]

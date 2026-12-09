@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use js_sys::{Function, Reflect};
-use parla_protocol::{CallGuestFrame, CallGuestHello};
+use protocol::{CallGuestFrame, CallGuestHello};
 use videocall_client::crypto::FrameCryptoHandle;
 use videocall_client::{
     CameraEncoder, MediaDeviceList, MicrophoneEncoderTrait, VideoCallClient,

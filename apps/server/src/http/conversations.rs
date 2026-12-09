@@ -5,9 +5,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use parla_protocol::{
-    Conversation, CreateConversation, ErrorCode, Id, InviteMembers, OpenDirect, Page,
-};
+use protocol::{Conversation, CreateConversation, ErrorCode, Id, InviteMembers, OpenDirect, Page};
 use serde::Deserialize;
 
 use super::discovery::workspace_role;

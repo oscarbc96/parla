@@ -1,7 +1,7 @@
 //! Wire frames from event rows, built from the current rows at delivery time.
 
 use crate::db::Connection;
-use parla_protocol::{DurableEvent, Event, MessageKind};
+use protocol::{DurableEvent, Event, MessageKind};
 
 use super::error::Result;
 use super::types::EventRow;

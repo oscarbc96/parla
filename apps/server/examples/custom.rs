@@ -15,9 +15,9 @@
 use std::sync::Arc;
 
 use axum::{Extension, Json, Router, routing::get};
-use parla_protocol::PostMessage;
 use parla_server::{Config, Server};
 use parla_server_ext::{BoxFuture, ExtRequest, HookContext, MessageHook, Rejection, RouterExt};
+use protocol::PostMessage;
 use serde_json::json;
 
 /// Refuses messages that contain a word, with a message for the author.

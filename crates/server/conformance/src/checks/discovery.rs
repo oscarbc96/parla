@@ -257,7 +257,7 @@ async fn registry(c: &Ctx) -> Res {
     for cap in c.discovery["capabilities"].as_array().into_iter().flatten() {
         let s = cap.as_str().unwrap_or("");
         ensure!(
-            parla_protocol::caps::ALL.contains(&s) || s.contains('.'),
+            protocol::caps::ALL.contains(&s) || s.contains('.'),
             "capability `{s}` is neither a core capability nor a dotted extension name"
         );
         ensure!(s == s.to_lowercase(), "capability `{s}` is not lower case");

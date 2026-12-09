@@ -7,10 +7,8 @@ use common::auth::start;
 use common::convs_people::{clock, events_of, has, of, quiet};
 use common::http::{Client, TestServer, of_type, user_inline};
 use common::{new_user, open_opts};
-use parla_protocol::{
-    ConversationKind, CreateConversation, ErrorCode, Event, NotifyLevel, PostMessage,
-};
 use parla_server::store::{ManualClock, SqliteStorage, Storage, statements_on_this_thread};
+use protocol::{ConversationKind, CreateConversation, ErrorCode, Event, NotifyLevel, PostMessage};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Instant;
@@ -265,7 +263,7 @@ async fn prefs_are_per_user_validated_and_event_to_the_user_only() {
         )
         .await;
     r.expect(200);
-    let cv: parla_protocol::Conversation = r.typed();
+    let cv: protocol::Conversation = r.typed();
     assert!(cv.is_muted && cv.notify_level == NotifyLevel::Mentions && cv.is_open);
     // Partial update leaves the rest.
     b.put_prefs(&g.id, &json!({"is_muted": false}))
@@ -479,7 +477,7 @@ async fn mark_everything_read_in_one_call() {
     a.post_inlines(&two.id, json!([user_inline(&b.user_id)]))
         .await;
     a.post(&dm, "psst").await;
-    let unread = |cs: Vec<parla_protocol::CountsEntry>| cs.iter().filter(|c| c.unread).count();
+    let unread = |cs: Vec<protocol::CountsEntry>| cs.iter().filter(|c| c.unread).count();
     let before = unread(b.counts().await);
     assert!(before >= 3);
     assert_eq!(b.inbox("").await.items[0].unread_count, 1);

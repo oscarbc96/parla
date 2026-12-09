@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use domain as d;
 use domain::{ComposedText, ConversationId, FileRef, ImageRef, Mention, UserId};
-use parla_protocol as p;
+use protocol as p;
 
 /// A block or inline type this version does not know: the caller shows the
 /// message's plain `text` instead (section 8.7).

@@ -5,8 +5,8 @@ use crate::common;
 
 use common::auth::{clock, start_clocked, start_with};
 use common::http::Client;
-use parla_protocol::ErrorCode;
 use parla_server::ratelimit::Tier;
+use protocol::ErrorCode;
 use serde_json::json;
 
 #[tokio::test]

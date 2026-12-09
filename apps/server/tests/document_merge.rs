@@ -220,7 +220,7 @@ async fn overlapping_edits_conflict_with_the_current_block_and_lose_nothing() {
         ]),
     )
     .await;
-    let err = r.expect_error(409, parla_protocol::ErrorCode::Conflict);
+    let err = r.expect_error(409, protocol::ErrorCode::Conflict);
     let _ = err;
     let detail = &r.json()["error"]["detail"];
     assert_eq!(detail["revision"], 2);
@@ -453,9 +453,9 @@ async fn until_kind(
     ev: &mut common::http::Events,
     mut done: impl FnMut(&[Value]) -> bool,
 ) -> Vec<Value> {
-    let as_json = |e: &[parla_protocol::DurableEvent]| -> Vec<Value> {
+    let as_json = |e: &[protocol::DurableEvent]| -> Vec<Value> {
         e.iter()
-            .map(|e| serde_json::to_value(parla_protocol::ServerFrame::Event(e.clone())).unwrap())
+            .map(|e| serde_json::to_value(protocol::ServerFrame::Event(e.clone())).unwrap())
             .collect()
     };
     as_json(&common::convs_people::collect_events(ev, |e| done(&as_json(e))).await)
@@ -544,7 +544,7 @@ async fn limits_are_enforced() {
         json!([{ "op": "update", "id": s.ids[0], "base": 1, "block": para(&huge) }]),
     )
     .await
-    .expect_error(413, parla_protocol::ErrorCode::TooLarge);
+    .expect_error(413, protocol::ErrorCode::TooLarge);
     assert_eq!(get(&a, &doc).await["revision"], 2);
     // Ids, ops and cards are checked.
     for (op_id, ops) in [
@@ -616,7 +616,7 @@ async fn replacing_the_body_keeps_block_ids_and_history_keeps_working() {
         json!([{ "op": "update", "id": s.ids[1], "base": 1, "block": para("two!") }]),
     )
     .await
-    .expect_error(409, parla_protocol::ErrorCode::Conflict);
+    .expect_error(409, protocol::ErrorCode::Conflict);
     // History: ops revisions are listed and restorable.
     post_ops(
         &b,
@@ -938,7 +938,7 @@ async fn a_huge_block_edited_twice_answers_a_conflict_at_once_and_blocks_no_writ
     let (r, write_took) = tokio::time::timeout(Duration::from_secs(10), work)
         .await
         .expect("the merge must not stall the server");
-    r.expect_error(409, parla_protocol::ErrorCode::Conflict);
+    r.expect_error(409, protocol::ErrorCode::Conflict);
     assert_eq!(
         r.json()["error"]["detail"]["conflicts"][0]["reason"],
         "overlap"
@@ -1014,7 +1014,7 @@ async fn a_replaced_body_keeps_an_old_id_only_for_a_real_edit_of_that_block() {
         json!([{ "op": "update", "id": s.ids[0], "base": s.revs[0], "block": para("alpha beta") }]),
     )
     .await;
-    r.expect_error(409, parla_protocol::ErrorCode::Conflict);
+    r.expect_error(409, protocol::ErrorCode::Conflict);
     assert_eq!(
         r.json()["error"]["detail"]["conflicts"][0]["reason"],
         "deleted"

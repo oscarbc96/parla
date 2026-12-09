@@ -3,7 +3,7 @@
 //! Admission is a member's action; a waiting guest is denied by one job that
 //! the scheduler sleeps until, not by a tick.
 
-use parla_protocol::CallGuestLink;
+use protocol::CallGuestLink;
 use serde_json::json;
 
 use super::calls::{CallRow, active_users, find};
@@ -268,7 +268,7 @@ fn emit_guest_event(
 /// In a webinar, guest links and admissions are the hosts' (P 9.5.5).
 fn require_host(conn: &Connection, row: &CallRow, actor: &str) -> Result<()> {
     if super::webinars::is_webinar(row)
-        && super::webinars::role_of(conn, row, actor)? != parla_protocol::ROLE_HOST
+        && super::webinars::role_of(conn, row, actor)? != protocol::ROLE_HOST
     {
         return Err(StoreError::Forbidden(
             "only a host manages the guests of a webinar".into(),
@@ -300,7 +300,7 @@ pub(crate) fn create_link(
             .unwrap_or(super::webinars::DEFAULT_LINK_USES.min(limits.attendees));
         if n == 0 || n > limits.attendees {
             return Err(StoreError::Rejected {
-                code: parla_protocol::ErrorCode::InvalidRequest,
+                code: protocol::ErrorCode::InvalidRequest,
                 message: format!("max_uses is 1 to {}", limits.attendees),
                 detail: json!({ "field": "max_uses" }),
             });

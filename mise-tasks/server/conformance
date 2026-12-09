@@ -1,12 +1,12 @@
 #!/bin/sh
-#MISE description="Start a temporary Parla server and run the protocol conformance suite against it (extra arguments go to parla-conformance, for example --only P10 --json target/conformance.json); to test another server run `cargo run -p parla_conformance -- --url ... --token ... --token ...`"
+#MISE description="Start a temporary Parla server and run the protocol conformance suite against it (extra arguments go to parla-conformance, for example --only P10 --json target/conformance.json); to test another server run `cargo run -p server_conformance -- --url ... --token ... --token ...`"
 #MISE dir="{{config_root}}/apps/server"
 # Starts a temporary parla-server on a free port with three development users,
 # runs parla-conformance against it and stops the server. Arguments are passed
 # to parla-conformance. Exit status is the suite's.
 set -eu
 cd "$(dirname "$0")/../../apps/server"
-cargo build -q -p parla_server --bin parla-server -p parla_conformance --bin parla-conformance
+cargo build -q -p parla_server --bin parla-server -p server_conformance --bin parla-conformance
 target=${CARGO_TARGET_DIR:-target}
 server=$target/debug/parla-server
 suite=$target/debug/parla-conformance

@@ -1074,14 +1074,14 @@ impl Cx<'_> {
         let (content_json, plain) = if content.is_null() && has_files {
             (None, s(v, "text").unwrap_or("").to_owned())
         } else {
-            let mut parsed: Option<parla_protocol::Content> = if content.is_null() {
+            let mut parsed: Option<protocol::Content> = if content.is_null() {
                 None
             } else {
                 Some(serde_json::from_value(content).map_err(|e| format!("invalid content: {e}"))?)
             };
             if !by_bot && let Some(c) = &mut parsed {
                 c.blocks.retain(
-                    |b| !matches!(b, parla_protocol::Block::Unknown(v) if v["type"] == "actions"),
+                    |b| !matches!(b, protocol::Block::Unknown(v) if v["type"] == "actions"),
                 );
             }
             let (c, plain) = crate::store::normalize_content(

@@ -6,7 +6,7 @@ use crate::common;
 use common::convs_people::{SEC, T0, clock, collect_events, events_of, has, quiet, types};
 use common::http::TestServer;
 use common::kept::{count, texts, wait_newest};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 const DAY: u64 = 86_400 * SEC;

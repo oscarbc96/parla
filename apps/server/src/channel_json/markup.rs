@@ -4,7 +4,7 @@
 //! `<#ID|name>` mentions, `<!here>`, `<!channel>`, `<!everyone>` and the
 //! entities `&amp;`, `&lt;`, `&gt;`.
 
-use parla_protocol::{Block, BroadcastScope, Content, Inline, TextStyle};
+use protocol::{Block, BroadcastScope, Content, Inline, TextStyle};
 
 /// Resolves source ids to local ids while converting.
 pub struct Ctx<'a> {

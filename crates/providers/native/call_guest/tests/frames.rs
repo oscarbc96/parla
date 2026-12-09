@@ -7,8 +7,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use call_crypto::{EpochKeys, PendingQueue, SFRAME_SUITE};
 use native_call_guest::e2ee::{FrameKeys, KeySource, NoKeys, Refusal, SenderState, clear_fields};
-use parla_call_crypto::{EpochKeys, PendingQueue, SFRAME_SUITE};
 use protobuf::{Message, MessageField};
 use videocall_types::protos::media_packet::media_packet::MediaType;
 use videocall_types::protos::media_packet::{
@@ -320,7 +320,7 @@ fn a_new_epoch_replaces_the_send_keys_and_keeps_the_old_receive_keys_a_while() {
     member.keys.install(epoch_keys(2, 1, &base2)).unwrap();
     assert_eq!(
         guest.keys.install(epoch_keys(2, 0, &base2)).unwrap_err(),
-        parla_call_crypto::KeyError::StaleEpoch
+        call_crypto::KeyError::StaleEpoch
     );
     let new = seal(&guest, GUEST, audio(2, b"new"));
     assert_eq!(open(&member, &new).unwrap().1, b"new");

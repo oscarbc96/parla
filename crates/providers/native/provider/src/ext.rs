@@ -9,7 +9,7 @@ use std::sync::Arc;
 use domain::{
     ComposedText, ContentEncoder, ContentParser, ExtCodec, ExtKind, Message, ProviderExt, RichText,
 };
-use parla_protocol as p;
+use protocol as p;
 
 use crate::richtext;
 

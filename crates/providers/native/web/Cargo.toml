@@ -60,7 +60,7 @@ native = { path = "../provider", features = ["desktop"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
 wiremock.workspace = true
 serde_json.workspace = true
-parla_protocol = { path = "../../../core/protocol" }
+protocol = { path = "../../../core/protocol" }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
 # Browser tests (tests/browser.rs), run by `mise run web:test-browser`. The

@@ -23,11 +23,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use base64ct::{Base64UrlUnpadded, Encoding};
-use parla_call_crypto::{
+use call_crypto::{
     CallGroup, DeviceKey, EpochKeys, Identity, MlsError, PendingJoin, SUITE_NAME, SafetyCode,
     key_fingerprint,
 };
-use parla_protocol::{CallE2ee, CallGuestFrame};
+use protocol::{CallE2ee, CallGuestFrame};
 use videocall_types::protos::packet_wrapper::PacketWrapper;
 
 use crate::e2ee::{FrameKeys, KeySource};

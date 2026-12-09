@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Block, Content, Inline, Message, MessageKind, PostMessage, TextStyle};
+use protocol::{Block, Content, Inline, Message, MessageKind, PostMessage, TextStyle};
 use serde_json::{Value, json};
 
 use super::clock::new_id;

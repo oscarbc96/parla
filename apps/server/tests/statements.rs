@@ -8,11 +8,11 @@ use crate::common;
 use std::sync::Arc;
 
 use common::{new_user, open_opts};
-use parla_protocol::{
+use parla_server::store::{ManualClock, Perms, SqliteStorage, Storage, statements_on_this_thread};
+use protocol::{
     ConversationKind, CreateBookmark, CreateConversation, CreateSection, ForwardRef, HistoryQuery,
     PostExtras, PostMessage, PutDraft, PutSaved,
 };
-use parla_server::store::{ManualClock, Perms, SqliteStorage, Storage, statements_on_this_thread};
 
 struct World {
     s: SqliteStorage,

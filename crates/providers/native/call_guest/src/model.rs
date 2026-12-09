@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 
-use parla_protocol::{CallGuestFrame, CallGuestParticipant, MediaTransport};
+use protocol::{CallGuestFrame, CallGuestParticipant, MediaTransport};
 
 use crate::group::{Security, security};
 use crate::strings::Text;

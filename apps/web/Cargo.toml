@@ -50,7 +50,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macro
 wiremock.workspace = true
 # call_bridge's answers are checked in the call engine's own wire mapping.
 native_call_member = { path = "../../crates/providers/native/call_member" }
-parla_protocol = { path = "../../crates/core/protocol" }
+protocol = { path = "../../crates/core/protocol" }
 zeroize.workspace = true
 image = { workspace = true, features = ["png"] }
 tempfile.workspace = true

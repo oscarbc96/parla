@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{ForwardRef, Forwarded, Message, MessageKind, PermalinkTarget};
+use protocol::{ForwardRef, Forwarded, Message, MessageKind, PermalinkTarget};
 
 use super::error::{Result, StoreError};
 use super::ops::{self, Tx, i, u};
@@ -203,9 +203,9 @@ impl SqliteStorage {
         ws: &str,
         user: &str,
         conv: &str,
-        post: parla_protocol::PostMessage,
+        post: protocol::PostMessage,
         perms: &super::types::Perms,
-        extras: &parla_protocol::PostExtras,
+        extras: &protocol::PostExtras,
     ) -> Result<super::types::Committed<Message>> {
         self.write(|t| ops::post_message_ex(t, ws, user, conv, post, perms, extras))
     }

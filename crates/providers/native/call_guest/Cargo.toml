@@ -18,10 +18,10 @@ path = "tests/it.rs"
 # Plain Rust, no IO: builds natively and for wasm32, shared by the server's guest page and, in
 # phase 2, the browser app.
 [dependencies]
-parla_protocol = { path = "../../../core/protocol" }
+protocol = { path = "../../../core/protocol" }
 # Frame encryption (SFrame keys, metadata, replay window, epoch store); the same crate as
 # the desktop client's, so the two cannot drift.
-parla_call_crypto = { path = "../../../core/call_crypto" }
+call_crypto = { path = "../../../core/call_crypto" }
 # The wire types the relay pins (the server workspace pins the same version).
 videocall-types = "=8.0.0"
 # Base64url of the guest socket's MLS frames; already in the tree through RustCrypto.

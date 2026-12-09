@@ -5,7 +5,7 @@ use crate::common;
 use common::adm::*;
 use common::auth::start;
 use common::convs_people::{of, types};
-use parla_protocol::{ErrorCode, Event};
+use protocol::{ErrorCode, Event};
 use serde_json::json;
 
 #[tokio::test]

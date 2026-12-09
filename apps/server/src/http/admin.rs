@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use parla_protocol::{ErrorCode, Member};
+use protocol::{ErrorCode, Member};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -363,11 +363,8 @@ pub async fn patch_member(
         .await?;
     if deactivate {
         st.people.presence.user_removed(&auth.org.org_id, &target);
-        st.fanout.close_user(
-            &auth.org.org_id,
-            &target,
-            parla_protocol::CLOSE_TOKEN_REVOKED,
-        );
+        st.fanout
+            .close_user(&auth.org.org_id, &target, protocol::CLOSE_TOKEN_REVOKED);
         close_bots_of(&st, &auth, &target, None).await;
     }
     if let Some(new) = new_email
@@ -418,7 +415,7 @@ async fn close_bots_of(st: &Arc<AppState>, auth: &Authed, owner: &str, ws: Optio
     {
         for b in bots {
             st.fanout
-                .close_user(&auth.org.org_id, &b, parla_protocol::CLOSE_TOKEN_REVOKED);
+                .close_user(&auth.org.org_id, &b, protocol::CLOSE_TOKEN_REVOKED);
         }
     }
 }
@@ -441,7 +438,7 @@ pub async fn remove_member(
         ws: w.clone(),
     };
     st.fanout
-        .close_user_in(&key, &target, parla_protocol::CLOSE_TOKEN_REVOKED);
+        .close_user_in(&key, &target, protocol::CLOSE_TOKEN_REVOKED);
     close_bots_of(&st, &auth, &target, Some(&w)).await;
     // Removed from their last workspace: their sessions, tokens and sockets
     // ended with the write (`AppState::commit`).
@@ -501,7 +498,7 @@ pub async fn leave(
         ws: w,
     };
     st.fanout
-        .close_user_in(&key, auth.user(), parla_protocol::CLOSE_TOKEN_REVOKED);
+        .close_user_in(&key, auth.user(), protocol::CLOSE_TOKEN_REVOKED);
     let ws = key.ws.clone();
     close_bots_of(&st, &auth, auth.user(), Some(&ws)).await;
     Ok(StatusCode::NO_CONTENT)
@@ -589,7 +586,7 @@ pub async fn delete_workspace(
             org: auth.org.org_id.clone(),
             ws: w.clone(),
         },
-        parla_protocol::CLOSE_TOKEN_REVOKED,
+        protocol::CLOSE_TOKEN_REVOKED,
     );
     st.guests.end_workspace(&auth.org.org_id, &w);
     st.auth.log(
@@ -658,7 +655,7 @@ pub async fn patch_org(
             .await?;
         for user in held {
             st.fanout
-                .close_user(&auth.org.org_id, &user, parla_protocol::CLOSE_TOKEN_REVOKED);
+                .close_user(&auth.org.org_id, &user, protocol::CLOSE_TOKEN_REVOKED);
         }
     }
     Ok(Json(c.value))
@@ -806,11 +803,8 @@ pub async fn deactivate_self(
     st.people
         .presence
         .user_removed(&auth.org.org_id, auth.user());
-    st.fanout.close_user(
-        &auth.org.org_id,
-        auth.user(),
-        parla_protocol::CLOSE_TOKEN_REVOKED,
-    );
+    st.fanout
+        .close_user(&auth.org.org_id, auth.user(), protocol::CLOSE_TOKEN_REVOKED);
     close_bots_of(&st, &auth, auth.user(), None).await;
     st.auth.log("self_deactivated", &[("user", auth.user())]);
     Ok(StatusCode::NO_CONTENT)
@@ -829,22 +823,16 @@ async fn end_account_access(st: &Arc<AppState>, auth: &Authed, target: &str) -> 
         .value;
     ids.dedup();
     super::auth::close_devices(st, &auth.org.org_id, &ids);
-    st.fanout.close_user(
-        &auth.org.org_id,
-        target,
-        parla_protocol::CLOSE_TOKEN_REVOKED,
-    );
+    st.fanout
+        .close_user(&auth.org.org_id, target, protocol::CLOSE_TOKEN_REVOKED);
     Ok(())
 }
 
 /// Closes the sockets of an account whose access a write ended.
 fn close_ended(st: &Arc<AppState>, auth: &Authed, target: &str, ids: &[String]) {
     super::auth::close_devices(st, &auth.org.org_id, ids);
-    st.fanout.close_user(
-        &auth.org.org_id,
-        target,
-        parla_protocol::CLOSE_TOKEN_REVOKED,
-    );
+    st.fanout
+        .close_user(&auth.org.org_id, target, protocol::CLOSE_TOKEN_REVOKED);
 }
 
 /// Tells the member by mail that an administrator removed their second factor.

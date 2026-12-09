@@ -13,8 +13,8 @@ use common::auto::make_bot;
 use common::convs_people::{clock, events_of, has, of, quiet, types};
 use common::http::{Client, TestServer, broadcast_inline, rich};
 use common::{policy_of, role_path};
-use parla_protocol::{Conversation, ConversationKind, ErrorCode, Event, Group, Message, Page};
 use parla_server::store::sql;
+use protocol::{Conversation, ConversationKind, ErrorCode, Event, Group, Message, Page};
 use serde_json::{Value, json};
 
 struct Trio {
@@ -42,7 +42,7 @@ async fn make(c: &Client, name: &str, kind: &str, members: &[&str]) -> Conversat
     c.create_channel(name, kind, members).await
 }
 
-fn system_messages(evs: &[parla_protocol::DurableEvent]) -> Vec<Message> {
+fn system_messages(evs: &[protocol::DurableEvent]) -> Vec<Message> {
     evs.iter()
         .filter_map(|e| match &e.event {
             Event::MessagePosted { message } if message.kind.as_str() == "system" => {

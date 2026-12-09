@@ -72,7 +72,7 @@ async fn at_most_one_hundred_rules() {
     }
     rule(&a, "one too many", "r")
         .await
-        .expect_error(413, parla_protocol::ErrorCode::TooLarge);
+        .expect_error(413, protocol::ErrorCode::TooLarge);
 }
 
 #[tokio::test]

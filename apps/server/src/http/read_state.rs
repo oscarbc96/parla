@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use parla_protocol::{Conversation, ConversationPrefs, CountsEntry};
+use protocol::{Conversation, ConversationPrefs, CountsEntry};
 
 use super::error::ApiResult;
 use super::extract::{Authed, Json as Body, P};

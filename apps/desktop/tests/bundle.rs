@@ -210,8 +210,8 @@ fn bundle_version_is_crate_version() {
 
 /// Shared with the server, web call and plugin workspaces (their lockfiles).
 const UNVERSIONED: [&str; 4] = [
-    "parla_protocol",
-    "parla_call_crypto",
+    "protocol",
+    "call_crypto",
     "native_call_guest",
     "native_call_member",
 ];

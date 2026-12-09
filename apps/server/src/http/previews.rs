@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{delete, get};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde::{Deserialize, Serialize};
 
 use super::discovery::workspace_role;

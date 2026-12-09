@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use parla_protocol::{AppliedOp, Block, Content, DocOp, DocOpConflict};
+use protocol::{AppliedOp, Block, Content, DocOp, DocOpConflict};
 use serde::{Deserialize, Serialize};
 // `Algorithm::RawMyers` is the plain shortest edit script (what `Myers` was before
 // similar 3, which added output-changing heuristics to `Myers`): merges stay as they were.

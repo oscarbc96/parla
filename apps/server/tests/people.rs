@@ -14,7 +14,7 @@ use common::http::{Client, TestServer};
 use common::ids;
 use common::kept::ev_json;
 use common::waits::{next_frame, wait_export};
-use parla_protocol::{
+use protocol::{
     ErrorCode, Event, Member, MemberProfile, Page, ServerFrame, UploadTicket, UserGroup,
     WorkspaceSettings,
 };
@@ -31,7 +31,7 @@ async fn trio() -> (TestServer, Client, Client, Client) {
     (srv, a, b, c)
 }
 
-fn member_events(evs: &[parla_protocol::DurableEvent]) -> Vec<Member> {
+fn member_events(evs: &[protocol::DurableEvent]) -> Vec<Member> {
     of(evs, "member_updated")
         .into_iter()
         .map(|e| match e {

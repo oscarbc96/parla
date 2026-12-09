@@ -29,8 +29,8 @@ Never copy code from GPL-licensed projects such as Zed.
    is off by default. `mise run check:windows` compile-checks and lints the
    Windows-only code (`settings`, `mcp`) for `x86_64-pc-windows-msvc` from any
    host; run it when you touch `cfg(windows)` code. `mise run web:check`
-   checks the crates the web client shares (`parla_protocol`,
-   `parla_call_crypto`, `domain`, `store`, `effects`, `settings`, `i18n`, `themes`,
+   checks the crates the web client shares (`protocol`,
+   `call_crypto`, `domain`, `store`, `effects`, `settings`, `i18n`, `themes`,
    `write_confirm`, `components`) for `wasm32-unknown-unknown`; run it when
    you touch them. Use `web_time::Instant` instead of `std::time::Instant`,
    and keep OS code behind the `settings/fs` and `components/native` default
@@ -185,8 +185,8 @@ links. It is its own cargo workspace, outside the root one, with its own `Cargo.
 the build script fetches at a pinned tag and patches (`apps/web/call/patches`) into
 `apps/web/call/.upstream` (gitignored). Run `mise run web:call-prepare` once before a
 plain cargo command in `apps/web/call` (`cargo check --target wasm32-unknown-unknown`).
-A crate that is a path dependency of more than one cargo workspace (today `parla_protocol`,
-`parla_call_crypto`, `native_call_guest`, `native_call_member`) has a fixed `version = "0.0.0"`
+A crate that is a path dependency of more than one cargo workspace (today `protocol`,
+`call_crypto`, `native_call_guest`, `native_call_member`) has a fixed `version = "0.0.0"`
 instead of `version.workspace = true`: they are never published, and a desktop release then
 bumps only the root `Cargo.lock` (its release-please entry skips `0.0.0` packages), never the
 server or call-module lock. A new shared crate needs no release-please entry; `scripts/release-please.test.ts`

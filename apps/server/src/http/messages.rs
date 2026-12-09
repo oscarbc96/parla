@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use parla_protocol::{
+use protocol::{
     AroundPage, EditMessage, Ephemeral, ErrorCode, HistoryPage, HistoryQuery, MarkRead, Message,
     PostMessage, ThreadQuery, TypingRequest,
 };
@@ -93,7 +93,7 @@ pub async fn post(
 ) -> ApiResult<(StatusCode, Json<Message>)> {
     auth.require_write()?;
     let bad = |e: serde_json::Error| ApiError::invalid(format!("Invalid JSON body: {e}"));
-    let extras: parla_protocol::PostExtras = serde_json::from_value(body.clone()).map_err(bad)?;
+    let extras: protocol::PostExtras = serde_json::from_value(body.clone()).map_err(bad)?;
     let req: PostMessage = serde_json::from_value(body).map_err(bad)?;
     if req.content.is_none()
         && req.text.is_none()
@@ -125,7 +125,7 @@ pub async fn post(
     let storage = st.storage_for(&auth.org, &c);
     let m = st
         .commit_on(&auth.org, storage, move |s| {
-            if extras == parla_protocol::PostExtras::default() {
+            if extras == protocol::PostExtras::default() {
                 s.post_message_as(&w, &u, &c, req, &perms)
             } else {
                 crate::store::sql(s).post_message_ext(&w, &u, &c, req, &perms, &extras)
