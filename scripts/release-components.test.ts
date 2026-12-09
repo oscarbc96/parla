@@ -994,21 +994,21 @@ describe("server release", () => {
       expect(read("scripts/server-input-stamp.ts")).not.toContain("apps/web");
     });
     test("build.rs fails a release build without the client and only warns otherwise", () => {
-      const src = read("apps/server/build.rs");
+      const src = read("crates/server/http/build.rs");
       expect(src).toContain("PARLA_RELEASE_BUILD");
       expect(src).toContain("rerun-if-env-changed=PARLA_RELEASE_BUILD");
       expect(src).toContain("cargo::warning=the web-client feature found no built client");
       expect(src).toContain("nor guest call links");
     });
     test("build.rs fails the deprecated guest-page alias without a call module or with the old dist variable", () => {
-      const src = read("apps/server/build.rs");
+      const src = read("crates/server/http/build.rs");
       expect(src).toContain("CARGO_FEATURE_GUEST_PAGE");
       expect(src).toContain("rerun-if-env-changed=PARLA_GUEST_PAGE_DIST");
       expect(src).toMatch(/PARLA_GUEST_PAGE_DIST is gone[^"]*mise run web:build[^"]*--features web-client/);
       expect(src).toMatch(/guest-page feature needs the call module[^"]*has no call\/index\.html/);
     });
     test("build.rs fails a release build on a client without a call module and warns otherwise; warns on an ignored PARLA_GUEST_PAGE_DIST", () => {
-      const src = read("apps/server/build.rs");
+      const src = read("crates/server/http/build.rs");
       expect(src).toMatch(/PARLA_RELEASE_BUILD[\s\S]*has no call\/index\.html/);
       expect(src).toContain("cargo::warning=the web-client feature found a built client in");
       expect(src).toContain("cargo::warning=PARLA_GUEST_PAGE_DIST is ignored");

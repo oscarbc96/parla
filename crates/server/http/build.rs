@@ -49,7 +49,7 @@ fn web_client(guest_alias: bool) {
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
     let wanted = std::env::var_os("PARLA_WEB_DIST")
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest.join("../web/dist"));
+        .unwrap_or_else(|| manifest.join("../../../apps/web/dist"));
     // A directory that does not exist yet is watched through its nearest
     // existing parent (not all of `apps/`).
     let watched = wanted

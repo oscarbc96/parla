@@ -874,7 +874,7 @@ fn removing_a_person_or_ending_a_room_cuts_the_sessions_at_once() {
 fn the_relay_has_no_polling_and_one_armed_deadline() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let dirs = [
-        root.join("src/media"),
+        root.join("../../crates/server/http/src/media"),
         root.join("../../crates/server/media/src"),
     ];
     let mut sleeps = 0;

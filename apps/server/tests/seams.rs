@@ -1416,7 +1416,7 @@ fn core_route_roots() -> std::collections::BTreeSet<String> {
     }
     let mut files = vec![];
     walk(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/server/http/src"),
         &mut files,
     );
     let mut roots = std::collections::BTreeSet::new();

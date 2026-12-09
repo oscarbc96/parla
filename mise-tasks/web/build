@@ -17,7 +17,7 @@
 #   workspace), a separate wasm file the GPUI app never links, into dist/call
 #   (see "The call module" below).
 # Every file goes to assets/ under a content-hashed name (`<name>-<16 hex>.<ext>`,
-# a name and an extension the server accepts, apps/server/src/web_client_names.rs);
+# a name and an extension the server accepts, crates/server/http/src/web_client_names.rs);
 # index.html names them. `cargo deny` runs first (PARLA_WEB_SKIP_DENY=1 skips it).
 #
 # Environment: PARLA_WEB_MODE (`embedded`, the default, or `site`),
