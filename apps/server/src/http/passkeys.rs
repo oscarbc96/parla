@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 

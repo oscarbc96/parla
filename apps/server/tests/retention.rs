@@ -13,8 +13,8 @@ use common::convs_people::{
 use common::files_search::png;
 use common::http::{Client, TestServer};
 use common::kept::texts;
-use parla_protocol::ErrorCode;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::json;
 use std::time::Duration;
 
@@ -302,7 +302,7 @@ async fn file_retention_honours_overrides_all_carriers_and_pins() {
     a.post_with_files(&over.id, "o", &[&f_over.id])
         .await
         .expect(201);
-    let pm: parla_protocol::Message = a
+    let pm: protocol::Message = a
         .post_with_files(&pins.id, "pinned", &[&f_pin.id])
         .await
         .expect(201)

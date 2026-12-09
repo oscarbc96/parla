@@ -1,5 +1,5 @@
 [package]
-name = "parla_server_base"
+name = "server_base"
 workspace = "../../../apps/server"
 version.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ publish = false
 description = "Leaf pieces of the Parla server below the storage layer (tokens, scopes, blob stores, languages, workflow element checks)"
 
 [dependencies]
-parla_protocol.workspace = true
+protocol.workspace = true
 parla_server_ext.workspace = true
 serde.workspace = true
 serde_json.workspace = true

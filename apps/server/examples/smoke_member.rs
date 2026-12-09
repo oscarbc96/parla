@@ -1,6 +1,6 @@
 //! The member device of the guest call smoke test (`mise run
 //! server:guest-page-smoke`; design doc docs/specs/2026-11-27-call-e2ee-design.md,
-//! "D"): a real MLS client on `parla_call_crypto` that starts an encrypted call
+//! "D"): a real MLS client on `call_crypto` that starts an encrypted call
 //! over the server's HTTP routes and event socket, creates its group, admits
 //! guests' key packages with commits and Welcomes (it is the committer of
 //! D 5.3), removes devices that leave the roster, and listens on the relay to
@@ -23,11 +23,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
-use futures::{SinkExt, StreamExt};
-use parla_call_crypto::{
+use call_crypto::{
     CallContext, CallGroup, ClearFields, DeviceKey, HeartbeatFlags, Identity, KeyStore, MediaKind,
     SUITE_NAME, SenderKey, Stream,
 };
+use futures::{SinkExt, StreamExt};
 use protobuf::{Message as _, MessageField};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -208,11 +208,7 @@ impl Member {
     }
 
     /// Posts a staged commit; on `409` drops it and applies what won.
-    async fn post(
-        &mut self,
-        commit: parla_call_crypto::Commit,
-        welcome_to: Vec<String>,
-    ) -> Res<bool> {
+    async fn post(&mut self, commit: call_crypto::Commit, welcome_to: Vec<String>) -> Res<bool> {
         let mut body = json!({ "epoch": commit.epoch, "commit": b64(&commit.commit) });
         if let Some(w) = &commit.welcome {
             body["welcome"] = json!(b64(w));

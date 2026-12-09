@@ -10,7 +10,7 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 use super::error::ApiError;

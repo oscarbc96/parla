@@ -6,8 +6,8 @@ use crate::common;
 use common::convs_people::clock;
 use common::http::{Client, TestServer, of_type};
 use common::{fx, new_user};
-use parla_protocol::{Discovery, ErrorCode, Event, MessageKind};
 use parla_server::store::Storage;
+use protocol::{Discovery, ErrorCode, Event, MessageKind};
 use serde_json::json;
 
 #[tokio::test]
@@ -386,7 +386,7 @@ fn users_are_truncated_to_twenty_but_count_and_me_are_exact() {
 async fn reactors(c: &Client, conv: &str, ts: u64, emoji: &str, q: &str) -> common::http::Resp {
     c.get(&c.wpath(&format!(
         "/conversations/{conv}/messages/{ts}/reactions/{}{q}",
-        parla_protocol::encode_emoji(emoji)
+        protocol::encode_emoji(emoji)
     )))
     .await
 }

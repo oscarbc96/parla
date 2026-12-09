@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::db::{Connection, OptionalExtension, Row, params};
-use parla_protocol::{CreateFile, File, Id, Message, MessageKind, Micros, Thumb};
+use protocol::{CreateFile, File, Id, Message, MessageKind, Micros, Thumb};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};

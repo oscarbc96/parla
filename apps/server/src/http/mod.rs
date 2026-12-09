@@ -60,7 +60,7 @@ use axum::Json;
 use axum::Router;
 use axum::http::{Method, StatusCode, Uri};
 use axum::routing::{delete, get, post, put};
-use parla_protocol::{ErrorBody, ErrorCode};
+use protocol::{ErrorBody, ErrorCode};
 
 pub use error::{ApiError, ApiResult};
 pub use extract::{Authed, resolve_org};

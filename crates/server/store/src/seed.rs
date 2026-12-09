@@ -1,6 +1,6 @@
 //! Demo data for tests and development.
 
-use parla_protocol::{ConversationKind, CreateConversation, PostMessage};
+use protocol::{ConversationKind, CreateConversation, PostMessage};
 
 use super::Storage;
 use super::error::Result;

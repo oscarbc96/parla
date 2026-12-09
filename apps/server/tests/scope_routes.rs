@@ -1,7 +1,7 @@
 //! The scope table against the router: every `.route(..)` the server
 //! registers has a row, a dash cell is a method the router lacks, and a public
 //! cell is a handler without a token. It reads the sources of this crate, so
-//! it lives here and not with the table in `parla_server_base`.
+//! it lives here and not with the table in `server_base`.
 
 use parla_server::auth::scopes::{TABLE, row_for};
 

@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
-use parla_protocol::{
+use protocol::{
     Content, ConversationPrefs, CreateReminder, Ephemeral, ErrorCode, Inline, PatchConversation,
     PostMessage, PutDnd, Status, TextStyle,
 };
@@ -280,7 +280,7 @@ async fn builtin(
                 }
                 PostMessage {
                     content: Some(Content {
-                        blocks: vec![parla_protocol::Block::Paragraph {
+                        blocks: vec![protocol::Block::Paragraph {
                             inlines: vec![Inline::Text {
                                 text: text.clone(),
                                 style: TextStyle {
@@ -617,7 +617,7 @@ pub async fn respond(
             let current = st
                 .read(&auth.org, move |s| s.get_message(&w3, &b3, &c3, ts))
                 .await?;
-            let edit = parla_protocol::EditMessage {
+            let edit = protocol::EditMessage {
                 content: req.content.take(),
                 text: req.text.take(),
             };

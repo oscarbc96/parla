@@ -11,8 +11,8 @@ use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::http::Uri;
 use axum::response::Response;
-use parla_protocol::{ClientFrame, ServerFrame};
 use parla_server_ext::OrgContext;
+use protocol::{ClientFrame, ServerFrame};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::time::Instant;
@@ -167,9 +167,9 @@ async fn framed(
         Ok((org, who)) => run(st, org, w, who, q, socket).await,
         Err(e) => {
             let code = match e.body.error.code {
-                parla_protocol::ErrorCode::TokenExpired => 4001,
+                protocol::ErrorCode::TokenExpired => 4001,
                 // Not the token's fault: the client may try again.
-                parla_protocol::ErrorCode::ServerError => 1013,
+                protocol::ErrorCode::ServerError => 1013,
                 _ => 4003,
             };
             if code != 1013 {
@@ -345,8 +345,8 @@ async fn run(
                 return;
             };
             for f in &mut frames {
-                if let parla_protocol::Event::CallStarted { call }
-                | parla_protocol::Event::CallUpdated { call } = &mut f.event
+                if let protocol::Event::CallStarted { call }
+                | protocol::Event::CallUpdated { call } = &mut f.event
                 {
                     call.roster = st.e2ee.roster(&org.org_id, &call.id);
                 }
@@ -413,7 +413,7 @@ struct Live<'a> {
 async fn flush_then_close(out: &mut Out<'_>, reg: &mut Registration, mut last_seq: u64, code: u16) {
     reg.stop_intake();
     let budget = out.write_timeout;
-    let flush = code != parla_protocol::CLOSE_SLOW_CONSUMER;
+    let flush = code != protocol::CLOSE_SLOW_CONSUMER;
     let work = async {
         if flush {
             while let Ok(item) = reg.rx.try_recv() {
@@ -459,13 +459,13 @@ async fn live(
         // The token's expiry is one more deadline of this socket (no tick).
         let now = ctx.st.clock.now_us();
         if member_expires_us.is_some_and(|e| e <= now) {
-            let _ = out.send(close(parla_protocol::CLOSE_TOKEN_REVOKED)).await;
+            let _ = out.send(close(protocol::CLOSE_TOKEN_REVOKED)).await;
             return;
         }
         let until_expiry = match expires_us {
             Some(e) => {
                 if e <= now {
-                    let _ = out.send(close(parla_protocol::CLOSE_TOKEN_EXPIRED)).await;
+                    let _ = out.send(close(protocol::CLOSE_TOKEN_EXPIRED)).await;
                     return;
                 }
                 Some(Duration::from_micros(e - now))

@@ -8,7 +8,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use parla_protocol::{Content, ErrorCode};
+use protocol::{Content, ErrorCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -171,7 +171,7 @@ pub async fn revoke_token(
     st.read(&auth.org, move |s| sql(s).revoke_pat(&u, &id2))
         .await?;
     st.fanout
-        .close_device(&auth.org.org_id, &id, parla_protocol::CLOSE_TOKEN_REVOKED);
+        .close_device(&auth.org.org_id, &id, protocol::CLOSE_TOKEN_REVOKED);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -304,7 +304,7 @@ struct HookPost {
     #[serde(default)]
     icon_emoji: Option<String>,
     #[serde(default)]
-    metadata: Option<parla_protocol::MessageMetadata>,
+    metadata: Option<protocol::MessageMetadata>,
 }
 
 /// The secret of a post: the path's, or `Authorization: Bearer` or
@@ -374,7 +374,7 @@ async fn post_hook_inner(
         let post = st
             .hook_post(
                 &hctx,
-                parla_protocol::PostMessage {
+                protocol::PostMessage {
                     content: body.content,
                     text: body.text,
                     ..Default::default()

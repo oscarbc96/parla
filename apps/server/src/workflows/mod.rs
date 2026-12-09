@@ -3,13 +3,13 @@
 //! at each step. State lives in the database (a run sleeps there while it
 //! waits for a duration or a form), never in memory.
 
-pub use parla_server_store::workflows::{def, elements};
+pub use server_store::workflows::{def, elements};
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use parla_protocol::{Ephemeral, PostMessage};
 use parla_server_ext::OrgContext;
+use protocol::{Ephemeral, PostMessage};
 use serde_json::{Map, Value, json};
 
 use crate::previews::fetch::FetchError;

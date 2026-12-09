@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use common::auth::*;
 use common::http::{Client, TestServer};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 
 const TOKEN: &str = "setup-token-for-tests";
 const OWNER_PW: &str = "owner passphrase here";

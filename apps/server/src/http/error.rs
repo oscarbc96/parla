@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use parla_protocol::{ErrorBody, ErrorCode};
+use protocol::{ErrorBody, ErrorCode};
 use serde_json::json;
 
 use crate::store::StoreError;

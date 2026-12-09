@@ -5,7 +5,7 @@
 
 use crate::auth::pat;
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::Event;
+use protocol::Event;
 use serde_json::{Value, json};
 
 use super::clock::new_id;

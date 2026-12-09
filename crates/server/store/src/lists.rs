@@ -12,7 +12,7 @@ use super::ops::{self, Tx, i, u};
 use super::search::{Parsed, parse_q};
 use super::sqlite::SqliteStorage;
 use super::types::{Audience, Committed, EventRow};
-use parla_protocol::Event;
+use protocol::Event;
 
 mod csv;
 pub use csv::{
@@ -2176,7 +2176,7 @@ impl SqliteStorage {
             let (text, content, named) = match (text, content) {
                 (Some(x), None) => (super::documents::check_comment(x)?, None, BTreeSet::new()),
                 (None, Some(c)) => {
-                    let parsed: parla_protocol::Content = serde_json::from_value(c.clone())
+                    let parsed: protocol::Content = serde_json::from_value(c.clone())
                         .map_err(|_| bad("content is not valid"))?;
                     if parsed.blocks.is_empty() || parsed.blocks.len() > 50 {
                         return Err(bad("content has 1 to 50 blocks"));

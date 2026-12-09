@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::*;
-use parla_protocol::{Event, HistoryQuery, PostMessage};
 use parla_server::store::Storage;
+use protocol::{Event, HistoryQuery, PostMessage};
 
 const THREADS: usize = 6;
 const PER_THREAD: usize = 40;

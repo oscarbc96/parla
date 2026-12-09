@@ -186,6 +186,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "call_crypto"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "aes-gcm",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "sha2 0.11.2",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "cc"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1768,9 +1786,9 @@ name = "native_call_guest"
 version = "0.0.0"
 dependencies = [
  "base64ct",
+ "call_crypto",
  "fluent-bundle",
- "parla_call_crypto",
- "parla_protocol",
+ "protocol",
  "serde",
  "serde_json",
  "unic-langid",
@@ -1782,8 +1800,8 @@ name = "native_call_member"
 version = "0.0.0"
 dependencies = [
  "base64ct",
- "parla_call_crypto",
- "parla_protocol",
+ "call_crypto",
+ "protocol",
  "serde_json",
 ]
 
@@ -1966,43 +1984,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
 
 [[package]]
-name = "parla_call_crypto"
-version = "0.0.0"
-dependencies = [
- "aes",
- "aes-gcm",
- "ed25519-dalek",
- "getrandom 0.2.17",
- "getrandom 0.4.3",
- "hkdf 0.13.0",
- "openmls",
- "openmls_basic_credential",
- "openmls_rust_crypto",
- "sha2 0.11.2",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "parla_protocol"
-version = "0.0.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "parla_web_call"
 version = "0.0.0"
 dependencies = [
  "async-broadcast",
+ "call_crypto",
  "console_error_panic_hook",
  "js-sys",
  "log",
  "native_call_guest",
  "native_call_member",
- "parla_call_crypto",
- "parla_protocol",
+ "protocol",
  "serde",
  "serde_json",
  "videocall-client",
@@ -2224,6 +2216,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e36c2f31e0a47f9280fb347ef5e461ffcd2c52dd520d8e216b52f93b0b0d7d6"
 dependencies = [
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "protocol"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

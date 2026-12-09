@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use parla_protocol::{MarkRead, Page, ThreadInboxItem};
+use protocol::{MarkRead, Page, ThreadInboxItem};
 use serde::Deserialize;
 
 use super::error::ApiResult;

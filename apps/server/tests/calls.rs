@@ -13,12 +13,12 @@ use common::feat::{MEDIA_KEY, decode_token, event_names, of_json, with_media};
 use common::http::{Client, Opts, TestServer};
 use common::{env_of, policy_of, role_path};
 use futures_util::{SinkExt, StreamExt};
-use parla_protocol::{
-    CLOSE_MEDIA_ENDED, CallStateEvent, ErrorCode, Event, ServerFrame, StartCallResponse,
-};
 use parla_server::cli::settings::{build, resolve_all};
 use parla_server::media::RelayConfig;
 use parla_server_ext::MediaServer;
+use protocol::{
+    CLOSE_MEDIA_ENDED, CallStateEvent, ErrorCode, Event, ServerFrame, StartCallResponse,
+};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message as Ws;
@@ -573,7 +573,7 @@ async fn start_call(a: &Client, conv: &str) -> String {
 async fn participants(c: &Client, call: &str) -> Vec<String> {
     let r = c.wget(&format!("/calls/{call}")).await;
     r.expect(200);
-    let call: parla_protocol::Call = r.typed();
+    let call: protocol::Call = r.typed();
     call.participants
 }
 
@@ -876,7 +876,7 @@ async fn members_carry_in_call_while_they_are_in_a_call() {
     let (a, b) = (srv.client("alice").await, srv.client("bob").await);
     let g = a.conversation("general").await;
     let mut wb = b.live().await;
-    let in_call = |boot: parla_protocol::Bootstrap, who: &str| {
+    let in_call = |boot: protocol::Bootstrap, who: &str| {
         boot.members.iter().find(|m| m.id == who).unwrap().in_call
     };
     assert!(!in_call(b.bootstrap().await, &a.user_id));

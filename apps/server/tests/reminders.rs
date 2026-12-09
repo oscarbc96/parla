@@ -8,8 +8,8 @@ use common::convs_people::{SEC, T0, clock, events_of, has, poll, quiet, types};
 use common::http::{Client, TestServer};
 use common::ids;
 use common::kept::{count, ev_json, texts};
-use parla_protocol::ErrorCode;
 use parla_server::store::ManualClock;
+use protocol::ErrorCode;
 use serde_json::json;
 
 const DAY: u64 = 86_400 * SEC;
@@ -486,7 +486,7 @@ async fn a_reminder_for_someone_never_points_at_what_they_cannot_read() {
     let msg = json!({"conversation": secret.id, "ts": m.ts});
     b.remind_new(&json!({"text": "x", "at": T0 + 60 * SEC, "message": msg}))
         .await
-        .expect_error(404, parla_protocol::ErrorCode::NotFound);
+        .expect_error(404, protocol::ErrorCode::NotFound);
     // For herself, Alice may.
     a.remind_new(&json!({"text": "x", "at": T0 + 60 * SEC, "message": msg}))
         .await
@@ -494,7 +494,7 @@ async fn a_reminder_for_someone_never_points_at_what_they_cannot_read() {
     // For Bob, who cannot read it, she may not.
     a.remind_new(&json!({"text": "x", "at": T0 + 60 * SEC, "message": msg, "user": b.user_id}))
         .await
-        .expect_error(404, parla_protocol::ErrorCode::NotFound);
+        .expect_error(404, protocol::ErrorCode::NotFound);
 }
 
 #[tokio::test]
@@ -505,7 +505,7 @@ async fn a_channel_reminder_needs_a_channel() {
     a.remind_new(&json!({"text": "x", "at": T0 + 60 * SEC,
                          "conversation": dm["id"].as_str().unwrap()}))
         .await
-        .expect_error(400, parla_protocol::ErrorCode::InvalidRequest);
+        .expect_error(400, protocol::ErrorCode::InvalidRequest);
     let private = a.create_channel("quiet", "private", &[]).await;
     a.remind_new(&json!({"text": "x", "at": T0 + 60 * SEC, "conversation": private.id}))
         .await

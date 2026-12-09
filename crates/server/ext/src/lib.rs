@@ -1,7 +1,7 @@
 //! Extension seams of the Parla server: the traits other crates implement to
 //! change server behaviour without forking it (spec section 11).
 //!
-//! This crate knows `parla_protocol` and nothing about storage engines. Seams
+//! This crate knows `protocol` and nothing about storage engines. Seams
 //! that must hand the server a storage handle are generic over the handle
 //! type `S` (the server uses `dyn Storage`), so the storage trait can stay in
 //! the server crate with its SQLite types.
@@ -39,7 +39,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use parla_protocol::Id;
+use protocol::Id;
 
 /// A boxed, sendable future (async methods in object-safe traits).
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;

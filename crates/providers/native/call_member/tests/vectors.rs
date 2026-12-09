@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use parla_call_crypto::{
+use call_crypto::{
     ClearFields, EpochKeys, HeartbeatFlags, KeyStore, MediaKind, SFRAME_SUITE, Stream, kid,
     safety_code,
 };
@@ -61,7 +61,7 @@ fn clear<'a>(f: &'a Value, user: &'a [u8], format: &'a str) -> ClearFields<'a> {
 #[test]
 fn a_member_opens_the_shared_vectors_frames_from_its_key_store() {
     let file: Value = serde_json::from_str(VECTORS).unwrap();
-    assert_eq!(file["suite"], parla_call_crypto::SUITE_NAME);
+    assert_eq!(file["suite"], call_crypto::SUITE_NAME);
     let packets = file["packets"].as_array().unwrap();
     let mut opened = 0;
     for c in file["frames"].as_array().unwrap() {

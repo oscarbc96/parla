@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
-use parla_protocol::{PermalinkTarget, encode_component};
+use protocol::{PermalinkTarget, encode_component};
 
 use super::error::{ApiError, ApiResult};
 use super::extract::{Authed, OrgOnly, P};

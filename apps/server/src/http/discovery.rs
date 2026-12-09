@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use parla_protocol::{
+use protocol::{
     AuthInfo, Bootstrap, Discovery, OrganisationInfo, ProtocolVersions, ServerInfo, Session,
     SessionUser, SessionWorkspace, WebInfo,
 };
@@ -155,8 +155,7 @@ pub async fn bootstrap(
             })
             .await?;
         if links {
-            b.capabilities
-                .push(parla_protocol::caps::PUBLIC_LINKS.to_owned());
+            b.capabilities.push(protocol::caps::PUBLIC_LINKS.to_owned());
         }
     }
     let (w, u) = (b.workspace.id.clone(), auth.user().to_owned());

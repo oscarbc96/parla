@@ -21,14 +21,14 @@ use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use call_crypto::{CallContext, DeviceKey};
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
 use native_call_guest::model::{Attempt, Transport, plan};
 use native_call_member::Config;
 use native_call_member::driver::{Cmd, Driver, Notify, delay_ms};
 use native_call_member::port::{Host, Port, Request};
 use native_call_member::wire;
-use parla_call_crypto::{CallContext, DeviceKey};
-use parla_protocol::{self as p, MediaTransport};
+use protocol::{self as p, MediaTransport};
 use serde::{Deserialize, Serialize};
 use videocall_client::crypto::FrameCryptoHandle;
 use videocall_client::{

@@ -11,10 +11,10 @@ use common::db::run_cli;
 use common::http::{Client, TestServer};
 use common::waits::sleep_ms;
 use futures_util::{SinkExt, StreamExt};
-use parla_protocol::{CLOSE_MEDIA_ENDED, ErrorCode, Join, Session, StartCallResponse};
 use parla_server::media::RelayConfig;
 use parla_server::store::{NewUser, sql};
 use parla_server_ext::MediaServer;
+use protocol::{CLOSE_MEDIA_ENDED, ErrorCode, Join, Session, StartCallResponse};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message as Ws;
@@ -417,7 +417,7 @@ async fn deleting_a_workspace_ends_its_calls_and_cuts_their_media() {
     a.post_json(&format!("/v1/admin/workspaces/{ws}/restore"), &json!({}))
         .await
         .expect(200);
-    let got: parla_protocol::Call = la.wget(&format!("/calls/{call}")).await.typed();
+    let got: protocol::Call = la.wget(&format!("/calls/{call}")).await.typed();
     assert!(got.ended.is_some(), "the call ended with its workspace");
     assert!(got.participants.is_empty());
 }

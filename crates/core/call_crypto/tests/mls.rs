@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use parla_call_crypto::{
+use call_crypto::{
     CallContext, CallGroup, DeviceKey, Identity, KeyStore, MediaKind, OpenError, PendingJoin,
     RosterEntry, Stream, committer, safety_code,
 };
@@ -134,7 +134,7 @@ fn media_flows_between_members_and_not_to_a_removed_one() {
     let mut alice_keys = alice.epoch_keys().unwrap();
     let mut sender = alice_keys.take_sender(Stream::Audio).unwrap();
 
-    let fields = parla_call_crypto::ClearFields {
+    let fields = call_crypto::ClearFields {
         media_type: MediaKind::Audio,
         key_frame: false,
         timestamp: 0.0,
@@ -377,10 +377,7 @@ fn safety_code_forms() {
     assert!(code.emoji.iter().all(|e| e.index == 0));
     assert!(safety_code(&[1, 2, 3]).is_err());
     // The 32 symbols are distinct.
-    let mut symbols: Vec<&str> = parla_call_crypto::safety::EMOJI
-        .iter()
-        .map(|e| e.0)
-        .collect();
+    let mut symbols: Vec<&str> = call_crypto::safety::EMOJI.iter().map(|e| e.0).collect();
     symbols.sort();
     symbols.dedup();
     assert_eq!(symbols.len(), 32);
@@ -400,10 +397,10 @@ fn a_guest_joins_checking_the_call_and_the_server() {
         alice.discard_commit().unwrap();
         (join, commit.welcome.unwrap())
     };
-    let refused = |r: Result<CallGroup, Box<parla_call_crypto::WelcomeRefused>>| {
+    let refused = |r: Result<CallGroup, Box<call_crypto::WelcomeRefused>>| {
         let e = r.expect_err("refused");
         assert!(
-            matches!(e.error, parla_call_crypto::MlsError::WrongGroup(_)),
+            matches!(e.error, call_crypto::MlsError::WrongGroup(_)),
             "{e:?}"
         );
         // The Welcome named this package, whose keys are now spent.
@@ -435,7 +432,7 @@ fn a_guest_joins_checking_the_call_and_the_server() {
 
 #[test]
 fn key_fingerprints_are_short_and_stable() {
-    use parla_call_crypto::key_fingerprint;
+    use call_crypto::key_fingerprint;
     // SHA-256 of 32 zero bytes starts 66687aadf862bd776c8f.
     assert_eq!(key_fingerprint(&[0u8; 32]), "6668 7aad f862 bd77 6c8f");
     let a = DeviceKey::generate().unwrap();

@@ -7,15 +7,15 @@ use common::http::{
     Client, TestServer, broadcast_inline as bcast, of_type, rich, text_inline as t,
     user_inline as user,
 };
-use parla_protocol::{ErrorCode, Event, NotifyLevel, PostMessage};
 use parla_server::store::Storage;
+use protocol::{ErrorCode, Event, NotifyLevel, PostMessage};
 use serde_json::json;
 
 async fn mentions_in(c: &Client, conv: &str) -> u32 {
     c.conversation_by_id(conv).await.mentions
 }
 
-fn changed(evs: &[parla_protocol::DurableEvent]) -> Vec<(u32, u64)> {
+fn changed(evs: &[protocol::DurableEvent]) -> Vec<(u32, u64)> {
     of_type(evs, "mentions_changed")
         .into_iter()
         .map(|e| match e {
@@ -383,7 +383,7 @@ async fn a_mention_in_a_thread_reply_notifies_and_makes_a_follower() {
         })
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     assert_eq!(mentions_in(&c, &g.id).await, 1);
     let inbox = c.inbox("").await;
     assert_eq!(
@@ -445,9 +445,9 @@ fn mention_counts_stay_exact_under_concurrent_posts_and_read_markers() {
             );
             handles.push(std::thread::spawn(move || {
                 for n in 0..30 {
-                    let content = parla_protocol::Content {
-                        blocks: vec![parla_protocol::Block::Paragraph {
-                            inlines: vec![parla_protocol::Inline::User { id: bob.clone() }],
+                    let content = protocol::Content {
+                        blocks: vec![protocol::Block::Paragraph {
+                            inlines: vec![protocol::Inline::User { id: bob.clone() }],
                         }],
                     };
                     let m = s
@@ -494,7 +494,7 @@ fn mention_counts_stay_exact_under_concurrent_posts_and_read_markers() {
             &f.ws,
             &f.bob,
             &c.id,
-            &parla_protocol::HistoryQuery {
+            &protocol::HistoryQuery {
                 limit: Some(200),
                 ..Default::default()
             },

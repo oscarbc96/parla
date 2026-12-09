@@ -5,7 +5,7 @@
 //! Events hold ids only; frames are built from the rows at delivery.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Call, CallFlags, Event, PutCallState, StartCall};
+use protocol::{Call, CallFlags, Event, PutCallState, StartCall};
 use serde_json::{Value, json};
 
 use super::clock::new_id;
@@ -605,7 +605,7 @@ fn join(
         |r| r.get(0),
     )?;
     let role = super::webinars::role_of(tx.conn, row, user)?;
-    let attendee = role == parla_protocol::ROLE_ATTENDEE;
+    let attendee = role == protocol::ROLE_ATTENDEE;
     if !was_in && attendee {
         super::webinars::require_audience_room(tx.conn, &row.id, limits)?;
     }
@@ -803,8 +803,7 @@ pub(crate) fn remove_participant(
     // In a webinar, hosts remove people too (P 9.5.5).
     let host = super::webinars::is_webinar(&row)
         && active_users(tx.conn, id)?.iter().any(|u| u == actor)
-        && super::webinars::stage_role(tx.conn, id, actor)?.as_deref()
-            == Some(parla_protocol::ROLE_HOST);
+        && super::webinars::stage_role(tx.conn, id, actor)?.as_deref() == Some(protocol::ROLE_HOST);
     if actor != row.created_by && !manager && !host {
         return Err(StoreError::Forbidden(
             "only the person who started the call or a manager may remove someone".into(),

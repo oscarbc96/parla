@@ -8,7 +8,7 @@
 //! mail arrives, or the address is disabled.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Content, Message};
+use protocol::{Content, Message};
 use serde_json::{Value, json};
 
 use super::clock::new_id;

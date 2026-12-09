@@ -6,7 +6,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
-use parla_protocol as p;
+use protocol as p;
 
 /// Most uuids kept at once.
 const CAPACITY: usize = 4096;

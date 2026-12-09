@@ -9,10 +9,10 @@ use std::collections::{BTreeMap, HashMap};
 use domain::{
     CallAttendee, CallAttendeePage, CallQuestion, CallQuestionState, CallRole, CallSignal,
 };
-use parla_protocol as p;
+use protocol as p;
 use serde::{Deserialize, Serialize};
 
-/// The capability (§12). Named here until `parla_protocol::caps` has it.
+/// The capability (§12). Named here until `protocol::caps` has it.
 pub const CALL_WEBINARS: &str = "call_webinars";
 
 /// Attendees per page the provider asks for (the route allows 1 to 200).

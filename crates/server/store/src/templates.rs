@@ -2,7 +2,7 @@
 //! documents, plus a few built-in ones shipped as data.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Content, Conversation, CreateConversation};
+use protocol::{Content, Conversation, CreateConversation};
 use serde_json::{Value, json};
 
 use super::clock::new_id;

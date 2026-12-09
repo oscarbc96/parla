@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use parla_call_crypto::{
+use call_crypto::{
     ClearFields, EpochKeys, HeartbeatFlags, KeyError, KeyStore, MediaKind, OpenError, PendingQueue,
     SenderKey, Stream,
 };
@@ -59,7 +59,7 @@ pub enum Refusal {
 }
 
 /// The clear fields of `packet` sent or stamped as `sender`
-/// (`PacketWrapper.user_id`), mapped as `parla_call_crypto::aad` documents.
+/// (`PacketWrapper.user_id`), mapped as `call_crypto::aad` documents.
 /// Refused for a packet type that is not encrypted, a field that does not
 /// fit the encoding, and metadata of another media type (which no sender
 /// writes and the encoding would not cover).
@@ -437,7 +437,7 @@ impl StaticTestKeys {
     /// `own_leaf`, `leaves` mapping leaf indices to stamped sender ids.
     pub fn new(epoch: u64, own_leaf: u32, leaves: &[(u32, &[u8])]) -> Self {
         let keys = EpochKeys::new(
-            parla_call_crypto::SFRAME_SUITE,
+            call_crypto::SFRAME_SUITE,
             epoch,
             &Self::BASE_KEY,
             own_leaf,

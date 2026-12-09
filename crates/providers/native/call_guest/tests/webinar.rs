@@ -11,7 +11,7 @@ use native_call_guest::webinar::{
     ASK_INTERVAL_MS, MAX_QUESTION_CHARS, Notice, Outgoing, Question, QuestionError, QuestionState,
     REACTIONS, Role, WebinarFrame, check_question, sorted,
 };
-use parla_protocol::{CallGuestFrame, MediaTransport};
+use protocol::{CallGuestFrame, MediaTransport};
 
 fn admitted() -> Event {
     Event::Frame(CallGuestFrame::Admitted {

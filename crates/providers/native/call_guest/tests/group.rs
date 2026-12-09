@@ -7,11 +7,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use call_crypto::{CallContext, CallGroup, DeviceKey, Identity, SUITE_NAME, key_fingerprint};
 use native_call_guest::e2ee::{FrameKeys, Refusal};
 use native_call_guest::group::{AUTO_REJOINS, Action, GuestE2ee, Security, b64, security, unb64};
-use parla_call_crypto::{CallContext, CallGroup, DeviceKey, Identity, SUITE_NAME, key_fingerprint};
-use parla_protocol::{CallE2ee, CallGuestFrame};
 use protobuf::{Message, MessageField};
+use protocol::{CallE2ee, CallGuestFrame};
 use videocall_types::protos::media_packet::media_packet::MediaType;
 use videocall_types::protos::media_packet::{AudioMetadata, MediaPacket};
 use videocall_types::protos::packet_wrapper::PacketWrapper;

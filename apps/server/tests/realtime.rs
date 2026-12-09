@@ -9,15 +9,15 @@ use common::convs_people::{SEC, T0, of, types};
 use common::db::sql_exec;
 use common::http::{Client, Got, Opts, TestServer};
 use futures_util::StreamExt;
-use parla_protocol::{Ephemeral, Event, ServerFrame};
 use parla_server::store::{TrimPolicy, sql};
+use protocol::{Ephemeral, Event, ServerFrame};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 const QUIET: Duration = Duration::from_millis(400);
 
-fn posted_ts(e: &parla_protocol::DurableEvent) -> Option<u64> {
+fn posted_ts(e: &protocol::DurableEvent) -> Option<u64> {
     match &e.event {
         Event::MessagePosted { message } => Some(message.ts),
         _ => None,
@@ -40,7 +40,7 @@ async fn hello_then_live_events_with_seq_and_own_echo() {
         .post_resp(&g.id, &json!({"text": "live", "client_msg_id": "cm-1"}))
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     for w in [&mut wb, &mut wa] {
         let e = w.event().await;
         assert!(e.seq > head);
@@ -544,10 +544,10 @@ mod catch_up {
     use std::sync::Arc;
 
     use crate::common;
-    use parla_protocol::CLOSE_SLOW_CONSUMER;
     use parla_server::realtime::{BusMessage, Fanout, WsKey};
     use parla_server::store::Storage;
     use parla_server_ext::BusSink;
+    use protocol::CLOSE_SLOW_CONSUMER;
 
     fn head(f: &common::Fx) -> u64 {
         f.s.events_raw(&f.ws, 0, 100_000)
@@ -707,9 +707,9 @@ async fn an_edit_carries_each_viewers_own_saved_flag() {
     )
     .await
     .expect(200);
-    let flag = |evs: Vec<parla_protocol::DurableEvent>| {
+    let flag = |evs: Vec<protocol::DurableEvent>| {
         let evs = of(&evs, "message_updated");
-        let Some(parla_protocol::Event::MessageUpdated { message }) = evs.first() else {
+        let Some(protocol::Event::MessageUpdated { message }) = evs.first() else {
             panic!("no message_updated");
         };
         message.saved
@@ -760,13 +760,13 @@ async fn a_forced_close_delivers_the_frames_queued_before_it() {
     srv.state.fanout.deliver_presence(&org, &b.user_id, false);
     srv.state
         .fanout
-        .close_user(&org, &a.user_id, parla_protocol::CLOSE_TOKEN_REVOKED);
+        .close_user(&org, &a.user_id, protocol::CLOSE_TOKEN_REVOKED);
     let mut seen = vec![];
     loop {
         match w.next(Duration::from_secs(5)).await {
             Got::Frame(f) => seen.push(f),
             Got::Close(c) => {
-                assert_eq!(c, Some(parla_protocol::CLOSE_TOKEN_REVOKED));
+                assert_eq!(c, Some(protocol::CLOSE_TOKEN_REVOKED));
                 break;
             }
             Got::Ping => {}
@@ -834,7 +834,7 @@ async fn a_close_requested_through_the_hub_stops_queueing_at_once() {
     srv.state.fanout.send_to(&key, reg.id(), &ev(true));
     srv.state
         .fanout
-        .close_user(&org, &a.user_id, parla_protocol::CLOSE_TOKEN_REVOKED);
+        .close_user(&org, &a.user_id, protocol::CLOSE_TOKEN_REVOKED);
     // The socket task is parked: nothing calls stop_intake. Later frames,
     // by id and by user, must not be queued.
     srv.state.fanout.send_to(&key, reg.id(), &ev(false));

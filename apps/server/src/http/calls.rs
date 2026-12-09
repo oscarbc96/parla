@@ -8,12 +8,12 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
-use parla_protocol::{
+use parla_server_ext::MediaJoinRequest;
+use protocol::{
     Call, CallE2ee, CallE2eeCommit, CallE2eeCommits, CallE2eeGroup, CallE2eeJoin,
     CallE2eeKeyPackage, CallJoinRequest, CallReaction, CallStateEvent, Ephemeral, ErrorCode, Join,
     MediaTransport, Page, PostCallReaction, PutCallState, StartCall, StartCallResponse,
 };
-use parla_server_ext::MediaJoinRequest;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -84,7 +84,7 @@ fn e2ee_err(e: E2eeError) -> ApiError {
             ErrorCode::Forbidden,
             "Attendees of a webinar do not commit.",
         )
-        .with_detail(json!({ "role": parla_protocol::ROLE_ATTENDEE })),
+        .with_detail(json!({ "role": protocol::ROLE_ATTENDEE })),
     }
 }
 
@@ -191,7 +191,7 @@ async fn answer(
                             ticket: t.ticket,
                         })
                         .collect(),
-                    limits: Some(parla_protocol::MediaLimits {
+                    limits: Some(protocol::MediaLimits {
                         max_bitrate_kbps: a.limits.max_bitrate_kbps,
                         video: a.limits.video,
                         screen: a.limits.screen,
@@ -204,7 +204,7 @@ async fn answer(
         }
     }
     let media = media
-        .join(&j.room, user, role != parla_protocol::ROLE_ATTENDEE)
+        .join(&j.room, user, role != protocol::ROLE_ATTENDEE)
         .await
         .map_err(unavailable)?;
     j.call.roster = st.e2ee.roster(&auth.org.org_id, &j.call.id);
@@ -400,7 +400,7 @@ pub async fn state(
         let c = st
             .read(&auth.org, move |s| sql(s).get_call(&w2, &u2, &id2))
             .await?;
-        let others = |on: fn(&parla_protocol::CallFlags) -> bool| {
+        let others = |on: fn(&protocol::CallFlags) -> bool| {
             c.states
                 .iter()
                 .filter(|(who, f)| **who != u && on(f))
@@ -496,7 +496,7 @@ pub async fn react(
     if st
         .read(&auth.org, move |s| sql(s).call_role_of(&c2, &u2))
         .await?
-        == parla_protocol::ROLE_ATTENDEE
+        == protocol::ROLE_ATTENDEE
     {
         st.webinars.reaction(&auth.org.org_id, &w, &call, &emoji);
         return Ok(StatusCode::NO_CONTENT);
@@ -777,7 +777,7 @@ pub async fn e2ee_commit(
             &auth.org.org_id,
             &id,
             guest,
-            crate::guests::frame(&parla_protocol::CallGuestFrame::E2eeCommit {
+            crate::guests::frame(&protocol::CallGuestFrame::E2eeCommit {
                 call: id.clone(),
                 epoch: accepted.epoch,
                 commit: e2ee::b64(&accepted.commit),
@@ -797,7 +797,7 @@ pub async fn e2ee_commit(
                 &auth.org.org_id,
                 &id,
                 guest,
-                crate::guests::frame(&parla_protocol::CallGuestFrame::E2eeWelcome {
+                crate::guests::frame(&protocol::CallGuestFrame::E2eeWelcome {
                     call: id.clone(),
                     epoch: accepted.epoch,
                     welcome: e2ee::b64(welcome),

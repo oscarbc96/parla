@@ -7,10 +7,10 @@ use common::adm::*;
 use common::auth::{clock, start, start_clocked};
 use common::convs_people::{SEC, collect_events, has, of, types};
 use common::http::{broadcast_inline, rich};
-use parla_protocol::{DurableEvent, ErrorCode, Event};
+use protocol::{DurableEvent, ErrorCode, Event};
 use serde_json::json;
 
-fn policy_of(e: &parla_protocol::ErrorBody) -> &str {
+fn policy_of(e: &protocol::ErrorBody) -> &str {
     e.error.detail["policy"].as_str().unwrap_or_default()
 }
 

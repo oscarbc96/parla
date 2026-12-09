@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use parla_call_crypto::{
+use call_crypto::{
     ClearFields, EpochKeys, HeartbeatFlags, KeyStore, MediaKind, OpenError, PendingQueue,
     ReplayWindow, SFRAME_SUITE, SealError, Stream, kid,
 };
@@ -299,7 +299,7 @@ fn unknown_leaf_is_refused() {
     let mut bob = store_with(keys(3, &BASE, 1));
     // Leaf 3 is not in the epoch's roster.
     let kid = kid::encode(Stream::Audio, 3, 3, kid::index_bits(4)).unwrap();
-    let frame = parla_call_crypto::sframe::hazmat::encrypt(
+    let frame = call_crypto::sframe::hazmat::encrypt(
         SFRAME_SUITE,
         &BASE,
         kid,
@@ -342,7 +342,7 @@ fn a_forged_frame_does_not_move_the_window() {
     let first = sender.seal(&audio(b"UA"), b"f").unwrap();
     // A forgery with a huge counter: a well-formed header, a garbage tag.
     let kid = sender.kid();
-    let mut forged = parla_call_crypto::sframe::Header { kid, ctr: 1 << 40 }.to_vec();
+    let mut forged = call_crypto::sframe::Header { kid, ctr: 1 << 40 }.to_vec();
     forged.extend_from_slice(&[0u8; 32]);
     let mut bob = store_with(keys(3, &BASE, 1));
     assert_eq!(bob.open(&audio(b"UA"), &forged, T0), Err(OpenError::Auth));
@@ -521,7 +521,7 @@ fn hold_queue_caps_the_total_bytes_oldest_first() {
 
 #[test]
 fn the_hold_queue_takes_only_plausible_kids() {
-    use parla_call_crypto::sframe::Header;
+    use call_crypto::sframe::Header;
 
     // The receiver has epoch 1 (three leaves, S = 2).
     let mut store = KeyStore::new();
@@ -565,7 +565,7 @@ fn the_hold_queue_takes_only_plausible_kids() {
 /// (counted as forged on the page) instead of holding them.
 #[test]
 fn the_hold_queue_takes_frames_of_rosters_more_than_one_width_away() {
-    use parla_call_crypto::sframe::Header;
+    use call_crypto::sframe::Header;
     let frame = |stream, leaf, epoch, s| {
         let mut f = Header {
             kid: kid::encode(stream, leaf, epoch, s).unwrap(),

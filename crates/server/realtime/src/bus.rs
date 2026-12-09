@@ -5,9 +5,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use parla_protocol::{Ephemeral, Id};
+use protocol::{Ephemeral, Id};
 
-use parla_server_store::EventRow;
+use server_store::EventRow;
 
 /// One workspace of one organisation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -11,8 +11,8 @@ use common::apps::{CB, Flow, ex, flow};
 use common::auth::*;
 use common::auto::*;
 use common::http::{Client, TestServer};
-use parla_protocol::ErrorCode;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 
 async fn server() -> TestServer {
@@ -853,7 +853,7 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
     t.expect(200);
     assert_eq!(
         t.json()["scope"],
-        parla_protocol::scopes::READ_SET.join(" ").as_str()
+        protocol::scopes::READ_SET.join(" ").as_str()
     );
 }
 

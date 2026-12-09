@@ -1,5 +1,5 @@
 [package]
-name = "parla_server_extract"
+name = "server_extract"
 workspace = "../../../apps/server"
 version.workspace = true
 edition.workspace = true

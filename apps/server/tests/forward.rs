@@ -4,7 +4,7 @@ use crate::common;
 
 use common::convs_people::{events_of, has, quiet};
 use common::http::TestServer;
-use parla_protocol::{ErrorCode, Event, Message};
+use protocol::{ErrorCode, Event, Message};
 use serde_json::{Value, json};
 
 fn fwd(m: &Message) -> Value {

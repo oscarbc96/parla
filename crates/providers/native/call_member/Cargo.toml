@@ -18,9 +18,9 @@ path = "tests/it.rs"
 # Plain Rust, no IO and no clock: events in, effects out. Builds natively and for wasm32, so the
 # desktop app and the browser app drive the same engine.
 [dependencies]
-parla_protocol = { path = "../../../core/protocol" }
+protocol = { path = "../../../core/protocol" }
 # MLS group, committer order and frame keys; the same crate the guest side and the server use.
-parla_call_crypto = { path = "../../../core/call_crypto" }
+call_crypto = { path = "../../../core/call_crypto" }
 # Base64url of the wire frames; already in the tree through RustCrypto.
 base64ct = { version = "1.8", features = ["alloc"] }
 # The error body of a refused request, to tell a lost race from a refusal for good.
@@ -32,7 +32,7 @@ native_call_guest = { path = "../call_guest" }
 videocall-types = "=8.0.0"
 protobuf = "=3.7.2"
 # A rogue member's raw MLS group, for the tests of a leaf the crate never makes. Pinned like
-# `parla_call_crypto`'s.
+# `call_crypto`'s.
 openmls = "=0.9.2"
 openmls_rust_crypto = "=0.6.0"
 openmls_basic_credential = "=0.6.0"

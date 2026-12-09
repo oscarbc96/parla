@@ -23,7 +23,7 @@
 
 use std::time::Duration;
 
-use parla_call_crypto::{EpochKeys, SafetyCode};
+use call_crypto::{EpochKeys, SafetyCode};
 
 use crate::engine::{Failure, Input, Phase, RosterDevice};
 use crate::port::{Action, Host, Notice, Port, Request};

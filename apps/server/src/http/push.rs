@@ -19,7 +19,7 @@ fn require_push(st: &AppState) -> ApiResult<()> {
         Ok(())
     } else {
         Err(ApiError::new(
-            parla_protocol::ErrorCode::Unsupported,
+            protocol::ErrorCode::Unsupported,
             "This server does not send push notifications.",
         )
         .status(StatusCode::UNPROCESSABLE_ENTITY))

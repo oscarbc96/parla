@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::http::Method;
 use domain::ProviderError;
-use parla_protocol as p;
+use protocol as p;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 

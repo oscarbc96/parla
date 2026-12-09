@@ -112,7 +112,7 @@ fn encode(w: &PacketWrapper) -> Option<Bytes> {
 /// Checks one packet from a client and stamps it with who really sent it.
 pub fn inspect(from: Sender<'_>, raw: &[u8]) -> Verdict {
     if raw.len() > from.max_packet {
-        return Verdict::Close(parla_protocol::CLOSE_MEDIA_PACKET);
+        return Verdict::Close(protocol::CLOSE_MEDIA_PACKET);
     }
     let Ok(mut w) = PacketWrapper::parse_from_bytes(raw) else {
         return Verdict::Drop(Dropped::Unknown);
@@ -463,7 +463,7 @@ mod tests {
         );
         assert_eq!(
             inspect(SENDER, &vec![0u8; 1025]),
-            Verdict::Close(parla_protocol::CLOSE_MEDIA_PACKET)
+            Verdict::Close(protocol::CLOSE_MEDIA_PACKET)
         );
     }
 

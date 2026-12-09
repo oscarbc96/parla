@@ -4,10 +4,10 @@ Parla Server is released on its own, separately from the desktop app.
 
 - Tag: `server-vX.Y.Z`. Changelog: `apps/server/CHANGELOG.md`. Version:
   `apps/server/version.txt` and `apps/server/Cargo.toml`.
-  The crates it shares with the desktop workspace (`parla_protocol`,
-  `parla_call_crypto`) are fixed at `0.0.0`, so a desktop release never edits
-  `apps/server/Cargo.lock`; only `parla_server`, `parla_server_base`, `parla_server_store`,
-  `parla_server_realtime`, `parla_server_media`, `parla_server_ext`, `parla_server_extract` and `parla_conformance` move with a server release.
+  The crates it shares with the desktop workspace (`protocol`,
+  `call_crypto`) are fixed at `0.0.0`, so a desktop release never edits
+  `apps/server/Cargo.lock`; only `parla_server`, `server_base`, `server_store`,
+  `server_realtime`, `server_media`, `parla_server_ext`, `server_extract` and `server_conformance` move with a server release.
 - Assets: Linux x86_64 and arm64 archives with checksums, provenance and SBOM
   attestations, published by `.github/workflows/release-server.yml`.
 - The release is published as a non-latest, non-draft GitHub release, so it
@@ -51,8 +51,8 @@ Parla Server is released on its own, separately from the desktop app.
   watches the workflow, the release scripts, `apps/server/**`, `apps/web/**`, `mise-tasks/web/**`, `scripts/web/**`, `crates/providers/native/call_guest/**`
   and `mise.toml`, so a web-side change that breaks the embedded call page fails
   on its own pull request (it still does not release the server).
-- Licence: Elastic-2.0 (`apps/server/LICENSE`); `parla_protocol` and
-  `parla_call_crypto` are Apache-2.0 OR MIT; `native_call_guest`, built into the
+- Licence: Elastic-2.0 (`apps/server/LICENSE`); `protocol` and
+  `call_crypto` are Apache-2.0 OR MIT; `native_call_guest`, built into the
   embedded guest page, is MPL-2.0 (file-level copyleft, kept in its own files).
 
 ## Browser app

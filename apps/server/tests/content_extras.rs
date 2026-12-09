@@ -8,7 +8,7 @@ use common::convs_people::{SEC, clock, events_of, has, quiet};
 use common::db::sql_one;
 use common::feat::with_media;
 use common::http::{Client, TestServer};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 
 const MP4: &[u8] = &[
@@ -20,7 +20,7 @@ const PNG: &[u8] = &[
     1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89,
 ];
 
-async fn clip_file(c: &Client, bytes: &[u8], clip: Value) -> (Value, parla_protocol::UploadTicket) {
+async fn clip_file(c: &Client, bytes: &[u8], clip: Value) -> (Value, protocol::UploadTicket) {
     let r = c
         .wpost(
             "/files",
@@ -28,7 +28,7 @@ async fn clip_file(c: &Client, bytes: &[u8], clip: Value) -> (Value, parla_proto
         )
         .await;
     r.expect(201);
-    let t: parla_protocol::UploadTicket = r.typed();
+    let t: protocol::UploadTicket = r.typed();
     (r.json(), t)
 }
 
@@ -351,9 +351,9 @@ async fn polls_vote_change_retract_and_close_with_per_viewer_frames() {
     // Each viewer's frame carries their own votes.
     let fa = events_of(&quiet(&mut wa).await);
     let fb = events_of(&quiet(&mut wb).await);
-    let mine = |evs: &[parla_protocol::DurableEvent]| -> Value {
+    let mine = |evs: &[protocol::DurableEvent]| -> Value {
         let e = evs.iter().find_map(|d| match &d.event {
-            parla_protocol::Event::MessageUpdated { message } => Some(message.clone()),
+            protocol::Event::MessageUpdated { message } => Some(message.clone()),
             _ => None,
         });
         poll_block(&serde_json::to_value(e.expect("message_updated")).unwrap())["my_votes"].clone()

@@ -1,14 +1,14 @@
-//! A member device that is not an engine: a raw MLS group, for what `parla_call_crypto`
+//! A member device that is not an engine: a raw MLS group, for what `call_crypto`
 //! never makes (a leaf with a credential that is not a Parla identity, a key package without
 //! the group's capability, a Welcome of another group) and for commits the server accepts
 //! but no member can apply.
 
+use call_crypto::{CallGroup, DeviceKey, Identity, MLS_CIPHERSUITE, PARLA_CALL_EXTENSION};
 use native_call_member::{Failure, JOIN_RESEND, MAX_BAD_WELCOMES, Phase};
 use openmls::prelude::tls_codec::Deserialize as _;
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use parla_call_crypto::{CallGroup, DeviceKey, Identity, MLS_CIPHERSUITE, PARLA_CALL_EXTENSION};
 
 use crate::support::*;
 

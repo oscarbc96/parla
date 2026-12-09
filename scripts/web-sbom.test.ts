@@ -14,7 +14,7 @@ const app = {
   serialNumber: "urn:uuid:app",
   version: 1,
   metadata: { component: comp("parla_web", "app") },
-  components: [comp("serde"), comp("parla_protocol", "path#protocol")],
+  components: [comp("serde"), comp("protocol", "path#protocol")],
   dependencies: [
     { ref: "app", dependsOn: ["registry+x#serde@1", "path#protocol"] },
     { ref: "registry+x#serde@1", dependsOn: [] },
@@ -25,7 +25,7 @@ const call = {
   ...app,
   serialNumber: "urn:uuid:call",
   metadata: { component: comp("parla_web_call", "call") },
-  components: [comp("serde"), comp("parla_protocol", "path#protocol"), comp("videocall-client", "path#vc")],
+  components: [comp("serde"), comp("protocol", "path#protocol"), comp("videocall-client", "path#vc")],
   dependencies: [
     { ref: "call", dependsOn: ["path#vc", "path#protocol", "registry+x#serde@1"] },
     { ref: "path#vc", dependsOn: ["registry+x#serde@1"] },
@@ -40,7 +40,7 @@ describe("mergeSboms", () => {
     expect(m.metadata.component.name).toBe("parla_web");
     expect(m.serialNumber).toBe("urn:uuid:app");
     const names = m.components.map((c: any) => c.name).sort();
-    expect(names).toEqual(["parla_protocol", "parla_web_call", "serde", "videocall-client"]);
+    expect(names).toEqual(["parla_web_call", "protocol", "serde", "videocall-client"]);
     expect(new Set(m.components.map((c: any) => c["bom-ref"])).size).toBe(m.components.length);
   });
   test("the app depends on the call module, which keeps its own dependencies", () => {

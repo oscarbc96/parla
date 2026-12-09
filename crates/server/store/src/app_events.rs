@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::Content;
+use protocol::Content;
 use serde_json::{Value, json};
 
 use super::automation::{
@@ -292,11 +292,11 @@ pub(crate) fn from_post(
 /// The files an edit brought into a message: the files named by its image
 /// blocks (a quote's included) that the earlier content did not name.
 fn image_files(c: &Content) -> Vec<String> {
-    fn walk(blocks: &[parla_protocol::Block], out: &mut Vec<String>) {
+    fn walk(blocks: &[protocol::Block], out: &mut Vec<String>) {
         for b in blocks {
             match b {
-                parla_protocol::Block::Image { file, .. } => out.push(file.clone()),
-                parla_protocol::Block::Quote { blocks } => walk(blocks, out),
+                protocol::Block::Image { file, .. } => out.push(file.clone()),
+                protocol::Block::Quote { blocks } => walk(blocks, out),
                 _ => {}
             }
         }

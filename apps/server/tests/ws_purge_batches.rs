@@ -9,11 +9,11 @@ use crate::common::pg;
 use std::path::Path;
 use std::sync::Arc;
 
-use parla_protocol::{ConversationKind, CreateConversation, PostMessage};
 use parla_server::store::{
     GRACE_US, KIND_PURGE, ManualClock, NewUser, OpenOptions, PURGE_WORKSPACE_BATCH, SqlStorage,
     Storage, sql,
 };
+use protocol::{ConversationKind, CreateConversation, PostMessage};
 use serde_json::{Value, json};
 
 /// More rows than one batch, so the first run cannot finish the purge.

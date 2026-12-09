@@ -7,7 +7,7 @@
 //! secret is stored as is because it signs outgoing requests.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Content, EditMessage, Message, PostMessage};
+use protocol::{Content, EditMessage, Message, PostMessage};
 use serde_json::{Value, json};
 
 use super::admin;
@@ -2301,11 +2301,11 @@ impl Narrowed {
     pub fn each(&self) -> impl Iterator<Item = (&String, u16)> {
         self.revoked
             .iter()
-            .map(|t| (t, parla_protocol::CLOSE_TOKEN_REVOKED))
+            .map(|t| (t, protocol::CLOSE_TOKEN_REVOKED))
             .chain(
                 self.narrowed
                     .iter()
-                    .map(|t| (t, parla_protocol::CLOSE_GOING_AWAY)),
+                    .map(|t| (t, protocol::CLOSE_GOING_AWAY)),
             )
     }
 }

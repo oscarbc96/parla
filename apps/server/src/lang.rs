@@ -1,8 +1,8 @@
 //! Page and mail languages. The catalogue, parsing and lookup live in
-//! `parla_server_base::lang` (re-exported here so `crate::lang::X` paths are
+//! `server_base::lang` (re-exported here so `crate::lang::X` paths are
 //! unchanged); the parts that read the organisation default stay here.
 
-pub use parla_server_base::lang::*;
+pub use server_base::lang::*;
 
 /// The language to mail a person: their own preference (by user id, else by
 /// address), else the organisation default, else English.

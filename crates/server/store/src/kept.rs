@@ -3,7 +3,7 @@
 //! appends its events there; events hold ids only.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{
+use protocol::{
     Bookmark, CreateBookmark, CreateEmoji, Emoji, Message, MessageKind, Micros, Page,
     PatchBookmark, Pin, PutSaved, SavedItem, SavedState,
 };

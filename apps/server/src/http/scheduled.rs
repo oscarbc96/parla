@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use parla_protocol::{
+use protocol::{
     CreateReminder, CreateScheduled, ErrorCode, Message, Page, PatchScheduled, Reminder, Scheduled,
     SnoozeReminder,
 };

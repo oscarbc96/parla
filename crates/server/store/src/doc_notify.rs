@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use crate::db::{Connection, params};
-use parla_protocol::Content;
+use protocol::Content;
 
 use super::activity;
 use super::documents::DocRow;

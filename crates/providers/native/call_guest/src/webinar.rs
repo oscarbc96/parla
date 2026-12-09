@@ -4,7 +4,7 @@
 //! question check and the order questions are shown in.
 //!
 //! The frames are the page's own types rather than variants of
-//! `parla_protocol::CallGuestFrame`: the page reads them before the frames
+//! `protocol::CallGuestFrame`: the page reads them before the frames
 //! it knew, so it keeps working whether or not the protocol crate carries
 //! them too.
 

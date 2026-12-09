@@ -3,8 +3,8 @@
 use crate::common;
 
 use common::http::{TestServer, of_type};
-use parla_protocol::{ErrorCode, Event, MessageKind};
 use parla_server::store::Storage;
+use protocol::{ErrorCode, Event, MessageKind};
 use serde_json::json;
 
 #[tokio::test]
@@ -61,7 +61,7 @@ async fn reply_users_are_capped_at_five() {
             &f.ws,
             u,
             &c.id,
-            parla_protocol::PostMessage {
+            protocol::PostMessage {
                 text: Some("hi".into()),
                 thread_root: Some(root.ts),
                 ..Default::default()
@@ -195,7 +195,7 @@ async fn replies_move_latest_and_unread_only_when_broadcast() {
         )
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     assert!(loud.broadcast);
     let after = c.conversation_by_id(&g.id).await;
     assert_eq!(after.latest, Some(loud.ts));
@@ -464,7 +464,7 @@ fn reply_counters_are_exact_under_concurrent_replies() {
                         &ws,
                         &who,
                         &conv,
-                        parla_protocol::PostMessage {
+                        protocol::PostMessage {
                             text: Some(format!("r{n}")),
                             thread_root: Some(root_ts),
                             ..Default::default()
@@ -501,7 +501,7 @@ fn reply_counters_are_exact_under_concurrent_replies() {
             &f.alice,
             &c.id,
             root.ts,
-            &parla_protocol::ThreadQuery {
+            &protocol::ThreadQuery {
                 after: None,
                 limit: Some(200),
             },

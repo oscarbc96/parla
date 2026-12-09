@@ -14,9 +14,9 @@ use common::convs_people::{SEC, T0, clock};
 use common::docs::{doc_shared_with, new_doc};
 use common::http::{Client, Opts, Resp, TestServer};
 use common::waits::wait_mail;
-use parla_protocol::ErrorCode;
 use parla_server::push::PushConfig;
 use parla_server::store::ManualClock;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -123,7 +123,7 @@ async fn titles_blocks_and_sizes_are_validated() {
         &json!({ "title": "big", "content": body(vec![para(&huge)]) }),
     )
     .await
-    .expect_error(413, parla_protocol::ErrorCode::TooLarge);
+    .expect_error(413, protocol::ErrorCode::TooLarge);
     let many: Vec<Value> = (0..5001).map(|_| json!({ "type": "divider" })).collect();
     a.wpost(
         "/documents",
@@ -143,7 +143,7 @@ async fn a_standalone_document_is_invisible_until_shared() {
     for who in [&b, &c] {
         who.wget(&format!("/documents/{id}"))
             .await
-            .expect_error(404, parla_protocol::ErrorCode::NotFound);
+            .expect_error(404, protocol::ErrorCode::NotFound);
         assert!(
             who.wget("/documents?scope=shared").await.json()["items"]
                 .as_array()
@@ -338,7 +338,7 @@ async fn a_conversation_has_at_most_one_channel_document_that_follows_its_audien
             &json!({ "title": "Another", "conversation": p.id }),
         )
         .await;
-    dup.expect_error(409, parla_protocol::ErrorCode::Conflict);
+    dup.expect_error(409, protocol::ErrorCode::Conflict);
     assert_eq!(dup.json()["error"]["detail"]["document"], json!(id));
     // Non-members cannot create one, read it, find it or edit it.
     c.wpost("/documents", &json!({ "title": "x", "conversation": p.id }))
@@ -450,7 +450,7 @@ async fn edits_are_guarded_by_the_revision_and_conflicts_name_the_current_one() 
     put_content(&a, &id, 1, vec![para("v2")]).await.expect(200);
     // Bob still edits from revision 1.
     let r = put_content(&b, &id, 1, vec![para("bob v2")]).await;
-    r.expect_error(409, parla_protocol::ErrorCode::Conflict);
+    r.expect_error(409, protocol::ErrorCode::Conflict);
     assert_eq!(r.json()["error"]["detail"]["revision"], 2);
     let fresh = b.wget(&format!("/documents/{id}")).await.json();
     assert_eq!(
@@ -552,7 +552,7 @@ async fn block_operations_apply_in_order_or_not_at_all() {
     // Stale revision, and the cap on operations.
     patch(1, json!([{ "op": "delete", "index": 0 }]))
         .await
-        .expect_error(409, parla_protocol::ErrorCode::Conflict);
+        .expect_error(409, protocol::ErrorCode::Conflict);
     let many: Vec<Value> = (0..101)
         .map(|_| json!({ "op": "insert", "index": 0, "block": para("x") }))
         .collect();

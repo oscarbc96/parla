@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{RawQuery, State};
-use parla_protocol::{Conversation, FileHit, MessageHit, Page, SearchQuery, SearchSort};
+use protocol::{Conversation, FileHit, MessageHit, Page, SearchQuery, SearchSort};
 use serde::Deserialize;
 
 use super::error::{ApiError, ApiResult};

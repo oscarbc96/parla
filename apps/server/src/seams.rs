@@ -34,13 +34,13 @@ use axum::Router;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use parla_protocol::{EditMessage, ExtensionInfo, Message, Policies, PostMessage};
 use parla_server_ext::{
     Authenticator, BlobStore, ConversationHome, EventObserver, ExtRequest, HookContext,
     JobSchedule, JobSource, KeyProvider, MediaServer, MessageChange, MessageHook, NoKeys, NoMedia,
     ObservedEvent, OrgContext, PolicyContext, PolicyProvider, PresenceSource, RolePolicies,
     RouterExt, SignIn, TokenValidator,
 };
+use protocol::{EditMessage, ExtensionInfo, Message, Policies, PostMessage};
 use tokio::net::TcpListener;
 
 use crate::auth::Auth;
@@ -490,7 +490,7 @@ impl AppState {
         match self.seams.policy.check(&ctx, action) {
             None => Ok(()),
             Some(reason) => {
-                Err(ApiError::new(parla_protocol::ErrorCode::Forbidden, reason).with_policy(action))
+                Err(ApiError::new(protocol::ErrorCode::Forbidden, reason).with_policy(action))
             }
         }
     }

@@ -5,7 +5,7 @@ use crate::common;
 use common::convs_people::{events_of, has, quiet, types};
 use common::http::TestServer;
 use common::kept::count;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 #[tokio::test]

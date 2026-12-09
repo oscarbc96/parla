@@ -10,8 +10,8 @@ use common::apps::ex;
 use common::auth::{clock, give_password, sign_in, start, start_clocked};
 use common::convs_people::SEC;
 use common::http::Client;
-use parla_protocol::ErrorCode;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 
 #[tokio::test]

@@ -38,7 +38,7 @@ fn check_events(auth: &Authed, events: &[String]) -> ApiResult<()> {
             .find(|s| !auth.has_scope(s))
     {
         return Err(ApiError::new(
-            parla_protocol::ErrorCode::Forbidden,
+            protocol::ErrorCode::Forbidden,
             format!("This token lacks the `{need}` scope its events need."),
         )
         .with_detail(json!({ "scope": need })));

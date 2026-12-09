@@ -5,7 +5,7 @@ use crate::common;
 use common::auth::*;
 use common::convs_people::SEC;
 use common::http::{Client, TestServer};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::Value;
 
 async fn alice_server() -> TestServer {

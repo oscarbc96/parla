@@ -4,8 +4,8 @@
 //! the commits route when a commit is missing, and an undecodable key package never existed.
 
 use base64ct::{Base64UrlUnpadded, Encoding};
-use parla_call_crypto::SUITE_NAME;
-use parla_protocol as p;
+use call_crypto::SUITE_NAME;
+use protocol as p;
 
 use std::time::Duration;
 

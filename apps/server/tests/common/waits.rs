@@ -3,7 +3,7 @@
 
 use super::auto::*;
 use super::http::*;
-use parla_protocol::*;
+use protocol::*;
 use serde_json::Value;
 use std::time::Duration;
 

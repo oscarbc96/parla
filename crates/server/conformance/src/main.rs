@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use parla_conformance::{Settings, registry, run};
+use server_conformance::{Settings, registry, run};
 
 const HELP: &str = "parla-conformance: black-box conformance suite for the Parla protocol
 

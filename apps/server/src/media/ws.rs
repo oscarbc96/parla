@@ -12,7 +12,7 @@ use bytes::Bytes;
 use crate::http::ClientAddr;
 use crate::http::extract::{OrgOnly, P};
 use crate::state::AppState;
-use parla_server_media::{Inbound, WRITE_WAIT, Wire, serve};
+use server_media::{Inbound, WRITE_WAIT, Wire, serve};
 
 #[derive(serde::Deserialize, Default)]
 pub struct Params {

@@ -17,7 +17,7 @@
 //! `410`), and, when it is the committer (the lowest leaf on the roster, with failover to the
 //! next every 3 seconds), batching joins, removing devices that left, replacing the leaf of a
 //! device that joined again, and the hourly re-key. Every epoch's SFrame keys come out as an
-//! [`Effect::Keys`]. The guest side is `native_call_guest`; both run on `parla_call_crypto`.
+//! [`Effect::Keys`]. The guest side is `native_call_guest`; both run on `call_crypto`.
 
 pub mod driver;
 pub mod engine;

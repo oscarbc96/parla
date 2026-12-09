@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
-use parla_protocol::{Content, ErrorCode};
+use protocol::{Content, ErrorCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

@@ -1,5 +1,5 @@
 //! Black-box test client: starts the real server on `127.0.0.1:0` and speaks
-//! HTTP (`reqwest`) and WebSocket (`tokio-tungstenite`) with `parla_protocol`
+//! HTTP (`reqwest`) and WebSocket (`tokio-tungstenite`) with `protocol`
 //! types. Other stages reuse it.
 //!
 //! ```ignore
@@ -15,11 +15,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use parla_protocol::{
+use parla_server::{AppState, Config};
+use protocol::{
     AroundPage, Bootstrap, Conversation, CountsEntry, DurableEvent, ErrorBody, ErrorCode, Event,
     HistoryPage, Message, Page, ServerFrame, Session, ThreadInboxItem,
 };
-use parla_server::{AppState, Config};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
@@ -497,7 +497,7 @@ impl Client {
             reqwest::Method::PUT,
             &self.wpath(&format!(
                 "/conversations/{conv}/messages/{ts}/reactions/{}",
-                parla_protocol::encode_emoji(emoji)
+                protocol::encode_emoji(emoji)
             )),
             None,
         )
@@ -507,7 +507,7 @@ impl Client {
     pub async fn unreact(&self, conv: &str, ts: u64, emoji: &str) -> Resp {
         self.delete(&self.wpath(&format!(
             "/conversations/{conv}/messages/{ts}/reactions/{}",
-            parla_protocol::encode_emoji(emoji)
+            protocol::encode_emoji(emoji)
         )))
         .await
     }
@@ -683,7 +683,7 @@ impl Events {
     }
 
     /// The next durable event.
-    pub async fn event(&mut self) -> parla_protocol::DurableEvent {
+    pub async fn event(&mut self) -> protocol::DurableEvent {
         match self.frame().await {
             ServerFrame::Event(e) => e,
             f => panic!("expected an event, got {f:?}"),
@@ -691,7 +691,7 @@ impl Events {
     }
 
     /// Reads frames until `quiet` passes without one; returns the events seen.
-    pub async fn drain_events(&mut self, quiet: Duration) -> Vec<parla_protocol::DurableEvent> {
+    pub async fn drain_events(&mut self, quiet: Duration) -> Vec<protocol::DurableEvent> {
         let mut out = vec![];
         while let Got::Frame(f) = self.next(quiet).await {
             if let ServerFrame::Event(e) = f {

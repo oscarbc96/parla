@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
-use parla_protocol::{CallGuestFrame, Ephemeral};
+use protocol::{CallGuestFrame, Ephemeral};
 use tokio::sync::Notify;
 
 use crate::realtime::{BusMessage, WsKey};

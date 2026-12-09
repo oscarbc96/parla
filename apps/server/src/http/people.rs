@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use parla_protocol::{
+use protocol::{
     CreateUserGroup, Dnd, Id, InviteMembers, Member, MemberProfile, Page, PatchProfile,
     PatchUserGroup, Presence, PresenceSetting, PutDnd, Status, UserGroup,
 };

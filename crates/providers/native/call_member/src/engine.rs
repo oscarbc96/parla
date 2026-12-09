@@ -54,13 +54,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use parla_call_crypto::committer::{self, FAILOVER, UNKNOWN_DEVICE_GRACE};
-use parla_call_crypto::{
+use call_crypto::committer::{self, FAILOVER, UNKNOWN_DEVICE_GRACE};
+use call_crypto::{
     CallContext, CallGroup, DeviceKey, EpochKeys, Identity, IdentityError, PendingJoin,
     RosterEntry, RosterLeaf, SafetyCode,
 };
 
-pub use parla_call_crypto::committer::BATCH_WAIT;
+pub use call_crypto::committer::BATCH_WAIT;
 
 /// Key packages one commit adds at most.
 pub const MAX_ADDS_PER_COMMIT: usize = 50;

@@ -6,8 +6,8 @@ use crate::common;
 use common::convs_people::retry_unavailable;
 use common::files_search::{bomb_png, jpeg_with_orientation, png};
 use common::http::{Opts, TestServer, of_type};
-use parla_protocol::{ErrorCode, Event, File, UploadTicket};
 use parla_server::store::files_of;
+use protocol::{ErrorCode, Event, File, UploadTicket};
 use serde_json::json;
 
 #[tokio::test]
@@ -42,7 +42,7 @@ async fn three_steps_attach_and_message_carries_the_file() {
     let again: File = a.complete_resp(&t.file.id).await.expect(200).typed();
     assert_eq!(again.id, f.id);
     // A file-only message with empty text.
-    let m: parla_protocol::Message = a
+    let m: protocol::Message = a
         .post_with_files(&g.id, "", &[&f.id])
         .await
         .expect(201)
@@ -130,7 +130,7 @@ async fn size_rules_and_single_use_tokens() {
         .expect(201)
         .typed();
     let bad = UploadTicket {
-        upload: parla_protocol::UploadTarget {
+        upload: protocol::UploadTarget {
             url: format!("{}x", t.upload.url),
             ..t.upload.clone()
         },
@@ -457,7 +457,7 @@ async fn deleting_a_file_updates_messages_and_removes_the_blob() {
     let (a, b) = (srv.client("alice").await, srv.client("bob").await);
     let g = a.conversation("general").await;
     let f = b.upload("b.txt", "text/plain", b"bob's".to_vec()).await;
-    let m: parla_protocol::Message = b
+    let m: protocol::Message = b
         .post_with_files(&g.id, "see", &[&f.id])
         .await
         .expect(201)
@@ -522,7 +522,7 @@ async fn deleting_a_message_deletes_its_files_unless_shared() {
         .post_with_files(&g.id, "a", &[&f1.id, &f2.id])
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     a.post_with_files(&l.id, "b", &[&f2.id]).await.expect(201);
     let mut w = a.events(None, None).await;
     w.hello().await;

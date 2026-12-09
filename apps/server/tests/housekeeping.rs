@@ -3,7 +3,7 @@
 use crate::common;
 
 use common::http::TestServer;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 
 #[tokio::test]
 async fn unknown_paths_under_implemented_families_are_not_found() {

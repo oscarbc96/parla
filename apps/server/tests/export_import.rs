@@ -13,9 +13,9 @@ use common::blocks::para;
 use common::convs_people::{SEC, T0, clock};
 use common::http::{Client, Opts, TestServer};
 use common::waits::{until_some_within_a_minute, wait_export};
-use parla_protocol::ErrorCode;
 use parla_server::archive::import::{ImportOptions, Report, import};
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -433,7 +433,7 @@ async fn member_export_has_own_data_only_and_is_rate_limited() {
     let _ = conv;
     bob.post_json("/v1/me/export", &json!({}))
         .await
-        .expect_error(429, parla_protocol::ErrorCode::RateLimited);
+        .expect_error(429, protocol::ErrorCode::RateLimited);
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -112,7 +112,7 @@ pub struct PatchBot {
     display_name: Option<String>,
     #[serde(default)]
     description: Option<String>,
-    #[serde(default, with = "parla_protocol::nullable")]
+    #[serde(default, with = "protocol::nullable")]
     avatar_file: Option<Option<String>>,
     /// Scopes to keep: every token of the bot loses the others at once.
     #[serde(default)]
@@ -175,7 +175,7 @@ pub async fn delete(
         .await?;
     for t in tokens {
         st.fanout
-            .close_device(&auth.org.org_id, &t.id, parla_protocol::CLOSE_TOKEN_REVOKED);
+            .close_device(&auth.org.org_id, &t.id, protocol::CLOSE_TOKEN_REVOKED);
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -300,7 +300,7 @@ pub async fn token_revoke(
     // `tokens_revoked` may be queued for the app's subscriptions.
     st.jobs.wake_org(&auth.org.org_id);
     st.fanout
-        .close_device(&auth.org.org_id, &tid, parla_protocol::CLOSE_TOKEN_REVOKED);
+        .close_device(&auth.org.org_id, &tid, protocol::CLOSE_TOKEN_REVOKED);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -322,7 +322,7 @@ pub async fn token_rotate(
         })
         .await?;
     st.fanout
-        .close_device(&auth.org.org_id, &tid, parla_protocol::CLOSE_TOKEN_REVOKED);
+        .close_device(&auth.org.org_id, &tid, protocol::CLOSE_TOKEN_REVOKED);
     let mut body = pat_json(&row);
     body["token"] = json!(token);
     Ok(Json(body))

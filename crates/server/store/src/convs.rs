@@ -3,9 +3,7 @@
 //! Every mutation runs in one write transaction and appends its events there.
 
 use crate::db::{Connection, params};
-use parla_protocol::{
-    Conversation, Group, Id, PatchConversation, PatchGroup, Policies, PostingRule,
-};
+use protocol::{Conversation, Group, Id, PatchConversation, PatchGroup, Policies, PostingRule};
 use serde_json::json;
 
 use super::Storage;
@@ -1688,7 +1686,7 @@ pub(crate) fn admin_channels(
     ws: &str,
     actor: &str,
     q: AdminChannelQuery<'_>,
-) -> Result<(Vec<parla_protocol::AdminChannel>, Option<String>)> {
+) -> Result<(Vec<protocol::AdminChannel>, Option<String>)> {
     super::admin::require_admin(conn, ws, actor)?;
     let bad = |m: &str| StoreError::InvalidRequest(m.into());
     let kind = match q.kind.unwrap_or("all") {
@@ -1770,7 +1768,7 @@ pub(crate) fn admin_channels(
         None => (0, String::new(), 0, String::new()),
     };
     let mut st = conn.prepare_cached(&sql)?;
-    let row = |r: &crate::db::Row| -> rusqlite::Result<(parla_protocol::AdminChannel, String)> {
+    let row = |r: &crate::db::Row| -> rusqlite::Result<(protocol::AdminChannel, String)> {
         let last: i64 = r.get(9)?;
         let k = if numeric {
             r.get::<_, i64>(11)?.to_string()
@@ -1778,7 +1776,7 @@ pub(crate) fn admin_channels(
             r.get::<_, String>(11)?
         };
         Ok((
-            parla_protocol::AdminChannel {
+            protocol::AdminChannel {
                 id: r.get(0)?,
                 name: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 kind: r.get(2)?,
@@ -1794,7 +1792,7 @@ pub(crate) fn admin_channels(
             k,
         ))
     };
-    let found: Vec<(parla_protocol::AdminChannel, String)> = if numeric {
+    let found: Vec<(protocol::AdminChannel, String)> = if numeric {
         st.query_map(
             params![
                 ws,
@@ -1843,7 +1841,7 @@ impl SqliteStorage {
         ws: &str,
         actor: &str,
         q: AdminChannelQuery<'_>,
-    ) -> Result<(Vec<parla_protocol::AdminChannel>, Option<String>)> {
+    ) -> Result<(Vec<protocol::AdminChannel>, Option<String>)> {
         self.read(|c| admin_channels(c, ws, actor, q))
     }
 }

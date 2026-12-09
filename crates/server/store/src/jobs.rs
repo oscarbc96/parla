@@ -7,7 +7,7 @@
 //! the job row is finished) and the second run changes nothing.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{
+use protocol::{
     Content, CreateReminder, CreateScheduled, Message, MessageRef, Micros, Page, PatchScheduled,
     PostMessage, Recurrence, Reminder, Scheduled,
 };
@@ -326,7 +326,7 @@ pub(crate) fn create_scheduled(
     let (in_content, in_text) = match (&post.content, &post.text) {
         (None, t) if !file_ids.is_empty() && t.as_deref().is_none_or(|t| t.trim().is_empty()) => (
             Some(Content {
-                blocks: vec![parla_protocol::Block::Paragraph { inlines: vec![] }],
+                blocks: vec![protocol::Block::Paragraph { inlines: vec![] }],
             }),
             None,
         ),
@@ -1470,7 +1470,7 @@ impl SqliteStorage {
     pub fn scheduled_post(
         &self,
         id: &str,
-    ) -> Result<Option<(String, String, String, parla_protocol::PostMessage)>> {
+    ) -> Result<Option<(String, String, String, protocol::PostMessage)>> {
         self.read(|c| {
             let row: Option<SchedRow> = c
                 .query_row(
@@ -1483,7 +1483,7 @@ impl SqliteStorage {
             Ok(row
                 .filter(|r| r.failure.is_none() && r.post_at <= now)
                 .map(|r| {
-                    let post = parla_protocol::PostMessage {
+                    let post = protocol::PostMessage {
                         content: r.content,
                         text: Some(r.text),
                         thread_root: r.thread_root,

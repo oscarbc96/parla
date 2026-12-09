@@ -1,8 +1,8 @@
 use crate::common;
 
 use common::*;
-use parla_protocol::{Event, HistoryQuery, PostMessage};
 use parla_server::store::{Perms, Resume, Storage, TrimPolicy};
+use protocol::{Event, HistoryQuery, PostMessage};
 
 fn kinds(f: &Fx, user: &str, after: u64) -> Vec<String> {
     f.s.events_after(&f.ws, user, after, 1000)
@@ -39,7 +39,7 @@ fn private_conversation_events_are_invisible_to_non_members() {
     let u = f.s.create_user(new_user("dave")).unwrap();
     assert_eq!(
         f.s.events_after(&f.ws, &u.id, 0, 10).unwrap_err().code(),
-        parla_protocol::ErrorCode::NotMember
+        protocol::ErrorCode::NotMember
     );
 }
 
@@ -104,7 +104,7 @@ fn deleted_content_never_appears_in_rebuilt_frames() {
         &f.alice,
         &c.id,
         m.value.ts,
-        parla_protocol::EditMessage {
+        protocol::EditMessage {
             text: Some("edited-text".into()),
             ..Default::default()
         },

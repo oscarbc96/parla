@@ -163,7 +163,7 @@ pub fn start(relay: &Arc<Relay>, cfg: &WtConfig) -> Result<std::net::SocketAddr,
                 }
                 continue;
             }
-            let from = parla_server_base::net::client_key(incoming.remote_address().ip());
+            let from = server_base::net::client_key(incoming.remote_address().ip());
             let Some(permit) = gate.enter(&from) else {
                 incoming.refuse();
                 continue;

@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{
+use protocol::{
     CreateUserGroup, Dnd, DndSchedule, Id, Member, MemberProfile, PatchProfile, PatchUserGroup,
     ProfileField, PutDnd, Status, UserGroup, WorkspaceSettings,
 };
@@ -975,11 +975,11 @@ pub(crate) fn dnd_event(
     viewer: &str,
     user: &str,
     now: u64,
-) -> Result<Option<parla_protocol::Event>> {
+) -> Result<Option<protocol::Event>> {
     if ops::workspace_role(conn, ws, user)?.is_none() {
         return Ok(None);
     }
-    Ok(Some(parla_protocol::Event::DndChanged {
+    Ok(Some(protocol::Event::DndChanged {
         user: user.to_owned(),
         dnd: dnd_of(conn, user, now, viewer == user)?,
     }))

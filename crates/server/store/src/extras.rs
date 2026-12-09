@@ -3,7 +3,7 @@
 //! hooks; the frame builder hands unknown event kinds here.
 
 use crate::db::Connection;
-use parla_protocol::Event;
+use protocol::Event;
 
 use super::error::Result;
 use super::ops::Tx;

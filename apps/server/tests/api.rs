@@ -1,10 +1,10 @@
 //! HTTP API black-box tests: a real server on 127.0.0.1:0, spoken to over
-//! HTTP with `parla_protocol` types.
+//! HTTP with `protocol` types.
 
 use crate::common;
 
 use common::http::{Opts, TestServer};
-use parla_protocol::{
+use protocol::{
     ConversationKind, Discovery, ErrorCode, HistoryPage, Message, MessageKind, Page, Session,
 };
 use serde_json::{Value, json};
@@ -360,7 +360,7 @@ async fn create_browse_join_leave() {
             .iter()
             .any(|c| c.name.as_deref() == Some("general"))
     );
-    let joined: parla_protocol::Conversation = b
+    let joined: protocol::Conversation = b
         .post_json(
             &b.wpath(&format!("/conversations/{}/join", ch.id)),
             &json!({}),
@@ -396,7 +396,7 @@ async fn direct_conversation_opens_or_returns() {
     let srv = TestServer::start().await;
     let c = srv.client("carol").await;
     let b = srv.client("bob").await;
-    let d1: parla_protocol::Conversation = c
+    let d1: protocol::Conversation = c
         .post_json(
             &c.wpath("/conversations/direct"),
             &json!({"user_ids": [b.user_id]}),
@@ -406,7 +406,7 @@ async fn direct_conversation_opens_or_returns() {
         .typed();
     assert_eq!(d1.kind, ConversationKind::Direct);
     assert_eq!(d1.peer.as_deref(), Some(b.user_id.as_str()));
-    let d2: parla_protocol::Conversation = b
+    let d2: protocol::Conversation = b
         .post_json(
             &b.wpath("/conversations/direct"),
             &json!({"user_ids": [c.user_id]}),
@@ -418,7 +418,7 @@ async fn direct_conversation_opens_or_returns() {
     c.post(&d1.id, "psst").await;
     assert_eq!(b.history(&d1.id, "").await.messages[0].text, "psst");
     // Nobody else means a conversation with yourself (notes to self).
-    let own: parla_protocol::Conversation = c
+    let own: protocol::Conversation = c
         .post_json(&c.wpath("/conversations/direct"), &json!({"user_ids": []}))
         .await
         .expect(200)
@@ -583,7 +583,7 @@ async fn read_scope_cannot_write() {
 async fn page_envelope_for_lists() {
     let srv = TestServer::start().await;
     let a = srv.client("alice").await;
-    let p: Page<parla_protocol::Conversation> =
+    let p: Page<protocol::Conversation> =
         a.get(&a.wpath("/conversations")).await.expect(200).typed();
     assert!(p.items.len() >= 3);
     let _: Value = a.get(&a.wpath("/conversations")).await.json();

@@ -7,14 +7,14 @@
 // features the dependency graph unifies; boxing it everywhere buys nothing.
 #![allow(clippy::result_large_err)]
 
-pub use parla_server_base::blob;
+pub use server_base::blob;
 pub mod archive;
 pub mod auth;
 pub mod automation;
 pub mod channel_json;
 pub mod cli;
 pub mod config;
-pub use parla_server_store::crypt;
+pub use server_store::crypt;
 pub mod e2ee;
 pub mod extract;
 pub mod features;
@@ -30,11 +30,11 @@ pub mod orgs;
 pub mod previews;
 pub mod push;
 pub mod ratelimit;
-pub use parla_server_realtime as realtime;
+pub use server_realtime as realtime;
 pub mod seams;
 pub mod services;
 pub mod state;
-pub use parla_server_store as store;
+pub use server_store as store;
 pub mod web_client;
 mod web_client_names;
 pub mod webinars;
@@ -44,7 +44,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use axum::Router;
-use parla_protocol::CLOSE_GOING_AWAY;
+use protocol::CLOSE_GOING_AWAY;
 use tokio::net::TcpListener;
 
 pub use config::Config;

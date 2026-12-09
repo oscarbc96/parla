@@ -13,7 +13,7 @@ use common::files_search::png;
 use common::http::{Client, Resp, TestServer};
 use common::waits::sleep_ms;
 use common::wf::{run_watched, wf_make, wf_publish};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

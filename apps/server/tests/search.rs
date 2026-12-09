@@ -4,11 +4,11 @@
 use crate::common;
 
 use common::http::{TestServer, rich, text_inline};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 fn enc(s: &str) -> String {
-    parla_protocol::encode_component(s)
+    protocol::encode_component(s)
 }
 
 #[tokio::test]
@@ -194,13 +194,13 @@ async fn filters_one_by_one_and_combined() {
         )
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     let f = a.upload("report.txt", "text/plain", b"data".to_vec()).await;
     let with_file = a
         .post_with_files(&g.id, "report five", &[&f.id])
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     a.react(&g.id, m2.ts, ":+1:").await.expect(204);
     let reply = b.reply(&g.id, m1.ts, "report six").await;
 
@@ -384,7 +384,7 @@ async fn file_search_and_conversation_search() {
         .post_with_files(&g.id, "", &[&f1.id])
         .await
         .expect(201)
-        .typed::<parla_protocol::Message>();
+        .typed::<protocol::Message>();
     a.post_with_files(&l.id, "plan", &[&f2.id])
         .await
         .expect(201);
@@ -404,7 +404,7 @@ async fn file_search_and_conversation_search() {
     assert!(a.search_files("q=budget").await.items.is_empty());
 
     // Conversations: name and topic, only visible ones.
-    let names = |p: parla_protocol::Page<parla_protocol::Conversation>| -> Vec<String> {
+    let names = |p: protocol::Page<protocol::Conversation>| -> Vec<String> {
         p.items.into_iter().filter_map(|c| c.name).collect()
     };
     let r = a

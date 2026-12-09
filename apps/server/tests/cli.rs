@@ -524,7 +524,7 @@ async fn backup_while_serving_then_restore_keeps_messages_and_files() {
     let g = a.conversation("general").await;
     let m = a.post(&g.id, "remember this message").await;
     let body = b"file bytes that must survive".to_vec();
-    let t: parla_protocol::UploadTicket = a
+    let t: protocol::UploadTicket = a
         .create_file_resp("keep.txt", "text/plain", body.len(), None)
         .await
         .expect(201)

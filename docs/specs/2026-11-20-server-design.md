@@ -109,7 +109,7 @@ the client's build or licence audit).
 
 Owner rule (2026-11-27): the server depends on nothing under `crates/`,
 tests included. The one crate both sides share is the protocol crate
-(`parla_protocol`), which moves out of `crates/providers/native/` to a
+(`protocol`), which moves out of `crates/providers/native/` to a
 neutral top-level folder; the end-to-end tests that drive the client's
 `native` provider against a running server move to the client side. Done
 (plan, stage G1).
@@ -134,7 +134,7 @@ neutral top-level folder; the end-to-end tests that drive the client's
 
 - **Crates:** `server/core` (`parla_server`: library and binary) and
   `crates/server/ext` (`parla_server_ext`: the traits of §11, depending on
-  `parla_protocol` and, for the route and byte-stream types in their
+  `protocol` and, for the route and byte-stream types in their
   signatures, `axum`, `futures-util` and `tokio` (sync only); no storage
   engine). `core` depends on `ext`; implementations elsewhere depend on both.
 - **Runtime:** one Tokio runtime sized to the machine; blocking storage
@@ -1261,7 +1261,7 @@ targets yet:
 
 ## 13. Client changes
 
-- Provider `native` under `crates/providers/native/`: `parla_protocol` (wire
+- Provider `native` under `crates/providers/native/`: `protocol` (wire
   types; named with the `parla_` prefix because it is a published interface
   like the plugin API, an exception to `<codename>_*`) and `native`
   (`ChatProvider`, `ProviderFactory`). Registered in `parla` with one line.

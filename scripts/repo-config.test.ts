@@ -584,8 +584,8 @@ describe("web build (wasm32-unknown-unknown)", () => {
   const mise = Bun.TOML.parse(read("mise.toml")) as any;
   const task = { run: read("mise-tasks/web/check").replace(/^\s*#.*$/gm, "") }; // a file task, comments dropped
   const crates = [
-    "parla_protocol",
-    "parla_call_crypto",
+    "protocol",
+    "call_crypto",
     "domain",
     "store",
     "store_indexeddb",

@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::extract::ws::Utf8Bytes;
-use parla_protocol::{CLOSE_GOING_AWAY, CLOSE_SLOW_CONSUMER, DurableEvent, Event, Id, ServerFrame};
+use protocol::{CLOSE_GOING_AWAY, CLOSE_SLOW_CONSUMER, DurableEvent, Event, Id, ServerFrame};
 use tokio::sync::{mpsc, watch};
 
 use crate::CallRosters;
 use crate::bus::{BusMessage, WsKey};
-use parla_server_store::{Audience, EventRow, LiveUsers, Storage};
+use server_store::{Audience, EventRow, LiveUsers, Storage};
 
 /// One queued frame. `seq` is set for durable events (the socket skips what it
 /// already sent).
@@ -330,7 +330,7 @@ impl Fanout {
     }
 
     /// Sends an ephemeral event to one socket.
-    pub fn send_to(&self, key: &WsKey, socket: u64, event: &parla_protocol::Ephemeral) {
+    pub fn send_to(&self, key: &WsKey, socket: u64, event: &protocol::Ephemeral) {
         let Some(frame) = to_frame(&ServerFrame::Ephemeral(event.clone())) else {
             return;
         };
@@ -341,7 +341,7 @@ impl Fanout {
                 match s.offer(Outbound { seq: None, frame }) {
                     Ok(()) => {}
                     Err(mpsc::error::TrySendError::Full(_)) => {
-                        parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
+                        server_base::ops::metrics::SLOW_CONSUMER_CUTS
                             .fetch_add(1, Ordering::Relaxed);
                         let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                         dead = Some(s.id);
@@ -357,12 +357,7 @@ impl Fanout {
 
     /// Sends an ephemeral event to the sockets of the named devices (a call's
     /// MLS group, design D 6.2). A device with no socket skips it.
-    pub fn send_to_devices(
-        &self,
-        key: &WsKey,
-        devices: &[(Id, Id)],
-        event: &parla_protocol::Ephemeral,
-    ) {
+    pub fn send_to_devices(&self, key: &WsKey, devices: &[(Id, Id)], event: &protocol::Ephemeral) {
         let Some(frame) = to_frame(&ServerFrame::Ephemeral(event.clone())) else {
             return;
         };
@@ -386,8 +381,7 @@ impl Fanout {
             }) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
-                    parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
-                        .fetch_add(1, Ordering::Relaxed);
+                    server_base::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
                     let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                     dead.push(s.id);
                 }
@@ -402,12 +396,10 @@ impl Fanout {
     /// Sends a presence frame to every socket of the organisation that
     /// subscribed to `user`.
     pub fn deliver_presence(&self, org: &str, user: &str, active: bool) {
-        let Some(frame) = to_frame(&ServerFrame::Ephemeral(
-            parla_protocol::Ephemeral::Presence {
-                user: user.to_owned(),
-                active,
-            },
-        )) else {
+        let Some(frame) = to_frame(&ServerFrame::Ephemeral(protocol::Ephemeral::Presence {
+            user: user.to_owned(),
+            active,
+        })) else {
             return;
         };
         let hubs: Vec<Arc<Hub>> = lock(&self.hubs)
@@ -429,7 +421,7 @@ impl Fanout {
                 }) {
                     Ok(()) => {}
                     Err(mpsc::error::TrySendError::Full(_)) => {
-                        parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
+                        server_base::ops::metrics::SLOW_CONSUMER_CUTS
                             .fetch_add(1, Ordering::Relaxed);
                         let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                         dead.push(s.id);
@@ -648,7 +640,7 @@ fn has_reactions(frame: &ServerFrame) -> bool {
             || message.forwarded.is_some()
             // A poll block carries the viewer's own votes.
             || message.content.as_ref().is_some_and(|c| c.blocks.iter().any(
-                |b| matches!(b, parla_protocol::Block::Unknown(v) if v["type"] == "poll")))
+                |b| matches!(b, protocol::Block::Unknown(v) if v["type"] == "poll")))
     )
 }
 
@@ -771,7 +763,7 @@ impl Hub {
             .iter()
             .any(|s| s.expiring.load(Ordering::Relaxed))
         {
-            parla_server_store::sql(&*self.storage)
+            server_store::sql(&*self.storage)
                 .expired_members(&self.ws)
                 .ok()
         } else {
@@ -782,15 +774,13 @@ impl Hub {
                 && expired.as_ref().is_none_or(|e| e.contains(&s.user))
         };
         for s in inner.sockets.iter().filter(|s| is_expired(s)) {
-            let _ = s.close.send(Some(parla_protocol::CLOSE_TOKEN_REVOKED));
+            let _ = s.close.send(Some(protocol::CLOSE_TOKEN_REVOKED));
         }
         inner.sockets.retain(|s| !is_expired(s));
         // Frames that differ per viewer: guests see member changes only in
         // their scope; saved messages carry the viewer's own flag.
         let guests: Option<HashSet<Id>> = if row.kind == "member_updated" {
-            parla_server_store::sql(&*self.storage)
-                .guest_users(&self.ws)
-                .ok()
+            server_store::sql(&*self.storage).guest_users(&self.ws).ok()
         } else {
             Some(HashSet::new())
         };
@@ -800,7 +790,7 @@ impl Hub {
                 &row.conversation,
                 row.payload.get("ts").and_then(|t| t.as_u64()),
             ) {
-                (Some(c), Some(ts)) => parla_server_store::sql(&*self.storage)
+                (Some(c), Some(ts)) => server_store::sql(&*self.storage)
                     .message_saved_by_anyone(c, ts)
                     .unwrap_or(true),
                 _ => true,
@@ -808,7 +798,7 @@ impl Hub {
         let wanted = |s: &Socket| {
             s.scope
                 .as_deref()
-                .is_none_or(|sc| parla_server_base::auth::scopes::hears(sc, &row.kind))
+                .is_none_or(|sc| server_base::auth::scopes::hears(sc, &row.kind))
                 && match &row.audience {
                     Audience::Workspace => true,
                     Audience::User(u) => &s.user == u,
@@ -885,8 +875,7 @@ impl Hub {
             }) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
-                    parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
-                        .fetch_add(1, Ordering::Relaxed);
+                    server_base::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
                     let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                     dead.push(s.id);
                 }
@@ -902,7 +891,7 @@ impl Hub {
         &self,
         audience: &[Id],
         exclude: Option<&Id>,
-        event: &parla_protocol::Ephemeral,
+        event: &protocol::Ephemeral,
     ) {
         let Some(frame) = to_frame(&ServerFrame::Ephemeral(event.clone())) else {
             return;
@@ -920,8 +909,7 @@ impl Hub {
             }) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
-                    parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
-                        .fetch_add(1, Ordering::Relaxed);
+                    server_base::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
                     let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                     dead.push(s.id);
                 }

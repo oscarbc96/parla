@@ -7,10 +7,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use common::http::Client;
-use parla_protocol::Inline;
 use parla_server::channel_json::{self, Limits};
 use parla_server::store::{NewUser, OpenOptions, SqliteStorage, Storage};
 use parla_server::{AppState, Config};
+use protocol::Inline;
 use serde_json::{Value, json};
 
 /// Opens the organisation database of `cfg` on the configured back end.
@@ -210,7 +210,7 @@ async fn imports_history_and_compares_over_http() {
     assert!(
         page.messages
             .iter()
-            .any(|m| m.kind != parla_protocol::MessageKind::User),
+            .any(|m| m.kind != protocol::MessageKind::User),
         "system note"
     );
     let replies = c.thread(&general.id, 1_704_153_600_000_100).await;
@@ -453,8 +453,7 @@ async fn inline_conversion_is_visible_in_stored_content() {
         .iter()
         .find(|m| m.ts == 1_704_153_600_000_100)
         .unwrap();
-    let parla_protocol::Block::Paragraph { inlines } = &root.content.as_ref().unwrap().blocks[0]
-    else {
+    let protocol::Block::Paragraph { inlines } = &root.content.as_ref().unwrap().blocks[0] else {
         panic!()
     };
     assert!(inlines.iter().any(|i| matches!(i, Inline::Link { .. })));

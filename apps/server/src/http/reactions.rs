@@ -10,7 +10,7 @@ use super::extract::{Authed, P, Q};
 use crate::state::AppState;
 use crate::store::sql;
 use axum::Json;
-use parla_protocol::{Page, Reactor};
+use protocol::{Page, Reactor};
 
 #[derive(serde::Deserialize, Default)]
 pub struct ReactorParams {

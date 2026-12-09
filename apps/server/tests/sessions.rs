@@ -9,8 +9,8 @@ use common::auth::*;
 use common::convs_people::{SEC, clock, clock as b34_clock};
 use common::env_of;
 use common::http::TestServer;
-use parla_protocol::ErrorCode;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 
 async fn alice_server() -> TestServer {

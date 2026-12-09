@@ -36,8 +36,8 @@
 
 // Pieces that live below the store, reachable under the paths the store used
 // before they moved.
-use parla_server_base::{archive, auth, blob, lang};
-use parla_server_extract as extract;
+use server_base::{archive, auth, blob, lang};
+use server_extract as extract;
 
 pub mod crypt;
 pub mod policy;
@@ -113,7 +113,7 @@ mod ws_delete;
 
 use std::sync::Arc;
 
-use parla_protocol::{
+use protocol::{
     AroundPage, Bootstrap, Conversation, ConversationPrefs, CountsEntry, CreateConversation,
     DurableEvent, EditMessage, Group, HistoryPage, HistoryQuery, Id, Member, Message, Micros, Page,
     PostMessage, ThreadInboxItem, ThreadQuery, WorkspaceInfo,

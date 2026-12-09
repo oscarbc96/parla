@@ -11,7 +11,7 @@ use common::db::{sql_exec, sql_text};
 use common::feat::of_json;
 use common::http::{TestServer, text_inline, user_inline};
 use common::waits::until_items;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::json;
 
 #[tokio::test]

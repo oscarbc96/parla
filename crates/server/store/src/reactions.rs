@@ -1,7 +1,7 @@
 //! Reactions (P§8.3): one row per `(message, emoji, user)`.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Micros, Page, Reaction, Reactor};
+use protocol::{Micros, Page, Reaction, Reactor};
 use serde_json::json;
 
 use super::error::{Result, StoreError};

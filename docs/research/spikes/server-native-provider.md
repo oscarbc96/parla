@@ -5,7 +5,7 @@ server through the existing `ChatProvider` seam, with no change to core crates.
 
 ## What was built
 
-- `protocol/` (`parla_protocol`, `Apache-2.0 OR MIT`):
+- `protocol/` (`protocol`, `Apache-2.0 OR MIT`):
   wire types only (discovery, bootstrap, messages, requests, events, frames,
   errors), with serde tests that pin the JSON shape.
 - `server/` (own cargo workspace, own `Cargo.lock` and `deny.toml`, excluded from

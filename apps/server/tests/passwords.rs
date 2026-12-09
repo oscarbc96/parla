@@ -6,9 +6,9 @@ use crate::common;
 use common::accounts::PW;
 use common::auth::*;
 use common::http::TestServer;
-use parla_protocol::ErrorCode;
 use parla_server::auth::{ArgonParams, CapturingMailer, Throttle, ThrottleConfig};
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::sync::Arc;
 

@@ -123,7 +123,7 @@ pub fn flow() -> Flow {
 /// The named scopes as the server stores them (fixed order).
 pub fn ex(old: &[&str]) -> Value {
     let v: Vec<String> = old.iter().map(|s| (*s).to_owned()).collect();
-    json!(parla_protocol::scopes::expand(&v).unwrap())
+    json!(protocol::scopes::expand(&v).unwrap())
 }
 
 pub fn device(token: &str) -> Value {

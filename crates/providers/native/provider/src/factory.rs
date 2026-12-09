@@ -7,7 +7,7 @@ use domain::{
     ChatProvider, ContentEncoder, ContentParser, ExtCodec, ProviderError, ProviderFactory,
 };
 use futures::future::BoxFuture;
-use parla_protocol as p;
+use protocol as p;
 use settings::{ProviderId, WorkspaceKey};
 
 #[cfg(feature = "desktop")]

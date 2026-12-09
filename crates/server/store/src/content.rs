@@ -1,6 +1,6 @@
 //! Validation and plain-text form of rich text (P§8.7).
 
-use parla_protocol::{Block, Content, Inline, ListItem};
+use protocol::{Block, Content, Inline, ListItem};
 
 use super::error::{Result, StoreError};
 use super::types::StoreLimits;
@@ -140,12 +140,12 @@ pub(crate) fn validate_control(
             None | Some(serde_json::Value::Null) => true,
             Some(n) => n
                 .as_u64()
-                .is_some_and(|n| (1..=parla_protocol::views::MAX_MIN_LENGTH).contains(&n)),
+                .is_some_and(|n| (1..=protocol::views::MAX_MIN_LENGTH).contains(&n)),
         };
         if !ok {
             return Err(bad(&format!(
                 "options_query.min_length is 1 to {}",
-                parla_protocol::views::MAX_MIN_LENGTH
+                protocol::views::MAX_MIN_LENGTH
             )));
         }
     }

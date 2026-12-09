@@ -10,7 +10,7 @@
 
 use crate::db::Value;
 use crate::db::{Connection, params_from_iter};
-use parla_protocol::{Conversation, FileHit, MessageHit, Micros, Page, SearchQuery, SearchSort};
+use protocol::{Conversation, FileHit, MessageHit, Micros, Page, SearchQuery, SearchSort};
 
 use super::Storage;
 use super::error::{Result, StoreError};

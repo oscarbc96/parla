@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use futures_util::StreamExt;
-use parla_protocol::{CreateFile, ErrorCode, File, UploadTarget, UploadTicket};
+use protocol::{CreateFile, ErrorCode, File, UploadTarget, UploadTicket};
 use serde::Deserialize;
 
 use super::discovery::workspace_role;
@@ -228,7 +228,7 @@ pub async fn patch(
     State(st): State<Arc<AppState>>,
     auth: Authed,
     P((w, f)): P<(String, String)>,
-    Bd(req): Bd<parla_protocol::PatchFile>,
+    Bd(req): Bd<protocol::PatchFile>,
 ) -> ApiResult<Json<File>> {
     auth.require_write()?;
     let Some(title) = req.title else {

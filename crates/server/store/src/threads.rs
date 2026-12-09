@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Page, ThreadInboxItem};
+use protocol::{Page, ThreadInboxItem};
 use serde_json::json;
 
 use super::error::{Result, StoreError};

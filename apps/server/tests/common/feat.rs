@@ -3,7 +3,7 @@
 #![allow(dead_code, clippy::missing_panics_doc)]
 
 use hmac::{Hmac, KeyInit, Mac};
-use parla_protocol::DurableEvent;
+use protocol::DurableEvent;
 use serde_json::{Value, json};
 use sha2::Sha256;
 

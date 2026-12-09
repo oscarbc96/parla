@@ -13,7 +13,7 @@ use common::http::{Client, Events, TestServer};
 use common::kept::texts;
 use common::waits::{next_frame, none_of, until_some};
 use common::wf::{make, manual};
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

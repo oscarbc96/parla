@@ -36,7 +36,7 @@ name = "custom"
 path = "examples/custom.rs"
 
 # The member device of `mise run server:guest-page-smoke` (an MLS client on the
-# dev-dependency `parla_call_crypto`); development tooling, never shipped.
+# dev-dependency `call_crypto`); development tooling, never shipped.
 [[example]]
 name = "smoke_member"
 path = "examples/smoke_member.rs"
@@ -52,13 +52,13 @@ version = "0.0.0"
 edition = "2024"
 
 [workspace.dependencies]
-parla_protocol = { path = "../../crates/core/protocol" }
-parla_server_base = { path = "../../crates/server/base" }
-parla_server_store = { path = "../../crates/server/store" }
-parla_server_realtime = { path = "../../crates/server/realtime" }
-parla_server_media = { path = "../../crates/server/media" }
+protocol = { path = "../../crates/core/protocol" }
+server_base = { path = "../../crates/server/base" }
+server_store = { path = "../../crates/server/store" }
+server_realtime = { path = "../../crates/server/realtime" }
+server_media = { path = "../../crates/server/media" }
 parla_server_ext = { path = "../../crates/server/ext" }
-parla_server_extract = { path = "../../crates/server/extract" }
+server_extract = { path = "../../crates/server/extract" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
@@ -79,13 +79,13 @@ codegen-units = 16
 lto = false
 
 [dependencies]
-parla_protocol.workspace = true
-parla_server_base.workspace = true
-parla_server_store.workspace = true
-parla_server_realtime.workspace = true
-parla_server_media.workspace = true
+protocol.workspace = true
+server_base.workspace = true
+server_store.workspace = true
+server_realtime.workspace = true
+server_media.workspace = true
 parla_server_ext.workspace = true
-parla_server_extract.workspace = true
+server_extract.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "process"] }
@@ -135,7 +135,7 @@ lopdf = { version = "0.47", default-features = false }
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tempfile = "3"
-parla_conformance = { path = "../../crates/server/conformance" }
+server_conformance = { path = "../../crates/server/conformance" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "form"] }
 tokio-tungstenite = "0.30"
@@ -144,4 +144,4 @@ futures = "0.3"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 # Real MLS output (openmls through the clients' own crate) for the E2EE parser and
 # route tests. A dev-dependency only: the server itself has no MLS library (D 6.5).
-parla_call_crypto = { path = "../../crates/core/call_crypto" }
+call_crypto = { path = "../../crates/core/call_crypto" }

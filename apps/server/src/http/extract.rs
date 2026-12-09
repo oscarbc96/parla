@@ -7,8 +7,8 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::{header, request::Parts};
-use parla_protocol::ErrorCode;
 use parla_server_ext::{AuthError, OrgContext, Principal};
+use protocol::ErrorCode;
 use serde::de::DeserializeOwned;
 
 use super::error::{ApiError, ApiResult};

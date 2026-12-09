@@ -5,7 +5,7 @@ use native_call_member::{
     CommitsAfter, Failure, Input, JOIN_TIMEOUT, MAX_BUFFERED, MAX_PENDING, Phase,
 };
 
-use parla_call_crypto::{DeviceKey, Identity, PendingJoin};
+use call_crypto::{DeviceKey, Identity, PendingJoin};
 
 use crate::support::*;
 
@@ -284,7 +284,7 @@ fn a_removed_member_can_retry_and_a_changed_roster_key_is_reported() {
     assert_eq!(hub.members[1].state.phase(), Phase::Active);
     assert_eq!(hub.assert_keys_match(), 2);
     // Bob registers another key: his old leaf goes and Alice says so.
-    let new_key = parla_call_crypto::DeviceKey::generate().unwrap();
+    let new_key = call_crypto::DeviceKey::generate().unwrap();
     hub.roster[1].identity_key = Some(new_key.public_key().to_vec());
     hub.push_roster();
     hub.settle();

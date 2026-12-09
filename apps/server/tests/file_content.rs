@@ -11,10 +11,10 @@ use common::convs_people::{T0, clock, events_of, has, quiet, retry_unavailable};
 use common::files_search::{jpeg_with_orientation, png};
 use common::http::{Client, Opts, TestServer};
 use common::waits::{until_holds, until_holds_within_a_minute};
-use parla_protocol::{ErrorCode, File, Message, UploadTicket};
 use parla_server::extract::job::{TestHook, set_test_hook};
 use parla_server::extract::{Limits, Skip, extract, extract_with, precheck_pdf};
 use parla_server::store::sql;
+use protocol::{ErrorCode, File, Message, UploadTicket};
 use serde_json::{Value, json};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -1826,7 +1826,7 @@ async fn switching_content_search_off_updates_the_carrying_messages() {
             b"a long enough note about tapirs".to_vec(),
         )
         .await;
-    let posted: parla_protocol::Message = a
+    let posted: protocol::Message = a
         .post_with_files(&general, "", &[&f.id])
         .await
         .expect(201)
@@ -1849,7 +1849,7 @@ async fn switching_content_search_off_updates_the_carrying_messages() {
     let updated: Vec<_> = evs
         .iter()
         .filter(|e| {
-            matches!(&e.event, parla_protocol::Event::MessageUpdated { message } if message.ts == posted.ts)
+            matches!(&e.event, protocol::Event::MessageUpdated { message } if message.ts == posted.ts)
         })
         .collect();
     assert_eq!(updated.len(), 1, "{evs:?}");

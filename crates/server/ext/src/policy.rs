@@ -1,6 +1,6 @@
 //! The `PolicyProvider` seam (spec 11).
 
-use parla_protocol::Policies;
+use protocol::Policies;
 
 /// Who is acting, in which workspace.
 #[derive(Clone, Copy, Debug)]

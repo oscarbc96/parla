@@ -11,8 +11,8 @@ use common::blocks::meta;
 use common::convs_people::of;
 use common::http::{Client, Resp, broadcast_inline, rich};
 use common::waits::sleep_ms;
-use parla_protocol::{ErrorCode, Event, Message, MessageKind};
 use parla_server::ratelimit::Tier;
+use protocol::{ErrorCode, Event, Message, MessageKind};
 use serde_json::{Value, json};
 
 async fn hook(c: &Client, conv: &str, name: &str) -> (String, String, Value) {
@@ -351,7 +351,7 @@ async fn avatar_must_be_an_uploaded_file_of_the_creator() {
     .await
     .expect_error(400, ErrorCode::InvalidRequest);
     let png = common::files_search::png(8, 8);
-    let t: parla_protocol::UploadTicket = a
+    let t: protocol::UploadTicket = a
         .create_file_resp("hook.png", "image/png", png.len(), None)
         .await
         .expect(201)

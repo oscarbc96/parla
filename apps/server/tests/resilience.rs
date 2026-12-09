@@ -15,12 +15,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::http::{Opts, TestServer};
-use parla_conformance::ctx::{Ctx, Got, Sock, ts_of};
-use parla_conformance::{Fail, Settings};
 use parla_server::store::ManualClock;
 use parla_server::{AppState, Config};
 use proptest::prelude::*;
 use serde_json::{Value, json};
+use server_conformance::ctx::{Ctx, Got, Sock, ts_of};
+use server_conformance::{Fail, Settings};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;

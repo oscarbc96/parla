@@ -1,6 +1,6 @@
 //! Storage errors, mapped onto protocol error codes (P§6.4).
 
-use parla_protocol::{ErrorBody, ErrorCode};
+use protocol::{ErrorBody, ErrorCode};
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
@@ -102,8 +102,7 @@ impl From<rusqlite::Error> for StoreError {
             e.sqlite_error_code(),
             Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
         ) {
-            parla_server_base::ops::metrics::DB_BUSY
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            server_base::ops::metrics::DB_BUSY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         Self::Internal(format!("database: {e}"))
     }

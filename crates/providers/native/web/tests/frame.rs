@@ -41,8 +41,8 @@ fn the_keepalive_is_the_protocols_ping_as_a_text_frame() {
     // The browser has no ping frame: the server answers this one with a text
     // `pong`, which is what keeps a quiet channel from being dropped.
     let f = native_web::ping_frame();
-    let parsed: parla_protocol::ClientFrame = serde_json::from_str(&f).unwrap();
-    assert_eq!(parsed, parla_protocol::ClientFrame::Ping {});
+    let parsed: protocol::ClientFrame = serde_json::from_str(&f).unwrap();
+    assert_eq!(parsed, protocol::ClientFrame::Ping {});
 }
 
 #[test]

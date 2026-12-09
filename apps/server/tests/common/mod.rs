@@ -14,10 +14,10 @@ pub mod site;
 pub mod smtp;
 pub mod waits;
 pub mod wf;
-use parla_protocol::{
+use parla_server::store::{ManualClock, NewUser, OpenOptions, SqliteStorage, Storage};
+use protocol::{
     Conversation, ConversationKind, CreateConversation, ErrorBody, Message, PostMessage,
 };
-use parla_server::store::{ManualClock, NewUser, OpenOptions, SqliteStorage, Storage};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -118,7 +118,7 @@ pub mod kept;
 /// Named scope sets the tests grant (each a plain list of named scopes).
 pub mod sc {
     /// Every `*_read` scope except the one that shows email addresses.
-    pub const READS: &[&str] = &parla_protocol::scopes::READ_SET;
+    pub const READS: &[&str] = &protocol::scopes::READ_SET;
     /// The writes that change no files and no user groups.
     pub const WRITES: &[&str] = &[
         "channels_manage",
@@ -158,10 +158,8 @@ emoji_write profile_write";
 
     /// [`of`] as owned strings, in the order the server stores them.
     pub fn owned(sets: &[&[&'static str]]) -> Vec<String> {
-        parla_protocol::scopes::expand(
-            &of(sets).iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(),
-        )
-        .expect("named scopes")
+        protocol::scopes::expand(&of(sets).iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+            .expect("named scopes")
     }
 
     /// [`of`] as one space separated string (an OAuth `scope`).

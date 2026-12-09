@@ -7,7 +7,7 @@ use common::accounts::PW;
 use common::auth::*;
 use common::convs_people::types;
 use common::http::rich;
-use parla_protocol::ErrorCode;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 
 #[tokio::test]

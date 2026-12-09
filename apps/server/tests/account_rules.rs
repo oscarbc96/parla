@@ -19,8 +19,8 @@ use common::http::{Client, Got, Opts, TestServer};
 use common::smtp::{FakeSmtp, mail_cfg};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use parla_protocol::ErrorCode;
 use parla_server::store::{NewUser, sql};
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -2145,7 +2145,7 @@ async fn the_grant_event_of_a_write_that_ends_access_arrives_before_the_close() 
             }
             Got::Ping => {}
             Got::Close(code) => {
-                assert_eq!(code, Some(parla_protocol::CLOSE_TOKEN_REVOKED));
+                assert_eq!(code, Some(protocol::CLOSE_TOKEN_REVOKED));
                 break;
             }
             other => panic!("expected a close, got {other:?}"),

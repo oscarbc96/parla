@@ -14,8 +14,8 @@ use common::db::sql_one;
 use common::files_search::png;
 use common::http::{Client, TestServer};
 use common::waits::until_some;
-use parla_protocol::ErrorCode;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -62,7 +62,7 @@ async fn an_admin_creates_a_bot_that_is_a_member_with_is_bot() {
         &json!({ "handle": "deploybot", "display_name": "x" }),
     )
     .await
-    .expect_error(409, parla_protocol::ErrorCode::Conflict);
+    .expect_error(409, protocol::ErrorCode::Conflict);
     // Handles follow the user rules.
     a.wpost(
         "/bots",

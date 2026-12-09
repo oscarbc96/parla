@@ -11,7 +11,7 @@ use domain::{
 };
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
-use parla_protocol as p;
+use protocol as p;
 use settings::WorkspaceKey;
 
 use crate::api::Api;
@@ -261,7 +261,7 @@ impl NativeProvider {
             .keys
             .load_or_create(&self.calls.device_id)
             .await?;
-        let public = parla_call_crypto::DeviceKey::from_private_bytes(&seed)
+        let public = call_crypto::DeviceKey::from_private_bytes(&seed)
             .map_err(|e| ProviderError::Other(e.to_string()))?
             .public_key();
         let body = serde_json::json!({ "public_key": crate::e2ee::b64(&public) });

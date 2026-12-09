@@ -9,9 +9,9 @@ use common::adm::{pat_client, uid};
 use common::auth::*;
 use common::convs_people::{SEC, clock};
 use common::http::{Client, TestServer};
-use parla_protocol::ErrorCode;
 use parla_server::auth::CapturingMailer;
 use parla_server::store::{NewUser, sql};
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::sync::Arc;
 

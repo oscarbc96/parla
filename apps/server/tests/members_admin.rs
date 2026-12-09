@@ -7,8 +7,8 @@ use common::adm::*;
 use common::auth::*;
 use common::convs_people::{SEC, T0, of, types};
 use common::waits::until_some_within_a_minute;
-use parla_protocol::{ErrorCode, Event};
 use parla_server::store::sql;
+use protocol::{ErrorCode, Event};
 use serde_json::{Value, json};
 
 fn ids(v: &Value) -> Vec<String> {
@@ -230,7 +230,7 @@ async fn removing_a_member_closes_their_socket_and_hides_the_workspace() {
     b.get(&b.wpath(&format!("/conversations/{}/messages", general.id)))
         .await
         .expect_error(404, ErrorCode::NotFound);
-    let s: parla_protocol::Session = b.get("/v1/session").await.expect(200).typed();
+    let s: protocol::Session = b.get("/v1/session").await.expect(200).typed();
     assert!(s.workspaces.is_empty());
     assert!(!a.members_of(&general.id).await.contains(&bob));
     let list = a.get(&a.wpath("/admin/members")).await.json();

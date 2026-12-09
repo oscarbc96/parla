@@ -16,7 +16,7 @@ use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
-use parla_protocol as p;
+use protocol as p;
 use settings::WorkspaceKey;
 use sign_in_api::RefreshStep;
 use sign_in_api::{

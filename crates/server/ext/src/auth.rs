@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use parla_protocol::Id;
+use protocol::Id;
 
 use crate::{BoxFuture, OrgContext};
 

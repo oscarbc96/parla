@@ -2,7 +2,7 @@
 //! that decides whether a message notifies a user on a device class.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::DndSchedule;
+use protocol::DndSchedule;
 use serde_json::{Value, json};
 
 use super::dnd::{compute_dnd, valid_tz, validate_schedule};

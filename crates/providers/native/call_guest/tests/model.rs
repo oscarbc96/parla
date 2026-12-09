@@ -1,14 +1,14 @@
 //! The join page's logic on the host: the guest flow as a state machine, the
 //! addresses it talks to, the support check and the strings.
 
+use call_crypto::SUITE_NAME;
 use native_call_guest::model::{
     Attempt, Effect, Event, Model, NameError, Outcome, Phase, Protection, Refusal, Transport,
     check_name, entry_url, label, parse_frame, parse_place, plan, refusal, socket_url, with_ticket,
 };
 use native_call_guest::strings::Text;
 use native_call_guest::support::{Missing, Support, verdict};
-use parla_call_crypto::SUITE_NAME;
-use parla_protocol::{CallE2ee, CallGuestFrame, CallGuestParticipant, MediaTransport};
+use protocol::{CallE2ee, CallGuestFrame, CallGuestParticipant, MediaTransport};
 
 fn transports(wt: bool) -> Vec<MediaTransport> {
     let mut v = vec![];

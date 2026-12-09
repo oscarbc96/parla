@@ -7,9 +7,9 @@ use common::convs_people::{SEC, T0, clock};
 use common::docs::doc_shared_with;
 use common::http::{Client, TestServer};
 use common::waits::wait_mail;
-use parla_protocol::ErrorCode;
 use parla_server::lang::Lang;
 use parla_server::store::sql;
+use protocol::ErrorCode;
 use serde_json::{Value, json};
 use std::time::Duration;
 

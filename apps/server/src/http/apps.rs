@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use axum::routing::{get, post};
-use parla_protocol::Content;
+use protocol::Content;
 use serde::Deserialize;
 use serde_json::{Value, json};
 

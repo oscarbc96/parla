@@ -5,7 +5,7 @@
 //! Definitions are validated by `workflows::def` when stored and published.
 
 use crate::db::{Connection, OptionalExtension, params};
-use parla_protocol::{Content, Message, PostMessage};
+use protocol::{Content, Message, PostMessage};
 use serde_json::{Map, Value, json};
 
 use super::admin;
@@ -1026,11 +1026,11 @@ impl SqliteStorage {
                     crate::workflows::def::MAX_CHANNELS_PER_HOUR
                 )));
             }
-            let req = parla_protocol::CreateConversation {
+            let req = protocol::CreateConversation {
                 kind: Some(if private {
-                    parla_protocol::ConversationKind::Private
+                    protocol::ConversationKind::Private
                 } else {
-                    parla_protocol::ConversationKind::Channel
+                    protocol::ConversationKind::Channel
                 }),
                 name: Some(name.to_owned()),
                 topic: (!topic.is_empty()).then(|| topic.to_owned()),
@@ -1054,7 +1054,7 @@ impl SqliteStorage {
         topic: &str,
     ) -> Result<Committed<()>> {
         self.write(|t| {
-            let patch = parla_protocol::PatchConversation {
+            let patch = protocol::PatchConversation {
                 topic: Some(topic.to_owned()),
                 ..Default::default()
             };
@@ -1945,10 +1945,10 @@ impl SqliteStorage {
             if n < min {
                 return Err(bad(&format!("query is at least {min} characters")));
             }
-            if n > parla_protocol::views::MAX_QUERY_CHARS {
+            if n > protocol::views::MAX_QUERY_CHARS {
                 return Err(bad(&format!(
                     "query is at most {} characters",
-                    parla_protocol::views::MAX_QUERY_CHARS
+                    protocol::views::MAX_QUERY_CHARS
                 )));
             }
             Ok(OptionsTarget {
@@ -2030,10 +2030,10 @@ impl SqliteStorage {
             if n < min {
                 return Err(bad(&format!("query is at least {min} characters")));
             }
-            if n > parla_protocol::views::MAX_QUERY_CHARS {
+            if n > protocol::views::MAX_QUERY_CHARS {
                 return Err(bad(&format!(
                     "query is at most {} characters",
-                    parla_protocol::views::MAX_QUERY_CHARS
+                    protocol::views::MAX_QUERY_CHARS
                 )));
             }
             Ok(OptionsTarget {
