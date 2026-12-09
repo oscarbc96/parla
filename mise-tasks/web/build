@@ -238,7 +238,8 @@ boot=$(hashed apps/web/web/boot.js boot js)
 cat docs/design/tokens.css apps/web/web/boot.css >"$work/boot.css"
 css=$(hashed "$work/boot.css" boot css)
 fonts=
-for f in assets/fonts/Inter-*.ttf; do
+# JetBrains Mono is the default code font; a browser has no system fonts.
+for f in assets/fonts/Inter-*.ttf assets/fonts/JetBrainsMono-Regular.ttf; do
   base=$(basename "$f" .ttf)
   name=$(hashed "$f" "$base" ttf)
   fonts=${fonts:+$fonts,}$name

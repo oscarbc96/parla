@@ -18,6 +18,7 @@ it.
 | Documentation (`docs/`, `site/content/docs/`, prose files) | `CC-BY-4.0` | `LICENSE-DOCS`, docs index, `NOTICE` |
 | Original artwork, themes, keymaps, settings templates, screenshots | `MPL-2.0` | `NOTICE` |
 | Incoming call chime | `CC0-1.0` | `assets/sounds/README.md`, `NOTICE` |
+| Bundled JetBrains Mono (browser app code font) | `SIL OFL 1.1` | `assets/fonts/JetBrainsMono-OFL.txt` |
 | Bundled test fonts | `SIL OFL 1.1` | licence text beside each font in `crates/desktop/ui_testing/fonts/` |
 | Third-party crates and native libraries | permissive licences only | `deny.toml`, `NOTICE`, release `NOTICE` |
 
@@ -37,7 +38,7 @@ licence field.
 | `assets/keymaps/*.json` | Default keymaps | Original, Zed file format | MPL-2.0 | `NOTICE` |
 | `assets/settings/*` | Settings templates | Original | MPL-2.0 | `NOTICE` |
 | `assets/sounds/parla-chime.wav` | Call chime | Synthesised by `scripts/gen_chime.ts` | CC0-1.0 | `assets/sounds/README.md` |
-| `crates/desktop/ui_testing/fonts/*.ttf` | Inter, JetBrains Mono, Noto Emoji subset | Upstream releases | OFL-1.1 | OFL text beside each family |
+| `crates/desktop/ui_testing/fonts/*.ttf` | Noto Emoji subset | Upstream releases | OFL-1.1 | OFL text beside each family |
 | `crates/desktop/ui_testing/baselines/**` | 398 app screenshots | Rendered from `FakeProvider` | MPL-2.0 | `NOTICE` |
 | `site/public/favicon.svg` | Website icon | Parla logo | MPL-2.0 | `NOTICE` |
 | `site/public/shots/*.webp` | Website screenshots | Rendered from the baselines | MPL-2.0 | `NOTICE` |
