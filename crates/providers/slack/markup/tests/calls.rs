@@ -43,7 +43,7 @@ fn huddle_thread_message_has_card_first() {
         Some("https://app.slack.com/huddle/T0000001/C0000005")
     );
     // The message's own rich text follows the card.
-    assert!(rt.plain_text().starts_with("Huddle"));
+    assert!(rt.plain_text().starts_with("Call"));
     assert!(rt.blocks.len() >= 2);
 }
 
@@ -103,6 +103,6 @@ fn plain_text_of_call_message() {
     assert!(
         msg("huddle_thread_ended.json")
             .plain_text()
-            .starts_with("Huddle")
+            .starts_with("Call")
     );
 }
