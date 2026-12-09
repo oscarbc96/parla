@@ -261,4 +261,23 @@ describe("workflow", () => {
   test("re-runs when the body is edited", () => {
     expect(wf.on.pull_request.types).toContain("edited");
   });
+  test("stays light: sparse blobless checkout and plain setup-bun, no setup action", () => {
+    const co = steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+    expect(co.with["sparse-checkout"].split("\n").filter(Boolean).sort()).toEqual([
+      ".github/pull_request_template.md",
+      "scripts/lib.ts",
+      "scripts/pr-body.ts",
+    ]);
+    expect(co.with["sparse-checkout-cone-mode"]).toBe(false);
+    expect(co.with.filter).toBe("blob:none");
+    expect(steps.some((s) => s.uses?.startsWith("./"))).toBe(false);
+    const bun = steps.find((s) => s.uses?.startsWith("oven-sh/setup-bun@"));
+    const mise = readFileSync(join(root, "mise.toml"), "utf8").match(/^bun = "([^"]+)"/m)![1];
+    expect(bun.with["bun-version"]).toBe(mise);
+  });
+  test("every sparse file is all pr-body.ts imports", () => {
+    const imports = [...readFileSync(join(root, "scripts/pr-body.ts"), "utf8").matchAll(/from "(\.\/[^"]+)"/g)].map((m) => m[1]);
+    expect(imports).toEqual(["./lib"]);
+    expect(readFileSync(join(root, "scripts/lib.ts"), "utf8")).not.toMatch(/from "\.\//);
+  });
 });
