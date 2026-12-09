@@ -724,7 +724,7 @@ describe("web release", () => {
     expect(publish.needs).toBe("build");
     expect(publish.if).toBe("startsWith(github.ref, 'refs/tags/web-v')");
     expect(publish.environment).toBe("release-web");
-    expect(publish.permissions).toEqual({ actions: "write", contents: "write", "id-token": "write", attestations: "write" });
+    expect(publish.permissions).toEqual({ contents: "write", "id-token": "write", attestations: "write" });
     expect(text).toContain("mise run release:sums -- ");
     expect(text).toContain("actions/attest-build-provenance@");
     expect(text).toContain("actions/attest-sbom@");

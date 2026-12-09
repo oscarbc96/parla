@@ -363,7 +363,7 @@ the official plugins are the directories under `plugins/client/` with a
 `plugin.toml`). A manual dispatch on a tag reruns a release, and pushing a
 matching tag by hand starts that release too (the environments' tag rules still
 gate the signing secrets). Each publish job publishes with `GITHUB_TOKEN`, then
-dispatches `pages.yml` on `main` (a `release` event would run Pages on the tag,
+a separate `pages` job (`needs: publish`, only `actions: write`) dispatches `pages.yml` on `main` (a `release` event would run Pages on the tag,
 which the `github-pages` environment refuses). Because the app, not
 `GITHUB_TOKEN`, pushes the release branches, CI and the path-filtered
 workflows (including the iOS and server release workflows' `pull_request`
