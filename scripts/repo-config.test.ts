@@ -868,6 +868,15 @@ describe("app token scoping", () => {
     expect(minted).toBe(2);
   });
 
+  test("every minted token is limited to this repository", () => {
+    for (const f of APP_FILES) {
+      for (const { job, st } of steps(parse(f))) {
+        if (!(st.uses ?? "").startsWith(MINT)) continue;
+        expect(st.with.repositories, `${f} ${job}`).toBe("parla");
+      }
+    }
+  });
+
   test("a job that mints a token runs in the ci-app environment, where the key lives", () => {
     for (const f of APP_FILES) {
       const w = parse(f);
