@@ -58,9 +58,9 @@ export const en: Ui = {
         linkText: "Settings and keymap",
       },
       {
-        title: "Huddles",
-        text: "Live huddles show in the sidebar and a call bar. An incoming huddle rings with join and decline.",
-        linkText: "Huddles in chat",
+        title: "Live calls",
+        text: "Live calls show in the sidebar and a call bar. An incoming call rings with join and decline.",
+        linkText: "Calls in chat",
       },
       {
         title: "Files and previews",
@@ -132,9 +132,9 @@ export const en: Ui = {
       },
       {
         shot: "live-call",
-        title: "Live huddles at a glance",
+        title: "Live calls at a glance",
         text: "A green dot in the sidebar, a bar with who is in it and a Join button, and cards in the timeline.",
-        alt: "A conversation with a live huddle: a green dot in the sidebar, a bar with the people in it and a Join button, and huddle cards in the timeline.",
+        alt: "A conversation with a live call: a green dot in the sidebar, a bar with the people in it and a Join button, and call cards in the timeline.",
       },
     ],
     connectLabel: "How it connects",

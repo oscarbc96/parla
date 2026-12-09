@@ -42,7 +42,7 @@ tree() {
   done
 }
 
-echo "Parla pid $app_pid: join the huddle, leave after 5 min, sample 10 s more."
+echo "Parla pid $app_pid: join the call, leave after 5 min, sample 10 s more."
 echo "RSS every 5 s (Ctrl-C to stop):"
 while kill -0 "$app_pid" 2>/dev/null; do
   stamp=$(date +%H:%M:%S)

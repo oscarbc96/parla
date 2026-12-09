@@ -327,7 +327,7 @@ fn conversation_name(s: &WorkspaceSession, c: &ConversationId) -> String {
         .unwrap_or_default()
 }
 
-/// "Missed huddle from {caller}", no actions; clicking opens the conversation.
+/// "Missed call from {caller}", no actions; clicking opens the conversation.
 fn missed(
     hub: &Notifications,
     ws: &WorkspaceKey,

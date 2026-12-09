@@ -58,9 +58,9 @@ export const ca: Ui = {
         linkText: "Ajustos i mapa de tecles",
       },
       {
-        title: "Huddles",
-        text: "Els huddles actius surten a la barra lateral i en una barra de trucada. Un huddle entrant sona i es pot acceptar o rebutjar.",
-        linkText: "Huddles al xat",
+        title: "Trucades en directe",
+        text: "Les trucades actives surten a la barra lateral i en una barra de trucada. Una trucada entrant sona i es pot acceptar o rebutjar.",
+        linkText: "Trucades al xat",
       },
       {
         title: "Fitxers i vistes prèvies",
@@ -132,9 +132,9 @@ export const ca: Ui = {
       },
       {
         shot: "live-call",
-        title: "Huddles en directe d'un cop d'ull",
+        title: "Trucades en directe d'un cop d'ull",
         text: "Un punt verd a la barra lateral, una barra amb qui hi participa i un botó Uneix-te, i targetes a la conversa.",
-        alt: "Una conversa amb un huddle en curs: un punt verd a la barra lateral, una barra amb les persones que hi participen i un botó Uneix-te, i targetes de huddle a la conversa.",
+        alt: "Una conversa amb una trucada en curs: un punt verd a la barra lateral, una barra amb les persones que hi participen i un botó Uneix-te, i targetes de trucada a la conversa.",
       },
     ],
     connectLabel: "Com es connecta",

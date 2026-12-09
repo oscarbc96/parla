@@ -257,7 +257,7 @@ fn dnd_and_live_call_badges() {
     src.live_call.insert(uid("u2"));
     let m = model(&src, "u2", "Europe/Madrid");
     assert_eq!(m.dnd.as_deref(), Some("Notifications paused until 11:30"));
-    assert_eq!(m.live_call.as_deref(), Some("In a huddle"));
+    assert_eq!(m.live_call.as_deref(), Some("In a call"));
     // A pause that already ended is not shown.
     src.dnd.insert(
         uid("u2"),

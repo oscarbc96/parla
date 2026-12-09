@@ -1,5 +1,5 @@
 //! The call window: a native call's video in a window of its own, the call's
-//! title ("#general huddle") centred in the top strip that drags it and the
+//! title ("#general call") centred in the top strip that drags it and the
 //! call's control row under the video (board CallWindows). The stage fills the
 //! window; when nobody shows a camera a muted line says so. Opened and raised from the call bar's Show
 //! window or `call::ToggleVideoWindow`; it closes with the call. The top

@@ -1,9 +1,11 @@
 ---
-title: Calls and huddles
-description: Join a huddle with Parla's own audio, see cameras and a shared screen, and share your own.
+title: Voice and video calls
+description: Join a call with Parla's own audio, see cameras and a shared screen, and share your own.
 ---
 
-When a huddle is live in a conversation, its sidebar row shows a green dot and
+Live calls are what Slack calls huddles.
+
+When a call is live in a conversation, its sidebar row shows a green dot and
 the number of people in it, and a bar above the timeline offers **Join**.
 
 Joining from Parla starts its own audio: the call bar shows **Connecting...**,
@@ -12,12 +14,12 @@ microphone and speaker. **Devices** follows the system default unless you pick a
 device; a change applies to the running call at once. If the microphone is
 unavailable you can still listen. If native audio cannot connect, Parla tries
 the call window on macOS, then the browser, then the service's own app. Ringing
-and the rest of the huddle bar are in
-[Daily use](/parla/docs/messaging/#huddles-and-calls).
+and the rest of the call bar are in
+[Daily use](/parla/docs/messaging/#calls).
 
-The call bar is named after the conversation (**#general huddle**, or **Huddle
+The call bar is named after the conversation (**#general call**, or **Call
 with** a person). Once the call is live, its status starts with how long the
-huddle has been running (**06:12**), then who is speaking or how many people are
+call has been running (**06:12**), then who is speaking or how many people are
 in it. Its controls are icon buttons: hover one, or move the keyboard focus to
 it, to see its name. A muted microphone shows in red. While you are in a call,
 a green headphones tile sits above Settings in the workspace rail; it opens the
@@ -25,7 +27,7 @@ call's conversation from any workspace.
 
 ## Video
 
-Video and screen sharing need macOS. On other platforms, Parla joins the huddle
+Video and screen sharing need macOS. On other platforms, Parla joins the call
 with audio only.
 
 A call with video shows the cameras in a grid under the call bar. A shared
@@ -45,8 +47,8 @@ is never shown in both places at once. There is no default shortcut for the
 window; you can bind `call::ToggleVideoWindow` in `keymap.json`.
 
 The call window also says how many people are in the call (at the right of the
-title strip, on macOS), and its row of controls has **Open the huddle's
-conversation**: calls have no chat of their own, so it shows the huddle's
+title strip, on macOS), and its row of controls has **Open the call's
+conversation**: calls have no chat of their own, so it shows the call's
 conversation in the main window and brings that window forward. At the row's
 right it names the call shortcuts you have bound, such as the mute shortcut
 (`call::ToggleMute`, `cmd-shift-m` by default on macOS). Parla does not show recording,
@@ -119,4 +121,4 @@ listen-only, and shows a notice; allow it under Microphone, then rejoin.
 - Up to 9 cameras are shown; next to a shared screen, up to 4.
 - No background blur, reactions or drawing.
 - If a camera or a shared screen does not work, **Open in browser** in the call
-  bar joins the huddle in your browser.
+  bar joins the call in your browser.

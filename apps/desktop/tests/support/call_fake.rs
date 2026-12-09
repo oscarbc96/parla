@@ -166,7 +166,7 @@ fn caps() -> Capabilities {
 fn surface() -> Result<CallSurface, domain::ProviderError> {
     Ok(CallSurface {
         url: Arc::from("https://app.example.test/h"),
-        title: Arc::from("Huddle"),
+        title: Arc::from("Call"),
         cookies: vec![domain::SurfaceCookie {
             name: Arc::from("d"),
             value: SecretText::new("secret-value"),

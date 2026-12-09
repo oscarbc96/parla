@@ -46,7 +46,7 @@ impl CallWebview for FakeWebview {
 fn surface() -> WireSurface {
     WireSurface {
         url: Arc::from("https://app.example.test/h"),
-        title: Arc::from("Huddle"),
+        title: Arc::from("Call"),
         cookies: vec![WireCookie {
             name: Arc::from("d"),
             value: SecretText::new("sekrit-value"),

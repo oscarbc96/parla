@@ -16,7 +16,7 @@ fn key(c: &str) -> CallKey {
 fn surface() -> CallSurface {
     CallSurface {
         url: Arc::from("https://app.example.test/h"),
-        title: Arc::from("Huddle"),
+        title: Arc::from("Call"),
         cookies: vec![],
         allowed_host_suffixes: Arc::from([Arc::from("example.test")]),
         signed_out_paths: Arc::from([Arc::from("/signin")]),

@@ -97,8 +97,8 @@ pub struct CallBarModel {
     /// When the live call started (Unix seconds); while live the status starts
     /// with the time since ("06:12"). `None`: no time is shown.
     pub started: Option<i64>,
-    /// The call is a channel's live call: the title reads "#general huddle"
-    /// rather than "Huddle with Bob Reyes".
+    /// The call is a channel's live call: the title reads "#general call"
+    /// rather than "Call with Bob Reyes".
     pub channel: bool,
     /// The bar is the call window's control row: full width under the video,
     /// larger controls centred, no title (the window's top strip has it).
@@ -301,7 +301,7 @@ pub enum MuteControl {
 /// The bar's content, for painting and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallBarLayout {
-    /// "#general huddle", "Huddle with Bob Reyes" or "Huddle".
+    /// "#general call", "Call with Bob Reyes" or "Call".
     pub title: String,
     /// The time since the live call started ("06:12", "1:02:03"); only while
     /// live and with a start time.
@@ -358,8 +358,8 @@ pub fn elapsed_label(secs: i64) -> String {
     }
 }
 
-/// The call's title: "#general huddle" for a channel, "Huddle with Bob Reyes"
-/// otherwise, "Huddle" when the conversation has no name. The call window's
+/// The call's title: "#general call" for a channel, "Call with Bob Reyes"
+/// otherwise, "Call" when the conversation has no name. The call window's
 /// top strip shows the same text.
 pub fn call_title(model: &CallBarModel, cx: &App) -> String {
     let l = i18n::Translate::localizer(cx);

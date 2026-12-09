@@ -52,7 +52,7 @@
     "autoplay_in_messages": "visible" // visible | hover | never
   },
   "calls": {
-    "ring": true, // ring for incoming DM huddles
+    "ring": true, // ring for incoming DM calls
     "ringtone": "parla-chime", // our own sounds only
     "join_with": "native", // native | window | browser | provider_app
     "mute_on_join": true,

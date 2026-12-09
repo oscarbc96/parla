@@ -120,7 +120,7 @@ pub struct ProfileModel {
     pub deleted: bool,
     pub own: bool,
     pub can_message: bool,
-    /// "Huddle" can start a live call in the direct message with the person.
+    /// "Call" can start a live call in the direct message with the person.
     pub can_call: bool,
 }
 

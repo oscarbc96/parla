@@ -127,7 +127,7 @@ type Rig = (
 );
 
 fn setup(cx: &mut TestAppContext) -> Rig {
-    setup_with_title(cx, "Huddle")
+    setup_with_title(cx, "Call")
 }
 
 fn setup_with_title(cx: &mut TestAppContext, title: &str) -> Rig {
@@ -161,9 +161,9 @@ fn setup_with_title(cx: &mut TestAppContext, title: &str) -> Rig {
     let ctl = cx.new(|cx| {
         CallController::new(Box::new(fake.clone()), cx).with_title(|_, name| {
             if name.is_empty() {
-                "Huddle".to_string()
+                "Call".to_string()
             } else {
-                format!("Huddle in {name}")
+                format!("Call in {name}")
             }
         })
     });
@@ -210,7 +210,7 @@ async fn non_empty_name_wraps_title_in_live_call_in(cx: &mut TestAppContext) {
     let Ok(ParentMsg::Open(s)) = decode_parent(&lines[0]) else {
         panic!("first line is not Open");
     };
-    assert_eq!(&*s.title, "Huddle in #general");
+    assert_eq!(&*s.title, "Call in #general");
 }
 
 #[gpui::test]
@@ -222,7 +222,7 @@ async fn empty_name_uses_live_call_title(cx: &mut TestAppContext) {
     let Ok(ParentMsg::Open(s)) = decode_parent(&lines[0]) else {
         panic!("first line is not Open");
     };
-    assert_eq!(&*s.title, "Huddle");
+    assert_eq!(&*s.title, "Call");
 }
 
 #[gpui::test]

@@ -6,7 +6,7 @@
 //
 // Checks, in order:
 //   1. the app boots to the conversation and fetched no call module (lazy);
-//   2. after the Huddle click (alice starts, bob joins) the call module, the
+//   2. after the Call click (alice starts, bob joins) the call module, the
 //      relay websocket and the end-to-end encryption requests are fetched and
 //      `.call-stage` exists, for both members;
 //   3. with the camera on the stage holds tiles;
@@ -21,7 +21,7 @@ if (!base || !out) throw new Error("usage: web-call-smoke.ts <base> <out>");
 mkdirSync(out, { recursive: true });
 const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 // The app draws on a canvas, so a click is a coordinate. At the fixed 1280x800
-// viewport the header's Huddle button (Start where no call runs, Join where
+// viewport the header's Call button (Start where no call runs, Join where
 // one does) sits at its right edge, 63 px in and 27 px down; the screenshots
 // the script saves show it.
 const LIVE_CALL_AT = { x: 1280 - 63, y: 27 };

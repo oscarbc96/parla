@@ -59,7 +59,7 @@ fn init_calls(cx: &mut TestAppContext, calls: &str, window_ok: bool) -> (tempfil
 fn surface() -> Result<CallSurface, domain::ProviderError> {
     Ok(CallSurface {
         url: Arc::from("https://app.example.test/h"),
-        title: Arc::from("Huddle"),
+        title: Arc::from("Call"),
         cookies: vec![domain::SurfaceCookie {
             name: Arc::from("d"),
             value: SecretText::new("sekrit-value"),
@@ -329,7 +329,7 @@ async fn bar_model_follows_the_call(cx: &mut TestAppContext) {
     assert_eq!(m.phase, CallBarPhase::Live);
     assert_eq!(m.title.as_ref(), "general");
     // The live_call's start drives the bar's elapsed time; a channel's live_call
-    // reads "#general huddle"; the main window's bar is not the call window's
+    // reads "#general call"; the main window's bar is not the call window's
     // control row.
     assert_eq!(m.started, Some(0));
     assert!(m.channel);

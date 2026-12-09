@@ -27,7 +27,7 @@ fn card(kind: CallKind) -> RichText {
 
 #[test]
 fn call_card_plain_text() {
-    assert_eq!(card(CallKind::Live).plain_text(), "Huddle");
+    assert_eq!(card(CallKind::Live).plain_text(), "Call");
     let ext = CallKind::External {
         provider: Arc::from("Meet"),
     };

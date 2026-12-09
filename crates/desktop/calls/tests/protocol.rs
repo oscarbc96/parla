@@ -10,7 +10,7 @@ use url::Url;
 fn surface() -> WireSurface {
     CallSurface {
         url: Arc::from("https://app.example.test/live-call/c1"),
-        title: Arc::from("Huddle in #design"),
+        title: Arc::from("Call in #design"),
         cookies: vec![SurfaceCookie {
             name: Arc::from("session"),
             value: SecretText::new("c00kie-v4lue"),

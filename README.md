@@ -44,7 +44,7 @@
   per-workspace badges and one unified unreads view.
 - **Keyboard first.** Quick switcher, command palette, jump to unread, and a
   JSONC keymap where every action has a stable name.
-- **Huddles, files and quiet notifications.** Live huddles in the sidebar,
+- **Calls, files and quiet notifications.** Live calls in the sidebar,
   in-place image and video previews, and per-conversation notification levels.
 - **Themes.** JSON themes that hot reload. Override one token or a whole
   palette.
