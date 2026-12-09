@@ -48,7 +48,7 @@ resolver = "3"
 members = [".", "../../crates/server/base", "../../crates/server/store", "../../crates/server/realtime", "../../crates/server/media", "../../crates/server/ext", "../../crates/server/extract", "../../crates/server/conformance"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.0.1"
 edition = "2024"
 
 [workspace.dependencies]
