@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.0.3](https://github.com/oscarbc96/parla/compare/web-v0.0.2...web-v0.0.3) (2026-12-09)
+
+
+### Features
+
+* **web:** attach, drop and paste files ([#413](https://github.com/oscarbc96/parla/issues/413)) ([659fd1f](https://github.com/oscarbc96/parla/commit/659fd1f7e0c08f7a6931888a4c3e7b38f366e73a))
+* **web:** edit, delete and react like the desktop app ([#392](https://github.com/oscarbc96/parla/issues/392)) ([888774d](https://github.com/oscarbc96/parla/commit/888774d831c53dcfd420a88aa14c03a5c6dd10b5))
+* **web:** emoji picker ([#408](https://github.com/oscarbc96/parla/issues/408)) ([0c49ab5](https://github.com/oscarbc96/parla/commit/0c49ab5b8cf37977e3f1ef7065673a10432ed936))
+* **web:** jump to a message and open message links ([#404](https://github.com/oscarbc96/parla/issues/404)) ([19719e3](https://github.com/oscarbc96/parla/commit/19719e33d24d3827259e503cf2789808d2169e40))
+* **web:** keep drafts when switching conversations ([#388](https://github.com/oscarbc96/parla/issues/388)) ([5b5f584](https://github.com/oscarbc96/parla/commit/5b5f584081d1fb6e5e861fbff3506021cae37a71))
+* **web:** keep the conversation list, drafts and unsent messages on this device ([#405](https://github.com/oscarbc96/parla/issues/405)) ([b6dbf5f](https://github.com/oscarbc96/parla/commit/b6dbf5f215e703d1e73dd323a43f982ac3a8a526))
+* **web:** keyboard focus and text input for screen readers ([#407](https://github.com/oscarbc96/parla/issues/407)) ([8e592d5](https://github.com/oscarbc96/parla/commit/8e592d5435dae1c6c58c22d58b38a464eb52128b))
+* **web:** let screen readers read the browser app ([#389](https://github.com/oscarbc96/parla/issues/389)) ([5801980](https://github.com/oscarbc96/parla/commit/5801980b38145a59118d90c2bed7a7047ca66c16))
+* **web:** notifications and tab title ([#393](https://github.com/oscarbc96/parla/issues/393)) ([12e750f](https://github.com/oscarbc96/parla/commit/12e750f876014edd04e8ba17e6ece9fcb394028a))
+* **web:** quick switcher and direct messages ([#396](https://github.com/oscarbc96/parla/issues/396)) ([11b8aa1](https://github.com/oscarbc96/parla/commit/11b8aa1b3221ad2c489814c970bc92059b38c4fa))
+* **web:** search messages ([#411](https://github.com/oscarbc96/parla/issues/411)) ([77ab511](https://github.com/oscarbc96/parla/commit/77ab51137caab48441add22345cfc5ccbec7e39a))
+* **web:** show kept messages at once and catch up after a reload ([#414](https://github.com/oscarbc96/parla/issues/414)) ([8835938](https://github.com/oscarbc96/parla/commit/883593804b87b48186a2bf68847336f892e91267))
+* **web:** threads ([#398](https://github.com/oscarbc96/parla/issues/398)) ([afbf3d8](https://github.com/oscarbc96/parla/commit/afbf3d80d0387e2e318e03a65396fa6ca9e5f589))
+* **web:** unread counts, typing and presence ([#394](https://github.com/oscarbc96/parla/issues/394)) ([debded5](https://github.com/oscarbc96/parla/commit/debded54f0416b8feec68aef09c69cd617248d17))
+* **web:** view and download files ([#397](https://github.com/oscarbc96/parla/issues/397)) ([0c0d79d](https://github.com/oscarbc96/parla/commit/0c0d79df272647ffda6cf838b6ee57a4cb997836))
+
+
+### Fixes
+
+* **web:** build the call test against the live call names ([717118b](https://github.com/oscarbc96/parla/commit/717118be548f5745983040846cabf01831cb77d4))
+
+
+### Performance
+
+* **web:** shrink the browser app ([#378](https://github.com/oscarbc96/parla/issues/378)) ([8ef4606](https://github.com/oscarbc96/parla/commit/8ef460696120baafc0427d4fcf5cead2b2bd91c8))
+
 ## [0.0.2](https://github.com/oscarbc96/parla/compare/web-v0.0.1...web-v0.0.2) (2026-12-07)
 
 
