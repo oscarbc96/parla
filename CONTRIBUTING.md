@@ -85,12 +85,15 @@ A site package whose license is outside the allowlist goes in
 `ci.yml` does not package the app. A pull request that changes a packaging
 input (`apps/desktop/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
 `.github/actions/`, the app's own manifest and build script, the release
-workflows) runs `release-build.yml` instead, which builds, packages and
-self-signs every macOS variant (a `preflight` job checks the tag, the version
-and the plugin index key first, so a bad tag starts no macOS or Windows runner) and builds the Linux and Windows packages for
-x86_64 and arm64, each on a native runner (`ubuntu-22.04` and
-`ubuntu-22.04-arm`, `windows-2025` and `windows-11-arm`), with one release
-Cargo cache per target (`release-<target>`).
+workflows) runs `release-build.yml` instead. On a pull request it builds,
+packages and self-signs the macOS arm64 app only. Add the `release-build-full`
+label to build everything, as a `desktop-v*` tag and a manual dispatch do:
+every macOS variant, and the Linux and Windows packages for x86_64 and arm64,
+each on a native runner (`ubuntu-22.04` and `ubuntu-22.04-arm`, `windows-2025`
+and `windows-11-arm`), with one release Cargo cache per target
+(`release-<target>`). Adding any other label starts no work. A `preflight` job
+checks the tag, the version and the plugin index key first, so a bad tag starts
+no macOS or Windows runner. `publish` runs only on a tag.
 
 The root `Cargo.toml`, `Cargo.lock` and `mise.toml` do not start
 `release-build.yml`, `ios.yml` or `android.yml` on a pull request (`ios.yml`
@@ -569,7 +572,7 @@ gh secret set PARLA_UPDATE_SECRET_KEY --env release-desktop
 
 Together they sign and verify the in-app update. The same key signs the Linux
 and Windows packages: `linux-build` and `windows-build` run on pull requests
-too, so they stay secret-free, and `package-sign` (ubuntu, after both) runs
+labelled `release-build-full`, so they stay secret-free, and `package-sign` (ubuntu, after both) runs
 `mise run release:package-sign -- <dir> <version>`, which writes
 `<package>.minisig` next to every `.deb`, `.AppImage` and `-setup.exe` through
 `release:update-sign` (key in a umask 077 temporary file removed on exit,
