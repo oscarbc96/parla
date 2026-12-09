@@ -206,7 +206,7 @@ pub trait SettingsHost: Send + Sync + 'static {
         _settings: &settings::Settings,
         _now_unix: i64,
     ) -> io::Result<PathBuf> {
-        Err(io::Error::other("diagnostics are not available"))
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 
