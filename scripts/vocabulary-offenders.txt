@@ -1,13 +1,5 @@
 .agents/skills/design-system/SKILL.md
 .agents/skills/web-client-recon/SKILL.md
-apps/server/tests/calls.rs
-apps/server/tests/calls_media.rs
-crates/desktop/components/src/call_bar.rs
-crates/desktop/components/src/header.rs
-crates/desktop/components/src/onboarding.rs
-crates/desktop/sign_in_api/src/lib.rs
-docs/design/README.md
-docs/design/parla.tokens.json
 site/content/docs/calls.ca.mdx
 site/content/docs/calls.es.mdx
 site/content/docs/calls.mdx

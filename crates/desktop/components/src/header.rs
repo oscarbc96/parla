@@ -698,7 +698,7 @@ pub fn conversation_header(
         };
     }
     // A live call here: the live call pill, and Join is the success
-    // filled "Join" button (the board's HuddleInChannel header).
+    // filled "Join" button (the board's CallInChannel header).
     let has_live_call = state.live_calls.contains_key(&c.id);
     if has_live_call {
         row = row.child(
@@ -718,7 +718,7 @@ pub fn conversation_header(
             .color(colors.text)
             .into_any_element();
         // A live call draws the success-filled "Join" (board
-        // HuddleInChannel); otherwise a direct message draws the board's small
+        // CallInChannel); otherwise a direct message draws the board's small
         // bordered button and a channel the header's outlined action button.
         row = row.child(if has_live_call {
             let success = theme.status().success;

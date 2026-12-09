@@ -128,7 +128,7 @@ pub enum SignInResult {
 pub enum Capability {
     Messages,
     Threads,
-    Huddles,
+    LiveCalls,
     Calls,
     Files,
 }

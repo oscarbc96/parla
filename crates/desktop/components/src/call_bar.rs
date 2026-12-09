@@ -4,7 +4,7 @@
 //! and icon buttons for Mute, the camera and screen share (calls with video),
 //! the audio device picker (native calls), Show call window and (when Parla
 //! cannot show what is happening) Open in browser, then Leave (boards
-//! HuddleInChannel and CallWindows). In the call window the same view is the
+//! CallInChannel and CallWindows). In the call window the same view is the
 //! control row under the video ([`CallBarModel::in_window`]).
 //!
 //! It is a plain view over a [`CallBarModel`]; the host maps its call state
@@ -860,7 +860,7 @@ impl Render for CallBar {
             tokens.presence_away
         };
         // The call window's controls are larger (board CallWindows `.cw-ctl`),
-        // the bar's are the board HuddleInChannel `.hb-btn`.
+        // the bar's are the board CallInChannel `.hb-btn`.
         let (control, radius, icon_size) = if in_window {
             (
                 metrics::LAYOUT_CALL_CONTROL,

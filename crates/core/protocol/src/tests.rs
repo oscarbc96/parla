@@ -296,7 +296,7 @@ fn all_block_and_inline_types_parse() {
       { "type": "image", "file": "f_1", "alt": "a", "width": 1, "height": 2 },
       { "type": "table", "rows": [ [ [ { "type": "text", "text": "a" } ] ] ], "header": true },
       { "type": "card", "title": "t", "url": "https://x", "description": "d", "image_url": "https://i", "site": "s" },
-      { "type": "call", "call_id": "k_1", "kind": "huddle" },
+      { "type": "call", "call_id": "k_1", "kind": "live" },
       { "type": "paragraph", "inlines": [
         { "type": "link", "url": "https://x", "inlines": [] },
         { "type": "conversation", "id": "c_1" },

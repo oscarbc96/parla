@@ -1430,7 +1430,7 @@ async fn removal_from_the_conversation_cuts_the_media() {
     );
     let room = alice
         .create_channel(
-            "huddle",
+            "live",
             "private",
             &[bob.user_id.as_str(), carol.user_id.as_str()],
         )
