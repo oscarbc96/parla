@@ -923,7 +923,7 @@ account exists, so its timing says nothing about it.
 
 The sign-in, invite, reset, sign-up and consent pages and every email the
 server sends are in English, Spanish or Catalan (one catalog in
-`apps/server/src/lang.rs`). A page follows the browser's `Accept-Language`,
+`crates/server/base/src/lang.rs`). A page follows the browser's `Accept-Language`,
 then the organisation default language, then English. Set the default with
 `PATCH /v1/admin/org` `{"default_language": "es"}` (organisation owners; `null`
 clears it). Mail follows the recipient's own language (`language` on their

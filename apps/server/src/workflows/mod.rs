@@ -3,8 +3,7 @@
 //! at each step. State lives in the database (a run sleeps there while it
 //! waits for a duration or a form), never in memory.
 
-pub mod def;
-pub mod elements;
+pub use parla_server_store::workflows::{def, elements};
 
 use std::sync::Arc;
 use std::time::Duration;

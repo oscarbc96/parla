@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Process-wide counters for places that have no handle on the state.
 pub static SLOW_CONSUMER_CUTS: AtomicU64 = AtomicU64::new(0);
-pub static DB_BUSY: AtomicU64 = AtomicU64::new(0);
+pub use parla_server_base::ops::metrics::DB_BUSY;
 pub static JOB_RUNS: AtomicU64 = AtomicU64::new(0);
 pub static JOB_FAILURES: AtomicU64 = AtomicU64::new(0);
 

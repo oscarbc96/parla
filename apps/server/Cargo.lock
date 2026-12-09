@@ -2957,8 +2957,10 @@ dependencies = [
  "parla_call_crypto",
  "parla_conformance",
  "parla_protocol",
+ "parla_server_base",
  "parla_server_ext",
  "parla_server_extract",
+ "parla_server_store",
  "postgres",
  "proptest",
  "protobuf",
@@ -2990,6 +2992,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "parla_server_base"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "chacha20poly1305 0.11.0",
+ "futures-util",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "image",
+ "infer",
+ "jiff",
+ "parla_protocol",
+ "parla_server_ext",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "url",
+ "uuid",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
 name = "parla_server_ext"
 version = "0.0.0"
 dependencies = [
@@ -3014,6 +3047,38 @@ dependencies = [
  "serde_json",
  "tokio",
  "zip",
+]
+
+[[package]]
+name = "parla_server_store"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "chacha20poly1305 0.11.0",
+ "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "hmac 0.13.0",
+ "jiff",
+ "parla_protocol",
+ "parla_server_base",
+ "parla_server_ext",
+ "parla_server_extract",
+ "postgres",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "similar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-postgres-rustls",
+ "url",
+ "uuid",
+ "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]

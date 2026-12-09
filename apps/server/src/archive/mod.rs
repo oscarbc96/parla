@@ -79,22 +79,7 @@ pub struct Manifest {
 /// A reason an archive was refused or an export failed.
 pub type ArchiveError = String;
 
-/// What to export.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ExportOptions {
-    pub workspace: Option<String>,
-    /// Only messages with `ts >= since` (microseconds).
-    pub since: Option<u64>,
-    pub no_files: bool,
-    /// A member's own data only (profile and own messages).
-    pub user: Option<String>,
-    /// Public data only: public channels with their messages and files, no
-    /// private channel, no direct message, no organisation settings (the
-    /// export a workspace owner or admin may take).
-    #[serde(default)]
-    pub public_only: bool,
-}
-
+pub use parla_server_base::archive::ExportOptions;
 /// Parses `--since`: microseconds, or an RFC 3339 timestamp.
 pub fn parse_since(s: &str) -> Result<u64, String> {
     if let Ok(n) = s.parse::<u64>() {

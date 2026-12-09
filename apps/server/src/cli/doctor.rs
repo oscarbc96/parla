@@ -57,17 +57,21 @@ pub fn run(l: &Loaded) -> Vec<Check> {
         cfg.storage.backend == crate::store::StorageBackend::Postgres,
     ));
     out.extend(encryption(cfg));
-    out.extend(crate::store::pg_doctor::checks(cfg).into_iter().map(|k| {
-        c(
-            match k.level {
-                crate::store::pg_doctor::Level::Ok => Status::Ok,
-                crate::store::pg_doctor::Level::Warn => Status::Warn,
-                crate::store::pg_doctor::Level::Fail => Status::Fail,
-            },
-            k.name,
-            k.detail,
-        )
-    }));
+    out.extend(
+        crate::store::pg_doctor::checks(&cfg.storage, &cfg.blobs)
+            .into_iter()
+            .map(|k| {
+                c(
+                    match k.level {
+                        crate::store::pg_doctor::Level::Ok => Status::Ok,
+                        crate::store::pg_doctor::Level::Warn => Status::Warn,
+                        crate::store::pg_doctor::Level::Fail => Status::Fail,
+                    },
+                    k.name,
+                    k.detail,
+                )
+            }),
+    );
     out.push(mail(cfg));
     out.push(clock(&cfg.data_dir));
     out

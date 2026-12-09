@@ -224,7 +224,7 @@ async fn run_loaded(cmd: Cmd, l: settings::Loaded) -> ExitCode {
         Cmd::Migrate { check }
             if l.config.storage.backend == crate::store::StorageBackend::Postgres =>
         {
-            match crate::store::pg_doctor::migrate(&l.config, check) {
+            match crate::store::pg_doctor::migrate(&l.config.storage, check) {
                 Ok((text, current)) => {
                     println!("postgres {text}");
                     if current || !check {

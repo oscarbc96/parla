@@ -13,7 +13,7 @@ use crate::auth::tokens::{random_token, sha256_hex};
 use crate::state::AppState;
 use crate::store::{self, Storage, StoreError, sql};
 
-pub const KIND: &str = "export";
+pub use parla_server_base::archive::job::KIND;
 /// A finished archive is kept this long.
 /// How long the link in the "export ready" mail works.
 pub const MAIL_LINK_MINUTES: u64 = 60;
