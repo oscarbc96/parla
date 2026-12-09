@@ -371,7 +371,8 @@ runs) now run on every update of a release PR. The CI app
 (`PARLA_CI_APP_ID` variable; `PARLA_CI_APP_PRIVATE_KEY`, a secret of the
 `ci-app` environment, which admits only `main`) must have
 Contents write and Pull requests write on the repository; only `release.yml`
-and `stamps.yml` use its key, only `release.yml` may ask for pull requests, and
+and `stamps.yml` use its key, each token is limited to the `parla` repository,
+only `release.yml` may ask for pull requests, and
 `scripts/repo-config.test.ts` ("app token scoping") enforces that.
 
 A new official plugin needs its package in `release-please-config.json` and

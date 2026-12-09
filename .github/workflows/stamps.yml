@@ -75,6 +75,8 @@ jobs:
           # app-id is deprecated in v3.4.0 for client-id; only PARLA_CI_APP_ID exists as a variable.
           app-id: ${{ vars.PARLA_CI_APP_ID }}
           private-key: ${{ secrets.PARLA_CI_APP_PRIVATE_KEY }}
+          # This repository only, not every repository the app is installed on.
+          repositories: parla
           permission-contents: write
       - name: Commit the stamps
         if: steps.plan.outputs.count != '0'
