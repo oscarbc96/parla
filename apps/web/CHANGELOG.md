@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.6](https://github.com/oscarbc96/parla/compare/web-v0.0.5...web-v0.0.6) (2026-12-09)
+
+
+### Fixes
+
+* **web:** check the desktop app and components catalogs ([#435](https://github.com/oscarbc96/parla/issues/435)) ([4d52222](https://github.com/oscarbc96/parla/commit/4d522225751ee99f013cddb56119721c39b24b92))
+* **web:** let screen readers find the Join call, Leave, members and pins buttons ([#437](https://github.com/oscarbc96/parla/issues/437)) ([aae42bd](https://github.com/oscarbc96/parla/commit/aae42bdae168eb7f69c38920b9ab825e4ce77657))
+* **web:** show call and webinar notices as a quiet line instead of an Unknown author ([#438](https://github.com/oscarbc96/parla/issues/438)) ([a326794](https://github.com/oscarbc96/parla/commit/a326794918cb7bd7adc936c26d4d03d0f86835d0))
+
 ## [0.0.5](https://github.com/oscarbc96/parla/compare/web-v0.0.4...web-v0.0.5) (2026-12-09)
 
 
