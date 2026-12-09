@@ -26,12 +26,12 @@ const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true 
 
 // The native apps are independent release-please components too.
 const MOBILE_APPS = ["apps/ios", "apps/android"];
-// The server is one too: a new package (absent from the manifest, first release 0.0.1).
+// The server is one too: a new package (absent from the manifest until its first release, 0.0.1).
 const SERVER_APP = "apps/server";
 // So is the browser app (apps/web): tag web-vX.Y.Z, never the latest release.
 // It has been released, so it is in the manifest like the desktop app.
 const WEB_APP = "apps/web";
-// Not released yet: absent from the manifest, they start at `initial-version`.
+// New packages: absent from the manifest until their first release, which starts at `initial-version`.
 const NEW_PACKAGES = [...MOBILE_APPS, SERVER_APP];
 
 // The bridge inputs, derived by the stamp script (mobile-bridge-stamp.test.ts).
@@ -135,8 +135,11 @@ describe("release-please components", () => {
         expect(pkg["make-latest"]).toBe(false);
       });
 
-      test("is a new package: first release is 0.0.1 with no manifest entry", () => {
-        expect(manifest[path]).toBeUndefined();
+      test("is a new package: first release is 0.0.1, in the manifest only once released", () => {
+        if (manifest[path] !== undefined) {
+          expect(manifest[path]).toMatch(/^\d+\.\d+\.\d+$/);
+          expect(manifest[path]).toBe(read(join(path, "version.txt")).trim());
+        }
         expect(pkg["initial-version"]).toBe("0.0.1");
       });
 
