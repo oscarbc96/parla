@@ -411,13 +411,15 @@ fn panel_draws_the_cover_and_starts_a_live_call(cx: &mut TestAppContext) {
         "profile-pronouns",
         "profile-presence",
         "profile-message",
-        "profile-huddle-start",
+        "profile-live-call-start",
     ] {
         assert!(vcx.debug_bounds(sel).is_some(), "{sel}");
     }
     let cover = vcx.debug_bounds("profile-cover").expect("cover");
     assert_eq!(cover.size.height, themes::metrics::LAYOUT_PROFILE_COVER);
-    let b = vcx.debug_bounds("profile-huddle-start").expect("huddle");
+    let b = vcx
+        .debug_bounds("profile-live-call-start")
+        .expect("live call");
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     src.read_with(vcx, |s, _| assert_eq!(s.live_calls, [uid("u2")]));
     // No direct message, no Live call.
@@ -427,7 +429,7 @@ fn panel_draws_the_cover_and_starts_a_live_call(cx: &mut TestAppContext) {
     let (_src, panel, vcx) = setup(cx, s);
     assert!(!panel.read_with(vcx, |p, cx| p.model(cx)).unwrap().can_call);
     vcx.update(|w, cx| w.draw(cx).clear(cx));
-    assert!(vcx.debug_bounds("profile-huddle-start").is_none());
+    assert!(vcx.debug_bounds("profile-live-call-start").is_none());
 }
 
 #[gpui::test]

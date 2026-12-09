@@ -6,7 +6,7 @@ use futures::executor::block_on;
 
 fn surface(secret: &str) -> CallSurface {
     CallSurface {
-        url: Arc::from("https://app.example.test/huddle/c1"),
+        url: Arc::from("https://app.example.test/live-call/c1"),
         title: Arc::from("Huddle in #design"),
         cookies: vec![SurfaceCookie {
             name: Arc::from("session"),

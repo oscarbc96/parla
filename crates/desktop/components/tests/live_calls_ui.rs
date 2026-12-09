@@ -228,14 +228,14 @@ fn idle_bar_draws_nothing_even_when_a_live_call_could_start(cx: &mut TestAppCont
     s.update(cx, |s, _| s.start_ok = true);
     let vcx = column(s, cx);
     assert!(
-        vcx.debug_bounds("huddle-bar-idle").is_none(),
+        vcx.debug_bounds("live-call-bar-idle").is_none(),
         "no Start row"
     );
     assert!(
-        vcx.debug_bounds("huddle-start").is_none(),
+        vcx.debug_bounds("live-call-start").is_none(),
         "no Start button"
     );
-    assert!(vcx.debug_bounds("huddle-bar").is_none());
+    assert!(vcx.debug_bounds("live-call-bar").is_none());
     let below = vcx.debug_bounds("below-bar").expect("marker");
     assert_eq!(below.origin.y, gpui::px(0.0), "no height reserved");
 }
@@ -246,9 +246,9 @@ fn live_call_draws_the_awareness_bar_with_join(cx: &mut TestAppContext) {
     let s = setup(cx, Some(live_call("C1", &["u2", "u3"], NOW - 12 * 60)));
     s.update(cx, |s, _| s.start_ok = true);
     let vcx = column(s, cx);
-    assert!(vcx.debug_bounds("huddle-bar").is_some(), "awareness bar");
-    assert!(vcx.debug_bounds("huddle-join").is_some(), "Join");
-    assert!(vcx.debug_bounds("huddle-start").is_none());
+    assert!(vcx.debug_bounds("live-call-bar").is_some(), "awareness bar");
+    assert!(vcx.debug_bounds("live-call-join").is_some(), "Join");
+    assert!(vcx.debug_bounds("live-call-start").is_none());
     let below = vcx.debug_bounds("below-bar").expect("marker");
     assert!(below.origin.y > gpui::px(0.0), "the bar takes its row");
 }

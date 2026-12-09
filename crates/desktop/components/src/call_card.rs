@@ -64,7 +64,7 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
         .collect();
     let count = people.len();
     let more = (count > MAX_CARD_AVATARS)
-        .then(|| t!(l, "huddle-card-more", count = count - MAX_CARD_AVATARS).into_owned());
+        .then(|| t!(l, "live-call-card-more", count = count - MAX_CARD_AVATARS).into_owned());
     let join_label = t!(l, "call-card-join").into_owned();
     match &card.kind {
         CallKind::Live => {
@@ -87,35 +87,35 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                     })
                     .map(|c| c.name.to_string());
                 let heading = match channel {
-                    Some(name) => t!(l, "huddle-card-heading-in", name = name).into_owned(),
-                    None => t!(l, "huddle-card-heading").into_owned(),
+                    Some(name) => t!(l, "live-call-card-heading-in", name = name).into_owned(),
+                    None => t!(l, "live-call-card-heading").into_owned(),
                 };
                 // The room's creator, never the message's sender (often a bot).
                 let starter = card
                     .created_by
                     .as_ref()
                     .and_then(|u| cx.source.member(u).and_then(best_name))
-                    .map(|n| t!(l, "huddle-card-started-by", name = n.as_ref()).into_owned());
+                    .map(|n| t!(l, "live-call-card-started-by", name = n.as_ref()).into_owned());
                 let here =
-                    (count > 0).then(|| t!(l, "huddle-card-here", count = count).into_owned());
+                    (count > 0).then(|| t!(l, "live-call-card-here", count = count).into_owned());
                 (heading, detail([starter, here]))
             } else {
                 let lasted = match (card.started, card.ended) {
                     (Some(s), Some(e)) if e - s >= 60 => {
-                        Some(t!(l, "huddle-card-lasted", minutes = (e - s) / 60).into_owned())
+                        Some(t!(l, "live-call-card-lasted", minutes = (e - s) / 60).into_owned())
                     }
                     _ => None,
                 };
                 let joined =
-                    (count > 0).then(|| t!(l, "huddle-card-joined", count = count).into_owned());
+                    (count > 0).then(|| t!(l, "live-call-card-joined", count = count).into_owned());
                 (
-                    t!(l, "huddle-card-heading-ended").into_owned(),
+                    t!(l, "live-call-card-heading-ended").into_owned(),
                     detail([lasted, joined]),
                 )
             };
             CallNode {
                 heading,
-                pill: live.then(|| t!(l, "huddle-card-live").to_uppercase()),
+                pill: live.then(|| t!(l, "live-call-card-live").to_uppercase()),
                 detail: line,
                 people,
                 more,

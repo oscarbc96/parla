@@ -2056,7 +2056,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     if let Some(n) = *live_call {
                         el = el.child(
                             div()
-                                .debug_selector(|| format!("sidebar-huddle-{ix}"))
+                                .debug_selector(|| format!("sidebar-live-call-{ix}"))
                                 .flex()
                                 .items_center()
                                 .gap_1()

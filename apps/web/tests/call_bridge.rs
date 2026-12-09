@@ -165,8 +165,8 @@ fn a_relay_may_be_called_back_from_its_own_sink() {
 #[test]
 fn the_fallback_ladder() {
     assert_eq!(
-        fallback(Some("https://h.example.test/huddle/c1".into())),
-        Fallback::Tab("https://h.example.test/huddle/c1".into())
+        fallback(Some("https://h.example.test/live-call/c1".into())),
+        Fallback::Tab("https://h.example.test/live-call/c1".into())
     );
     assert_eq!(fallback(None), Fallback::Failed);
     // Only a web address is opened: never a script or an app's own scheme.

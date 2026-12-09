@@ -227,7 +227,7 @@ pub struct RailActions {
     pub scroll: RailScroll,
 }
 
-/// The rail's "huddle in progress" tile.
+/// The rail's "live call in progress" tile.
 #[derive(Clone)]
 pub struct RailLiveCall {
     /// Where the call is ("#design-crit"), for the tooltip and label.
@@ -674,13 +674,13 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
         let place = h.place.clone();
         let label = {
             let l = i18n::gpui::localizer(cx);
-            t!(l, "rail-huddle", place = place.to_string()).into_owned()
+            t!(l, "rail-live-call", place = place.to_string()).into_owned()
         };
         out.push(
             crate::controls::on_activate_app(
                 div()
-                    .id("rail-huddle")
-                    .debug_selector(|| "rail-huddle".into())
+                    .id("rail-live-call")
+                    .debug_selector(|| "rail-live-call".into())
                     .flex_none()
                     .mt_auto()
                     .size(themes::metrics::SPACE_10)

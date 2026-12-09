@@ -697,27 +697,27 @@ pub fn conversation_header(
             ),
         };
     }
-    // A live call here: the "HUDDLE LIVE" pill, and Join is the success
-    // filled "Join huddle" (the board's HuddleInChannel header).
+    // A live call here: the live call pill, and Join is the success
+    // filled "Join" button (the board's HuddleInChannel header).
     let has_live_call = state.live_calls.contains_key(&c.id);
     if has_live_call {
         row = row.child(
             crate::call_card::live_pill(
-                t!(&l, "huddle-live-pill").to_uppercase(),
+                t!(&l, "live-call-live-pill").to_uppercase(),
                 theme.status().success,
                 tokens.success_soft,
             )
-            .debug_selector(|| "header-huddle-live".into()),
+            .debug_selector(|| "header-live-call-live".into()),
         );
     }
     if let Some(join) = actions.live_call.clone() {
         let id = c.id.clone();
-        let label = t!(&l, "header-huddle").into_owned();
+        let label = t!(&l, "header-live-call").into_owned();
         let lead = Icon::new(IconName::Headphones)
             .size(themes::metrics::ICON_SIZE_BASE)
             .color(colors.text)
             .into_any_element();
-        // A live call draws the success-filled "Join huddle" (board
+        // A live call draws the success-filled "Join" (board
         // HuddleInChannel); otherwise a direct message draws the board's small
         // bordered button and a channel the header's outlined action button.
         row = row.child(if has_live_call {
@@ -727,8 +727,8 @@ pub fn conversation_header(
             // opacity into each paint.
             let hover = themes::color::faded(success, colors.surface_background, 0.9);
             text_button_hover(
-                "header-huddle",
-                t!(&l, "header-join-huddle").into_owned(),
+                "header-live-call",
+                t!(&l, "header-join-live-call").into_owned(),
                 Icon::new(IconName::Headphones)
                     .size(themes::metrics::ICON_SIZE_SM)
                     .color(on)
@@ -744,12 +744,12 @@ pub fn conversation_header(
             let hover = colors.element_hover;
             crate::controls::on_activate_app(
                 crate::controls::button_frame(
-                    "header-huddle",
+                    "header-live-call",
                     crate::controls::ButtonKind::Secondary,
                     true,
                     colors,
                 )
-                .debug_selector(|| "header-huddle".into())
+                .debug_selector(|| "header-live-call".into())
                 .flex_none()
                 .items_center()
                 .gap(themes::metrics::SPACE_3)
@@ -766,7 +766,7 @@ pub fn conversation_header(
             .child(label)
         } else {
             outlined_button(
-                "header-huddle",
+                "header-live-call",
                 label,
                 Icon::new(IconName::Headphones)
                     .size(themes::metrics::ICON_SIZE_MD)

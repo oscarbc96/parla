@@ -599,14 +599,14 @@ impl Render for PopoutView {
         let content = match &self.kind {
             PopoutKind::Conversation { conversation, .. } => {
                 // No conversation header here: the top strip carries the
-                // LiveCall button where one can start (a live live_call shows the
+                // LiveCall button where one can start (a live call shows the
                 // bar's Join instead).
                 let start = (components::live_call_action(self.session.read(cx), conversation, cx)
                     == Some(components::LiveCallAction::Start))
                 .then(|| {
                     let (session, c) = (self.session.clone(), conversation.clone());
                     components::live_call_start_button(
-                        "popout-huddle",
+                        "popout-live-call",
                         move |_, cx| {
                             let c = c.clone();
                             session.update(cx, |s, cx| {

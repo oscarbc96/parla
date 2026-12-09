@@ -1,7 +1,7 @@
 ## Workspace rail
 rail-add-workspace = Afegeix un espai de treball
 rail-settings = Paràmetres
-rail-huddle = Huddle en curs a { $place }
+rail-live-call = Huddle en curs a { $place }
 rail-self = El teu perfil: { $name }
 
 ## Quick switcher

@@ -603,7 +603,7 @@ fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
     s
 }
 
-/// A live live_call `mins` minutes before the scripted now.
+/// A live call `mins` minutes before the scripted now.
 fn live_call(c: &str, who: &[&str], mins: u64) -> domain::LiveCall {
     domain::LiveCall {
         id: domain::LiveCallId(Arc::from(format!("H-{c}"))),
@@ -626,7 +626,7 @@ fn call_message(t: &str, author: &str, plain: &str, card: domain::CallCard) -> M
 }
 
 /// The live_call bar, the sidebar mark and the three kinds of call card.
-fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
+fn live_call_awareness(name: &'static str, self_in: bool) -> Scenario {
     let who: &[&str] = if self_in {
         &["u1", "u2", "u3"]
     } else {
@@ -696,7 +696,7 @@ fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
     s
 }
 
-/// The call bar over a live live_call the user is in: connecting (with the slow
+/// The call bar over a live call the user is in: connecting (with the slow
 /// load offer and no mute control) or live (mute and camera state).
 fn call_bar(name: &'static str, live: bool) -> Scenario {
     use components::{CallBarModel, CallBarPhase, MediaState};
@@ -1080,12 +1080,12 @@ fn call_window_screen() -> Scenario {
 /// The call window as board LiveCall draws it, with what the call reports:
 /// four cameras (no frames yet), Cleo and this user muted (the badges), the
 /// people count in the header, Chat in the controls and the mute shortcut.
-fn call_window_huddle() -> Scenario {
+fn call_window_live_call() -> Scenario {
     use components::{
         CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
         VideoStageModel, VideoTileModel,
     };
-    let mut s = general("call_window_huddle", Vec::new());
+    let mut s = general("call_window_live_call", Vec::new());
     for (id, n) in [
         ("u2", "Bob Reyes"),
         ("u3", "Cleo Diaz"),
@@ -1151,8 +1151,8 @@ fn call_window_huddle() -> Scenario {
 
 /// No live_call runs where one can start: no bar above the timeline, the
 /// header's LiveCall button starts one.
-fn huddle_start() -> Scenario {
-    let mut s = general("huddle_start", Vec::new());
+fn live_call_start() -> Scenario {
+    let mut s = general("live_call_start", Vec::new());
     s.start_live_call = true;
     s.chrome = Some(Chrome {
         me: false,
@@ -4928,8 +4928,8 @@ pub fn all() -> Vec<Scenario> {
         profile_pictures(),
         people_directory_pictures(),
         presence_dots(),
-        huddle_awareness("huddle_awareness", false),
-        huddle_awareness("huddle_self_in", true),
+        live_call_awareness("live_call_awareness", false),
+        live_call_awareness("live_call_self_in", true),
         call_bar("call_bar_live", true),
         call_bar("call_bar_connecting", false),
         call_bar_native("call_bar_people", false),
@@ -4938,12 +4938,12 @@ pub fn all() -> Vec<Scenario> {
         call_video("call_video_screen", true),
         call_video_live(),
         call_window_screen(),
-        call_window_huddle(),
+        call_window_live_call(),
         call_window_on_top(),
         call_mini_window(),
         call_share_picker(),
         call_share_presenting(),
-        huddle_start(),
+        live_call_start(),
         channel_admin(
             "channel_create",
             AdminStage::Create {
@@ -5105,7 +5105,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         banner("banner_session_expired", Banner::SessionExpired),
         banner("banner_config_error", Banner::ConfigError),
-        banner("banner_incoming_huddle", Banner::IncomingLiveCall),
+        banner("banner_incoming_live_call", Banner::IncomingLiveCall),
         toast_stack(),
         plugin_denied_toast(),
         empty_conversation(),

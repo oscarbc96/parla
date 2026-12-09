@@ -9,7 +9,7 @@ use url::Url;
 
 fn surface() -> WireSurface {
     CallSurface {
-        url: Arc::from("https://app.example.test/huddle/c1"),
+        url: Arc::from("https://app.example.test/live-call/c1"),
         title: Arc::from("Huddle in #design"),
         cookies: vec![SurfaceCookie {
             name: Arc::from("session"),
@@ -77,7 +77,7 @@ fn open_message_debug_is_redacted() {
 
 #[test]
 fn helper_messages_never_carry_query() {
-    let url = Url::parse("https://app.example.test/huddle/c1?token=x#frag").unwrap();
+    let url = Url::parse("https://app.example.test/live-call/c1?token=x#frag").unwrap();
     let line = encode_helper(&HelperMsg::loaded(&url));
     assert!(!line.contains("token"), "{line}");
     assert!(!line.contains("frag"), "{line}");
@@ -85,7 +85,7 @@ fn helper_messages_never_carry_query() {
         HelperMsg::loaded(&url),
         HelperMsg::Loaded {
             host: "app.example.test".into(),
-            path: "/huddle/c1".into()
+            path: "/live-call/c1".into()
         }
     );
 }

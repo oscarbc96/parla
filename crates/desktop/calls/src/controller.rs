@@ -389,7 +389,7 @@ impl CallController {
                 None => Some(fut.await),
             };
             if let Some(Err(e)) = res {
-                tracing::debug!(kind = ?std::mem::discriminant(&e), "leave_huddle failed");
+                tracing::debug!(kind = ?std::mem::discriminant(&e), "leave_live_call failed");
             }
         })
         .detach();

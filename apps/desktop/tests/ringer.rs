@@ -167,7 +167,7 @@ async fn join_from_banner_opens_live_call(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         cx.opened_url().as_deref(),
-        Some("https://fake.example.test/huddle/D1")
+        Some("https://fake.example.test/live-call/D1")
     );
     assert!(!active(cx));
     assert!(f.session.read_with(cx, |s, _| s.state().ring.is_none()));

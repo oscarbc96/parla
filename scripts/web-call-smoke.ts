@@ -24,7 +24,7 @@ const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/M
 // viewport the header's Huddle button (Start where no call runs, Join where
 // one does) sits at its right edge, 63 px in and 27 px down; the screenshots
 // the script saves show it.
-const HUDDLE_AT = { x: 1280 - 63, y: 27 };
+const LIVE_CALL_AT = { x: 1280 - 63, y: 27 };
 const fail = (m: string): never => {
   throw new Error(`web-call-smoke: ${m}`);
 };
@@ -187,7 +187,7 @@ try {
 
   // Alice starts the call, bob joins it.
   for (const m of [a, b]) {
-    await click(m, HUDDLE_AT.x, HUDDLE_AT.y);
+    await click(m, LIVE_CALL_AT.x, LIVE_CALL_AT.y);
     await waitFor(m, "the call module was not fetched after the join click", () => urls(m, MODULE).length > 0);
     await waitFor(m, "no relay connection", () => urls(m, RELAY).length > 0);
     await waitFor(m, "no end-to-end encryption request", () => urls(m, E2EE).length > 0);

@@ -131,7 +131,7 @@ export const es: Ui = {
         alt: "El selector rápido abierto sobre una conversación, con los canales que coinciden con 'gen' en dos espacios de trabajo.",
       },
       {
-        shot: "huddle",
+        shot: "live-call",
         title: "Huddles en directo de un vistazo",
         text: "Un punto verde en la barra lateral, una barra con quién participa y un botón Unirse, y tarjetas en la conversación.",
         alt: "Una conversación con un huddle en curso: un punto verde en la barra lateral, una barra con las personas que participan y un botón Unirse, y tarjetas de huddle en la conversación.",

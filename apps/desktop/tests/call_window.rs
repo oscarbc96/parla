@@ -761,7 +761,7 @@ async fn chat_opens_the_live_calls_conversation_in_the_main_window(cx: &mut Test
     assert_eq!(
         r.session.read_with(vcx, |s, _| s.selected().cloned()),
         Some(cid("C1")),
-        "the huddle's conversation is open"
+        "the live call's conversation is open"
     );
     assert!(
         vcx.update(|_, cx| window_open(cx)),

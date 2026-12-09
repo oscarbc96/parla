@@ -118,7 +118,7 @@ impl WebSession {
                 let p = self.provider.clone();
                 cx.spawn(async move |_, _| {
                     if let Err(e) = p.decline_live_call(&conversation, &id).await {
-                        log::debug!("decline huddle failed: {e}");
+                        log::debug!("decline live call failed: {e}");
                     }
                 })
                 .detach();

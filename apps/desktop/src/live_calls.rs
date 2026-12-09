@@ -1,4 +1,4 @@
-//! LiveCalls on the session: joining a live live_call starts the app's own call
+//! LiveCalls on the session: joining a live call starts the app's own call
 //! window or native audio (the call manager), else falls back to the
 //! provider's app or the browser.
 
@@ -67,7 +67,7 @@ impl WorkspaceSession {
             }
         };
         if out == LiveCallOpen::Toast {
-            self.call_notice(i18n::LocalizedText::new("parla", "huddle-open-in"), cx);
+            self.call_notice(i18n::LocalizedText::new("parla", "live-call-open-in"), cx);
         }
         out
     }
@@ -75,7 +75,7 @@ impl WorkspaceSession {
     /// Shows a call notice as the workspace's toast. "Open this live_call in
     /// {provider}" gets the provider's name.
     pub(crate) fn call_notice(&mut self, text: i18n::LocalizedText, cx: &mut Context<Self>) {
-        let text = if text.id.as_ref() == "huddle-open-in" {
+        let text = if text.id.as_ref() == "live-call-open-in" {
             text.with(
                 "provider",
                 components::TimelineSource::provider_name(self).to_string(),

@@ -242,7 +242,7 @@ pub fn profile_model<S: ProfileSource + ?Sized>(
         dnd,
         live_call: src
             .in_live_call(user)
-            .then(|| t!(l, "profile-huddle").into_owned()),
+            .then(|| t!(l, "profile-live-call").into_owned()),
         email: text(&p.email),
         phone: text(&p.phone),
         fields: p
@@ -662,9 +662,9 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 }
                 if let Some(v) = m.live_call.clone() {
                     rows.push(row(
-                        "profile-huddle",
+                        "profile-live-call",
                         Some(IconName::Headphones),
-                        t!(l, "profile-huddle-label").into_owned(),
+                        t!(l, "profile-live-call-label").into_owned(),
                         v,
                         None,
                         &theme,
@@ -740,9 +740,9 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 if m.can_call {
                     actions = actions.child(crate::controls::on_activate(
                         icon_button(
-                            "profile-huddle-start",
+                            "profile-live-call-start",
                             IconName::Headphones,
-                            t!(l, "profile-huddle-start").into_owned(),
+                            t!(l, "profile-live-call-start").into_owned(),
                             ButtonKind::Secondary,
                         ),
                         cx,
