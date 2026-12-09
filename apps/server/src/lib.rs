@@ -7,14 +7,14 @@
 // features the dependency graph unifies; boxing it everywhere buys nothing.
 #![allow(clippy::result_large_err)]
 
+pub use parla_server_base::blob;
 pub mod archive;
 pub mod auth;
 pub mod automation;
-pub mod blob;
 pub mod channel_json;
 pub mod cli;
 pub mod config;
-pub mod crypt;
+pub use parla_server_store::crypt;
 pub mod e2ee;
 pub mod extract;
 pub mod features;
@@ -34,7 +34,7 @@ pub mod realtime;
 pub mod seams;
 pub mod services;
 pub mod state;
-pub mod store;
+pub use parla_server_store as store;
 pub mod web_client;
 mod web_client_names;
 pub mod webinars;

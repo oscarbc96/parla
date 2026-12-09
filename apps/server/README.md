@@ -7,8 +7,12 @@ Self-hosting guide: the Server section of the site docs, https://oscarbc96.githu
 This directory is its own cargo workspace, separate from the client, with its
 own lockfile, `deny.toml` and licences. Run it through `mise run server:*`.
 
-- `core/` (`parla_server`): the HTTP and event-socket layer over the SQLite
-  storage layer (`store`), and the `parla-server` binary.
+- `core/` (`parla_server`): the HTTP and event-socket layer over the
+  storage layer (`parla_server_store`), and the `parla-server` binary.
+- `base/` (`parla_server_base`): leaf pieces below the store (tokens and scopes,
+  blob stores, the language catalogue, workflow element checks).
+- `store/` (`parla_server_store`): the storage layer (SQLite and PostgreSQL back
+  ends, migrations, jobs, flows).
 - `ext/` (`parla_server_ext`): the extension seams (`OrgResolver`,
   `TokenValidator`), depending only on `parla_protocol`.
 - `extract/` (`parla_server_extract`): text extraction from uploaded files

@@ -3,8 +3,6 @@
 
 use parla_protocol::{Policies, caps};
 
-use crate::store::Perms;
-
 /// Capabilities this server implements.
 pub fn capabilities() -> Vec<String> {
     [
@@ -96,15 +94,4 @@ pub fn policies_for(role: &str) -> Policies {
 }
 
 /// What the storage layer needs to judge an edit or delete by this user.
-pub fn perms_for(role: &str) -> Perms {
-    let p = policies_for(role);
-    Perms {
-        edit_window_us: p.edit_window_s.map(|s| s * 1_000_000),
-        delete_own: p.delete_own.unwrap_or(true),
-        edit_own: true,
-        can_edit_any: false,
-        can_delete_any: p.can("delete_any"),
-        can_broadcast: p.can("use_broadcast"),
-        live: None,
-    }
-}
+pub use parla_server_store::policy::perms_for;

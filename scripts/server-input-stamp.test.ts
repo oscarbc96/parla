@@ -43,9 +43,11 @@ describe("server input stamp", () => {
     expect(inputDirs(root)).toEqual([
       "crates/core/call_crypto",
       "crates/core/protocol",
+      "crates/server/base",
       "crates/server/conformance",
       "crates/server/ext",
       "crates/server/extract",
+      "crates/server/store",
     ]);
   });
 });
