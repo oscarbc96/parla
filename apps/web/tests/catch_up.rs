@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use components::TimelineSource;
-use domain::test_support::{Call, FakeProvider, Op, cid, conv, member, msg, ts, uid};
+use domain::test_support::{Call, FakeProvider, Op, cid, conv, member, mid, msg, ts, uid};
 use domain::{ChatProvider, ConversationCounts, Gap, PersistOp, ProviderError, ProviderEvent};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use parla_web::{Route, Shell, WebSession};
@@ -895,4 +895,200 @@ fn a_stale_counts_answer_does_not_consume_the_fresh_starts(cx: &mut TestAppConte
         "the reconnect still caught up: {:?}",
         fake.calls()
     );
+}
+
+#[gpui::test]
+fn a_counts_answer_from_before_a_reconnect_does_not_consume_the_new_starts(
+    cx: &mut TestAppContext,
+) {
+    let store = Arc::new(MemoryStore::default());
+    keep(&*store, run(1, 3));
+    let fake = server(run(1, 3));
+    fake.hold(Op::Counts);
+    let _s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    fake.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    fake.add_messages(&cid("c1"), run(4, 120));
+    fake.set_counts(counts_at("123.000001"));
+    // The new bootstrap is slow: the old counts land before it answers.
+    fake.hold(Op::Bootstrap);
+    fake.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    fake.release_oldest();
+    cx.run_until_parked();
+    fake.release();
+    cx.run_until_parked();
+    assert_eq!(
+        stored(&*store).len(),
+        123,
+        "the reconnect still caught up: {:?}",
+        fake.calls()
+    );
+}
+
+#[gpui::test]
+fn a_held_counts_answer_is_not_planned_after_a_reconnect(cx: &mut TestAppContext) {
+    let store = GateStore::new();
+    keep(&store.inner, run(1, 3));
+    let fake = server(run(1, 3));
+    fake.hold(Op::Bootstrap);
+    // The startup read of where the store ends is slow.
+    let gate = store.hold_latest();
+    let _s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    // The first counts land while that read is out: they are held.
+    fake.release();
+    cx.run_until_parked();
+    fake.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    fake.add_messages(&cid("c1"), run(4, 120));
+    fake.set_counts(counts_at("123.000001"));
+    fake.hold(Op::Bootstrap);
+    fake.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    // The startup read answers: the held counts must not be planned now.
+    gate.send(()).ok();
+    cx.run_until_parked();
+    fake.release();
+    cx.run_until_parked();
+    assert_eq!(
+        stored(&store.inner).len(),
+        123,
+        "the reconnect still caught up: {:?}",
+        fake.calls()
+    );
+}
+
+#[gpui::test]
+fn a_stale_counts_answer_does_not_move_the_badges_back(cx: &mut TestAppContext) {
+    let store = Arc::new(MemoryStore::default());
+    keep(&*store, run(1, 3));
+    let fake = server(run(1, 3));
+    fake.hold(Op::Counts);
+    let s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    fake.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    let mut fresh = counts_at("3.000001");
+    fresh[0].mentions = 5;
+    fake.set_counts(fresh);
+    fake.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    // The fresh counts land, then the stale ones asked for earlier.
+    fake.release_newest();
+    cx.run_until_parked();
+    fake.release_oldest();
+    cx.run_until_parked();
+    let mentions = s.read_with(cx, |s, _| s.state().conversations[&cid("c1")].mentions);
+    assert_eq!(mentions, 5, "the stale answer was dropped");
+}
+
+#[gpui::test]
+fn an_unreadable_store_page_does_not_stand_for_the_refetch_page(cx: &mut TestAppContext) {
+    let store = GateStore::new();
+    keep(&store.inner, run(1, 120));
+    newer_other(&store.inner);
+    let mut served = run(1, 120);
+    served.retain(|m| &*m.text != "m100");
+    let fake = server(served);
+    fake.add_conversation(conv("c2", "random"));
+    let s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    fake.hold(Op::History);
+    open_c1(cx, &s);
+    assert_eq!(texts(&s, cx).len(), 50, "the kept page, refetch out");
+    // Scrolling up: the store has older rows, but reading them fails.
+    store.fail_message_read(2);
+    s.update(cx, |s, cx| TimelineSource::load_older(s, cid("c1"), cx));
+    cx.run_until_parked();
+    fake.release();
+    cx.run_until_parked();
+    assert!(
+        !texts(&s, cx).iter().any(|t| t == "m100"),
+        "deleted on the server"
+    );
+    assert!(!stored(&store.inner).iter().any(|t| t == "m100"));
+}
+
+#[gpui::test]
+fn counts_from_before_a_failed_reconnect_bootstrap_still_move_the_badges(cx: &mut TestAppContext) {
+    let store = Arc::new(MemoryStore::default());
+    keep(&*store, run(1, 3));
+    let fake = server(run(1, 3));
+    let mut counts = counts_at("3.000001");
+    counts[0].unread = true;
+    counts[0].mentions = 4;
+    fake.set_counts(counts);
+    fake.hold(Op::Counts);
+    let s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    // The counts are still out when the socket drops and comes back, and the
+    // bootstrap that follows fails (nothing asks again).
+    fake.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    fake.fail_next(Op::Bootstrap, ProviderError::Network("down".into()));
+    fake.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    fake.release();
+    cx.run_until_parked();
+    let mentions = s.read_with(cx, |s, _| s.state().conversations[&cid("c1")].mentions);
+    assert_eq!(mentions, 4, "the old answer still moved the badges");
+}
+
+#[gpui::test]
+fn a_load_more_page_that_lost_its_row_meanwhile_is_asked_again_and_shown(cx: &mut TestAppContext) {
+    let store = Arc::new(MemoryStore::default());
+    let fake = server(run(1, 120));
+    fake.set_counts(Vec::new());
+    let s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    open_c1(cx, &s);
+    assert_eq!(texts(&s, cx).first().map(String::as_str), Some("m71"));
+    // Load more is out (slow) below m71 when m71 is deleted.
+    fake.hold(Op::History);
+    s.update(cx, |s, cx| TimelineSource::load_older(s, cid("c1"), cx));
+    cx.run_until_parked();
+    fake.push_event(ProviderEvent::MessageDeleted(mid("c1", "71.000001")));
+    cx.run_until_parked();
+    fake.release();
+    cx.run_until_parked();
+    // No further scroll: the older rows are on screen already.
+    let shown = texts(&s, cx);
+    assert!(
+        shown.iter().any(|t| t == "m30"),
+        "older rows shown without scrolling again: {:?}",
+        shown.first()
+    );
+}
+
+#[gpui::test]
+fn a_scroll_while_the_reducer_asks_again_adds_no_second_page(cx: &mut TestAppContext) {
+    let store = Arc::new(MemoryStore::default());
+    let fake = server(run(1, 300));
+    fake.set_counts(Vec::new());
+    let s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    open_c1(cx, &s);
+    assert_eq!(texts(&s, cx).len(), 50);
+    fake.hold(Op::History);
+    s.update(cx, |s, cx| TimelineSource::load_older(s, cid("c1"), cx));
+    cx.run_until_parked();
+    fake.push_event(ProviderEvent::MessageDeleted(mid("c1", "251.000001")));
+    cx.run_until_parked();
+    // Only the first answer: it does not join, so the reducer asks again.
+    fake.release_newest();
+    cx.run_until_parked();
+    let asked = fake.request_count();
+    // The timeline re-renders and asks for older rows from the same anchor.
+    s.update(cx, |s, cx| TimelineSource::load_older(s, cid("c1"), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        fake.request_count(),
+        asked,
+        "the re-ask is in flight: a second load more asks nothing"
+    );
+    fake.release();
+    cx.run_until_parked();
+    assert_eq!(texts(&s, cx).len(), 99, "exactly one page was added");
 }

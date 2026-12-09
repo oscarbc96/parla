@@ -58,6 +58,17 @@ impl WebSession {
         }
     }
 
+    /// The connection is back: counts asked for before it say nothing of what
+    /// the starts read after it cover (a start they match would be dropped
+    /// with nothing fetched), so an answer still out only moves the badges
+    /// when it lands (never back past a newer one) and plans nothing, and one
+    /// held back is forgotten. Simpler than re-merging the starts after the
+    /// answer, and the bootstrap that follows asks again.
+    pub(super) fn supersede_counts(&mut self) {
+        self.counts_gen += 1;
+        self.counts_held = None;
+    }
+
     /// The server's counts: the sidebar badges at once, and, for the
     /// conversations that moved past what the store kept, the catch-up jobs
     /// once the starts are read ([`plan_when_ready`](Self::plan_when_ready)).
@@ -77,9 +88,17 @@ impl WebSession {
                     if s.closed {
                         return;
                     }
+                    if generation < s.counts_applied {
+                        // A newer answer is on screen: never move back.
+                        return;
+                    }
+                    s.counts_applied = generation;
                     s.apply(Input::CountsLoaded(counts.clone()), cx);
                     if s.counts_gen != generation {
-                        // A newer request is out: it plans with fresher counts.
+                        // Asked before a newer request or a connection change:
+                        // the badges are the best known, but its `latest`
+                        // may predate the starts read since, so it plans
+                        // nothing and consumes no start.
                         return;
                     }
                     s.counts_held = Some(counts);

@@ -220,6 +220,11 @@ history was not fetched), so the reducer does not take it for current:
   some pages, or hits the bound, leaves a gap (`PersistOp::AddGap`) and the
   window is replaced by the new tail; the gap is filled by scrolling up, not at
   the next reconnect. If the counts fail the starts stay for the next try.
+  A counts answer asked for before a reconnect still moves the badges (unless
+  a newer answer was applied: never back) but plans nothing and a held one is
+  forgotten: a start it matched would be consumed with nothing fetched, and
+  the bootstrap that follows asks again. Only the current request's answer
+  plans; if that bootstrap fails the old badges are the best known.
   Conversations without a stored message are not planned: they load their newest
   page on open. The jobs stop when the session is closed (sign-out).
 - Reconcile: a window painted from the store (the start paint, or an opened
@@ -243,9 +248,21 @@ history was not fetched), so the reducer does not take it for current:
   until fetched from the server, and a server that caps its page below the
   window size leaves the kept rows under the capped page as they were until
   they are scrolled to (the core does not know the server's cap). An empty
-  answer to an older fetch for a window still painted from the store is not
-  applied (it only releases load more), so it cannot pass for the refetch's
-  empty newest page.
+  answer to an older fetch is `Input::OlderLoaded`, never the newest page: an
+  empty one only says nothing is below, so it cannot pass for the refetch's
+  empty newest page (the store's page or the provider's, the desktop too). A
+  newest page reconciles the window painted for its own conversation, whichever
+  conversation the refetch slot (`refetching`) holds now. An older page joins
+  only the row the window asks older pages below (`MessageWindow::older_anchor`,
+  its first row in any state, the one every host asks with): if the window
+  moved meanwhile (a newest page with a hole replaced it, a live post pushed
+  its oldest row out, that row was deleted) the page is only stored, the
+  timeline is told, and the reducer asks once for the page below the window's
+  current oldest row (one ask per answer, none without more history before).
+- The start paint (`effects::cache::load`, the desktop's too) is cut at the
+  nearest recorded gap, like every store page: rows below a hole do not lead up
+  to the newest, and painting across it would show the hole as contiguous
+  (scrolling up never crosses it). The cost is one `gaps` read.
 - Older pages: scrolling up asks `effects::older` first, as the desktop does:
   the store up to the nearest recorded gap, then the provider for the gap
   (`Effect::FetchBetween`, which closes it once covered, `Input::GapPageLoaded`;

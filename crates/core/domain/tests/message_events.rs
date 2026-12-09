@@ -709,24 +709,6 @@ fn an_empty_page_clears_what_the_server_no_longer_has() {
 }
 
 #[test]
-fn an_empty_older_page_keeps_a_painted_window() {
-    let mut s = painted(vec![msg("c1", "10.000000", "ten")]);
-    // No refetch asked: this is load more reaching the start of history.
-    reduce(
-        &mut s,
-        Input::HistoryLoaded {
-            conversation: cid("c1"),
-            page: HistoryPage {
-                messages: Vec::new(),
-                has_more: false,
-                thread_read: None,
-            },
-        },
-    );
-    assert_eq!(texts(&s, "c1"), vec!["ten"]);
-}
-
-#[test]
 fn a_live_post_does_not_hide_the_hole_under_the_refetch_page() {
     let mut s = painted(vec![
         msg("c1", "98.000000", "x98"),
@@ -888,4 +870,239 @@ fn an_empty_load_more_answer_does_not_spend_the_unpainted_refetch() {
         e,
         Effect::Persist(PersistOp::DeleteMessage(id)) if *id == mid("c1", "2.000000")
     )));
+}
+
+fn older(c: &str, before: &str, msgs: Vec<Message>, has_more: bool) -> Input {
+    Input::OlderLoaded {
+        conversation: cid(c),
+        before: ts(before),
+        page: HistoryPage {
+            messages: msgs,
+            has_more,
+            thread_read: None,
+        },
+    }
+}
+
+#[test]
+fn an_empty_older_page_does_not_reconcile_a_painted_window_being_refetched() {
+    let mut s = painted(vec![msg("c1", "10.000000", "ten")]);
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    reduce(&mut s, older("c1", "10.000000", Vec::new(), false));
+    assert_eq!(texts(&s, "c1"), vec!["ten"], "nothing forgotten");
+    assert!(s.windows[&cid("c1")].is_painted(), "still to reconcile");
+    // The refetch's own empty newest page then does.
+    reduce(&mut s, page("c1", Vec::new()));
+    assert!(texts(&s, "c1").is_empty());
+}
+
+#[test]
+fn an_older_page_under_a_window_a_hole_just_replaced_is_stored_not_shown_and_asked_again() {
+    let mut s = painted(vec![
+        msg("c1", "98.000000", "x98"),
+        msg("c1", "99.000000", "x99"),
+        msg("c1", "100.000000", "x100"),
+    ]);
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![
+                msg("c1", "351.000000", "n351"),
+                msg("c1", "400.000000", "n400"),
+            ],
+        ),
+    );
+    // Load more was asked below 98 before the newest page landed.
+    let fx = reduce(
+        &mut s,
+        older("c1", "98.000000", vec![msg("c1", "97.000000", "x97")], true),
+    );
+    assert_eq!(
+        texts(&s, "c1"),
+        vec!["n351", "n400"],
+        "no row below the hole"
+    );
+    assert!(
+        fx.iter().any(|e| matches!(
+            e,
+            Effect::Persist(PersistOp::Messages { messages, .. }) if messages.len() == 1
+        )),
+        "the rows are still kept by the store"
+    );
+    assert_eq!(
+        asks_older(&fx),
+        vec![(cid("c1"), Some(ts("351.000000")))],
+        "asked again below the new window's oldest row"
+    );
+}
+
+#[test]
+fn an_older_page_that_joins_the_oldest_row_is_inserted() {
+    let mut s = painted(vec![msg("c1", "98.000000", "x98")]);
+    reduce(
+        &mut s,
+        older("c1", "98.000000", vec![msg("c1", "97.000000", "x97")], true),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["x97", "x98"]);
+}
+
+#[test]
+fn each_painted_window_is_reconciled_by_its_own_newest_page() {
+    let mut s = painted(vec![msg("c1", "10.000000", "ten")]);
+    s.conversations.insert(cid("c2"), conv("c2", "random"));
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: Vec::new(),
+            members: Vec::new(),
+            conversation: Some(cid("c2")),
+            messages: vec![msg("c2", "20.000000", "twenty")],
+        },
+    );
+    reduce(&mut s, Input::KeptPainted(cid("c2")));
+    reduce(&mut s, Input::Refetch(cid("c1")));
+    reduce(&mut s, Input::Refetch(cid("c2")));
+    // c1's page lands while the refetch slot holds c2: it is empty.
+    reduce(&mut s, page("c1", Vec::new()));
+    assert!(texts(&s, "c1").is_empty(), "c1 forgot what the server lost");
+    assert!(!s.windows[&cid("c1")].is_painted());
+}
+
+fn asks_older(fx: &[Effect]) -> Vec<(domain::ConversationId, Option<domain::MessageTs>)> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::FetchHistory {
+                conversation,
+                before,
+            } => Some((conversation.clone(), before.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Three rows (10, 11, 12) in a window of three, with history before them.
+fn full_window() -> WorkspaceState {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 3);
+    s.self_user = Some(uid("me"));
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(
+        &mut s,
+        more(
+            "c1",
+            vec![
+                msg("c1", "10.000000", "t10"),
+                msg("c1", "11.000000", "t11"),
+                msg("c1", "12.000000", "t12"),
+            ],
+        ),
+    );
+    s
+}
+
+fn the_older_page() -> Vec<Message> {
+    vec![msg("c1", "8.000000", "t8"), msg("c1", "9.000000", "t9")]
+}
+
+#[test]
+fn an_older_page_after_a_live_post_evicted_the_oldest_row_asks_again() {
+    let mut s = full_window();
+    // Load more was asked below 10; a live post pushes 10 out meanwhile.
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "13.000000", "t13"))),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["t11", "t12", "t13"]);
+    let fx = reduce(&mut s, older("c1", "10.000000", the_older_page(), true));
+    assert_eq!(
+        texts(&s, "c1"),
+        vec!["t11", "t12", "t13"],
+        "a page that does not join is not shown"
+    );
+    assert!(has(&fx, &Changed::Timeline(cid("c1"))));
+    assert_eq!(
+        asks_older(&fx),
+        vec![(cid("c1"), Some(ts("11.000000")))],
+        "asked again below the window's oldest row now"
+    );
+}
+
+#[test]
+fn an_older_page_after_the_oldest_row_was_deleted_asks_again() {
+    let mut s = full_window();
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessageDeleted(mid("c1", "10.000000"))),
+    );
+    let fx = reduce(&mut s, older("c1", "10.000000", the_older_page(), true));
+    assert!(has(&fx, &Changed::Timeline(cid("c1"))));
+    assert_eq!(asks_older(&fx), vec![(cid("c1"), Some(ts("11.000000")))]);
+}
+
+#[test]
+fn a_page_that_does_not_join_asks_once_per_answer_and_a_joined_one_not_at_all() {
+    let mut s = full_window();
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessageDeleted(mid("c1", "10.000000"))),
+    );
+    // Two non-joining answers: one ask each, nothing more on its own.
+    for _ in 0..2 {
+        let fx = reduce(&mut s, older("c1", "10.000000", the_older_page(), true));
+        assert_eq!(asks_older(&fx).len(), 1);
+    }
+    // The answer to the new ask joins: shown, no further ask.
+    let fx = reduce(&mut s, older("c1", "11.000000", the_older_page(), true));
+    assert!(asks_older(&fx).is_empty());
+    assert!(texts(&s, "c1").contains(&"t9".to_string()));
+}
+
+#[test]
+fn nothing_is_asked_again_when_the_window_has_no_more_before() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 3);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, page("c1", vec![msg("c1", "11.000000", "t11")]));
+    let fx = reduce(&mut s, older("c1", "10.000000", the_older_page(), true));
+    assert!(asks_older(&fx).is_empty());
+}
+
+#[test]
+fn an_older_page_joins_a_window_holding_only_unsent_rows() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.self_user = Some(uid("me"));
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, more("c1", Vec::new()));
+    reduce(
+        &mut s,
+        Input::Send {
+            conversation: cid("c1"),
+            text: Arc::from("unsent"),
+            thread: None,
+            id: domain::test_support::cmid("a"),
+            now: ts("50.000000"),
+            now_ms: 50_000,
+        },
+    );
+    let w = &s.windows[&cid("c1")];
+    assert!(w.has_more_before());
+    // The hosts ask below the first row of any state.
+    let asked = w.older_anchor().cloned().expect("a row to ask below");
+    let fx = reduce(
+        &mut s,
+        Input::OlderLoaded {
+            conversation: cid("c1"),
+            before: asked,
+            page: HistoryPage {
+                messages: the_older_page(),
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    assert_eq!(texts(&s, "c1"), vec!["t8", "t9", "unsent"]);
+    assert!(asks_older(&fx).is_empty());
 }

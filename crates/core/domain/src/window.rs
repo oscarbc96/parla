@@ -76,6 +76,13 @@ impl MessageWindow {
         self.msgs.as_slices().0
     }
 
+    /// The row an older page is asked before: the first row held, in any
+    /// delivery state. Every host asks below this ts, and the reducer joins an
+    /// older page only when its `before` is still this one.
+    pub fn older_anchor(&self) -> Option<&MessageTs> {
+        self.msgs.front().map(|m| &m.id.ts)
+    }
+
     pub fn has_more_before(&self) -> bool {
         self.has_more_before
     }

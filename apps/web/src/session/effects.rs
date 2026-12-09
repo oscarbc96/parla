@@ -251,9 +251,15 @@ impl WebSession {
             self.history_failed.remove(&c);
             cx.notify();
         }
+        if !first {
+            // An older fetch (load more's, or the reducer asking again for a
+            // page that did not join) holds load more until it answers, so a
+            // scroll cannot ask below the same row meanwhile.
+            self.loading_older.insert(c.clone());
+        }
         let p = self.provider.clone();
         cx.spawn(async move |this, cx| {
-            let r = p.history(&c, before, limit).await;
+            let r = p.history(&c, before.clone(), limit).await;
             this.update(cx, |s, cx| {
                 // Only the older fetch frees the load more it belongs to.
                 if first {
@@ -264,24 +270,20 @@ impl WebSession {
                 match r {
                     Ok(page) => {
                         s.history_failed.remove(&c);
-                        // An empty older answer for a window still painted
-                        // from the store only says there is nothing below:
-                        // the reducer would take it for the refetch's empty
-                        // newest page and forget every kept row.
-                        if !first
-                            && page.messages.is_empty()
-                            && s.state.windows.get(&c).is_some_and(|w| w.is_painted())
-                        {
-                            cx.notify();
-                            return;
-                        }
-                        s.apply(
-                            Input::HistoryLoaded {
+                        // An older answer is never the newest page: an empty
+                        // one only says nothing is below.
+                        let input = match before {
+                            Some(before) => Input::OlderLoaded {
+                                conversation: c,
+                                before,
+                                page,
+                            },
+                            None => Input::HistoryLoaded {
                                 conversation: c,
                                 page,
                             },
-                            cx,
-                        );
+                        };
+                        s.apply(input, cx);
                     }
                     Err(e) => {
                         log::warn!("history failed: {e}");
@@ -318,7 +320,7 @@ impl WebSession {
         if !w.has_more_before() || self.loading_older.contains(&c) {
             return;
         }
-        let Some(before) = w.messages().first().map(|m| m.id.ts.clone()) else {
+        let Some(before) = w.older_anchor().cloned() else {
             return;
         };
         self.loading_older.insert(c.clone());
@@ -336,8 +338,9 @@ impl WebSession {
                     ::effects::Older::Store(messages) => {
                         s.loading_older.remove(&c);
                         s.apply(
-                            Input::HistoryLoaded {
+                            Input::OlderLoaded {
                                 conversation: c,
+                                before,
                                 page: domain::HistoryPage {
                                     messages,
                                     has_more: true,
