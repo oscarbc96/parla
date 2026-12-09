@@ -1306,6 +1306,8 @@ impl Render for CallBar {
                 div()
                     .id("call-bar-leave")
                     .debug_selector(|| "call-bar-leave".to_string())
+                    .role(gpui::Role::Button)
+                    .aria_label(t!(l, "call-bar-leave").into_owned())
                     .flex_none()
                     .flex()
                     .items_center()

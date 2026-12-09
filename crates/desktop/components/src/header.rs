@@ -328,6 +328,8 @@ fn text_button_hover(
         div()
             .id(id)
             .debug_selector(move || id.to_string())
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
             .flex()
             .flex_none()
             .items_center()

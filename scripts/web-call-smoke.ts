@@ -12,7 +12,9 @@
 //   3. with the camera on the stage holds tiles;
 //   4. Leave removes the stage; the browser console has no errors (the 409 on
 //      the shared MLS group is how a second member joins the existing group).
-// The app draws on a canvas, so clicks are fixed coordinates at 1280x800.
+// The app draws on a canvas; its accessibility mirror (switched on through
+// localStorage) has a labelled button per control, and a click goes to the
+// centre of that button's box, so no coordinate is fixed.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,11 +22,6 @@ const [base, out] = Bun.argv.slice(2);
 if (!base || !out) throw new Error("usage: web-call-smoke.ts <base> <out>");
 mkdirSync(out, { recursive: true });
 const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-// The app draws on a canvas, so a click is a coordinate. At the fixed 1280x800
-// viewport the header's Call button (Start where no call runs, Join where
-// one does) sits at its right edge, 63 px in and 27 px down; the screenshots
-// the script saves show it.
-const LIVE_CALL_AT = { x: 1280 - 63, y: 27 };
 const fail = (m: string): never => {
   throw new Error(`web-call-smoke: ${m}`);
 };
@@ -126,6 +123,7 @@ async function member(handle: string, token: string, userId: string) {
   const secret = { v: 1, access: token };
   await at("Page.addScriptToEvaluateOnNewDocument", {
     source: `try {
+      localStorage.setItem("parla.web.a11y", "on");
       sessionStorage.setItem("parla.native.accounts", ${JSON.stringify(JSON.stringify(account))});
       sessionStorage.setItem("parla.native.secret.native.${ws}", ${JSON.stringify(JSON.stringify(secret))});
     } catch {}`,
@@ -182,12 +180,31 @@ try {
   const MODULE = /\/call\/assets\/parla_web_call_bg-.*\.wasm/;
   const RELAY = /^ws:\/\/[^/]+\/v1\/media\//;
   const E2EE = /\/e2ee\/(group|key-packages)/;
-  const LEAVE_AT = { x: 1202, y: 134 };
-  const CAMERA_AT = { x: 1137, y: 134 };
+  // The accessibility mirror (seeded on in the page's localStorage) holds a
+  // button element per control, labelled as the app labels it; its box is the
+  // control's, so a click lands on the control wherever the layout puts it.
+  const controls = (m: any) =>
+    m.at("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `JSON.stringify([...document.querySelectorAll('[role="button"], button')].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { label: e.getAttribute("aria-label") ?? e.textContent ?? "", x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      }))`,
+    }).then((r: any) => JSON.parse(r.result.value) as { label: string; x: number; y: number; w: number; h: number }[]);
+  const pressControl = async (m: any, label: RegExp) => {
+    let all: Awaited<ReturnType<typeof controls>> = [];
+    await waitFor(m, `no control labelled ${label}`, async () => {
+      all = await controls(m);
+      return all.some((c) => label.test(c.label) && c.w > 0 && c.h > 0);
+    }, 15_000, async () => all.map((c) => c.label));
+    const c = all.find((c) => label.test(c.label) && c.w > 0 && c.h > 0)!;
+    await click(m, c.x, c.y);
+  };
 
   // Alice starts the call, bob joins it.
   for (const m of [a, b]) {
-    await click(m, LIVE_CALL_AT.x, LIVE_CALL_AT.y);
+    // "Call" where none runs (the header also offers "Start a webinar"), "Join call" where one does.
+    await pressControl(m, /^(call|join call)$/i);
     await waitFor(m, "the call module was not fetched after the join click", () => urls(m, MODULE).length > 0);
     await waitFor(m, "no relay connection", () => urls(m, RELAY).length > 0);
     await waitFor(m, "no end-to-end encryption request", () => urls(m, E2EE).length > 0);
@@ -199,7 +216,7 @@ try {
   for (const m of [a, b]) await shot(m, "in-call");
 
   // Both turn the camera on (Chrome's fake device): the stage shows tiles.
-  for (const m of [a, b]) await click(m, CAMERA_AT.x, CAMERA_AT.y);
+  for (const m of [a, b]) await pressControl(m, /^start video$/i);
   for (const m of [a, b]) {
     await waitFor(m, "fewer than two tiles, two videos (own and the peer's) or an unplaced stage after both cameras were turned on", async () => {
       const s = await stage(m);
@@ -212,7 +229,7 @@ try {
 
   // Leaving removes the stage.
   for (const m of [a, b]) {
-    await click(m, LEAVE_AT.x, LEAVE_AT.y);
+    await pressControl(m, /^leave/i);
     await waitFor(m, "the stage stayed after leaving", async () => (await stage(m)) === null);
     await shot(m, "left");
     console.log(`${m.handle}: left, stage removed`);
