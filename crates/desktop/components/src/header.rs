@@ -307,11 +307,20 @@ const STACK_MAX: usize = 3;
 fn text_button(
     id: &'static str,
     label: String,
+    aria: gpui::SharedString,
     lead: AnyElement,
     colors: &themes::ThemeColors,
     on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    text_button_hover(id, label, lead, colors, colors.element_hover, on_activate)
+    text_button_hover(
+        id,
+        label,
+        aria,
+        lead,
+        colors,
+        colors.element_hover,
+        on_activate,
+    )
 }
 
 /// [`text_button`] with its own hover ground (a filled button keeps its
@@ -319,6 +328,7 @@ fn text_button(
 fn text_button_hover(
     id: &'static str,
     label: String,
+    aria: gpui::SharedString,
     lead: AnyElement,
     colors: &themes::ThemeColors,
     hover: gpui::Hsla,
@@ -329,7 +339,7 @@ fn text_button_hover(
             .id(id)
             .debug_selector(move || id.to_string())
             .role(gpui::Role::Button)
-            .aria_label(label.clone())
+            .aria_label(aria)
             .flex()
             .flex_none()
             .items_center()
@@ -675,9 +685,14 @@ pub fn conversation_header(
             Some(open) => {
                 let id = c.id.clone();
                 row.child(
-                    text_button("header-members", n_text, lead, colors, move |window, cx| {
-                        open(&id, window, cx)
-                    })
+                    text_button(
+                        "header-members",
+                        n_text,
+                        count.clone().into(),
+                        lead,
+                        colors,
+                        move |window, cx| open(&id, window, cx),
+                    )
                     .text_size(themes::metrics::FONT_SIZE_XS)
                     .tooltip(crate::reactions::tooltip_view(tip)),
                 )
@@ -728,9 +743,11 @@ pub fn conversation_header(
             // A colour change, not element opacity: GPUI Fast multiplies
             // opacity into each paint.
             let hover = themes::color::faded(success, colors.surface_background, 0.9);
+            let join_label = t!(&l, "header-join-live-call").into_owned();
             text_button_hover(
                 "header-live-call",
-                t!(&l, "header-join-live-call").into_owned(),
+                join_label.clone(),
+                join_label.into(),
                 Icon::new(IconName::Headphones)
                     .size(themes::metrics::ICON_SIZE_SM)
                     .color(on)
@@ -814,6 +831,7 @@ pub fn conversation_header(
             text_button(
                 "header-pins",
                 pinned.to_string(),
+                label.clone().into(),
                 Icon::new(IconName::Pin)
                     .size(themes::metrics::ICON_SIZE_LG)
                     .color(colors.text_muted)

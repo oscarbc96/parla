@@ -195,9 +195,9 @@ try {
     let all: Awaited<ReturnType<typeof controls>> = [];
     await waitFor(m, `no control labelled ${label}`, async () => {
       all = await controls(m);
-      return all.some((c) => label.test(c.label) && c.w > 0 && c.h > 0);
+      return all.some((c) => label.test(c.label) && c.w > 1 && c.h > 1);
     }, 15_000, async () => all.map((c) => c.label));
-    const c = all.find((c) => label.test(c.label) && c.w > 0 && c.h > 0)!;
+    const c = all.find((c) => label.test(c.label) && c.w > 1 && c.h > 1)!;
     await click(m, c.x, c.y);
   };
 
@@ -229,7 +229,7 @@ try {
 
   // Leaving removes the stage.
   for (const m of [a, b]) {
-    await pressControl(m, /^leave/i);
+    await pressControl(m, /^leave$/i);
     await waitFor(m, "the stage stayed after leaving", async () => (await stage(m)) === null);
     await shot(m, "left");
     console.log(`${m.handle}: left, stage removed`);
