@@ -756,7 +756,13 @@ impl TextInput {
     }
 
     fn paste(&mut self, cx: &mut Context<Self>) {
-        if let Some(t) = cx.read_from_clipboard().and_then(|c| c.text()) {
+        let Some(item) = cx.read_from_clipboard() else {
+            // Nothing to read here (the browser app, whose clipboard arrives
+            // with the page's own paste event): leave the key to the browser.
+            cx.propagate();
+            return;
+        };
+        if let Some(t) = item.text() {
             let t = if self.single_line {
                 self.one_line(t.trim())
             } else {
