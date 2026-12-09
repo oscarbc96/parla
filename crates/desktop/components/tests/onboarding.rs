@@ -436,6 +436,28 @@ async fn enter_pushes_the_provider_page_and_focuses_it(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+async fn the_provider_hint_stays_clear_of_the_key_chips_in_a_narrow_window(
+    cx: &mut TestAppContext,
+) {
+    let (_view, _, cx) = setup(cx);
+    cx.simulate_keystrokes("enter");
+    cx.simulate_resize(gpui::size(gpui::px(900.0), gpui::px(700.0)));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let hint = cx
+        .debug_bounds("onboarding-provider-later")
+        .expect("the hint renders");
+    let keys = cx
+        .debug_bounds("onboarding-key-left")
+        .expect("the key chips render");
+    assert!(
+        hint.right() <= keys.left(),
+        "the hint ({:?}) overlaps the key chips ({:?})",
+        hint,
+        keys
+    );
+}
+
+#[gpui::test]
 async fn escape_pops_the_provider_page(cx: &mut TestAppContext) {
     let (view, _, cx) = setup(cx);
     cx.simulate_keystrokes("enter");
