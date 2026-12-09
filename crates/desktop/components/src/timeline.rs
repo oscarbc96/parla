@@ -2986,7 +2986,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // ground instead (main's group opacity, one paint each).
         let queued = session.offline();
         let strength = crate::message_row::row_opacity(&m.state, queued);
-        // A system line (no author) reads quieter than a person's message.
+        // A notice reads quieter than a person's message.
         let system_line = crate::message_row::headerless(m);
         let mut base_colors = RichColors::from_theme(&theme);
         if system_line {
@@ -3077,7 +3077,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         });
         let time: SharedString = format_time(&m.id.ts, self.clock, &self.tz, &l).into();
         // The accessible name and description share the row's strings (no copy).
-        let (a11y_name, a11y_time) = (author.clone(), time.clone());
+        let (a11y_name, a11y_time) = (crate::message_row::row_name(m, &author), time.clone());
         let inline = self
             .inline
             .as_ref()
@@ -3089,6 +3089,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 if system_line {
                     // Plain runs inherit the text colour: set it here too.
                     div()
+                        .debug_selector(|| "message-notice".into())
                         .text_color(theme.colors().text_muted)
                         .child(el)
                         .into_any_element()

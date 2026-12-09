@@ -2338,6 +2338,7 @@ fn timeline_system_line() -> Scenario {
     let first = from("C1", &at(T0 + 10, 1), "u2", "Dialling in now.");
     let mut notice = from("C1", &at(T0 + 60, 1), "u2", "Alice started a call");
     notice.author = None;
+    notice.notice = true;
     let reply = from("C1", &at(T0 + 120, 1), "u3", "Joining.");
     general("timeline_system_line", vec![first, notice, reply])
 }

@@ -125,7 +125,7 @@ async fn migrations_apply_once() {
     s.open(&w, codec()).await.unwrap();
     s.close(&w).await.unwrap();
     s.open(&w, codec()).await.unwrap();
-    assert_eq!(pragma(&s, &w, "user_version").await, "28");
+    assert_eq!(pragma(&s, &w, "user_version").await, "29");
 }
 
 #[tokio::test]

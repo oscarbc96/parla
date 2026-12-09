@@ -167,7 +167,8 @@ pub use live_call_bar::{
 pub use message_actions::{MessageAction, actions_for};
 pub use message_row::{
     AuthorLink, GROUP_WINDOW_SECS, MessageRow, PREVIEW_CHARS, PreviewLine, author_name,
-    format_date_time, format_time, group_flags, headerless, preview_line, preview_text, user_name,
+    format_date_time, format_time, group_flags, headerless, preview_line, preview_text, row_name,
+    user_name,
 };
 pub use notify_menu::{
     ExtraAction as ExtraActionFn, MenuExtra, MenuKind, NotifyControls, NotifyMenu, RADIO_LEVELS,

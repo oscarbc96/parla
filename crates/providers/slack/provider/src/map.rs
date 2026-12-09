@@ -209,6 +209,7 @@ pub(crate) fn map_message_parsed(
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
         pinned: m.pinned_to.iter().flatten().any(|c| c == channel),
         saved: m.is_starred.unwrap_or(false),
+        notice: false,
         ext: ProviderExt::new(SlackMessageExt {
             subtype: m.subtype,
             bot_id: m.bot_id,

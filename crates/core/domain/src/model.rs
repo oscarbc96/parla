@@ -126,6 +126,8 @@ pub struct Message {
     pub broadcast: bool,
     pub pinned: bool,
     pub saved: bool,
+    /// A provider notice such as 'X started a call': no author header.
+    pub notice: bool,
 }
 
 impl Message {
@@ -150,6 +152,7 @@ impl Message {
             broadcast: false,
             pinned: false,
             saved: false,
+            notice: false,
         }
     }
 }

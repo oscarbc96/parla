@@ -32,11 +32,21 @@ pub fn continues(prev: &Message, cur: &Message) -> bool {
     }
 }
 
-/// A message with no author (a provider's system line, such as "Alice started
-/// a call") has no header and no avatar: it renders as a plain line, never as
-/// the "Unknown" placeholder.
+/// A provider notice (such as "Alice started a call") has no header and no
+/// avatar: it renders as a plain muted line. An authorless message that is not
+/// a notice (a webhook post) keeps its header.
 pub fn headerless(m: &Message) -> bool {
-    m.author.is_none()
+    m.notice
+}
+
+/// The accessible name of a message row: its author, or for a notice (which
+/// shows no author) its text.
+pub fn row_name(m: &Message, author: &SharedString) -> SharedString {
+    if m.notice {
+        SharedString::from(m.plain.clone())
+    } else {
+        author.clone()
+    }
 }
 
 /// For each message, whether it renders without a header: grouped under the
