@@ -25,7 +25,9 @@ Parla Server is released on its own, separately from the desktop app.
   dispatches them. A manual dispatch on a tag reruns a release, and so does
   pushing a matching tag by hand (the `release-server` and `release-web`
   environments' tag rules still gate the signing secrets). The release PRs now
-  run CI on every update, including `release-server.yml`'s `pull_request` run.
+  run CI on every update. `release-server.yml`'s `pull_request` run starts only when a
+  packaging input changes (the workflow, `web-dist.yml`, the setup action, the release
+  tasks, `release-please-config.json`), not on server or browser app sources.
   After publishing, the publish job dispatches `pages.yml` on `main`.
 - The archives embed the browser app (`--features web-client`), including its
   call module (`apps/web/dist/call`), from which the server serves guest call

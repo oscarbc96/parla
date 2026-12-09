@@ -439,7 +439,7 @@ a separate Cargo workspace with its own version in `apps/server/version.txt`
 path dependencies (`crates/core/protocol`, `crates/core/call_crypto`,
 `crates/server/*`): a change to one of them rewrites the stamp, so the change touches `apps/server` and releases it. A pull request
 never edits or checks a stamp (see "Release input stamps" in the browser app paragraph below). `release-server.yml` starts on
-the `server-v*` tag; it builds Linux x86_64 and arm64
+the `server-v*` tag (and on a pull request only when it changes a packaging input: the workflow, `web-dist.yml`, the setup action, `mise-tasks/server/release*`, `release-please-config.json`; `server.yml` and CI build the sources); it builds Linux x86_64 and arm64
 and publishes with `--draft=false --latest=false`, so the server never becomes
 the "latest" release the desktop updater reads (it ignores `server-v*` tags).
 
