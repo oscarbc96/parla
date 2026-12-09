@@ -65,7 +65,7 @@ write_confirm = { path = "../../crates/core/write_confirm" }
 calls = { path = "../../crates/desktop/calls" }
 components.path = "../../crates/desktop/components"
 app_core.path = "../../crates/desktop/app_core"
-plugins.path = "../../crates/desktop/plugins"
+plugin_runtime.path = "../../crates/desktop/plugin_runtime"
 settings_window.path = "../../crates/desktop/settings_window"
 themes.path = "../../crates/desktop/themes"
 i18n = { path = "../../crates/core/i18n", features = ["gpui"] }

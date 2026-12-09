@@ -15,7 +15,7 @@ calls = { path = "../calls" }
 components.path = "../components"
 themes.path = "../themes"
 mcp = { path = "../mcp" }
-plugins.path = "../plugins"
+plugin_runtime.path = "../plugin_runtime"
 settings.path = "../../core/settings"
 domain.path = "../../core/domain"
 store.path = "../../core/store"

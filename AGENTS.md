@@ -64,7 +64,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `scripts/site-shots.config.json` changes; `mise run site:check-shots`
   (part of `mise run lint`) fails on a stale image.
 - Performance budgets are hard limits. Changes to hot paths
-  (`domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `components`, `parla`, `plugins`, `settings_window`, `calls`,
+  (`domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `components`, `parla`, `plugin_runtime`, `settings_window`, `calls`,
   `i18n`, provider realtime, markup and provider source, the perf budget
   file) run `mise run test:perf` and `mise run perf:suite` (3 runs of idle,
   scroll, scroll-input; waits for a quiet machine; `target/perf/suite.md`;
@@ -124,7 +124,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   unprefixed snake_case under `crates/` in role groups: `crates/core`
   (provider-neutral: `domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `settings`, `i18n`,
   `redact`, `ai`, `write_confirm`, `sign_in` (the GPUI-free sign-in data types)), `crates/desktop` (GPUI UI:
-  `app_core`, `plugins` (the plugin runtime), `settings_window` (the Settings window), `components`, `sign_in_api` (the GPUI-typed sign-in traits; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `mcp`, `ui_testing`), `crates/plugins`
+  `app_core`, `plugin_runtime` (the plugin runtime), `settings_window` (the Settings window), `components`, `sign_in_api` (the GPUI-typed sign-in traits; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
   bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named
   things keep the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars,

@@ -8042,7 +8042,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "parla",
- "plugins",
+ "plugin_runtime",
  "png 0.18.1",
  "raw-window-handle",
  "redact",
@@ -8512,7 +8512,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "plugins"
+name = "plugin_runtime"
 version = "0.0.7"
 dependencies = [
  "app_core",
@@ -10300,7 +10300,7 @@ dependencies = [
  "jiff",
  "log",
  "mcp",
- "plugins",
+ "plugin_runtime",
  "serde",
  "serde_json",
  "settings",
