@@ -62,4 +62,3 @@ mail-parser = "1.0.3"
 videocall-types = "=8.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
-
