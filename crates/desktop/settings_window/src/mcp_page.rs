@@ -85,9 +85,10 @@ pub fn mcp_client_config(exe: &Path) -> String {
 /// The workspaces the page lists: every signed-in account, then any other
 /// workspace the file already has a policy for. `(key, name)`.
 fn workspace_rows(s: &Settings, cx: &gpui::App) -> Vec<(String, String)> {
-    let mut rows: Vec<(String, String)> = super::accounts(cx)
+    let mut rows: Vec<(String, String)> = super::host(cx)
+        .account_infos(cx)
         .into_iter()
-        .map(|a| (a.info.key.to_string(), a.info.name.to_string()))
+        .map(|a| (a.key.to_string(), a.name.to_string()))
         .collect();
     for key in s.mcp.workspaces.keys() {
         if !rows.iter().any(|(k, _)| k == key) {

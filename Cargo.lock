@@ -10303,10 +10303,7 @@ dependencies = [
  "serde_json",
  "settings",
  "store",
- "tempfile",
  "themes",
- "tokio",
- "url",
 ]
 
 [[package]]

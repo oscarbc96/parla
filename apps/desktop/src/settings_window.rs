@@ -16,7 +16,7 @@ use std::sync::Arc;
 use app_core::app_confirm::Extras;
 use components::NotifyControls as _;
 use domain::{ConversationPrefs, NotifyExtras};
-use gpui::{App, Context, EntityId, FocusHandle, SharedString, Subscription, Window};
+use gpui::{App, Context, FocusHandle, SharedString, Subscription, Window};
 use settings::WorkspaceKey;
 use store::AppStore;
 
@@ -85,9 +85,9 @@ impl SettingsHost for AppHost {
         crate::idle_lock::is_locked(cx)
     }
 
-    fn observe_idle_lock(&self, cx: &mut App, view: EntityId) -> Option<Subscription> {
+    fn observe_idle_lock(&self, cx: &mut App, on: OnChange) -> Option<Subscription> {
         let h = cx.try_global::<IdleLockHandle>().map(|h| h.0.clone())?;
-        Some(cx.observe(&h, move |_, cx| cx.notify(view)))
+        Some(cx.observe(&h, move |_, cx| on(cx)))
     }
 
     fn idle_cover(
@@ -134,6 +134,12 @@ impl SettingsHost for AppHost {
                 }
             })
             .collect()
+    }
+
+    fn account_infos(&self, cx: &App) -> Vec<domain::AccountInfo> {
+        cx.try_global::<WorkspacesHandle>()
+            .map(|h| h.0.read(cx).accounts().to_vec())
+            .unwrap_or_default()
     }
 
     fn clear_cache(&self, cx: &mut App) {
@@ -236,8 +242,8 @@ impl SettingsHost for AppHost {
             .unwrap_or_default()
     }
 
-    fn observe_semantic_index(&self, cx: &mut App, view: EntityId) -> Option<Subscription> {
-        Some(cx.observe_global::<crate::semantic_index::SemanticIndexer>(move |cx| cx.notify(view)))
+    fn observe_semantic_index(&self, cx: &mut App, on: OnChange) -> Option<Subscription> {
+        Some(cx.observe_global::<crate::semantic_index::SemanticIndexer>(move |cx| on(cx)))
     }
 
     fn refresh_semantic_stats(&self, cx: &mut App) {

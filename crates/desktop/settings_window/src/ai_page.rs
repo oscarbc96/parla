@@ -173,8 +173,8 @@ impl SettingsView {
             });
             // Save turns on as soon as there is something to save.
             let key_sub = cx.subscribe(&key, |_, _, _: &TextInputEvent, cx| cx.notify());
-            let id = cx.entity_id();
-            let index_sub = super::host(cx).observe_semantic_index(cx, id);
+            let on = super::notify_view(cx.entity().downgrade());
+            let index_sub = super::host(cx).observe_semantic_index(cx, on);
             super::host(cx).refresh_semantic_stats(cx);
             self.ai = Some(AiUi {
                 _index_sub: index_sub,

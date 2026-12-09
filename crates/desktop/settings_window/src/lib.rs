@@ -60,7 +60,7 @@ use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
 mod host;
 pub use host::{
-    AccountRow, AccountStatus, DeviceLister, IndexState, OnSignal, SettingsHost,
+    AccountRow, AccountStatus, DeviceLister, IndexState, OnChange, OnSignal, SettingsHost,
     SettingsHostHandle, WorkspaceIndex, WorkspaceSignal, host, install,
 };
 
@@ -705,6 +705,9 @@ pub struct SettingsView {
     workspaces_watch: Option<Box<dyn std::any::Any>>,
     /// The idle lock: the page is covered while it is on.
     lock_sub: Option<Subscription>,
+    /// The callbacks the host runs, built once (the view is notified inside).
+    lock_on: Option<OnChange>,
+    workspaces_on: Option<OnSignal>,
     lock_focus: Option<FocusHandle>,
     /// The open confirmation for a destructive action, if any.
     app_confirm: Option<ConfirmPane<Self>>,
@@ -816,6 +819,8 @@ impl SettingsView {
             copied: false,
             workspaces_watch: None,
             lock_sub: None,
+            lock_on: None,
+            workspaces_on: None,
             lock_focus: None,
             app_confirm: None,
             plugin_install: None,
@@ -3294,6 +3299,13 @@ pub fn step(ladder: &[u32], current: u32, up: bool) -> u32 {
     next.unwrap_or(current)
 }
 
+/// A callback that updates `view` and notifies it, like `Context::observe`.
+fn notify_view(view: gpui::WeakEntity<SettingsView>) -> OnChange {
+    Rc::new(move |cx| {
+        let _ = view.update(cx, |_, cx| cx.notify());
+    })
+}
+
 /// The signed-in workspaces, in the manager's order (none without one).
 fn accounts(cx: &App) -> Vec<AccountRow> {
     host(cx).accounts(cx)
@@ -3460,8 +3472,11 @@ impl app_confirm::ConfirmHost for SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.lock_sub.is_none() {
-            let id = cx.entity_id();
-            self.lock_sub = host(cx).observe_idle_lock(cx, id);
+            let on = self
+                .lock_on
+                .get_or_insert_with(|| notify_view(cx.entity().downgrade()))
+                .clone();
+            self.lock_sub = host(cx).observe_idle_lock(cx, on);
         }
         // The Advanced page's readout runs only while that page is on screen.
         self.sync_readout(window, cx);
@@ -3485,19 +3500,24 @@ impl Render for SettingsView {
             self.focused = true;
         }
         if self.workspaces_watch.is_none() {
-            let view = cx.entity().downgrade();
-            self.workspaces_watch = host(cx).watch_workspaces(
-                cx,
-                Rc::new(move |signal, cx| {
-                    let _ = view.update(cx, |v, cx| {
-                        // A level or sound set from a conversation's bell
-                        // shows in the Notifications page's overrides table.
-                        if signal != WorkspaceSignal::NotifyPrefs || v.page == Page::Notifications {
-                            cx.notify();
-                        }
-                    });
-                }),
-            );
+            let on = self
+                .workspaces_on
+                .get_or_insert_with(|| {
+                    let view = cx.entity().downgrade();
+                    Rc::new(move |signal, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            // A level or sound set from a conversation's bell
+                            // shows in the Notifications page's overrides table.
+                            if signal != WorkspaceSignal::NotifyPrefs
+                                || v.page == Page::Notifications
+                            {
+                                cx.notify();
+                            }
+                        });
+                    })
+                })
+                .clone();
+            self.workspaces_watch = host(cx).watch_workspaces(cx, on);
         }
         let colors = *cx.theme().colors();
         let l = i18n::gpui::localizer(cx);

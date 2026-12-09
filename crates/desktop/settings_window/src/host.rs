@@ -14,7 +14,7 @@ use std::sync::Arc;
 use app_core::app_confirm::Extras;
 use app_core::link_handler::LinkHandlerStatus;
 use domain::AccountInfo;
-use gpui::{App, EntityId, FocusHandle, Global, SharedString, Subscription, Window};
+use gpui::{App, FocusHandle, Global, SharedString, Subscription, Window};
 use settings::WorkspaceKey;
 use store::{AppStore, VectorStats};
 
@@ -76,6 +76,10 @@ pub type DeviceLister = Arc<dyn Fn() -> (Vec<String>, Vec<String>) + Send + Sync
 /// A callback the host runs when something the window shows changed.
 pub type OnSignal = Rc<dyn Fn(WorkspaceSignal, &mut App)>;
 
+/// A callback the host runs when something a view shows changed; the view
+/// updates and notifies itself inside it.
+pub type OnChange = Rc<dyn Fn(&mut App)>;
+
 /// The app side of the Settings window. Every method has an inert default.
 pub trait SettingsHost: Send + Sync + 'static {
     // Idle lock.
@@ -83,8 +87,8 @@ pub trait SettingsHost: Send + Sync + 'static {
     fn idle_locked(&self, _cx: &App) -> bool {
         false
     }
-    /// Notifies `view` whenever the lock locks or unlocks; `None` without a lock.
-    fn observe_idle_lock(&self, _cx: &mut App, _view: EntityId) -> Option<Subscription> {
+    /// Runs `on` whenever the lock locks or unlocks; `None` without a lock.
+    fn observe_idle_lock(&self, _cx: &mut App, _on: OnChange) -> Option<Subscription> {
         None
     }
     /// The lock screen that covers a window, with Unlock focused.
@@ -102,6 +106,11 @@ pub trait SettingsHost: Send + Sync + 'static {
     // Workspaces.
     /// The signed-in workspaces, in the manager's order.
     fn accounts(&self, _cx: &App) -> Vec<AccountRow> {
+        Vec::new()
+    }
+    /// The signed-in workspaces' info only, in the manager's order: reads no
+    /// session (the MCP page lists workspaces without their status).
+    fn account_infos(&self, _cx: &App) -> Vec<domain::AccountInfo> {
         Vec::new()
     }
     /// Every running workspace drops its local database and loads again.
@@ -162,8 +171,8 @@ pub trait SettingsHost: Send + Sync + 'static {
     fn semantic_rows(&self, _cx: &App) -> Vec<WorkspaceIndex> {
         Vec::new()
     }
-    /// Notifies `view` whenever the indexer's progress changes.
-    fn observe_semantic_index(&self, _cx: &mut App, _view: EntityId) -> Option<Subscription> {
+    /// Runs `on` whenever the indexer's progress changes.
+    fn observe_semantic_index(&self, _cx: &mut App, _on: OnChange) -> Option<Subscription> {
         None
     }
     /// Reads the stored sizes again.
@@ -219,8 +228,13 @@ pub fn install(cx: &mut App, host: Arc<dyn SettingsHost>) {
 
 /// The installed host, or the inert one.
 pub fn host(cx: &App) -> Arc<dyn SettingsHost> {
+    static NO_HOST: std::sync::OnceLock<Arc<dyn SettingsHost>> = std::sync::OnceLock::new();
     cx.try_global::<SettingsHostHandle>().map_or_else(
-        || Arc::new(NoHost) as Arc<dyn SettingsHost>,
+        || {
+            NO_HOST
+                .get_or_init(|| Arc::new(NoHost) as Arc<dyn SettingsHost>)
+                .clone()
+        },
         |h| h.0.clone(),
     )
 }
