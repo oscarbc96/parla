@@ -2959,7 +2959,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let Some(m) = msgs.get(ix) else {
             return div().into_any_element();
         };
-        let grouped = ix > 0 && continues(&msgs[ix - 1], m);
+        let grouped = crate::message_row::headerless(m) || (ix > 0 && continues(&msgs[ix - 1], m));
         let total = msgs.len();
         let author_member = m.author.as_ref().and_then(|u| session.member(u));
         let author = author_name(author_member, &l);

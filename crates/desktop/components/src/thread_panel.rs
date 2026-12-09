@@ -421,7 +421,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         // not loaded yet.
         let divider_count =
             (is_root && !replies.is_empty()).then(|| (m.reply_count as usize).max(replies.len()));
-        let grouped = ix > 1 && at(ix - 1).is_some_and(|p| continues(p, m));
+        let grouped = crate::message_row::headerless(m)
+            || (ix > 1 && at(ix - 1).is_some_and(|p| continues(p, m)));
         let l = cx.localizer();
         let author = author_name(
             m.author.as_ref().and_then(|u| ThreadSource::member(s, u)),

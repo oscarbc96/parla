@@ -32,10 +32,18 @@ pub fn continues(prev: &Message, cur: &Message) -> bool {
     }
 }
 
-/// For each message, whether it is grouped under the previous one.
+/// A message with no author (a provider's system line, such as "Alice started
+/// a call") has no header and no avatar: it renders as a plain line, never as
+/// the "Unknown" placeholder.
+pub fn headerless(m: &Message) -> bool {
+    m.author.is_none()
+}
+
+/// For each message, whether it renders without a header: grouped under the
+/// previous one, or a system line.
 pub fn group_flags(msgs: &[Message]) -> Vec<bool> {
     (0..msgs.len())
-        .map(|i| i > 0 && continues(&msgs[i - 1], &msgs[i]))
+        .map(|i| headerless(&msgs[i]) || (i > 0 && continues(&msgs[i - 1], &msgs[i])))
         .collect()
 }
 

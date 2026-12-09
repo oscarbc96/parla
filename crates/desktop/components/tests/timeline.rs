@@ -39,6 +39,19 @@ fn grouping_rules() {
     assert!(group_flags(&[]).is_empty());
 }
 
+/// A message without an author (a provider's system line such as "Alice
+/// started a call") has no header and no avatar: it never reads as "Unknown".
+/// The message after it starts its own group.
+#[test]
+fn authorless_messages_are_headerless_notices() {
+    let mut notice = m("1010.000001", "u1");
+    notice.author = None;
+    let msgs = vec![m("1000.000001", "u1"), notice, m("1020.000001", "u1")];
+    assert_eq!(group_flags(&msgs), [false, true, false]);
+    assert!(components::headerless(&msgs[1]));
+    assert!(!components::headerless(&msgs[0]));
+}
+
 /// A pending row sits below a confirmed one that the server stamped later:
 /// it joins that group (same author) instead of showing a header that
 /// vanishes once it is confirmed. A confirmed row never groups backwards.
