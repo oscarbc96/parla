@@ -389,7 +389,7 @@ impl gpui::Render for SelfRail {
             )),
             live_call: Some(components::rail::RailLiveCall {
                 place: "#design-crit".into(),
-                open: std::rc::Rc::new(move |_, _| c.borrow_mut().push("huddle")),
+                open: std::rc::Rc::new(move |_, _| c.borrow_mut().push("live-call")),
             }),
         };
         gpui::div()
@@ -428,10 +428,12 @@ fn settings_and_own_avatar_sit_at_the_bottom(cx: &mut gpui::TestAppContext) {
     vcx.simulate_click(me.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), ["settings", "me"]);
     // A call in progress puts its tile right above Settings (board Rail).
-    let live_call = vcx.debug_bounds("rail-huddle").expect("huddle tile drawn");
+    let live_call = vcx
+        .debug_bounds("rail-live-call")
+        .expect("live call tile drawn");
     assert!(live_call.bottom() <= settings.top(), "above Settings");
     vcx.simulate_click(live_call.center(), gpui::Modifiers::none());
-    assert_eq!(*log.borrow(), ["settings", "me", "huddle"]);
+    assert_eq!(*log.borrow(), ["settings", "me", "live-call"]);
 }
 
 /// Settings, the own avatar, add and the workspace tiles are tab stops that

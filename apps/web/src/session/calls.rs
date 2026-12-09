@@ -114,7 +114,7 @@ impl WebSession {
             CallReport::Unavailable => {
                 match crate::call_bridge::fallback(self.provider.live_call_url(&c)) {
                     crate::call_bridge::Fallback::Tab(url) => {
-                        log::debug!("the call module is unavailable: opening the huddle page");
+                        log::debug!("the call module is unavailable: opening the live call page");
                         cx.open_url(&url);
                         // The port never ran the call: only the provider is told.
                         self.finish_call(false, cx);
@@ -215,7 +215,7 @@ impl WebSession {
         let (p, c) = (self.provider.clone(), c.clone());
         cx.spawn(async move |_, _| {
             if let Err(e) = p.leave_live_call(&c).await {
-                log::debug!("leave huddle failed: {e}");
+                log::debug!("leave live call failed: {e}");
             }
         })
         .detach();
@@ -293,7 +293,7 @@ impl WebSession {
             if let Some(c) = left
                 && let Err(e) = p.leave_live_call(&c).await
             {
-                log::debug!("leave huddle failed: {e}");
+                log::debug!("leave live call failed: {e}");
             }
             // The kept outbox and drafts belong to the account that leaves.
             let _ = wiped.await;

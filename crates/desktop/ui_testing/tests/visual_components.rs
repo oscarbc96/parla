@@ -578,8 +578,8 @@ plain_tests!(
     channel_details_recent,
     channel_details_show_all,
     presence_dots,
-    huddle_awareness,
-    huddle_self_in,
+    live_call_awareness,
+    live_call_self_in,
     call_bar_live,
     call_bar_connecting,
     call_bar_people,
@@ -587,7 +587,7 @@ plain_tests!(
     call_video_grid,
     call_video_screen,
     call_video_live,
-    huddle_start,
+    live_call_start,
     status_dialog,
     status_dialog_custom,
     channel_create,
@@ -658,8 +658,8 @@ fn call_window_screen() {
 }
 
 #[test]
-fn call_window_huddle() {
-    run("call_window_huddle", || StageOptions {
+fn call_window_live_call() {
+    run("call_window_live_call", || StageOptions {
         call_window: true,
         ..Default::default()
     });
@@ -725,8 +725,8 @@ fn banner_session_expired() {
 }
 
 #[test]
-fn banner_incoming_huddle() {
-    run("banner_incoming_huddle", || StageOptions {
+fn banner_incoming_live_call() {
+    run("banner_incoming_live_call", || StageOptions {
         banner: Some(incoming_live_call()),
         ..Default::default()
     });

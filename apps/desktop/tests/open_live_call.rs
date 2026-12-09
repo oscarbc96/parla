@@ -42,7 +42,7 @@ async fn join_with_window_on_unsupported_platform_opens_browser(cx: &mut TestApp
     let got = s.update(cx, |s, cx| s.open_live_call(&cid("C1"), cx));
     assert_eq!(
         got,
-        LiveCallOpen::Browser("https://fake.example.test/huddle/C1".into())
+        LiveCallOpen::Browser("https://fake.example.test/live-call/C1".into())
     );
 }
 
@@ -52,7 +52,7 @@ async fn join_with_browser_opens_browser(cx: &mut TestAppContext) {
     let got = s.update(cx, |s, cx| s.open_live_call(&cid("C1"), cx));
     assert_eq!(
         got,
-        LiveCallOpen::Browser("https://fake.example.test/huddle/C1".into())
+        LiveCallOpen::Browser("https://fake.example.test/live-call/C1".into())
     );
 }
 

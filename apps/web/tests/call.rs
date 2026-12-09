@@ -275,7 +275,7 @@ fn join_asks_the_provider_and_hands_the_join_to_the_port(cx: &mut TestAppContext
 fn the_header_starts_a_call_where_none_runs(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
-    click(cx, "header-huddle");
+    click(cx, "header-live-call");
     // The provider's relay join starts the call when none runs.
     assert!(
         rig.fake
@@ -293,7 +293,7 @@ fn without_a_port_the_header_offers_no_call(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, false);
     open_c1(&rig, cx);
     cx.run_until_parked();
-    assert!(cx.debug_bounds("header-huddle").is_none());
+    assert!(cx.debug_bounds("header-live-call").is_none());
     drop(rig);
 }
 
@@ -372,17 +372,17 @@ fn without_a_port_nothing_of_a_call_is_drawn_or_armed(cx: &mut TestAppContext) {
     live(&rig, cx, "c1");
     ring(&rig, cx);
     assert!(cx.debug_bounds("ring-banner").is_none());
-    assert!(cx.debug_bounds("huddle-bar").is_none());
-    assert!(cx.debug_bounds("huddle-join").is_none());
+    assert!(cx.debug_bounds("live-call-bar").is_none());
+    assert!(cx.debug_bounds("live-call-join").is_none());
     assert!(rig.shell.read_with(cx, |s, _| s.live_call_bar().is_none()));
     rig.session.read_with(cx, |s, _| {
         assert_eq!(s.call_state(), CallState::Idle);
         assert!(!s.ring_timer_armed());
-        // The header's "HUDDLE LIVE" pill still reads the live live_call, as on main.
+        // The header's "HUDDLE LIVE" pill still reads the live call, as on main.
         assert!(s.state().live_calls.contains_key(&cid("c1")));
         assert!(s.state().ring.is_none());
     });
-    assert!(cx.debug_bounds("header-huddle-live").is_some());
+    assert!(cx.debug_bounds("header-live-call-live").is_some());
 }
 
 #[gpui::test]
@@ -411,7 +411,7 @@ fn the_live_call_bar_and_its_timer_exist_only_with_a_port(cx: &mut TestAppContex
     let (with, cx) = rig(cx, true);
     open_c1(&with, cx);
     assert!(with.shell.read_with(cx, |s, _| s.live_call_bar().is_some()));
-    // No live live_call: nothing drawn and no timer.
+    // No live call: nothing drawn and no timer.
     assert_eq!(
         with.shell.read_with(cx, |s, cx| s
             .live_call_bar()
@@ -420,7 +420,7 @@ fn the_live_call_bar_and_its_timer_exist_only_with_a_port(cx: &mut TestAppContex
     );
     live(&with, cx, "c1");
     cx.run_until_parked();
-    assert!(cx.debug_bounds("huddle-bar").is_some());
+    assert!(cx.debug_bounds("live-call-bar").is_some());
     assert_eq!(
         with.shell.read_with(cx, |s, cx| s
             .live_call_bar()
@@ -783,7 +783,7 @@ fn an_unavailable_module_falls_back_to_the_live_call_page(cx: &mut TestAppContex
     report(&rig, cx, CallReport::Unavailable);
     assert_eq!(
         cx.opened_url().as_deref(),
-        Some("https://fake.example.test/huddle/c1")
+        Some("https://fake.example.test/live-call/c1")
     );
     assert_eq!(state(&rig, cx), CallState::Idle);
     assert_eq!(provider_left(&rig), 1);
@@ -1088,7 +1088,7 @@ fn the_webinar_entry_is_in_the_header_not_in_a_row_of_its_own(cx: &mut TestAppCo
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
     assert!(cx.debug_bounds("webinar-row").is_none());
-    let live_call = cx.debug_bounds("header-huddle").expect("huddle");
+    let live_call = cx.debug_bounds("header-live-call").expect("live call");
     let webinar = cx.debug_bounds("header-webinar").expect("webinar");
     assert!((live_call.center().y - webinar.center().y).abs() < gpui::px(2.0));
     let _ = rig;
@@ -1199,8 +1199,8 @@ fn without_the_webinar_capability_no_entry_is_offered(cx: &mut TestAppContext) {
     open_c1(&rig, cx);
     assert!(cx.debug_bounds("header-webinar").is_none());
     // The ordinary call is still there.
-    assert!(cx.debug_bounds("header-huddle").is_some());
-    click(cx, "header-huddle");
+    assert!(cx.debug_bounds("header-live-call").is_some());
+    click(cx, "header-live-call");
     report(&rig, cx, CallReport::Connected);
     assert!(rig.shell.read_with(cx, |s, _| s.call_bar().is_some()));
     assert!(cx.debug_bounds("call-bar").is_some());
@@ -1232,7 +1232,7 @@ fn without_a_port_no_webinar_is_offered(cx: &mut TestAppContext) {
 fn a_direct_message_offers_no_webinar(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     open(&rig, cx, "d1");
-    assert!(cx.debug_bounds("header-huddle").is_some());
+    assert!(cx.debug_bounds("header-live-call").is_some());
     assert!(cx.debug_bounds("header-webinar").is_none());
 }
 
@@ -1454,7 +1454,7 @@ fn a_non_host_of_a_webinar_is_offered_no_guest_link(cx: &mut TestAppContext) {
     live(&rig, cx, "c1");
     // Joining a webinar as an attendee: the server leaves guests to the host.
     rig.fake.set_relay_role(domain::CallRole::Attendee);
-    click(cx, "header-huddle");
+    click(cx, "header-live-call");
     report(&rig, cx, CallReport::Connected);
     assert!(matches!(state(&rig, cx), CallState::InCall { .. }));
     assert!(cx.debug_bounds("call-bar").is_some());
@@ -1470,7 +1470,7 @@ fn a_member_of_a_meeting_can_make_a_guest_link(cx: &mut TestAppContext) {
     let (rig, cx) = rig(cx, true);
     open_c1(&rig, cx);
     live(&rig, cx, "c1");
-    click(cx, "header-huddle");
+    click(cx, "header-live-call");
     report(&rig, cx, CallReport::Connected);
     assert!(cx.debug_bounds("call-bar-guest-link").is_some());
 }
@@ -1533,5 +1533,8 @@ fn in_a_narrow_window_the_call_bar_stays_while_a_thread_is_open(cx: &mut TestApp
         cx.debug_bounds("call-bar-title").is_some(),
         "call bar drawn"
     );
-    assert!(cx.debug_bounds("huddle-bar").is_some(), "huddle bar drawn");
+    assert!(
+        cx.debug_bounds("live-call-bar").is_some(),
+        "live call bar drawn"
+    );
 }

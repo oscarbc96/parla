@@ -52,8 +52,8 @@ impl LiveCallAction {
     /// The button label.
     pub fn label(self, l: &i18n::Localizer) -> String {
         match self {
-            Self::Start => t!(l, "huddle-bar-start").into_owned(),
-            Self::Join => t!(l, "huddle-bar-join").into_owned(),
+            Self::Start => t!(l, "live-call-bar-start").into_owned(),
+            Self::Join => t!(l, "live-call-bar-join").into_owned(),
         }
     }
 }
@@ -138,7 +138,7 @@ pub fn start_button(
             .size(metrics::ICON_SIZE_BASE)
             .color(colors.text),
     )
-    .child(t!(l, "header-huddle").into_owned())
+    .child(t!(l, "header-live-call").into_owned())
 }
 
 impl<S: LiveCallSource + 'static> LiveCallBar<S> {
@@ -185,9 +185,9 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
             .collect();
         let minutes = (crate::now_secs(cx) - h.started).max(0) / 60;
         let started = match minutes {
-            0 => t!(l, "huddle-bar-started-now").into_owned(),
-            1..=59 => t!(l, "huddle-bar-started-minutes", minutes = minutes).into_owned(),
-            _ => t!(l, "huddle-bar-started-hours", hours = minutes / 60).into_owned(),
+            0 => t!(l, "live-call-bar-started-now").into_owned(),
+            1..=59 => t!(l, "live-call-bar-started-minutes", minutes = minutes).into_owned(),
+            _ => t!(l, "live-call-bar-started-hours", hours = minutes / 60).into_owned(),
         };
         Some(BarView {
             avatars,
@@ -195,7 +195,7 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
             started,
             can_join: !me_in && !s.in_call_here(&self.conversation, cx),
             note: (me_in && !s.in_call_here(&self.conversation, cx))
-                .then(|| t!(l, "huddle-bar-self-in").into_owned()),
+                .then(|| t!(l, "live-call-bar-self-in").into_owned()),
         })
     }
 
@@ -268,8 +268,8 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
         for (i, a) in v.avatars.iter().enumerate() {
             avatars = avatars.child(
                 div()
-                    .id(("huddle-avatar", i))
-                    .debug_selector(|| format!("huddle-avatar-{i}"))
+                    .id(("live-call-avatar", i))
+                    .debug_selector(|| format!("live-call-avatar-{i}"))
                     .size(metrics::LAYOUT_AVATAR_SM)
                     .when(i > 0, |d| d.ml(-metrics::SPACE_3))
                     .flex()
@@ -285,7 +285,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             );
         }
         let mut bar = div()
-            .debug_selector(|| "huddle-bar".to_string())
+            .debug_selector(|| "live-call-bar".to_string())
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
@@ -299,7 +299,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             .rounded(metrics::RADIUS_LG)
             .child(
                 div()
-                    .debug_selector(|| "huddle-live-dot".to_string())
+                    .debug_selector(|| "live-call-live-dot".to_string())
                     .flex_none()
                     .size(metrics::SPACE_4)
                     .rounded_full()
@@ -308,16 +308,16 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
             .child(
                 div()
                     .font_weight(metrics::FONT_WEIGHT_BOLD)
-                    .child(t!(l, "huddle-bar-title").into_owned()),
+                    .child(t!(l, "live-call-bar-title").into_owned()),
             )
             .child(avatars);
         if v.more > 0 {
             bar = bar.child(
                 div()
-                    .debug_selector(|| "huddle-more".to_string())
+                    .debug_selector(|| "live-call-more".to_string())
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(colors.text_muted)
-                    .child(t!(l, "huddle-bar-more", count = v.more).into_owned()),
+                    .child(t!(l, "live-call-bar-more", count = v.more).into_owned()),
             );
         }
         bar = bar.child(
@@ -330,7 +330,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
         if let Some(n) = v.note.clone() {
             bar = bar.child(
                 div()
-                    .debug_selector(|| "huddle-self-in".to_string())
+                    .debug_selector(|| "live-call-self-in".to_string())
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(colors.text_muted)
                     .child(n),
@@ -339,8 +339,8 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
         if v.can_join {
             bar = bar.child(
                 div()
-                    .id("huddle-join")
-                    .debug_selector(|| "huddle-join".to_string())
+                    .id("live-call-join")
+                    .debug_selector(|| "live-call-join".to_string())
                     .px(metrics::SPACE_5)
                     .py(metrics::SPACE_2)
                     .rounded(metrics::RADIUS_MD)
@@ -349,7 +349,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
                     .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.9))
-                    .child(t!(l, "huddle-bar-join").into_owned())
+                    .child(t!(l, "live-call-bar-join").into_owned())
                     .on_click(cx.listener(|this, _, _, cx| this.join(cx))),
             );
         }

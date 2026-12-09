@@ -959,7 +959,7 @@ impl CallManager {
         if rest.is_empty() {
             notice(
                 &key.workspace,
-                LocalizedText::new("parla", "huddle-open-in"),
+                LocalizedText::new("parla", "live-call-open-in"),
                 cx,
             );
             return;
@@ -2254,7 +2254,7 @@ impl CallManager {
                 cx.open_url(&u);
                 "call-fallback-app"
             }
-            _ => "huddle-open-in",
+            _ => "live-call-open-in",
         };
         notice(&key.workspace, LocalizedText::new("parla", id), cx);
     }

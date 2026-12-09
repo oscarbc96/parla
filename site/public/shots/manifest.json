@@ -42,17 +42,17 @@
       "hash": "951c0c9d50c3053cbf1796f5f2e71e23581d264f74576d77ec2f7e84973ab4cb",
       "bytes": 23496
     },
-    "huddle-light.webp": {
-      "scenario": "huddle_awareness",
+    "live-call-light.webp": {
+      "scenario": "live_call_awareness",
       "appearance": "light",
-      "source": "crates/desktop/ui_testing/baselines/macos/components/huddle_awareness@2x-light.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/live_call_awareness@2x-light.png",
       "hash": "aad15d2726396728ee2a6864f6c273475f95fb429ed73282e68d401d74bdc452",
       "bytes": 47352
     },
-    "huddle-dark.webp": {
-      "scenario": "huddle_awareness",
+    "live-call-dark.webp": {
+      "scenario": "live_call_awareness",
       "appearance": "dark",
-      "source": "crates/desktop/ui_testing/baselines/macos/components/huddle_awareness@2x-dark.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/live_call_awareness@2x-dark.png",
       "hash": "40bf9f5768725281e71d2fecf83a3cb2a67f4edb48439b3fab793b8789217a1f",
       "bytes": 46716
     }

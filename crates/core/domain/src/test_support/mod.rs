@@ -2251,7 +2251,7 @@ impl ChatProvider for FakeProvider {
     fn live_call_url(&self, c: &ConversationId) -> Option<String> {
         self.caps
             .live_calls
-            .then(|| format!("https://fake.example.test/huddle/{}", c.0))
+            .then(|| format!("https://fake.example.test/live-call/{}", c.0))
     }
 
     fn app_url(&self, c: &ConversationId) -> Option<String> {

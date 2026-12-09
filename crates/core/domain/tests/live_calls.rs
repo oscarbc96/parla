@@ -393,7 +393,7 @@ fn live_update_during_reload_survives_the_stale_answer() {
     assert!(
         fx.iter()
             .any(|e| matches!(e, Effect::Load(Load::LiveCalls))),
-        "connected must reload the huddle list"
+        "connected must reload the live call list"
     );
     // The update lands after the provider took the snapshot the answer
     // carries, so the answer must not drop it.
@@ -670,7 +670,7 @@ fn dismissed_memory_is_bounded_and_cleared_by_the_end() {
             from: uid("other"),
         },
     );
-    assert_eq!(starts(&fx), 1, "an ended huddle's memory is dropped");
+    assert_eq!(starts(&fx), 1, "an ended live call's memory is dropped");
 }
 
 #[test]
@@ -709,7 +709,7 @@ fn in_live_call_event_is_advisory() {
     assert!(s.ring.is_some(), "the ring is untouched");
     assert!(
         s.live_calls.contains_key(&cid("C1")),
-        "the huddle is untouched"
+        "the live call is untouched"
     );
     ev(
         &mut s,
@@ -718,5 +718,5 @@ fn in_live_call_event_is_advisory() {
             active: true,
         },
     );
-    assert_eq!(s.live_calls.len(), 1, "no huddle is created");
+    assert_eq!(s.live_calls.len(), 1, "no live call is created");
 }

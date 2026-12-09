@@ -583,7 +583,7 @@ fn notification_controls_write_their_keys(cx: &mut TestAppContext) {
     let (_view, vcx) = open_on(cx, &paths, Page::Notifications);
     click(vcx, "settings-desktop-all");
     click(vcx, "settings-sound-none");
-    click(vcx, "settings-huddle-ring");
+    click(vcx, "settings-live-call-ring");
     click(vcx, "settings-quiet");
     let s = stored(&paths);
     assert_eq!(s.notifications.desktop, DesktopNotifications::All);
@@ -603,16 +603,23 @@ fn live_call_ringtone_pill_picks_the_ringtone(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Notifications);
     // Closed: the pill shows the stored ringtone, not the list.
-    assert!(vcx.debug_bounds("settings-huddles-ringtone-none").is_none());
-    click(vcx, "settings-huddles-ringtone");
+    assert!(
+        vcx.debug_bounds("settings-live-calls-ringtone-none")
+            .is_none()
+    );
+    click(vcx, "settings-live-calls-ringtone");
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("settings-huddles-ringtone-none").is_some());
-    click(vcx, "settings-huddles-ringtone-none");
+    assert!(
+        vcx.debug_bounds("settings-live-calls-ringtone-none")
+            .is_some()
+    );
+    click(vcx, "settings-live-calls-ringtone-none");
     vcx.run_until_parked();
     reload(vcx);
     assert_eq!(stored(&paths).calls.ringtone, "none");
     assert!(
-        vcx.debug_bounds("settings-huddles-ringtone-none").is_none(),
+        vcx.debug_bounds("settings-live-calls-ringtone-none")
+            .is_none(),
         "a pick closes the list"
     );
 }

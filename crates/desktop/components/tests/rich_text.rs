@@ -798,7 +798,7 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
         star: Some(mk("star")),
         members: Some(mk("members")),
         details: Some(mk("details")),
-        live_call: Some(mk("huddle")),
+        live_call: Some(mk("live-call")),
         pins: Some(mk("pins")),
         ..Default::default()
     };
@@ -814,7 +814,7 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
         "header-star",
         "header-members",
         "header-details",
-        "header-huddle",
+        "header-live-call",
         "header-pins",
     ] {
         let b = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{sel}"));
@@ -826,7 +826,7 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
             "star:C1",
             "members:C1",
             "details:C1",
-            "huddle:C1",
+            "live-call:C1",
             "pins:C1"
         ]
     );
@@ -875,11 +875,15 @@ fn header_shows_the_live_call_pill_and_join_live_call(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     vcx.update(|window, cx| window.draw(cx).clear(cx));
-    let pill = vcx.debug_bounds("header-huddle-live").expect("live pill");
-    let join = vcx.debug_bounds("header-huddle").expect("join huddle");
+    let pill = vcx
+        .debug_bounds("header-live-call-live")
+        .expect("live pill");
+    let join = vcx
+        .debug_bounds("header-live-call")
+        .expect("join live call");
     assert!(
         pill.origin.x < join.origin.x,
-        "the pill sits before Join huddle"
+        "the pill sits before Join live call"
     );
     vcx.simulate_click(join.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), ["C1"]);
@@ -893,7 +897,7 @@ fn header_shows_the_live_call_pill_and_join_live_call(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     vcx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(vcx.debug_bounds("header-huddle-live").is_none());
+    assert!(vcx.debug_bounds("header-live-call-live").is_none());
 }
 
 /// The Messages and Files tabs switch the conversation's view: each click
@@ -1499,7 +1503,7 @@ fn the_header_webinar_action_sits_beside_the_live_call_action(cx: &mut TestAppCo
     });
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    let live_call = cx.debug_bounds("header-huddle").expect("huddle");
+    let live_call = cx.debug_bounds("header-live-call").expect("live call");
     let webinar = cx.debug_bounds("header-webinar").expect("webinar");
     assert!(
         (webinar.center().y - live_call.center().y).abs() < gpui::px(2.0),
@@ -1528,6 +1532,6 @@ fn a_header_without_a_webinar_action_draws_none(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(cx.debug_bounds("header-huddle").is_some());
+    assert!(cx.debug_bounds("header-live-call").is_some());
     assert!(cx.debug_bounds("header-webinar").is_none());
 }

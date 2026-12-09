@@ -34,8 +34,8 @@
       }
     },
     {
-      "output": "huddle",
-      "scenario": "huddle_awareness",
+      "output": "live-call",
+      "scenario": "live_call_awareness",
       "appearances": [
         "light",
         "dark"

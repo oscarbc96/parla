@@ -235,7 +235,7 @@ describe("built site", () => {
         expect(html).toContain(`src="/parla/shots/${shot}-dark.webp"`);
       }
     }
-    for (const shot of ["thread", "search", "switcher", "huddle"]) {
+    for (const shot of ["thread", "search", "switcher", "live-call"]) {
       expect(await Bun.file(`dist/shots/${shot}-light.webp`).exists()).toBe(
         true,
       );

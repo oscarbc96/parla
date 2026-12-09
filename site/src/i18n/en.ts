@@ -131,7 +131,7 @@ export const en: Ui = {
         alt: "The quick switcher open over a conversation, listing channels that match 'gen' in two workspaces.",
       },
       {
-        shot: "huddle",
+        shot: "live-call",
         title: "Live huddles at a glance",
         text: "A green dot in the sidebar, a bar with who is in it and a Join button, and cards in the timeline.",
         alt: "A conversation with a live huddle: a green dot in the sidebar, a bar with the people in it and a Join button, and huddle cards in the timeline.",

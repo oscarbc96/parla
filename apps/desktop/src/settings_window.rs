@@ -3109,12 +3109,12 @@ impl SettingsView {
 
         let ring = self.wire(
             switch(
-                "settings-huddle-ring",
+                "settings-live-call-ring",
                 m.live_call_ring,
                 &colors,
                 themes::parla_tokens(cx.theme()).switch_thumb,
             )
-            .aria_label(t!(l, "settings-huddles-ring").into_owned()),
+            .aria_label(t!(l, "settings-live-calls-ring").into_owned()),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).calls.ring;
@@ -3131,7 +3131,7 @@ impl SettingsView {
         };
         let open = self.ringtone_open;
         let trigger = self.wire(
-            select_trigger("settings-huddles-ringtone", shown, open, &colors),
+            select_trigger("settings-live-calls-ringtone", shown, open, &colors),
             cx,
             |v, _, cx| {
                 v.ringtone_open = !v.ringtone_open;
@@ -3155,7 +3155,7 @@ impl SettingsView {
                 ),
             ] {
                 let el = select_option(
-                    format!("settings-huddles-ringtone-{suffix}"),
+                    format!("settings-live-calls-ringtone-{suffix}"),
                     label,
                     selected,
                     &colors,
@@ -3168,7 +3168,7 @@ impl SettingsView {
         });
         let this = cx.entity();
         let picker = select(
-            "settings-huddles-ringtone",
+            "settings-live-calls-ringtone",
             trigger,
             options,
             &colors,
@@ -3193,7 +3193,7 @@ impl SettingsView {
                     .min_w_0()
                     .text_size(metrics::FONT_SIZE_SM)
                     .text_color(colors.text)
-                    .child(t!(l, "settings-huddles-ring").into_owned()),
+                    .child(t!(l, "settings-live-calls-ring").into_owned()),
             )
             .child(picker);
 
@@ -3248,8 +3248,8 @@ impl SettingsView {
             ))
             .child(Self::section(
                 l,
-                "settings-huddles-title",
-                "settings-huddles-desc",
+                "settings-live-calls-title",
+                "settings-live-calls-desc",
                 live_calls_body,
                 false,
                 cx,

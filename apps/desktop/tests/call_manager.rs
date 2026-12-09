@@ -164,7 +164,7 @@ async fn join_with_browser_never_spawns(cx: &mut TestAppContext) {
     assert_eq!(r.fake.spawns(), 0);
     assert_eq!(
         cx.opened_url().as_deref(),
-        Some("https://fake.example.test/huddle/C1")
+        Some("https://fake.example.test/live-call/C1")
     );
 }
 
@@ -175,7 +175,7 @@ async fn unsupported_platform_uses_browser(cx: &mut TestAppContext) {
     assert_eq!(r.fake.spawns(), 0);
     assert_eq!(
         cx.opened_url().as_deref(),
-        Some("https://fake.example.test/huddle/C1")
+        Some("https://fake.example.test/live-call/C1")
     );
 }
 
@@ -204,7 +204,7 @@ async fn window_failure_opens_browser_once_with_toast(cx: &mut TestAppContext) {
     join(&r.session, "C1", cx);
     assert_eq!(
         cx.opened_url().as_deref(),
-        Some("https://fake.example.test/huddle/C1")
+        Some("https://fake.example.test/live-call/C1")
     );
     let notice = r.session.read_with(cx, |s, _| s.file_notice());
     assert!(matches!(notice, Some(components::FileNotice::Error(_))));
@@ -719,7 +719,7 @@ async fn native_failure_without_window_opens_the_browser(cx: &mut TestAppContext
     assert_eq!(r.fake.spawns(), 0);
     assert_eq!(
         cx.opened_url().as_deref(),
-        Some("https://fake.example.test/huddle/C1")
+        Some("https://fake.example.test/live-call/C1")
     );
     assert!(bar(cx).is_none());
     let notice = r.session.read_with(cx, |s, _| s.file_notice());
@@ -960,7 +960,7 @@ async fn a_share_offers_open_in_browser_on_the_native_bar(cx: &mut TestAppContex
     cx.update(CallManager::open_in_browser);
     assert_eq!(
         cx.opened_url().as_deref(),
-        Some("https://fake.example.test/huddle/C1")
+        Some("https://fake.example.test/live-call/C1")
     );
     e.say(CallEvent::ScreenShare(false));
     cx.run_until_parked();

@@ -1227,7 +1227,7 @@ fn tiny_png() -> Vec<u8> {
     out
 }
 
-/// Where no live_call runs, no "Start huddle" row sits above the timeline: the
+/// Where no live call runs, no "Start huddle" row sits above the timeline: the
 /// main window starts one from the header's LiveCall button, and a pop-out (which
 /// has no conversation header) from the LiveCall button in its top strip.
 #[gpui::test]
@@ -1263,13 +1263,16 @@ async fn start_live_call_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) 
     settle(cxv);
     cxv.update(|window, _| window.refresh());
     cxv.run_until_parked();
-    assert!(cxv.debug_bounds("header-huddle").is_some(), "header Huddle");
     assert!(
-        cxv.debug_bounds("huddle-bar-idle").is_none(),
+        cxv.debug_bounds("header-live-call").is_some(),
+        "header live call"
+    );
+    assert!(
+        cxv.debug_bounds("live-call-bar-idle").is_none(),
         "no Start row"
     );
     assert!(
-        cxv.debug_bounds("huddle-start").is_none(),
+        cxv.debug_bounds("live-call-start").is_none(),
         "no Start button"
     );
 
@@ -1282,15 +1285,15 @@ async fn start_live_call_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) 
     pop.update(|window, _| window.refresh());
     pop.run_until_parked();
     assert!(
-        pop.debug_bounds("popout-huddle").is_some(),
-        "pop-out Huddle"
+        pop.debug_bounds("popout-live-call").is_some(),
+        "pop-out live call"
     );
     assert!(
-        pop.debug_bounds("huddle-bar-idle").is_none(),
+        pop.debug_bounds("live-call-bar-idle").is_none(),
         "no Start row"
     );
     assert!(
-        pop.debug_bounds("huddle-start").is_none(),
+        pop.debug_bounds("live-call-start").is_none(),
         "no Start button"
     );
 }

@@ -805,9 +805,9 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .when(about.live_calls, |d| {
                 d.child(crate::controls::on_activate(
                     action(
-                        "details-quick-huddle",
+                        "details-quick-live-call",
                         IconName::Headphones,
-                        t!(l, "details-quick-huddle").into_owned(),
+                        t!(l, "details-quick-live-call").into_owned(),
                         false,
                     ),
                     cx,
