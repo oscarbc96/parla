@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.5](https://github.com/oscarbc96/parla/compare/web-v0.0.4...web-v0.0.5) (2026-12-09)
+
+
+### Fixes
+
+* **web:** stop the browser app crashing on code text ([#432](https://github.com/oscarbc96/parla/issues/432)) ([8b307c3](https://github.com/oscarbc96/parla/commit/8b307c3592568c9e68aabaefac53ed55185fe47b))
+
 ## [0.0.4](https://github.com/oscarbc96/parla/compare/web-v0.0.3...web-v0.0.4) (2026-12-09)
 
 
