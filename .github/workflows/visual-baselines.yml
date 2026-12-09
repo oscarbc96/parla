@@ -71,26 +71,21 @@ jobs:
       - name: Render site shots
         if: runner.os == 'macOS'
         run: mise run site:shots
-      # Uncommitted files the two render steps wrote (tracked and new).
-      - name: Find changed baselines
-        id: verify
-        uses: tj-actions/verify-changed-files@a1c6acee9df209257a246f2cc6ae8cb6581c1edf # v20.0.4
-        with:
-          files: |
-            crates/desktop/ui_testing/baselines/**
-            site/public/shots/**
+      # Uncommitted files the two render steps wrote (tracked and new), from
+      # plain git: the action this replaced ran out of memory on macOS.
       - name: Collect changed files
         id: changed
-        if: steps.verify.outputs.files_changed == 'true'
         shell: bash
-        env:
-          CHANGED: ${{ steps.verify.outputs.changed_files }}
         run: |
           mkdir -p "$RUNNER_TEMP/baselines"
-          # Space-separated (the action's default); no repo path has a space.
-          # The trailing newline keeps the last file: `read` drops an
-          # unterminated line and `wc -l` does not count it.
-          printf '%s\n' "$CHANGED" | tr ' ' '\n' | sed '/^$/d' > "$RUNNER_TEMP/changed.txt"
+          git status --porcelain --untracked-files=all --no-renames -- \
+            crates/desktop/ui_testing/baselines site/public/shots |
+            cut -c4- > "$RUNNER_TEMP/changed.txt"
+          if [ ! -s "$RUNNER_TEMP/changed.txt" ]; then
+            echo "files_changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "files_changed=true" >> "$GITHUB_OUTPUT"
           while read -r f; do
             [ -f "$f" ] || continue
             mkdir -p "$RUNNER_TEMP/baselines/$(dirname "$f")"
@@ -106,11 +101,11 @@ jobs:
             sed 's/^/- /' "$RUNNER_TEMP/changed.txt"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: No changes
-        if: steps.verify.outputs.files_changed != 'true'
+        if: steps.changed.outputs.files_changed != 'true'
         run: |
           echo "### Visual baselines: no changes" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload changed baselines
-        if: steps.verify.outputs.files_changed == 'true'
+        if: steps.changed.outputs.files_changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: baselines-${{ github.run_id }}-${{ runner.os }}

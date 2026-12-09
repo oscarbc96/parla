@@ -496,22 +496,47 @@ describe("visual baselines workflow", () => {
     expect(upload.with.name).toBe("baselines-${{ github.run_id }}-${{ runner.os }}");
   });
 
-  test("collecting changed files keeps the last one in the list", () => {
-    // The action's list has no trailing newline; `while read` used to drop its last file.
+  test("changed files come from git: modified and new baselines and shots, nothing else", () => {
+    // A third-party action listed them and ran out of memory on macOS.
+    expect(render.steps.some((s: any) => String(s.uses ?? "").includes("verify-changed-files"))).toBe(false);
     const collect = render.steps.find((s: any) => s.name === "Collect changed files");
     const dir = mkdtempSync(join(tmpdir(), "collect-"));
     const temp = join(dir, "temp");
-    mkdirSync(join(dir, "b"), { recursive: true });
-    writeFileSync(join(dir, "b/one.png"), "1");
-    writeFileSync(join(dir, "b/two.png"), "2");
-    const r = Bun.spawnSync(["bash", "-c", collect.run], {
-      cwd: dir,
-      env: { ...process.env, CHANGED: "b/one.png b/two.png", RUNNER_TEMP: temp, GITHUB_OUTPUT: join(dir, "out"), GITHUB_STEP_SUMMARY: join(dir, "summary") },
-    });
+    const base = "crates/desktop/ui_testing/baselines/macos/components";
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
+    mkdirSync(join(dir, base), { recursive: true });
+    mkdirSync(join(dir, "site/public/shots"), { recursive: true });
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, base, "one.png"), "1");
+    writeFileSync(join(dir, "src/code.rs"), "1");
+    writeFileSync(join(dir, ".gitignore"), "temp/\nout\nsummary\n");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    writeFileSync(join(dir, base, "one.png"), "changed");
+    writeFileSync(join(dir, base, "two.png"), "new");
+    writeFileSync(join(dir, "site/public/shots/shot.webp"), "new");
+    writeFileSync(join(dir, "src/code.rs"), "changed");
+    const env = { ...process.env, RUNNER_TEMP: temp, GITHUB_OUTPUT: join(dir, "out"), GITHUB_STEP_SUMMARY: join(dir, "summary") };
+    const r = Bun.spawnSync(["bash", "-c", collect.run], { cwd: dir, env });
     expect(r.exitCode).toBe(0);
-    expect(existsSync(join(temp, "baselines/b/one.png"))).toBe(true);
-    expect(existsSync(join(temp, "baselines/b/two.png"))).toBe(true);
-    expect(readFileSync(join(dir, "out"), "utf8")).toBe("count=2\n");
+    expect(readFileSync(join(temp, "baselines/CHANGED.txt"), "utf8").trim().split("\n").sort()).toEqual([`${base}/one.png`, `${base}/two.png`, "site/public/shots/shot.webp"]);
+    expect(existsSync(join(temp, "baselines", base, "one.png"))).toBe(true);
+    expect(existsSync(join(temp, "baselines", base, "two.png"))).toBe(true);
+    expect(existsSync(join(temp, "baselines/site/public/shots/shot.webp"))).toBe(true);
+    expect(readFileSync(join(dir, "out"), "utf8")).toBe("files_changed=true\ncount=3\n");
+  });
+
+  test("no changed baseline: the step says so and uploads nothing", () => {
+    const collect = render.steps.find((s: any) => s.name === "Collect changed files");
+    const dir = mkdtempSync(join(tmpdir(), "collect-none-"));
+    Bun.spawnSync(["git", "init", "-q"], { cwd: dir });
+    const env = { ...process.env, RUNNER_TEMP: join(dir, "temp"), GITHUB_OUTPUT: join(dir, "out"), GITHUB_STEP_SUMMARY: join(dir, "summary") };
+    const r = Bun.spawnSync(["bash", "-c", collect.run], { cwd: dir, env });
+    expect(r.exitCode).toBe(0);
+    expect(readFileSync(join(dir, "out"), "utf8")).toBe("files_changed=false\n");
+    const upload = render.steps.find((s: any) => s.name === "Upload changed baselines");
+    expect(upload.if).toBe("steps.changed.outputs.files_changed == 'true'");
   });
 
   test("it restores the test job's cache for its OS and never saves", () => {
