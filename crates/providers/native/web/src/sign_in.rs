@@ -15,10 +15,9 @@ use native::auth::{self, Begin, Callback};
 use native::{Runtime, SecretStore};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
-use sign_in_api::RefreshStep;
-use sign_in_api::{
-    Candidate, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
-};
+use sign_in::RefreshStep;
+use sign_in::{Candidate, SignInError, SignInField, SignInOption, SignInText};
+use sign_in_api::{SignIn, SignInResult};
 
 use crate::storage::{KeyValue, WebAccount, WebAccounts, WebSecrets};
 

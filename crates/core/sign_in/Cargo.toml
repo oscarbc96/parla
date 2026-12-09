@@ -1,0 +1,21 @@
+[package]
+name = "sign_in"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+description = "The GPUI-free data types of the sign-in contract (options, fields, candidates, errors, capabilities)"
+
+[lib]
+path = "src/lib.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+domain.path = "../domain"
+settings = { path = "../settings", default-features = false }
+i18n.path = "../i18n"

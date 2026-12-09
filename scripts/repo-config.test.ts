@@ -594,6 +594,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     "i18n",
     "themes",
     "write_confirm",
+    "sign_in",
     "sign_in_api",
     "components",
     "native",

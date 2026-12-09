@@ -12,10 +12,9 @@ use domain::ImageRef;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
-use sign_in_api::{
-    AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
-};
-use sign_in_api::{Candidate, SignInError};
+use sign_in::{AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceChoice};
+use sign_in::{Candidate, SignInError};
+use sign_in_api::WorkspaceAdder;
 use slack_api::{SessionCookie, SigninWorkspace};
 use slack_auth::webview::{
     AdderWebview, CaptureFailure, Start, TeamOutcome, WebviewDriver, capture_team, capture_teams,
