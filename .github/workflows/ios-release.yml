@@ -79,7 +79,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -94,6 +93,18 @@ jobs:
       # release-please made the release as a draft; nothing else publishes it.
       - name: Publish release
         run: gh release edit "$TAG" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
+
+  # Dispatches Pages on main (a `release` event would run it on the tag, which
+  # the github-pages environment does not admit). Its own job so that
+  # `actions: write` never sits beside the release secrets of publish.
+  pages:
+    name: pages
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
       - name: Dispatch Pages deploy
         env:
           GH_TOKEN: ${{ github.token }}

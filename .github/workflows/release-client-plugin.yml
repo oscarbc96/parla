@@ -113,7 +113,6 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -174,6 +173,18 @@ jobs:
             gh release create "$TAG" "$pkg" "$pkg.minisig" --verify-tag --latest=false \
               --title "$ID plugin $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+
+  # Dispatches Pages on main (a `release` event would run it on the tag, which
+  # the github-pages environment does not admit). Its own job so that
+  # `actions: write` never sits beside the release secrets of publish.
+  pages:
+    name: pages
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
       - name: Dispatch Pages deploy
         env:
           GH_TOKEN: ${{ github.token }}

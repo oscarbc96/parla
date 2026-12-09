@@ -824,6 +824,43 @@ describe("pipeline cost invariants", () => {
   });
 });
 
+describe("Pages dispatch", () => {
+  const dir = join(import.meta.dir, "..", ".github/workflows");
+  const parse = (f: string) => Bun.YAML.parse(readFileSync(join(dir, f), "utf8")) as any;
+  const RELEASES = [
+    "release-build.yml",
+    "release-server.yml",
+    "release-web.yml",
+    "ios-release.yml",
+    "android-release.yml",
+    "release-client-plugin.yml",
+  ];
+  const dispatches = (j: any) => (j.steps ?? []).filter((st: any) => /gh workflow run pages\.yml/.test(st.run ?? ""));
+
+  test("each release workflow dispatches Pages from its own tiny job after publish", () => {
+    for (const f of RELEASES) {
+      const jobs = parse(f).jobs;
+      const owners = Object.entries<any>(jobs).filter(([, j]) => dispatches(j).length > 0);
+      expect(owners.map(([n]) => n), f).toEqual(["pages"]);
+      const pages = jobs.pages;
+      expect(pages.needs, f).toBe("publish");
+      expect(pages.permissions, f).toEqual({ actions: "write" });
+      expect(pages.environment, f).toBeUndefined();
+      expect(pages.steps.length, f).toBe(1);
+      expect(JSON.stringify(pages), f).not.toContain("secrets.");
+    }
+  });
+
+  test("no job holds actions: write next to release secrets", () => {
+    for (const f of RELEASES) {
+      for (const [name, j] of Object.entries<any>(parse(f).jobs)) {
+        if (name === "pages") continue;
+        expect(j.permissions?.actions, `${f} ${name}`).not.toBe("write");
+      }
+    }
+  });
+});
+
 describe("app token scoping", () => {
   const dir = join(import.meta.dir, "..", ".github/workflows");
   const files = readdirSync(dir).filter((f) => f.endsWith(".yml"));
@@ -967,17 +1004,16 @@ describe("app token scoping", () => {
   });
 
   for (const f of Object.keys(TAGS)) {
-    test(`${f}: the publish job dispatches Pages on main after publishing, with the job token`, () => {
-      const job = parse(f).jobs.publish;
-      const list = job.steps as any[];
-      const at = list.findIndex((s) => s.name === "Publish release");
-      expect(at).toBeGreaterThanOrEqual(0);
-      const next = list[at + 1];
+    test(`${f}: the pages job dispatches Pages on main after publish, with the job token`, () => {
+      const w = parse(f);
+      const job = w.jobs.pages;
+      expect(w.jobs.publish.steps.some((s: any) => /pages\.yml/.test(s.run ?? ""))).toBe(false);
+      expect(job.needs).toBe("publish");
+      const next = job.steps[0];
       expect(next.name).toBe("Dispatch Pages deploy");
       expect(next.run).toBe('gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main');
       expect(next.env.GH_TOKEN).toBe("${{ github.token }}");
-      expect(next.if).toBe(list[at].if);
-      expect(job.permissions.actions).toBe("write");
+      expect(job.permissions).toEqual({ actions: "write" });
       expect(text(f)).not.toContain("create-github-app-token");
     });
   }
