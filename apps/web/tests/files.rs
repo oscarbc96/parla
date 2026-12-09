@@ -13,7 +13,7 @@ use domain::{
 };
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use i18n::LocalizedText;
-use parla_web::download::{DOWNLOAD_MIME, MemoryDownloader, safe_file_name};
+use parla_web::download::{DOWNLOAD_MIME, MemoryDownloader, safe_attach_name, safe_file_name};
 use parla_web::{FileViewer, Route, Shell, WebSession};
 
 /// A 1x1 PNG.
@@ -720,10 +720,11 @@ fn the_image_cache_goes_with_the_session(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_web_composer_offers_no_attach_and_ignores_a_pasted_file(cx: &mut TestAppContext) {
+fn the_web_composer_ignores_file_paths_it_has_no_filesystem_for(cx: &mut TestAppContext) {
     let (w, cx) = world(cx, true, vec![image("a")]);
-    // The server offers files, yet uploading is not in the browser app yet.
-    assert!(cx.debug_bounds("composer-attach").is_none());
+    // The attach button picks files as bytes (see attach.rs); a path means
+    // nothing in the browser app.
+    assert!(cx.debug_bounds("composer-attach").is_some());
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("note.txt");
     std::fs::write(&path, b"hello").unwrap();
@@ -741,5 +742,110 @@ fn the_web_composer_offers_no_attach_and_ignores_a_pasted_file(cx: &mut TestAppC
             .iter()
             .any(|c| matches!(c, Call::Upload { .. })),
         "nothing was sent"
+    );
+}
+
+#[gpui::test]
+fn attaching_a_file_leaves_a_download_failure_notice_alone(cx: &mut TestAppContext) {
+    let f = image("a");
+    let (w, cx) = world(cx, true, vec![f.clone()]);
+    w.session.update(cx, |s, _| s.set_file_limit(1));
+    w.session.update(cx, |s, cx| s.save_file(&f, cx));
+    cx.run_until_parked();
+    let shown = notice(&w, cx);
+    assert!(shown.is_some(), "the download failed and said so");
+    // A file that stages fine does not clear it.
+    w.session.update(cx, |s, cx| {
+        s.stage_files(
+            domain::test_support::cid("c1"),
+            None,
+            vec![parla_web::attach::PickedFile::from_bytes(
+                "a.txt",
+                "",
+                vec![1],
+            )],
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(notice(&w, cx), shown);
+}
+
+#[gpui::test]
+fn an_attach_refusal_while_the_viewer_is_open_shows_inside_it(cx: &mut TestAppContext) {
+    let (w, cx) = world(cx, true, vec![image("a")]);
+    w.session.update(cx, |s, _| s.set_file_limit(10));
+    open_first_image(&w, cx);
+    let big = parla_web::attach::PickedFile::new("big.bin", "", 11, || {
+        Box::pin(async { Ok(vec![0u8; 11]) })
+    });
+    w.session.update(cx, |s, cx| {
+        s.stage_files(domain::test_support::cid("c1"), None, vec![big], cx)
+    });
+    cx.run_until_parked();
+    assert!(
+        w.session.read_with(cx, |s, _| s.viewer_notice()).is_some(),
+        "the viewer covers the timeline: the notice shows in the viewer"
+    );
+    assert!(notice(&w, cx).is_none());
+}
+
+#[test]
+fn an_attach_name_is_the_last_part_of_a_path() {
+    assert_eq!(safe_attach_name("C:\\Users\\x\\.env", "f"), ".env");
+    assert_eq!(safe_attach_name("a/b/c.txt", "f"), "c.txt");
+    assert_eq!(safe_attach_name("../../etc/passwd", "f"), "passwd");
+    assert_eq!(
+        safe_attach_name("dir\\", "f"),
+        "f",
+        "nothing after the last separator"
+    );
+}
+
+#[test]
+fn an_attach_name_loses_colons_and_trailing_dots_and_spaces() {
+    assert_eq!(safe_attach_name("a:b.txt", "f"), "ab.txt");
+    assert_eq!(safe_attach_name("report.pdf. . ", "f"), "report.pdf");
+    assert_eq!(safe_attach_name("name ", "f"), "name");
+    assert_eq!(safe_attach_name(" lead.txt", "f"), "lead.txt");
+}
+
+#[test]
+fn an_attach_name_loses_invisible_reordering_characters() {
+    assert_eq!(
+        safe_attach_name("a\u{ad}b\u{2060}c\u{2064}d\u{206a}e\u{206f}.txt", "f"),
+        "abcde.txt"
+    );
+    assert_eq!(safe_attach_name("x\u{202e}txt.exe", "f"), "xtxt.exe");
+    assert_eq!(safe_file_name("a\u{ad}b\u{2062}.txt", "f"), "ab.txt");
+}
+
+#[test]
+fn an_attach_name_with_nothing_left_uses_the_fallback() {
+    for n in ["", ".", "..", "...", " . ", "\u{200b}", "a/..", ":", "\\"] {
+        assert_eq!(safe_attach_name(n, "fallback"), "fallback", "{n:?}");
+    }
+}
+
+#[gpui::test]
+fn an_attach_notice_raised_in_the_viewer_survives_it_closing(cx: &mut TestAppContext) {
+    let (w, cx) = world(cx, true, vec![image("a")]);
+    w.session.update(cx, |s, _| s.set_file_limit(10));
+    open_first_image(&w, cx);
+    let big = parla_web::attach::PickedFile::new("big.bin", "", 11, || {
+        Box::pin(async { Ok(vec![0u8; 11]) })
+    });
+    w.shell.update(cx, |s, cx| s.attach_files(vec![big], cx));
+    cx.run_until_parked();
+    assert!(
+        w.session.read_with(cx, |s, _| s.viewer_notice()).is_some(),
+        "the viewer is open and a drop reaches the draft behind it"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(viewer(&w, cx).is_none());
+    assert!(
+        notice(&w, cx).is_some(),
+        "the refusal is still there to read"
     );
 }

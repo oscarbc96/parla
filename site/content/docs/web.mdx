@@ -6,7 +6,7 @@ description: "Run Parla in the browser, served by your Parla Server at /app/. A 
 The web app is Parla in a browser tab. It uses the same screens, themes and
 translations as the desktop app, drawn on a canvas with WebGPU (or WebGL2 when
 WebGPU is missing). It is a **preview**: you can sign in, read your channels and send
-messages. Search works; files can be viewed and downloaded but not attached yet; calls work in a basic form (below).
+messages. Search works; files can be viewed, downloaded and attached; calls work in a basic form (below).
 
 ## Open it
 
@@ -64,7 +64,7 @@ saves the current one, and **Escape** or **Close** returns you to where you
 were. Any other file shows as a file row with a download action.
 
 A download is fetched through the server and handed to the browser as a normal
-download under the file's name. Downloads are capped at 50 MB: the declared size
+download under the file's name. Downloads are capped at 50 MiB: the declared size
 is checked first and a larger file is refused without being fetched. The browser
 buffers the whole body in memory before the cap is checked on what arrived, so a
 file whose size was not declared is only refused after it has been received.
@@ -72,9 +72,24 @@ One download runs at a time; a second asks you to try again in a moment.
 A refused or failed download shows a notice you can dismiss, inside the viewer
 when the download started there.
 
-Attaching files is still to come. The attach button, pasting images, recording
-clips and **Open in editor** need a filesystem, so the browser app leaves them
-out for now.
+### Attach files
+
+When the server supports files, the **+** button in the composer opens your
+browser's file chooser, and you can also drop files on the window or paste
+any file from the clipboard. A paste that also carries text pastes the text
+and attaches nothing. Each file shows as a chip above the composer; remove
+it with its **x**. Files go out with the message when you press Send, and the
+text you typed is their comment. Up to 10 files can wait on one message, a file
+over 50 MiB is refused before it is read, and the files waiting are capped at
+100 MiB in all. They are kept in memory only: they are dropped when you send,
+remove them, open another conversation, close the thread they were meant for or
+sign out; a send already going out finishes even if you change conversation,
+and if it then fails a notice says the files were not sent.
+Dropped or pasted files go to the composer that has the keyboard (the thread's,
+when you are typing there). **Send later** is not available while files are
+attached. Recording clips and
+**Open in editor** need a filesystem, so the browser app leaves them out for
+now.
 
 ## Edit, delete and react
 

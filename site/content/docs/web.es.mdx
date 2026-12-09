@@ -6,7 +6,7 @@ description: "Usa Parla en el navegador, servido por tu Parla Server en /app/. E
 La app web es Parla en una pestaña del navegador. Usa las mismas pantallas,
 temas y traducciones que la app de escritorio, dibujadas en un lienzo con WebGPU
 (o WebGL2 si falta WebGPU). Es una **vista previa**: puedes iniciar sesión, leer tus canales y enviar
-mensajes. La búsqueda funciona; los archivos se pueden ver y descargar, pero aún no adjuntar; las llamadas funcionan de forma básica (abajo).
+mensajes. La búsqueda funciona; los archivos se pueden ver, descargar y adjuntar; las llamadas funcionan de forma básica (abajo).
 
 ## Ábrela
 
@@ -66,7 +66,7 @@ imágenes de la conversación, **Descargar** guarda la actual, y **Escape** o
 como una fila con una acción de descarga.
 
 Una descarga se obtiene a través del servidor y se entrega al navegador como una
-descarga normal con el nombre del archivo. Las descargas tienen un tope de 50 MB:
+descarga normal con el nombre del archivo. Las descargas tienen un tope de 50 MiB:
 primero se comprueba el tamaño declarado y un archivo mayor se rechaza sin
 obtenerlo. El navegador guarda en memoria todo el cuerpo antes de comprobar el
 tope sobre lo recibido, así que un archivo sin tamaño declarado solo se rechaza
@@ -74,9 +74,22 @@ después de recibirlo. Se ejecuta una descarga a la vez; a una segunda se le pid
 lo intente de nuevo en un momento. Una descarga rechazada o fallida muestra un
 aviso que puedes descartar, dentro del visor si la descarga empezó allí.
 
-Adjuntar archivos llegará más adelante. El botón de adjuntar, pegar imágenes,
-grabar clips y **Abrir en el editor** necesitan un sistema de archivos, así que
-la app web los deja fuera por ahora.
+### Adjuntar archivos
+
+Cuando el servidor admite archivos, el botón **+** del compositor abre el
+selector de archivos del navegador, y también puedes soltar archivos en la
+ventana o pegar cualquier archivo del portapapeles. Un pegado que también trae
+texto pega el texto y no adjunta nada. Cada archivo aparece como una ficha
+sobre el compositor; quítala con su **x**. Los archivos se envían con el mensaje
+al pulsar Enviar, y el texto que escribiste es su comentario. Pueden esperar
+hasta 10 archivos en un mensaje, un archivo de más de 50 MiB se rechaza antes de
+leerlo, y los archivos en espera suman como máximo 100 MiB. Solo se guardan en
+memoria: se descartan al enviar, al quitarlos, al abrir otra conversación, al cerrar el hilo al que iban o al
+cerrar sesión; un envío que ya está en marcha termina aunque cambies de
+conversación, y si luego falla, un aviso dice que los archivos no se enviaron. Los archivos soltados o pegados van al compositor que tiene el
+teclado (el del hilo, si escribes allí). **Enviar más tarde** no está disponible
+mientras haya archivos adjuntos. Grabar clips y **Abrir en el editor** necesitan un sistema de
+archivos, así que la app web los deja fuera por ahora.
 
 ## Editar, eliminar y reaccionar
 

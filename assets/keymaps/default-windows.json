@@ -75,7 +75,8 @@
       "ctrl-shift-u": "composer::Link",
       "ctrl-shift-g": "composer::GifPicker",
       "ctrl-shift-enter": "composer::SendLater",
-      "tab": "composer::AcceptCompletion"
+      "tab": "composer::AcceptCompletion",
+      "shift-tab": "composer::FocusPrevious"
     }
   },
   {

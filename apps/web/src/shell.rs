@@ -539,6 +539,10 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window.get_or_insert_with(|| window.window_handle());
+        // Every frame, so a drop or paste knows which composer has the keyboard.
+        self.note_composer(window, cx);
+        // The page's paste listener reads this when a paste happens.
+        crate::attach::set_accepting(self.accepts_files(cx));
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);

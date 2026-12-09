@@ -4,6 +4,7 @@
 //! same; the effects the web client has no view for yet are dropped. LiveCalls
 //! and rings are kept when a call port is installed (see [`crate::call`]).
 
+mod attach;
 mod calls;
 mod catch_up;
 mod composer;
@@ -168,6 +169,8 @@ pub struct WebSession {
     emoji_inflight: Option<u64>,
     /// The search the panel shows (see `search`).
     search: search::Search,
+    /// Files staged on drafts, as bytes in memory.
+    attach: attach::Attach,
 }
 
 /// The capabilities the web client offers: no panel exists yet for the rest.
@@ -186,7 +189,7 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
         // Following needs the thread panel that shows it.
         thread_follow: p.threads && p.thread_follow,
         read_state: p.read_state,
-        // Viewing and downloading; attaching has no view yet.
+        // Viewing, downloading and attaching.
         files: p.files,
         // The panel searches on the server: there is no index on the device.
         search: p.search,
@@ -325,6 +328,7 @@ impl WebSession {
             emoji_wanted: 0,
             emoji_inflight: None,
             search: search::Search::default(),
+            attach: attach::Attach::new(),
         };
         // Queued before the bootstrap: the cache paints first when it can.
         this.load_cache(cx);
@@ -452,6 +456,7 @@ impl WebSession {
 
     /// Opens `c`: selects it and loads its newest messages.
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        self.drop_staged_except(Some(&c));
         self.selected = Some(c.clone());
         self.people_dirty = true;
         // Going somewhere cancels a direct message still on its way.
@@ -499,6 +504,7 @@ impl WebSession {
         // Leaving cancels a direct message still on its way, as opening does.
         let waiting = self.pending_direct.take().is_some();
         let was_open = self.selected.take().is_some();
+        self.drop_staged_except(None);
         if was_open {
             // Nothing is on screen: nothing is read, and its peer is no
             // longer one of the people shown.

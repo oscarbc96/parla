@@ -91,4 +91,10 @@ web-sys = { version = "=0.3.107", features = [
   "BlobPropertyBag",
   "Url",
   "HtmlAnchorElement",
+  "HtmlInputElement",
+  "File",
+  "FileList",
+  "DataTransfer",
+  "DragEvent",
+  "ClipboardEvent",
 ] }

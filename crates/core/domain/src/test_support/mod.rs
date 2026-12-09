@@ -1265,7 +1265,8 @@ impl ChatProvider for FakeProvider {
                 Ok(m)
             }
         };
-        Box::pin(ready(r))
+        // Answers at once, or once released while `Op::Upload` is held.
+        Self::answer(&mut g, Op::Upload, r)
     }
 
     fn search_messages(

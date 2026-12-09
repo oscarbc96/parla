@@ -23,20 +23,59 @@ const EXT_MAX: usize = 16;
 /// cut, keeping its extension. Nothing left gives `fallback` (the caller
 /// localises it).
 pub fn safe_file_name(name: &str, fallback: &str) -> String {
+    clean_name(name, fallback, false)
+}
+
+/// A file name to upload: the last part of a path (cut at `/` or `\`, so
+/// `C:\Users\x\.env` is `.env`), as [`safe_file_name`] otherwise, but a name
+/// that starts with a dot (`.env`, `.gitignore`) keeps it, since it is what
+/// the file is called on the user's disk. Colons and trailing dots and spaces
+/// go too. A name of dots only is no name.
+pub fn safe_attach_name(name: &str, fallback: &str) -> String {
+    clean_name(name, fallback, true)
+}
+
+fn clean_name(name: &str, fallback: &str, keep_dot: bool) -> String {
+    // An uploaded name is what the file is called on the user's disk: the part
+    // after the last separator of a path (`C:\Users\x\.env` is `.env`).
+    let name = if keep_dot {
+        name.rsplit(['/', '\\']).next().unwrap_or(name)
+    } else {
+        name
+    };
     let kept: String = name
         .chars()
         .filter(|c| {
             !c.is_control()
                 && !matches!(c, '/' | '\\')
+                && !(keep_dot && *c == ':')
                 && !matches!(
                     c,
-                    '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+                    '\u{ad}'
+                        | '\u{200b}'..='\u{200f}'
+                        | '\u{2028}'
+                        | '\u{2029}'
+                        | '\u{2060}'..='\u{2064}'
+                        | '\u{206a}'..='\u{206f}'
+                        | '\u{feff}'
+                        | '\u{061c}'
+                        | '\u{202a}'..='\u{202e}'
+                        | '\u{2066}'..='\u{2069}'
                 )
         })
         .collect();
-    let kept = kept.trim_start_matches(|c: char| c == '.' || c.is_whitespace());
-    let kept = kept.trim_end();
-    if kept.is_empty() {
+    let kept = if keep_dot {
+        kept.trim_start()
+    } else {
+        kept.trim_start_matches(|c: char| c == '.' || c.is_whitespace())
+    };
+    // A trailing dot or space is dropped by some systems: the name would change.
+    let kept = if keep_dot {
+        kept.trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+    } else {
+        kept.trim_end()
+    };
+    if kept.is_empty() || kept.chars().all(|c| c == '.') {
         return fallback.to_string();
     }
     if kept.chars().count() <= NAME_MAX {

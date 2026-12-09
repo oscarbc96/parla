@@ -6,7 +6,7 @@ description: "Fes servir Parla al navegador, servit pel teu Parla Server a /app/
 L'app web és Parla en una pestanya del navegador. Fa servir les mateixes
 pantalles, temes i traduccions que l'app d'escriptori, dibuixades en un llenç
 amb WebGPU (o WebGL2 si falta WebGPU). És una **vista prèvia**: pots iniciar la sessió, llegir els teus canals i enviar
-missatges. La cerca funciona; els fitxers es poden veure i baixar, però encara no adjuntar; les trucades funcionen de manera bàsica (a sota).
+missatges. La cerca funciona; els fitxers es poden veure, baixar i adjuntar; les trucades funcionen de manera bàsica (a sota).
 
 ## Obre-la
 
@@ -66,7 +66,7 @@ l'actual, i **Escape** o **Tanca** et torna on eres. Qualsevol
 altre fitxer es mostra com una fila amb una acció de baixada.
 
 Una baixada s'obté a través del servidor i es lliura al navegador com una baixada
-normal amb el nom del fitxer. Les baixades tenen un topall de 50 MB: primer es
+normal amb el nom del fitxer. Les baixades tenen un topall de 50 MiB: primer es
 comprova la mida declarada i un fitxer més gran es rebutja sense obtenir-lo. El
 navegador desa a la memòria tot el cos abans de comprovar el topall sobre el que
 ha arribat, així que un fitxer sense mida declarada només es rebutja després de
@@ -74,9 +74,22 @@ rebre'l. S'executa una baixada alhora; a una segona se li demana que
 ho torni a provar d'aquí a un moment. Una baixada rebutjada o fallida mostra un
 avís que pots descartar, dins del visor si la baixada ha començat allà.
 
-Adjuntar fitxers arribarà més endavant. El botó d'adjuntar, enganxar imatges,
-gravar clips i **Obre a l'editor** requereixen un sistema de fitxers, així que
-l'aplicació web els deixa fora per ara.
+### Adjunta fitxers
+
+Quan el servidor admet fitxers, el botó **+** del compositor obre el selector de
+fitxers del navegador, i també pots deixar anar fitxers a la finestra o enganxar
+qualsevol fitxer del porta-retalls. Un enganxat que també porta text enganxa el
+text i no adjunta res. Cada fitxer apareix com una fitxa sobre el
+compositor; treu-la amb la seva **x**. Els fitxers s'envien amb el missatge en
+prémer Envia, i el text que has escrit n'és el comentari. Poden esperar fins a
+10 fitxers en un missatge, un fitxer de més de 50 MiB es rebutja abans de
+llegir-lo, i els fitxers en espera sumen com a màxim 100 MiB. Només es guarden a
+la memòria: es descarten en enviar, en treure'ls, en obrir una altra conversa, en tancar el fil al qual anaven o
+en tancar la sessió; un enviament que ja és en marxa acaba encara que canviïs de
+conversa, i si després falla, un avís diu que els fitxers no s'han enviat. Els fitxers deixats anar o enganxats van al compositor que té el
+teclat (el del fil, si hi escrius). **Envia més tard** no és disponible mentre hi
+hagi fitxers adjunts. Gravar clips i **Obre a l'editor** requereixen un sistema
+de fitxers, així que l'aplicació web els deixa fora per ara.
 
 ## Edita, elimina i reacciona
 

@@ -37,7 +37,7 @@ const SKIP_MACROS: &[&str] = &[
 /// Developer tooling (perf harness and its CLI): English by design, never shown to users.
 const SKIP_DIRS: &[&str] = &["apps/desktop/src/perf/", "apps/desktop/src/bin/"];
 const SKIP_CALLS: &[&str] = &["expect", "debug_selector", "key_context", "font_family"];
-const SKIP_CONSTS: &[&str] = &["KEY_CONTEXT"];
+const SKIP_CONSTS: &[&str] = &["KEY_CONTEXT", "BUTTON_CONTEXT"];
 
 fn is_prose(s: &str) -> bool {
     if !s.chars().any(char::is_alphabetic) {

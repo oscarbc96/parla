@@ -85,7 +85,8 @@ impl Shell {
             // Edits happen in the timeline row.
             c.set_inline_edits(true);
             // The browser app has no filesystem to stage files in, whatever
-            // features the build was unified with: no attach, paste or drop.
+            // features the build was unified with: files are staged as bytes
+            // in memory through the session's own chooser (see `attach`).
             c.clear_upload_dir(cx);
             c
         });

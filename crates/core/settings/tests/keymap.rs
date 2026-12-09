@@ -132,6 +132,7 @@ fn shipped_defaults_are_valid() {
                 + 9
                 + 1 // send later
                 + 1 // GIF picker
+                + 1 // shift-tab, back to the previous control
                 + 1
                 + 1
                 + 11

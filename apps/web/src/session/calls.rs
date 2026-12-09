@@ -286,6 +286,7 @@ impl WebSession {
         // What was typed stays with this sign-in only.
         self.thread_drafts.clear();
         self.recent_emoji.clear();
+        self.drop_all_staged();
         self.leave_call_quietly(cx);
         let p = self.provider.clone();
         let wiped = self.forget_kept();
@@ -310,6 +311,7 @@ impl WebSession {
     ) -> futures::future::BoxFuture<'static, ()> {
         self.thread_drafts.clear();
         self.recent_emoji.clear();
+        self.drop_all_staged();
         self.leave_call_quietly(cx);
         let wiped = self.forget_kept();
         async move {

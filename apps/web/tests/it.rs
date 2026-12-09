@@ -2,6 +2,7 @@
 
 mod a11y_pref;
 mod address;
+mod attach;
 mod boot_config;
 mod call;
 mod call_bridge;

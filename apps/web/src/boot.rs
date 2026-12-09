@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use domain::ChatProvider;
 
+use crate::attach::{PickedFile, files_of_data_transfer, has_files};
 use crate::device_store;
 use crate::dom::LocalStorage;
 use crate::settings_state::SettingsState;
@@ -197,6 +198,53 @@ async fn run() -> Result<(), JsValue> {
     window.add_event_listener_with_callback("storage", on_storage.as_ref().unchecked_ref())?;
     on_storage.forget();
 
+    // Files dropped on the page or pasted from the clipboard. The page's own
+    // default for a dropped file is to open it and leave the app, so a drag
+    // of files is always claimed; the session decides whether to take them.
+    let (files_tx, mut files_rx) = futures::channel::mpsc::unbounded::<Vec<PickedFile>>();
+    let on_dragover = Closure::<dyn FnMut(web_sys::DragEvent)>::new(|e: web_sys::DragEvent| {
+        if has_files(e.data_transfer()) {
+            e.prevent_default();
+        }
+    });
+    window.add_event_listener_with_callback("dragover", on_dragover.as_ref().unchecked_ref())?;
+    on_dragover.forget();
+    let on_drop = Closure::<dyn FnMut(web_sys::DragEvent)>::new({
+        let tx = files_tx.clone();
+        move |e: web_sys::DragEvent| {
+            if has_files(e.data_transfer()) {
+                e.prevent_default();
+                let _ = tx.unbounded_send(files_of_data_transfer(e.data_transfer()));
+            }
+        }
+    });
+    window.add_event_listener_with_callback("drop", on_drop.as_ref().unchecked_ref())?;
+    on_drop.forget();
+    let on_paste =
+        Closure::<dyn FnMut(web_sys::ClipboardEvent)>::new(move |e: web_sys::ClipboardEvent| {
+            let data = e.clipboard_data();
+            let has_text = data
+                .as_ref()
+                .and_then(|d| d.get_data("text/plain").ok())
+                .is_some_and(|t| !t.is_empty());
+            let files = files_of_data_transfer(data);
+            // A clipboard with text pastes the text, the editor's own. Files
+            // alone are claimed here, in the capture phase, so the editor's
+            // own listener never reads the blob (it has no size check) and
+            // never sees the paste twice; only while something can take them.
+            if crate::attach::claims_paste(has_text, files.len(), crate::attach::accepting()) {
+                e.prevent_default();
+                e.stop_propagation();
+                let _ = files_tx.unbounded_send(files);
+            }
+        });
+    window.add_event_listener_with_callback_and_bool(
+        "paste",
+        on_paste.as_ref().unchecked_ref(),
+        true,
+    )?;
+    on_paste.forget();
+
     gpui_platform::single_threaded_web().run(move |cx| {
         if let Err(error) = cx.text_system().add_fonts(fonts) {
             log::error!("could not load the fonts: {error:#}");
@@ -230,6 +278,19 @@ async fn run() -> Result<(), JsValue> {
             .detach();
             let weak = root.downgrade();
             let weak_root = root.downgrade();
+            let weak_files = root.downgrade();
+            cx.spawn(async move |cx| {
+                use futures::StreamExt as _;
+                while let Some(files) = files_rx.next().await {
+                    if weak_files
+                        .update(cx, |root, cx| root.attach_files(files, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
             cx.spawn(async move |cx| {
                 use futures::StreamExt as _;
                 while settings_rx.next().await.is_some() {

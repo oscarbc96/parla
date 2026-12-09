@@ -39,6 +39,7 @@ actions!(
         ToggleBroadcast,
         Paste,
         AcceptCompletion,
+        FocusPrevious,
         Bold,
         Italic,
         Strike,
@@ -68,6 +69,8 @@ enum Notice {
     PasteTooLarge,
     /// "Open in editor" could not write the draft or start the editor.
     EditorFailed(String),
+    /// Send later with files staged in memory: they cannot wait for a schedule.
+    SendLaterFiles,
 }
 
 impl Notice {
@@ -77,6 +80,7 @@ impl Notice {
             Self::PasteFailed(e) => t!(l, "composer-paste-failed", error = e).into_owned(),
             Self::PasteUnsupported => t!(l, "composer-paste-unsupported").into_owned(),
             Self::EditorFailed(e) => t!(l, "composer-editor-failed", error = e).into_owned(),
+            Self::SendLaterFiles => t!(l, "composer-send-later-files").into_owned(),
             Self::PasteTooLarge => t!(
                 l,
                 "snippet-too-large",
@@ -271,6 +275,10 @@ pub const KEY_CONTEXT: &str = "Composer";
 /// Extra key context while the send key setting is Cmd-Enter (`send_key`).
 const CMD_ENTER_CONTEXT: &str = "send_cmd_enter";
 
+/// Extra key context on the composer's own buttons and check box while one has
+/// the keyboard: Enter then activates the control instead of sending the draft.
+const BUTTON_CONTEXT: &str = "ComposerButton";
+
 /// Registers the default composer key bindings.
 pub fn init(cx: &mut App) {
     let not_cmd = format!("!{CMD_ENTER_CONTEXT}");
@@ -282,6 +290,9 @@ pub fn init(cx: &mut App) {
         "ctrl"
     };
     let keys = [
+        // Deeper than the Composer bindings (these and the keymap's): Enter on
+        // a focused control reaches its own key handler instead of sending.
+        KeyBinding::new("enter", gpui::NoAction, Some(BUTTON_CONTEXT)),
         KeyBinding::new("enter", Send, Some(&enter_sends)),
         KeyBinding::new("enter", PlainEnter, Some(&cmd_enter_sends)),
         binding(
@@ -294,6 +305,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("up", EditLast, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", Cancel, Some(KEY_CONTEXT)),
         KeyBinding::new("tab", AcceptCompletion, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-tab", FocusPrevious, Some(KEY_CONTEXT)),
         KeyBinding::new("cmd-v", Paste, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-v", Paste, Some(KEY_CONTEXT)),
     ];
@@ -437,6 +449,16 @@ pub trait ComposerSource {
         _cx: &mut App,
     ) {
     }
+    /// The session has its own file chooser and takes the files as bytes in
+    /// memory (the browser app, which has no paths): the attach button opens
+    /// [`Self::pick_files`] instead of the native file dialog. Off by default.
+    fn picks_files(&self) -> bool {
+        false
+    }
+    /// Opens the session's file chooser; what the user picks is staged on the
+    /// draft of `c` (or its thread `thread`). Only called when
+    /// [`Self::picks_files`].
+    fn pick_files(&mut self, _c: ConversationId, _thread: Option<MessageTs>, _cx: &mut App) {}
     /// Detaches staged file `id` from the draft.
     fn unstage(&mut self, _c: ConversationId, _thread: Option<MessageTs>, _id: u64, _cx: &mut App) {
     }
@@ -742,6 +764,7 @@ struct JoinText {
     prompt: SharedString,
     join: SharedString,
     joining: SharedString,
+    attach: SharedString,
 }
 
 impl JoinText {
@@ -750,6 +773,7 @@ impl JoinText {
             prompt: t!(cx, "composer-join-prompt").into_owned().into(),
             join: t!(cx, "composer-join").into_owned().into(),
             joining: t!(cx, "composer-joining").into_owned().into(),
+            attach: t!(cx, "composer-attach").into_owned().into(),
         }
     }
 }
@@ -775,6 +799,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         // Custom emoji show their image in the message box, as in a sent message.
         let images = session.clone();
         input.update(cx, |i, _| {
+            // Shift-Tab from the next control comes back to the message box.
+            i.set_tab_stop(true);
             i.set_span_images(Rc::new(move |inline, cx| match inline {
                 Inline::Emoji(e) if e.unicode.is_none() => {
                     images.read(cx).custom_emoji_image(&e.shortcode)
@@ -898,6 +924,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.upload_dir.is_some()
     }
 
+    /// Whether the attach button shows: files can be staged from paths, or the
+    /// session has its own chooser (the browser app).
+    fn can_attach(&self, cx: &App) -> bool {
+        let s = self.session.read(cx);
+        self.files_supported() || (s.picks_files() && !s.read_only())
+    }
+
     /// Why the last attach was refused, if it was, in the active language.
     pub fn notice(&self, l: &Localizer) -> Option<String> {
         self.notice.as_ref().map(|n| n.text(l))
@@ -982,6 +1015,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Opens the file picker and attaches the chosen files.
     pub fn attach(&mut self, cx: &mut Context<Self>) {
+        // The press focused the button; the keyboard goes back to the message box.
+        self.refocus = true;
+        cx.notify();
+        if self.session.read(cx).picks_files() {
+            let (c, thread) = (self.conversation.clone(), self.thread_ts());
+            self.session.update(cx, |s, cx| s.pick_files(c, thread, cx));
+            return;
+        }
         let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
             directories: false,
@@ -989,9 +1030,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
             prompt: None,
         });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await {
-                this.update(cx, |c, cx| c.attach_paths(paths, cx)).ok();
-            }
+            let picked = rx.await;
+            this.update(cx, |c, cx| {
+                if let Ok(Ok(Some(paths))) = picked {
+                    c.attach_paths(paths, cx);
+                }
+                // The chooser took the window's focus; give it back.
+                c.refocus = true;
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -1850,9 +1898,28 @@ impl<S: ComposerSource + 'static> Composer<S> {
             window.focus(if d.is_focused(window) { &t } else { &d }, cx);
             return;
         }
+        // No menu to complete: Tab moves on to the next control (the attach
+        // button, the pickers), as GPUI has no Tab traversal of its own.
         if !self.accept(cx) && !self.accept_slash(cx) {
-            cx.propagate();
+            window.focus_next(cx);
         }
+    }
+
+    /// Shift-Tab: back to the control before the message box, as Tab went on.
+    fn focus_previous(&mut self, _: &FocusPrevious, window: &mut Window, cx: &mut Context<Self>) {
+        // A picker has the focus: the hidden input must not take its keys.
+        if self.picker_open() {
+            return;
+        }
+        if let Some(c) = self.send_later.as_ref().and_then(|s| s.custom.as_ref()) {
+            let (d, t) = (
+                c.date.read(cx).focus_handle(cx),
+                c.time.read(cx).focus_handle(cx),
+            );
+            window.focus(if t.is_focused(window) { &d } else { &t }, cx);
+            return;
+        }
+        window.focus_prev(cx);
     }
 
     fn format_action(&mut self, f: Format, window: &mut Window, cx: &mut Context<Self>) {
@@ -3208,6 +3275,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if body.text.starts_with('/') {
             return;
         }
+        if self.send_later_refused(cx) {
+            return;
+        }
         let cfg = self.session.read(cx).send_later(cx);
         let now = crate::now(cx).to_zoned_datetime(cfg.zone.clone());
         self.popup = None;
@@ -3219,6 +3289,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
         });
         self.sync_intercept(cx);
         cx.notify();
+    }
+
+    /// Files kept as bytes in memory (the browser app) cannot wait for a
+    /// schedule: say so and keep the text.
+    fn send_later_refused(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.session.read(cx).picks_files() || self.staged_files(cx).is_empty() {
+            return false;
+        }
+        self.notice = Some(Notice::SendLaterFiles);
+        cx.notify();
+        true
     }
 
     pub fn send_later_open(&self) -> bool {
@@ -3396,6 +3477,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         };
         self.send_later = None;
         self.sync_intercept(cx);
+        if self.send_later_refused(cx) {
+            return;
+        }
         self.reset(cx);
         cx.emit(ComposerEvent::Schedule { body, post_at });
         cx.notify();
@@ -4909,6 +4993,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     },
                 )
                 .debug_selector(move || format!("composer-staged-remove-{id}"))
+                .key_context(BUTTON_CONTEXT)
             };
             let status_line = div()
                 .flex()
@@ -5004,6 +5089,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .text_size(metrics::FONT_SIZE_XS)
                             .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                             .cursor_pointer()
+                            .key_context(BUTTON_CONTEXT)
                             .tab_stop(true)
                             .focusable()
                             .focus_visible(crate::controls::focus_style(&colors))
@@ -5289,6 +5375,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         if std::mem::take(&mut self.join_shown) && self.join_focus.is_focused(window) {
             self.refocus = true;
         }
+        // The Send later refusal is about the staged files: gone with them.
+        if matches!(self.notice, Some(Notice::SendLaterFiles)) && self.staged_files(cx).is_empty() {
+            self.notice = None;
+        }
         let editing = self.editing.is_some();
         // A host's own placeholder (a thread's "Reply…") wins unless editing.
         let placeholder = match (&self.placeholder, editing) {
@@ -5383,6 +5473,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(Self::accept_completion))
+            .on_action(cx.listener(Self::focus_previous))
             .on_action(cx.listener(Self::picker_down))
             .on_action(cx.listener(|this, _: &Bold, w, cx| this.format_action(Format::Bold, w, cx)))
             .on_action(
@@ -5498,19 +5589,25 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .text_color(colors.text_muted)
                             // The board's tools: a round, sunken "+" for attach,
                             // then the pickers, a rule and the commands.
-                            .when(self.files_supported(), |d| {
-                                d.child(
-                                    action_button(
-                                        "composer-attach",
-                                        IconName::Plus,
-                                        themes::metrics::ICON_SIZE_MD,
-                                        |cx| t!(cx, "composer-attach").into_owned(),
-                                        colors,
-                                    )
-                                    .rounded(themes::metrics::RADIUS_FULL)
-                                    .bg(tokens.bg_sunken)
-                                    .on_click(cx.listener(|this, _, _, cx| this.attach(cx))),
+                            .when(self.can_attach(cx), |d| {
+                                let attach = action_button(
+                                    "composer-attach",
+                                    IconName::Plus,
+                                    themes::metrics::ICON_SIZE_MD,
+                                    |cx| t!(cx, "composer-attach").into_owned(),
+                                    colors,
                                 )
+                                .rounded(themes::metrics::RADIUS_FULL)
+                                .bg(tokens.bg_sunken)
+                                .role(gpui::Role::Button)
+                                .aria_label(self.join_text.attach.clone())
+                                .key_context(BUTTON_CONTEXT)
+                                .tab_stop(true)
+                                .focusable()
+                                .focus_visible(crate::controls::focus_style(colors));
+                                d.child(crate::controls::on_activate(attach, cx, |this, _, cx| {
+                                    this.attach(cx)
+                                }))
                             })
                             .child(
                                 div()
@@ -5796,6 +5893,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                 d.child(crate::controls::on_activate(
                                     div()
                                         .id("composer-paste-as-file")
+                                        .key_context(BUTTON_CONTEXT)
                                         .debug_selector(|| "composer-paste-as-file".into())
                                         .px(metrics::SPACE_2)
                                         .rounded(metrics::RADIUS_SM)
@@ -5858,6 +5956,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         .gap(themes::metrics::SPACE_2)
                         .text_size(themes::metrics::FONT_SIZE_SM)
                         .text_color(colors.text_muted)
+                        .key_context(BUTTON_CONTEXT)
                         .tab_stop(true)
                         .focusable()
                         .focus_visible(crate::controls::focus_style(colors))
