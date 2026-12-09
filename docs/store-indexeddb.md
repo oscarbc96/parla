@@ -191,34 +191,71 @@ polling) passes first. The app starts either way, with a debug log for
 unavailable and blocked and a warning for the rest. No notice is shown, as the
 desktop shows none when its cache is unavailable.
 
-At start the session paints the lists from `effects::cache::load_lists` (the
-lists half of the read the desktop does in full, with no message read) through `Input::CacheLoaded`: conversations, members and
-user groups, in parallel with the bootstrap and only until the bootstrap lands.
-It passes no conversation and no messages: the reducer treats a painted window
-as current and would not fetch the history on open, and the browser app has no
-catch-up yet, so a returning user would see old rows only. The messages are
-stored for a later catch-up task, not shown yet.
+At start the session reads the cache with `effects::cache::load` (the read
+the desktop does, without the drafts, which the session reads once the
+bootstrap says who the user is) and paints it through `Input::CacheLoaded` in
+parallel with the bootstrap and only until the bootstrap lands: conversations,
+members, user groups and the newest `WINDOW` (200) messages of the most
+recently active conversation, the one bound the desktop also loads. A late
+answer, after the bootstrap, changes nothing, so a server page that came first
+is never overwritten. A store that cannot be read leaves each part empty and
+the app works from the network.
 
-The native provider cannot look a conversation up, so nothing confirms a cached
-channel gone (`Effect::ConfirmGone` is never emitted). After the first
-bootstrap the session drops the cache-painted channels the full listing lacks
-(`Input::ConversationsUnlisted`, which deletes them from state and store like a
-confirmed `ConversationsGone`); one holding an unsent message or a draft is
-kept, and a store that cannot say keeps them all.
+The painted window is flagged as partial (older rows are known to exist and the
+history was not fetched), so the reducer does not take it for current:
 
-The root owns the erase: a function from a database name to a delete
-(`device_store::Eraser`, `IdbStore::delete_database_detached` in the browser),
-passed at construction. It runs on every path that ends a session for good:
-sign-out, the server ending a running session (both after the session closed
-its side and wiped the workspace, `forget_kept`), and an expired session found
-at start (no store is open that visit, so only the name erases). The name is
-read from the account row before the row is dropped. A sign-in that replaces
-the row of its workspace with another user or server erases the database the
-old row named (`device_store::replaced_database`). A delete the browser blocks
-or refuses is logged as a warning (no name). The erase is per account on the
-browser, not per tab: signing out or an ended session in one tab removes the
-database every tab of that account uses, so the other tabs keep running on a
-closed store and stop saving drafts and unsent messages until reloaded. Closing the tab without
-signing out leaves the database; the user docs say so and how to clear it.
-The cache is **not encrypted** yet (encryption is a later task); the user docs
-say so.
+- Catch-up: the newest stored timestamp of each conversation is read through
+  the writer (`effects::Writer::latest`, `Store::latest_all_ordered`, so it sees
+  every write queued before it) at start, when the socket drops (once the
+  session is ready and no such read is pending) and again before each
+  reconnect bootstrap, and min-merged into `catch_up_from`
+  (`effects::catch_up::merge_min`), so what arrives while offline is fetched,
+  not skipped. Once the bootstrap and those reads are in, the session asks for
+  the counts and plans the jobs with the desktop's
+  `domain::sync::plan_retrying`; each job (`domain::sync::run`) pages
+  `history_between` from the newest kept message, at most 5 pages of 100, and
+  feeds `Input::CaughtUp` (or `Input::CatchUpFailed`,
+  `effects::catch_up::settled`). A job that fails outright keeps its start in
+  `failed_catch_up` and is retried at the next reconnect. A job that fails after
+  some pages, or hits the bound, leaves a gap (`PersistOp::AddGap`) and the
+  window is replaced by the new tail; the gap is filled by scrolling up, not at
+  the next reconnect. If the counts fail the starts stay for the next try.
+  Conversations without a stored message are not planned: they load their newest
+  page on open. The jobs stop when the session is closed (sign-out).
+- Reconcile: a window painted from the store (the start paint, or an opened
+  conversation with an empty window, which paints the newest `HISTORY_PAGE`
+  kept rows first through `effects::cache::newest`) is flagged
+  (`Window::is_painted`, `Input::KeptPainted`) until a server page answers it,
+  whatever the order of the open, the bootstrap and the scroll. The fetch asks
+  for a page the size of the window (at least one `HISTORY_PAGE` of 50). An
+  edit replaces the kept row and a row missing from the page is forgotten
+  (`PersistOp::DeleteMessage`). An empty answer with no more history forgets
+  every row the store painted (the history was cleared on the server). When
+  the page is full (`has_more`) and its oldest row is newer than the newest
+  row the store painted (`Window::painted_top`, so a live post landing first
+  does not hide the hole), the kept rows are not contiguous with it: the window
+  becomes the page (unsent rows and newer posts stay) and the hole is recorded
+  as a gap (`AddGap`); a catch-up from the hole's lower edge that fills it
+  closes the gap. A newest page for a painted window that scrolling detached
+  from the newest rows is only stored, not joined to the rows above it. A
+  failed fetch keeps the flag and is tried again at the next reconnect or open.
+  Limits: rows that scrolling up later loads from the store are not reconciled
+  until fetched from the server, and a server that caps its page below the
+  window size leaves the kept rows under the capped page as they were until
+  they are scrolled to (the core does not know the server's cap). An empty
+  answer to an older fetch for a window still painted from the store is not
+  applied (it only releases load more), so it cannot pass for the refetch's
+  empty newest page.
+- Older pages: scrolling up asks `effects::older` first, as the desktop does:
+  the store up to the nearest recorded gap, then the provider for the gap
+  (`Effect::FetchBetween`, which closes it once covered, `Input::GapPageLoaded`;
+  one fill at a time, `loading_older` is held until it answers) or for history
+  the store never had. A store that cannot be read answers with the provider's
+  page.
+
+No timer or polling is involved. The store is read per open (the newest
+`HISTORY_PAGE` rows of a blank conversation, `paint_from_store`) and per scroll
+up (`effects::older`, one page), never in bulk, and
+retention is unchanged (rows past 30 days are pruned at start, with no gap
+marker: a conversation whose stored rows run out simply asks the provider).
+Not covered yet: local message search.

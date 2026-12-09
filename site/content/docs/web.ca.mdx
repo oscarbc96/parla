@@ -160,10 +160,17 @@ El navegador desa una còpia de la teva llista de converses, de les persones que
 hi ha, dels missatges que llegeixes, dels missatges sense enviar i dels
 esborranys a la seva pròpia base de dades (IndexedDB), una per compte a cada
 servidor. La propera vegada que obris l'aplicació mostra a l'instant la llista
-de converses i les persones d'aquesta còpia mentre contacta amb el servidor; els
-missatges d'una conversa es continuen carregant des del servidor en obrir-la. El
-servidor continua sent la font de veritat. Els missatges de més de 30 dies
-s'esborren de la còpia cada vegada que arrenca l'aplicació; els missatges sense
+de converses i les persones d'aquesta còpia mentre contacta amb el servidor, i
+els últims missatges de la conversa on vas estar actiu per última vegada.
+Quan el servidor respon, Parla porta el que s'ha publicat després del missatge
+desat més recent i torna a carregar la pàgina més recent de la conversa que
+obres, de manera que els missatges editats o eliminats mentre eres fora es
+corregeixen. Si ha passat molt mentre eres fora, la part intermèdia s'omple a
+mesura que et desplaces cap amunt. El mateix passa quan la connexió es talla i
+torna, a totes les converses i no només a l'oberta. Els missatges antics a què arribes en
+desplaçar-te i que surten de la còpia no es tornen a comprovar amb el
+servidor. El servidor continua sent la font de veritat. Els missatges de més de
+30 dies s'esborren de la còpia cada vegada que arrenca l'aplicació; els missatges sense
 enviar i els esborranys es conserven.
 
 Aquesta còpia **encara no està xifrada**: qui pugui fer servir aquest perfil del

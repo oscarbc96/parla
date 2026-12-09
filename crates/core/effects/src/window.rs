@@ -4,7 +4,8 @@
 use domain::WorkspaceState;
 use domain::sync;
 use domain::{
-    AroundPage, ChatProvider, ConversationId, HistoryPage, MessageId, MessageTs, ProviderError,
+    AroundPage, ChatProvider, ConversationId, HistoryPage, Message, MessageId, MessageTs,
+    ProviderError,
 };
 use settings::WorkspaceKey;
 use store::Store;
@@ -123,4 +124,52 @@ pub fn newer_stuck(state: &WorkspaceState, c: &ConversationId, after: &MessageTs
         .windows
         .get(c)
         .is_some_and(|w| !w.is_live() && w.newest_delivered_ts() == Some(after))
+}
+
+/// Where the page of messages older than the oldest held one comes from.
+#[derive(Debug)]
+pub enum Older {
+    /// The store holds it, oldest first (never spanning a recorded hole).
+    Store(Vec<Message>),
+    /// The provider: the page before `before` (`after` is `None`), or the
+    /// range of a recorded hole.
+    Remote {
+        after: Option<MessageTs>,
+        before: MessageTs,
+    },
+}
+
+/// The older page of `c` below `oldest`, store first: the rows it keeps up to
+/// the nearest recorded hole, and the provider for a hole or for history the
+/// store never had (`domain::sync::next_older`).
+pub async fn older(
+    st: &dyn Store,
+    ws: &WorkspaceKey,
+    c: &ConversationId,
+    oldest: &MessageTs,
+    page: usize,
+) -> Older {
+    let gaps = st.gaps(ws, c).await.unwrap_or_default();
+    let has_older = st
+        .messages_before(ws, c, Some(oldest.clone()), 1)
+        .await
+        .map(|v| !v.is_empty())
+        .unwrap_or(false);
+    match sync::next_older(oldest, has_older, &gaps) {
+        sync::Older::Store => {
+            let mut v = st
+                .messages_before(ws, c, Some(oldest.clone()), page)
+                .await
+                .unwrap_or_default();
+            // A store page never spans a recorded hole.
+            match sync::clip_at_gap(&mut v, oldest, &gaps) {
+                Some(sync::Older::Remote { after, before }) => Older::Remote { after, before },
+                _ => {
+                    v.reverse();
+                    Older::Store(v)
+                }
+            }
+        }
+        sync::Older::Remote { after, before } => Older::Remote { after, before },
+    }
 }

@@ -14,7 +14,7 @@ use components::{
     TimelineSource, author_name, format_date_time,
 };
 use domain::notify::{NotifyContext, decide};
-use domain::sync::{self, Older};
+use domain::sync;
 use domain::{
     Capabilities, Changed, ChatProvider, ClientMsgId, ContentParser, Conversation, ConversationId,
     CustomEmoji, DraftKey, Effect, EmojiRef, HistoryPage, Input, Member, Message, MessageHit,
@@ -925,7 +925,7 @@ impl WorkspaceSession {
             async move { latest.await.ok().flatten() },
             move |s, stored, cx| {
                 if let Some(stored) = &stored {
-                    merge_min(&mut local, stored);
+                    ::effects::catch_up::merge_min(&mut local, stored);
                     if s.store_gen == generation {
                         s.note_catch_up_from(stored);
                     }
@@ -937,7 +937,7 @@ impl WorkspaceSession {
 
     /// Min-merges `stored` into [`catch_up_from`](Self::catch_up_from).
     fn note_catch_up_from(&mut self, stored: &HashMap<ConversationId, MessageTs>) {
-        merge_min(&mut self.catch_up_from, stored);
+        ::effects::catch_up::merge_min(&mut self.catch_up_from, stored);
     }
 
     /// The socket went down but HTTP may still work (opening a channel stores
@@ -1025,12 +1025,7 @@ impl WorkspaceSession {
             // Planned: from here a failed job is `failed_catch_up`'s.
             // Only where `latest` is known: without it nothing was planned.
             if !stale {
-                for c in counts
-                    .iter()
-                    .filter(|c| c.latest.is_some() && member_of(&c.conversation))
-                {
-                    s.catch_up_from.remove(&c.conversation);
-                }
+                ::effects::catch_up::take_planned(&mut s.catch_up_from, &counts, member_of);
             }
             let planned = jobs.len();
             if !stale {
@@ -1041,8 +1036,8 @@ impl WorkspaceSession {
             let handle = crate::runtime::handle(cx);
             cx.spawn(async move |this, cx| {
                 for job in jobs {
-                    let (conversation, after) = (job.conversation.clone(), job.after.clone());
                     let p = p.clone();
+                    let started = job.clone();
                     let fut = async move { sync::run(&*p, job).await };
                     let out = match &handle {
                         Some(h) => h.spawn(fut).await.ok(),
@@ -1051,16 +1046,7 @@ impl WorkspaceSession {
                     // Every job counts towards the first sync, a failed one too.
                     // A dropped session stops the remaining jobs.
                     let alive = this.update(cx, |s, cx| {
-                        match out {
-                            Some(Ok(r)) => s.apply(Input::CaughtUp(r), cx),
-                            _ => s.apply(
-                                Input::CatchUpFailed {
-                                    conversation: conversation.clone(),
-                                    after: after.clone(),
-                                },
-                                cx,
-                            ),
-                        }
+                        s.apply(::effects::catch_up::settled(&started, out), cx);
                         // The progress is the current generation's.
                         if s.store_gen == generation {
                             s.note_sync(
@@ -2572,37 +2558,10 @@ impl WorkspaceSession {
         self.run_or(
             cx,
             async move {
-                let gaps = st.gaps(&ws, &conv).await.unwrap_or_default();
-                let has_older = st
-                    .messages_before(&ws, &conv, Some(oldest.clone()), 1)
-                    .await
-                    .map(|v| !v.is_empty())
-                    .unwrap_or(false);
-                match sync::next_older(&oldest, has_older, &gaps) {
-                    Older::Store => {
-                        let mut v: Vec<Message> = st
-                            .messages_before(
-                                &ws,
-                                &conv,
-                                Some(oldest.clone()),
-                                HISTORY_PAGE as usize,
-                            )
-                            .await
-                            .unwrap_or_default();
-                        // A store page never spans a recorded hole.
-                        match sync::clip_at_gap(&mut v, &oldest, &gaps) {
-                            Some(remote) => (remote, None),
-                            None => {
-                                v.reverse();
-                                (Older::Store, Some(v))
-                            }
-                        }
-                    }
-                    o => (o, None),
-                }
+                ::effects::older(st.as_ref(), &ws, &conv, &oldest, HISTORY_PAGE as usize).await
             },
-            move |s, (older, stored), cx| match (older, stored) {
-                (Older::Store, Some(messages)) => {
+            move |s, older, cx| match older {
+                ::effects::Older::Store(messages) => {
                     s.loading_older.remove(&c);
                     s.apply(
                         Input::HistoryLoaded {
@@ -2616,14 +2575,11 @@ impl WorkspaceSession {
                         cx,
                     );
                 }
-                (
-                    Older::Remote {
-                        after: None,
-                        before,
-                    },
-                    _,
-                ) => s.fetch_history(c, Some(before), cx),
-                (Older::Remote { after, before }, _) => {
+                ::effects::Older::Remote {
+                    after: None,
+                    before,
+                } => s.fetch_history(c, Some(before), cx),
+                ::effects::Older::Remote { after, before } => {
                     s.loading_older.remove(&c);
                     s.run_effect(
                         Effect::FetchBetween {
@@ -2633,9 +2589,6 @@ impl WorkspaceSession {
                         },
                         cx,
                     );
-                }
-                (Older::Store, None) => {
-                    s.loading_older.remove(&c);
                 }
             },
             move |s, _| {
@@ -5809,25 +5762,6 @@ pub(crate) struct DiskLoaded {
     pub(crate) schedules: bool,
     pub(crate) reminders: bool,
     pub(crate) drafts: bool,
-}
-
-/// Min-merges `from` into `into`: the older start wins.
-fn merge_min(
-    into: &mut HashMap<ConversationId, MessageTs>,
-    from: &HashMap<ConversationId, MessageTs>,
-) {
-    for (c, ts) in from {
-        match into.entry(c.clone()) {
-            std::collections::hash_map::Entry::Occupied(mut e) => {
-                if ts < e.get() {
-                    e.insert(ts.clone());
-                }
-            }
-            std::collections::hash_map::Entry::Vacant(e) => {
-                e.insert(ts.clone());
-            }
-        }
-    }
 }
 
 /// What the persist task takes, in order: a write, or the read of what is

@@ -17,35 +17,45 @@ impl WebSession {
     }
 
     /// Paints what the store kept (the conversations, the members, the user
-    /// groups) while the server has not answered. Messages are not painted:
-    /// the reducer treats a painted window as current and would not fetch the
-    /// history on open, and the browser app has no catch-up yet, so a returning
-    /// user would see old rows only. Once the bootstrap landed the server's
-    /// list is newer, so a late answer changes nothing. Never waits for the
-    /// provider.
+    /// groups and the newest window of the most recently active conversation)
+    /// while the server has not answered. The painted window is flagged as
+    /// the store's (`Input::KeptPainted`): the first newest page reconciles
+    /// it, fetched when the conversation is opened
+    /// ([`refetch_kept`](Self::refetch_kept)). Where each catch-up starts is
+    /// read apart, ordered with the writes
+    /// ([`read_starts`](Self::read_starts)). Once the bootstrap landed the
+    /// server's answer is newer, so a late store answer changes nothing.
+    /// Never waits for the provider.
     pub(super) fn load_cache(&self, cx: &mut Context<Self>) {
         let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        let window = self.state.window_capacity;
         cx.spawn(async move |this, cx| {
-            let cache = ::effects::cache::load_lists(st.as_ref(), &ws).await;
+            let cache = ::effects::cache::load(st.as_ref(), &ws, window, false).await;
             this.update(cx, |s, cx| {
                 if s.closed || s.ready {
                     return;
                 }
                 log::debug!(
-                    "cache painted: {} conversations, {} members",
+                    "cache painted: {} conversations, {} members, {} messages",
                     cache.conversations.len(),
-                    cache.members.len()
+                    cache.members.len(),
+                    cache.messages.len()
                 );
                 s.painted = cache.conversations.iter().map(|c| c.id.clone()).collect();
+                let kept = cache.conversation.clone();
                 s.apply(
                     Input::CacheLoaded {
                         conversations: cache.conversations,
                         members: cache.members,
-                        conversation: None,
-                        messages: Vec::new(),
+                        conversation: cache.conversation,
+                        messages: cache.messages,
                     },
                     cx,
                 );
+                // The rows are the store's, not yet the server's.
+                if let Some(c) = kept {
+                    s.apply(Input::KeptPainted(c), cx);
+                }
                 if !cache.groups.is_empty() {
                     s.apply(Input::UserGroupsCached(cache.groups), cx);
                 }

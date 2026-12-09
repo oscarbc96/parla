@@ -164,9 +164,17 @@ El navegador guarda una copia de tu lista de conversaciones, de las personas que
 hay en ellas, de los mensajes que lees, de los mensajes sin enviar y de los
 borradores en su propia base de datos (IndexedDB), una por cuenta en cada
 servidor. La próxima vez que abras la app muestra al instante la lista de
-conversaciones y las personas de esa copia mientras contacta con el servidor;
-los mensajes de una conversación se siguen cargando desde el servidor al
-abrirla. El servidor sigue siendo la fuente de verdad. Los mensajes de más de 30
+conversaciones y las personas de esa copia mientras contacta con el servidor, y
+los últimos mensajes de la conversación en la que estuviste activo por última
+vez. Cuando el servidor responde, Parla trae lo publicado después del mensaje
+guardado más reciente y vuelve a cargar la página más reciente de la
+conversación que abres, de modo que los mensajes editados o eliminados mientras
+estabas fuera se corrigen. Si pasó mucho mientras estabas fuera, la parte
+intermedia se rellena al desplazarte hacia arriba. Lo mismo ocurre cuando la
+conexión se corta y vuelve, en todas las conversaciones y no solo en la abierta. Los mensajes antiguos que alcanzas
+al desplazarte y que salen de la copia no se vuelven a comprobar con el
+servidor. El servidor sigue siendo la
+fuente de verdad. Los mensajes de más de 30
 días se borran de la copia cada vez que arranca la app; los mensajes sin enviar
 y los borradores se conservan.
 

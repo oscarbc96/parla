@@ -44,6 +44,44 @@ impl WebSession {
                 })
                 .detach();
             }
+            Effect::FetchBetween {
+                conversation,
+                after,
+                before,
+            } => {
+                let p = self.provider.clone();
+                cx.spawn(async move |this, cx| {
+                    let page =
+                        ::effects::between(&*p, &conversation, after.clone(), before.clone()).await;
+                    // Answered or failed, the next fill may be asked for.
+                    match page {
+                        Ok(page) => {
+                            this.update(cx, |s, cx| {
+                                s.loading_older.remove(&conversation);
+                                if s.closed {
+                                    return;
+                                }
+                                s.apply(
+                                    Input::GapPageLoaded {
+                                        conversation,
+                                        after,
+                                        before,
+                                        page,
+                                    },
+                                    cx,
+                                )
+                            })
+                            .ok();
+                        }
+                        Err(e) => {
+                            log::debug!("gap fill failed: {e}");
+                            this.update(cx, |s, _| s.loading_older.remove(&conversation))
+                                .ok();
+                        }
+                    }
+                })
+                .detach();
+            }
             Effect::Persist(op) => self.write_persist(op),
             Effect::Outbox(op) => self.write_outbox(op),
             Effect::MarkRead { conversation, ts } => self.run_mark_read(conversation, ts, cx),
@@ -199,6 +237,13 @@ impl WebSession {
         cx: &mut Context<Self>,
     ) {
         let first = before.is_none();
+        // A window painted from the store is reconciled by one page as big as
+        // the window, so every kept row is covered.
+        let limit = if first && self.state.windows.get(&c).is_some_and(|w| w.is_painted()) {
+            (self.state.window_capacity as u32).max(HISTORY_PAGE)
+        } else {
+            HISTORY_PAGE
+        };
         if first {
             if !self.history_pending.insert(c.clone()) {
                 return;
@@ -208,15 +253,28 @@ impl WebSession {
         }
         let p = self.provider.clone();
         cx.spawn(async move |this, cx| {
-            let r = p.history(&c, before, HISTORY_PAGE).await;
+            let r = p.history(&c, before, limit).await;
             this.update(cx, |s, cx| {
-                s.loading_older.remove(&c);
+                // Only the older fetch frees the load more it belongs to.
                 if first {
                     s.history_pending.remove(&c);
+                } else {
+                    s.loading_older.remove(&c);
                 }
                 match r {
                     Ok(page) => {
                         s.history_failed.remove(&c);
+                        // An empty older answer for a window still painted
+                        // from the store only says there is nothing below:
+                        // the reducer would take it for the refetch's empty
+                        // newest page and forget every kept row.
+                        if !first
+                            && page.messages.is_empty()
+                            && s.state.windows.get(&c).is_some_and(|w| w.is_painted())
+                        {
+                            cx.notify();
+                            return;
+                        }
                         s.apply(
                             Input::HistoryLoaded {
                                 conversation: c,
@@ -264,6 +322,50 @@ impl WebSession {
             return;
         };
         self.loading_older.insert(c.clone());
-        self.fetch_history(c, Some(before), cx);
+        // The store first, as on the desktop: what it kept up to the nearest
+        // recorded hole, the provider for a hole or for older history.
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        cx.spawn(async move |this, cx| {
+            let older =
+                ::effects::older(st.as_ref(), &ws, &c, &before, HISTORY_PAGE as usize).await;
+            this.update(cx, |s, cx| {
+                if s.closed {
+                    return;
+                }
+                match older {
+                    ::effects::Older::Store(messages) => {
+                        s.loading_older.remove(&c);
+                        s.apply(
+                            Input::HistoryLoaded {
+                                conversation: c,
+                                page: domain::HistoryPage {
+                                    messages,
+                                    has_more: true,
+                                    thread_read: None,
+                                },
+                            },
+                            cx,
+                        );
+                    }
+                    ::effects::Older::Remote {
+                        after: None,
+                        before,
+                    } => s.fetch_history(c, Some(before), cx),
+                    ::effects::Older::Remote { after, before } => {
+                        // Held until the fill answers (or fails).
+                        s.run_effect(
+                            domain::Effect::FetchBetween {
+                                conversation: c,
+                                after,
+                                before,
+                            },
+                            cx,
+                        );
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 }

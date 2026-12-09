@@ -43,6 +43,27 @@ pub async fn load_lists(st: &dyn Store, ws: &WorkspaceKey) -> Cache {
     }
 }
 
+/// The newest `window` stored messages of `c`, oldest first, cut at the
+/// nearest recorded hole (rows below it do not lead up to the newest). A read
+/// that failed leaves it empty.
+pub async fn newest(
+    st: &dyn Store,
+    ws: &WorkspaceKey,
+    c: &ConversationId,
+    window: usize,
+) -> Vec<Message> {
+    let mut messages = st
+        .messages_before(ws, c, None, window)
+        .await
+        .unwrap_or_default();
+    messages.reverse();
+    if let Some(top) = messages.last().map(|m| m.id.ts.clone()) {
+        let gaps = st.gaps(ws, c).await.unwrap_or_default();
+        domain::sync::clip_older(&mut messages, &top, &gaps);
+    }
+    messages
+}
+
 /// Reads the cache of `ws`: the conversations, the members, the user groups
 /// and the newest `window` messages of the most recently active conversation.
 /// The drafts are read only when `drafts` is set (a host that reads them
@@ -54,14 +75,10 @@ pub async fn load(st: &dyn Store, ws: &WorkspaceKey, window: usize, drafts: bool
         .iter()
         .max_by(|a, b| a.1.cmp(b.1))
         .map(|(c, _)| c.clone());
-    let mut messages = match &conversation {
-        Some(c) => st
-            .messages_before(ws, c, None, window)
-            .await
-            .unwrap_or_default(),
+    let messages = match &conversation {
+        Some(c) => newest(st, ws, c, window).await,
         None => Vec::new(),
     };
-    messages.reverse();
     if drafts {
         cache.drafts = st.drafts(ws).await.ok();
     }

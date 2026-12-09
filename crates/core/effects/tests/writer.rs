@@ -125,3 +125,31 @@ fn a_wipe_clears_the_workspace_after_the_writes_before_it() {
     assert!(block_on(store.outbox(&ws())).unwrap().is_empty());
     assert!(block_on(store.drafts(&ws())).unwrap().is_empty());
 }
+
+#[test]
+fn a_latest_read_sees_the_writes_before_it_and_none_after() {
+    let store = Arc::new(MemoryStore::default());
+    let (writer, work) = Writer::new(store.clone());
+    writer.push(Write::persist(
+        ws(),
+        PersistOp::Messages {
+            conversation: cid("c1"),
+            messages: vec![msg("c1", "1.000001", "a")],
+        },
+    ));
+    let before = writer.latest(&ws());
+    writer.push(Write::persist(
+        ws(),
+        PersistOp::Messages {
+            conversation: cid("c1"),
+            messages: vec![msg("c1", "2.000001", "b")],
+        },
+    ));
+    drop(writer);
+    block_on(work);
+    let seen = block_on(before).unwrap().expect("the read answered");
+    assert_eq!(
+        seen.get(&cid("c1")),
+        Some(&domain::test_support::ts("1.000001"))
+    );
+}

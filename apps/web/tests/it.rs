@@ -6,6 +6,7 @@ mod boot_config;
 mod call;
 mod call_bridge;
 mod callback;
+mod catch_up;
 mod device_store;
 mod emoji;
 mod files;

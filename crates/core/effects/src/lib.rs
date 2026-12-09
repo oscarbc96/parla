@@ -12,6 +12,7 @@
 
 pub mod cache;
 mod calls;
+pub mod catch_up;
 mod messages;
 mod runner;
 mod window;
@@ -23,5 +24,5 @@ pub use messages::{
     user_groups,
 };
 pub use runner::{Runner, Settled};
-pub use window::{around, newer, newer_stuck};
+pub use window::{Older, around, newer, newer_stuck, older};
 pub use writer::{Write, Writer};

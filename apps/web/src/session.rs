@@ -5,6 +5,7 @@
 //! and rings are kept when a call port is installed (see [`crate::call`]).
 
 mod calls;
+mod catch_up;
 mod composer;
 mod direct;
 mod effects;
@@ -127,6 +128,22 @@ pub struct WebSession {
     /// The conversations the cache painted, until the first bootstrap tells
     /// which of them the server still lists.
     painted: HashSet<ConversationId>,
+    /// Where each conversation's catch-up starts: the newest message the
+    /// store held when this session began, min-merged (see `catch_up`).
+    catch_up_from: HashMap<ConversationId, MessageTs>,
+    /// Reads of what is stored (the starts) not answered yet: the catch-up is
+    /// planned once none is, so a start can never be missed.
+    starts_pending: usize,
+    /// The read queued when the socket went down is unanswered (a repeated
+    /// event queues no second one).
+    disconnect_read: bool,
+    /// The server's counts, answered while a read of the starts was pending:
+    /// the catch-up is planned with them once none is.
+    counts_held: Option<Vec<domain::ConversationCounts>>,
+    /// Counts requests made so far: an answer to an earlier one still shows
+    /// its badges but plans nothing (its `latest` may predate the starts a
+    /// reconnect read since).
+    counts_gen: u64,
     drafts: HashMap<domain::DraftKey, (domain::ComposedText, i64)>,
     /// Drafts saved or deleted this session: a store read answering later
     /// does not bring them back.
@@ -255,7 +272,7 @@ impl WebSession {
         if let Some(p) = &port {
             p.bind(CallReporter::new(cx));
         }
-        let this = Self {
+        let mut this = Self {
             this: cx.weak_entity(),
             caps: state.caps.clone(),
             provider,
@@ -290,6 +307,11 @@ impl WebSession {
             store,
             kept_loaded: false,
             painted: HashSet::new(),
+            catch_up_from: HashMap::new(),
+            starts_pending: 0,
+            disconnect_read: false,
+            counts_held: None,
+            counts_gen: 0,
             drafts: HashMap::new(),
             drafts_touched: HashSet::new(),
             drafts_loaded: false,
@@ -309,6 +331,8 @@ impl WebSession {
         if this.caps.files {
             files::install_cache(&this.provider, &this.provider.workspace().clone(), cx);
         }
+        // Behind nothing: what the store holds is where each catch-up starts.
+        this.read_starts(false, cx);
         this.bootstrap(cx);
         this.watch_clicks(cx);
         let mut events = this.provider.events();
@@ -332,12 +356,22 @@ impl WebSession {
                             }
                             if matches!(ev, ProviderEvent::Disconnected) {
                                 s.forget_direct(cx);
+                                // Opening a conversation with the socket down
+                                // stores its newest page: the hole below it
+                                // starts where the store ends now.
+                                s.read_starts(true, cx);
                             }
                             s.apply_input(Input::Provider(ev), cx);
                             if again {
-                                // What came while the socket was away.
+                                // What came while the socket was away: the
+                                // catch-up starts where the store ends, read
+                                // before this connection's writes.
+                                s.read_starts(false, cx);
                                 s.bootstrap(cx);
                                 if let Some(c) = s.selected.clone() {
+                                    // A window still painted from the store
+                                    // is reconciled by this page too.
+                                    s.refetch_kept(&c, cx);
                                     s.fetch_history(c, None, cx);
                                 }
                             }
@@ -368,6 +402,9 @@ impl WebSession {
                     s.drop_unlisted(listed, cx);
                     s.load_counts(cx);
                     s.load_kept(cx);
+                    if let Some(c) = s.selected.clone() {
+                        s.refetch_kept(&c, cx);
+                    }
                 }
                 Err(e) => {
                     log::warn!("bootstrap failed: {e}");
@@ -419,7 +456,12 @@ impl WebSession {
         self.people_dirty = true;
         // Going somewhere cancels a direct message still on its way.
         self.pending_direct = None;
+        let blank = self.is_blank(&c);
         self.apply(Input::Open(c.clone()), cx);
+        if blank {
+            self.paint_from_store(c.clone(), cx);
+        }
+        self.refetch_kept(&c, cx);
         cx.emit(SessionEvent::Opened(c));
         cx.notify();
     }

@@ -51,8 +51,19 @@ pub enum Input {
         page: HistoryPage,
     },
     Open(ConversationId),
+    /// Fetches the newest page of a conversation whose window was painted from
+    /// a cache, so edits, reactions and deletes that happened while the host
+    /// was away land as after a reconnect (`Provider(Connected { reconnect })`
+    /// does the same for the conversation opened last, once it was loaded).
+    Refetch(ConversationId),
     /// The first history page of a conversation failed to load.
     HistoryFailed(ConversationId),
+    /// The window of this conversation was just painted from the store by a
+    /// host that reconciles it with the server (`CacheLoaded` alone leaves
+    /// that to the host). The next newest page, whichever fetch asked for
+    /// it, drops the rows it no longer has and marks a hole it leaves
+    /// ([`MessageWindow::is_painted`]).
+    KeptPainted(ConversationId),
     /// A conversation found by a search or browse, to show before the user
     /// joins it: held as a non-member when the list lacks it. Preview itself
     /// persists nothing; a later meta change (`apply_meta`) may store the
@@ -574,7 +585,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 && !messages.is_empty()
             {
                 let w = window(state, &c);
-                if w.is_empty() {
+                // Not one the server already answered (even an empty one).
+                if w.is_empty() && !w.is_loaded() {
                     for m in messages {
                         w.insert(m);
                     }
@@ -587,33 +599,19 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::Provider(e) => provider(state, e, &mut fx),
         Input::HistoryLoaded { conversation, page } => {
-            // The reconnect refetch's answer is the newest page; an older page
-            // that lands first (load more) leaves the flag for it.
-            if state.refetching.as_ref() == Some(&conversation)
-                && let Some(w) = state.windows.get(&conversation)
-                && !w.is_older_page(&page.messages)
-            {
-                state.refetching = None;
-                for id in w.missing_from(&page.messages, page.has_more) {
-                    forget_deleted(state, id, &mut fx);
-                }
-            }
-            let w = window(state, &conversation);
-            w.mark_loaded();
-            let before = w.has_more_before();
-            w.set_has_more_before(false);
-            w.insert_page(&page.messages);
-            let dropped = w.has_more_before();
-            w.set_has_more_before(page.has_more || dropped || (before && page.messages.is_empty()));
-            fx.push(Effect::Persist(PersistOp::Messages {
-                conversation: conversation.clone(),
-                messages: page.messages,
-            }));
-            fx.push(Effect::Changed(Changed::Timeline(conversation)));
+            history_loaded(state, conversation, page, &mut fx)
         }
         Input::HistoryFailed(c) => {
             if state.refetching.as_ref() == Some(&c) {
                 state.refetching = None;
+            }
+        }
+        Input::KeptPainted(c) => {
+            if let Some(w) = state.windows.get_mut(&c)
+                && !w.is_empty()
+                && !w.is_loaded()
+            {
+                w.set_painted(true);
             }
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
@@ -710,6 +708,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             }
         }
         Input::Open(c) => open(state, c, &mut fx),
+        Input::Refetch(c) => refetch(state, &c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
         Input::CatchUpFailed {
             conversation,
@@ -1265,23 +1264,169 @@ fn preview(state: &mut WorkspaceState, mut c: crate::model::Conversation, fx: &m
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
+/// A page of history landed. A page that starts below the held rows is an
+/// older one; any other is the newest page, which reconciles a window the
+/// reconnect refetch or the store paint left unconfirmed.
+fn history_loaded(
+    state: &mut WorkspaceState,
+    conversation: ConversationId,
+    page: HistoryPage,
+    fx: &mut Vec<Effect>,
+) {
+    // The reconnect refetch's answer is the newest page; an older page that
+    // lands first (load more) leaves the flag for it. A window painted from
+    // the store is reconciled by the first newest page, whichever fetch asked
+    // for it. An empty page is the newest one only when the refetch asked for
+    // it and the window was painted from the store (otherwise it is load more
+    // reaching the start of the history).
+    let asked = state.refetching.as_ref() == Some(&conversation);
+    let newest = state.windows.get(&conversation).is_some_and(|w| {
+        !w.is_older_page(&page.messages) || (page.messages.is_empty() && asked && w.is_painted())
+    });
+    let refetch = newest && asked;
+    let painted = newest
+        && state
+            .windows
+            .get(&conversation)
+            .is_some_and(|w| w.is_painted());
+    if refetch {
+        state.refetching = None;
+    }
+    if painted
+        && state
+            .windows
+            .get(&conversation)
+            .is_some_and(|w| !w.is_live())
+    {
+        // Scrolled up past the window's capacity before the server answered:
+        // the newest page does not touch the rows above it, so it cannot
+        // join them. The store keeps it; leaving for the newest messages
+        // loads the window afresh.
+        fx.push(Effect::Persist(PersistOp::Messages {
+            conversation,
+            messages: page.messages,
+        }));
+        return;
+    }
+    let emptied = painted && page.messages.is_empty() && !page.has_more;
+    if refetch || painted {
+        let hole = state
+            .windows
+            .get(&conversation)
+            .filter(|_| painted && page.has_more)
+            .and_then(|w| hole_below(w, &page.messages));
+        if let Some((after, before)) = hole {
+            // The page does not reach the kept rows: showing both would hide
+            // a hole that scrolling up never crosses. Start from the page and
+            // let the gap fill as the oldest held row is passed.
+            let w = window(state, &conversation);
+            let newest_page = page.messages.iter().map(|m| m.id.ts.clone()).max();
+            // Unsent rows and posts newer than the page stay.
+            let keep: Vec<Message> = w
+                .messages()
+                .iter()
+                .filter(|m| {
+                    m.state != DeliveryState::Delivered
+                        || newest_page.as_ref().is_some_and(|n| m.id.ts > *n)
+                })
+                .cloned()
+                .collect();
+            w.replace(page.messages.clone(), None, true, false);
+            for m in keep {
+                w.insert(m);
+            }
+            let hole = crate::Gap {
+                conversation: conversation.clone(),
+                after: after.clone(),
+                before: before.clone(),
+            };
+            // A catch-up from `after` that fills the range closes the gap.
+            state.failed_catch_up.fail(conversation.clone(), after);
+            let recorded = state
+                .failed_catch_up
+                .newer_stored(&conversation, &before)
+                .unwrap_or(hole);
+            fx.push(Effect::Persist(PersistOp::AddGap(recorded)));
+        } else if emptied {
+            let gone = state
+                .windows
+                .get(&conversation)
+                .map(|w| w.painted_rows())
+                .unwrap_or_default();
+            for id in gone {
+                forget_deleted(state, id, fx);
+            }
+        } else if let Some(w) = state.windows.get(&conversation) {
+            for id in w.missing_from(&page.messages, page.has_more) {
+                forget_deleted(state, id, fx);
+            }
+        }
+    }
+    let w = window(state, &conversation);
+    if painted {
+        w.set_painted(false);
+    }
+    w.mark_loaded();
+    let before = w.has_more_before();
+    w.set_has_more_before(false);
+    w.insert_page(&page.messages);
+    let dropped = w.has_more_before();
+    w.set_has_more_before(page.has_more || dropped || (before && page.messages.is_empty()));
+    if emptied {
+        w.set_has_more_before(false);
+    }
+    fx.push(Effect::Persist(PersistOp::Messages {
+        conversation: conversation.clone(),
+        messages: page.messages,
+    }));
+    fx.push(Effect::Changed(Changed::Timeline(conversation)));
+}
+
 /// After a reconnect: fetches the newest page of the conversation opened
 /// last again, so edits, reactions and deletes from the offline gap land
 /// (the catch-up only sees newer posts). One fetch; a window not loaded yet
 /// already has its first page owed.
 fn refetch_opened(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
-    let Some(c) = &state.opened else { return };
+    let Some(c) = state.opened.clone() else {
+        return;
+    };
+    if state
+        .windows
+        .get(&c)
+        .is_some_and(|w| w.is_loaded() && w.is_live())
+    {
+        start_refetch(state, &c, fx);
+    }
+}
+
+/// `Input::Refetch`: the newest page of `c` again, reconciling what its
+/// window holds (one with no row, or a detached one, has nothing to
+/// reconcile).
+fn refetch(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Effect>) {
     if state
         .windows
         .get(c)
-        .is_some_and(|w| w.is_loaded() && w.is_live())
+        .is_some_and(|w| !w.is_empty() && w.is_live())
     {
-        state.refetching = Some(c.clone());
-        fx.push(Effect::FetchHistory {
-            conversation: c.clone(),
-            before: None,
-        });
+        start_refetch(state, c, fx);
     }
+}
+
+fn start_refetch(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Effect>) {
+    state.refetching = Some(c.clone());
+    fx.push(Effect::FetchHistory {
+        conversation: c.clone(),
+        before: None,
+    });
+}
+
+/// `(newest row the store painted, oldest row of the page)` when a newest
+/// page starts above every row the window was painted with: the rows between
+/// are unknown. A post that landed live since the paint does not count.
+fn hole_below(w: &crate::MessageWindow, page: &[Message]) -> Option<(MessageTs, MessageTs)> {
+    let after = w.painted_top().filter(|_| w.is_live())?.clone();
+    let lo = page.iter().map(|m| &m.id.ts).min()?;
+    (*lo > after).then(|| (after, lo.clone()))
 }
 
 fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {

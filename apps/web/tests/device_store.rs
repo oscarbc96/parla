@@ -317,8 +317,11 @@ fn the_cache_is_painted_before_the_server_answers(cx: &mut TestAppContext) {
         assert!(!s.ready(), "the server has not answered");
         assert!(s.state().conversations.contains_key(&cid("c1")));
         assert!(s.state().members.contains_key(&uid("u2")));
-        // Lists only: a painted window would pass for current.
-        assert!(!s.state().windows.contains_key(&cid("c1")));
+        // The kept window paints too, flagged as partial: the server's
+        // newest page and the catch-up follow.
+        let w = &s.state().windows[&cid("c1")];
+        assert_eq!(w.messages().len(), 1);
+        assert!(w.has_more_before() && !w.is_loaded());
     });
 }
 
@@ -460,27 +463,46 @@ fn seeded() -> Arc<crate::gate_store::GateStore> {
 }
 
 #[gpui::test]
-fn opening_a_conversation_after_the_cache_paint_fetches_its_history(cx: &mut TestAppContext) {
+fn opening_a_painted_conversation_fetches_its_history_once_the_server_answers(
+    cx: &mut TestAppContext,
+) {
     init(cx);
     let store = seeded();
     let fake = Arc::new(FakeProvider::new("w1", uid("u1")));
-    fake.hang_bootstrap();
+    fake.add_member(member("u1", "Ana"));
+    fake.add_conversation(conv("c1", "general"));
+    fake.add_messages(&cid("c1"), vec![msg("c1", "1.000001", "kept")]);
+    // The bootstrap answers late, and only once (so it is that answer, not a
+    // reconnect, that sends the history request).
+    fake.hold(domain::test_support::Op::Bootstrap);
     let p: Arc<dyn ChatProvider> = fake.clone();
     let st: Arc<dyn Store> = store;
     let s = cx.new(|cx| WebSession::start_with_store(p, None, st, cx));
     cx.run_until_parked();
     s.read_with(cx, |s, _| {
         assert!(s.state().conversations.contains_key(&cid("c1")));
-        // The cache paints the lists only: no rows that would pass for current.
-        assert!(!s.state().windows.contains_key(&cid("c1")));
+        // The kept rows are on screen, but not taken for current.
+        let w = &s.state().windows[&cid("c1")];
+        assert_eq!(w.messages().len(), 1);
+        assert!(!w.is_loaded());
     });
     let before = fake.request_count();
     s.update(cx, |s, cx| s.open(cid("c1"), cx));
     cx.run_until_parked();
+    assert_eq!(
+        fake.request_count(),
+        before,
+        "nothing is asked while the server is unreachable"
+    );
+    fake.release();
+    cx.run_until_parked();
     assert!(
         fake.request_count() > before,
-        "opening asked the provider for the history"
+        "the server answered: the history was asked for"
     );
+    s.read_with(cx, |s, _| {
+        assert!(s.state().windows[&cid("c1")].is_loaded());
+    });
 }
 
 #[gpui::test]
@@ -531,7 +553,7 @@ fn a_cache_answer_after_sign_out_is_ignored(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_cache_paint_reads_no_messages(cx: &mut TestAppContext) {
+fn the_cache_paint_reads_one_bounded_window(cx: &mut TestAppContext) {
     init(cx);
     let store = seeded();
     let fake = Arc::new(FakeProvider::new("w1", uid("u1")));
@@ -543,7 +565,9 @@ fn the_cache_paint_reads_no_messages(cx: &mut TestAppContext) {
     s.read_with(cx, |s, _| {
         assert!(s.state().conversations.contains_key(&cid("c1")));
     });
-    assert_eq!(store.message_reads(), 0, "lists only: no message is read");
+    // The newest stamps and one window of the most recent conversation.
+    // The newest stamps, the ordered starts read and one window.
+    assert_eq!(store.message_reads(), 3, "one window, no more");
 }
 
 #[gpui::test]

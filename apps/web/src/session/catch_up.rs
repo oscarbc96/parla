@@ -1,0 +1,186 @@
+//! Catching up with the server after what the store kept: the same plan and
+//! the same jobs as the desktop app (`domain::sync`), so a conversation that
+//! moved while the tab was closed gets the messages after its newest kept one,
+//! a hole the bound leaves is marked as a gap, and edits and deletes of the
+//! kept window are reconciled by the newest page of the conversation on screen.
+
+use super::*;
+
+impl WebSession {
+    /// Reads where the store ends, ordered with the writes (the writer's
+    /// queue): everything persisted before this call is in the answer and
+    /// nothing after, so a live post or a page stored later cannot move a
+    /// start. The answer is min-merged into the starts. `on_disconnect`: the
+    /// read the socket going down queues (one at a time); the others hold
+    /// back the catch-up plan until they answered.
+    pub(super) fn read_starts(&mut self, on_disconnect: bool, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        if on_disconnect {
+            if !self.ready || std::mem::replace(&mut self.disconnect_read, true) {
+                self.disconnect_read &= self.ready;
+                return;
+            }
+        } else {
+            self.starts_pending += 1;
+        }
+        let rx = self.writer.latest(&self.state.workspace);
+        cx.spawn(async move |this, cx| {
+            let stored = rx.await.ok().flatten();
+            this.update(cx, |s, cx| {
+                if on_disconnect {
+                    s.disconnect_read = false;
+                } else {
+                    s.starts_pending = s.starts_pending.saturating_sub(1);
+                }
+                if s.closed {
+                    return;
+                }
+                if let Some(stored) = &stored {
+                    ::effects::catch_up::merge_min(&mut s.catch_up_from, stored);
+                }
+                s.plan_when_ready(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Plans the catch-up with the counts the bootstrap asked for, once every
+    /// read of the starts answered (the badges never wait for them).
+    pub(super) fn plan_when_ready(&mut self, cx: &mut Context<Self>) {
+        if self.starts_pending == 0
+            && !self.closed
+            && let Some(counts) = self.counts_held.take()
+        {
+            self.plan_catch_up(counts, cx);
+        }
+    }
+
+    /// The server's counts: the sidebar badges at once, and, for the
+    /// conversations that moved past what the store kept, the catch-up jobs
+    /// once the starts are read ([`plan_when_ready`](Self::plan_when_ready)).
+    /// Without counts nothing is planned and the starts stay for the next try.
+    pub(super) fn load_counts(&mut self, cx: &mut Context<Self>) {
+        if self.closed
+            || (!self.caps.read_state && self.catch_up_from.is_empty() && self.starts_pending == 0)
+        {
+            return;
+        }
+        let p = self.provider.clone();
+        self.counts_gen += 1;
+        let generation = self.counts_gen;
+        cx.spawn(async move |this, cx| match p.counts().await {
+            Ok(counts) => {
+                this.update(cx, |s, cx| {
+                    if s.closed {
+                        return;
+                    }
+                    s.apply(Input::CountsLoaded(counts.clone()), cx);
+                    if s.counts_gen != generation {
+                        // A newer request is out: it plans with fresher counts.
+                        return;
+                    }
+                    s.counts_held = Some(counts);
+                    s.plan_when_ready(cx);
+                })
+                .ok();
+            }
+            Err(e) => log::debug!("counts failed: {e}"),
+        })
+        .detach();
+    }
+
+    /// Plans the jobs for `counts` (already applied) and runs them one at a
+    /// time, within `domain::sync`'s bound. A job that fails is
+    /// `failed_catch_up`'s and is planned again with the next counts. Never
+    /// notifies.
+    fn plan_catch_up(&mut self, counts: Vec<domain::ConversationCounts>, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        let member_of =
+            |c: &ConversationId| self.state.conversations.get(c).is_some_and(|c| c.is_member);
+        let jobs = domain::sync::plan_retrying(
+            &self.catch_up_from,
+            &counts,
+            member_of,
+            &self.state.failed_catch_up,
+        );
+        ::effects::catch_up::take_planned(&mut self.catch_up_from, &counts, member_of);
+        if jobs.is_empty() {
+            return;
+        }
+        let p = self.provider.clone();
+        cx.spawn(async move |this, cx| {
+            for job in jobs {
+                // Signed out meanwhile: nothing more is fetched.
+                if this.read_with(cx, |s, _| s.closed).unwrap_or(true) {
+                    break;
+                }
+                let out = domain::sync::run(&*p, job.clone()).await;
+                let alive = this.update(cx, |s, cx| {
+                    if !s.closed {
+                        s.apply(::effects::catch_up::settled(&job, Some(out)), cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Nothing is known of `c` yet: no window, or an empty one the server has
+    /// not answered for.
+    pub(super) fn is_blank(&self, c: &ConversationId) -> bool {
+        self.state
+            .windows
+            .get(c)
+            .is_none_or(|w| w.is_empty() && !w.is_loaded())
+    }
+
+    /// A conversation opened with no rows in memory shows what the store kept
+    /// of it (its newest page, the size of the first server page) while the
+    /// server answers. That page then reconciles it like any painted window. A
+    /// server page that came first, or a signed-out session, makes this a no-op.
+    pub(super) fn paint_from_store(&mut self, c: ConversationId, cx: &mut Context<Self>) {
+        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
+        cx.spawn(async move |this, cx| {
+            let messages =
+                ::effects::cache::newest(st.as_ref(), &ws, &c, HISTORY_PAGE as usize).await;
+            this.update(cx, |s, cx| {
+                if s.closed || messages.is_empty() || !s.is_blank(&c) {
+                    return;
+                }
+                s.apply(
+                    Input::CacheLoaded {
+                        conversations: Vec::new(),
+                        members: Vec::new(),
+                        conversation: Some(c.clone()),
+                        messages,
+                    },
+                    cx,
+                );
+                s.apply(Input::KeptPainted(c.clone()), cx);
+                s.refetch_kept(&c, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A conversation whose window was painted from the store holds rows the
+    /// server may have edited or deleted meanwhile: its newest page is fetched
+    /// again (the whole painted window), once the server is reachable. The
+    /// window stays flagged until a page lands, so a failed fetch is tried
+    /// again at the next reconnect and the next time it is opened.
+    pub(super) fn refetch_kept(&mut self, c: &ConversationId, cx: &mut Context<Self>) {
+        let painted = self.state.windows.get(c).is_some_and(|w| w.is_painted());
+        if self.ready && !self.closed && painted {
+            self.apply(Input::Refetch(c.clone()), cx);
+        }
+    }
+}
