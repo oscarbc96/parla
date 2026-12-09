@@ -863,6 +863,21 @@ describe("server release", () => {
       });
     }
   });
+  test("every server workspace crate has its lock entry, and no other crate does", () => {
+    // A new crate under crates/server is a member of the server workspace; without
+    // its own entry release-please would leave its lock version behind.
+    const dirs = [SERVER_APP, ...readdirSync(join(root, "crates/server")).map((d) => join("crates/server", d))];
+    const names = dirs
+      .filter((d) => existsSync(join(root, d, "Cargo.toml")))
+      .map((d) => (Bun.TOML.parse(read(join(d, "Cargo.toml"))) as any).package.name as string)
+      .sort();
+    expect(names.length).toBeGreaterThanOrEqual(8);
+    const listed = server["extra-files"]
+      .filter((f: any) => f.path === "Cargo.lock")
+      .map((f: any) => /== '([^']+)'/.exec(f.jsonpath)?.[1])
+      .sort();
+    expect(listed).toEqual(names);
+  });
   test("the desktop release leaves the server lock alone: shared crates are unversioned", () => {
     const files = config.packages["."]["extra-files"];
     expect(files.some((f: any) => f.path === "/apps/server/Cargo.lock")).toBe(false);
