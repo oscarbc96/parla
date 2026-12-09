@@ -26,10 +26,12 @@ use parla_protocol::{
 use crate::ratelimit::{LocalBucket, Tier};
 use crate::store::{Clock, EventRow, Storage, sql as store_of};
 
-/// A source of call rosters for frames built outside a request (the durable
-/// `call_started` and `call_updated` frames).
-pub trait CallRosters: Send + Sync {
-    fn roster(&self, org: &str, call: &str) -> Vec<CallRosterEntry>;
+pub use parla_server_realtime::CallRosters;
+
+impl parla_server_media::E2eeGate for Groups {
+    fn on(&self, org: &str, call: &str) -> bool {
+        Groups::on(self, org, call)
+    }
 }
 
 impl CallRosters for Groups {

@@ -13,6 +13,9 @@ own lockfile, `deny.toml` and licences. Run it through `mise run server:*`.
   blob stores, the language catalogue, workflow element checks).
 - `store/` (`parla_server_store`): the storage layer (SQLite and PostgreSQL back
   ends, migrations, jobs, flows).
+- `realtime/` (`parla_server_realtime`): the bus, the socket registry and fan-out.
+- `media/` (`parla_server_media`): the call media relay (hub, packet filter, wire
+  loop, WebTransport listener).
 - `ext/` (`parla_server_ext`): the extension seams (`OrgResolver`,
   `TokenValidator`), depending only on `parla_protocol`.
 - `extract/` (`parla_server_extract`): text extraction from uploaded files

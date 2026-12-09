@@ -1,25 +1,18 @@
-//! The media relay for calls (spec 8.6): a media server inside the process,
-//! behind the calls seam. It speaks the videocall-rs wire format between the
-//! participants of one call, with the server's own tickets and permissions.
-//! Rooms and sessions live in memory only; nothing about media is stored.
+//! The media relay for calls (spec 8.6): the relay itself is the
+//! `parla_server_media` crate; this module keeps what needs the server state
+//! (the WebSocket route, the reports back into the calls and the call sync).
 
-pub mod filter;
-mod hub;
-pub mod sframe;
-mod wire;
+pub use parla_server_media::{
+    Attached, DEPARTURE_US, E2eeGate, HARD_ATTENDEES, HARD_BITRATE_KBPS, HARD_PACKET_BYTES,
+    HARD_PEOPLE, HARD_SCREEN, HARD_VIDEO, Inbound, OrgCaps, Relay, RelayConfig, Stats,
+    TICKET_TTL_US, TICKETS_PER_ORG, TicketData, Wire, WtConfig, filter, serve, sframe, wt,
+};
+
 pub mod ws;
-pub mod wt;
 
 use std::sync::Weak;
 
 use parla_server_ext::{BoxFuture, MediaSink};
-
-pub use hub::{
-    Attached, DEPARTURE_US, HARD_ATTENDEES, HARD_BITRATE_KBPS, HARD_PACKET_BYTES, HARD_PEOPLE,
-    HARD_SCREEN, HARD_VIDEO, OrgCaps, Relay, RelayConfig, Stats, TICKET_TTL_US, TICKETS_PER_ORG,
-    TicketData, WtConfig,
-};
-pub use wire::{Inbound, Wire, serve};
 
 use crate::state::AppState;
 use crate::store::sql;

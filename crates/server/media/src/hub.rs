@@ -24,8 +24,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, watch};
 use videocall_types::protos::meeting_packet::meeting_packet::MeetingEventType;
 
-use super::filter::{self, Dropped, Kind, Sender, Verdict};
-use crate::store::Clock;
+use crate::filter::{self, Dropped, Kind, Sender, Verdict};
+use parla_server_store::Clock;
 
 /// How long a ticket lives, microseconds.
 pub const TICKET_TTL_US: u64 = 60_000_000;
@@ -94,7 +94,7 @@ pub const HARD_VIDEO: u32 = 16;
 pub const HARD_SCREEN: u32 = 4;
 pub const HARD_BITRATE_KBPS: u32 = 8_000;
 pub const HARD_PACKET_BYTES: usize = 4 * 1024 * 1024;
-pub const HARD_ATTENDEES: u32 = crate::store::HARD_ATTENDEES;
+pub const HARD_ATTENDEES: u32 = parla_server_store::HARD_ATTENDEES;
 
 impl Default for RelayConfig {
     fn default() -> Self {
@@ -129,8 +129,8 @@ impl RelayConfig {
     }
 
     /// What a webinar is held to: the stage is the call limit.
-    pub fn webinar_limits(&self) -> crate::store::WebinarLimits {
-        crate::store::WebinarLimits {
+    pub fn webinar_limits(&self) -> parla_server_store::WebinarLimits {
+        parla_server_store::WebinarLimits {
             stage: self.max_people,
             attendees: self.webinar_attendees,
         }
@@ -542,7 +542,13 @@ pub struct Relay {
     wt_port: RwLock<Option<u16>>,
     /// The call groups, when end-to-end encryption is wired in: a call with a
     /// group drops media that is not SFrame (design D 9).
-    e2ee: RwLock<Option<Arc<crate::e2ee::Groups>>>,
+    e2ee: RwLock<Option<Arc<dyn E2eeGate>>>,
+}
+
+/// Whether a call has end-to-end encryption on (design D 9): the one thing
+/// the relay asks of the call key groups.
+pub trait E2eeGate: Send + Sync {
+    fn on(&self, org: &str, call: &str) -> bool;
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -576,7 +582,7 @@ impl Relay {
     }
 
     /// Wires the call groups in (the server does, once at start).
-    pub fn set_e2ee(&self, groups: Arc<crate::e2ee::Groups>) {
+    pub fn set_e2ee(&self, groups: Arc<dyn E2eeGate>) {
         *write(&self.e2ee) = Some(groups);
     }
 
@@ -1488,7 +1494,7 @@ impl Relay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::ManualClock;
+    use parla_server_store::ManualClock;
 
     impl Relay {
         /// Holds what a packet of `room` takes while it is handled.

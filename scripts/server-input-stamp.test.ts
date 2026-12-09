@@ -47,6 +47,8 @@ describe("server input stamp", () => {
       "crates/server/conformance",
       "crates/server/ext",
       "crates/server/extract",
+      "crates/server/media",
+      "crates/server/realtime",
       "crates/server/store",
     ]);
   });

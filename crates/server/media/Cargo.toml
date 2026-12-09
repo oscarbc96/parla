@@ -1,0 +1,24 @@
+[package]
+name = "parla_server_media"
+workspace = "../../../apps/server"
+version.workspace = true
+edition.workspace = true
+license = "Elastic-2.0"
+publish = false
+description = "Call media relay of the Parla server (hub, packet filter, wire loop, WebTransport listener)"
+
+[dependencies]
+parla_protocol.workspace = true
+parla_server_ext.workspace = true
+parla_server_base.workspace = true
+parla_server_store.workspace = true
+tokio.workspace = true
+bytes = "1"
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
+sha2 = "0.11"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+videocall-types = "=8.0.0"
+web-transport-quinn = "0.14"
+protobuf = "=3.7.2"
+url = "2"
+getrandom = "0.4"

@@ -45,7 +45,7 @@ path = "examples/smoke_member.rs"
 # the root workspace never builds it.
 [workspace]
 resolver = "3"
-members = [".", "../../crates/server/base", "../../crates/server/store", "../../crates/server/ext", "../../crates/server/extract", "../../crates/server/conformance"]
+members = [".", "../../crates/server/base", "../../crates/server/store", "../../crates/server/realtime", "../../crates/server/media", "../../crates/server/ext", "../../crates/server/extract", "../../crates/server/conformance"]
 
 [workspace.package]
 version = "0.0.0"
@@ -55,6 +55,8 @@ edition = "2024"
 parla_protocol = { path = "../../crates/core/protocol" }
 parla_server_base = { path = "../../crates/server/base" }
 parla_server_store = { path = "../../crates/server/store" }
+parla_server_realtime = { path = "../../crates/server/realtime" }
+parla_server_media = { path = "../../crates/server/media" }
 parla_server_ext = { path = "../../crates/server/ext" }
 parla_server_extract = { path = "../../crates/server/extract" }
 serde = { version = "1.0", features = ["derive"] }
@@ -80,6 +82,8 @@ lto = false
 parla_protocol.workspace = true
 parla_server_base.workspace = true
 parla_server_store.workspace = true
+parla_server_realtime.workspace = true
+parla_server_media.workspace = true
 parla_server_ext.workspace = true
 parla_server_extract.workspace = true
 serde.workspace = true

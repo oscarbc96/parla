@@ -136,7 +136,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Parla Server is separate from the desktop client: `apps/server` is the
   `parla-server` binary crate and the root of its own Cargo workspace (own
   `Cargo.lock`, `deny.toml`, `.config/nextest.toml`), `crates/server/*` are its
-  libraries (`base`, `store`, `ext`, `extract`, `conformance`). The guest call page it serves is part of
+  libraries (`base`, `store`, `realtime`, `media`, `ext`, `extract`, `conformance`). The guest call page it serves is part of
   `apps/web/call` (the call module of the browser app, embedded with the server
   feature `web-client`; its IO-free logic is
   `crates/providers/native/call_guest`, in the root workspace). The wire `protocol` and `call_crypto` crates
