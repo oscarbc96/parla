@@ -3,15 +3,15 @@
 
 use std::sync::Arc;
 
-use domain::{ConversationId, Huddle, HuddleId, ProviderEvent, UserId};
+use domain::{ConversationId, LiveCall, LiveCallId, ProviderEvent, UserId};
 use slack_api::Room;
 use slack_realtime::huddle::HuddleEvent;
 
 /// `None` when the room names no conversation (it could not be shown anywhere).
-pub(crate) fn map_room(r: &Room) -> Option<Huddle> {
+pub(crate) fn map_room(r: &Room) -> Option<LiveCall> {
     let channel = r.channels.iter().find(|c| !c.is_empty())?;
-    Some(Huddle {
-        id: HuddleId(Arc::from(r.id.as_str())),
+    Some(LiveCall {
+        id: LiveCallId(Arc::from(r.id.as_str())),
         conversation: ConversationId(Arc::from(channel.as_str())),
         participants: r
             .participants

@@ -1,4 +1,4 @@
-//! `CallManager`: the one place that joins a huddle. It builds the fallback
+//! `CallManager`: the one place that joins a live_call. It builds the fallback
 //! ladder (`calls.join_with`, the platform, the provider's capabilities and
 //! URLs), starts native audio, opens the call window through the
 //! `CallController` or hands the URL to the OS, and takes the next rung once
@@ -47,7 +47,7 @@ use gpui::{
 use i18n::LocalizedText;
 use settings::{CallSettings, SettingsStore, WorkspaceKey};
 
-use crate::huddles::HuddleOpen;
+use crate::live_calls::LiveCallOpen;
 use crate::notifications::Notifications;
 
 /// Reopens of one device after stream errors, between device changes; a
@@ -321,12 +321,12 @@ struct Native {
     calls: CallSettings,
     /// The routes left if native cannot join before media is up.
     rest: Vec<JoinRoute>,
-    /// This user showed up in the huddle's participants (so leaving it from
+    /// This user showed up in the live_call's participants (so leaving it from
     /// another device ends the call, but a stale list before joining does not).
     seen_self: bool,
-    /// The huddle was in the workspace's state at some point during this call
-    /// (a huddle being started is not there yet, so absence alone is not an end).
-    seen_huddle: bool,
+    /// The live_call was in the workspace's state at some point during this call
+    /// (a live_call being started is not there yet, so absence alone is not an end).
+    seen_live_call: bool,
     phase: NativePhase,
     muted: bool,
     /// The attendees present (not dropped), as the call lists them.
@@ -411,7 +411,7 @@ struct Ctx {
     provider: Arc<dyn ChatProvider>,
     calls: CallSettings,
     rest: Vec<JoinRoute>,
-    /// This user showed up in the huddle's participants (so leaving it from
+    /// This user showed up in the live_call's participants (so leaving it from
     /// another device ends the call, but a stale list before joining does not).
     seen_self: bool,
 }
@@ -623,7 +623,7 @@ impl CallManager {
                 .is_some_and(|c| c.read(cx).state().phase != CallPhase::Idle)
     }
 
-    /// Opens the huddle of `c` through the ladder. A window join starts the
+    /// Opens the live_call of `c` through the ladder. A window join starts the
     /// call (it may still fall back later); other rungs open at once.
     pub fn join(
         &mut self,
@@ -632,7 +632,7 @@ impl CallManager {
         provider: Arc<dyn ChatProvider>,
         calls: &CallSettings,
         cx: &mut Context<Self>,
-    ) -> HuddleOpen {
+    ) -> LiveCallOpen {
         let caps = provider.capabilities();
         let window_ok = self.window_ok && caps.call_surface;
         let key = CallKey {
@@ -641,9 +641,9 @@ impl CallManager {
         };
         if let Some(n) = &self.native {
             if n.key == key {
-                return HuddleOpen::Native;
+                return LiveCallOpen::Native;
             }
-            // Joining another huddle leaves this one first.
+            // Joining another live_call leaves this one first.
             self.end_native(cx);
         }
         let mut native_ok = self.engine.is_some() && caps.native_calls;
@@ -660,12 +660,12 @@ impl CallManager {
             provider.app_url(&c),
         );
         if routes.is_empty() {
-            return HuddleOpen::Toast;
+            return LiveCallOpen::Toast;
         }
         match routes.remove(0) {
             JoinRoute::Native => {
                 self.begin_native(key, provider, calls.clone(), routes, cx);
-                HuddleOpen::Native
+                LiveCallOpen::Native
             }
             JoinRoute::Window => {
                 self.begin(
@@ -681,15 +681,15 @@ impl CallManager {
                     },
                     cx,
                 );
-                HuddleOpen::Window
+                LiveCallOpen::Window
             }
             JoinRoute::Browser(u) => {
                 cx.open_url(&u);
-                HuddleOpen::Browser(u)
+                LiveCallOpen::Browser(u)
             }
             JoinRoute::ProviderApp(u) => {
                 cx.open_url(&u);
-                HuddleOpen::App(u)
+                LiveCallOpen::App(u)
             }
         }
     }
@@ -735,7 +735,7 @@ impl CallManager {
             calls,
             rest,
             seen_self: false,
-            seen_huddle: false,
+            seen_live_call: false,
             phase: NativePhase::Connecting,
             muted,
             people: Vec::new(),
@@ -764,10 +764,10 @@ impl CallManager {
             id,
             _task: task,
         });
-        // Whether the huddle is already in the state: read once this update
+        // Whether the live_call is already in the state: read once this update
         // (run inside the session's) is over.
         cx.spawn(async move |this, cx| {
-            this.update(cx, |m, cx| m.mark_huddle_seen(id, cx)).ok();
+            this.update(cx, |m, cx| m.mark_live_call_seen(id, cx)).ok();
         })
         .detach();
         cx.notify();
@@ -915,11 +915,11 @@ impl CallManager {
                     self.native_fall_back("media-failed", cx);
                 } else {
                     // Media was up: an error, no fallback. Tell the provider
-                    // the user left, best effort, unless the huddle is gone.
+                    // the user left, best effort, unless the live_call is gone.
                     let exists = self
                         .native
                         .as_ref()
-                        .is_some_and(|n| self.huddle_started(&n.key, cx).is_some());
+                        .is_some_and(|n| self.live_call_started(&n.key, cx).is_some());
                     if exists {
                         self.end_native(cx);
                     } else {
@@ -1065,9 +1065,9 @@ impl CallManager {
         });
     }
 
-    /// The workspace's huddles changed: a call whose huddle ended, or that this
+    /// The workspace's live_calls changed: a call whose live_call ended, or that this
     /// user left from another device, closes its window.
-    pub fn huddles_changed(
+    pub fn live_calls_changed(
         &mut self,
         ws: &WorkspaceKey,
         state: &WorkspaceState,
@@ -1081,11 +1081,11 @@ impl CallManager {
                 .zip(state.self_user.as_ref())
                 .is_some_and(|(h, me)| h.participants.contains(me));
             n.seen_self |= me_in;
-            n.seen_huddle |= h.is_some();
+            n.seen_live_call |= h.is_some();
             cx.notify();
-            // The huddle ended (in any phase, so no fallback to a huddle that
+            // The live_call ended (in any phase, so no fallback to a live_call that
             // is gone; one not seen yet is still being started), or this user left it from another device.
-            if (n.seen_huddle && h.is_none()) || (n.seen_self && !me_in) {
+            if (n.seen_live_call && h.is_none()) || (n.seen_self && !me_in) {
                 self.end_native(cx);
             }
             return;
@@ -1113,7 +1113,7 @@ impl CallManager {
     /// The model for the call bar; `None` when there is no call.
     pub fn bar_model(&self, cx: &App) -> Option<CallBarModel> {
         if let Some(n) = &self.native {
-            let (started, channel) = self.huddle_meta(&n.key, cx);
+            let (started, channel) = self.live_call_meta(&n.key, cx);
             return Some(CallBarModel {
                 started,
                 channel,
@@ -1180,7 +1180,7 @@ impl CallManager {
             }
             None => (String::new(), 0),
         };
-        let (started, channel) = self.huddle_meta(key, cx);
+        let (started, channel) = self.live_call_meta(key, cx);
         Some(CallBarModel {
             started,
             channel,
@@ -1456,26 +1456,26 @@ impl CallManager {
         });
     }
 
-    /// Notes that native call `id`'s huddle is in the state now.
-    fn mark_huddle_seen(&mut self, id: u64, cx: &mut Context<Self>) {
+    /// Notes that native call `id`'s live_call is in the state now.
+    fn mark_live_call_seen(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(n) = self.native.as_ref().filter(|n| n.id == id) else {
             return;
         };
-        let seen = self.huddle_started(&n.key, cx).is_some();
+        let seen = self.live_call_started(&n.key, cx).is_some();
         if let Some(n) = self.native.as_mut() {
-            n.seen_huddle |= seen;
+            n.seen_live_call |= seen;
         }
     }
 
-    /// When the huddle started, `None` once it is gone.
-    fn huddle_started(&self, key: &CallKey, cx: &App) -> Option<i64> {
-        self.huddle_meta(key, cx).0
+    /// When the live_call started, `None` once it is gone.
+    fn live_call_started(&self, key: &CallKey, cx: &App) -> Option<i64> {
+        self.live_call_meta(key, cx).0
     }
 
     /// The conversation's name for the call bar.
-    /// When the call's huddle started (the bar's elapsed time) and whether
+    /// When the call's live_call started (the bar's elapsed time) and whether
     /// it is a channel's ("#general huddle"), from the workspace's state.
-    fn huddle_meta(&self, key: &CallKey, cx: &App) -> (Option<i64>, bool) {
+    fn live_call_meta(&self, key: &CallKey, cx: &App) -> (Option<i64>, bool) {
         let Some(s) = cx
             .try_global::<Notifications>()
             .and_then(|h| h.session(&key.workspace))
@@ -1507,7 +1507,7 @@ impl CallManager {
             .unwrap_or_default()
     }
 
-    /// The running call is the huddle of `c` in `ws` (the call bar shows it,
+    /// The running call is the live_call of `c` in `ws` (the call bar shows it,
     /// so the conversation offers no Start or Join).
     /// The call in progress (joining or live), with the name of its
     /// conversation; `None` when idle.
@@ -1539,7 +1539,7 @@ impl CallManager {
         })
     }
 
-    /// Opens the running call's huddle in the default browser
+    /// Opens the running call's live_call in the default browser
     /// (`CallBarEvent::OpenInBrowser`); nothing without a call or a URL.
     pub fn open_in_browser(cx: &mut App) {
         let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
@@ -2153,7 +2153,7 @@ impl CallManager {
         }
     }
 
-    /// The call window's Chat: the huddle's conversation opens in the main
+    /// The call window's Chat: the live_call's conversation opens in the main
     /// window showing its workspace, which comes forward. A call has no chat
     /// of its own, so its people talk in that conversation.
     pub fn open_chat(cx: &mut App) {

@@ -24,8 +24,8 @@ pub enum Banner {
     /// The offline strip with Retry now.
     Offline,
     ConfigError,
-    /// The incoming-huddle banner (Join and Decline).
-    IncomingHuddle,
+    /// The incoming-live_call banner (Join and Decline).
+    IncomingLiveCall,
 }
 
 /// An unsent composer draft.
@@ -168,7 +168,7 @@ pub struct ProfileStage {
     pub dm: bool,
     /// The person's do-not-disturb pause ends this many seconds after now.
     pub dnd_secs: Option<i64>,
-    pub huddle: bool,
+    pub live_call: bool,
     /// Own presence setting.
     pub presence_setting: Option<domain::PresenceSetting>,
     /// The status dialog is open over the window.
@@ -401,16 +401,16 @@ pub struct Scenario {
     pub presence: Vec<(domain::UserId, bool)>,
     /// People typing in the open conversation (the line above the composer).
     pub typing: Vec<domain::UserId>,
-    /// Live huddles (the provider has huddles: bar, sidebar marks, call cards).
-    pub huddles: Vec<domain::Huddle>,
-    /// The call bar for the running call (the open conversation's huddle).
+    /// Live live_calls (the provider has live_calls: bar, sidebar marks, call cards).
+    pub live_calls: Vec<domain::LiveCall>,
+    /// The call bar for the running call (the open conversation's live_call).
     pub call: Option<components::CallBarModel>,
     /// The call's video stage under the bar (tiles get a test pattern).
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
-    /// The provider can start huddles: the header offers Huddle where none runs.
-    pub start_huddle: bool,
+    /// The provider can start live_calls: the header offers LiveCall where none runs.
+    pub start_live_call: bool,
     /// The realtime connection is down (unsent messages show "Queued").
     pub offline: bool,
     /// The session expired (the composer is read-only).
@@ -579,11 +579,11 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         admin: None,
         presence: Vec::new(),
         typing: Vec::new(),
-        huddles: Vec::new(),
+        live_calls: Vec::new(),
         call: None,
         video: None,
         share: None,
-        start_huddle: false,
+        start_live_call: false,
         offline: false,
         expired: false,
         people: None,
@@ -603,10 +603,10 @@ fn general(name: &'static str, messages: Vec<Message>) -> Scenario {
     s
 }
 
-/// A live huddle `mins` minutes before the scripted now.
-fn live_call(c: &str, who: &[&str], mins: u64) -> domain::Huddle {
-    domain::Huddle {
-        id: domain::HuddleId(Arc::from(format!("H-{c}"))),
+/// A live live_call `mins` minutes before the scripted now.
+fn live_call(c: &str, who: &[&str], mins: u64) -> domain::LiveCall {
+    domain::LiveCall {
+        id: domain::LiveCallId(Arc::from(format!("H-{c}"))),
         conversation: cid(c),
         participants: who.iter().map(|u| uid(u)).collect::<Vec<_>>().into(),
         started: (NOW_SECS - mins * 60) as i64,
@@ -625,7 +625,7 @@ fn call_message(t: &str, author: &str, plain: &str, card: domain::CallCard) -> M
     m
 }
 
-/// The huddle bar, the sidebar mark and the three kinds of call card.
+/// The live_call bar, the sidebar mark and the three kinds of call card.
 fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
     let who: &[&str] = if self_in {
         &["u1", "u2", "u3"]
@@ -687,7 +687,7 @@ fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
         s.provider.add_member(member(id, n));
     }
     s.provider.add_conversation(conv("C2", "random"));
-    s.huddles = vec![live_call("C1", who, 12), live_call("C2", &["u3", "u4"], 3)];
+    s.live_calls = vec![live_call("C1", who, 12), live_call("C2", &["u3", "u4"], 3)];
     s.chrome = Some(Chrome {
         me: false,
         icon: None,
@@ -696,13 +696,13 @@ fn huddle_awareness(name: &'static str, self_in: bool) -> Scenario {
     s
 }
 
-/// The call bar over a live huddle the user is in: connecting (with the slow
+/// The call bar over a live live_call the user is in: connecting (with the slow
 /// load offer and no mute control) or live (mute and camera state).
 fn call_bar(name: &'static str, live: bool) -> Scenario {
     use components::{CallBarModel, CallBarPhase, MediaState};
     let mut s = general(name, Vec::new());
     s.provider.add_member(member("u2", "Bob Reyes"));
-    s.huddles = vec![live_call("C1", &["u1", "u2"], 4)];
+    s.live_calls = vec![live_call("C1", &["u1", "u2"], 4)];
     s.call = Some(CallBarModel {
         // Started 6 min 12 s before the fixed clock: "06:12".
         started: Some(NOW_SECS as i64 - 372),
@@ -753,7 +753,7 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -811,7 +811,7 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -884,7 +884,7 @@ fn call_video_live() -> Scenario {
     for (id, n) in [("u2", "Bob Reyes"), ("u3", "Cleo Diaz")] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_call("C1", &["u1", "u2", "u3"], 3)];
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3"], 3)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -1022,7 +1022,7 @@ fn call_window_screen() -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -1077,7 +1077,7 @@ fn call_window_screen() -> Scenario {
     s
 }
 
-/// The call window as board Huddle draws it, with what the call reports:
+/// The call window as board LiveCall draws it, with what the call reports:
 /// four cameras (no frames yet), Cleo and this user muted (the badges), the
 /// people count in the header, Chat in the controls and the mute shortcut.
 fn call_window_huddle() -> Scenario {
@@ -1093,7 +1093,7 @@ fn call_window_huddle() -> Scenario {
     ] {
         s.provider.add_member(member(id, n));
     }
-    s.huddles = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
     let person = |name: &str, speaking: bool, muted: bool| CallPerson {
         name: name.to_string().into(),
         speaking,
@@ -1149,11 +1149,11 @@ fn call_window_huddle() -> Scenario {
     s
 }
 
-/// No huddle runs where one can start: no bar above the timeline, the
-/// header's Huddle button starts one.
+/// No live_call runs where one can start: no bar above the timeline, the
+/// header's LiveCall button starts one.
 fn huddle_start() -> Scenario {
     let mut s = general("huddle_start", Vec::new());
-    s.start_huddle = true;
+    s.start_live_call = true;
     s.chrome = Some(Chrome {
         me: false,
         icon: None,
@@ -1257,7 +1257,7 @@ fn presence_dots() -> Scenario {
         profile: p,
         dm: true,
         dnd_secs: None,
-        huddle: false,
+        live_call: false,
         presence_setting: None,
         dialog: false,
         dialog_custom: false,
@@ -3142,7 +3142,7 @@ fn profile_of(user: &str, name: &str) -> domain::Profile {
 }
 
 /// The channel details panel beside a channel with a topic and people: the
-/// header's star, stack, Huddle and details buttons show, and the panel is on
+/// header's star, stack, LiveCall and details buttons show, and the panel is on
 /// `tab`.
 /// `recent`: the provider lists no members, so the panel falls back to the
 /// people who wrote in the loaded window.
@@ -3354,7 +3354,7 @@ fn people_directory(name: &'static str, query: &'static str) -> Scenario {
 }
 
 /// Ana Reyes' profile beside the conversation: status, local time, pause,
-/// huddle, contact details and custom fields, with a "Message" button.
+/// live_call, contact details and custom fields, with a "Message" button.
 fn profile_panel() -> Scenario {
     let mut s = general(
         "profile_panel",
@@ -3396,7 +3396,7 @@ fn profile_panel() -> Scenario {
         profile: p,
         dm: true,
         dnd_secs: Some(1_800),
-        huddle: true,
+        live_call: true,
         presence_setting: None,
         dialog: false,
         dialog_custom: false,
@@ -3519,7 +3519,7 @@ fn status_dialog(name: &'static str, custom: bool) -> Scenario {
         profile: p,
         dm: false,
         dnd_secs: None,
-        huddle: false,
+        live_call: false,
         presence_setting: Some(domain::PresenceSetting::Auto),
         dialog: true,
         dialog_custom: custom,
@@ -3539,7 +3539,7 @@ fn status_presets() -> Scenario {
 }
 
 /// A direct message with Aiko: avatar with presence, away, her local time
-/// (Tokyo) and status in the header, Huddle and View profile.
+/// (Tokyo) and status in the header, LiveCall and View profile.
 fn dm_scenario(name: &'static str, messages: bool) -> Scenario {
     let p = base();
     p.add_member({
@@ -5105,7 +5105,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         banner("banner_session_expired", Banner::SessionExpired),
         banner("banner_config_error", Banner::ConfigError),
-        banner("banner_incoming_huddle", Banner::IncomingHuddle),
+        banner("banner_incoming_huddle", Banner::IncomingLiveCall),
         toast_stack(),
         plugin_denied_toast(),
         empty_conversation(),

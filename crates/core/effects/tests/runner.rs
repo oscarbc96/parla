@@ -63,7 +63,7 @@ fn not_a_round_trip_goes_back_to_the_host() {
     };
     let ring = domain::Ring {
         conversation: cid("c1"),
-        live_call: domain::HuddleId("h1".into()),
+        live_call: domain::LiveCallId("h1".into()),
         from: uid("u2"),
         since: std::time::Instant::now(),
     };
@@ -593,11 +593,11 @@ fn every_call_reaches_the_provider_as_that_call() {
         (
             ProviderCall::DeclineLiveCall {
                 conversation: cid("c1"),
-                id: domain::HuddleId("h1".into()),
+                id: domain::LiveCallId("h1".into()),
             },
             Call::DeclineLiveCall {
                 conversation: cid("c1"),
-                id: domain::HuddleId("h1".into()),
+                id: domain::LiveCallId("h1".into()),
             },
         ),
         (

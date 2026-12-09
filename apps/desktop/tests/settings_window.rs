@@ -387,7 +387,7 @@ fn notification_changes_name_their_key_and_json_value() {
         ("notifications.quiet_hours".into(), "null".into())
     );
     assert_eq!(
-        c(NotificationsChange::HuddleRing(false)),
+        c(NotificationsChange::LiveCallRing(false)),
         ("calls.ring".into(), "false".into())
     );
 }
@@ -599,7 +599,7 @@ fn notification_controls_write_their_keys(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn huddle_ringtone_pill_picks_the_ringtone(cx: &mut TestAppContext) {
+fn live_call_ringtone_pill_picks_the_ringtone(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Notifications);
     // Closed: the pill shows the stored ringtone, not the list.
@@ -743,7 +743,7 @@ fn pages_follow_the_settings_store_live(cx: &mut TestAppContext) {
     assert_eq!(n.desktop, DesktopNotifications::None);
     assert_eq!(n.keywords, ["a"]);
     assert!(!n.sound_on);
-    assert!(!n.huddle_ring);
+    assert!(!n.live_call_ring);
     assert!(vcx.debug_bounds("settings-keyword-0").is_some());
 }
 

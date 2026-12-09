@@ -1,4 +1,4 @@
-//! `call.native` measurement: joins a real huddle
+//! `call.native` measurement: joins a real live_call
 //! with `calls::native::NativeCall` and real cpal devices, samples the process
 //! once a second, leaves, and writes `<out>/call-native.json` in the perf
 //! report format (`mise run perf:check` reads it).

@@ -1,11 +1,11 @@
-//! `Effect::OpenLiveCall` opens the huddle per `calls.join_with`.
+//! `Effect::OpenLiveCall` opens the live_call per `calls.join_with`.
 
 use std::sync::Arc;
 
 use domain::test_support::{FakeProvider, cid, conv, uid};
 use domain::{Capabilities, ChatProvider, Effect};
 use gpui::{AppContext as _, Entity, TestAppContext};
-use parla::huddles::HuddleOpen;
+use parla::live_calls::LiveCallOpen;
 use parla::session::WorkspaceSession;
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
@@ -39,33 +39,33 @@ fn setup(
 #[gpui::test]
 async fn join_with_window_on_unsupported_platform_opens_browser(cx: &mut TestAppContext) {
     let (_d, s) = setup(cx, "window");
-    let got = s.update(cx, |s, cx| s.open_huddle(&cid("C1"), cx));
+    let got = s.update(cx, |s, cx| s.open_live_call(&cid("C1"), cx));
     assert_eq!(
         got,
-        HuddleOpen::Browser("https://fake.example.test/huddle/C1".into())
+        LiveCallOpen::Browser("https://fake.example.test/huddle/C1".into())
     );
 }
 
 #[gpui::test]
 async fn join_with_browser_opens_browser(cx: &mut TestAppContext) {
     let (_d, s) = setup(cx, "browser");
-    let got = s.update(cx, |s, cx| s.open_huddle(&cid("C1"), cx));
+    let got = s.update(cx, |s, cx| s.open_live_call(&cid("C1"), cx));
     assert_eq!(
         got,
-        HuddleOpen::Browser("https://fake.example.test/huddle/C1".into())
+        LiveCallOpen::Browser("https://fake.example.test/huddle/C1".into())
     );
 }
 
 #[gpui::test]
 async fn join_with_app_uses_app_url(cx: &mut TestAppContext) {
     let (_d, s) = setup(cx, "provider_app");
-    let got = s.update(cx, |s, cx| s.open_huddle(&cid("C1"), cx));
-    assert_eq!(got, HuddleOpen::App("fake-app://open/C1".into()));
+    let got = s.update(cx, |s, cx| s.open_live_call(&cid("C1"), cx));
+    assert_eq!(got, LiveCallOpen::App("fake-app://open/C1".into()));
 }
 
 #[gpui::test]
 async fn no_url_shows_open_in_toast(cx: &mut TestAppContext) {
-    // A provider without huddles has neither URL.
+    // A provider without live_calls has neither URL.
     let (_d, _s) = setup(cx, "window");
     let provider = Arc::new(FakeProvider::new("w2", uid("u1")));
     provider.add_conversation(conv("C1", "general"));
@@ -73,8 +73,8 @@ async fn no_url_shows_open_in_toast(cx: &mut TestAppContext) {
     let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let s2 = cx.new(|cx| WorkspaceSession::new(p, st, cx));
     cx.run_until_parked();
-    let got = s2.update(cx, |s, cx| s.open_huddle(&cid("C1"), cx));
-    assert_eq!(got, HuddleOpen::Toast);
+    let got = s2.update(cx, |s, cx| s.open_live_call(&cid("C1"), cx));
+    assert_eq!(got, LiveCallOpen::Toast);
     let notice = s2.read_with(cx, |s, _| s.file_notice());
     assert!(matches!(notice, Some(components::FileNotice::Error(_))));
     // And the effect itself runs the same path.

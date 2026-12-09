@@ -896,7 +896,7 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
-    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<domain::Huddle>, ProviderError>> {
+    fn live_calls(&self) -> BoxFuture<'_, Result<Vec<domain::LiveCall>, ProviderError>> {
         Box::pin(crate::send::sendable(async move {
             let path = format!("{}?limit=100", p::paths::calls(self.w()));
             // Each call as JSON too: whether it is a webinar is not in the
@@ -908,9 +908,9 @@ impl ChatProvider for NativeProvider {
                     let kind: crate::webinar::CallKind =
                         serde_json::from_value(v.clone()).unwrap_or_default();
                     let c: p::Call = serde_json::from_value(v).ok()?;
-                    c.ended.is_none().then(|| domain::Huddle {
-                        webinar: crate::webinar::huddle_webinar(&kind),
-                        ..map::huddle(&c)
+                    c.ended.is_none().then(|| domain::LiveCall {
+                        webinar: crate::webinar::live_call_webinar(&kind),
+                        ..map::live_call(&c)
                     })
                 })
                 .collect())
@@ -920,7 +920,7 @@ impl ChatProvider for NativeProvider {
     fn decline_live_call(
         &self,
         _c: &ConversationId,
-        id: &domain::HuddleId,
+        id: &domain::LiveCallId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.0.to_string();
         Box::pin(crate::send::sendable(async move {

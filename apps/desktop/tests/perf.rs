@@ -323,7 +323,7 @@ async fn window(
 
 // ---- call window -------------
 
-/// A joined huddle must leave nothing behind: no armed timer, no task, no
+/// A joined live_call must leave nothing behind: no armed timer, no task, no
 /// redraw, no helper. Fake time, a fake helper over pipes.
 #[gpui::test]
 async fn no_timers_after_hang_up(cx: &mut TestAppContext) {

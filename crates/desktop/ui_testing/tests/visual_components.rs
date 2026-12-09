@@ -44,7 +44,7 @@ fn config_error() -> BannerFn {
     })
 }
 
-fn incoming_huddle() -> BannerFn {
+fn incoming_live_call() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
         let data = components::RingBannerData {
             caller: "Ada Lovelace".into(),
@@ -727,7 +727,7 @@ fn banner_session_expired() {
 #[test]
 fn banner_incoming_huddle() {
     run("banner_incoming_huddle", || StageOptions {
-        banner: Some(incoming_huddle()),
+        banner: Some(incoming_live_call()),
         ..Default::default()
     });
 }

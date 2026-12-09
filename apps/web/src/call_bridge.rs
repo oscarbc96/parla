@@ -234,16 +234,16 @@ impl StateRelay {
 /// What to do when the in-page call cannot run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fallback {
-    /// Open the provider's own huddle page in a new tab.
+    /// Open the provider's own live_call page in a new tab.
     Tab(String),
     /// Nothing to fall back to: the call fails.
     Failed,
 }
 
-/// The ladder's second rung: the provider's `huddle_url`, when it is a web
+/// The ladder's second rung: the provider's `live_call_url`, when it is a web
 /// address (never a script, nor another app's scheme).
-pub fn fallback(huddle_url: Option<String>) -> Fallback {
-    match huddle_url {
+pub fn fallback(live_call_url: Option<String>) -> Fallback {
+    match live_call_url {
         Some(u) if u.starts_with("https://") || u.starts_with("http://") => Fallback::Tab(u),
         _ => Fallback::Failed,
     }

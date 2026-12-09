@@ -350,9 +350,9 @@ impl Shell {
         &self.session
     }
 
-    /// The huddle bar of the open conversation (only with a call port).
-    pub fn huddle_bar(&self) -> Option<&Entity<LiveCallBar<WebSession>>> {
-        self.pane.as_ref().and_then(|p| p.huddles.as_ref())
+    /// The live_call bar of the open conversation (only with a call port).
+    pub fn live_call_bar(&self) -> Option<&Entity<LiveCallBar<WebSession>>> {
+        self.pane.as_ref().and_then(|p| p.live_calls.as_ref())
     }
 
     /// The call bar, while a call is joining or running.
@@ -632,13 +632,13 @@ impl Render for Shell {
                 .bg(colors.panel_background)
                 .child(v)
         });
-        // Narrow: the call bar, huddle bar and video row stay above the
+        // Narrow: the call bar, live_call bar and video row stay above the
         // panel; only the timeline and the composer give way to it.
         let (side_in_main, side) = if narrow { (side, None) } else { (None, side) };
         let main = match &self.pane {
             Some(p) => {
                 let s = self.session.read(cx);
-                // The Huddle button: Start where no call runs, Join where one
+                // The LiveCall button: Start where no call runs, Join where one
                 // does (nothing without a call port or while in the call).
                 let mut actions = HeaderActions::default();
                 if components::live_call_action(s, &p.conversation, cx).is_some() {
@@ -663,13 +663,13 @@ impl Render for Shell {
                 });
                 if narrow {
                     main.children(call)
-                        .children(p.huddles.clone())
+                        .children(p.live_calls.clone())
                         .children(self.video_row(window, cx))
                         .children(side_in_main)
                 } else {
                     main.children(header)
                         .children(call)
-                        .children(p.huddles.clone())
+                        .children(p.live_calls.clone())
                         .child(
                             div()
                                 .debug_selector(|| "main-timeline".to_string())

@@ -318,11 +318,11 @@ enum Body {
         pins: Option<Entity<components::PinsPopover<ScenarioSession>>>,
         /// The bookmarks bar, drawn in the header's tab row (the Main board).
         bookmarks: Option<Entity<components::BookmarksBar<ScenarioSession>>>,
-        /// The huddle bar above the timeline.
-        huddle: Option<Entity<components::LiveCallBar<ScenarioSession>>>,
+        /// The live_call bar above the timeline.
+        live_call: Option<Entity<components::LiveCallBar<ScenarioSession>>>,
         /// The call bar of a running call.
         call_bar: Option<Entity<components::CallBar>>,
-        /// The running call's conversation, for the rail's huddle tile.
+        /// The running call's conversation, for the rail's live_call tile.
         call_title: Option<gpui::SharedString>,
         /// The call's video stage and each tile's test image.
         video: Option<StageVideo>,
@@ -830,7 +830,7 @@ impl Stage {
             m.fill = call_window;
             StageVideo::new(m, cx)
         });
-        let huddle = (!s.huddles.is_empty() || s.start_huddle).then(|| {
+        let live_call = (!s.live_calls.is_empty() || s.start_live_call).then(|| {
             let ss = session.clone();
             let o = open.clone();
             cx.new(|cx| components::LiveCallBar::new(ss, o, cx))
@@ -1079,7 +1079,7 @@ impl Stage {
                 collection,
                 pins,
                 bookmarks,
-                huddle,
+                live_call,
                 call_bar,
                 call_title,
                 video,
@@ -1131,7 +1131,7 @@ impl Render for Stage {
                 collection,
                 pins,
                 bookmarks,
-                huddle,
+                live_call,
                 call_bar,
                 call_title,
                 video,
@@ -1335,9 +1335,9 @@ impl Render for Stage {
                             ),
                             details: show_details.then(noop_toggle),
                             details_open: show_details,
-                            // As in the app: the Huddle button wherever one
+                            // As in the app: the LiveCall button wherever one
                             // can be started (the bar above the timeline only
-                            // shows a live huddle).
+                            // shows a live live_call).
                             live_call: (show_details
                                 || direct
                                 || components::LiveCallSource::can_start_live_call(s))
@@ -1426,7 +1426,7 @@ impl Render for Stage {
                                 ],
                                 (None, None) => header
                                     .into_iter()
-                                    .chain(huddle.clone().map(|b| b.into_any_element()))
+                                    .chain(live_call.clone().map(|b| b.into_any_element()))
                                     .chain(match files {
                                         Some(f) => vec![
                                             div()

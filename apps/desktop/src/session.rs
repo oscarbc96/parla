@@ -100,7 +100,7 @@ pub enum SessionEvent {
     Presence,
     /// Who is typing in this conversation (or one of its threads) changed.
     Typing(ConversationId),
-    Huddles,
+    LiveCalls,
     Ring,
     /// A conversation's pins changed.
     Pins(ConversationId),
@@ -197,7 +197,7 @@ impl From<Changed> for SessionEvent {
             Changed::NotifyPrefs => SessionEvent::NotifyPrefs,
             Changed::Profile(u) => SessionEvent::Profile(u),
             Changed::Presence => SessionEvent::Presence,
-            Changed::LiveCalls => SessionEvent::Huddles,
+            Changed::LiveCalls => SessionEvent::LiveCalls,
             Changed::Ring => SessionEvent::Ring,
             Changed::Typing(id) => SessionEvent::Typing(id),
             Changed::Pins(id) => SessionEvent::Pins(id),
@@ -3581,7 +3581,7 @@ impl WorkspaceSession {
             }
             Effect::ReminderDue(r) => self.alert_reminder(&r, cx),
             Effect::OpenLiveCall { conversation } => {
-                self.open_huddle(&conversation, cx);
+                self.open_live_call(&conversation, cx);
             }
             Effect::StartRing(r) => self.start_ring(r, cx),
             Effect::SendTyping {

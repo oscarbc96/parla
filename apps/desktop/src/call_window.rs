@@ -12,9 +12,9 @@
 //! this window with the share picker over it, and while this person shares
 //! a pill at the top of the stage says what and offers Stop.
 //!
-//! Board Huddle adds: how many people are in the call at the right of the top
+//! Board LiveCall adds: how many people are in the call at the right of the top
 //! strip, a mute badge on the tile of anyone the call reports muted, Chat in
-//! the control row (it opens the huddle's conversation in the main window)
+//! the control row (it opens the live_call's conversation in the main window)
 //! and the bound call shortcuts at the row's right. Only what the call
 //! reports is shown: it reports no recording, raised hands or reactions.
 

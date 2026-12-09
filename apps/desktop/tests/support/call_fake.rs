@@ -13,7 +13,7 @@ use calls::{HelperMsg, encode_helper};
 use components::CallBarModel;
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{
-    CallSurface, Capabilities, ChatProvider, ConversationKind, Huddle, HuddleId, SecretText,
+    CallSurface, Capabilities, ChatProvider, ConversationKind, LiveCall, LiveCallId, SecretText,
 };
 use futures::channel::{mpsc, oneshot};
 use futures::io::AsyncWrite;
@@ -181,9 +181,9 @@ fn surface() -> Result<CallSurface, domain::ProviderError> {
     })
 }
 
-fn huddle() -> Huddle {
-    Huddle {
-        id: HuddleId(Arc::from("H-C1")),
+fn live_call() -> LiveCall {
+    LiveCall {
+        id: LiveCallId(Arc::from("H-C1")),
         conversation: cid("C1"),
         participants: vec![uid("u2")].into(),
         started: 0,
@@ -194,7 +194,7 @@ fn huddle() -> Huddle {
 }
 
 /// Everything one call needs: the settings dir, the fake spawner and a provider
-/// with a huddle in `C1` and a call surface.
+/// with a live_call in `C1` and a call surface.
 pub struct Rig {
     _dir: tempfile::TempDir,
     pub fake: Fake,
@@ -202,8 +202,8 @@ pub struct Rig {
 }
 
 /// Installs the app globals a call touches and scripts a provider with a
-/// huddle in `C1`. The huddle is provider-side only (no event is pushed), so
-/// no huddle bar renders and its minute tick cannot be confused with a call
+/// live_call in `C1`. The live_call is provider-side only (no event is pushed), so
+/// no live_call bar renders and its minute tick cannot be confused with a call
 /// timer. No window either: the heap test wants the call path alone.
 pub fn rig(cx: &mut TestAppContext) -> Rig {
     let dir = tempfile::tempdir().unwrap();
@@ -230,7 +230,7 @@ pub fn rig(cx: &mut TestAppContext) -> Rig {
     provider.add_conversation(dm);
     provider.add_member(member("u1", "Me"));
     provider.add_member(member("u2", "Ada"));
-    provider.set_live_calls(vec![huddle()]);
+    provider.set_live_calls(vec![live_call()]);
     Rig {
         _dir: dir,
         fake,
@@ -238,7 +238,7 @@ pub fn rig(cx: &mut TestAppContext) -> Rig {
     }
 }
 
-/// Joins `C1`'s huddle through `CallManager` (the window rung).
+/// Joins `C1`'s live_call through `CallManager` (the window rung).
 pub fn join(rig: &Rig, cx: &mut App) {
     let ws = rig.provider.workspace().clone();
     let provider: Arc<dyn ChatProvider> = rig.provider.clone();

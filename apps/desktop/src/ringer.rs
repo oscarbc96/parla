@@ -1,6 +1,6 @@
-//! Ringing: an incoming huddle rings with a notification (Join and Decline),
+//! Ringing: an incoming live_call rings with a notification (Join and Decline),
 //! the chime and an in-app banner. `domain` decides whether a ring starts
-//! (DND and pause, `calls.ring`, reconnects, the huddle you are already in);
+//! (DND and pause, `calls.ring`, reconnects, the live_call you are already in);
 //! this file only presents it. Quiet hours and the sound settings are held
 //! here like for any other notification.
 //!
@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use components::RingBannerData;
 use domain::notify::Notification;
-use domain::{ConversationId, HuddleId, Input, MessageId, MessageTs, RING_TIMEOUT, Ring, RingEnd};
+use domain::{
+    ConversationId, Input, LiveCallId, MessageId, MessageTs, RING_TIMEOUT, Ring, RingEnd,
+};
 use gpui::{
     App, AppContext as _, Context, Entity, Global, SharedString, SystemNotificationResponse, Task,
 };
@@ -84,7 +86,7 @@ pub struct RingState {
 struct Active {
     workspace: WorkspaceKey,
     conversation: ConversationId,
-    huddle: HuddleId,
+    live_call: LiveCallId,
     caller: String,
     name: String,
     chime: Option<RingtoneHandle>,
@@ -194,7 +196,7 @@ impl Ringer {
         *self.0.active.borrow_mut() = Some(Active {
             workspace: s.workspace,
             conversation: s.ring.conversation,
-            huddle: s.ring.live_call,
+            live_call: s.ring.live_call,
             caller: s.caller,
             name: s.conversation,
             chime,
@@ -240,12 +242,12 @@ impl Ringer {
         if let Some(hub) = cx.try_global::<Notifications>().cloned() {
             hub.stop_ring(ws, c, cx);
             if reason == RingEnd::TimedOut {
-                missed(&hub, ws, c, &a.caller, &a.name, &a.huddle, cx);
+                missed(&hub, ws, c, &a.caller, &a.name, &a.live_call, cx);
             }
         }
     }
 
-    /// Join (banner or notification button): opens the huddle.
+    /// Join (banner or notification button): opens the live_call.
     pub fn join(cx: &mut App) {
         Self::with_active(cx, |s, cx, c| s.apply(Input::JoinLiveCall(c), cx));
     }
@@ -332,7 +334,7 @@ fn missed(
     c: &ConversationId,
     caller: &str,
     conversation: &str,
-    huddle: &HuddleId,
+    live_call: &LiveCallId,
     cx: &mut App,
 ) {
     let l = i18n::gpui::localizer(cx);
@@ -351,7 +353,7 @@ fn missed(
                 ts: MessageTs(Arc::from(format!(
                     "{}{}",
                     crate::notifications::MISSED_TS_PREFIX,
-                    huddle.0
+                    live_call.0
                 ))),
             },
             thread: None,

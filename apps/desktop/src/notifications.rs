@@ -60,10 +60,10 @@ pub trait Notifier {
         };
         self.set_badge(count, cx);
     }
-    /// Shows the incoming-huddle notification with Join and Decline. The
+    /// Shows the incoming-live_call notification with Join and Decline. The
     /// default shows nothing (the in-app banner still does).
     fn ring(&self, _ws: &WorkspaceKey, _r: &Ring, _caller: &str, _cx: &mut App) {}
-    /// Removes the incoming-huddle notification of `c`.
+    /// Removes the incoming-live_call notification of `c`.
     fn stop_ring(&self, _ws: &WorkspaceKey, _c: &ConversationId, _cx: &mut App) {}
     /// Shows an account-problem notification for an expired session. The
     /// default shows nothing (the in-app banner still does).
@@ -119,7 +119,7 @@ impl PermissionChecker for SystemPermissionChecker {
 /// The notice key of the "notifications are off" banner.
 pub const PERMISSION_NOTICE: &str = "notifications";
 
-/// Id of the incoming-huddle notification of a conversation:
+/// Id of the incoming-live_call notification of a conversation:
 /// `<provider>/<workspace>/<conversation>/ring`.
 pub fn ring_tag(ws: &WorkspaceKey, c: &ConversationId) -> String {
     format!("{ws}/{}/ring", c.0)
@@ -133,11 +133,11 @@ pub const RING_DECLINE: &str = "decline";
 pub const ACTION_REPLY: &str = "reply";
 pub const ACTION_MARK_READ: &str = "mark-read";
 
-/// Prefix of the message ts of a missed-huddle notification (not a message).
+/// Prefix of the message ts of a missed-live_call notification (not a message).
 pub(crate) const MISSED_TS_PREFIX: &str = "missed-";
 
 /// The buttons of a message notification: Reply and Mark as read. Reminders
-/// and missed huddles are not messages to answer, so they carry none.
+/// and missed live_calls are not messages to answer, so they carry none.
 pub fn actions(n: &Notification, l: &i18n::Localizer) -> Vec<SystemNotificationAction> {
     if n.conversation
         .0
@@ -489,12 +489,12 @@ impl Notifications {
         self.0.sessions.borrow().get(ws).and_then(|s| s.upgrade())
     }
 
-    /// Shows the incoming-huddle notification.
+    /// Shows the incoming-live_call notification.
     pub fn ring(&self, ws: &WorkspaceKey, r: &Ring, caller: &str, cx: &mut App) {
         self.0.notifier.ring(ws, r, caller, cx);
     }
 
-    /// Removes the incoming-huddle notification.
+    /// Removes the incoming-live_call notification.
     pub fn stop_ring(&self, ws: &WorkspaceKey, c: &ConversationId, cx: &mut App) {
         self.0.notifier.stop_ring(ws, c, cx);
     }

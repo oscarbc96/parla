@@ -54,7 +54,7 @@ mod notifications;
 mod notify_overrides;
 mod official_plugins;
 mod onboarding;
-mod open_huddle;
+mod open_live_call;
 mod os_appearance;
 mod people_wiring;
 mod perf_tooling;

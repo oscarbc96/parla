@@ -17,7 +17,7 @@ impl WebSession {
         self.last_call += 1;
         let id = CallId(self.last_call);
         self.call_id = Some(id);
-        self.call_huddle = self
+        self.joined_live_call = self
             .state
             .live_calls
             .get(&c)
@@ -109,7 +109,7 @@ impl WebSession {
                     cx.notify();
                 }
             }
-            // The in-page call cannot run here: the provider's own huddle page,
+            // The in-page call cannot run here: the provider's own live_call page,
             // if it has one, else the call fails like any other.
             CallReport::Unavailable => {
                 match crate::call_bridge::fallback(self.provider.live_call_url(&c)) {
@@ -240,7 +240,7 @@ impl WebSession {
         }
         self.handed = false;
         self.call_id = None;
-        self.call_huddle = None;
+        self.joined_live_call = None;
         self.call_remote = None;
         self.guest_link = crate::call::GuestLink::Idle;
         self.guest_secret = None;
@@ -249,7 +249,7 @@ impl WebSession {
         self.stage_rect = None;
     }
 
-    /// The call is over on the port's side or its huddle ended: tells the
+    /// The call is over on the port's side or its live_call ended: tells the
     /// provider (and the port, unless it ended the call itself) and goes idle.
     pub(super) fn finish_call(&mut self, tell_port: bool, cx: &mut Context<Self>) {
         if let Some(c) = self.call.active().cloned() {
@@ -325,7 +325,7 @@ impl WebSession {
         cx.notify();
     }
 
-    /// Joins the huddle or answers the ring of `c`.
+    /// Joins the live_call or answers the ring of `c`.
     pub fn join(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.apply(Input::JoinLiveCall(c), cx);
     }

@@ -1,4 +1,4 @@
-//! Sans-IO signalling state machine for a native huddle join.
+//! Sans-IO signalling state machine for a native live_call join.
 //!
 //! Nothing here opens a socket, spawns a thread or arms a timer. The caller
 //! feeds [`Input`]s with the current `Instant`, writes every [`Output::Send`]
@@ -30,7 +30,7 @@ pub const QUIET_MIN_ATTENUATION: u32 = 46;
 /// loud level, so pauses between words do not flicker. Measured on frame
 /// arrival times: no timer runs for it.
 pub const SPEAKING_HOLD: Duration = Duration::from_millis(800);
-/// Streams whose speaking state is kept; more are ignored (a huddle has far
+/// Streams whose speaking state is kept; more are ignored (a live_call has far
 /// fewer attendees).
 pub const MAX_TRACKED_STREAMS: usize = 256;
 

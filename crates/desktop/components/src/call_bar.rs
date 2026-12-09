@@ -279,7 +279,7 @@ impl CallShortcutKind {
     }
 }
 
-/// A bound shortcut the call window's row shows at its right (board Huddle,
+/// A bound shortcut the call window's row shows at its right (board LiveCall,
 /// the mute hint): the keys as the keymap binds them, drawn as a key cap.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallShortcut {
@@ -1250,7 +1250,7 @@ impl Render for CallBar {
                     .pipe_activate(cx, |this, _, cx| this.open_in_browser(cx)),
                 );
             }
-            // The call window's Chat (board Huddle footer): calls carry no
+            // The call window's Chat (board LiveCall footer): calls carry no
             // chat of their own, so it opens the live call's conversation in the
             // main window.
             if in_window {
@@ -1343,7 +1343,7 @@ impl Render for CallBar {
             .text_color(tokens.sidebar_text)
             .bg(tokens.sidebar_background);
         if in_window {
-            // The bound shortcuts, at the right (board Huddle footer): the
+            // The bound shortcuts, at the right (board LiveCall footer): the
             // key cap and what it does.
             // A narrow window leaves the room to the controls.
             let wide = crate::call_mini::call_window_wide(window);
