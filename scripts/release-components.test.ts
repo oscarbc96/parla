@@ -26,12 +26,12 @@ const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true 
 
 // The native apps are independent release-please components too.
 const MOBILE_APPS = ["apps/ios", "apps/android"];
-// The server is one too: a new package (absent from the manifest, first release 0.0.1).
+// The server is one too: a new package (absent from the manifest until its first release, 0.0.1).
 const SERVER_APP = "apps/server";
 // So is the browser app (apps/web): tag web-vX.Y.Z, never the latest release.
 // It has been released, so it is in the manifest like the desktop app.
 const WEB_APP = "apps/web";
-// Not released yet: absent from the manifest, they start at `initial-version`.
+// New packages: absent from the manifest until their first release, which starts at `initial-version`.
 const NEW_PACKAGES = [...MOBILE_APPS, SERVER_APP];
 
 // The bridge inputs, derived by the stamp script (mobile-bridge-stamp.test.ts).
@@ -113,9 +113,12 @@ describe("release-please components", () => {
     expect(config["separate-pull-requests"]).toBe(true);
     const expected = [".", ...NEW_PACKAGES, WEB_APP, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
     expect(Object.keys(config.packages).sort()).toEqual(expected);
-    // The unreleased apps are new packages: absent from the manifest, they start at
-    // `initial-version` with no compare link to a release that never existed.
-    expect(Object.keys(manifest).sort()).toEqual(expected.filter((p) => !NEW_PACKAGES.includes(p)));
+    // Every released component is in the manifest. A new package is absent until its
+    // first Release PR adds it (it starts at `initial-version` with no compare link to
+    // a release that never existed), so it may be present or not, never anything else.
+    const released = Object.keys(manifest).sort();
+    expect(released.filter((p) => !NEW_PACKAGES.includes(p))).toEqual(expected.filter((p) => !NEW_PACKAGES.includes(p)));
+    for (const p of released) expect(expected, p).toContain(p);
     for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
   });
 
@@ -132,8 +135,11 @@ describe("release-please components", () => {
         expect(pkg["make-latest"]).toBe(false);
       });
 
-      test("is a new package: first release is 0.0.1 with no manifest entry", () => {
-        expect(manifest[path]).toBeUndefined();
+      test("is a new package: first release is 0.0.1, in the manifest only once released", () => {
+        if (manifest[path] !== undefined) {
+          expect(manifest[path]).toMatch(/^\d+\.\d+\.\d+$/);
+          expect(manifest[path]).toBe(read(join(path, "version.txt")).trim());
+        }
         expect(pkg["initial-version"]).toBe("0.0.1");
       });
 
