@@ -2044,7 +2044,7 @@ fn capability_label(capability: Capability, l: &i18n::Localizer) -> String {
     match capability {
         Capability::Messages => t!(l, "onboarding-capability-messages"),
         Capability::Threads => t!(l, "onboarding-capability-threads"),
-        Capability::Huddles => t!(l, "onboarding-capability-huddles"),
+        Capability::Huddles => t!(l, "onboarding-capability-live-calls"),
         Capability::Calls => t!(l, "onboarding-capability-calls"),
         Capability::Files => t!(l, "onboarding-capability-files"),
     }
