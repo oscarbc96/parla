@@ -791,12 +791,12 @@ describe("pipeline cost invariants", () => {
       // Only a publish job requests a tag-gated environment.
       for (const [name, j] of Object.entries<any>(w.jobs)) if (j.environment) expect(name, file).toBe("publish");
     }
-    // The server dry run is the only pull request job that embeds the browser app into the server.
+    // The server dry run starts on packaging inputs only; the sources it embeds are built by server.yml and CI.
     const serverPaths: string[] = wfs("release-server.yml").on.pull_request.paths;
-    expect(serverPaths).toContain("apps/web/**");
-    expect(serverPaths).toContain("scripts/web/**");
-    expect(serverPaths).toContain("mise-tasks/web/**");
-    expect(serverPaths).toContain("!apps/web/inputs.sha256");
+    expect(serverPaths).toContain("mise-tasks/server/release*");
+    expect(serverPaths).toContain("mise-tasks/web/release");
+    expect(serverPaths).toContain("release-please-config.json");
+    for (const p of serverPaths) expect(p, p).not.toMatch(/^(!?apps\/(web|server)|crates\/|scripts\/web|mise-tasks\/web\/\*\*|mise\.toml)/);
     for (const f of ["release-web.yml", "release-server.yml"])
       expect(wfs(f).on.pull_request.paths, f).toContain(".github/actions/setup/**");
     // The embed layout web-dist stages is the one the server build jobs read.

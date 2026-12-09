@@ -16,26 +16,21 @@ on:
   workflow_dispatch:
   push:
     tags: ["server-v*"]
+  # Only the packaging inputs: this workflow, the shared web-dist.yml it calls,
+  # the setup action, the release tasks it runs and release-please's config.
+  # The server and browser app sources (apps/server, apps/web, crates/server,
+  # the protocol crates) are built and tested by server.yml and CI on every
+  # change, so they do not start this build; a tag or a dispatch runs it.
   pull_request:
     paths:
       - .github/workflows/release-server.yml
       - .github/workflows/web-dist.yml
       - .github/actions/setup/**
-      - mise-tasks/server/release
-      - mise-tasks/server/release-smoke
+      - mise-tasks/server/release*
       - mise-tasks/web/release
       - mise-tasks/release/version-check
-      - apps/web/**
-      - "!apps/web/inputs.sha256"
-      - mise-tasks/web/**
-      - scripts/web/**
-      - apps/server/**
-      - "!apps/server/inputs.sha256"
-      - crates/server/**
-      - crates/core/protocol/**
-      - crates/core/call_crypto/**
-      - crates/providers/native/call_guest/**
-      - mise.toml
+      - mise-tasks/release/sums
+      - release-please-config.json
 
 permissions: {}
 
