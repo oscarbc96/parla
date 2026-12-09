@@ -8009,7 +8009,6 @@ dependencies = [
  "ksni",
  "libc",
  "log",
- "lru",
  "mcp",
  "minisign",
  "minisign-verify",
@@ -8019,7 +8018,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "parla",
- "parla_client_plugin_api",
  "plugins",
  "png 0.18.1",
  "raw-window-handle",
@@ -8042,7 +8040,6 @@ dependencies = [
  "store_sqlite",
  "tempfile",
  "themes",
- "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "toml 1.2.2+spec-1.1.0",
@@ -8549,7 +8546,6 @@ dependencies = [
  "tokio",
  "url",
  "write_confirm",
- "zeroize",
 ]
 
 [[package]]

@@ -27,6 +27,7 @@ pub struct PluginWindow {
     view: ViewId,
     panel: Entity<PluginPanel>,
     session: WeakEntity<WorkspaceSession>,
+    notify: crate::plugins::previews::Notify,
     /// The plugin closed the view itself: it is not told what it knows.
     closed_by_plugin: bool,
     last_title: SharedString,
@@ -39,6 +40,7 @@ impl PluginWindow {
         view: ViewId,
         panel: Entity<PluginPanel>,
         session: WeakEntity<WorkspaceSession>,
+        notify: crate::plugins::previews::Notify,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -51,7 +53,7 @@ impl PluginWindow {
             |this, _, event: &PluginPanelEvent, window, cx| match event {
                 PluginPanelEvent::Close => window.remove_window(),
                 PluginPanelEvent::View(event) => {
-                    deliver(&this.view, event.clone(), &this.session, cx);
+                    deliver(&this.view, event.clone(), &this.session, &this.notify, cx);
                 }
                 // It is already in its window.
                 PluginPanelEvent::PopOut => {}
@@ -85,6 +87,7 @@ impl PluginWindow {
             view,
             panel,
             session,
+            notify,
             closed_by_plugin: false,
             last_title: SharedString::default(),
             lock_focus: None,
@@ -183,7 +186,13 @@ pub fn count(cx: &App) -> usize {
 
 /// Hands a view event to the view's plugin: through the workspace's session
 /// while it lives (it repaints when the plugin answered), else directly.
-fn deliver(view: &ViewId, event: ViewEvent, session: &WeakEntity<WorkspaceSession>, cx: &mut App) {
+fn deliver(
+    view: &ViewId,
+    event: ViewEvent,
+    session: &WeakEntity<WorkspaceSession>,
+    notify: &crate::plugins::previews::Notify,
+    cx: &mut App,
+) {
     if let Some(session) = session.upgrade() {
         session.update(cx, |s, cx| s.plugin_view_event(view, event, cx));
         return;
@@ -199,7 +208,7 @@ fn deliver(view: &ViewId, event: ViewEvent, session: &WeakEntity<WorkspaceSessio
         .try_global::<settings::SettingsStore>()
         .map(|s| s.current().plugins.clone())
         .unwrap_or_default();
-    previews.event(&manager, &plugins, view, event, session.clone().into(), cx);
+    previews.event(&manager, &plugins, view, event, notify.clone(), cx);
 }
 
 /// Moves the panel of `view` into a window of its own and tells its plugin
@@ -237,9 +246,11 @@ pub fn pop_out(
         cx,
     );
     let (id, shown, weak) = (view.clone(), panel.clone(), session.downgrade());
+    let notify = crate::session::session_notifier(weak.clone());
+    let first = notify.clone();
     let opened = cx.open_window(crate::window_options::plugin(bounds), move |window, cx| {
         window.set_window_title(&title_of(&shown, cx));
-        let root = cx.new(|cx| PluginWindow::new(id, shown.clone(), weak, window, cx));
+        let root = cx.new(|cx| PluginWindow::new(id, shown.clone(), weak, notify, window, cx));
         let focus = shown.focus_handle(cx);
         window.focus(&focus, cx);
         root
@@ -264,7 +275,13 @@ pub fn pop_out(
             if root.closed_by_plugin {
                 return;
             }
-            deliver(&root.view, ViewEvent::Closed, &root.session, cx);
+            deliver(
+                &root.view,
+                ViewEvent::Closed,
+                &root.session,
+                &root.notify,
+                cx,
+            );
             if let Some(ui) = cx.try_global::<PluginUiHandle>().map(|h| h.0.clone()) {
                 let view = root.view.clone();
                 ui.update(cx, |ui, cx| ui.close(&view, cx));
@@ -272,6 +289,6 @@ pub fn pop_out(
         })
         .detach();
     }
-    deliver(view, ViewEvent::PoppedOut, &session.downgrade(), cx);
+    deliver(view, ViewEvent::PoppedOut, &session.downgrade(), &first, cx);
     Some(handle)
 }

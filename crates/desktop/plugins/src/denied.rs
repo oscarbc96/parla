@@ -72,6 +72,10 @@ pub fn toast(plugin: &str, what: &str, cx: &App) -> Toast {
         .action(review, |cx| {
             if let Some(host) = cx.try_global::<crate::HostHooks>().copied() {
                 (host.open_plugin_settings)(cx);
+            } else {
+                app_core::log::warn(
+                    "plugin permission toast: host hooks missing, Review does nothing",
+                );
             }
         })
 }

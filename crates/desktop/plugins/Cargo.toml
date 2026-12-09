@@ -34,7 +34,6 @@ serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 minisign-verify.workspace = true
-zeroize.workspace = true
 dirs.workspace = true
 
 [dev-dependencies]

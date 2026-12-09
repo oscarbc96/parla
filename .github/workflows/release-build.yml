@@ -49,6 +49,8 @@ on:
       - assets/icons/app/**
       - apps/desktop/Cargo.toml
       - apps/desktop/build.rs
+      - crates/desktop/plugins/Cargo.toml
+      - crates/desktop/plugins/build.rs
       - apps/desktop/macos/**
       - apps/desktop/linux/**
       - apps/desktop/windows/**

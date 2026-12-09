@@ -16,19 +16,21 @@ use client_plugin_view::{ViewEvent, ViewId, ViewTree};
 use components::plugin_view::LinkGate;
 use components::timeline::{LinkPreview, LinkPreviewState};
 use domain::{Block, ContentParser, ConversationId, Inline, Message, MessageId};
-use gpui::{AnyWeakEntity, App, Global, SharedString};
+use gpui::{App, Global, SharedString};
 use lru::LruCache;
 use settings::PluginsSettings;
 
 use super::PluginManager;
 use super::manager::on_runtime;
 
-/// Draws the conversation that shows a card again (the app's workspace
-/// session, held as a weak handle so this crate does not know its type).
-fn notify_session(session: &AnyWeakEntity, cx: &mut App) {
-    if session.is_upgradable() {
-        cx.notify(session.entity_id());
-    }
+/// Draws the conversation that shows a card again. The app builds it once
+/// per session or window from the session's weak handle (an entity update
+/// that notifies: gpui-fast stamps a bare `cx.notify(id)` as unchanged, so a
+/// held Timeline row would keep its "Loading" card).
+pub type Notify = Arc<dyn Fn(&mut App) + Send + Sync>;
+
+fn notify_session(session: &Notify, cx: &mut App) {
+    session(cx);
 }
 
 /// Bounded cache per plugin, by URL.
@@ -69,7 +71,7 @@ struct Entry {
     state: State,
     expires: Instant,
     /// The conversation showing this card, woken when a refresh comes due.
-    session: Option<AnyWeakEntity>,
+    session: Option<Notify>,
 }
 
 #[derive(Clone)]
@@ -272,7 +274,7 @@ struct Queued {
     url: SharedString,
     view: ViewId,
     conversation: ConversationId,
-    this: AnyWeakEntity,
+    this: Notify,
 }
 
 type EventObserver = Arc<dyn Fn(&ViewId, &ViewEvent) + Send + Sync>;
@@ -325,7 +327,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
         conversation: ConversationId,
-        this: AnyWeakEntity,
+        this: Notify,
         cx: &mut App,
     ) -> Vec<LinkPreview> {
         let out = self.read(manager, plugins, m, parser, conversation, this, cx);
@@ -346,7 +348,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
         conversation: ConversationId,
-        this: AnyWeakEntity,
+        this: Notify,
         _cx: &App,
     ) -> Vec<LinkPreview> {
         let urls = self.urls(m, parser);
@@ -527,7 +529,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
         link: Option<String>,
-        this: AnyWeakEntity,
+        this: Notify,
         cx: &mut App,
     ) {
         let event = issue_draft(m, parser, link.as_deref());
@@ -542,7 +544,7 @@ impl LinkPreviews {
         url: SharedString,
         view: ViewId,
         conversation: ConversationId,
-        this: AnyWeakEntity,
+        this: Notify,
         cx: &mut App,
     ) {
         // The key went into `inflight` when the render was queued.
@@ -588,7 +590,7 @@ impl LinkPreviews {
         url: &str,
         view: &ViewId,
         out: Result<client_plugin_host::renderer::Rendered, SharedString>,
-        this: AnyWeakEntity,
+        this: Notify,
         cx: &mut App,
     ) {
         let (state, ttl) = match out {
@@ -663,7 +665,7 @@ impl LinkPreviews {
         plugins: &PluginsSettings,
         view: &ViewId,
         event: ViewEvent,
-        this: AnyWeakEntity,
+        this: Notify,
         cx: &mut App,
     ) {
         let observer = self.lock().observer.clone();
@@ -1033,6 +1035,30 @@ mod tests {
         assert!(cache.get("https://example.test/9").is_some());
     }
 
+    /// The session is woken through the notifier the app built (an entity
+    /// update): a bare `cx.notify(id)` stamps nothing in gpui-fast and a held
+    /// Timeline row would keep its "Loading" card.
+    #[gpui::test]
+    fn finishing_a_render_wakes_the_session_through_its_notifier(cx: &mut gpui::TestAppContext) {
+        let service = LinkPreviews::default();
+        let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = woken.clone();
+        let this: Notify = Arc::new(move |_| {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        cx.update(|cx| {
+            service.finish(
+                "github",
+                "https://example.test/a",
+                &"github:1".into(),
+                Err("x".into()),
+                this,
+                cx,
+            )
+        });
+        assert_eq!(woken.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
     #[gpui::test]
     fn forgetting_a_plugin_drops_its_queued_renders(cx: &mut gpui::TestAppContext) {
         let service = LinkPreviews::default();
@@ -1041,7 +1067,7 @@ mod tests {
             url: "https://example.test/a".into(),
             view: crate::ui::next_view_id(id),
             conversation: domain::test_support::cid("C1"),
-            this: AnyWeakEntity::new_invalid(),
+            this: Arc::new(|_: &mut App| {}),
         };
         {
             let mut inner = service.lock();

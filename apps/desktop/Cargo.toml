@@ -53,14 +53,12 @@ embed-resource = "3.0.12"
 ai.path = "../../crates/core/ai"
 anyhow.workspace = true
 log.workspace = true
-lru = "0.19.0"
 auto-launch = "=0.6.0"
 gpui.workspace = true
 gpui_platform.workspace = true
 settings.path = "../../crates/core/settings"
 mcp = { path = "../../crates/desktop/mcp" }
 client_plugin_host = { path = "../../crates/plugins/client_plugin_host" }
-parla_client_plugin_api = { path = "../../crates/plugins/parla_client_plugin_api" }
 client_plugin_view = { path = "../../crates/plugins/client_plugin_view" }
 uuid = { version = "1", features = ["v4"] }
 write_confirm = { path = "../../crates/core/write_confirm" }
@@ -93,7 +91,6 @@ serde.workspace = true
 serde_json.workspace = true
 serde_json_lenient.workspace = true
 tempfile.workspace = true
-thiserror.workspace = true
 toml = { workspace = true, optional = true }
 
 [dev-dependencies]
