@@ -68,7 +68,7 @@ describe("apps/web/call", () => {
     expect(existsSync(join(root, "mise-tasks/server/guest-page"))).toBe(false);
     const mise = Object.keys(toml("mise.toml").tasks);
     expect(mise.filter((t) => /^server:guest-page(-prepare|-check)?$/.test(t))).toEqual([]);
-    expect(toml("apps/server/Cargo.toml").features["guest-page"]).toEqual(["web-client"]);
+    expect(toml("apps/server/Cargo.toml").features["guest-page"]).toEqual(["web-client", "server_http/guest-page"]);
   });
 });
 

@@ -36,7 +36,8 @@ fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 /// Every route the server registers, read from the `.route(..)` calls of
 /// its sources (the router cannot be listed once it is built).
 fn router_routes() -> Vec<Route> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/server/http/src");
     let mut files = vec![];
     rs_files(&root, &mut files);
     files.sort();

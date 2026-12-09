@@ -532,7 +532,8 @@ fn sentences_outside_markup(src: &str) -> Vec<String> {
 
 #[test]
 fn templates_hold_no_hard_coded_sentence() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/server/http/src");
     for f in ["http/pages_ui.rs", "http/share.rs", "auth/templates.rs"] {
         let src = std::fs::read_to_string(root.join(f)).unwrap();
         // Tests of the module itself are not templates.

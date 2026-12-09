@@ -12,10 +12,10 @@ autotests = false
 # serves the guest join page (S 8.6.10), from `apps/web/dist` (or
 # `PARLA_WEB_DIST`), built by `mise run web:build`. Without it the server
 # builds without the wasm toolchain and has no client and no guest links.
-web-client = []
+web-client = ["server_http/web-client"]
 # Deprecated alias of `web-client` (the standalone guest page it once embedded
 # is gone); it goes away in the next release.
-guest-page = ["web-client"]
+guest-page = ["web-client", "server_http/guest-page"]
 
 [lib]
 name = "parla_server"
@@ -45,7 +45,7 @@ path = "examples/smoke_member.rs"
 # the root workspace never builds it.
 [workspace]
 resolver = "3"
-members = [".", "../../crates/server/base", "../../crates/server/store", "../../crates/server/realtime", "../../crates/server/media", "../../crates/server/ext", "../../crates/server/extract", "../../crates/server/conformance"]
+members = [".", "../../crates/server/base", "../../crates/server/store", "../../crates/server/realtime", "../../crates/server/media", "../../crates/server/http", "../../crates/server/ext", "../../crates/server/extract", "../../crates/server/conformance"]
 
 [workspace.package]
 version = "0.0.1"
@@ -57,6 +57,7 @@ server_base = { path = "../../crates/server/base" }
 server_store = { path = "../../crates/server/store" }
 server_realtime = { path = "../../crates/server/realtime" }
 server_media = { path = "../../crates/server/media" }
+server_http = { path = "../../crates/server/http" }
 parla_server_ext = { path = "../../crates/server/ext" }
 server_extract = { path = "../../crates/server/extract" }
 serde = { version = "1.0", features = ["derive"] }
@@ -81,11 +82,8 @@ lto = false
 [dependencies]
 protocol.workspace = true
 server_base.workspace = true
-server_store.workspace = true
-server_realtime.workspace = true
-server_media.workspace = true
+server_http.workspace = true
 parla_server_ext.workspace = true
-server_extract.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "process"] }
@@ -94,36 +92,22 @@ futures-util.workspace = true
 rusqlite = { version = "0.43", features = ["bundled", "trace", "functions", "backup"] }
 uuid = { version = "1", features = ["v7", "v4"] }
 sha2 = "0.11"
-thiserror = "2"
 serde_urlencoded = "0.7"
 jiff = { version = "1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
-infer = { version = "0.22.0", default-features = false, features = ["alloc"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }
 hmac = "0.13"
 sha1 = "0.11"
 getrandom = "0.4"
-hyper = { version = "1", default-features = false, features = ["client", "http1"] }
-hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
-http-body-util = "0.1"
 url = "2"
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-webpki-roots = "1"
 clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
-chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "getrandom"] }
-hkdf = "0.13"
-zeroize = "1"
 base64 = { version = "0.23", default-features = false, features = ["alloc"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 bytes = "1"
 postgres = { version = "0.19", default-features = false }
-tokio-postgres-rustls = "0.14.0"
 # `std` carries the deadline (`Instant`) support the merge budget needs.
-similar = { version = "3.2", default-features = false, features = ["std"] }
-mail-parser = "1.0.3"
 # Call media (spec 8.6): the wire format of the relay, pinned exactly, and WebTransport.
 videocall-types = "=8.0.0"
 web-transport-quinn = "0.14"

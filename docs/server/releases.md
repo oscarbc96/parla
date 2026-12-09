@@ -7,7 +7,7 @@ Parla Server is released on its own, separately from the desktop app.
   The crates it shares with the desktop workspace (`protocol`,
   `call_crypto`) are fixed at `0.0.0`, so a desktop release never edits
   `apps/server/Cargo.lock`; only `parla_server`, `server_base`, `server_store`,
-  `server_realtime`, `server_media`, `parla_server_ext`, `server_extract` and `server_conformance` move with a server release.
+  `server_realtime`, `server_media`, `server_http`, `parla_server_ext`, `server_extract` and `server_conformance` move with a server release.
 - Assets: Linux x86_64 and arm64 archives with checksums, provenance and SBOM
   attestations, published by `.github/workflows/release-server.yml`.
 - The release is published as a non-latest, non-draft GitHub release, so it
@@ -35,7 +35,7 @@ Parla Server is released on its own, separately from the desktop app.
   from `mise run release:web`, to the build job of each target
   (`PARLA_WEB_DIST`, `PARLA_WEB_SBOM`). `mise-tasks/release/server` fails when
   `index.html`, `call/index.html` or the SBOM is missing and sets `PARLA_RELEASE_BUILD=1`, which makes
-  `apps/server/build.rs` fail (a dev build only warns and embeds nothing). Each
+  `crates/server/http/build.rs` fail (a dev build only warns and embeds nothing). Each
   archive holds `parla-server`, `LICENSE` (Elastic-2.0), `LICENSE-parla-web`
   (MPL-2.0) and `parla-web.cdx.json`. After the build, `mise run
   release:server-smoke` starts the built binary on loopback and asserts
