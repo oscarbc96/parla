@@ -285,15 +285,19 @@ dependencies = [
  "anyhow",
  "components",
  "domain",
+ "futures",
  "gpui-fast",
  "i18n",
  "log",
  "serde",
  "serde_json",
  "settings",
+ "store",
+ "store_sqlite",
  "tempfile",
  "themes",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -8005,7 +8009,6 @@ dependencies = [
  "ksni",
  "libc",
  "log",
- "lru",
  "mcp",
  "minisign",
  "minisign-verify",
@@ -8015,7 +8018,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "parla",
- "parla_client_plugin_api",
+ "plugins",
  "png 0.18.1",
  "raw-window-handle",
  "redact",
@@ -8037,7 +8040,6 @@ dependencies = [
  "store_sqlite",
  "tempfile",
  "themes",
- "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "toml 1.2.2+spec-1.1.0",
@@ -8511,6 +8513,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51bae2ac328883f7acdfea3d66a7c35751187f870bc81f94563733a154d7a670"
 dependencies = [
  "plotters-backend",
+]
+
+[[package]]
+name = "plugins"
+version = "0.0.7"
+dependencies = [
+ "app_core",
+ "client_plugin_host",
+ "client_plugin_view",
+ "components",
+ "dirs 7.0.0",
+ "domain",
+ "futures",
+ "gpui-fast",
+ "i18n",
+ "log",
+ "lru",
+ "minisign",
+ "minisign-verify",
+ "parla_client_plugin_api",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "settings",
+ "store",
+ "store_sqlite",
+ "tempfile",
+ "themes",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "write_confirm",
 ]
 
 [[package]]

@@ -13,8 +13,8 @@
 //! - At launch, [`recover`] reads the file before the settings are loaded and
 //!   before anything can load a plugin: each listed plugin is turned off in
 //!   `settings.json` (the state its switch writes) and the file is removed.
-//!   [`show_notice`] then logs one warning per plugin and queues the main
-//!   window's notice ([`render`]).
+//!   The app then logs one warning per plugin and queues the main window's
+//!   notice ([`render`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ use themes::{ActiveTheme as _, metrics, parla_tokens};
 /// The marker's file name in the data folder.
 pub const MARKER_FILE: &str = "plugins-loading";
 /// Plugins one marker names at most (loads in flight at once are few).
-const MAX_LISTED: usize = 16;
+pub const MAX_LISTED: usize = 16;
 /// Characters of a plugin's name the marker keeps.
 const MAX_NAME_CHARS: usize = 64;
 
@@ -130,7 +130,7 @@ impl LoadingMarker {
             std::fs::write(&self.path, text)
         };
         if let Err(e) = result {
-            crate::log::warn(&format!("plugin load marker: {}", e.kind()));
+            app_core::log::warn(&format!("plugin load marker: {}", e.kind()));
         }
     }
 }
@@ -227,47 +227,9 @@ pub fn recover(data_dir: &Path, settings_file: &Path) -> Recovered {
     Recovered { plugins, failed }
 }
 
-/// Logs what [`recover`] did, one warning per plugin, and queues the main
-/// window's notice. Call once the log is open and the banner exists.
-pub fn show_notice(recovered: Recovered, cx: &mut App) {
-    for p in &recovered.plugins {
-        crate::log::warn(&format!(
-            "plugin {} turned off: the previous run closed while loading it",
-            p.id
-        ));
-    }
-    for (id, kind) in &recovered.failed {
-        crate::log::warn(&format!("plugin {id}: cannot save the setting: {kind}"));
-    }
-    if recovered.plugins.is_empty() {
-        return;
-    }
-    let banner = cx.global_mut::<crate::toast::ConfigBanner>();
-    banner.plugins_off.extend(recovered.plugins);
-    banner.plugins_off.truncate(MAX_LISTED);
-}
-
-/// **Turn it back on**: writes `plugins.<id>.enabled = true` (the settings
-/// watcher applies it) and closes the notice.
-pub fn turn_back_on(id: &str, cx: &mut App) {
-    let file = crate::app_state::config_paths(cx).map(|p| p.settings);
-    if let Some(file) = file
-        && let Err(e) = SettingsFile(file).set_enabled(id, true)
-    {
-        crate::log::warn(&format!(
-            "plugin {id}: cannot save the setting: {}",
-            e.kind()
-        ));
-    }
-    dismiss(id, cx);
-}
-
-/// Closes the notice of plugin `id`.
-pub fn dismiss(id: &str, cx: &mut App) {
-    cx.global_mut::<crate::toast::ConfigBanner>()
-        .plugins_off
-        .retain(|p| p.id != id);
-}
+/// The frame the notice sits in (the app's launch-notice scrim): the id of
+/// the scrim, the card, the window and the app.
+pub type OverScrim = fn(&'static str, AnyElement, &Window, &App) -> AnyElement;
 
 /// One of the notice's buttons.
 pub type NoticeAction = Box<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -283,7 +245,13 @@ pub struct NoticeActions {
 /// The notice over a scrim on the whole window, in the crash dialog's style:
 /// an alert tile, the title and the sentence that names the plugin, then
 /// Turn it back on and Open plugin settings.
-pub fn render(name: &str, actions: NoticeActions, window: &Window, cx: &App) -> AnyElement {
+pub fn render(
+    name: &str,
+    actions: NoticeActions,
+    over_scrim: OverScrim,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let colors = *theme.colors();
     let tokens = parla_tokens(theme);
@@ -390,7 +358,7 @@ pub fn render(name: &str, actions: NoticeActions, window: &Window, cx: &App) -> 
                     open_settings,
                 )),
         );
-    crate::crash_dialog::over_scrim("plugin-off-scrim", card.into_any_element(), window, cx)
+    over_scrim("plugin-off-scrim", card.into_any_element(), window, cx)
 }
 
 #[cfg(test)]

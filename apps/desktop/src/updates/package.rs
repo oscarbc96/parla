@@ -20,7 +20,7 @@ pub struct UpdatePackage {
     pub signature: Asset,
 }
 
-pub const DOWNLOAD_PREFIX: &str = "https://github.com/oscarbc96/parla/releases/download/";
+pub use app_core::release::DOWNLOAD_PREFIX;
 
 /// The prefix of the app's own release tags (`desktop-v0.6.0`). Plugin
 /// releases use other tags (`client-plugin-<id>-v1.0.0`), so they never count

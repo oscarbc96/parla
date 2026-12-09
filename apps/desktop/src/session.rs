@@ -266,6 +266,8 @@ pub struct WorkspaceSession {
     recent_emoji: Vec<EmojiRef>,
     provider_name: String,
     this: WeakEntity<WorkspaceSession>,
+    /// Wakes this session when a link preview changes (built once).
+    notify: crate::plugins::previews::Notify,
     sqlite: Option<SqliteStore>,
     health: StoreHealth,
     /// Saved drafts and when each was last edited (Unix seconds).
@@ -399,6 +401,16 @@ impl Drop for WorkspaceSession {
     fn drop(&mut self) {
         self.send_ledger.detach(self.ledger_owner);
     }
+}
+
+/// Wakes a session as an entity update that notifies (a bare notify by id
+/// stamps nothing in gpui-fast). Built once per session or window.
+pub(crate) fn session_notifier(
+    weak: WeakEntity<WorkspaceSession>,
+) -> crate::plugins::previews::Notify {
+    Arc::new(move |cx| {
+        let _ = weak.update(cx, |_, cx| cx.notify());
+    })
 }
 
 impl WorkspaceSession {
@@ -571,6 +583,7 @@ impl WorkspaceSession {
             recent_emoji: Vec::new(),
             provider_name,
             this: cx.weak_entity(),
+            notify: session_notifier(cx.weak_entity()),
             sqlite,
             health: StoreHealth::Ok,
             drafts: HashMap::new(),
@@ -4250,7 +4263,7 @@ impl WorkspaceSession {
             return;
         };
         let plugins = self.settings(cx).plugins.clone();
-        let this = self.this.clone();
+        let this = self.notify.clone();
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
             .clone();
@@ -4287,7 +4300,7 @@ impl TimelineSource for WorkspaceSession {
             m,
             self.content.as_ref(),
             conversation,
-            self.this.clone(),
+            self.notify.clone(),
             cx,
         )
     }
@@ -4311,7 +4324,7 @@ impl TimelineSource for WorkspaceSession {
             return;
         };
         let plugins = self.settings(cx).plugins.clone();
-        let this = self.this.clone();
+        let this = self.notify.clone();
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
             .clone();
@@ -4359,7 +4372,7 @@ impl TimelineSource for WorkspaceSession {
         };
         let plugins = self.settings(cx).plugins.clone();
         let link = self.provider.web_url(&m.id);
-        let this = self.this.clone();
+        let this = self.notify.clone();
         service.create_issue(&manager, &plugins, m, self.content.as_ref(), link, this, cx);
     }
 

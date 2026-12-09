@@ -311,3 +311,9 @@ fn app_core_has_no_prose() {
     let problems = lint(&["crates/desktop/app_core/src"]);
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
+
+#[test]
+fn plugins_has_no_prose() {
+    let problems = lint(&["crates/desktop/plugins/src"]);
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}

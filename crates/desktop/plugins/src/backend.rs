@@ -449,7 +449,7 @@ impl HostBackend for AppBackend {
             return Box::pin(async move { Err(e) });
         }
         let Some(confirmer) = self.confirmer.clone() else {
-            crate::log::warn(&exec_log_line(&plugin, &summary, "no confirmer", 0));
+            app_core::log::warn(&exec_log_line(&plugin, &summary, "no confirmer", 0));
             return Box::pin(async {
                 Err(ApiError::Denied(
                     "exec: nobody to confirm the write".to_owned(),
@@ -478,7 +478,7 @@ impl HostBackend for AppBackend {
                 // An approval that arrives after the plugin stopped is void.
                 Ok(write_confirm::Confirmation::Approved { .. }) => guard.check(),
                 _ => {
-                    crate::log::warn(&exec_log_line(
+                    app_core::log::warn(&exec_log_line(
                         &plugin,
                         &summary,
                         "declined",
@@ -520,7 +520,7 @@ impl HostBackend for AppBackend {
                 Ok(output) => format!("exit {}", output.exit_code),
                 Err(e) => exec_error_kind(e).to_owned(),
             };
-            crate::log::warn(&exec_log_line(
+            app_core::log::warn(&exec_log_line(
                 &plugin,
                 &summary,
                 &outcome,
@@ -774,7 +774,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
 
     // ----------------------------------------------------- stopped plugins
 
-    use super::super::ui::StopGen;
+    use crate::ui::StopGen;
     use client_plugin_host::backend::{Appearance, Density};
 
     struct NoNet;
@@ -843,7 +843,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         let backend = AppBackend::new(
             manifest,
             Arc::new(NoNet),
-            Arc::new(super::super::secrets::MemorySecrets::new()),
+            Arc::new(crate::secrets::MemorySecrets::new()),
             PluginsSettings::default(),
             AppInfo {
                 app_version: "0".into(),

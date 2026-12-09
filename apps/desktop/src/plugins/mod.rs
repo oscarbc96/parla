@@ -1,39 +1,109 @@
-//! The official GIF provider plugins, wired to the app: their catalog, the
-//! package download and the manager that installs and runs them.
-//!
-//! The app ships no plugin code. Only `parla` wires `client_plugin_host` to the app;
-//! the core crates stay provider-neutral and the picker only sees
-//! [`components::gif_picker`].
+//! The official GIF provider plugins, wired to the app. The runtime lives in
+//! the `plugins` crate (`crates/desktop/plugins`); this module re-exports it at
+//! the old paths and holds the few pieces that need the app's own types: the
+//! settings window, the write-confirm window and the main window's banner.
 
-pub mod backend;
-pub mod browser;
-pub mod consent;
-pub mod denied;
-pub mod download;
-pub mod exec;
-pub mod index;
-pub mod manager;
-pub mod official;
-pub mod previews;
-pub mod safe_mode;
-pub mod secrets;
-pub mod ui;
+pub use ::plugins::*;
 
-pub use client_plugin_host::lifecycle::FailureReason;
+use std::sync::Arc;
 
-pub use manager::{
-    GifSourceHandle, InstallFailure, ManagerConfig, PluginManager, PluginStop, ProviderInfo,
-    ProviderState,
-};
+use gpui::App;
+use settings::ConfigPaths;
 
-/// Installs the GIF providers at startup. Does no work until the first picker
-/// or Settings call; the catalog is the only thing this build knows.
-pub use manager::install;
+/// The callbacks the runtime takes from the app.
+fn hooks() -> HostHooks {
+    HostHooks {
+        open_plugin_settings: |cx| {
+            crate::app_state::open_settings_page(cx, crate::settings_window::Page::Plugins)
+        },
+        decline_plugin: crate::write_confirm_window::decline_plugin,
+    }
+}
 
-/// The plugin secrets store, for "Delete all data", which removes every
-/// plugin's secrets through each plugin's key index. Set by [`install`];
-/// tests set one on `secrets::MemorySecrets`.
-#[derive(Clone)]
-pub struct PluginSecretsHandle(pub std::sync::Arc<dyn secrets::Secrets>);
+/// Installs the manager and the picker's source. Does no work until the first
+/// picker or Settings call; the catalog is the only thing this build knows.
+pub fn install(cx: &mut App, paths: &ConfigPaths) {
+    let sqlite = cx
+        .try_global::<crate::root_view::SqliteHandle>()
+        .map(|h| h.0.clone());
+    let confirmer = Arc::new(crate::write_confirm_window::WindowConfirmer::new(
+        crate::mcp_backend::Hop::start(cx),
+    ));
+    ::plugins::install(
+        cx,
+        paths,
+        InstallHost {
+            hooks: hooks(),
+            confirmer,
+            sqlite,
+        },
+    );
+}
 
-impl gpui::Global for PluginSecretsHandle {}
+/// The plugin UI bridge; installing it also lends the runtime the app's
+/// callbacks.
+pub mod ui {
+    pub use ::plugins::ui::*;
+
+    pub fn install(cx: &mut gpui::App) {
+        cx.set_global(super::hooks());
+        ::plugins::ui::install(cx);
+    }
+}
+
+/// Plugin safe mode: the crate's marker and notice, plus the three pieces
+/// that touch the main window's [`ConfigBanner`](crate::toast::ConfigBanner).
+pub mod safe_mode {
+    use client_plugin_host::install::{SettingsFile, SettingsWriter as _};
+    use gpui::{AnyElement, App, Window};
+
+    pub use ::plugins::safe_mode::*;
+
+    /// Logs what [`recover`] did, one warning per plugin, and queues the main
+    /// window's notice. Call once the log is open and the banner exists.
+    pub fn show_notice(recovered: Recovered, cx: &mut App) {
+        for p in &recovered.plugins {
+            crate::log::warn(&format!(
+                "plugin {} turned off: the previous run closed while loading it",
+                p.id
+            ));
+        }
+        for (id, kind) in &recovered.failed {
+            crate::log::warn(&format!("plugin {id}: cannot save the setting: {kind}"));
+        }
+        if recovered.plugins.is_empty() {
+            return;
+        }
+        let banner = cx.global_mut::<crate::toast::ConfigBanner>();
+        banner.plugins_off.extend(recovered.plugins);
+        banner.plugins_off.truncate(MAX_LISTED);
+    }
+
+    /// **Turn it back on**: writes `plugins.<id>.enabled = true` (the settings
+    /// watcher applies it) and closes the notice.
+    pub fn turn_back_on(id: &str, cx: &mut App) {
+        let file = crate::app_state::config_paths(cx).map(|p| p.settings);
+        if let Some(file) = file
+            && let Err(e) = SettingsFile(file).set_enabled(id, true)
+        {
+            crate::log::warn(&format!(
+                "plugin {id}: cannot save the setting: {}",
+                e.kind()
+            ));
+        }
+        dismiss(id, cx);
+    }
+
+    /// Closes the notice of plugin `id`.
+    pub fn dismiss(id: &str, cx: &mut App) {
+        cx.global_mut::<crate::toast::ConfigBanner>()
+            .plugins_off
+            .retain(|p| p.id != id);
+    }
+
+    /// The notice over a scrim on the whole window, in the crash dialog's
+    /// style (see [`::plugins::safe_mode::render`]).
+    pub fn render(name: &str, actions: NoticeActions, window: &Window, cx: &App) -> AnyElement {
+        ::plugins::safe_mode::render(name, actions, crate::crash_dialog::over_scrim, window, cx)
+    }
+}

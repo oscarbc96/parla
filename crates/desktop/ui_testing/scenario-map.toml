@@ -63,7 +63,7 @@ glob = "crates/desktop/components/src/toast_stack.rs"
 scenarios = ["toast_stack", "plugin_denied_toast"]
 
 [[map]]
-glob = "apps/desktop/src/plugins/denied.rs"
+glob = "crates/desktop/plugins/src/denied.rs"
 scenarios = ["plugin_denied_toast"]
 
 [[map]]
@@ -259,7 +259,7 @@ glob = "apps/desktop/src/{update_banner,updates/mod,updates/flow}.rs"
 scenarios = ["update_*"]
 
 [[map]]
-glob = "{crates/desktop/components/src/plugin_install.rs,apps/desktop/src/plugins/consent.rs}"
+glob = "{crates/desktop/components/src/plugin_install.rs,crates/desktop/plugins/src/consent.rs}"
 scenarios = ["plugin_install_giphy", "plugin_install_local_file"]
 
 [[map]]
@@ -271,7 +271,7 @@ glob = "apps/desktop/src/ai_backend.rs"
 scenarios = ["settings_ai*"]
 
 [[map]]
-glob = "apps/desktop/src/secret_store.rs"
+glob = "crates/desktop/app_core/src/secret_store.rs"
 scenarios = ["settings_ai_key*"]
 
 [[map]]
@@ -291,5 +291,5 @@ glob = "crates/desktop/components/src/{catch_up_all,catch_up,ai_problem}.rs"
 scenarios = ["catch_up_all_*"]
 
 [[map]]
-glob = "apps/desktop/src/plugins/safe_mode.rs"
+glob = "crates/desktop/plugins/src/safe_mode.rs"
 scenarios = ["plugin_turned_off_notice"]

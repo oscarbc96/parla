@@ -382,7 +382,11 @@ impl PluginUi {
 /// A prompt of the live instance and other plugins are untouched.
 pub fn stop_plugin(plugin: &str, cx: &mut App) {
     close_views(plugin, cx);
-    crate::write_confirm_window::decline_plugin(plugin, cx);
+    if let Some(host) = cx.try_global::<crate::HostHooks>().copied() {
+        (host.decline_plugin)(plugin, cx);
+    } else {
+        app_core::log::warn("stop plugin: host hooks missing, write prompts not declined");
+    }
 }
 
 /// Closes `plugin`'s views in every window.

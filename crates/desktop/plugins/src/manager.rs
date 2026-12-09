@@ -2,7 +2,7 @@
 //! installed packages and answer the picker.
 //!
 //! The app ships no plugin code. A catalog entry names the release package
-//! (`crate::plugins::official`); the user presses Install in the picker or
+//! (`crate::official`); the user presses Install in the picker or
 //! Settings, the package is downloaded and checksum-verified, staged and
 //! committed through [`client_plugin_host::install::Installer`], and only then can
 //! its component run.
@@ -683,7 +683,7 @@ impl PluginManager {
             return;
         }
         if let Err(e) = self.load_installed(plugins).await {
-            crate::log::warn(&format!("gif plugins: {e:?}"));
+            app_core::log::warn(&format!("gif plugins: {e:?}"));
         }
     }
 
@@ -760,7 +760,7 @@ impl PluginManager {
             .collect();
         for (id, reason) in found {
             if official::get(&id).is_none() {
-                crate::log::warn(&format!("plugin {id}: not loaded: {reason}"));
+                app_core::log::warn(&format!("plugin {id}: not loaded: {reason}"));
                 continue;
             }
             match self.reinstall(&id, plugins).await {
@@ -770,9 +770,9 @@ impl PluginManager {
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .remove(&id);
-                    crate::log::info(&format!("plugin {id}: reinstalled for this plugin API"));
+                    app_core::log::info(&format!("plugin {id}: reinstalled for this plugin API"));
                 }
-                Err(e) => crate::log::warn(&format!("plugin {id}: not reinstalled: {e}")),
+                Err(e) => app_core::log::warn(&format!("plugin {id}: not reinstalled: {e}")),
             }
         }
     }
@@ -809,7 +809,7 @@ impl PluginManager {
                 continue;
             }
             if let Some(state) = self.held_state(old).await {
-                crate::log::info(&format!("plugin {old}: {state:?}, not moved to {new}"));
+                app_core::log::info(&format!("plugin {old}: {state:?}, not moved to {new}"));
                 continue;
             }
             let moved = if self.state.is_installed(new) {
@@ -818,8 +818,8 @@ impl PluginManager {
                 self.migrate(old, new, plugins).await
             };
             match moved {
-                Ok(()) => crate::log::info(&format!("plugin {old}: moved to {new}")),
-                Err(e) => crate::log::warn(&format!("plugin {old}: not moved to {new}: {e}")),
+                Ok(()) => app_core::log::info(&format!("plugin {old}: moved to {new}")),
+                Err(e) => app_core::log::warn(&format!("plugin {old}: not moved to {new}: {e}")),
             }
         }
     }
@@ -898,7 +898,7 @@ impl PluginManager {
             .await
             .map_err(|e| format!("{e:?}"))?
         {
-            crate::log::warn(&format!("plugin {old}: secrets not removed: {e}"));
+            app_core::log::warn(&format!("plugin {old}: secrets not removed: {e}"));
         }
         settings::remove_key_in_file(&self.state.config.settings_file, &["plugins", old])
             .map_err(|e| format!("cannot save the plugin setting: {e}"))
@@ -917,7 +917,7 @@ impl PluginManager {
         let config = &self.state.config;
         if let Some(sqlite) = &config.sqlite {
             sqlite.open_app().await.map_err(|e| {
-                crate::log::warn(&format!("gif plugins: cannot open app.db: {e}"));
+                app_core::log::warn(&format!("gif plugins: cannot open app.db: {e}"));
                 GifError::Failed("the plugin store is unavailable".to_owned())
             })?;
         }
@@ -967,10 +967,10 @@ impl PluginManager {
         self.refresh_index().await;
         let Some(package) = self.package(id) else {
             if self.index_expected_but_missing() {
-                crate::log::warn(&format!("plugin {id}: the plugin index is not loaded"));
+                app_core::log::warn(&format!("plugin {id}: the plugin index is not loaded"));
                 return Err(InstallFailure::IndexUnavailable);
             }
-            crate::log::warn(&format!("plugin {id}: no package in the plugin index"));
+            app_core::log::warn(&format!("plugin {id}: no package in the plugin index"));
             return Err(InstallFailure::NotInBuild);
         };
         // The UI disables Install until every declared program resolves. Do
@@ -981,7 +981,7 @@ impl PluginManager {
             let manifest = official::manifest(id).ok_or(InstallFailure::NotInBuild)?;
             for rule in &manifest.capabilities.exec {
                 if resolver.resolve(id, &rule.program).is_none() {
-                    crate::log::warn(&format!(
+                    app_core::log::warn(&format!(
                         "plugin {id}: {} not found: {:?}",
                         rule.program,
                         resolver.user_path(id, &rule.program)
@@ -994,11 +994,11 @@ impl PluginManager {
         self.drop_pending(official.id);
         let bytes = self.download(official.id, &package).await?;
         self.ensure_installer().await.map_err(|e| {
-            crate::log::warn(&format!("plugin {id}: installer: {e:?}"));
+            app_core::log::warn(&format!("plugin {id}: installer: {e:?}"));
             InstallFailure::Failed
         })?;
         std::fs::create_dir_all(&self.state.config.plugins_dir).map_err(|e| {
-            crate::log::warn(&format!(
+            app_core::log::warn(&format!(
                 "gif plugins: cannot create the plugins folder: {e}"
             ));
             InstallFailure::Failed
@@ -1017,7 +1017,7 @@ impl PluginManager {
             || m.version != package.version
             || package.api.is_some_and(|api| api != m.api)
         {
-            crate::log::warn(&format!(
+            app_core::log::warn(&format!(
                 "plugin {id}: the package says {} {} api {}.{}, the index {} {:?}",
                 m.id.as_str(),
                 m.version,
@@ -1111,7 +1111,7 @@ impl PluginManager {
             .await
             .map_err(|_| FileInstallError::Failed)?;
         std::fs::create_dir_all(&self.state.config.plugins_dir).map_err(|e| {
-            crate::log::warn(&format!(
+            app_core::log::warn(&format!(
                 "plugins: cannot create the plugins folder: {}",
                 e.kind()
             ));
@@ -1365,7 +1365,7 @@ impl PluginManager {
             let rows = std::fs::read(dir.join(super::index::INDEX_FILE))
                 .map(|b| super::index::parse_local(&b))
                 .unwrap_or_else(|e| {
-                    crate::log::warn(&format!("plugin index: cannot read the local index: {e}"));
+                    app_core::log::warn(&format!("plugin index: cannot read the local index: {e}"));
                     Vec::new()
                 });
             self.set_index(CurrentIndex::Local(rows));
@@ -1388,16 +1388,16 @@ impl PluginManager {
         {
             (Ok(bytes), Ok(sig)) => (bytes, sig),
             (Err(e), _) | (_, Err(e)) => {
-                crate::log::info(&format!("plugin index: not fetched: {e}"));
+                app_core::log::info(&format!("plugin index: not fetched: {e}"));
                 return;
             }
         };
         let Ok(sig) = String::from_utf8(sig) else {
-            crate::log::warn("plugin index: the signature is not text");
+            app_core::log::warn("plugin index: the signature is not text");
             return;
         };
         if let Err(e) = self.accept_index(&bytes, &sig, true) {
-            crate::log::warn(&format!("plugin index: refused: {e}"));
+            app_core::log::warn(&format!("plugin index: refused: {e}"));
         }
     }
 
@@ -1457,7 +1457,7 @@ impl PluginManager {
             return;
         };
         if let Err(e) = self.accept_index(&bytes, &sig, false) {
-            crate::log::warn(&format!("plugin index: the cached copy is refused: {e}"));
+            app_core::log::warn(&format!("plugin index: the cached copy is refused: {e}"));
         }
     }
 
@@ -1486,7 +1486,7 @@ impl PluginManager {
         if let Err(e) = write(super::index::INDEX_FILE, bytes)
             .and_then(|()| write(super::index::SIG_FILE, sig.as_bytes()))
         {
-            crate::log::warn(&format!("plugin index: not cached: {e}"));
+            app_core::log::warn(&format!("plugin index: not cached: {e}"));
         }
     }
 
@@ -1494,7 +1494,7 @@ impl PluginManager {
         if let Some(dir) = &self.state.config.local_packages {
             let path = dir.join(&package.file);
             return std::fs::read(&path).map_err(|e| {
-                crate::log::warn(&format!("gif plugin {id}: cannot read the package: {e}"));
+                app_core::log::warn(&format!("gif plugin {id}: cannot read the package: {e}"));
                 InstallFailure::Download
             });
         }
@@ -1504,7 +1504,7 @@ impl PluginManager {
             .fetch(&package.url)
             .await
             .map_err(|e| {
-                crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
+                app_core::log::warn(&format!("gif plugin {id}: download failed: {e}"));
                 download_failure(&e)
             })
     }
@@ -1926,7 +1926,7 @@ impl PluginManager {
             )))
         });
         cache.clone().map_err(|e| {
-            crate::log::warn(&format!("gif plugins: {e}"));
+            app_core::log::warn(&format!("gif plugins: {e}"));
             GifError::Failed(e)
         })
     }
@@ -1965,7 +1965,7 @@ impl PluginManager {
             .engine
             .load(&cache, id, &version, &wasm)
             .map_err(|e| {
-                crate::log::warn(&format!("gif plugin {id}: {e}"));
+                app_core::log::warn(&format!("gif plugin {id}: {e}"));
                 GifError::Failed(format!("{e}"))
             })?;
         // Taken before the instance exists: a stop from here on makes it stale.
@@ -1995,7 +1995,7 @@ impl PluginManager {
             .instantiate_with(&component, context)
             .await
             .map_err(|e| {
-                crate::log::warn(&format!("gif plugin {id}: {e}"));
+                app_core::log::warn(&format!("gif plugin {id}: {e}"));
                 GifError::Failed(format!("{e}"))
             })?;
         if let Err(e) = activate(&self.state.engine, &mut instance, id).await {
@@ -2261,9 +2261,9 @@ pub async fn within_budget<T: Send + 'static>(
     for (label, task) in tasks {
         match tokio::time::timeout_at(deadline, task).await {
             Ok(Ok(Ok(value))) => out.push(value),
-            Ok(Ok(Err(e))) => crate::log::warn(&format!("pre-send check {label}: {e}")),
-            Ok(Err(_)) => crate::log::warn(&format!("pre-send check {label}: panicked")),
-            Err(_) => crate::log::warn(&format!("pre-send check {label}: skipped, late")),
+            Ok(Ok(Err(e))) => app_core::log::warn(&format!("pre-send check {label}: {e}")),
+            Ok(Err(_)) => app_core::log::warn(&format!("pre-send check {label}: panicked")),
+            Err(_) => app_core::log::warn(&format!("pre-send check {label}: skipped, late")),
         }
     }
     out
@@ -2299,7 +2299,7 @@ fn download_failure(e: &super::download::DownloadError) -> InstallFailure {
 /// error itself goes to the log.
 fn install_failure(id: &str, e: client_plugin_host::install::InstallError) -> InstallFailure {
     use client_plugin_host::install::InstallError as E;
-    crate::log::warn(&format!("plugin {id}: install failed: {e}"));
+    app_core::log::warn(&format!("plugin {id}: install failed: {e}"));
     match e {
         E::Package(_) => InstallFailure::Verification,
         E::NeedsNewerApp { .. } => InstallFailure::NeedsNewerApp,
@@ -2368,7 +2368,7 @@ async fn activate(
         )
         .await
         .map_err(|e| {
-            crate::log::warn(&format!("gif plugin {id}: activate: {e}"));
+            app_core::log::warn(&format!("gif plugin {id}: activate: {e}"));
             GifError::Failed(format!("the provider did not start: {e}"))
         })?;
     match results {
@@ -2385,7 +2385,7 @@ fn map_error(id: &str, e: MediaError) -> GifError {
         MediaError::Offline => GifError::Offline,
         MediaError::Limit(_) => GifError::RateLimited,
         other => {
-            crate::log::warn(&format!("gif provider {id}: {other}"));
+            app_core::log::warn(&format!("gif provider {id}: {other}"));
             GifError::Failed(other.to_string())
         }
     }
@@ -2893,7 +2893,7 @@ impl GifSource for GifSourceHandle {
     fn refresh(&self, cx: &mut App) -> Task<()> {
         let manager = self.manager.clone();
         let settings = current_settings(cx);
-        let handle = crate::runtime::handle(cx);
+        let handle = app_core::runtime::handle(cx);
         cx.spawn(async move |_| {
             let future = async move { manager.refresh(&settings.plugins).await };
             let _ = on_runtime(handle, future).await;
@@ -2925,7 +2925,7 @@ impl GifSource for GifSourceHandle {
             });
         }
         let manager = self.manager.clone();
-        let handle = crate::runtime::handle(cx);
+        let handle = app_core::runtime::handle(cx);
         let (id, cursor) = (tab.to_owned(), cursor.map(String::from));
         cx.spawn(async move |_| {
             let future = async move {
@@ -2947,7 +2947,7 @@ impl GifSource for GifSourceHandle {
 
     fn set_up(&self, tab: &str, api_key: String, cx: &mut App) -> Task<Result<(), GifError>> {
         let manager = self.manager.clone();
-        let handle = crate::runtime::handle(cx);
+        let handle = app_core::runtime::handle(cx);
         let id = tab.to_owned();
         cx.spawn(async move |_| {
             let future = async move { manager.set_up(&id, &api_key).await };
@@ -2959,7 +2959,7 @@ impl GifSource for GifSourceHandle {
 
     fn install(&self, tab: &str, cx: &mut App) -> Task<Result<(), GifError>> {
         let manager = self.manager.clone();
-        let handle = crate::runtime::handle(cx);
+        let handle = app_core::runtime::handle(cx);
         let id = tab.to_owned();
         cx.spawn(async move |_| {
             let future = async move { manager.install(&id).await };
@@ -2986,7 +2986,7 @@ fn precompiler_command(program: Option<&std::path::Path>) -> std::io::Result<Com
 
 /// A plugin task that did not finish: it panicked or its runtime is gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TaskFailed;
+pub struct TaskFailed;
 
 impl std::fmt::Display for TaskFailed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2998,7 +2998,7 @@ impl std::fmt::Display for TaskFailed {
 /// caller's executor (tests). A task that panicked (or was cancelled with its
 /// runtime) is a logged warning and an error for the caller, never a panic
 /// on the caller's thread: that thread is the UI.
-pub(crate) async fn on_runtime<T: Send + 'static>(
+pub async fn on_runtime<T: Send + 'static>(
     handle: Option<tokio::runtime::Handle>,
     future: impl Future<Output = T> + Send + 'static,
 ) -> Result<T, TaskFailed> {
@@ -3010,7 +3010,7 @@ pub(crate) async fn on_runtime<T: Send + 'static>(
             } else {
                 "cancelled"
             };
-            crate::log::warn(&format!("plugin task {kind}"));
+            app_core::log::warn(&format!("plugin task {kind}"));
             TaskFailed
         }),
         None => Ok(future.await),
@@ -3024,9 +3024,21 @@ fn current_settings(cx: &App) -> Settings {
     }
 }
 
+/// What the app hands [`install`]: the pieces that need its own types.
+pub struct InstallHost {
+    /// The app's callbacks, also kept as a global for the UI side.
+    pub hooks: crate::HostHooks,
+    /// Confirms a plugin's writes in the app's prompt window, the one MCP
+    /// writes use; both share its one-at-a-time queue.
+    pub confirmer: Arc<dyn write_confirm::Confirmer>,
+    /// The encrypted store, when the app runs with one.
+    pub sqlite: Option<store_sqlite::SqliteStore>,
+}
+
 /// Installs the manager and the picker's source. No work happens here: the
 /// installer, the engine and the secrets are created on the first call.
-pub fn install(cx: &mut App, paths: &ConfigPaths) {
+pub fn install(cx: &mut App, paths: &ConfigPaths, host: InstallHost) {
+    cx.set_global(host.hooks);
     super::ui::install(cx);
     super::previews::LinkPreviews::install(cx);
     let ui: Arc<dyn UiSink> = cx
@@ -3051,20 +3063,18 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
         .with_ui(ui)
         // A plugin's writes are confirmed in the app's own prompt window,
         // the one MCP writes use; both share its one-at-a-time queue.
-        .with_confirmer(Arc::new(crate::write_confirm_window::WindowConfirmer::new(
-            crate::mcp_backend::Hop::start(cx),
-        )));
+        .with_confirmer(host.confirmer);
     config.locale = i18n::gpui::localizer(cx).locale().to_string();
-    if let Some(sqlite) = cx.try_global::<crate::root_view::SqliteHandle>() {
-        config = config.with_sqlite(sqlite.0.clone());
+    if let Some(sqlite) = host.sqlite {
+        config = config.with_sqlite(sqlite);
     }
-    let secrets: Arc<PluginSecretStore> = match crate::dev_credentials::current() {
-        crate::dev_credentials::Backend::DevFile => Arc::new(PluginSecretStore::dev(
-            crate::dev_credentials::DevFile::shared(
-                settings::paths::data_dir().join(crate::dev_credentials::FILE_NAME),
+    let secrets: Arc<PluginSecretStore> = match app_core::dev_credentials::current() {
+        app_core::dev_credentials::Backend::DevFile => Arc::new(PluginSecretStore::dev(
+            app_core::dev_credentials::DevFile::shared(
+                settings::paths::data_dir().join(app_core::dev_credentials::FILE_NAME),
             ),
         )),
-        crate::dev_credentials::Backend::Keychain => Arc::new(PluginSecretStore::keychain(cx)),
+        app_core::dev_credentials::Backend::Keychain => Arc::new(PluginSecretStore::keychain(cx)),
     };
     cx.set_global(super::PluginSecretsHandle(
         secrets.clone() as Arc<dyn Secrets>
@@ -3087,7 +3097,7 @@ mod tests {
     /// one generic message.
     #[test]
     fn install_failures_keep_their_cause() {
-        use super::super::download::DownloadError as D;
+        use crate::download::DownloadError as D;
         use client_plugin_host::install::InstallError as E;
         assert_eq!(download_failure(&D::Offline), InstallFailure::Offline);
         assert_eq!(
