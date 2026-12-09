@@ -872,15 +872,21 @@ fn removing_a_person_or_ending_a_room_cuts_the_sessions_at_once() {
 
 #[test]
 fn the_relay_has_no_polling_and_one_armed_deadline() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/media");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dirs = [
+        root.join("src/media"),
+        root.join("../../crates/server/media/src"),
+    ];
     let mut sleeps = 0;
-    for e in std::fs::read_dir(dir).unwrap() {
-        let p = e.unwrap().path();
-        let text = std::fs::read_to_string(&p).unwrap();
-        for banned in ["interval(", "Interval", "spin_loop", "yield_now"] {
-            assert!(!text.contains(banned), "{} uses {banned}", p.display());
+    for dir in dirs {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            let text = std::fs::read_to_string(&p).unwrap();
+            for banned in ["interval(", "Interval", "spin_loop", "yield_now"] {
+                assert!(!text.contains(banned), "{} uses {banned}", p.display());
+            }
+            sleeps += text.matches("sleep(").count();
         }
-        sleeps += text.matches("sleep(").count();
     }
     assert_eq!(sleeps, 1, "the departure deadline is the only sleep");
 }

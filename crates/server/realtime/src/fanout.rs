@@ -11,9 +11,9 @@ use axum::extract::ws::Utf8Bytes;
 use parla_protocol::{CLOSE_GOING_AWAY, CLOSE_SLOW_CONSUMER, DurableEvent, Event, Id, ServerFrame};
 use tokio::sync::{mpsc, watch};
 
-use super::bus::{BusMessage, WsKey};
-use crate::e2ee::CallRosters;
-use crate::store::{Audience, EventRow, LiveUsers, Storage};
+use crate::CallRosters;
+use crate::bus::{BusMessage, WsKey};
+use parla_server_store::{Audience, EventRow, LiveUsers, Storage};
 
 /// One queued frame. `seq` is set for durable events (the socket skips what it
 /// already sent).
@@ -341,7 +341,8 @@ impl Fanout {
                 match s.offer(Outbound { seq: None, frame }) {
                     Ok(()) => {}
                     Err(mpsc::error::TrySendError::Full(_)) => {
-                        crate::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
+                        parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
+                            .fetch_add(1, Ordering::Relaxed);
                         let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                         dead = Some(s.id);
                     }
@@ -385,7 +386,8 @@ impl Fanout {
             }) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
-                    crate::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
+                    parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
+                        .fetch_add(1, Ordering::Relaxed);
                     let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                     dead.push(s.id);
                 }
@@ -427,7 +429,8 @@ impl Fanout {
                 }) {
                     Ok(()) => {}
                     Err(mpsc::error::TrySendError::Full(_)) => {
-                        crate::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
+                        parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
+                            .fetch_add(1, Ordering::Relaxed);
                         let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                         dead.push(s.id);
                     }
@@ -768,7 +771,7 @@ impl Hub {
             .iter()
             .any(|s| s.expiring.load(Ordering::Relaxed))
         {
-            crate::store::sql(&*self.storage)
+            parla_server_store::sql(&*self.storage)
                 .expired_members(&self.ws)
                 .ok()
         } else {
@@ -785,7 +788,9 @@ impl Hub {
         // Frames that differ per viewer: guests see member changes only in
         // their scope; saved messages carry the viewer's own flag.
         let guests: Option<HashSet<Id>> = if row.kind == "member_updated" {
-            crate::store::sql(&*self.storage).guest_users(&self.ws).ok()
+            parla_server_store::sql(&*self.storage)
+                .guest_users(&self.ws)
+                .ok()
         } else {
             Some(HashSet::new())
         };
@@ -795,7 +800,7 @@ impl Hub {
                 &row.conversation,
                 row.payload.get("ts").and_then(|t| t.as_u64()),
             ) {
-                (Some(c), Some(ts)) => crate::store::sql(&*self.storage)
+                (Some(c), Some(ts)) => parla_server_store::sql(&*self.storage)
                     .message_saved_by_anyone(c, ts)
                     .unwrap_or(true),
                 _ => true,
@@ -803,7 +808,7 @@ impl Hub {
         let wanted = |s: &Socket| {
             s.scope
                 .as_deref()
-                .is_none_or(|sc| crate::auth::scopes::hears(sc, &row.kind))
+                .is_none_or(|sc| parla_server_base::auth::scopes::hears(sc, &row.kind))
                 && match &row.audience {
                     Audience::Workspace => true,
                     Audience::User(u) => &s.user == u,
@@ -880,7 +885,8 @@ impl Hub {
             }) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
-                    crate::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
+                    parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
+                        .fetch_add(1, Ordering::Relaxed);
                     let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                     dead.push(s.id);
                 }
@@ -914,7 +920,8 @@ impl Hub {
             }) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
-                    crate::ops::metrics::SLOW_CONSUMER_CUTS.fetch_add(1, Ordering::Relaxed);
+                    parla_server_base::ops::metrics::SLOW_CONSUMER_CUTS
+                        .fetch_add(1, Ordering::Relaxed);
                     let _ = s.close.send(Some(CLOSE_SLOW_CONSUMER));
                     dead.push(s.id);
                 }

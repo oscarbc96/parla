@@ -30,7 +30,7 @@ pub mod orgs;
 pub mod previews;
 pub mod push;
 pub mod ratelimit;
-pub mod realtime;
+pub use parla_server_realtime as realtime;
 pub mod seams;
 pub mod services;
 pub mod state;

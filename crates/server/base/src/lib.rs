@@ -7,5 +7,6 @@ pub mod archive;
 pub mod auth;
 pub mod blob;
 pub mod lang;
+pub mod net;
 pub mod ops;
 pub mod workflows;

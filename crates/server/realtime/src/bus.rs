@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use parla_protocol::{Ephemeral, Id};
 
-use crate::store::EventRow;
+use parla_server_store::EventRow;
 
 /// One workspace of one organisation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
