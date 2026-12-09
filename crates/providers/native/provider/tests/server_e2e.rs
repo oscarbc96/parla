@@ -381,6 +381,7 @@ async fn bootstrap_lists_the_demo_workspace() {
     );
     let caps = alice.capabilities();
     assert!(caps.threads && caps.edit && caps.delete && caps.open_direct);
+    assert!(caps.read_state, "the read marker route is always driven");
     // Counts come from the same read state.
     let counts = alice.counts().await.unwrap();
     assert!(

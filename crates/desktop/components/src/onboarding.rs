@@ -1141,7 +1141,16 @@ impl Render for ProviderPage {
                                     .size(metrics::ICON_SIZE_SM)
                                     .color(colors.text_muted),
                             )
-                            .child(t!(cx, "onboarding-provider-later").into_owned()),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    // One line, cut with an ellipsis: wrapping in
+                                    // a very narrow slot breaks it letter by letter.
+                                    .truncate()
+                                    .debug_selector(|| "onboarding-provider-later".into())
+                                    .child(t!(cx, "onboarding-provider-later").into_owned()),
+                            ),
                     )
                     .child(
                         div()

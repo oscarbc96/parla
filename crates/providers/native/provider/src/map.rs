@@ -159,6 +159,9 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         call_webinars: c.call_webinars && c.call_e2ee && c.relay_calls,
         // Guest links are a route of their own, whatever the stage.
         call_guests: c.call_guests,
+        // The read marker route (`POST .../read`) is part of the base
+        // protocol, not a negotiated capability.
+        read_state: true,
         // Canvases, lists, workflows and user groups have no `ChatProvider`
         // methods, so they stay off.
         ..Capabilities::default()
@@ -1162,6 +1165,12 @@ mod tests {
             conversation_prefs(&p::ConversationPrefs::default()),
             domain::ConversationPrefs::default()
         );
+    }
+
+    #[test]
+    fn read_state_is_always_driven() {
+        // The read marker is a baseline route, not a negotiated capability.
+        assert!(implemented(capabilities(&[])).read_state);
     }
 
     #[test]
