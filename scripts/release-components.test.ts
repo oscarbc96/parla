@@ -113,9 +113,12 @@ describe("release-please components", () => {
     expect(config["separate-pull-requests"]).toBe(true);
     const expected = [".", ...NEW_PACKAGES, WEB_APP, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
     expect(Object.keys(config.packages).sort()).toEqual(expected);
-    // The unreleased apps are new packages: absent from the manifest, they start at
-    // `initial-version` with no compare link to a release that never existed.
-    expect(Object.keys(manifest).sort()).toEqual(expected.filter((p) => !NEW_PACKAGES.includes(p)));
+    // Every released component is in the manifest. A new package is absent until its
+    // first Release PR adds it (it starts at `initial-version` with no compare link to
+    // a release that never existed), so it may be present or not, never anything else.
+    const released = Object.keys(manifest).sort();
+    expect(released.filter((p) => !NEW_PACKAGES.includes(p))).toEqual(expected.filter((p) => !NEW_PACKAGES.includes(p)));
+    for (const p of released) expect(expected, p).toContain(p);
     for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
   });
 
