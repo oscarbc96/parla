@@ -79,10 +79,14 @@ impl WebTextSystem {
 
     /// The browser has no system fonts, so a family nobody loaded (a code font
     /// the settings name, say) cannot resolve and the native lookup panics
-    /// upstream. Use a loaded family instead, a monospace one first, keeping
-    /// the weight and style asked for.
-    fn loaded_family_fallback(&self, font: &Font) -> Option<FontId> {
-        let mut first = None;
+    /// upstream. Use a loaded family instead, keeping the weight and style
+    /// asked for: a monospace one when the request looks like a code font, a
+    /// proportional one otherwise. Returns the id with the font that resolved
+    /// it (loaded family, no fallbacks), which is the one to describe the id.
+    fn loaded_family_fallback(&self, font: &Font) -> Option<(FontId, Font)> {
+        let wants_monospace = looks_like_code_font(font.family.as_ref());
+        let mut any = None;
+        let mut chosen = None;
         for family in self.native.all_font_names() {
             let mut candidate = font.clone();
             candidate.family = family.into();
@@ -101,12 +105,19 @@ impl WebTextSystem {
                         (Ok(a), Ok(b)) if a.width == b.width
                     )
             );
-            if monospace {
-                return Some(font_id);
+            if monospace == wants_monospace {
+                chosen = Some((font_id, candidate));
+                break;
             }
-            first.get_or_insert(font_id);
+            any.get_or_insert((font_id, candidate));
         }
-        first
+        let (font_id, resolved) = chosen.or(any)?;
+        log::warn!(
+            "font family {:?} is not loaded; using {:?}",
+            font.family,
+            resolved.family
+        );
+        Some((font_id, resolved))
     }
 
     fn native_font_id(&self, font_id: FontId) -> FontId {
@@ -296,10 +307,11 @@ impl PlatformTextSystem for WebTextSystem {
     }
 
     fn font_id(&self, font: &Font) -> Result<FontId> {
-        let font_id = match self.native.font_id(font) {
-            Ok(font_id) => font_id,
+        let (font_id, font) = match self.native.font_id(font) {
+            Ok(font_id) => (font_id, font.clone()),
             Err(error) => self.loaded_family_fallback(font).ok_or(error)?,
         };
+        let font = &font;
         ensure!(
             font_id.0 & CANVAS_FONT_BIT == 0,
             "native font ID space exhausted"
@@ -542,4 +554,13 @@ fn subpixel_offset(params: &RenderGlyphParams) -> (f32, f32) {
         f32::from(params.subpixel_variant.x) / SUBPIXEL_VARIANTS_X as f32,
         f32::from(params.subpixel_variant.y) / SUBPIXEL_VARIANTS_Y as f32,
     )
+}
+
+/// Whether a requested family name looks like a code font, so its stand-in
+/// should be monospace.
+fn looks_like_code_font(family: &str) -> bool {
+    let family = family.to_ascii_lowercase();
+    ["mono", "code", "courier", "consolas", "menlo", "terminal"]
+        .iter()
+        .any(|word| family.contains(word))
 }

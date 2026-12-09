@@ -44,7 +44,7 @@ under the SIL Open Font License 1.1, with the licence text next to the files.
 Inter is the default UI font and Parla registers it at start-up; the visual
 test harness renders from the same bytes. assets/fonts also bundles JetBrains Mono
 Regular for the browser app's code text, under the same licence. crates/desktop/ui_testing/fonts bundles the
-test-only JetBrains Mono and Noto Emoji fonts under the same licence, with the
+test-only Noto Emoji font under the same licence, with the
 licence text next to each family. It is never packaged with the app.
 
 Third-party software

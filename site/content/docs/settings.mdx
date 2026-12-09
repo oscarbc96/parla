@@ -117,7 +117,10 @@ them in Settings, Appearance, or set `theme.light` and `theme.dark` in
 The font and avatar controls write `ui_font_family`, `ui_font_size`,
 `buffer_font_family` and `messages.show_avatars` in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) ships
 with Parla, so the default interface font looks the same on a machine without
-Inter installed.
+Inter installed. The browser app also ships JetBrains Mono (Regular) for code. A
+browser has no system fonts, so when the font family you chose is not available
+there, the browser app uses a bundled font instead: JetBrains Mono for a code
+font, Inter for the rest.
 
 ### Theme editor
 

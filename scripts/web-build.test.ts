@@ -40,6 +40,13 @@ describe("web build fonts", () => {
       join(root, "third_party/gpui/gpui-fast-web/src/text_system.rs"),
       "utf8",
     );
-    expect(sys).toContain("loaded_family_fallback");
+    // The fallback is wired into the lookup itself, not only defined.
+    expect(sys).toMatch(
+      /match self\.native\.font_id\(font\) \{[^}]*Err\(error\) => self\.loaded_family_fallback\(font\)/s,
+    );
+    // The resolved font, not the requested one, describes the id.
+    expect(sys).toContain("fn loaded_family_fallback(&self, font: &Font) -> Option<(FontId, Font)>");
+    expect(sys).toContain("fn looks_like_code_font");
+    expect(sys).toContain("is not loaded; using");
   });
 });

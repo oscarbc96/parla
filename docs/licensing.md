@@ -38,7 +38,7 @@ licence field.
 | `assets/keymaps/*.json` | Default keymaps | Original, Zed file format | MPL-2.0 | `NOTICE` |
 | `assets/settings/*` | Settings templates | Original | MPL-2.0 | `NOTICE` |
 | `assets/sounds/parla-chime.wav` | Call chime | Synthesised by `scripts/gen_chime.ts` | CC0-1.0 | `assets/sounds/README.md` |
-| `crates/desktop/ui_testing/fonts/*.ttf` | Inter, JetBrains Mono, Noto Emoji subset | Upstream releases | OFL-1.1 | OFL text beside each family |
+| `crates/desktop/ui_testing/fonts/*.ttf` | Noto Emoji subset | Upstream releases | OFL-1.1 | OFL text beside each family |
 | `crates/desktop/ui_testing/baselines/**` | 398 app screenshots | Rendered from `FakeProvider` | MPL-2.0 | `NOTICE` |
 | `site/public/favicon.svg` | Website icon | Parla logo | MPL-2.0 | `NOTICE` |
 | `site/public/shots/*.webp` | Website screenshots | Rendered from the baselines | MPL-2.0 | `NOTICE` |

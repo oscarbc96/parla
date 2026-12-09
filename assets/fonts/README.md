@@ -14,4 +14,4 @@ The visual test harness renders from the same bytes.
   `JetBrainsMono-OFL.txt`), unmodified. Only the browser app loads it
   (`mise run web:build` lists it in the dist), so code text is monospace there
   without system fonts; the desktop app uses the system's. The visual tests
-  keep their own copy in `crates/desktop/ui_testing/fonts`.
+  embed the same file.
