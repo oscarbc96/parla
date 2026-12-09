@@ -1302,10 +1302,13 @@ impl Render for CallBar {
             }
             // Leave: the danger button with the hang-up icon and its word
             // (board `btn-danger`), as tall as the controls.
+            let leave_label: gpui::SharedString = t!(l, "call-bar-leave").into_owned().into();
             controls = controls.child(
                 div()
                     .id("call-bar-leave")
                     .debug_selector(|| "call-bar-leave".to_string())
+                    .role(gpui::Role::Button)
+                    .aria_label(leave_label.clone())
                     .flex_none()
                     .flex()
                     .items_center()
@@ -1330,7 +1333,7 @@ impl Render for CallBar {
                             .size(metrics::ICON_SIZE_BASE)
                             .color(tokens.danger_text),
                     )
-                    .child(t!(l, "call-bar-leave").into_owned())
+                    .child(leave_label)
                     .pipe_activate(cx, |this, _, cx| this.leave(cx)),
             );
         }
