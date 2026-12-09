@@ -1,3 +1,4 @@
+// Modified by the Parla contributors: a font family nobody loaded falls back to a loaded one.
 use crate::canvas_fallback::{CanvasFontFallback, classify_canvas_fallback};
 use crate::canvas_text::{self, CanvasTextMetrics};
 use crate::glyph_cache::{CanvasGlyph, GlyphCache};
@@ -74,6 +75,38 @@ impl WebTextSystem {
             .canvas_fonts
             .get(font_id.0 & !CANVAS_FONT_BIT)
             .cloned()
+    }
+
+    /// The browser has no system fonts, so a family nobody loaded (a code font
+    /// the settings name, say) cannot resolve and the native lookup panics
+    /// upstream. Use a loaded family instead, a monospace one first, keeping
+    /// the weight and style asked for.
+    fn loaded_family_fallback(&self, font: &Font) -> Option<FontId> {
+        let mut first = None;
+        for family in self.native.all_font_names() {
+            let mut candidate = font.clone();
+            candidate.family = family.into();
+            candidate.fallbacks = None;
+            let Ok(font_id) = self.native.font_id(&candidate) else {
+                continue;
+            };
+            let monospace = matches!(
+                (
+                    self.native.glyph_for_char(font_id, 'i'),
+                    self.native.glyph_for_char(font_id, 'm'),
+                ),
+                (Some(narrow), Some(wide))
+                    if matches!(
+                        (self.native.advance(font_id, narrow), self.native.advance(font_id, wide)),
+                        (Ok(a), Ok(b)) if a.width == b.width
+                    )
+            );
+            if monospace {
+                return Some(font_id);
+            }
+            first.get_or_insert(font_id);
+        }
+        first
     }
 
     fn native_font_id(&self, font_id: FontId) -> FontId {
@@ -263,7 +296,10 @@ impl PlatformTextSystem for WebTextSystem {
     }
 
     fn font_id(&self, font: &Font) -> Result<FontId> {
-        let font_id = self.native.font_id(font)?;
+        let font_id = match self.native.font_id(font) {
+            Ok(font_id) => font_id,
+            Err(error) => self.loaded_family_fallback(font).ok_or(error)?,
+        };
         ensure!(
             font_id.0 & CANVAS_FONT_BIT == 0,
             "native font ID space exhausted"
