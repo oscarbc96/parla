@@ -199,7 +199,7 @@ fn deliver(view: &ViewId, event: ViewEvent, session: &WeakEntity<WorkspaceSessio
         .try_global::<settings::SettingsStore>()
         .map(|s| s.current().plugins.clone())
         .unwrap_or_default();
-    previews.event(&manager, &plugins, view, event, session.clone(), cx);
+    previews.event(&manager, &plugins, view, event, session.clone().into(), cx);
 }
 
 /// Moves the panel of `view` into a window of its own and tells its plugin

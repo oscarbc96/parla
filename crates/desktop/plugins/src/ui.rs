@@ -382,7 +382,9 @@ impl PluginUi {
 /// A prompt of the live instance and other plugins are untouched.
 pub fn stop_plugin(plugin: &str, cx: &mut App) {
     close_views(plugin, cx);
-    crate::write_confirm_window::decline_plugin(plugin, cx);
+    if let Some(host) = cx.try_global::<crate::HostHooks>().copied() {
+        (host.decline_plugin)(plugin, cx);
+    }
 }
 
 /// Closes `plugin`'s views in every window.

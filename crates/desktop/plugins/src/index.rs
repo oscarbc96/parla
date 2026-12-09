@@ -41,10 +41,7 @@ pub fn split_keys(keys: &str) -> Vec<String> {
 
 /// Where `file` of the index release is downloaded from.
 pub fn index_url(file: &str) -> String {
-    format!(
-        "{}{INDEX_TAG}/{file}",
-        crate::updates::package::DOWNLOAD_PREFIX
-    )
+    format!("{}{INDEX_TAG}/{file}", app_core::release::DOWNLOAD_PREFIX)
 }
 
 /// The first word of the index signature's trusted comment.
@@ -96,7 +93,7 @@ impl Entry {
     pub fn url(&self) -> String {
         format!(
             "{}{}/{}",
-            crate::updates::package::DOWNLOAD_PREFIX,
+            app_core::release::DOWNLOAD_PREFIX,
             self.tag,
             self.file
         )

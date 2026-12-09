@@ -67,7 +67,7 @@ fn a_message_without_links_is_parsed_once_across_draws(cx: &mut gpui::TestAppCon
                 m,
                 &parser,
                 cid("C1"),
-                gpui::WeakEntity::new_invalid(),
+                gpui::AnyWeakEntity::new_invalid(),
                 cx,
             )
         })

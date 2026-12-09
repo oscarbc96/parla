@@ -16,13 +16,20 @@ use client_plugin_view::{ViewEvent, ViewId, ViewTree};
 use components::plugin_view::LinkGate;
 use components::timeline::{LinkPreview, LinkPreviewState};
 use domain::{Block, ContentParser, ConversationId, Inline, Message, MessageId};
-use gpui::{App, Global, SharedString, WeakEntity};
+use gpui::{AnyWeakEntity, App, Global, SharedString};
 use lru::LruCache;
 use settings::PluginsSettings;
 
 use super::PluginManager;
 use super::manager::on_runtime;
-use crate::session::WorkspaceSession;
+
+/// Draws the conversation that shows a card again (the app's workspace
+/// session, held as a weak handle so this crate does not know its type).
+fn notify_session(session: &AnyWeakEntity, cx: &mut App) {
+    if session.is_upgradable() {
+        cx.notify(session.entity_id());
+    }
+}
 
 /// Bounded cache per plugin, by URL.
 const MAX_PER_PLUGIN: usize = 64;
@@ -62,7 +69,7 @@ struct Entry {
     state: State,
     expires: Instant,
     /// The conversation showing this card, woken when a refresh comes due.
-    session: Option<WeakEntity<WorkspaceSession>>,
+    session: Option<AnyWeakEntity>,
 }
 
 #[derive(Clone)]
@@ -265,7 +272,7 @@ struct Queued {
     url: SharedString,
     view: ViewId,
     conversation: ConversationId,
-    this: WeakEntity<WorkspaceSession>,
+    this: AnyWeakEntity,
 }
 
 type EventObserver = Arc<dyn Fn(&ViewId, &ViewEvent) + Send + Sync>;
@@ -318,7 +325,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
         conversation: ConversationId,
-        this: WeakEntity<WorkspaceSession>,
+        this: AnyWeakEntity,
         cx: &mut App,
     ) -> Vec<LinkPreview> {
         let out = self.read(manager, plugins, m, parser, conversation, this, cx);
@@ -339,7 +346,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
         conversation: ConversationId,
-        this: WeakEntity<WorkspaceSession>,
+        this: AnyWeakEntity,
         _cx: &App,
     ) -> Vec<LinkPreview> {
         let urls = self.urls(m, parser);
@@ -424,7 +431,7 @@ impl LinkPreviews {
             self.start(q.id, q.url, q.view, q.conversation, q.this, cx);
         }
         if let Some((manager, settings)) = refresh {
-            let handle = crate::runtime::handle(cx);
+            let handle = app_core::runtime::handle(cx);
             cx.spawn(async move |_| {
                 // A failed refresh is logged there; the next draw asks again.
                 let _ = on_runtime(handle, async move { manager.refresh(&settings).await }).await;
@@ -520,7 +527,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
         link: Option<String>,
-        this: WeakEntity<WorkspaceSession>,
+        this: AnyWeakEntity,
         cx: &mut App,
     ) {
         let event = issue_draft(m, parser, link.as_deref());
@@ -535,7 +542,7 @@ impl LinkPreviews {
         url: SharedString,
         view: ViewId,
         conversation: ConversationId,
-        this: WeakEntity<WorkspaceSession>,
+        this: AnyWeakEntity,
         cx: &mut App,
     ) {
         // The key went into `inflight` when the render was queued.
@@ -555,7 +562,7 @@ impl LinkPreviews {
         };
         // The plugin engine needs the app's Tokio runtime (its deadlines are
         // Tokio timers), and a render must not run on the UI thread.
-        let handle = crate::runtime::handle(cx);
+        let handle = app_core::runtime::handle(cx);
         cx.spawn(async move |cx| {
             let (render_url, render_view) = (url.to_string(), view.clone());
             let out = on_runtime(handle, async move {
@@ -581,7 +588,7 @@ impl LinkPreviews {
         url: &str,
         view: &ViewId,
         out: Result<client_plugin_host::renderer::Rendered, SharedString>,
-        this: WeakEntity<WorkspaceSession>,
+        this: AnyWeakEntity,
         cx: &mut App,
     ) {
         let (state, ttl) = match out {
@@ -606,7 +613,7 @@ impl LinkPreviews {
                 );
             }
         }
-        this.update(cx, |_, cx| cx.notify()).ok();
+        notify_session(&this, cx);
     }
 
     /// Drops a plugin's cached previews after its settings changed. The next
@@ -631,7 +638,7 @@ impl LinkPreviews {
             sessions
         };
         for session in sessions {
-            session.update(cx, |_, cx| cx.notify()).ok();
+            notify_session(&session, cx);
         }
     }
 
@@ -656,7 +663,7 @@ impl LinkPreviews {
         plugins: &PluginsSettings,
         view: &ViewId,
         event: ViewEvent,
-        this: WeakEntity<WorkspaceSession>,
+        this: AnyWeakEntity,
         cx: &mut App,
     ) {
         let observer = self.lock().observer.clone();
@@ -673,13 +680,13 @@ impl LinkPreviews {
         let manager = manager.clone();
         let settings = plugins.clone();
         let view = view.clone();
-        let handle = crate::runtime::handle(cx);
+        let handle = app_core::runtime::handle(cx);
         cx.spawn(async move |cx| {
             let _ = on_runtime(handle, async move {
                 manager.view_event(&settings, &view, event).await
             })
             .await;
-            this.update(cx, |_, cx| cx.notify()).ok();
+            cx.update(|cx| notify_session(&this, cx));
         })
         .detach();
     }
@@ -732,7 +739,7 @@ impl LinkPreviews {
                 })
         };
         if let Some(session) = session {
-            session.update(cx, |_, cx| cx.notify()).ok();
+            notify_session(&session, cx);
         }
         // A panel needs a view event; a link preview re-renders on the next
         // frame of the conversation we just notified.
@@ -1032,9 +1039,9 @@ mod tests {
         let queued = |id: &str| Queued {
             id: id.to_owned(),
             url: "https://example.test/a".into(),
-            view: super::super::ui::next_view_id(id),
+            view: crate::ui::next_view_id(id),
             conversation: domain::test_support::cid("C1"),
-            this: WeakEntity::new_invalid(),
+            this: AnyWeakEntity::new_invalid(),
         };
         {
             let mut inner = service.lock();
@@ -1097,12 +1104,12 @@ mod tests {
 
     #[gpui::test]
     fn a_plugins_write_drops_its_cached_previews(cx: &mut gpui::TestAppContext) {
-        use crate::plugins::ui::{UiBridge, UiSink as _};
+        use crate::ui::{UiBridge, UiSink as _};
 
         const PR: &str = "https://github.com/northwind/parla/pull/385";
         cx.update(|cx| {
             LinkPreviews::install(cx);
-            crate::plugins::ui::install(cx);
+            crate::ui::install(cx);
         });
         let previews = cx.update(|cx| cx.global::<LinkPreviews>().clone());
         seed(&previews, "github", PR);

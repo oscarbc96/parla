@@ -14,7 +14,7 @@ use components::icon::IconName;
 use components::{Toast, ToastId, ToastKind, ToastStack, Toasts};
 use gpui::{App, Entity, Global, SharedString};
 
-use super::official;
+use crate::official;
 
 /// The live permission toasts, keyed by plugin and capability.
 #[derive(Default)]
@@ -70,7 +70,9 @@ pub fn toast(plugin: &str, what: &str, cx: &App) -> Toast {
     Toast::new(ToastKind::Error, text)
         .icon(IconName::Shield)
         .action(review, |cx| {
-            crate::app_state::open_settings_page(cx, crate::settings_window::Page::Plugins)
+            if let Some(host) = cx.try_global::<crate::HostHooks>().copied() {
+                (host.open_plugin_settings)(cx);
+            }
         })
 }
 

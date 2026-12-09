@@ -317,7 +317,7 @@ async fn a_panel_event_is_delivered_without_any_cached_card(cx: &mut TestAppCont
             &plugins,
             &"no-colon".to_owned(),
             ViewEvent::Refresh,
-            gpui::WeakEntity::new_invalid(),
+            gpui::AnyWeakEntity::new_invalid(),
             cx,
         );
     });

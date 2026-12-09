@@ -112,7 +112,7 @@ impl DevFile {
     /// The process-wide file for `path`: every reader and writer shares one
     /// lock, so their read-modify-write cycles never interleave. The path is
     /// fixed for a run (the data dir), so one slot is enough.
-    pub(crate) fn shared(path: PathBuf) -> Arc<Self> {
+    pub fn shared(path: PathBuf) -> Arc<Self> {
         type Shared = Mutex<Option<(PathBuf, Arc<DevFile>)>>;
         static SHARED: std::sync::OnceLock<Shared> = std::sync::OnceLock::new();
         let mut slot = SHARED
@@ -161,7 +161,7 @@ impl DevFile {
         Ok(())
     }
 
-    pub(crate) fn get(&self, url: &str) -> std::io::Result<Option<(String, Zeroizing<Vec<u8>>)>> {
+    pub fn get(&self, url: &str) -> std::io::Result<Option<(String, Zeroizing<Vec<u8>>)>> {
         let _g = self.lock.lock().unwrap_or_else(|p| p.into_inner());
         let entries = self.read()?;
         Ok(entries
@@ -170,7 +170,7 @@ impl DevFile {
             .map(|e| (e.user.clone(), Zeroizing::new(e.value.as_bytes().to_vec()))))
     }
 
-    pub(crate) fn put(&self, url: &str, user: &str, value: &[u8]) -> std::io::Result<()> {
+    pub fn put(&self, url: &str, user: &str, value: &[u8]) -> std::io::Result<()> {
         let value = Zeroizing::new(
             String::from_utf8(value.to_vec())
                 .map_err(|_| std::io::Error::other("secret is not utf-8"))?,
@@ -187,7 +187,7 @@ impl DevFile {
         self.write(&entries)
     }
 
-    pub(crate) fn remove(&self, url: &str) -> std::io::Result<()> {
+    pub fn remove(&self, url: &str) -> std::io::Result<()> {
         let _g = self.lock.lock().unwrap_or_else(|p| p.into_inner());
         let mut entries = self.read()?;
         if entries.0.remove(url).is_some() {

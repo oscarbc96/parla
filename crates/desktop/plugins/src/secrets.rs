@@ -4,7 +4,7 @@
 //!
 //! - Keychain entries are named by URL `parla://plugin/<id>/<key>`, username
 //!   `parla`, like the store keys' `parla://store/...`, through the backends
-//!   the app shares (`crate::secret_store`).
+//!   the app shares (`app_core::secret_store`).
 //! - The names of a plugin's keys are tracked in a small index entry
 //!   (`parla://plugin/<id>`, a JSON array), so `remove_all` works. At most
 //!   [`MAX_KEYS`] names are kept.
@@ -20,8 +20,8 @@ use domain::SecretText;
 use futures::future::BoxFuture;
 use gpui::App;
 
-use crate::dev_credentials::DevFile;
-use crate::secret_store::{DevFileSecrets, KeychainSecrets, RawError, RawSecrets, SecretBytes};
+use app_core::dev_credentials::DevFile;
+use app_core::secret_store::{DevFileSecrets, KeychainSecrets, RawError, RawSecrets, SecretBytes};
 
 /// Most key names one plugin may have (the index stays small).
 pub const MAX_KEYS: usize = 32;
@@ -87,7 +87,7 @@ fn raw_error(e: RawError, writing: bool) -> String {
     }
 }
 
-/// The shared per-URL backend (`crate::secret_store`), with the plugin
+/// The shared per-URL backend (`app_core::secret_store`), with the plugin
 /// store's error strings.
 struct Raw(Arc<dyn RawSecrets>);
 

@@ -4234,7 +4234,7 @@ impl WorkspaceSession {
             return;
         };
         let plugins = self.settings(cx).plugins.clone();
-        let this = self.this.clone();
+        let this = self.this.clone().into();
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
             .clone();
@@ -4271,7 +4271,7 @@ impl TimelineSource for WorkspaceSession {
             m,
             self.content.as_ref(),
             conversation,
-            self.this.clone(),
+            self.this.clone().into(),
             cx,
         )
     }
@@ -4295,7 +4295,7 @@ impl TimelineSource for WorkspaceSession {
             return;
         };
         let plugins = self.settings(cx).plugins.clone();
-        let this = self.this.clone();
+        let this = self.this.clone().into();
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
             .clone();
@@ -4344,7 +4344,15 @@ impl TimelineSource for WorkspaceSession {
         let plugins = self.settings(cx).plugins.clone();
         let link = self.provider.web_url(&m.id);
         let this = self.this.clone();
-        service.create_issue(&manager, &plugins, m, self.content.as_ref(), link, this, cx);
+        service.create_issue(
+            &manager,
+            &plugins,
+            m,
+            self.content.as_ref(),
+            link,
+            this.into(),
+            cx,
+        );
     }
 
     fn plugin_actions(
