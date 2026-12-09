@@ -25,12 +25,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Only the script and what it reads. The history stays (the script
+          # diffs the base against HEAD) but blobless: trees are enough for names.
           fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            .github/pull_request_template.md
+            scripts/lib.ts
+            scripts/pr-body.ts
+          sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Set up
-        uses: ./.github/actions/setup
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          tools: bun
+          # Same as `bun` in mise.toml (pr-body.test.ts keeps them equal).
+          bun-version: "1.4.4"
       - name: Check the PR body
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
