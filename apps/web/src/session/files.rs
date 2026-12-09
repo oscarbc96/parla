@@ -1,8 +1,9 @@
 //! Files: thumbnails and the viewer's images through the provider, and
 //! downloads handed to the browser.
 //!
-//! Everything here is offered only when the provider has the `files`
-//! capability; without it no cache is installed and a click does nothing new.
+//! File actions are offered only when the provider has the `files` capability.
+//! The image cache is installed for `files` or `custom_emoji` (emoji pictures
+//! load through it too); without either no cache is installed.
 //! A download is fetched through the provider with a size cap (the declared
 //! size is checked first, the cap is enforced on the response too) and kept
 //! nowhere: the bytes go to the [`Downloader`] and are dropped. One download
