@@ -59,7 +59,7 @@ fn fixture(root: &Path) {
              "edited": {"user": "U2", "ts": "1704153900.000000"},
              "reactions": [{"name": "tada", "users": ["U1", "U2"], "count": 2}]},
             {"ts": "1704153850.000400", "user": "U2", "subtype": "channel_join", "text": "joined the channel"},
-            {"ts": "1704153860.000500", "user": "U1", "subtype": "huddle_thread", "text": "ignored"},
+            {"ts": "1704153860.000500", "user": "U1", "subtype": "live_call_thread", "text": "ignored"},
             {"ts": "1704153870.000600", "user": "U3", "text": "see this",
              "files": [{"name": "plan.pdf", "url": "https://files.example.org/plan.pdf"}]},
             {"ts": "garbage", "user": "U1", "text": "bad time"}
@@ -142,7 +142,7 @@ async fn imports_history_and_compares_over_http() {
     assert!(report.contains("users created: 2"), "{report}");
     assert!(report.contains("users matched by email: 1"), "{report}");
     assert!(report.contains("skipped"), "{report}");
-    assert!(report.contains("huddle_thread"), "{report}");
+    assert!(report.contains("live_call_thread"), "{report}");
     drop(report);
 
     let (base, state, stop) = serve(cfg).await;

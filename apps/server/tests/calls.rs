@@ -989,7 +989,7 @@ async fn a_participant_rings_members_into_a_call_that_has_started() {
     .await
     .expect(400);
     // Not a call anyone else can see.
-    let private = channel(&a, "huddle", "private", &[]).await;
+    let private = channel(&a, "live", "private", &[]).await;
     let pc = a.call_start(&private, &json!({})).await.expect(201).json()["call"]["id"]
         .as_str()
         .unwrap()
@@ -1005,7 +1005,7 @@ async fn a_participant_rings_members_into_a_call_that_has_started() {
 #[tokio::test]
 async fn an_invite_can_add_a_person_to_a_channel_but_never_to_a_direct_conversation() {
     let (_srv, a, b, c) = media().await;
-    let private = channel(&a, "huddle", "private", &[&b.user_id]).await;
+    let private = channel(&a, "live", "private", &[&b.user_id]).await;
     let call = a.call_start(&private, &json!({})).await.expect(201).json()["call"]["id"]
         .as_str()
         .unwrap()
@@ -1024,7 +1024,7 @@ async fn an_invite_can_add_a_person_to_a_channel_but_never_to_a_direct_conversat
     );
     // Bob may not add people to a private channel when the policy says no.
     a.set_perm("invite", "admins").await;
-    let d = a.create_channel("huddle2", "private", &[&b.user_id]).await;
+    let d = a.create_channel("live2", "private", &[&b.user_id]).await;
     let call2 = a.call_start(&d.id, &json!({})).await.expect(201).json()["call"]["id"]
         .as_str()
         .unwrap()

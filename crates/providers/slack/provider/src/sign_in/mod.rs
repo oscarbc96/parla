@@ -138,7 +138,7 @@ impl SignIn for SlackSignIn {
         &[
             Capability::Messages,
             Capability::Threads,
-            Capability::Huddles,
+            Capability::LiveCalls,
             Capability::Files,
         ]
     }

@@ -107,7 +107,7 @@ the baselines, and say so in the PR.
 | Composer and media | ComposerExtras, Popovers, CodeSnippets, VideoClip | `composer.rs`, `format_toolbar.rs`, `slash_menu.rs`, `emoji_picker.rs`, `clip.rs`, `files.rs` |
 | Find and organise | QuickSwitcher, Search, Activity, SidebarOrganise, ChannelDetails, ChannelMenus, Profile | `quick_switcher.rs`, `search_panel.rs`, `conversation_menu.rs`, `profile_panel.rs` |
 | Reminders and scheduled | Reminders, Scheduled, InlineEditors | `reminders_view.rs`, `scheduled_view.rs`, `send_later.rs` |
-| Calls | HuddleInChannel, Huddle, CallWindows, ScreenShare (board names) | `live_call_bar.rs`, `call_bar.rs`, `call_card.rs`, `crates/desktop/calls` |
+| Calls | CallInChannel, Huddle, CallWindows, ScreenShare (board names) | `live_call_bar.rs`, `call_bar.rs`, `call_card.rs`, `crates/desktop/calls` |
 | Windows | MultiWindow, PopoutThread, MediaViewer, CodeViewer, About | `apps/desktop/src/popout.rs`, `media.rs`, `about.rs`, `titlebar.rs`, `workspaces.rs` |
 | Plugins | PluginRegistry, PluginInstall, PluginPanel, PluginWindow, GithubPreview | `plugin_install.rs` (PluginInstall); the rest not built yet (spec plugin milestone) |
 | Settings | SettingsAppearance, ThemeEditor, SettingsGeneral ... SettingsAI, SettingsMCP, McpConfirm | `crates/core/settings` (model), `apps/desktop/src/write_confirm_window.rs` |

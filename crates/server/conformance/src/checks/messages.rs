@@ -803,7 +803,7 @@ async fn reject_blocks(c: &Ctx) -> Res {
     let conv = c.channel(0, "channel", &[]).await?;
     for b in [
         json!({"type": "card", "title": "t", "url": "https://example.org"}),
-        json!({"type": "call", "call_id": "x", "kind": "huddle"}),
+        json!({"type": "call", "call_id": "x", "kind": "live"}),
     ] {
         let r = c
             .post_body(0, &conv, json!({"content": {"blocks": [b.clone()]}}))

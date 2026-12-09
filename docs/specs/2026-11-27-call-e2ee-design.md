@@ -7,7 +7,7 @@
   this one wins once approved, and S§8.6 keeps a pointer here.
 - Wire protocol: `docs/providers/native/protocol.md` ("P"). The routes and
   frames of §6 go into P§9.5 as a new §9.5.3 when they are built.
-- Client spec: `docs/specs/2026-11-12-design.md` ("C"), C§6.6 (huddles)
+- Client spec: `docs/specs/2026-11-12-design.md` ("C"), C§6.6 (live calls)
   and C§9 (budgets).
 
 ## 1. Intent
