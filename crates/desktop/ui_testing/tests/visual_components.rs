@@ -513,6 +513,7 @@ plain_tests!(
     timeline_unread_divider,
     timeline_markup,
     timeline_bot_alert,
+    timeline_system_line,
     timeline_states,
     timeline_selected,
     plugin_link_previews,

@@ -77,7 +77,7 @@ fn kind_from_int(i: i64) -> ConversationKind {
 
 const MSG_COLS: &str = "conversation_id, ts, thread_ts, broadcast, author, text, plain, \
     mentions, files, reactions, reply_count, latest_reply, reply_users, edited_ts, \
-    client_msg_id, ext";
+    client_msg_id, ext, notice";
 
 /// [`MSG_COLS`] qualified with a table alias, for joins where a bare column
 /// name is ambiguous.
@@ -182,6 +182,7 @@ pub(crate) fn message_from_row(r: &Row, codec: &Codec) -> Result<Message, StoreE
         broadcast: r.get::<_, i64>(3).map_err(db)? != 0,
         pinned: false,
         saved: false,
+        notice: r.get::<_, i64>(16).map_err(db)? != 0,
     })
 }
 
@@ -210,8 +211,8 @@ fn upsert_message(
         .prepare_cached(
             "INSERT INTO messages (conversation_id, ts, ts_key, thread_ts, broadcast, author, \
              text, plain, mentions, files, reactions, reply_count, latest_reply, reply_users, \
-             edited_ts, client_msg_id, ext) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17) \
+             edited_ts, client_msg_id, ext, notice) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18) \
              ON CONFLICT (conversation_id, ts) DO UPDATE SET \
              thread_ts = excluded.thread_ts, broadcast = excluded.broadcast, \
              author = excluded.author, text = excluded.text, plain = excluded.plain, \
@@ -220,7 +221,7 @@ fn upsert_message(
              latest_reply = excluded.latest_reply, reply_users = excluded.reply_users, \
              edited_ts = excluded.edited_ts, \
              client_msg_id = COALESCE(excluded.client_msg_id, client_msg_id), \
-             ext = excluded.ext",
+             ext = excluded.ext, notice = excluded.notice",
         )
         .map_err(db)?;
     st.execute(params![
@@ -241,6 +242,7 @@ fn upsert_message(
         ts_opt(&m.edited),
         m.client_msg_id.as_ref().map(|c| &*c.0),
         store::rows::encode_ext(codec, ExtKind::Message, &m.ext),
+        m.notice,
     ])
     .map_err(db)?;
     Ok(())

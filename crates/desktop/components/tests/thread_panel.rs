@@ -125,6 +125,10 @@ fn new_src(caps: Capabilities) -> Src {
 }
 
 fn new_src_with(caps: Capabilities, failed_reply: bool) -> Src {
+    new_src_full(caps, failed_reply, false)
+}
+
+fn new_src_full(caps: Capabilities, failed_reply: bool, notice_reply: bool) -> Src {
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.members.insert(uid("u2"), member("u2", "Bob"));
     state.members.insert(uid("u3"), member("u3", "Cy"));
@@ -146,6 +150,10 @@ fn new_src_with(caps: Capabilities, failed_reply: bool) -> Src {
     reduce(&mut state, Input::OpenThread(root_id()));
     let mut r1 = msg("C1", "1100.000001", "first reply");
     r1.thread_root = Some(root.id.ts.clone());
+    if notice_reply {
+        r1.author = None;
+        r1.notice = true;
+    }
     let mut r2 = msg("C1", "1200.000001", "second reply");
     r2.thread_root = Some(root.id.ts.clone());
     r2.author = Some(uid("u3"));
@@ -332,6 +340,25 @@ fn panel_lists_root_and_replies(cx: &mut TestAppContext) {
     let rows = view.read_with(vcx, |p, cx| p.texts(cx));
     assert_eq!(rows, ["the root", "first reply", "second reply"]);
     assert_eq!(src.read_with(vcx, |s, _| s.opened.clone()), vec![root_id()]);
+}
+
+/// A provider notice in a thread has no header and reads muted, as in the
+/// timeline; an ordinary reply carries neither.
+#[gpui::test]
+fn a_notice_reply_is_headerless_and_muted(cx: &mut TestAppContext) {
+    init(cx);
+    let s = new_src_full(threads_caps(), false, true);
+    let src = cx.new(|_| s);
+    let (_view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-notice").is_some());
+}
+
+#[gpui::test]
+fn ordinary_replies_are_not_muted(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = panel(cx);
+    assert!(vcx.debug_bounds("message-notice").is_none());
 }
 
 #[gpui::test]

@@ -421,7 +421,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         // not loaded yet.
         let divider_count =
             (is_root && !replies.is_empty()).then(|| (m.reply_count as usize).max(replies.len()));
-        let grouped = ix > 1 && at(ix - 1).is_some_and(|p| continues(p, m));
+        let grouped = crate::message_row::headerless(m)
+            || (ix > 1 && at(ix - 1).is_some_and(|p| continues(p, m)));
         let l = cx.localizer();
         let author = author_name(
             m.author.as_ref().and_then(|u| ThreadSource::member(s, u)),
@@ -447,8 +448,14 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         // not reach the colours the rich text sets itself; fade them over the
         // panel's editor ground (main's group opacity, one paint each).
         let queued = TimelineSource::offline(s);
+        // A notice reads quieter than a person's reply, as in the timeline.
+        let notice = crate::message_row::headerless(m);
+        let mut base_colors = RichColors::from_theme(&theme);
+        if notice {
+            base_colors.text = base_colors.muted;
+        }
         let colors = crate::message_row::rich_colors(
-            RichColors::from_theme(&theme),
+            base_colors,
             &m.state,
             queued,
             theme.colors().editor_background,
@@ -461,7 +468,19 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.suffix = edited_mark.as_deref();
         rcx.code = Some(&code);
         let row = MessageRow {
-            rich: Some(render_rich_text(&rich, &rcx)),
+            rich: Some({
+                let el = render_rich_text(&rich, &rcx);
+                if notice {
+                    // Plain runs inherit the text colour: set it here too.
+                    div()
+                        .debug_selector(|| "message-notice".into())
+                        .text_color(theme.colors().text_muted)
+                        .child(el)
+                        .into_any_element()
+                } else {
+                    el
+                }
+            }),
             author,
             status: None,
             is_bot: m

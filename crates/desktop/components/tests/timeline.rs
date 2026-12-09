@@ -39,6 +39,60 @@ fn grouping_rules() {
     assert!(group_flags(&[]).is_empty());
 }
 
+/// A provider notice (such as "Alice started a call") has no header and no
+/// avatar: it never reads as "Unknown". The message after it starts its own
+/// group.
+#[test]
+fn notices_are_headerless() {
+    let mut notice = m("1010.000001", "u1");
+    notice.author = None;
+    notice.notice = true;
+    let msgs = vec![m("1000.000001", "u1"), notice, m("1020.000001", "u1")];
+    assert_eq!(group_flags(&msgs), [false, true, false]);
+    assert!(components::headerless(&msgs[1]));
+    assert!(!components::headerless(&msgs[0]));
+}
+
+/// An imported notice can keep its person as author ("Ana joined the
+/// channel"); Ana's next message still shows her header instead of grouping
+/// under the muted line.
+#[test]
+fn a_message_after_an_authored_notice_shows_its_header() {
+    let mut notice = m("1000.000001", "u1");
+    notice.notice = true;
+    let msgs = vec![notice, m("1010.000001", "u1")];
+    assert_eq!(group_flags(&msgs), [true, false]);
+}
+
+/// An authorless message that is not a notice (a webhook post) keeps its
+/// header and does not group under the previous person.
+#[test]
+fn authorless_non_notices_keep_their_header() {
+    let mut hook = m("1010.000001", "u1");
+    hook.author = None;
+    let msgs = vec![m("1000.000001", "u1"), hook];
+    assert_eq!(group_flags(&msgs), [false, false]);
+    assert!(!components::headerless(&msgs[1]));
+}
+
+/// A notice shows no author, so its row is named by its text.
+#[test]
+fn a_notice_row_is_named_by_its_text() {
+    let author = gpui::SharedString::from("Ana");
+    let mut notice = m("1010.000001", "u1");
+    notice.author = None;
+    notice.notice = true;
+    notice.plain = "Ana started a call".into();
+    assert_eq!(
+        components::row_name(&notice, &author).as_ref(),
+        "Ana started a call"
+    );
+    assert_eq!(
+        components::row_name(&m("1000.000001", "u1"), &author).as_ref(),
+        "Ana"
+    );
+}
+
 /// A pending row sits below a confirmed one that the server stamped later:
 /// it joins that group (same author) instead of showing a header that
 /// vanishes once it is confirmed. A confirmed row never groups backwards.

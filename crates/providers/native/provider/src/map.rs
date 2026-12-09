@@ -677,6 +677,7 @@ pub fn message(m: p::Message) -> Message {
     out.broadcast = m.broadcast;
     out.pinned = m.pinned;
     out.saved = m.saved;
+    out.notice = m.kind == p::MessageKind::System;
     out.latest_reply = m.latest_reply.map(ts_from_micros);
     out.reply_users = m.reply_users.iter().map(|u| uid(u)).collect();
     out.reactions = m.reactions.iter().map(reaction).collect();
@@ -1480,5 +1481,25 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    fn wire_message(kind: &str, author: Option<&str>) -> p::Message {
+        let mut v = serde_json::json!({
+            "conversation": "c1", "ts": 1_763_640_200_000_001u64, "text": "Ana started a call",
+            "kind": kind,
+        });
+        if let Some(a) = author {
+            v["author"] = serde_json::json!(a);
+        }
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn system_messages_are_notices_and_others_are_not() {
+        let sys = message(wire_message("system", None));
+        assert!(sys.notice);
+        assert!(sys.author.is_none());
+        assert!(!message(wire_message("webhook", None)).notice);
+        assert!(!message(wire_message("user", Some("u1"))).notice);
     }
 }

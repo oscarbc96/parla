@@ -121,6 +121,7 @@ pub fn encode(
         .num("tk", ts_key(&m.id.ts))
         .opt_str("tt", m.thread_root.as_ref().map(ts_text).as_deref())
         .flag("bc", m.broadcast)
+        .flag("nt", m.notice)
         .opt_str("au", m.author.as_ref().map(|a| &*a.0))
         .str("tx", &m.text)
         .str("pl", &m.plain)
@@ -205,5 +206,6 @@ pub fn decode(v: &JsValue, codec: &Codec) -> Result<Message, StoreError> {
         broadcast: r.flag("bc"),
         pinned: false,
         saved: false,
+        notice: r.flag("nt"),
     })
 }

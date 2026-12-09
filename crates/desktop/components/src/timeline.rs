@@ -2959,7 +2959,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let Some(m) = msgs.get(ix) else {
             return div().into_any_element();
         };
-        let grouped = ix > 0 && continues(&msgs[ix - 1], m);
+        let grouped = crate::message_row::headerless(m) || (ix > 0 && continues(&msgs[ix - 1], m));
         let total = msgs.len();
         let author_member = m.author.as_ref().and_then(|u| session.member(u));
         let author = author_name(author_member, &l);
@@ -2986,8 +2986,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // ground instead (main's group opacity, one paint each).
         let queued = session.offline();
         let strength = crate::message_row::row_opacity(&m.state, queued);
+        // A notice reads quieter than a person's message.
+        let system_line = crate::message_row::headerless(m);
+        let mut base_colors = RichColors::from_theme(&theme);
+        if system_line {
+            base_colors.text = base_colors.muted;
+        }
         let colors = crate::message_row::rich_colors(
-            RichColors::from_theme(&theme),
+            base_colors,
             &m.state,
             queued,
             theme.colors().background,
@@ -3071,14 +3077,26 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         });
         let time: SharedString = format_time(&m.id.ts, self.clock, &self.tz, &l).into();
         // The accessible name and description share the row's strings (no copy).
-        let (a11y_name, a11y_time) = (author.clone(), time.clone());
+        let (a11y_name, a11y_time) = (crate::message_row::row_name(m, &author), time.clone());
         let inline = self
             .inline
             .as_ref()
             .filter(|_| self.editing.as_ref() == Some(&m.id))
             .map(|(e, _)| e.clone().into_any_element());
         let row = MessageRow {
-            rich: Some(inline.unwrap_or_else(|| render_rich_text(&rich, &rcx))),
+            rich: Some(inline.unwrap_or_else(|| {
+                let el = render_rich_text(&rich, &rcx);
+                if system_line {
+                    // Plain runs inherit the text colour: set it here too.
+                    div()
+                        .debug_selector(|| "message-notice".into())
+                        .text_color(theme.colors().text_muted)
+                        .child(el)
+                        .into_any_element()
+                } else {
+                    el
+                }
+            })),
             author,
             status,
             is_bot,

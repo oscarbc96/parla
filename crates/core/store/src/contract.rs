@@ -35,6 +35,7 @@ macro_rules! contract_cases {
         thread_returns_root_then_replies_ascending,
         thread_ignores_unrelated_messages_and_keeps_limit,
         replace_message_updates_in_place,
+        notice_flag_round_trips_and_defaults_false,
         replace_without_client_msg_id_keeps_the_stored_one,
         reactions_replace_whole_set,
         thread_summary_updates_root,
@@ -226,6 +227,26 @@ pub async fn channel_window_hides_unbroadcast_replies(s: &dyn Store) {
     .await;
     let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
     assert_eq!(tss(&got), ["4.000000", "3.000000", "1.000000"]);
+}
+
+/// A provider notice keeps its flag through the store; a plain message reads
+/// back as not a notice.
+pub async fn notice_flag_round_trips_and_defaults_false(s: &dyn Store) {
+    let w = ws("a");
+    let mut note = msg("C1", "1.000000", "Ana started a call");
+    note.author = None;
+    note.notice = true;
+    put(s, &w, "C1", vec![note, msg("C1", "2.000000", "hi")]).await;
+    let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
+    assert_eq!(tss(&got), ["2.000000", "1.000000"]);
+    assert!(!got[0].notice);
+    assert!(got[1].notice);
+    let one = s
+        .message(&w, &cid("C1"), &ts("1.000000"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(one.notice);
 }
 
 pub async fn thread_returns_root_then_replies_ascending(s: &dyn Store) {
