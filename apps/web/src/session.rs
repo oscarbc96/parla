@@ -332,7 +332,8 @@ impl WebSession {
         };
         // Queued before the bootstrap: the cache paints first when it can.
         this.load_cache(cx);
-        if this.caps.files {
+        // Thumbnails and custom emoji pictures both load through this cache.
+        if this.caps.files || this.caps.custom_emoji {
             files::install_cache(&this.provider, &this.provider.workspace().clone(), cx);
         }
         // Behind nothing: what the store holds is where each catch-up starts.

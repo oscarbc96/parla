@@ -10,6 +10,7 @@ mod callback;
 mod catch_up;
 mod device_store;
 mod emoji;
+mod emoji_images;
 mod files;
 mod gate_store;
 mod jump;
