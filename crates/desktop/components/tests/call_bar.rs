@@ -66,7 +66,7 @@ fn connecting_until_live(cx: &mut TestAppContext) {
     assert_eq!(v.status, "Connecting...");
     b.update(vcx, |b, cx| b.set_model(model(), cx));
     let v = vcx.update(|_, cx| b.read(cx).layout(cx));
-    assert_eq!(v.status, "3 in the huddle");
+    assert_eq!(v.status, "3 in the call");
 }
 
 #[gpui::test]
@@ -192,7 +192,7 @@ fn people_show_as_avatars_and_the_speaker_is_named(cx: &mut TestAppContext) {
     b.update(vcx, |b, cx| b.set_model(m, cx));
     assert_eq!(
         vcx.update(|_, cx| b.read(cx).layout(cx)).status,
-        "3 in the huddle"
+        "3 in the call"
     );
 }
 
@@ -577,7 +577,7 @@ fn the_title_says_whose_live_call_it_is(cx: &mut TestAppContext) {
     let (b, vcx) = bar(cx, model());
     assert_eq!(
         vcx.update(|_, cx| b.read(cx).layout(cx)).title,
-        "#general huddle"
+        "#general call"
     );
     let mut m = model();
     m.title = "Bob Reyes".into();
@@ -585,12 +585,12 @@ fn the_title_says_whose_live_call_it_is(cx: &mut TestAppContext) {
     b.update(vcx, |b, cx| b.set_model(m, cx));
     assert_eq!(
         vcx.update(|_, cx| b.read(cx).layout(cx)).title,
-        "Huddle with Bob Reyes"
+        "Call with Bob Reyes"
     );
     let mut m = model();
     m.title = "".into();
     b.update(vcx, |b, cx| b.set_model(m, cx));
-    assert_eq!(vcx.update(|_, cx| b.read(cx).layout(cx)).title, "Huddle");
+    assert_eq!(vcx.update(|_, cx| b.read(cx).layout(cx)).title, "Call");
 }
 
 #[gpui::test]
@@ -856,7 +856,7 @@ fn the_call_windows_header_counts_who_is_in_the_live_call(cx: &mut TestAppContex
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("call-window-people").is_some());
     let label = vcx.update(|_, cx| components::call_window_people_label(4, cx));
-    assert_eq!(label, "4 in the huddle");
+    assert_eq!(label, "4 in the call");
     h.update(vcx, |h, cx| {
         h.0 = 0;
         cx.notify()
@@ -932,10 +932,7 @@ fn header_says_start_without_live_call(cx: &mut TestAppContext) {
     let (b, vcx) = cx.add_window_view(move |_, cx| LiveCallBar::new(s2, cid("C1"), cx));
     let a = vcx.update(|_, cx| b.read(cx).action(cx));
     assert_eq!(a, Some(LiveCallAction::Start));
-    assert_eq!(
-        a.map(|a| a.label(&common::en())),
-        Some("Start huddle".into())
-    );
+    assert_eq!(a.map(|a| a.label(&common::en())), Some("Start call".into()));
     b.update(vcx, |b, cx| b.start(cx));
     s.read_with(vcx, |s, _| assert_eq!(s.joined, [cid("C1")]));
     // Without the capability nothing is offered.
@@ -983,7 +980,7 @@ fn the_mini_window_shows_the_speaker_and_emits_the_bars_events(cx: &mut TestAppC
     assert!(l.face.speaking);
     assert_eq!(l.mute, Some(("Mute".to_string(), false)));
     assert_eq!(l.camera, Some(("Start video".to_string(), false)));
-    assert_eq!(l.title, "#general huddle");
+    assert_eq!(l.title, "#general call");
 
     let events = Arc::new(std::sync::Mutex::new(Vec::new()));
     let e = events.clone();

@@ -12,7 +12,7 @@ Parla makes network requests only for features you use:
 - **Provider endpoints and file hosts.** Parla talks to the provider's own
   endpoints and file hosts with your session to sign you in, load and send
   messages, files and related data. The call window loads on the provider's
-  domains when you join a call or huddle.
+  domains when you join a call.
 - **Update check.** Parla can check GitHub Releases for a newer version at most
   once a day and when you choose "Check for updates". You can turn automatic
   checks off with `updates.check = false`. The check is a `GET` request to

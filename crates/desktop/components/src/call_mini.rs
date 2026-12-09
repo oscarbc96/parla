@@ -33,7 +33,7 @@ pub struct MiniFace {
 /// The mini window's content, for painting and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallMiniLayout {
-    /// The call's title ("#general huddle").
+    /// The call's title ("#general call").
     pub title: String,
     pub face: MiniFace,
     /// Mute's label and state; `None` without a mute control.
@@ -459,7 +459,7 @@ pub fn call_window_tools(
         .child(toggle)
 }
 
-/// "4 in the huddle": how many people the call reports, for the call
+/// "4 in the call": how many people the call reports, for the call
 /// window's header.
 pub fn call_window_people_label(count: u32, cx: &App) -> String {
     let l = i18n::Translate::localizer(cx);
@@ -474,7 +474,7 @@ pub fn call_window_wide(window: &Window) -> bool {
     window.viewport_size().width >= metrics::LAYOUT_CALL_WINDOW_WIDTH
 }
 
-/// The call window's people count (board LiveCall header, "4 in huddle"),
+/// The call window's people count (board LiveCall header, "4 in call"),
 /// shown left of the header's tools; `None` until the call reports anyone.
 pub fn call_window_people(count: u32, cx: &App) -> Option<gpui::Div> {
     (count > 0).then(|| {

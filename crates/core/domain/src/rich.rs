@@ -302,7 +302,7 @@ fn block_plain(b: &Block, out: &mut Vec<String>) {
             }
         }
         Block::Call(c) => out.push(match &c.kind {
-            CallKind::Live => "Huddle".to_string(),
+            CallKind::Live => "Call".to_string(),
             CallKind::External { provider } => format!("Call: {provider}"),
         }),
         Block::Unsupported { fallback } => out.push(fallback.to_string()),

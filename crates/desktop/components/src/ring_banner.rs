@@ -1,5 +1,5 @@
 //! The incoming-live call banner: who is calling (their avatar ringed in the
-//! presence colour), a "Huddle · ringing" line, a round Decline button and
+//! presence colour), a "Call · ringing" line, a round Decline button and
 //! Join. Pure view; the shell owns the ring and decides when it is shown.
 
 use gpui::{App, ClickEvent, IntoElement, Pixels, SharedString, Window, div, prelude::*};

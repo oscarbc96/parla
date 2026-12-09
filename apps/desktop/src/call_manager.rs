@@ -1474,7 +1474,7 @@ impl CallManager {
 
     /// The conversation's name for the call bar.
     /// When the call's live_call started (the bar's elapsed time) and whether
-    /// it is a channel's ("#general huddle"), from the workspace's state.
+    /// it is a channel's ("#general call"), from the workspace's state.
     fn live_call_meta(&self, key: &CallKey, cx: &App) -> (Option<i64>, bool) {
         let Some(s) = cx
             .try_global::<Notifications>()
@@ -2373,7 +2373,7 @@ fn video_control(v: Video, kind: VideoKind, cap: MediaCapability, cx: &App) -> V
 }
 
 /// The call window title: the provider's conversation name in the app's
-/// "Huddle in {name}" (or plain "Huddle" when it has no name).
+/// "Call in {name}" (or plain "Call" when it has no name).
 fn window_title(cx: &App, name: &str) -> String {
     if cx.try_global::<i18n::gpui::I18n>().is_none() {
         return name.to_string();

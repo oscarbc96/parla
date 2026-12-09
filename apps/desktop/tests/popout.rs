@@ -1227,7 +1227,7 @@ fn tiny_png() -> Vec<u8> {
     out
 }
 
-/// Where no live call runs, no "Start huddle" row sits above the timeline: the
+/// Where no live call runs, no "Start call" row sits above the timeline: the
 /// main window starts one from the header's LiveCall button, and a pop-out (which
 /// has no conversation header) from the LiveCall button in its top strip.
 #[gpui::test]

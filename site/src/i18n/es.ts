@@ -58,9 +58,9 @@ export const es: Ui = {
         linkText: "Ajustes y mapa de teclas",
       },
       {
-        title: "Huddles",
-        text: "Los huddles activos aparecen en la barra lateral y en una barra de llamada. Un huddle entrante suena y se puede aceptar o rechazar.",
-        linkText: "Huddles en el chat",
+        title: "Llamadas en directo",
+        text: "Las llamadas activas aparecen en la barra lateral y en una barra de llamada. Una llamada entrante suena y se puede aceptar o rechazar.",
+        linkText: "Llamadas en el chat",
       },
       {
         title: "Archivos y vistas previas",
@@ -132,9 +132,9 @@ export const es: Ui = {
       },
       {
         shot: "live-call",
-        title: "Huddles en directo de un vistazo",
+        title: "Llamadas en directo de un vistazo",
         text: "Un punto verde en la barra lateral, una barra con quién participa y un botón Unirse, y tarjetas en la conversación.",
-        alt: "Una conversación con un huddle en curso: un punto verde en la barra lateral, una barra con las personas que participan y un botón Unirse, y tarjetas de huddle en la conversación.",
+        alt: "Una conversación con una llamada en curso: un punto verde en la barra lateral, una barra con las personas que participan y un botón Unirse, y tarjetas de llamada en la conversación.",
       },
     ],
     connectLabel: "Cómo se conecta",

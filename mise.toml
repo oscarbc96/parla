@@ -108,7 +108,7 @@ description = "Run timing-sensitive tests (best on an idle machine)"
 run = "cargo nextest run --workspace --profile perf --run-ignored ignored-only"
 
 [tasks."perf:call-native"]
-description = "Native huddle budget with real audio, opt-in via PARLA_PERF_NATIVE_CALL=1"
+description = "Native call budget with real audio, opt-in via PARLA_PERF_NATIVE_CALL=1"
 run = "cargo run -q --release -p parla --features fixture --example perf_call_native"
 
 [tasks."perf:check"]

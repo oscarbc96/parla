@@ -32,7 +32,7 @@ action-workspace-pop-out-thread = Obre el fil en una finestra nova
 action-workspace-new-window = Finestra nova
 message-edit-failed = No s'ha pogut editar el missatge. S'ha deixat tal com estava.
 message-delete-failed = No s'ha pogut eliminar el missatge. Encara hi és.
-live-call-open-in = Obre aquest huddle a { $provider }
+live-call-open-in = Obre aquesta trucada a { $provider }
 call-fallback-browser = No s'ha pogut obrir la finestra de la trucada; s'ha obert al navegador
 call-fallback-app = No s'ha pogut obrir la finestra de la trucada; s'ha obert a l'app del proveïdor
 call-native-fallback-browser = No s'ha pogut unir amb àudio natiu; s'ha obert al navegador
@@ -43,11 +43,11 @@ call-native-no-speaker = L'altaveu no està disponible; revisa la sortida d'àud
 call-person-unknown = Algú
 call-native-failed = La trucada ha acabat inesperadament
 call-helper-crashed = La finestra de la trucada s'ha tancat inesperadament
-call-switch-title = Vols sortir del huddle actual i unir-te a aquest?
+call-switch-title = Vols sortir de la trucada actual i unir-te a aquesta?
 call-switch-leave = Surt i uneix-me
 call-switch-stay = Queda't
-call-window-title = Huddle a { $name }
-call-window-title-empty = Huddle
+call-window-title = Trucada a { $name }
+call-window-title-empty = Trucada
 call-window-empty = Ningú no té la càmera activada
 call-video-you = Tu
 call-video-unavailable = No s'ha pogut activar la càmera
@@ -55,18 +55,18 @@ call-screen-unavailable = No s'ha pogut compartir la pantalla
 call-video-permission = Parla no pot fer servir la càmera: permet-ho a Configuració del Sistema, Privadesa i seguretat, Càmera
 call-screen-permission = Parla no pot gravar la pantalla: permet-ho a Configuració del Sistema, Privadesa i seguretat, Gravació de pantalla, i reinicia Parla
 action-call-toggle-mute = Silencia o activa el micròfon
-action-call-leave = Surt del huddle
+action-call-leave = Surt de la trucada
 action-call-show-window = Mostra la finestra de la trucada
 action-call-toggle-video-window = Mostra o amaga la finestra de la trucada
 action-call-toggle-keep-on-top = Mantén o no la finestra de la trucada en primer pla
 action-call-show-mini-window = Mostra la finestra mini de la trucada
 
 ## Trucades
-ring-title = { $caller } et truca a un huddle
-ring-body = Huddle entrant
+ring-title = { $caller } et truca
+ring-body = Trucada entrant
 ring-join = Uneix-te
 ring-decline = Rebutja
-ring-missed-title = Huddle perdut de { $caller }
+ring-missed-title = Trucada perduda de { $caller }
 
 ## Icona de la barra de menús
 tray-open = Obre Parla

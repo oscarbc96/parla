@@ -27,7 +27,7 @@ pub enum CallAction {
 /// A call card resolved against the session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CallNode {
-    /// "Huddle in #general", "Huddle ended", or a third-party call's title.
+    /// "Call in #general", "Call ended", or a third-party call's title.
     pub heading: String,
     /// The uppercase "LIVE" pill beside a live call's heading.
     pub pill: Option<String>,
@@ -74,8 +74,8 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                     .as_ref()
                     .is_some_and(|c| cx.source.has_live_call(c));
             let (heading, line) = if live {
-                // "Huddle in #name" for a channel; a direct message's live call
-                // is just "Huddle" (the conversation says who).
+                // "Call in #name" for a channel; a direct message's live call
+                // is just "Call" (the conversation says who).
                 let channel = conversation
                     .as_ref()
                     .and_then(|c| cx.source.conversation(c))
@@ -156,7 +156,7 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
 }
 
 /// The uppercase live pill (a dot and the text on the soft success ground):
-/// a live call card's "LIVE" and the header's "HUDDLE LIVE".
+/// a live call card's "LIVE" and the header's "LIVE CALL".
 pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
     div()
         .flex()

@@ -1,7 +1,7 @@
 ## Workspace rail
 rail-add-workspace = Add workspace
 rail-settings = Settings
-rail-live-call = Huddle in progress in { $place }
+rail-live-call = Call in progress in { $place }
 rail-self = Your profile: { $name }
 
 ## Quick switcher

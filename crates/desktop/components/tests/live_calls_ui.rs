@@ -156,7 +156,7 @@ fn bar_hides_join_when_self_in(cx: &mut TestAppContext) {
     assert!(!v.can_join);
     assert_eq!(
         v.note.as_deref(),
-        Some("You are in this huddle on another device")
+        Some("You are in this call on another device")
     );
     // A join the user cannot make does nothing.
     bar.update(vcx, |b, cx| b.join(cx));
@@ -356,8 +356,8 @@ fn live_and_ended_live_call_cards() {
     let Node::Call(c) = &live[0] else {
         panic!("{:?}", live[0])
     };
-    // The board's live card: "Huddle in #general", a LIVE pill, who is here.
-    assert_eq!(c.heading, "Huddle in #general");
+    // The board's live card: "Call in #general", a LIVE pill, who is here.
+    assert_eq!(c.heading, "Call in #general");
     assert_eq!(c.pill.as_deref(), Some("LIVE"));
     assert_eq!(c.detail, "2 here");
     assert!(c.live_call && c.live);
@@ -367,10 +367,10 @@ fn live_and_ended_live_call_cards() {
     assert_eq!(label, "Join");
     assert_eq!(action, CallAction::JoinLiveCall(cid("C1")));
 
-    // Ended: "Huddle ended", how long it lasted and how many joined, no Join.
+    // Ended: "Call ended", how long it lasted and how many joined, no Join.
     let ended = nodes(&tl(false), card(CallKind::Live, Some(NOW - 600 + 15 * 60)));
     let Node::Call(c) = &ended[0] else { panic!() };
-    assert_eq!(c.heading, "Huddle ended");
+    assert_eq!(c.heading, "Call ended");
     assert_eq!(c.pill, None);
     assert_eq!(c.detail, "Lasted 15 min \u{b7} 2 people joined");
     assert!(c.join.is_none());
@@ -379,7 +379,7 @@ fn live_and_ended_live_call_cards() {
     // no claim that it is live.
     let stale = nodes(&tl(false), card(CallKind::Live, None));
     let Node::Call(c) = &stale[0] else { panic!() };
-    assert_eq!(c.heading, "Huddle ended");
+    assert_eq!(c.heading, "Call ended");
     assert_eq!(c.detail, "2 people joined");
     assert_eq!(c.pill, None);
     assert!(c.join.is_none());
@@ -403,7 +403,7 @@ fn a_direct_message_live_call_card_is_just_live_call() {
     s.state.conversations.clear();
     let n = nodes(&s, card(CallKind::Live, None));
     let Node::Call(c) = &n[0] else { panic!() };
-    assert_eq!(c.heading, "Huddle");
+    assert_eq!(c.heading, "Call");
 }
 
 #[test]

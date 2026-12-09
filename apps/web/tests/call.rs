@@ -378,7 +378,7 @@ fn without_a_port_nothing_of_a_call_is_drawn_or_armed(cx: &mut TestAppContext) {
     rig.session.read_with(cx, |s, _| {
         assert_eq!(s.call_state(), CallState::Idle);
         assert!(!s.ring_timer_armed());
-        // The header's "HUDDLE LIVE" pill still reads the live call, as on main.
+        // The header's "LIVE CALL" pill still reads the live call, as on main.
         assert!(s.state().live_calls.contains_key(&cid("c1")));
         assert!(s.state().ring.is_none());
     });

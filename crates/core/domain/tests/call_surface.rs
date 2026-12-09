@@ -7,7 +7,7 @@ use futures::executor::block_on;
 fn surface(secret: &str) -> CallSurface {
     CallSurface {
         url: Arc::from("https://app.example.test/live-call/c1"),
-        title: Arc::from("Huddle in #design"),
+        title: Arc::from("Call in #design"),
         cookies: vec![SurfaceCookie {
             name: Arc::from("session"),
             value: SecretText::new(secret),
@@ -63,7 +63,7 @@ fn fake_scripts_surface_and_logs_calls() {
     let a = block_on(f.call_surface(&cid("c1"))).unwrap();
     let b = block_on(f.call_surface(&cid("c2"))).unwrap();
     assert_eq!(a.cookies[0].value.expose(), "v4lue");
-    assert_eq!(b.title.as_ref(), "Huddle in #design");
+    assert_eq!(b.title.as_ref(), "Call in #design");
     block_on(f.leave_live_call(&cid("c1"))).unwrap();
     assert_eq!(
         f.calls(),

@@ -32,7 +32,7 @@ action-workspace-pop-out-thread = Open thread in new window
 action-workspace-new-window = New window
 message-edit-failed = Could not edit the message. It was left as it was.
 message-delete-failed = Could not delete the message. It is still there.
-live-call-open-in = Open this huddle in { $provider }
+live-call-open-in = Open this call in { $provider }
 call-fallback-browser = Couldn't open the call window; opened in your browser
 call-fallback-app = Couldn't open the call window; opened in the provider's app
 call-native-fallback-browser = Couldn't join with native audio; opened in your browser
@@ -43,11 +43,11 @@ call-native-no-speaker = The speaker is unavailable; check your audio output
 call-person-unknown = Someone
 call-native-failed = The call ended unexpectedly
 call-helper-crashed = The call window closed unexpectedly
-call-switch-title = Leave the current huddle and join this one?
+call-switch-title = Leave the current call and join this one?
 call-switch-leave = Leave and join
 call-switch-stay = Stay
-call-window-title = Huddle in { $name }
-call-window-title-empty = Huddle
+call-window-title = Call in { $name }
+call-window-title-empty = Call
 call-window-empty = Nobody has their camera on
 call-video-you = You
 call-video-unavailable = The camera could not be turned on
@@ -55,7 +55,7 @@ call-screen-unavailable = The screen could not be shared
 call-video-permission = Parla may not use the camera: allow it in System Settings, Privacy & Security, Camera
 call-screen-permission = Parla may not record the screen: allow it in System Settings, Privacy & Security, Screen Recording, then restart Parla
 action-call-toggle-mute = Toggle microphone mute
-action-call-leave = Leave the huddle
+action-call-leave = Leave the call
 action-call-show-window = Show the call window
 action-call-toggle-video-window = Show or hide the call window
 action-call-toggle-keep-on-top = Turn Keep on top for the call window on or off
@@ -63,10 +63,10 @@ action-call-show-mini-window = Show the mini call window
 
 ## Ringing
 ring-title = { $caller } is huddling with you
-ring-body = Incoming huddle
+ring-body = Incoming call
 ring-join = Join
 ring-decline = Decline
-ring-missed-title = Missed huddle from { $caller }
+ring-missed-title = Missed call from { $caller }
 
 ## Menu-bar icon
 tray-open = Open Parla

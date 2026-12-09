@@ -834,8 +834,8 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("header-more").is_none());
 }
 
-/// A live call in the conversation shows the "HUDDLE LIVE" pill, and its
-/// Join is the success filled "Join huddle"; without a live call neither shows.
+/// A live call in the conversation shows the "LIVE CALL" pill, and its
+/// Join is the success filled "Join call"; without a live call neither shows.
 #[gpui::test]
 fn header_shows_the_live_call_pill_and_join_live_call(cx: &mut TestAppContext) {
     use std::cell::RefCell;

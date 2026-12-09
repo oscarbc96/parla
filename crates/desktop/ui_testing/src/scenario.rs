@@ -640,7 +640,7 @@ fn live_call_awareness(name: &'static str, self_in: bool) -> Scenario {
         call_message(
             &at(T0 + 60, 1),
             "u2",
-            "Huddle",
+            "Call",
             domain::CallCard {
                 kind: domain::CallKind::Live,
                 title: None,
@@ -670,7 +670,7 @@ fn live_call_awareness(name: &'static str, self_in: bool) -> Scenario {
         call_message(
             &at(T0 + 180, 1),
             "u2",
-            "Huddle",
+            "Call",
             domain::CallCard {
                 kind: domain::CallKind::Live,
                 title: None,
