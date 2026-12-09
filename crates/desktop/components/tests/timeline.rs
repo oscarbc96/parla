@@ -53,6 +53,17 @@ fn notices_are_headerless() {
     assert!(!components::headerless(&msgs[0]));
 }
 
+/// An imported notice can keep its person as author ("Ana joined the
+/// channel"); Ana's next message still shows her header instead of grouping
+/// under the muted line.
+#[test]
+fn a_message_after_an_authored_notice_shows_its_header() {
+    let mut notice = m("1000.000001", "u1");
+    notice.notice = true;
+    let msgs = vec![notice, m("1010.000001", "u1")];
+    assert_eq!(group_flags(&msgs), [true, false]);
+}
+
 /// An authorless message that is not a notice (a webhook post) keeps its
 /// header and does not group under the previous person.
 #[test]

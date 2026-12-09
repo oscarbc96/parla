@@ -20,7 +20,11 @@ pub fn secs(ts: &MessageTs) -> Option<i64> {
 /// Whether `cur` continues the group started above it (same author, <= 5 min
 /// apart). An unconfirmed row (pending or failed) sits below confirmed rows
 /// the server stamped later than its local ts, so a negative gap joins too.
+/// Nothing continues a notice: it has no header to group under.
 pub fn continues(prev: &Message, cur: &Message) -> bool {
+    if prev.notice {
+        return false;
+    }
     match (&prev.author, &cur.author) {
         (Some(a), Some(b)) if a == b => {}
         _ => return false,
