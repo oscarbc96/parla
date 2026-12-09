@@ -980,15 +980,13 @@ describe("server release", () => {
           if (st.run) expect(st.run, st.run).not.toContain("${{");
         }
     });
-    test("the PR dry run watches the web side that feeds the embedded call page", () => {
+    test("the PR dry run starts on packaging inputs only; server.yml and CI build the sources", () => {
       const paths: string[] = wf.on.pull_request.paths;
-      expect(paths).toContain("mise-tasks/server/release-smoke");
-      expect(paths).toContain("mise-tasks/server/release");
+      expect(paths).toContain("mise-tasks/server/release*");
       expect(paths).toContain("mise-tasks/web/release");
-      expect(paths).toContain("apps/server/**");
-      // No other pull request job embeds the browser app into the server or runs the server smoke.
-      for (const p of ["apps/web/**", "scripts/web/**", "mise-tasks/web/**", ".github/workflows/web-dist.yml", ".github/actions/setup/**", "crates/providers/native/call_guest/**", "mise.toml"])
-        expect(paths).toContain(p);
+      for (const p of [".github/workflows/web-dist.yml", ".github/actions/setup/**", "release-please-config.json"]) expect(paths).toContain(p);
+      for (const p of ["apps/server/**", "apps/web/**", "crates/server/**", "crates/core/protocol/**", "crates/core/call_crypto/**", "crates/providers/native/call_guest/**", "scripts/web/**", "mise-tasks/web/**", "mise.toml"])
+        expect(paths).not.toContain(p);
     });
     test("a web-only change does not re-release the server: the stamp does not cover apps/web", () => {
       const dirs = inputDirs();
