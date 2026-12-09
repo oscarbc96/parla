@@ -100,6 +100,7 @@ fn setup(
             LocalePref::Code("en".parse().unwrap()),
         );
         cx.set_global(SettingsStore::load(p));
+        parla::settings_window::install_host(cx);
         cx.set_global(AppSecrets::new(Arc::new(MemoryKeychain::new())));
         cx.set_global(AiClients::new(move |config| {
             assert!(

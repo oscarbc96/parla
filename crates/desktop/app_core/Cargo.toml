@@ -9,6 +9,7 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
+ai.path = "../../core/ai"
 settings.path = "../../core/settings"
 themes.path = "../themes"
 components.path = "../components"

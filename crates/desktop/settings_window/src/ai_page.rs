@@ -117,7 +117,7 @@ pub(super) struct AiUi {
     key_failed: bool,
     _key_task: Option<Task<()>>,
     /// Redraws the index table as the indexer reports.
-    _index_sub: Subscription,
+    _index_sub: Option<Subscription>,
 }
 
 fn provider_icon(p: AiProvider) -> IconName {
@@ -173,9 +173,9 @@ impl SettingsView {
             });
             // Save turns on as soon as there is something to save.
             let key_sub = cx.subscribe(&key, |_, _, _: &TextInputEvent, cx| cx.notify());
-            let index_sub =
-                cx.observe_global::<crate::semantic_index::SemanticIndexer>(|_, cx| cx.notify());
-            crate::semantic_index::refresh_stats(cx);
+            let on = super::notify_view(cx.entity().downgrade());
+            let index_sub = super::host(cx).observe_semantic_index(cx, on);
+            super::host(cx).refresh_semantic_stats(cx);
             self.ai = Some(AiUi {
                 _index_sub: index_sub,
                 key,
@@ -422,7 +422,7 @@ impl SettingsView {
             this.update(cx, |v, cx| {
                 if saved {
                     input.update(cx, |t, cx| t.set_text("", cx));
-                    crate::semantic_index::restart(cx);
+                    super::host(cx).restart_semantic_index(cx);
                 }
                 if let Some(ui) = v.ai.as_mut() {
                     ui.key_failed = !saved;
@@ -453,7 +453,7 @@ impl SettingsView {
             };
             this.update(cx, |v, cx| {
                 if removed {
-                    crate::semantic_index::restart(cx);
+                    super::host(cx).restart_semantic_index(cx);
                 }
                 if let Some(ui) = v.ai.as_mut() {
                     ui.key_failed = !removed;
@@ -1106,7 +1106,7 @@ impl SettingsView {
         l: &i18n::Localizer,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::semantic_index::{IndexState, SemanticIndexer};
+        use crate::IndexState;
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let subtle = tokens.text_subtle;
@@ -1165,10 +1165,7 @@ impl SettingsView {
                 &colors,
             ));
         }
-        let rows = cx
-            .try_global::<SemanticIndexer>()
-            .map(|g| g.rows())
-            .unwrap_or_default();
+        let rows = super::host(cx).semantic_rows(cx);
         let any_stored = rows.iter().any(|r| r.stats.bytes > 0);
         if rows.is_empty() || !(s.semantic_search || any_stored) {
             return body;
@@ -1240,7 +1237,7 @@ impl SettingsView {
             .debug_selector(move || pause_id.clone());
             let pause = if s.semantic_search {
                 self.wire(pause, cx, move |_, _, cx| {
-                    crate::semantic_index::set_paused(&ws, !paused, cx)
+                    super::host(cx).set_semantic_paused(&ws, !paused, cx)
                 })
             } else {
                 disabled(pause, l)
@@ -1257,7 +1254,7 @@ impl SettingsView {
                 ))
                 .debug_selector(move || remove_id.clone()),
                 cx,
-                move |_, _, cx| crate::semantic_index::remove_index(&ws, cx),
+                move |_, _, cx| super::host(cx).remove_semantic_index(&ws, cx),
             );
             let row_id = format!("settings-ai-index-row-{i}");
             table = table.child(

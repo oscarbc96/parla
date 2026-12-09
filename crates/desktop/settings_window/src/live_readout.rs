@@ -181,7 +181,7 @@ impl SettingsView {
     fn sync_readout_in(&mut self, visible: bool, cx: &mut Context<Self>) {
         let shown = self.page == Page::Advanced
             && visible
-            && !crate::idle_lock::is_locked(cx)
+            && !super::host(cx).idle_locked(cx)
             && cx.try_global::<PinnedReadout>().is_none();
         if !shown {
             self.stop_readout();

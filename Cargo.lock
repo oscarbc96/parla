@@ -282,6 +282,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "app_core"
 version = "0.0.7"
 dependencies = [
+ "ai",
  "anyhow",
  "components",
  "domain",
@@ -8031,6 +8032,7 @@ dependencies = [
  "serde_json",
  "serde_json_lenient",
  "settings",
+ "settings_window",
  "sha2 0.11.1",
  "slack",
  "slack_api",
@@ -10277,6 +10279,31 @@ dependencies = [
  "tempfile",
  "web-time",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "settings_window"
+version = "0.0.7"
+dependencies = [
+ "ai",
+ "app_core",
+ "calls",
+ "client_plugin_host",
+ "components",
+ "dirs 7.0.0",
+ "domain",
+ "futures",
+ "gpui-fast",
+ "i18n",
+ "jiff",
+ "log",
+ "mcp",
+ "plugins",
+ "serde",
+ "serde_json",
+ "settings",
+ "store",
+ "themes",
 ]
 
 [[package]]

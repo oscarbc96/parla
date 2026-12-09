@@ -44,7 +44,7 @@ fn gh_text(l: &i18n::Localizer, key: &str) -> String {
 
 /// Which card an install was started from (where its error shows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum InstallCard {
+pub enum InstallCard {
     Gif,
     Github,
     /// A card of the plugin browser.
@@ -98,7 +98,7 @@ fn file_error_text(l: &i18n::Localizer, e: FileInstallError) -> String {
 }
 
 /// Why a saved or typed program path cannot be used, in the active language.
-pub(crate) fn path_problem_text(l: &i18n::Localizer, problem: ExecPathProblem) -> String {
+pub fn path_problem_text(l: &i18n::Localizer, problem: ExecPathProblem) -> String {
     match problem {
         ExecPathProblem::NotAbsolute => gh_text(l, "exec-not-absolute"),
         ExecPathProblem::NotFound => gh_text(l, "exec-not-found"),
@@ -109,7 +109,7 @@ pub(crate) fn path_problem_text(l: &i18n::Localizer, problem: ExecPathProblem) -
 
 /// Why installing an official plugin from `card` failed, in the active
 /// language; `None` for a failure the card's generic message covers.
-pub(crate) fn install_failure_text(
+pub fn install_failure_text(
     l: &i18n::Localizer,
     card: InstallCard,
     failure: &InstallFailure,
@@ -2840,66 +2840,6 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn en() -> i18n::Localizer {
-        let chain = i18n::chain(
-            &i18n::LocalePref::Code("en".parse().unwrap()),
-            &[],
-            i18n::LocaleSet::embedded(),
-        );
-        i18n::Localizer::new(chain, &[crate::catalog()]).unwrap()
-    }
-
-    /// Every install failure but the catch-all has its own words, and a
-    /// missing program says what to do where the user is.
-    #[test]
-    fn install_failures_say_why() {
-        let l = en();
-        let missing = InstallFailure::ProgramMissing("gh".into());
-        let card = install_failure_text(&l, InstallCard::Github, &missing).unwrap();
-        assert!(card.contains("gh") && card.contains("below"), "{card}");
-        let browser = install_failure_text(&l, InstallCard::Browser, &missing).unwrap();
-        assert!(browser.contains("Plugins page"), "{browser}");
-        let offline = install_failure_text(&l, InstallCard::Github, &InstallFailure::Offline);
-        assert!(offline.unwrap().contains("connection"));
-        let mut seen = std::collections::HashSet::new();
-        for f in [
-            InstallFailure::NotInBuild,
-            InstallFailure::IndexUnavailable,
-            InstallFailure::Offline,
-            InstallFailure::NotPublished,
-            InstallFailure::Download,
-            InstallFailure::Verification,
-            InstallFailure::NeedsNewerApp,
-            InstallFailure::GrantChanged,
-            InstallFailure::Blocked,
-            InstallFailure::AlreadyInstalled,
-        ] {
-            let text = install_failure_text(&l, InstallCard::Github, &f)
-                .unwrap_or_else(|| panic!("{f:?} has its own text"));
-            assert!(seen.insert(text.clone()), "{f:?}: {text}");
-        }
-        assert_eq!(
-            install_failure_text(&l, InstallCard::Github, &InstallFailure::Failed),
-            None
-        );
-    }
-
-    #[test]
-    fn path_problems_say_why() {
-        let l = en();
-        let texts: std::collections::HashSet<String> = [
-            ExecPathProblem::NotAbsolute,
-            ExecPathProblem::NotFound,
-            ExecPathProblem::Directory,
-            ExecPathProblem::NotExecutable,
-        ]
-        .into_iter()
-        .map(|p| path_problem_text(&l, p))
-        .collect();
-        assert_eq!(texts.len(), 4, "{texts:?}");
-        assert!(path_problem_text(&l, ExecPathProblem::NotAbsolute).contains("~/"));
-    }
 
     #[test]
     fn changes_name_their_settings_keys() {

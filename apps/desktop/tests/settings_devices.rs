@@ -116,6 +116,7 @@ fn setup(cx: &mut TestAppContext, settings: &str) -> (tempfile::TempDir, ConfigP
             LocalePref::Code("en".parse().unwrap()),
         );
         cx.set_global(SettingsStore::load(p));
+        parla::settings_window::install_host(cx);
         cx.set_global(DeviceChecks(Arc::new(f)));
     });
     (dir, paths, fake)

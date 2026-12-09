@@ -44,17 +44,7 @@ pub enum Wake {
     Workspaces(Vec<WorkspaceKey>),
 }
 
-/// Where one workspace's index is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum IndexState {
-    /// Another workspace goes first, or the store is not open.
-    Waiting,
-    Indexing,
-    Done,
-    Paused,
-    /// The embeddings server failed; tried again on the next wake.
-    Failed(AiError),
-}
+pub use settings_window::{IndexState, WorkspaceIndex};
 
 /// One workspace's progress, as the indexer reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -430,15 +420,6 @@ struct RunKey {
 struct Running {
     key: RunKey,
     _task: Task<()>,
-}
-
-/// One workspace as the settings table and the Ask card show it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkspaceIndex {
-    pub workspace: WorkspaceKey,
-    pub name: String,
-    pub stats: VectorStats,
-    pub state: IndexState,
 }
 
 /// The app's indexer: its progress per workspace and its controls.

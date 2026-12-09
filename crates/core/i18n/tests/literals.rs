@@ -317,3 +317,9 @@ fn plugins_has_no_prose() {
     let problems = lint(&["crates/desktop/plugins/src"]);
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
+
+#[test]
+fn settings_window_has_no_prose() {
+    let problems = lint(&["crates/desktop/settings_window/src"]);
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}

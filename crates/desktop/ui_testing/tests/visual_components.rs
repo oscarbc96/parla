@@ -2702,6 +2702,7 @@ fn settings_calls_select_open() {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
+            parla::settings_window::install_host(cx);
             cx.set_global(parla::call_manager::DeviceLister(std::sync::Arc::new(
                 || {
                     (
@@ -2886,6 +2887,7 @@ fn settings_accounts() {
             parla::settings_window::Page::Workspaces,
             None,
             |cx| {
+                parla::settings_window::install_host(cx);
                 use gpui::AppContext as _;
                 let factory = domain::test_support::FakeFactory::default();
                 factory.set_accounts(
@@ -4301,6 +4303,7 @@ fn settings_ai_semantic() {
         )
         .unwrap();
         h.app().update(|cx| {
+            parla::settings_window::install_host(cx);
             cx.set_global(settings::SettingsStore::load(paths));
             cx.set_global(parla::ai_backend::AiClients::new(|_| {
                 Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)

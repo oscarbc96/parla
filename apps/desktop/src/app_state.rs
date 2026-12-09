@@ -71,6 +71,7 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     sync_explicit_themes(cx, &paths);
     themes::init(cx, store.current());
     cx.set_global(store);
+    crate::settings_window::install_host(cx);
     // Semantic search's wake slot, off until indexing starts: stored
     // messages read one flag.
     cx.default_global::<crate::semantic_index::SemanticWake>();

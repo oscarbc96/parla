@@ -310,7 +310,7 @@ impl SettingsView {
             Ok(true) => {
                 self.error = None;
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
-                crate::app_state::keymap_written(cx, text);
+                super::host(cx).keymap_written(cx, text);
             }
             Ok(false) => {
                 crate::log::error("keymap: the file is not a keymap array");

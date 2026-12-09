@@ -7,7 +7,6 @@
 
 use std::rc::Rc;
 
-use components::NotifyControls as _;
 use components::controls::{IconButtonSize, icon_button_sized};
 use components::icon::{Icon, IconName};
 use components::settings_controls::{
@@ -43,57 +42,15 @@ pub trait OverridesSource {
     fn set(&self, row: &OverrideRow, prefs: ConversationPrefs, extras: NotifyExtras, cx: &mut App);
 }
 
-/// The running sessions: the same state and calls as the bell menu.
-struct Sessions;
+/// No sessions: the table is empty (the host supplies the running ones).
+pub struct NoOverrides;
 
-impl OverridesSource for Sessions {
-    fn rows(&self, cx: &App) -> Vec<OverrideRow> {
-        let Some(h) = cx.try_global::<crate::workspaces::WorkspacesHandle>() else {
-            return Vec::new();
-        };
-        let w = h.0.read(cx);
-        let mut rows = Vec::new();
-        for account in w.accounts() {
-            let Some(session) = w.session(&account.key) else {
-                continue;
-            };
-            let s = session.read(cx);
-            let state = s.state();
-            for o in domain::notify_overrides(state) {
-                let Some(kind) = state.conversations.get(o.conversation).map(|c| c.kind) else {
-                    continue;
-                };
-                rows.push(OverrideRow {
-                    workspace: account.key.clone(),
-                    workspace_name: account.name.to_string().into(),
-                    conversation: o.conversation.clone(),
-                    kind,
-                    name: s.label_of(o.conversation, cx).into(),
-                    prefs: o.prefs,
-                    extras: o.extras,
-                });
-            }
-        }
-        rows
+impl OverridesSource for NoOverrides {
+    fn rows(&self, _cx: &App) -> Vec<OverrideRow> {
+        Vec::new()
     }
 
-    fn set(&self, row: &OverrideRow, prefs: ConversationPrefs, extras: NotifyExtras, cx: &mut App) {
-        let Some(session) = cx
-            .try_global::<crate::workspaces::WorkspacesHandle>()
-            .and_then(|h| h.0.read(cx).session(&row.workspace))
-        else {
-            return;
-        };
-        let c = row.conversation.clone();
-        session.update(cx, |s, cx| {
-            if s.conversation_prefs(&c) != prefs {
-                s.set_conversation_prefs(c.clone(), prefs, cx);
-            }
-            if s.notify_extras(&c) != extras {
-                s.set_notify_extras(c, extras, cx);
-            }
-        });
-    }
+    fn set(&self, _: &OverrideRow, _: ConversationPrefs, _: NotifyExtras, _: &mut App) {}
 }
 
 /// Which pill's menu is open: the row's conversation and the column.
@@ -167,16 +124,16 @@ impl SettingsView {
     /// Opens the Notify menu of the table's row `index`, as a press on its
     /// pill does (the visual tests).
     pub fn open_override_notify_menu(&mut self, index: usize, cx: &mut Context<Self>) {
-        if let Some(row) = self.overrides_source().rows(cx).get(index) {
+        if let Some(row) = self.overrides_source(cx).rows(cx).get(index) {
             self.override_menu = Some(OverrideMenu::of(row, false));
             cx.notify();
         }
     }
 
-    fn overrides_source(&self) -> Rc<dyn OverridesSource> {
+    fn overrides_source(&self, cx: &App) -> Rc<dyn OverridesSource> {
         self.overrides
             .clone()
-            .unwrap_or_else(|| Rc::new(Sessions) as Rc<dyn OverridesSource>)
+            .unwrap_or_else(|| crate::host(cx).overrides_source())
     }
 
     /// The default sound: a tile per sound Parla plays and one for None. A
@@ -194,9 +151,7 @@ impl SettingsView {
                 tokens.accent_soft_text,
             ),
             |_, cx| {
-                if let Some(n) = cx.try_global::<crate::notifications::Notifications>() {
-                    n.clone().preview_sound();
-                }
+                crate::host(cx).preview_sound(cx);
             },
         );
         let pick = |this: &Self, cx: &mut Context<Self>, id: &'static str, value: &'static str| {
@@ -232,7 +187,7 @@ impl SettingsView {
     ) -> gpui::Div {
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
-        let source = self.overrides_source();
+        let source = self.overrides_source(cx);
         let rows = source.rows(cx);
         // A menu whose row went away (removed from the bell) is closed.
         if let Some(m) = &self.override_menu
