@@ -21,9 +21,9 @@ on:
       - .github/workflows/release-server.yml
       - .github/workflows/web-dist.yml
       - .github/actions/setup/**
-      - mise-tasks/release/server
-      - mise-tasks/release/server-smoke
-      - mise-tasks/release/web
+      - mise-tasks/server/release
+      - mise-tasks/server/release-smoke
+      - mise-tasks/web/release
       - mise-tasks/release/version-check
       - apps/web/**
       - "!apps/web/inputs.sha256"
@@ -103,12 +103,12 @@ jobs:
           TARGET: ${{ matrix.target }}
           PARLA_WEB_DIST: ${{ github.workspace }}/web-handoff/dist
           PARLA_WEB_SBOM: ${{ github.workspace }}/web-handoff/parla-web.cdx.json
-        run: mise run release:server -- "$TARGET"
+        run: mise run server:release -- "$TARGET"
       # Offline: runs the built binary on loopback and asks for the app.
       - name: Check the archive serves the browser app
         env:
           TARGET: ${{ matrix.target }}
-        run: mise run release:server-smoke -- apps/server/target/release-assets/parla-server-*-"$TARGET".tar.gz
+        run: mise run server:release-smoke -- apps/server/target/release-assets/parla-server-*-"$TARGET".tar.gz
       - name: Upload server build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

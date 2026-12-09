@@ -72,6 +72,7 @@
         "crates/server",
         "docs/server",
         "mise-tasks/server",
+        "mise-tasks/web",
         "apps/web"
       ],
       "extra-files": [
@@ -186,16 +187,16 @@
       "make-latest": false,
       "version-file": "version.txt",
       "extra-files": [
-        {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_base')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_store')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_realtime')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_media')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_http')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'parla_server_ext')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_extract')].version"},
-        {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'server_conformance')].version"}
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(!@.source && @.version.value != '0.0.0')].version"
+        }
       ]
     },
     "apps/web": {

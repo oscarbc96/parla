@@ -24,7 +24,7 @@ on:
       - .github/workflows/release-web.yml
       - .github/workflows/web-dist.yml
       - .github/actions/setup/**
-      - mise-tasks/release/web
+      - mise-tasks/web/release
       - scripts/web/merge-sbom.ts
       - mise-tasks/release/version-check
       - mise-tasks/release/sums

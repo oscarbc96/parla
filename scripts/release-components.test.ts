@@ -185,6 +185,7 @@ describe("release-please components", () => {
       "crates/server",
       "docs/server",
       "mise-tasks/server",
+      "mise-tasks/web",
       "apps/web",
     ]);
     // release-please matches exclude-paths as directory prefixes, so a single
@@ -683,7 +684,7 @@ describe("web release", () => {
     const tasks = (Bun.TOML.parse(read("mise.toml")) as any).tasks;
     expect(tasks["web:stamp"].run).toBe("bun scripts/web-input-stamp.ts");
     expect(tasks["web:stamp-check"]).toBeUndefined();
-    expect(tasks["release:web"]).toBeUndefined(); // a file task: mise-tasks/release/web
+    expect(tasks["web:release"]).toBeUndefined(); // a file task: mise-tasks/web/release
   });
   test("release-web.yml builds on PRs without secrets and publishes only from web-v tags in release-web", () => {
     const text = workflow("release-web.yml");
@@ -695,7 +696,7 @@ describe("web release", () => {
       ".github/workflows/release-web.yml",
       ".github/workflows/web-dist.yml",
       ".github/actions/setup/**",
-      "mise-tasks/release/web",
+      "mise-tasks/web/release",
       "scripts/web/merge-sbom.ts",
       "mise-tasks/release/version-check",
       "mise-tasks/release/sums",
@@ -716,7 +717,7 @@ describe("web release", () => {
     const dist = Bun.YAML.parse(workflow("web-dist.yml")) as any;
     const runs = dist.jobs.build.steps.map((s: any) => s.run ?? "").join("\n");
     expect(runs).toContain("mise run web:build");
-    expect(runs).toContain("mise run release:web");
+    expect(runs).toContain("mise run web:release");
     expect(JSON.stringify(build)).not.toContain("secrets.");
     expect(JSON.stringify(dist)).not.toContain("gh release");
     const publish = wf.jobs.publish;
@@ -759,8 +760,8 @@ describe("web release", () => {
     expect(run("1.2.3\n", "web-1.2.3").code).not.toBe(0);
     expect(run("", "web-v1.2.3").code).toBe(1);
   });
-  test("release:web's SBOM covers the app and the call module, merged into the one file the attestations and the server archive use", () => {
-    const sh = read("mise-tasks/release/web");
+  test("web:release's SBOM covers the app and the call module, merged into the one file the attestations and the server archive use", () => {
+    const sh = read("mise-tasks/web/release");
     expect(sh).toContain("--manifest-path apps/web/Cargo.toml");
     expect(sh).toContain("--manifest-path apps/web/call/Cargo.toml");
     expect(sh).toContain("bun scripts/web/merge-sbom.ts");
@@ -769,7 +770,7 @@ describe("web release", () => {
     expect(workflow("release-web.yml")).toContain("parla-web-${{ env.VERSION }}.cdx.json");
     expect(workflow("web-dist.yml")).toContain("parla-web-*.cdx.json");
   });
-  test("release:web packs apps/web/dist reproducibly: sorted, fixed mtime, owner 0, only the dist and the licence", () => {
+  test("web:release packs apps/web/dist reproducibly: sorted, fixed mtime, owner 0, only the dist and the licence", () => {
     const dir = mkdtempSync(join(tmpdir(), "release-web-"));
     const dist = join(dir, "dist");
     mkdirSync(join(dist, "assets"), { recursive: true });
@@ -790,7 +791,7 @@ describe("web release", () => {
     writeFileSync(join(upstream, "LICENSE-MIT"), "mit text\n");
     writeFileSync(join(upstream, "neteq/LICENSE-WEBRTC"), "webrtc text\n");
     const pack = (out: string, up: string = upstream) => {
-      const p = Bun.spawnSync(["sh", join(root, "mise-tasks/release/web")], {
+      const p = Bun.spawnSync(["sh", join(root, "mise-tasks/web/release")], {
         cwd: root,
         env: { ...process.env, PARLA_WEB_DIST: dist, PARLA_WEB_RELEASE_OUT: out, PARLA_WEB_RELEASE_VERSION: "1.2.3", PARLA_WEB_SKIP_SBOM: "1", PARLA_WEB_CALL_UPSTREAM_DIR: up },
         stdout: "pipe",
@@ -837,7 +838,7 @@ describe("web release", () => {
     expect(lacking.code).not.toBe(0);
     expect(lacking.out).toContain("LICENSE-APACHE");
     // No dist is an error.
-    const none = Bun.spawnSync(["sh", join(root, "mise-tasks/release/web")], { cwd: root, env: { ...process.env, PARLA_WEB_DIST: join(dir, "nope") }, stdout: "pipe", stderr: "pipe" });
+    const none = Bun.spawnSync(["sh", join(root, "mise-tasks/web/release")], { cwd: root, env: { ...process.env, PARLA_WEB_DIST: join(dir, "nope") }, stdout: "pipe", stderr: "pipe" });
     expect(none.exitCode).not.toBe(0);
   });
 });
@@ -858,31 +859,32 @@ describe("server release", () => {
     expect(existsSync(join(root, SERVER_APP, "inputs.sha256"))).toBe(true);
     expect((Bun.TOML.parse(read("mise.toml")) as any).tasks["server:stamp-check"]).toBeUndefined();
   });
-  test("bumps its workspace version and each server crate's lock entry", () => {
+  test("bumps its workspace version and, with one filter, every server crate's lock entry", () => {
     const files = server["extra-files"];
-    expect(files).toContainEqual({ type: "toml", path: "Cargo.toml", jsonpath: "$.workspace.package.version" });
-    for (const name of ["parla_server", "server_base", "server_store", "server_realtime", "server_media", "parla_server_ext", "server_extract", "server_conformance"]) {
-      expect(files).toContainEqual({
-        type: "toml",
-        path: "Cargo.lock",
-        jsonpath: `$.package[?(@.name.value == '${name}')].version`,
-      });
-    }
+    expect(files).toEqual([
+      { type: "toml", path: "Cargo.toml", jsonpath: "$.workspace.package.version" },
+      { type: "toml", path: "Cargo.lock", jsonpath: "$.package[?(!@.source && @.version.value != '0.0.0')].version" },
+    ]);
   });
-  test("every server workspace crate has its lock entry, and no other crate does", () => {
-    // A new crate under crates/server is a member of the server workspace; without
-    // its own entry release-please would leave its lock version behind.
+  test("the lock filter selects exactly the server workspace crates", () => {
+    // Server crates take the workspace version; the shared root crates in this
+    // lock (protocol, call_crypto, ...) stay 0.0.0, so a version filter picks
+    // the server's own crates, and a new crate needs no new entry.
     const dirs = [SERVER_APP, ...readdirSync(join(root, "crates/server")).map((d) => join("crates/server", d))];
     const names = dirs
       .filter((d) => existsSync(join(root, d, "Cargo.toml")))
       .map((d) => (Bun.TOML.parse(read(join(d, "Cargo.toml"))) as any).package.name as string)
       .sort();
-    expect(names.length).toBeGreaterThanOrEqual(8);
-    const listed = server["extra-files"]
-      .filter((f: any) => f.path === "Cargo.lock")
-      .map((f: any) => /== '([^']+)'/.exec(f.jsonpath)?.[1])
+    expect(names.length).toBeGreaterThanOrEqual(9);
+    for (const d of dirs.filter((d) => existsSync(join(root, d, "Cargo.toml")))) {
+      expect((Bun.TOML.parse(read(join(d, "Cargo.toml"))) as any).package.version, d).toEqual({ workspace: true });
+    }
+    const lock = Bun.TOML.parse(read("apps/server/Cargo.lock")) as any;
+    const selected = lock.package
+      .filter((x: any) => !x.source && x.version !== "0.0.0")
+      .map((x: any) => x.name)
       .sort();
-    expect(listed).toEqual(names);
+    expect(selected).toEqual(names);
   });
   test("the desktop release leaves the server lock alone: shared crates are unversioned", () => {
     const files = config.packages["."]["extra-files"];
@@ -948,7 +950,7 @@ describe("server release", () => {
       const dist = Bun.YAML.parse(workflow("web-dist.yml")) as any;
       expect(dist.jobs.build.steps[0].with.ref).toBe("${{ github.ref }}");
       expect(runs(dist.jobs.build)).toContain("mise run web:build");
-      expect(runs(dist.jobs.build)).toContain("mise run release:web");
+      expect(runs(dist.jobs.build)).toContain("mise run web:release");
       // The embed layout the build jobs read: dist/ and parla-web.cdx.json.
       expect(runs(dist.jobs.build)).toContain("web-out/dist");
       expect(runs(dist.jobs.build)).toContain("web-out/parla-web.cdx.json");
@@ -965,13 +967,13 @@ describe("server release", () => {
       const build = wf.jobs.build;
       const dl = build.steps.find((s: any) => s.with?.name === "release-server-web");
       expect(dl.uses).toStartWith("actions/download-artifact@");
-      const step = build.steps.find((s: any) => s.run?.includes("release:server --"));
+      const step = build.steps.find((s: any) => s.run?.includes("server:release --"));
       expect(step.env.PARLA_WEB_DIST).toBe("${{ github.workspace }}/web-handoff/dist");
       expect(step.env.PARLA_WEB_SBOM).toBe("${{ github.workspace }}/web-handoff/parla-web.cdx.json");
       const names = build.steps.map((s: any) => s.name);
       expect(names.indexOf("Check the archive serves the browser app")).toBeGreaterThan(names.indexOf("Build server"));
       expect(names.indexOf("Check the archive serves the browser app")).toBeLessThan(names.indexOf("Upload server build"));
-      expect(runs(build)).toContain("mise run release:server-smoke -- ");
+      expect(runs(build)).toContain("mise run server:release-smoke -- ");
       for (const job of Object.values<any>(wf.jobs))
         for (const st of job.steps ?? []) {
           if (st.uses) expect(st.uses, st.uses).toMatch(/@[0-9a-f]{40}$/);
@@ -980,9 +982,9 @@ describe("server release", () => {
     });
     test("the PR dry run watches the web side that feeds the embedded call page", () => {
       const paths: string[] = wf.on.pull_request.paths;
-      expect(paths).toContain("mise-tasks/release/server-smoke");
-      expect(paths).toContain("mise-tasks/release/server");
-      expect(paths).toContain("mise-tasks/release/web");
+      expect(paths).toContain("mise-tasks/server/release-smoke");
+      expect(paths).toContain("mise-tasks/server/release");
+      expect(paths).toContain("mise-tasks/web/release");
       expect(paths).toContain("apps/server/**");
       // No other pull request job embeds the browser app into the server or runs the server smoke.
       for (const p of ["apps/web/**", "scripts/web/**", "mise-tasks/web/**", ".github/workflows/web-dist.yml", ".github/actions/setup/**", "crates/providers/native/call_guest/**", "mise.toml"])
@@ -1021,7 +1023,7 @@ describe("server release", () => {
       writeFileSync(join(web, "call/index.html"), "x");
       const sbom = join(dir, "web.cdx.json");
       writeFileSync(sbom, "{}");
-      const p = Bun.spawnSync(["sh", join(root, "mise-tasks/release/server"), "--", "x86_64-unknown-linux-gnu"], {
+      const p = Bun.spawnSync(["sh", join(root, "mise-tasks/server/release"), "--", "x86_64-unknown-linux-gnu"], {
         cwd: root,
         env: { PATH: process.env.PATH!, PARLA_RELEASE_DRY_RUN: "1", PARLA_WEB_DIST: web, PARLA_WEB_SBOM: sbom },
         stdout: "pipe",
@@ -1031,11 +1033,11 @@ describe("server release", () => {
       expect(p.stderr.toString()).toContain("has no assets/main-*.js");
     });
     test("the smoke starts the server with the media relay (the guest page needs it)", () => {
-      expect(read("mise-tasks/release/server-smoke")).toContain("PARLA_SERVER_MEDIA_RELAY=true");
+      expect(read("mise-tasks/server/release-smoke")).toContain("PARLA_SERVER_MEDIA_RELAY=true");
     });
     const tmp = () => mkdtempSync(join(tmpdir(), "server-release-"));
     const dry = (env: Record<string, string>) => {
-      const p = Bun.spawnSync(["sh", join(root, "mise-tasks/release/server"), "--", "x86_64-unknown-linux-gnu"], {
+      const p = Bun.spawnSync(["sh", join(root, "mise-tasks/server/release"), "--", "x86_64-unknown-linux-gnu"], {
         cwd: root,
         env: { PATH: process.env.PATH!, PARLA_RELEASE_DRY_RUN: "1", ...env },
         stdout: "pipe",
@@ -1102,7 +1104,7 @@ describe("server release", () => {
         writeFileSync(join(pkg, "parla-web.cdx.json"), "{}");
         const archive = join(dir, "a.tar.gz");
         Bun.spawnSync(["tar", "-czf", archive, "-C", join(dir, "pkg"), "parla-server-1.0.0-x86_64-unknown-linux-gnu"]);
-        const p = Bun.spawnSync(["sh", join(root, "mise-tasks/release/server-smoke"), "--", archive], {
+        const p = Bun.spawnSync(["sh", join(root, "mise-tasks/server/release-smoke"), "--", archive], {
           cwd: root,
           env: { ...process.env, PARLA_SMOKE_PORT: String(port), PARLA_SMOKE_WAIT_SECONDS: "10" },
           stdout: "pipe",
@@ -1122,7 +1124,7 @@ describe("server release", () => {
       const noLicence = run(true, false);
       expect(noLicence.code).toBe(1);
       expect(noLicence.err).toContain("has no LICENSE-parla-web");
-      expect(Bun.spawnSync(["sh", join(root, "mise-tasks/release/server-smoke")]).exitCode).toBe(2);
+      expect(Bun.spawnSync(["sh", join(root, "mise-tasks/server/release-smoke")]).exitCode).toBe(2);
     }, 60_000);
   });
 });

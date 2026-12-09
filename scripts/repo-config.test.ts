@@ -801,7 +801,7 @@ describe("pipeline cost invariants", () => {
       expect(wfs(f).on.pull_request.paths, f).toContain(".github/actions/setup/**");
     // The embed layout web-dist stages is the one the server build jobs read.
     const dl = wfs("release-server.yml").jobs.build.steps.find((s: any) => s.uses?.startsWith("actions/download-artifact"));
-    const srv = wfs("release-server.yml").jobs.build.steps.find((s: any) => s.run?.includes("release:server --"));
+    const srv = wfs("release-server.yml").jobs.build.steps.find((s: any) => s.run?.includes("server:release --"));
     const stage = wfs("web-dist.yml").jobs.build.steps.find((s: any) => s.name === "Stage the upload");
     const up = wfs("web-dist.yml").jobs.build.steps.find((s: any) => s.uses?.startsWith("actions/upload-artifact"));
     expect(dl.with.name).toBe(wfs("release-server.yml").jobs.web.with.artifact);

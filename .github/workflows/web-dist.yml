@@ -5,7 +5,7 @@
 #
 # The build restores ci.yml's `web-build` Cargo cache entries (same setup
 # inputs, so the keys match) and never saves them: only main's CI runs write
-# that entry. `release:web` packs the app and writes its SBOM; the upload holds
+# that entry. `web:release` packs the app and writes its SBOM; the upload holds
 # either
 # - the release layout (embed: false): parla-web-<version>.tar.gz and
 #   parla-web-<version>.cdx.json, or
@@ -58,7 +58,7 @@ jobs:
       - name: Pack the browser app and write its SBOM
         env:
           PARLA_WEB_RELEASE_OUT: ${{ github.workspace }}/target/web-release
-        run: mise run release:web
+        run: mise run web:release
       - name: Stage the upload
         env:
           EMBED: ${{ inputs.embed }}
