@@ -781,9 +781,14 @@ fn send_later_is_refused_while_files_are_staged_and_keeps_the_text(cx: &mut Test
 #[gpui::test]
 fn the_attach_button_is_a_tab_stop_that_keys_activate(cx: &mut TestAppContext) {
     let (w, cx) = world(cx, true);
-    // Move through the tab stops (the message box keeps Tab for itself) until Space opens the chooser.
-    for _ in 0..40 {
-        cx.update(|w, cx| w.focus_next(cx));
+    // Press Tab through the composer's stops until Space opens the chooser.
+    let editor = focused(cx);
+    for _ in 0..12 {
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        if focused(cx) == editor {
+            break;
+        }
         cx.simulate_keystrokes("space");
         cx.run_until_parked();
         if w.chooser.opened.get() > 0 {
@@ -1072,8 +1077,12 @@ fn the_bytes_are_freed_when_a_send_is_lost(cx: &mut TestAppContext) {
 fn shift_tab_brings_the_focus_back_to_the_message_box(cx: &mut TestAppContext) {
     let (w, cx) = world(cx, true);
     cx.simulate_input("a");
+    let editor = focused(cx);
+    assert!(editor.is_some());
     cx.simulate_keystrokes("tab");
+    assert_ne!(focused(cx), editor, "Tab moved on to another control");
     cx.simulate_keystrokes("shift-tab");
+    assert_eq!(focused(cx), editor, "Shift+Tab came back");
     cx.simulate_input("b");
     assert_eq!(composer_text(&w, cx), "ab", "typing reaches the editor");
 }
@@ -1114,6 +1123,23 @@ fn enter_on_stop(w: &World, cx: &mut VisualTestContext, n: usize) {
 #[gpui::test]
 fn enter_on_a_chip_button_acts_on_it_and_does_not_send(cx: &mut TestAppContext) {
     let (w, cx) = world(cx, true);
+    // A ready file and a draft: Enter in the message box would send both.
+    stage(&w, cx, vec![file("a.txt", b"a")]);
+    cx.simulate_input("look");
+    for n in 1..16 {
+        enter_on_stop(&w, cx, n);
+        if staged(&w, cx).is_empty() {
+            break;
+        }
+    }
+    assert!(staged(&w, cx).is_empty(), "Remove took the file away");
+    assert!(uploads(&w).is_empty(), "Enter did not send the draft");
+    assert_eq!(composer_text(&w, cx), "look");
+}
+
+#[gpui::test]
+fn enter_on_cancel_cancels_the_upload(cx: &mut TestAppContext) {
+    let (w, cx) = world(cx, true);
     let (f, _go) = gated("slow.txt", b"slow");
     stage(&w, cx, vec![f]);
     cx.simulate_input("look");
@@ -1124,8 +1150,134 @@ fn enter_on_a_chip_button_acts_on_it_and_does_not_send(cx: &mut TestAppContext) 
         }
     }
     assert!(staged(&w, cx).is_empty(), "Cancel took the file away");
-    assert!(uploads(&w).is_empty(), "Enter did not send the draft");
     assert_eq!(composer_text(&w, cx), "look");
+}
+
+#[gpui::test]
+fn the_keyboard_is_in_the_message_box_after_a_chip_button_acts(cx: &mut TestAppContext) {
+    let (w, cx) = world(cx, true);
+    stage(&w, cx, vec![file("a.txt", b"a")]);
+    cx.simulate_input("ab");
+    // No `focus_editor`: Shift+Tab from the message box to the chip's button.
+    let editor = focused(cx);
+    cx.simulate_keystrokes("shift-tab");
+    assert_ne!(focused(cx), editor, "on the chip's button");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(staged(&w, cx).is_empty(), "Remove acted");
+    cx.simulate_input("c");
+    assert_eq!(
+        composer_text(&w, cx),
+        "abc",
+        "typing goes to the message box"
+    );
+}
+
+fn focused(cx: &mut VisualTestContext) -> Option<gpui::FocusHandle> {
+    cx.update(|w, cx| w.focused(cx))
+}
+
+fn mid_of(c: &str, t: &str) -> domain::MessageId {
+    domain::MessageId {
+        conversation: cid(c),
+        ts: ts(t),
+    }
+}
+
+#[gpui::test]
+fn jumping_to_a_message_elsewhere_drops_the_files_and_frees_the_cap(cx: &mut TestAppContext) {
+    let (w, cx) = world(cx, true);
+    w.session
+        .update(cx, |s, _| s.set_file_limit(MAX_STAGED_BYTES));
+    let part = MAX_STAGED_BYTES / 2 + 1;
+    let held = |n: &str| PickedFile::new(n, "", part, || Box::pin(std::future::pending()));
+    w.session.update(cx, |s, cx| {
+        s.stage_files(cid("c1"), None, vec![held("a.bin")], cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(staged(&w, cx).len(), 1);
+    w.session
+        .update(cx, |s, cx| s.open_at(mid_of("c2", "1.000001"), cx));
+    cx.run_until_parked();
+    // The bytes are gone with the conversation, not held out of sight.
+    w.session.update(cx, |s, cx| {
+        s.stage_files(cid("c2"), None, vec![held("b.bin")], cx)
+    });
+    cx.run_until_parked();
+    let on_c2 = w
+        .session
+        .read_with(cx, |s, _| ComposerSource::staged(s, &cid("c2"), None));
+    assert_eq!(on_c2.len(), 1, "the cap is free again");
+    w.session.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    assert!(staged(&w, cx).is_empty(), "nothing comes back");
+}
+
+/// A characterization test, not a test of `open_at` dropping staged bytes:
+/// a late pick is refused by `stage_files` itself (its conversation is no
+/// longer shown), so this passes with or without the `open_at` drop. The
+/// bytes-freed test above is the one that needs it.
+#[gpui::test]
+fn a_pick_that_answers_after_jumping_away_is_dropped(cx: &mut TestAppContext) {
+    let (w, cx) = world(cx, true);
+    let (tx, rx) = oneshot::channel();
+    *w.chooser.later.borrow_mut() = Some(rx);
+    let b = cx.debug_bounds("composer-attach").expect("attach button");
+    cx.simulate_click(b.center(), Modifiers::none());
+    cx.run_until_parked();
+    w.session
+        .update(cx, |s, cx| s.open_at(mid_of("c2", "1.000001"), cx));
+    cx.run_until_parked();
+    tx.send(vec![file("late.txt", b"x")]).ok();
+    cx.run_until_parked();
+    assert!(staged_on(&w, cx, None).is_empty());
+    w.session.update(cx, |s, cx| s.open(cid("c1"), cx));
+    cx.run_until_parked();
+    assert!(staged_on(&w, cx, None).is_empty());
+}
+
+/// The paste key reaches the page's own paste event: here, with no clipboard
+/// the app can read (as in the browser), the key is not consumed, so the
+/// browser does not cancel it.
+fn press_paste(cx: &mut VisualTestContext) -> gpui::DispatchEventResult {
+    let os = cx.update(|_, cx| cx.platform_info().os);
+    let key = if cfg!(target_os = "macos") {
+        "cmd-v"
+    } else {
+        "ctrl-v"
+    };
+    let keystroke = gpui::Keystroke::parse_with_os(key, os).unwrap();
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                keystroke,
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        )
+    })
+}
+
+#[gpui::test]
+fn the_paste_key_is_left_to_the_browser_when_there_is_no_clipboard_to_read(
+    cx: &mut TestAppContext,
+) {
+    let (_w, cx) = world(cx, true);
+    let r = press_paste(cx);
+    assert!(
+        r.propagate,
+        "the keydown is not consumed, the browser pastes"
+    );
+}
+
+#[gpui::test]
+fn the_paste_key_with_a_readable_clipboard_is_still_handled(cx: &mut TestAppContext) {
+    let (w, cx) = world(cx, true);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted".into()));
+    let r = press_paste(cx);
+    assert!(!r.propagate, "the app pasted it");
+    assert_eq!(composer_text(&w, cx), "pasted");
 }
 
 #[gpui::test]

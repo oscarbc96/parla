@@ -476,6 +476,7 @@ impl WebSession {
     /// loaded first: it would race the detached window the jump opens.
     pub fn open_at(&mut self, id: MessageId, cx: &mut Context<Self>) {
         let c = id.conversation.clone();
+        self.drop_staged_except(Some(&c));
         self.selected = Some(c.clone());
         self.people_dirty = true;
         self.pending_direct = None;

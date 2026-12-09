@@ -29,6 +29,7 @@ mod composer_extras;
 mod composer_presend;
 mod composer_snippet;
 mod composer_staging;
+mod composer_tab;
 mod composer_typing;
 mod confirm_write;
 mod confirm_write_plugin;

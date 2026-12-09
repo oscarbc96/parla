@@ -275,6 +275,12 @@ pub const KEY_CONTEXT: &str = "Composer";
 /// Extra key context while the send key setting is Cmd-Enter (`send_key`).
 const CMD_ENTER_CONTEXT: &str = "send_cmd_enter";
 
+/// The key context entry naming the composer (by entity) a control belongs to.
+const SCOPE_KEY: &str = "composer_scope";
+
+/// Most tab stops the composer walks when it wraps the focus (a bound, not a limit).
+const MAX_TAB_STOPS: usize = 256;
+
 /// Extra key context on the composer's own buttons and check box while one has
 /// the keyboard: Enter then activates the control instead of sending the draft.
 const BUTTON_CONTEXT: &str = "ComposerButton";
@@ -848,7 +854,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 this.send_key = key;
                 this.key_hint = hint;
                 this.edit_key_hint = edit_hint;
-                this.key_context = Self::key_context(key);
+                this.key_context = Self::key_context(key, cx.entity_id());
                 cx.notify();
             }
             let join_text = JoinText::new(cx);
@@ -885,7 +891,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             send_key: crate::live_settings::send_key(cx),
             key_hint: Self::key_hint(crate::live_settings::send_key(cx), false, cx),
             edit_key_hint: Self::key_hint(crate::live_settings::send_key(cx), true, cx),
-            key_context: Self::key_context(crate::live_settings::send_key(cx)),
+            key_context: Self::key_context(crate::live_settings::send_key(cx), cx.entity_id()),
             send_later: None,
             emoji_picker: None,
             gif_picker: None,
@@ -976,6 +982,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let (c, thread) = (self.conversation.clone(), self.thread_ts());
         self.session
             .update(cx, |s, cx| s.unstage(c, thread, id, cx));
+        self.keep_keyboard(cx);
     }
 
     /// Cancels the upload `id` is part of.
@@ -983,6 +990,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let (c, thread) = (self.conversation.clone(), self.thread_ts());
         self.session
             .update(cx, |s, cx| s.cancel_staged(c, thread, id, cx));
+        self.keep_keyboard(cx);
     }
 
     /// Sends a failed or cancelled upload again.
@@ -990,6 +998,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let (c, thread) = (self.conversation.clone(), self.thread_ts());
         self.session
             .update(cx, |s, cx| s.retry_staged(c, thread, id, cx));
+        self.keep_keyboard(cx);
+    }
+
+    /// A chip's button acted (and may be gone): the keyboard goes back to the
+    /// message box, as after the attach button.
+    fn keep_keyboard(&mut self, cx: &mut Context<Self>) {
+        self.refocus = true;
+        cx.notify();
     }
 
     /// Writes a pasted image to a temp file and attaches it.
@@ -1094,12 +1110,21 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.paste_clipboard(window, cx) {
+            cx.propagate();
+        }
+    }
+
+    /// Pastes the clipboard. False when there is nothing to read here (the
+    /// browser app: its clipboard arrives with the page's own paste event),
+    /// so the key is left to the browser instead of being swallowed.
+    fn paste_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A picker has the focus: the hidden input must not take its keys.
         if self.picker_open() {
-            return;
+            return true;
         }
         let Some(item) = cx.read_from_clipboard() else {
-            return;
+            return false;
         };
         let snippets = self.editing.is_none() && self.session.read(cx).supports_snippets();
         // A long paste while the offer's own fields have the focus is a second long paste.
@@ -1114,7 +1139,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 let t = t.replace("\r\n", " ").replace(['\r', '\n'], " ");
                 field.update(cx, |i, cx| i.replace_selection(&t, cx));
             }
-            return;
+            return true;
         }
         for e in item.into_entries() {
             match e {
@@ -1130,6 +1155,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 }
             }
         }
+        true
     }
 
     /// Holds a long paste back and offers to share it as a snippet. A paste over
@@ -1898,14 +1924,71 @@ impl<S: ComposerSource + 'static> Composer<S> {
             window.focus(if d.is_focused(window) { &t } else { &d }, cx);
             return;
         }
-        // No menu to complete: Tab moves on to the next control (the attach
-        // button, the pickers), as GPUI has no Tab traversal of its own.
-        if !self.accept(cx) && !self.accept_slash(cx) {
-            window.focus_next(cx);
+        // A key that acts on a menu or a field does not also move the focus.
+        let overlay = self.overlay_open();
+        if self.accept(cx) || self.accept_slash(cx) {
+            return;
         }
+        // Consumed, not propagated: on the web a propagated Tab leaves the
+        // browser's own focus navigation to move the page focus off the input.
+        if overlay {
+            return;
+        }
+        // Nothing open: Tab moves on to the next of the composer's own
+        // controls (the buttons, the pickers), as GPUI has no Tab traversal
+        // of its own.
+        self.move_focus(true, window, cx);
     }
 
-    /// Shift-Tab: back to the control before the message box, as Tab went on.
+    /// A menu or a field is open: Tab and Shift-Tab belong to it.
+    fn overlay_open(&self) -> bool {
+        self.popup.is_some()
+            || self.slash.is_some()
+            || self.link.is_some()
+            || self.send_later.is_some()
+    }
+
+    /// Whether the focus is on one of this composer's own controls.
+    fn has_focus_inside(&self, window: &Window, cx: &App) -> bool {
+        let me = self.key_context.get(SCOPE_KEY);
+        window
+            .context_stack()
+            .iter()
+            .any(|c| me.is_some() && c.get(SCOPE_KEY) == me)
+            && window.focused(cx).is_some()
+    }
+
+    /// Moves the focus to the next (or previous) tab stop, wrapping inside the
+    /// composer: from its last stop to its first, never out to the page.
+    fn move_focus(&self, forward: bool, window: &mut Window, cx: &mut App) {
+        let step = |window: &mut Window, cx: &mut App, forward: bool| {
+            if forward {
+                window.focus_next(cx)
+            } else {
+                window.focus_prev(cx)
+            }
+        };
+        let Some(start) = window.focused(cx) else {
+            return;
+        };
+        step(window, cx, forward);
+        if self.has_focus_inside(window, cx) {
+            return;
+        }
+        // It left: walk back from where it was to the composer's other end.
+        window.focus(&start, cx);
+        let mut end = start;
+        for _ in 0..MAX_TAB_STOPS {
+            step(window, cx, !forward);
+            match window.focused(cx) {
+                Some(h) if self.has_focus_inside(window, cx) && h != end => end = h,
+                _ => break,
+            }
+        }
+        window.focus(&end, cx);
+    }
+
+    /// Shift-Tab: back to the control before the focused one, wrapping.
     fn focus_previous(&mut self, _: &FocusPrevious, window: &mut Window, cx: &mut Context<Self>) {
         // A picker has the focus: the hidden input must not take its keys.
         if self.picker_open() {
@@ -1919,7 +2002,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             window.focus(if t.is_focused(window) { &d } else { &t }, cx);
             return;
         }
-        window.focus_prev(cx);
+        // Consumed, as in `accept_completion`: the page focus stays put.
+        if self.overlay_open() {
+            return;
+        }
+        self.move_focus(false, window, cx);
     }
 
     fn format_action(&mut self, f: Format, window: &mut Window, cx: &mut Context<Self>) {
@@ -2943,9 +3030,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.edit_original = None;
     }
 
-    fn key_context(send_key: settings::SendKey) -> gpui::KeyContext {
+    fn key_context(send_key: settings::SendKey, id: gpui::EntityId) -> gpui::KeyContext {
         let mut ctx = gpui::KeyContext::default();
         ctx.add(KEY_CONTEXT);
+        // Tells this composer from another one when the focus moves (`move_focus`).
+        ctx.set(SCOPE_KEY, id.as_u64().to_string());
         if send_key == settings::SendKey::CmdEnter {
             ctx.add(CMD_ENTER_CONTEXT);
         }
@@ -3516,6 +3605,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             return;
         }
         if self.focused_field(window, cx).is_some() {
+            return;
+        }
+        // A button of the composer has the focus: the newline is not for the
+        // message box, whatever key is bound to it.
+        if !self.input.read(cx).focus_handle(cx).is_focused(window) {
             return;
         }
         self.input.update(cx, |i, cx| i.replace_selection("\n", cx));
@@ -5469,8 +5563,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             // The Edit menu sends the text input's Paste; capture it here so
             // images and files are attached like the composer's own paste key.
             .capture_action(cx.listener(|this, _: &crate::text_input::Paste, w, cx| {
-                this.paste(&Paste, w, cx);
-                cx.stop_propagation();
+                if this.paste_clipboard(w, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .on_action(cx.listener(Self::accept_completion))
             .on_action(cx.listener(Self::focus_previous))
