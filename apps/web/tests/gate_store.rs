@@ -26,6 +26,9 @@ pub struct GateStore {
     reads_fail: AtomicBool,
     /// Whether `latest_all` never answers.
     latest_hangs: AtomicBool,
+    /// Message reads left before one fails (0: none is set to fail).
+    fail_in: AtomicUsize,
+    latest_gate: Mutex<Option<oneshot::Receiver<()>>>,
     messages_gate: Mutex<Option<oneshot::Receiver<()>>>,
     drafts_gate: Mutex<Option<oneshot::Receiver<()>>>,
     outbox_gate: Mutex<Option<oneshot::Receiver<()>>>,
@@ -40,6 +43,8 @@ impl GateStore {
             prune_hangs: AtomicBool::new(false),
             reads_fail: AtomicBool::new(false),
             latest_hangs: AtomicBool::new(false),
+            fail_in: AtomicUsize::new(0),
+            latest_gate: Mutex::new(None),
             messages_gate: Mutex::new(None),
             drafts_gate: Mutex::new(None),
             outbox_gate: Mutex::new(None),
@@ -61,6 +66,19 @@ impl GateStore {
     /// The reads of where the store ends (`latest_all`) never answer.
     pub fn hang_latest(&self) {
         self.latest_hangs.store(true, Ordering::SeqCst);
+    }
+
+    /// The `n`th message read from now fails (the others answer).
+    pub fn fail_message_read(&self, n: usize) {
+        self.fail_in.store(n, Ordering::SeqCst);
+    }
+
+    /// The next read of where the store ends answers only once the sender
+    /// fires; what it answers is what the store held when it was called.
+    pub fn hold_latest(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        *self.latest_gate.lock().unwrap() = Some(rx);
+        tx
     }
 
     /// The next read of message rows answers only once the sender fires; what
@@ -138,6 +156,13 @@ impl Store for GateStore {
         if self.reads_failing() {
             return Box::pin(async { Err(StoreError::Other("unreadable".into())) });
         }
+        if self
+            .fail_in
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok_and(|n| n == 1)
+        {
+            return Box::pin(async { Err(StoreError::Other("unreadable".into())) });
+        }
         let (gate, rows) = (
             self.messages_gate.lock().unwrap().take(),
             self.inner.messages_before(ws, c, before, limit),
@@ -177,7 +202,16 @@ impl Store for GateStore {
         if self.latest_hangs.load(Ordering::SeqCst) {
             return Box::pin(std::future::pending());
         }
-        self.inner.latest_all(ws)
+        let (gate, rows) = (
+            self.latest_gate.lock().unwrap().take(),
+            self.inner.latest_all(ws),
+        );
+        Box::pin(async move {
+            if let Some(rx) = gate {
+                rx.await.ok();
+            }
+            rows.await
+        })
     }
     fn gaps(&self, ws: &WorkspaceKey, c: &ConversationId) -> R<'_, Vec<Gap>> {
         self.inner.gaps(ws, c)

@@ -75,7 +75,15 @@ impl Runner {
             } => async move {
                 let first = before.is_none();
                 match messages::history(&*p, &conversation, before.clone(), page).await {
-                    Ok(page) => Settled::Input(Input::HistoryLoaded { conversation, page }),
+                    // A page below a row is an older one, never the newest.
+                    Ok(page) => Settled::Input(match before {
+                        Some(before) => Input::OlderLoaded {
+                            conversation,
+                            before,
+                            page,
+                        },
+                        None => Input::HistoryLoaded { conversation, page },
+                    }),
                     // A failed first page shows the timeline's retry state.
                     Err(e) if first => Settled::InputFailed {
                         input: Input::HistoryFailed(conversation),

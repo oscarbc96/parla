@@ -141,10 +141,14 @@ pub struct WebSession {
     /// The server's counts, answered while a read of the starts was pending:
     /// the catch-up is planned with them once none is.
     counts_held: Option<Vec<domain::ConversationCounts>>,
-    /// Counts requests made so far: an answer to an earlier one still shows
-    /// its badges but plans nothing (its `latest` may predate the starts a
+    /// Counts requests made so far, plus one for each reconnect: an answer to
+    /// an earlier generation still shows its badges (while no newer answer
+    /// was applied) but plans nothing (its `latest` may predate the starts a
     /// reconnect read since).
     counts_gen: u64,
+    /// The generation whose badges were applied last; an older answer landing
+    /// after it changes nothing.
+    counts_applied: u64,
     drafts: HashMap<domain::DraftKey, (domain::ComposedText, i64)>,
     /// Drafts saved or deleted this session: a store read answering later
     /// does not bring them back.
@@ -315,6 +319,7 @@ impl WebSession {
             disconnect_read: false,
             counts_held: None,
             counts_gen: 0,
+            counts_applied: 0,
             drafts: HashMap::new(),
             drafts_touched: HashSet::new(),
             drafts_loaded: false,
@@ -371,6 +376,7 @@ impl WebSession {
                                 // What came while the socket was away: the
                                 // catch-up starts where the store ends, read
                                 // before this connection's writes.
+                                s.supersede_counts();
                                 s.read_starts(false, cx);
                                 s.bootstrap(cx);
                                 if let Some(c) = s.selected.clone() {

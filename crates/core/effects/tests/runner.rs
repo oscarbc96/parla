@@ -195,6 +195,38 @@ fn history_first_page_ok_and_failed() {
 }
 
 #[test]
+fn history_below_a_row_is_an_older_page_even_when_empty() {
+    let r = rig(2);
+    r.fake.add_messages(
+        &cid("c1"),
+        vec![msg("c1", "1.0", "a"), msg("c1", "2.0", "b")],
+    );
+    let e = Effect::FetchHistory {
+        conversation: cid("c1"),
+        before: Some(ts("2.0")),
+    };
+    let Settled::Input(Input::OlderLoaded {
+        conversation,
+        before,
+        page,
+    }) = r.run(e)
+    else {
+        panic!("not an older page");
+    };
+    assert_eq!((conversation, before), (cid("c1"), ts("2.0")));
+    assert_eq!(texts(&page.messages), ["a"]);
+    // Nothing below the oldest row: still an older page, never the newest.
+    let e = Effect::FetchHistory {
+        conversation: cid("c1"),
+        before: Some(ts("1.0")),
+    };
+    let Settled::Input(Input::OlderLoaded { page, .. }) = r.run(e) else {
+        panic!("an empty older page must stay one");
+    };
+    assert!(page.messages.is_empty());
+}
+
+#[test]
 fn history_older_page_error_is_a_plain_failure() {
     let r = rig(2);
     r.fake.fail_next(Op::History, err());

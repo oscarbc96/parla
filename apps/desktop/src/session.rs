@@ -2548,7 +2548,7 @@ impl WorkspaceSession {
         if !w.has_more_before() || self.loading_older.contains(&c) {
             return;
         }
-        let Some(before) = w.messages().first().map(|m| m.id.ts.clone()) else {
+        let Some(before) = w.older_anchor().cloned() else {
             return;
         };
         self.loading_older.insert(c.clone());
@@ -2557,15 +2557,19 @@ impl WorkspaceSession {
         let lost_c = c.clone();
         self.run_or(
             cx,
-            async move {
-                ::effects::older(st.as_ref(), &ws, &conv, &oldest, HISTORY_PAGE as usize).await
+            {
+                let oldest = oldest.clone();
+                async move {
+                    ::effects::older(st.as_ref(), &ws, &conv, &oldest, HISTORY_PAGE as usize).await
+                }
             },
             move |s, older, cx| match older {
                 ::effects::Older::Store(messages) => {
                     s.loading_older.remove(&c);
                     s.apply(
-                        Input::HistoryLoaded {
+                        Input::OlderLoaded {
                             conversation: c,
+                            before: oldest,
                             page: HistoryPage {
                                 messages,
                                 has_more: true,
@@ -2606,6 +2610,7 @@ impl WorkspaceSession {
         let p = self.provider.clone();
         let conv = c.clone();
         let first_page = before.is_none();
+        let asked_below = before.clone();
         if first_page {
             // One first page at a time; asking again shows the loading state.
             if !self.history_pending.insert(c.clone()) {
@@ -2613,6 +2618,11 @@ impl WorkspaceSession {
             }
             self.history_failed.remove(&c);
             cx.notify();
+        }
+        if !first_page {
+            // An older fetch (load more's, or the reducer asking again for a
+            // page that did not join) holds load more until it answers.
+            self.loading_older.insert(c.clone());
         }
         self.run(
             cx,
@@ -2625,13 +2635,19 @@ impl WorkspaceSession {
                 match r {
                     Ok(page) => {
                         s.history_failed.remove(&c);
-                        s.apply(
-                            Input::HistoryLoaded {
+                        // A page below a row is an older one, never the newest.
+                        let input = match asked_below {
+                            Some(before) => Input::OlderLoaded {
+                                conversation: c,
+                                before,
+                                page,
+                            },
+                            None => Input::HistoryLoaded {
                                 conversation: c,
                                 page,
                             },
-                            cx,
-                        )
+                        };
+                        s.apply(input, cx)
                     }
                     // One scrubbed line (no ids, no content) says why; a failed
                     // first page also shows the timeline's Retry state.

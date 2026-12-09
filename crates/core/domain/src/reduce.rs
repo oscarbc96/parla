@@ -50,6 +50,17 @@ pub enum Input {
         conversation: ConversationId,
         page: HistoryPage,
     },
+    /// A page of history older than `before` (the row the window asks older
+    /// pages below, `MessageWindow::older_anchor`, when it was asked for)
+    /// landed. Never the newest page, so an empty one only says the history
+    /// ends there. One that no longer joins that row (the window was replaced
+    /// or trimmed meanwhile) is only stored, the timeline is told, and the page
+    /// below the window's current oldest row is asked once.
+    OlderLoaded {
+        conversation: ConversationId,
+        before: MessageTs,
+        page: HistoryPage,
+    },
     Open(ConversationId),
     /// Fetches the newest page of a conversation whose window was painted from
     /// a cache, so edits, reactions and deletes that happened while the host
@@ -599,8 +610,13 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::Provider(e) => provider(state, e, &mut fx),
         Input::HistoryLoaded { conversation, page } => {
-            history_loaded(state, conversation, page, &mut fx)
+            history_loaded(state, conversation, page, false, &mut fx)
         }
+        Input::OlderLoaded {
+            conversation,
+            before,
+            page,
+        } => older_loaded(state, conversation, before, page, &mut fx),
         Input::HistoryFailed(c) => {
             if state.refetching.as_ref() == Some(&c) {
                 state.refetching = None;
@@ -1264,25 +1280,77 @@ fn preview(state: &mut WorkspaceState, mut c: crate::model::Conversation, fx: &m
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
+/// An older page (`Input::OlderLoaded`): joined to the row the window asks
+/// older pages below ([`crate::MessageWindow::older_anchor`]). If the window
+/// moved since (a newest page with a hole replaced it, a live post pushed its
+/// oldest row out, that row was deleted), the page does not touch it: the rows
+/// stay in the store, the timeline is told (it may be waiting on this page) and
+/// the page below the window's current oldest row is asked once, if there is
+/// history before it. One ask per answer: the answer to that ask joins, or asks
+/// again in turn; nothing asks without an answer.
+fn older_loaded(
+    state: &mut WorkspaceState,
+    conversation: ConversationId,
+    before: MessageTs,
+    page: HistoryPage,
+    fx: &mut Vec<Effect>,
+) {
+    let joins = state
+        .windows
+        .get(&conversation)
+        .is_some_and(|w| w.older_anchor() == Some(&before));
+    if joins {
+        // Held by the window now: a kept copy of the message is no longer needed.
+        for m in &page.messages {
+            collections::forget(state, &m.id);
+        }
+        history_loaded(state, conversation, page, true, fx);
+        return;
+    }
+    if !page.messages.is_empty() {
+        fx.push(Effect::Persist(PersistOp::Messages {
+            conversation: conversation.clone(),
+            messages: page.messages,
+        }));
+    }
+    let Some(w) = state.windows.get(&conversation) else {
+        return;
+    };
+    let ask = w
+        .has_more_before()
+        .then(|| w.older_anchor().cloned())
+        .flatten();
+    fx.push(Effect::Changed(Changed::Timeline(conversation.clone())));
+    if let Some(before) = ask {
+        fx.push(Effect::FetchHistory {
+            conversation,
+            before: Some(before),
+        });
+    }
+}
+
 /// A page of history landed. A page that starts below the held rows is an
 /// older one; any other is the newest page, which reconciles a window the
-/// reconnect refetch or the store paint left unconfirmed.
+/// reconnect refetch or the store paint left unconfirmed. `older`: the page
+/// was asked for below the oldest held row, so it is never the newest, empty
+/// or not.
 fn history_loaded(
     state: &mut WorkspaceState,
     conversation: ConversationId,
     page: HistoryPage,
+    older: bool,
     fx: &mut Vec<Effect>,
 ) {
     // The reconnect refetch's answer is the newest page; an older page that
     // lands first (load more) leaves the flag for it. A window painted from
-    // the store is reconciled by the first newest page, whichever fetch asked
-    // for it. An empty page is the newest one only when the refetch asked for
-    // it and the window was painted from the store (otherwise it is load more
-    // reaching the start of the history).
+    // the store is reconciled by its first newest page, whichever fetch asked
+    // for it and whichever conversation the refetch slot holds now. An empty
+    // page is the newest one when the window was painted from the store.
     let asked = state.refetching.as_ref() == Some(&conversation);
-    let newest = state.windows.get(&conversation).is_some_and(|w| {
-        !w.is_older_page(&page.messages) || (page.messages.is_empty() && asked && w.is_painted())
-    });
+    let newest = !older
+        && state.windows.get(&conversation).is_some_and(|w| {
+            !w.is_older_page(&page.messages) || (page.messages.is_empty() && w.is_painted())
+        });
     let refetch = newest && asked;
     let painted = newest
         && state

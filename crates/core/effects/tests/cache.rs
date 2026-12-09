@@ -167,3 +167,42 @@ fn the_newest_page_stops_at_a_recorded_gap() {
     );
     assert_eq!(shown.len(), 11);
 }
+
+#[test]
+fn the_painted_window_stops_at_the_nearest_recorded_hole() {
+    let st = MemoryStore::default();
+    let w = ws();
+    block_on(async {
+        st.apply(&w, PersistOp::Conversations(vec![conv("c1", "a")]))
+            .await
+            .unwrap();
+        st.apply(
+            &w,
+            PersistOp::Messages {
+                conversation: cid("c1"),
+                messages: vec![
+                    msg("c1", "1.000001", "below"),
+                    msg("c1", "2.000001", "below too"),
+                    msg("c1", "10.000001", "above"),
+                    msg("c1", "11.000001", "newest"),
+                ],
+            },
+        )
+        .await
+        .unwrap();
+        // Nothing is known between 2 and 10.
+        st.apply(
+            &w,
+            PersistOp::AddGap(domain::Gap {
+                conversation: cid("c1"),
+                after: domain::test_support::ts("2.000001"),
+                before: domain::test_support::ts("10.000001"),
+            }),
+        )
+        .await
+        .unwrap();
+    });
+    let c = block_on(cache::load(&st, &w, 50, true));
+    let shown: Vec<_> = c.messages.iter().map(|m| m.text.to_string()).collect();
+    assert_eq!(shown, ["above", "newest"], "no hole painted as contiguous");
+}

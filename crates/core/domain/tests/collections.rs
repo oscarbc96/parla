@@ -799,3 +799,42 @@ fn bookmark_remove_flight_drops_snapshot_and_rereads() {
     bookmarks_loaded(&mut s, &["b1"]);
     assert_eq!(s.bookmarks[&cid("c1")].len(), 1);
 }
+
+#[test]
+fn referenced_copy_is_dropped_when_an_older_page_joins_the_window() {
+    let mut s = state();
+    hold(&mut s, &["5.1"]);
+    pins_loaded(&mut s, &["1.1"]);
+    reduce(
+        &mut s,
+        Input::Loaded(Ok(Loaded::Message(msg("c1", "1.1", "x")))),
+    );
+    assert!(s.referenced.contains_key(&mid("c1", "1.1")));
+    // Not joined (the window's oldest row is not 4.1): the copy stays.
+    reduce(
+        &mut s,
+        Input::OlderLoaded {
+            conversation: cid("c1"),
+            before: ts("4.1"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "1.1", "x")],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    assert!(s.referenced.contains_key(&mid("c1", "1.1")));
+    reduce(
+        &mut s,
+        Input::OlderLoaded {
+            conversation: cid("c1"),
+            before: ts("5.1"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "1.1", "x")],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    assert!(s.referenced.is_empty(), "held by the window now");
+}

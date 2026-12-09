@@ -1740,3 +1740,73 @@ async fn retry_store_catches_up_what_the_disk_missed(cx: &mut TestAppContext) {
         );
     });
 }
+
+fn window_len(cx: &mut TestAppContext, s: &Entity<WorkspaceSession>) -> usize {
+    s.read_with(cx, |s, _| {
+        s.state()
+            .windows
+            .get(&cid("C1"))
+            .map_or(0, |w| w.messages().len())
+    })
+}
+
+/// Load more joins the page below the window's oldest row on screen: the
+/// provider's answer (the store has nothing older) is an `OlderLoaded` that
+/// joins, so the rows show without scrolling again. (The store's own page,
+/// `load_older`'s first branch, has no cheap seam here: the start paint shows
+/// every stored row, so no older stored page is left to scroll to.)
+#[gpui::test]
+async fn load_more_puts_the_provider_page_on_screen(cx: &mut TestAppContext) {
+    let e = env();
+    for i in 2..=200 {
+        e.provider
+            .add_message(msg("C1", &format!("{i}.000000"), "m"));
+    }
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |cx| window_len(cx, &s) == 50);
+    s.update(cx, |s, cx| s.load_older(cid("C1"), cx));
+    settle_until(cx, |cx| window_len(cx, &s) == 100);
+}
+
+/// The reducer asks again for an older page that did not join (its row was
+/// deleted meanwhile); a load more issued while that ask is out adds nothing.
+#[gpui::test]
+async fn a_scroll_while_the_reducer_asks_again_adds_no_second_page(cx: &mut TestAppContext) {
+    use domain::test_support::mid;
+    let e = env();
+    for i in 2..=300 {
+        e.provider
+            .add_message(msg("C1", &format!("{i}.000000"), "m"));
+    }
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |cx| window_len(cx, &s) == 50);
+    e.provider.hold(Op::History);
+    s.update(cx, |s, cx| s.load_older(cid("C1"), cx));
+    settle(cx);
+    e.provider
+        .push_event(domain::ProviderEvent::MessageDeleted(mid(
+            "C1",
+            "251.000000",
+        )));
+    settle_until(cx, |cx| window_len(cx, &s) == 49);
+    e.provider.release_newest();
+    settle(cx);
+    let asked = e.provider.request_count();
+    s.update(cx, |s, cx| s.load_older(cid("C1"), cx));
+    settle(cx);
+    assert_eq!(e.provider.request_count(), asked, "no second ask");
+    e.provider.release();
+    settle_until(cx, |cx| window_len(cx, &s) >= 99);
+    settle(cx);
+    assert_eq!(window_len(cx, &s), 99, "exactly one page was added");
+}
