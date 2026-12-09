@@ -192,6 +192,38 @@ describe("setup action", () => {
   });
 });
 
+describe("Cargo cache quota", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+  const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const setupWith = (job: string) => ci.jobs[job].steps.find((s: any) => s.uses === "./.github/actions/setup").with;
+
+  test("the plugins workspaces are cached by default and skipped by the jobs that never build them", () => {
+    expect(action.inputs["rust-cache-plugins"].default).toBe("true");
+    const rustCaches: any[] = action.runs.steps.filter((s: any) => s.name?.startsWith("Cache Cargo"));
+    const withPlugins = rustCaches.filter((s) => String(s.with.workspaces).includes("plugins/client"));
+    expect(withPlugins).toHaveLength(1);
+    expect(withPlugins[0].if).toContain("inputs.rust-cache-plugins == 'true'");
+    const lean = rustCaches.find((s) => s.name === "Cache Cargo (without the client plugins)");
+    expect(lean.if).toContain("inputs.rust-cache-plugins != 'true'");
+    expect(String(lean.with.workspaces)).not.toContain("plugins/client");
+    for (const job of ["web-check", "web-test-browser", "web-build"]) {
+      expect(setupWith(job)["rust-cache-plugins"], job).toBe("false");
+    }
+    expect(setupWith("test")["rust-cache-plugins"]).toBeUndefined();
+    expect(setupWith("ui")["rust-cache-plugins"]).toBeUndefined();
+  });
+
+  test("web-check, web-test-browser and web-build share one cache key and only web-build saves it", () => {
+    // web-dist.yml restores the same `web-build` key.
+    for (const job of ["web-check", "web-test-browser", "web-build"]) {
+      expect(setupWith(job)["rust-cache-key"], job).toBe("web-build");
+    }
+    expect(setupWith("web-build")["rust-cache-save"]).toBeUndefined();
+    expect(setupWith("web-check")["rust-cache-save"]).toBe("false");
+    expect(setupWith("web-test-browser")["rust-cache-save"]).toBe("false");
+  });
+});
+
 describe("packaging runs in release-build.yml, not ci.yml", () => {
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
   const setup = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
@@ -625,7 +657,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     expect(job.steps.some((s: any) => s.run === "mise run web:check")).toBe(true);
     const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with.rust).toBe("true");
-    expect(setup.with["rust-cache-key"]).toBe("web-check");
+    expect(setup.with["rust-cache-key"]).toBe("web-build");
     for (const s of job.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
   });
 
@@ -648,7 +680,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     expect(job.if).toBe("needs.changes.outputs.rust == 'true'");
     expect(job.steps.some((s: any) => s.run === "mise run web:test-browser")).toBe(true);
     const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
-    expect(setup.with["rust-cache-key"]).toBe("web-test-browser");
+    expect(setup.with["rust-cache-key"]).toBe("web-build");
     for (const s of job.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
     // The wasm-bindgen-test crate is the release that goes with the pinned wasm-bindgen.
     const cargo = read("crates/providers/native/web/Cargo.toml");

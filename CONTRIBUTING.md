@@ -120,8 +120,11 @@ build input changes (`Cargo.lock`, a `Cargo.toml`, the Rust pin in
 instead of building fat LTO from cold (`macos-build` allows 90 minutes for a
 cold build). The server workspace (`apps/server`, its own `Cargo.lock`) has its
 own entry, keyed by that lock (`rust-cache-server`, used by `server.yml`), and
+the browser app's three CI jobs (`web-check`, `web-test-browser`, `web-build`)
+share one `web-build` entry that only `web-build` saves, and the setup action's
+`rust-cache-plugins: "false"` leaves the client plugin workspaces out of them;
 the release workflows build the browser app in `web-dist.yml`, which restores
-CI's `web-build` entries without saving. GitHub evicts the least recently
+that entry without saving. GitHub evicts the least recently
 used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on

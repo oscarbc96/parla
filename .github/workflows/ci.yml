@@ -201,7 +201,13 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: web-check
+          # One `web-build` entry for the three browser-app jobs (web-dist.yml
+          # restores it too); only web-build saves it. They build into
+          # separate target subdirectories, so a saver per job would store
+          # three entries (about 2.3 GB) where one serves the quota.
+          rust-cache-key: web-build
+          rust-cache-save: "false"
+          rust-cache-plugins: "false"
       - name: Check for wasm32
         run: mise run web:check
 
@@ -222,7 +228,9 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: web-test-browser
+          rust-cache-key: web-build
+          rust-cache-save: "false"
+          rust-cache-plugins: "false"
       - name: Test in headless Chrome
         run: mise run web:test-browser
 
@@ -244,6 +252,7 @@ jobs:
         with:
           rust: "true"
           rust-cache-key: web-build
+          rust-cache-plugins: "false"
           rust-cache-web-call: "true"
       # The app and the call module (apps/web/call, its own workspace); cargo deny
       # runs for the app's workspace, the call module's and the upstream workers.
