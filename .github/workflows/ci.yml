@@ -95,6 +95,10 @@ jobs:
         uses: ./.github/actions/setup
         with:
           bun-install: site
+          # Its full install (the Rust toolchain included) saved a 700 MB mise
+          # entry that pushed the repo past its 10 GB cache quota and evicted
+          # the mobile and release Cargo entries; it downloads as fast.
+          mise-cache-save: "false"
       # Only the files the change touches; each hk step has its own glob. A
       # dispatch (no previous push) lints its last commit.
       - name: Lint
