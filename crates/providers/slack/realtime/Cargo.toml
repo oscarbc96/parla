@@ -32,7 +32,7 @@ url.workspace = true
 
 # ws_probe still talks HTTP by itself.
 [dev-dependencies]
-slack_redact = { path = "../redact_rules" }
+slack_redact = { path = "../redact" }
 tempfile.workspace = true
 reqwest.workspace = true
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
