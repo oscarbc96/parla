@@ -352,7 +352,7 @@ describe("release-client-plugin.yml", () => {
     expect(publish).toContain("environment: release-client-plugin-${{ needs.build.outputs.id }}");
     expect(publish).toContain("secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY");
     expect(publish).toContain("minisign");
-    expect(publish).toContain("actions/attest-build-provenance@");
+    expect(publish).toContain("actions/attest@");
     expect(publish).toContain("--latest=false");
     expect(publish).not.toContain("--latest ");
     expect(publish).toContain("CHANGELOG.md");
@@ -728,7 +728,7 @@ describe("web release", () => {
     expect(publish.environment).toBe("release-web");
     expect(publish.permissions).toEqual({ contents: "write", "id-token": "write", attestations: "write" });
     expect(text).toContain("mise run release:sums -- ");
-    expect(text).toContain("actions/attest-build-provenance@");
+    expect(text).toContain("actions/attest@");
     expect(text).toContain("actions/attest-sbom@");
     expect(text).toContain('gh release upload "$TAG"');
     expect(text).toContain("--clobber");
