@@ -9,9 +9,9 @@ use components::workspace_picker::WorkspacePickerModel;
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::LocalBoxFuture;
 use settings::WorkspaceKey;
+use sign_in::SignIn as _;
 use sign_in::SignInError;
 use sign_in::WorkspaceChoice;
-use sign_in_api::SignIn as _;
 use slack::CredentialBackend;
 use slack::sign_in::{
     SlackSignIn, capture_failure, complete_capture, complete_manual, early_session, sign_out,
