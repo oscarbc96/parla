@@ -661,3 +661,25 @@ fn windows_resource_embeds_the_icon() {
         "build.rs does not embed it"
     );
 }
+
+/// `parla.exe` carries its own manifest: the library's resource is not linked
+/// into the binary, and without Common-Controls 6 the loader binds
+/// `TaskDialogIndirect` to comctl32 5 and the process dies at startup with
+/// STATUS_ENTRY_POINT_NOT_FOUND (0xc0000139).
+#[test]
+fn windows_resource_embeds_the_manifest() {
+    let rc = std::fs::read_to_string(crate_dir().join("windows/parla.rc")).unwrap();
+    assert!(
+        rc.contains("RT_MANIFEST \"parla.manifest.xml\"")
+            || rc.contains("24 \"parla.manifest.xml\""),
+        "{rc}"
+    );
+    let manifest = std::fs::read_to_string(crate_dir().join("windows/parla.manifest.xml")).unwrap();
+    assert!(manifest.contains("Microsoft.Windows.Common-Controls"));
+    assert!(manifest.contains("PerMonitorV2"));
+    let cargo = std::fs::read_to_string(crate_dir().join("Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("windows-manifest-provided-by-host"),
+        "gpui would embed a second manifest"
+    );
+}

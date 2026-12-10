@@ -190,28 +190,9 @@ jobs:
           # Mesa's software Vulkan (lavapipe) for the visual tests on
           # Windows; a no-op on macOS (Metal).
           vulkan: ${{ matrix.visual && 'true' || 'false' }}
-      - name: Import diagnostic (temporary)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          cargo build --bin parla
-          $db = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
-          Write-Host "dumpbin: $db"
-          $exe = "target\debug\parla.exe"
-          $env:PATH = (Split-Path $db) + ";" + $env:PATH
-          $bytes = [System.IO.File]::ReadAllBytes($exe)
-          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-          $u16 = [System.Text.Encoding]::Unicode.GetString($bytes)
-          foreach ($k in 'Common-Controls','SegmentHeap','requestedExecutionLevel','supportedOS','assembly xmlns') { Write-Host "ascii $k : $($text.Contains($k))  utf16 : $($u16.Contains($k))" }
-          Write-Host "size $($bytes.Length)"
-          & $db /headers $exe | Select-String -Pattern "\.rsrc|resource" | ForEach-Object { Write-Host $_ }
-          & $exe --version
-          Write-Host "exit $LASTEXITCODE"
       - name: Clippy
-        if: false
         run: mise run clippy
       - name: Test
-        if: false
         # bash on every OS: PowerShell would read "$TEST_PROFILE" as its own
         # (empty) variable and pass nextest `--profile ''`.
         shell: bash
@@ -222,11 +203,11 @@ jobs:
       # after a failed test, so one run reports every failure, as the separate
       # ui jobs did. POSIX shell on every OS.
       - name: Visual tests
-        if: ${{ false && !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
+        if: ${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
         shell: bash
         run: mise run test:visual
       - name: E2E tests
-        if: ${{ false && !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
+        if: ${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
         shell: bash
         run: mise run test:e2e
       # No artifact uploads: the report goes to the job summary.
