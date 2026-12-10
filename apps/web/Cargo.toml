@@ -58,7 +58,7 @@ tempfile.workspace = true
 # The browser side. Exact pins that match the root lockfile and the wasm-bindgen CLI
 # `mise run web:build` installs.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-a11y_dom = { path = "../../crates/desktop/a11y_dom" }
+a11y_dom = { path = "a11y_dom" }
 store_indexeddb = { path = "../../crates/core/store_indexeddb" }
 gpui_platform.workspace = true
 wasm-bindgen = "=0.2.130"
