@@ -815,7 +815,8 @@ impl CallGroup {
                 &[],
                 SFRAME_SUITE.key_len(),
             )
-            .map(Zeroizing::new)
+            // The export zeroises itself on drop; the copy is zeroised by its own wrapper.
+            .map(|secret| Zeroizing::new(secret.as_ref().to_vec()))
             .map_err(lib)
     }
 
