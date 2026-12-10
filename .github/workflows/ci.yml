@@ -41,6 +41,7 @@ jobs:
       rust: ${{ steps.map.outputs.rust }}
       site: ${{ steps.map.outputs.site }}
       deps: ${{ steps.map.outputs.deps }}
+      lean: ${{ steps.map.outputs.lean }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,13 +52,16 @@ jobs:
         uses: ./.github/actions/setup
         with:
           tools: bun
-      # Pull requests run only the parts their diff touches. Every push to main
-      # runs everything: GitHub drops a pending main run when a newer one is
-      # queued, so a diff against the previous push could skip a change. The
-      # one exception is a push whose diff is only the release input stamp
-      # files (the stamps workflow's commits): nothing builds from them, so it
-      # runs no heavy job; any other file, or an unreadable diff, runs
-      # everything. A dispatch has no previous push; it runs everything too.
+      # Pull requests run only the parts their diff touches. A push to main
+      # does not read the diff: GitHub drops a pending main run when a newer
+      # one is queued, so a diff against the previous push could skip a change.
+      # It runs the lean set, the jobs that save the caches pull requests
+      # restore (test, web-build, site), since the pull request already ran the
+      # whole suite before the squash merge; lint, deps, ui, web-check and
+      # web-test-browser skip (`lean`). The one exception is a push whose diff
+      # is only the release input stamp files (the stamps workflow's commits):
+      # nothing builds from them, so it runs no heavy job. A dispatch has no
+      # previous push; it runs everything, including the PR-only jobs.
       - name: Map the diff to parts of the repo
         id: map
         env:
@@ -77,6 +81,8 @@ jobs:
   lint:
     name: lint
     needs: changes
+    # Pull requests ran it before the squash merge; a push to main is lean.
+    if: needs.changes.outputs.lean != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -124,8 +130,8 @@ jobs:
         if: matrix.ecosystem == 'rust'
         run: mise exec -- cargo deny check
       # The vendored GPUI Fast files still equal their crates.io packages. The
-      # rust leg runs for third_party/** (scripts/changes.ts) and on every push
-      # to main (--all).
+      # rust leg runs for third_party/** (scripts/changes.ts) and on a manual
+      # dispatch (--all); a push to main is lean and skips deps.
       - name: Vendored GPUI Fast matches crates.io
         if: matrix.ecosystem == 'rust'
         # Only bun, set up above: `mise run` would otherwise install every tool.
@@ -189,7 +195,7 @@ jobs:
   web-check:
     name: web-check
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -216,7 +222,7 @@ jobs:
   web-test-browser:
     name: web-test-browser
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -265,7 +271,7 @@ jobs:
   ui:
     name: ui-${{ matrix.os }}
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

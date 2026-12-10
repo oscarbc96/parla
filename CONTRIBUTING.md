@@ -62,7 +62,11 @@ Small fixes and docs may go straight to `main` for the maintainer.
 ### CI
 
 `ci.yml` maps the diff to the parts of the repo it touches and runs only
-those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
+those jobs; `ci-ok` is the one required check. A push to main (already
+verified by its pull request) runs only the jobs that save caches (`test`,
+`web-build`, `site`), not `lint`, `deps`, `ui`, `web-check` or
+`web-test-browser` (`lean` in `scripts/changes.ts`); a manual dispatch runs
+everything. The Rust jobs are matrices
 (`scripts/repo-config.test.ts` asserts their shape):
 
 | Job | Runners | Runs |
