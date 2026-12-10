@@ -9,12 +9,14 @@
  *
  * `--all` marks every part changed (CI uses it for manual dispatches).
  * `--all-unless-stamps` is for pushes to main: a pending main run can be
- * replaced by a newer one, so each main run checks everything, except a push
+ * replaced by a newer one, so each main run does not depend on the diff. It
+ * runs the lean set (MAIN: the jobs that save caches, since pull requests ran
+ * the whole suite before the squash merge), except a push
  * whose diff is only the release input stamp files (scripts/stamp-files.ts),
  * which no job reads. ci.yml queues those pushes apart from real ones, so a
  * stamp run never replaces a pending real run.
  *
- * Outputs: rust, site ("true" or "false") and deps, the JSON list of deps
+ * Outputs: rust, site, lean ("true" or "false"; lean skips the PR-only jobs) and deps, the JSON list of deps
  * job legs whose inputs changed (`["rust","site"]`, or `[]`). Packaging is not here:
  * release-build.yml's pull_request path filter runs it. An empty or
  * unreadable diff, or a path nobody claims, runs the Rust checks (fail safe).
@@ -30,9 +32,20 @@ export type Changes = {
   rust: boolean;
   site: boolean;
   deps: DepsLeg[];
+  /** A push to main: run only the jobs that save caches (see MAIN). */
+  lean?: boolean;
 };
 
 export const ALL: Changes = { rust: true, site: true, deps: ["rust", "site"] };
+
+/**
+ * A push to main. Every change reached main through a pull request that ran
+ * the whole suite, so main runs only what keeps its caches warm for the next
+ * pull requests: the Rust `test` job per OS (the `rust` entries), `web-build`
+ * (the shared web entry) and `site` (Turborepo and Bun downloads). lint, deps
+ * (empty here), ui, web-check and web-test-browser skip on `lean`.
+ */
+export const MAIN: Changes = { rust: true, site: true, deps: [], lean: true };
 
 const starts = (f: string, ...p: string[]) => p.some((x) => f.startsWith(x));
 const isMarkdown = (f: string) => f.endsWith(".md");
@@ -102,7 +115,7 @@ export function classify(files: string[]): Changes {
 
 /** `key=value` lines for $GITHUB_OUTPUT; deps is JSON, read by the deps job's matrix. */
 export function githubOutput(c: Changes): string[] {
-  return [`rust=${c.rust}`, `site=${c.site}`, `deps=${JSON.stringify(c.deps)}`];
+  return [`rust=${c.rust}`, `site=${c.site}`, `deps=${JSON.stringify(c.deps)}`, `lean=${c.lean === true}`];
 }
 
 /** The mise tasks a push must run for these changes, in order. */
@@ -123,13 +136,14 @@ function git(args: string[]): string | null {
   }
 }
 
-/** What CI runs: `--all` or an unreadable diff runs everything; `allUnlessStamps` runs everything unless the diff is only stamp files; otherwise the diff decides. */
+/** What CI runs: `--all` or an unreadable diff runs everything; `allUnlessStamps` (a push to main) runs the lean main set (MAIN) unless the diff is only stamp files, which runs nothing; otherwise the diff decides. */
 export function decide(files: string[] | null, all: boolean, allUnlessStamps = false): Changes {
-  if (all || !files) return { ...ALL };
+  if (all) return { ...ALL };
   if (allUnlessStamps) {
     const stamps = new Set(STAMP_FILES);
-    return files.length > 0 && files.every((f) => stamps.has(f)) ? { rust: false, site: false, deps: [] } : { ...ALL };
+    return files && files.length > 0 && files.every((f) => stamps.has(f)) ? { rust: false, site: false, deps: [] } : { ...MAIN };
   }
+  if (!files) return { ...ALL };
   return classify(files);
 }
 

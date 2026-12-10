@@ -268,6 +268,26 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
   });
 });
 
+describe("lean pushes to main", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+
+  test("changes exports lean, and the PR-only jobs skip when it is true", () => {
+    expect(ci.jobs.changes.outputs.lean).toBe("${{ steps.map.outputs.lean }}");
+    expect(ci.jobs.lint.if).toBe("needs.changes.outputs.lean != 'true'");
+    for (const job of ["ui", "web-check", "web-test-browser"]) {
+      expect(ci.jobs[job].if, job).toBe("needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'");
+    }
+  });
+
+  test("the jobs that save caches on main are not gated on lean", () => {
+    // test (the per-OS `rust` entries), web-build (the shared web entry), site
+    // (Turborepo and Bun downloads). deps runs through its empty matrix.
+    expect(ci.jobs.test.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(ci.jobs["web-build"].if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(ci.jobs.site.if).toBe("needs.changes.outputs.site == 'true'");
+  });
+});
+
 describe("site turbo tasks", () => {
   // turbo.json is JSONC: drop the comment lines before parsing.
   const turbo = JSON.parse(
@@ -653,7 +673,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
     const job = ci.jobs["web-check"];
     expect(job.needs).toBe("changes");
-    expect(job.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(job.if).toBe("needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'");
     expect(job.steps.some((s: any) => s.run === "mise run web:check")).toBe(true);
     const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with.rust).toBe("true");
@@ -677,7 +697,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
     const job = ci.jobs["web-test-browser"];
     expect(job.needs).toBe("changes");
-    expect(job.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(job.if).toBe("needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'");
     expect(job.steps.some((s: any) => s.run === "mise run web:test-browser")).toBe(true);
     const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("web-build");
