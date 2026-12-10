@@ -56,6 +56,8 @@ describe("web input stamp", () => {
       expect(dirs).toContain(d);
     }
     expect(dirs.some((d) => d.startsWith("apps/"))).toBe(false);
+    // a11y_dom lives under apps/web, so release-please sees it without the stamp.
+    expect(dirs).not.toContain("apps/web/a11y_dom");
     expect(dirs).not.toContain("crates/core/store_sqlite");
     expect(dirs.some((d) => d.startsWith("crates/server"))).toBe(false);
   }, COLD);

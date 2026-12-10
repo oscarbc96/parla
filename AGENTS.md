@@ -136,7 +136,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `parla_server_ext` that third parties build servers against, and `parla_ffi`,
   whose name is the module name in the iOS and Android bindings); every other
   library crate is unprefixed (`protocol`, `call_crypto`, `server_store`, ...).
-  `apps/web` is the browser app (GPUI on wasm32) and
+  `apps/web` is the browser app (GPUI on wasm32; `apps/web/a11y_dom`, its
+  accessibility DOM mirror, is a root-workspace crate) and
   `apps/web/call` its call module: an own Cargo workspace (own `Cargo.lock`,
   `deny.toml`, outside the root one), built into `apps/web/dist/call` by
   `mise run web:build` from the pinned upstream videocall client, which the
