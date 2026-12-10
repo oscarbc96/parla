@@ -242,6 +242,14 @@ describe("cache quota: no entry nobody restores", () => {
     expect(wfSetup("release-build.yml", "windows-build")["mise-cache-save"]).toBe("false");
   });
 
+  test("the bridge job restores the android job's Cargo entry instead of saving its own 581 MB one", () => {
+    const b = wfSetup("mobile-bindings.yml", Object.keys((Bun.YAML.parse(read(".github/workflows/mobile-bindings.yml")) as any).jobs)[0]);
+    const a = wfSetup("android.yml", "android");
+    expect(b["rust-cache-key"]).toBe(a["rust-cache-key"]);
+    expect(b["rust-cache-save"]).toBe("false");
+    expect(a["rust-cache-save"]).toBeUndefined();
+  });
+
   test("the server job skips the root workspace Cargo cache: it builds only apps/server, whose own entry stays", () => {
     const w = wfSetup("server.yml", "server");
     expect(w["rust-cache"]).toBe("false");
