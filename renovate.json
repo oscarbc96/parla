@@ -14,7 +14,7 @@
     "**/.config/mise/locks/**",
     "third_party/**"
   ],
-  "enabledManagers": ["cargo", "bun", "github-actions", "gradle", "mise", "swift"],
+  "enabledManagers": ["cargo", "bun", "github-actions", "gradle", "mise", "swift", "custom.regex"],
   "customManagers": [
     {
       "description": "Swift Package manifest tools version (the compiler comes from Xcode).",
@@ -119,6 +119,12 @@
       "description": "Bumped by hand: bun matches site/bun.lock and hk matches hk.pkl.",
       "matchManagers": ["mise"],
       "matchDepNames": ["bun", "aqua:jdx/hk"],
+      "enabled": false
+    },
+    {
+      "description": "setup-bun's bun-version in the workflows matches the mise pin, so it is bumped by hand with it.",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["bun"],
       "enabled": false
     }
   ]

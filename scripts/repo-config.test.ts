@@ -827,6 +827,18 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
       expect(ignore).toContain(p);
     }
   });
+  test("renovate runs its custom regex managers (enabledManagers filters them too)", () => {
+    const cfg = JSON.parse(read("renovate.json")) as { enabledManagers: string[]; customManagers: unknown[] };
+    expect(cfg.customManagers.length).toBeGreaterThan(0);
+    expect(cfg.enabledManagers).toContain("custom.regex");
+  });
+  test("renovate leaves bun alone everywhere it is pinned by hand (mise and setup-bun)", () => {
+    const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
+    const off = (manager: string) =>
+      rules.some((r) => r.enabled === false && r.matchManagers?.includes(manager) && r.matchDepNames?.includes("bun"));
+    expect(off("mise")).toBe(true);
+    expect(off("github-actions")).toBe(true);
+  });
   test("the cargo-deny leg of ci.yml checks the vendored files against crates.io", () => {
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
     const step = ci.jobs.deps.steps.find((s: any) => s.run === "mise run vendor:gpui -- --check");
