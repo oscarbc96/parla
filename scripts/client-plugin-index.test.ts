@@ -323,7 +323,7 @@ describe("release:client-plugin-index CLI", () => {
   const keyPair = (name: string) => {
     const pub = join(keys, `${name}.pub`);
     const sec = join(keys, `${name}.sec`);
-    expect(Bun.spawnSync([minisign, "-G", "-W", "-p", pub, "-s", sec, "-f"]).exitCode).toBe(0);
+    expect(Bun.spawnSync([minisign, "-G", "-E", "-W", "-p", pub, "-s", sec, "-f"]).exitCode).toBe(0);
     return { pub: readFileSync(pub, "utf8").trim().split("\n").pop()!, sec: readFileSync(sec, "utf8"), secPath: sec };
   };
   const key = keyPair("index");
