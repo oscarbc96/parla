@@ -10638,10 +10638,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "slack_redact"
+name = "slack_recon"
 version = "0.0.7"
 dependencies = [
  "recon",
+ "redact",
+ "serde_json",
+ "slack_redact",
+ "tempfile",
+]
+
+[[package]]
+name = "slack_redact"
+version = "0.0.7"
+dependencies = [
  "redact",
  "regex",
  "serde_json",

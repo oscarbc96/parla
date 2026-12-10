@@ -763,3 +763,79 @@ fn providers_do_not_compile_gpui_except_the_listed() {
         );
     }
 }
+
+/// Provider crates that may depend on a `crates/tools/` crate: bin-only crates
+/// (no library target), as (crate, reason). Every entry needs a reason.
+const TOOLS_ALLOWLIST: [(&str, &str); 1] = [(
+    // Built piecewise so this file names no provider.
+    concat!("sl", "ack_recon"),
+    "bin-only CLI that wires the provider-neutral recon tool with the provider's rules; no crate depends on it",
+)];
+
+#[test]
+fn provider_libraries_do_not_depend_on_tools() {
+    let meta = metadata();
+    let members: BTreeSet<&str> = meta["workspace_members"]
+        .as_array()
+        .expect("workspace_members")
+        .iter()
+        .map(|m| m.as_str().unwrap())
+        .collect();
+    let mut tools = BTreeSet::new();
+    for p in meta["packages"].as_array().unwrap() {
+        if members.contains(p["id"].as_str().unwrap())
+            && p["manifest_path"]
+                .as_str()
+                .unwrap()
+                .replace('\\', "/")
+                .contains("/crates/tools/")
+        {
+            tools.insert(p["name"].as_str().unwrap().to_string());
+        }
+    }
+    assert!(!tools.is_empty(), "no crates under crates/tools/");
+    let mut with_tool_dep = BTreeSet::new();
+    for p in meta["packages"].as_array().unwrap() {
+        if !members.contains(p["id"].as_str().unwrap())
+            || !is_provider_manifest(p["manifest_path"].as_str().unwrap())
+        {
+            continue;
+        }
+        let name = p["name"].as_str().unwrap();
+        let is_lib = p["targets"].as_array().unwrap().iter().any(|t| {
+            t["kind"].as_array().unwrap().iter().any(|k| {
+                matches!(
+                    k.as_str(),
+                    Some("lib" | "rlib" | "cdylib" | "dylib" | "staticlib" | "proc-macro")
+                )
+            })
+        });
+        for dep in p["dependencies"].as_array().unwrap() {
+            let target = dep["name"].as_str().unwrap();
+            if dep["path"].is_null() || !tools.contains(target) {
+                continue;
+            }
+            with_tool_dep.insert(name.to_string());
+            assert!(
+                !is_lib,
+                "provider library {name} depends on tool crate {target} (kind {:?}); \
+                 move the tool wiring into a bin-only crate",
+                dep["kind"]
+            );
+            assert!(
+                TOOLS_ALLOWLIST.iter().any(|(n, _)| *n == name),
+                "provider crate {name} depends on tool crate {target} but is not in TOOLS_ALLOWLIST"
+            );
+        }
+    }
+    for (name, reason) in TOOLS_ALLOWLIST {
+        assert!(
+            !reason.is_empty(),
+            "TOOLS_ALLOWLIST entry {name} needs a reason"
+        );
+        assert!(
+            with_tool_dep.contains(name),
+            "stale TOOLS_ALLOWLIST entry {name}: it no longer depends on a tool crate"
+        );
+    }
+}
