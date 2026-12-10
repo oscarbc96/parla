@@ -179,14 +179,16 @@ runs:
       run: xcodebuild -downloadComponent MetalToolchain || true
     # mise-action hashes install_args into its cache key, so a partial install
     # (`tools: bun`) saved a second entry per OS beside the full one. Only full
-    # installs cache now: one entry per runner image, which every Rust job
-    # restores. A partial install downloads mise and its few tools (seconds
-    # for bun) instead.
+    # installs cache now, and not Rust jobs: their entry was mostly the
+    # toolchain (700 MB per runner image, 1.7 GB across Linux, macOS and
+    # Windows), which downloads as fast as it restores and would not fit the
+    # repo quota beside the mobile and release Cargo entries. A partial
+    # install downloads mise and its few tools (seconds for bun) instead.
     - name: Set up tools
       uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       with:
         install_args: ${{ inputs.tools }}
-        cache: ${{ inputs.tools == '' }}
+        cache: ${{ inputs.tools == '' && inputs.rust != 'true' }}
         cache_save: ${{ github.ref == 'refs/heads/main' && inputs.mise-cache-save == 'true' }}
     # rust-cache hashes every installed toolchain, and the runner image ships
     # its own `stable` beside mise's pinned Rust: the key would change (and
