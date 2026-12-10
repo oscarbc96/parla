@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
+use sign_in::Keychain;
 use slack_api::{SessionCookie, XoxcToken};
 use url::Url;
 use zeroize::{Zeroize, Zeroizing};
@@ -130,15 +131,16 @@ impl CredentialStore for MemoryStore {
     }
 }
 
-/// The OS keychain through GPUI's credentials API. GPUI's test platform stubs
-/// these calls, so this is covered by an ignored smoke test only.
-pub struct KeychainStore {
-    cx: gpui::AsyncApp,
+/// The OS keychain through the host's neutral [`Keychain`]. The desktop host
+/// backs it with GPUI's credentials API, which the test platform stubs, so the
+/// real path is covered by an ignored smoke test only.
+pub struct KeychainStore<K> {
+    keychain: K,
 }
 
-impl KeychainStore {
-    pub fn new(cx: gpui::AsyncApp) -> KeychainStore {
-        KeychainStore { cx }
+impl<K: Keychain> KeychainStore<K> {
+    pub fn new(keychain: K) -> KeychainStore<K> {
+        KeychainStore { keychain }
     }
 }
 
@@ -146,23 +148,19 @@ fn keychain_err(e: impl std::fmt::Display) -> AuthError {
     AuthError::Keychain(e.to_string())
 }
 
-impl CredentialStore for KeychainStore {
+impl<K: Keychain> CredentialStore for KeychainStore<K> {
     async fn save(&self, c: &WorkspaceCredentials) -> Result<(), AuthError> {
         let url = entry_url(&c.workspace);
         let payload = encode_credentials(c);
-        let task = self
-            .cx
-            .update(|cx| cx.write_credentials(&url, &c.user_id, &payload));
-        task.await.map_err(keychain_err)
+        self.keychain
+            .write(&url, &c.user_id, &payload)
+            .await
+            .map_err(keychain_err)
     }
 
     async fn load(&self, ws: &WorkspaceKey) -> Result<Option<WorkspaceCredentials>, AuthError> {
         let url = entry_url(ws);
-        let found = self
-            .cx
-            .update(|cx| cx.read_credentials(&url))
-            .await
-            .map_err(keychain_err)?;
+        let found = self.keychain.read(&url).await.map_err(keychain_err)?;
         let Some((user, bytes)) = found else {
             return Ok(None);
         };
@@ -172,9 +170,6 @@ impl CredentialStore for KeychainStore {
 
     async fn delete(&self, ws: &WorkspaceKey) -> Result<(), AuthError> {
         let url = entry_url(ws);
-        self.cx
-            .update(|cx| cx.delete_credentials(&url))
-            .await
-            .map_err(keychain_err)
+        self.keychain.delete(&url).await.map_err(keychain_err)
     }
 }

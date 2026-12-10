@@ -3,7 +3,7 @@
 //! marker, the narrow environment and sandbox of the child, and the job class
 //! of text extraction.
 
-use crate::common;
+use test_support as common;
 
 use common::auth::clock;
 use common::convs_people::T0;

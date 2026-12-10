@@ -5,10 +5,11 @@
 
 use std::rc::Rc;
 
-use components::sign_in::{SignIn, SignInError, SignInOption, SignInResult, SignInText};
+use components::sign_in::{
+    HostTask, HostWindow, SignIn, SignInError, SignInHost, SignInOption, SignInResult, SignInText,
+};
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, Task, Window};
 use settings::WorkspaceKey;
 
 type Part = (Option<String>, Rc<dyn SignIn>);
@@ -63,21 +64,20 @@ impl SignIn for MultiSignIn {
         option: &str,
         values: Vec<(String, String)>,
         progress: UnboundedSender<RefreshStep>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         let Some((i, inner)) = split(option) else {
-            return Task::ready(Err(SignInError::Failed(
+            return components::sign_in::host_ready(Err(SignInError::Failed(
                 i18n::LocalizedText::new("parla", "shell-unknown-sign-in-option").into(),
             )));
         };
         let Some((_, s)) = self.parts.get(i) else {
-            return Task::ready(Err(SignInError::Failed(
+            return components::sign_in::host_ready(Err(SignInError::Failed(
                 i18n::LocalizedText::new("parla", "shell-unknown-sign-in-option").into(),
             )));
         };
-        let task = s.run(inner, values, progress, window, cx);
-        cx.spawn(async move |_| {
+        let task = s.run(inner, values, progress, host);
+        Box::pin(async move {
             task.await.map_err(|e| match e {
                 SignInError::SwitchTo { option, reason } => SignInError::SwitchTo {
                     option: join(i, &option),
@@ -94,21 +94,21 @@ impl SignIn for MultiSignIn {
         }
     }
 
-    fn layout_window(&self, window: &Window) {
+    fn layout_window(&self, window: &dyn HostWindow) {
         for (_, s) in &self.parts {
             s.layout_window(window);
         }
     }
 
-    fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
+    fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
         let owner = self
             .parts
             .iter()
             .find(|(id, _)| id.as_deref() == Some(ws.provider.0.as_str()))
             .or(self.parts.first());
         match owner {
-            Some((_, s)) => s.sign_out(ws, cx),
-            None => Task::ready(Ok(())),
+            Some((_, s)) => s.sign_out(ws),
+            None => components::sign_in::host_ready(Ok(())),
         }
     }
 }
@@ -145,20 +145,19 @@ mod tests {
             option: &str,
             _: Vec<(String, String)>,
             _: UnboundedSender<RefreshStep>,
-            _: &mut Window,
-            _: &mut App,
-        ) -> Task<Result<SignInResult, SignInError>> {
+            _: &dyn SignInHost,
+        ) -> HostTask<Result<SignInResult, SignInError>> {
             self.runs
                 .borrow_mut()
                 .push(format!("{}:{option}", self.name));
-            Task::ready(Err(SignInError::SwitchTo {
+            components::sign_in::host_ready(Err(SignInError::SwitchTo {
                 option: "other".into(),
                 reason: "why".into(),
             }))
         }
-        fn sign_out(&self, ws: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
+        fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
             self.outs.borrow_mut().push(ws.clone());
-            Task::ready(Ok(()))
+            components::sign_in::host_ready(Ok(()))
         }
     }
 
@@ -199,7 +198,17 @@ mod tests {
         let (tx, _rx) = futures::channel::mpsc::unbounded();
         let executor = cx.foreground_executor().clone();
         let window = cx.add_empty_window();
-        let result = window.update(|window, cx| m.run("1:go", vec![], tx, window, cx));
+        window.update(|_, cx| {
+            i18n::gpui::init(
+                cx,
+                &[crate::catalog()],
+                i18n::LocalePref::Code("en".parse().unwrap()),
+            )
+        });
+        let result = window.update(|window, cx| {
+            let host = components::sign_in::GpuiHost::new(window, cx);
+            m.run("1:go", vec![], tx, &host)
+        });
         let Err(err) = executor.block_test(result) else {
             panic!("the part answers with an error");
         };
@@ -208,7 +217,7 @@ mod tests {
         assert!(matches!(err, SignInError::SwitchTo { option, .. } if option == "1:other"));
 
         let ws = WorkspaceKey::new("a", "w");
-        window.update(|_, cx| m.sign_out(&ws, cx).detach());
+        executor.block_test(m.sign_out(&ws)).unwrap();
         assert_eq!(outs[0].borrow().len(), 1);
         assert!(outs[1].borrow().is_empty());
     }

@@ -47,7 +47,7 @@ impl super::capture::AdderWebview for LoginWebview {
 
 impl LoginWebview {
     /// Attaches a non-persistent webview to `window` and loads the sign-in page.
-    pub fn open(window: &mut gpui::Window, _cx: &mut gpui::App) -> Result<LoginWebview, AuthError> {
+    pub fn open(window: &dyn sign_in::HostWindow) -> Result<LoginWebview, AuthError> {
         let (tx, rx) = mpsc::unbounded();
         let during_sign_in = Arc::new(AtomicBool::new(true));
         let nav_flag = during_sign_in.clone();
@@ -138,7 +138,7 @@ impl LoginWebview {
                     let _ = load_tx.unbounded_send(url);
                 }
             })
-            .build_as_child(window)
+            .build_as_child(&window)
             .map_err(|e| AuthError::Webview(e.to_string()))?;
         let webview = Rc::new(webview);
         *this.borrow_mut() = Rc::downgrade(&webview);
@@ -161,18 +161,10 @@ impl LoginWebview {
         self.during_sign_in.store(false, Ordering::Relaxed);
     }
 
-    pub fn set_bounds(&self, b: gpui::Bounds<gpui::Pixels>) {
+    pub fn set_bounds(&self, b: sign_in::Rect) {
         let _ = self.webview.set_bounds(Rect {
-            position: LogicalPosition::new(
-                f32::from(b.origin.x) as f64,
-                f32::from(b.origin.y) as f64,
-            )
-            .into(),
-            size: LogicalSize::new(
-                f32::from(b.size.width) as f64,
-                f32::from(b.size.height) as f64,
-            )
-            .into(),
+            position: LogicalPosition::new(b.x as f64, b.y as f64).into(),
+            size: LogicalSize::new(b.w as f64, b.h as f64).into(),
         });
     }
 

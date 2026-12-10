@@ -64,7 +64,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `scripts/site-shots.config.json` changes; `mise run site:check-shots`
   (part of `mise run lint`) fails on a stale image.
 - Performance budgets are hard limits. Changes to hot paths
-  (`domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `components`, `parla`, `plugins`, `settings_window`, `calls`,
+  (`domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `components`, `parla`, `plugin_runtime`, `settings_window`, `calls`,
   `i18n`, provider realtime, markup and provider source, the perf budget
   file) run `mise run test:perf` and `mise run perf:suite` (3 runs of idle,
   scroll, scroll-input; waits for a quiet machine; `target/perf/suite.md`;
@@ -81,8 +81,11 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   be added there as `mod <name>;` or it does not run (`mise run test:repo`
   checks it); shared helpers are `crate::common` or `crate::support`. One
   file: `cargo nextest run -p <crate> -E 'test(/^<name>::/)'`. The server
-  workspace follows the same rule (`apps/server/tests/it.rs`, run from
-  `apps/server`; `mise run server:test`).
+  workspace follows the same rule, and its tests live in the crate they test
+  (`crates/server/<crate>/tests/it.rs`; `apps/server/tests/it.rs` keeps only the
+  command line and end-to-end tests); helpers they share are the dev-only
+  `crates/server/test_support` crate (feature `http` adds the black-box
+  client). Run from `apps/server`: `mise run server:test`.
 - Task code has one home each. `mise.toml` holds only one-line tasks: a
   single command (cargo, bun, a binary) plus `depends`, `env` and
   `description`, no shell logic (no multi-line `run`, `set -e`, `&&` or
@@ -123,8 +126,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   crate; `apps/ios` and `apps/android` are the native mobile apps). Crates are
   unprefixed snake_case under `crates/` in role groups: `crates/core`
   (provider-neutral: `domain`, `store`, `store_sqlite`, `store_indexeddb`, `effects`, `settings`, `i18n`,
-  `redact`, `ai`, `write_confirm`), `crates/desktop` (GPUI UI:
-  `app_core`, `plugins` (the plugin runtime), `settings_window` (the Settings window), `components`, `sign_in_api`, `themes`, `calls`, `chime_signal`, `mcp`, `ui_testing`), `crates/plugins`
+  `redact`, `ai`, `write_confirm`, `sign_in` (the GPUI-free sign-in contract: data types, the SignIn and WorkspaceAdder traits, the host interface)), `crates/desktop` (GPUI UI:
+  `app_core`, `plugin_runtime` (the plugin runtime), `settings_window` (the Settings window), `components`, `sign_in_api` (the GPUI adapter of the sign-in contract; re-exports `sign_in`), `themes`, `calls`, `chime_signal`, `mcp`, `ui_testing`), `crates/plugins`
   (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
   bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named
   things keep the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars,
@@ -133,7 +136,8 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   `parla_server_ext` that third parties build servers against, and `parla_ffi`,
   whose name is the module name in the iOS and Android bindings); every other
   library crate is unprefixed (`protocol`, `call_crypto`, `server_store`, ...).
-  `apps/web` is the browser app (GPUI on wasm32) and
+  `apps/web` is the browser app (GPUI on wasm32; `apps/web/a11y_dom`, its
+  accessibility DOM mirror, is a root-workspace crate) and
   `apps/web/call` its call module: an own Cargo workspace (own `Cargo.lock`,
   `deny.toml`, outside the root one), built into `apps/web/dist/call` by
   `mise run web:build` from the pinned upstream videocall client, which the

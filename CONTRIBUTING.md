@@ -62,22 +62,26 @@ Small fixes and docs may go straight to `main` for the maintainer.
 ### CI
 
 `ci.yml` maps the diff to the parts of the repo it touches and runs only
-those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
+those jobs; `ci-ok` is the one required check. A push to main (already
+verified by its pull request) runs only the jobs that save caches (`test`,
+`web-build`, `site`), not `lint`, `deps`, `ui`, `web-check` or
+`web-test-browser` (`lean` in `scripts/changes.ts`); a manual dispatch runs
+everything. The Rust jobs are matrices
 (`scripts/repo-config.test.ts` asserts their shape):
 
 | Job | Runners | Runs |
 | --- | --- | --- |
 | `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
-| `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
-| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
+| `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them), then `mise run test:visual` and `mise run test:e2e` (Metal) |
+| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way), then `mise run test:visual` and `mise run test:e2e` (lavapipe) |
 | `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown` |
 | `web-test-browser` | `ubuntu-latest` | `mise run web:test-browser`: the browser-side crates' `wasm-bindgen-test` tests (today `native_web`, the real `sessionStorage`) in headless Chrome |
-| `ui` | `macos-latest`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
+| `ui` | `ubuntu-latest` | `mise run test:visual` and `mise run test:e2e` (macOS and Windows run them inside `test`, which compiles the same tree) |
 | `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
 | `deps` (`site` leg) | `ubuntu-latest` | `mise run deny:site`: `bun audit --audit-level=high` and every npm license (prod and dev) against `deny.toml`'s allowlist, when `site/bun.lock`, `site/package.json`, `site/license-exceptions.json`, `scripts/site-licenses.ts` or `deny.toml` changes |
 
-Jobs show as `test-<os>`, `ui-<os>`, `deps-<leg>`, `web-check` and `web-test-browser`; a push to `main` or a
-manual dispatch runs every leg. `mise run deny` runs both `deps` legs locally.
+Jobs show as `test-<os>`, `ui-ubuntu-latest`, `deps-<leg>`, `web-check` and `web-test-browser`; a manual
+dispatch runs every leg (a push to `main` runs the lean set above). `mise run deny` runs both `deps` legs locally.
 A site package whose license is outside the allowlist goes in
 `site/license-exceptions.json` with its exact license string and a reason
 (a trailing `*` covers a family of platform packages).
@@ -85,12 +89,15 @@ A site package whose license is outside the allowlist goes in
 `ci.yml` does not package the app. A pull request that changes a packaging
 input (`apps/desktop/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
 `.github/actions/`, the app's own manifest and build script, the release
-workflows) runs `release-build.yml` instead, which builds, packages and
-self-signs every macOS variant (a `preflight` job checks the tag, the version
-and the plugin index key first, so a bad tag starts no macOS or Windows runner) and builds the Linux and Windows packages for
-x86_64 and arm64, each on a native runner (`ubuntu-22.04` and
-`ubuntu-22.04-arm`, `windows-2025` and `windows-11-arm`), with one release
-Cargo cache per target (`release-<target>`).
+workflows) runs `release-build.yml` instead. On a pull request it builds,
+packages and self-signs the macOS arm64 app only. Add the `release-build-full`
+label to build everything, as a `desktop-v*` tag and a manual dispatch do:
+every macOS variant, and the Linux and Windows packages for x86_64 and arm64,
+each on a native runner (`ubuntu-22.04` and `ubuntu-22.04-arm`, `windows-2025`
+and `windows-11-arm`), with one release Cargo cache per target
+(`release-<target>`). Adding any other label starts no work. A `preflight` job
+checks the tag, the version and the plugin index key first, so a bad tag starts
+no macOS or Windows runner. `publish` runs only on a tag.
 
 The root `Cargo.toml`, `Cargo.lock` and `mise.toml` do not start
 `release-build.yml`, `ios.yml` or `android.yml` on a pull request (`ios.yml`
@@ -111,12 +118,14 @@ Windows without a cfg (path separators, drive letters) is tested only where
 its crate is in the filter.
 
 Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
-per OS for the debug builds (the `test` job saves it under the key `rust`; `ui` and the
+per OS for the debug builds (the `test` job saves it under the key `rust`; the Linux `ui` job and the
 `Visual baselines` workflow restore it with `rust-cache-save: "false"`), and
-one per macOS target for the release build (`release-<target>`). After a
+one for the release build, macOS arm64 only (`release-aarch64-apple-darwin`; the
+other release targets use `rust-cache: "false"`, since six entries would fill
+the 10 GB repo quota and evict the mobile entries). After a
 build input changes (`Cargo.lock`, a `Cargo.toml`, the Rust pin in
 `mise.toml`, Cargo config, the setup action), dispatch `release-build.yml` on
-`main` before tagging a release, so the tag restores warm per-target caches
+`main` before tagging a release, so the tag restores the warm arm64 cache
 instead of building fat LTO from cold (`macos-build` allows 90 minutes for a
 cold build). The server workspace (`apps/server`, its own `Cargo.lock`) has its
 own entry, keyed by that lock (`rust-cache-server`, used by `server.yml`), and
@@ -408,8 +417,11 @@ than what the index holds: a cancelled or failed update heals on the next
 plugin release. The app installs official plugins only from this index, so
 publish a plugin release before a desktop app release that offers it ships.
 
-`last-release-sha` marks `v0.0.7`, the last release tagged `vX.Y.Z`. The
-in-app updater, `mise run release:version-check` and the release workflows
+`v0.0.7` is the last release tagged `vX.Y.Z`. release-please finds each
+component's previous release by its tag (`<component>-v<manifest version>`),
+so the v0.0.7 commit also carries `desktop-v0.0.7` and
+`client-plugin-<id>-v0.1.0` for the plugins that started at 0.1.0; there is no
+`last-release-sha`. The in-app updater, `mise run release:version-check` and the release workflows
 accept only `desktop-v` tags for the desktop app, so apps at 0.0.7 or older do not
 offer the first `desktop-v` release; install it by hand once. The site lists
 both tag forms by version (`v0.0.8`) and never lists plugin releases.
@@ -573,7 +585,7 @@ gh secret set PARLA_UPDATE_SECRET_KEY --env release-desktop
 
 Together they sign and verify the in-app update. The same key signs the Linux
 and Windows packages: `linux-build` and `windows-build` run on pull requests
-too, so they stay secret-free, and `package-sign` (ubuntu, after both) runs
+labelled `release-build-full`, so they stay secret-free, and `package-sign` (ubuntu, after both) runs
 `mise run release:package-sign -- <dir> <version>`, which writes
 `<package>.minisig` next to every `.deb`, `.AppImage` and `-setup.exe` through
 `release:update-sign` (key in a umask 077 temporary file removed on exit,

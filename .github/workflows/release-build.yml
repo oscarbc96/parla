@@ -29,18 +29,28 @@
 # provenance is attested.
 name: Release build
 
-# Only a release tag pushes (no branch push trigger): tag builds restore the
-# per-target Cargo caches that runs on main save, so dispatch this workflow on main after a build input changes
-# (the lock files, the Rust pin, Cargo config, the setup action) to warm them
-# before a release. Cold fat-LTO builds fit in macos-build's 90 minutes.
+# Only a release tag pushes (no branch push trigger): the macOS arm64 build
+# restores the Cargo cache that a run on main saves, so dispatch this workflow
+# on main after a build input changes (the lock files, the Rust pin, Cargo
+# config, the setup action) to warm it before a release. That is the only
+# release Cargo cache (release-aarch64-apple-darwin, about 1.5 GB): six
+# per-target entries would be about 9 GB of the 10 GB repo quota and evict the
+# mobile entries, so every other target builds cold with `rust-cache: false`.
+# Cold fat-LTO builds fit in macos-build's 90 minutes.
 on:
   workflow_dispatch:
   push:
     tags: ["desktop-v*"]
   # A pull request that changes a packaging input (the app bundle, its icons,
   # the release tasks, the manifests and lock file, the actions and the
-  # release workflows) builds, packages and self-signs every variant.
+  # release workflows) builds, packages and self-signs the macOS arm64 app
+  # only (about 6 times cheaper than the full matrix). Label the pull request
+  # `release-build-full` to build every target and variant, as a tag does.
+  # `labeled` starts a run when that label is added; any other label is
+  # skipped at the preflight job, and its run has its own concurrency group so
+  # it never cancels a real one.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - mise-tasks/release/**
       - .github/workflows/release-build.yml
@@ -49,8 +59,8 @@ on:
       - assets/icons/app/**
       - apps/desktop/Cargo.toml
       - apps/desktop/build.rs
-      - crates/desktop/plugins/Cargo.toml
-      - crates/desktop/plugins/build.rs
+      - crates/desktop/plugin_runtime/Cargo.toml
+      - crates/desktop/plugin_runtime/build.rs
       - apps/desktop/macos/**
       - apps/desktop/linux/**
       - apps/desktop/windows/**
@@ -59,7 +69,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-build-${{ github.ref }}
+  group: release-build-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'release-build-full' && '-label' || '' }}
   # A superseded pull request run is cancelled; a tag or dispatch run never is.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -71,12 +81,20 @@ jobs:
   # i18n crate's catalog test, so it stays in macos-build. Both checks are
   # tag-only, so every other step is too: a pull request or dispatch run of
   # this job takes seconds.
+  #
+  # It also decides the scope of the run (outputs, no step): `full` is true on
+  # a tag, a dispatch and a pull request labelled `release-build-full`; any
+  # other pull request builds the macOS arm64 app only. A label event for
+  # another label skips this job, and with it every job that needs it.
   preflight:
     name: preflight
+    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'release-build-full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      full: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'release-build-full') }}
     env:
       MISE_TASK_RUN_AUTO_INSTALL: "false"
       MISE_AUTO_INSTALL: "false"
@@ -110,9 +128,9 @@ jobs:
         run: mise run release:version-check -- "$TAG"
 
   # One macOS architecture per runner, in parallel: a fat-LTO release build of
-  # both on one runner took about 41 minutes back to back. Each target has its
-  # own Cargo cache entry (they share no build artifacts), saved by main runs
-  # (a dispatch on main); tag builds restore the same key. The tag checks run
+  # both on one runner took about 41 minutes back to back. Only arm64 has a
+  # Cargo cache entry, saved by main runs (a dispatch on main); tag builds
+  # restore it. The x86_64 leg builds cold (see the header). The tag checks run
   # first (preflight), so a bad tag fails in minutes instead of after the build.
   # Official plugins are not part of the app: it installs them from the
   # signed plugin index (release-client-plugin.yml), verified with
@@ -126,11 +144,8 @@ jobs:
       contents: read
     strategy:
       matrix:
-        include:
-          - arch: arm64
-            target: aarch64-apple-darwin
-          - arch: x86_64
-            target: x86_64-apple-darwin
+        # arm64 always; x86_64 only in a full run.
+        include: ${{ fromJSON(needs.preflight.outputs.full == 'true' && '[{"arch":"arm64","target":"aarch64-apple-darwin"},{"arch":"x86_64","target":"x86_64-apple-darwin"}]' || '[{"arch":"arm64","target":"aarch64-apple-darwin"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,6 +157,7 @@ jobs:
         with:
           rust: "true"
           rust-cache-key: release-${{ matrix.target }}
+          rust-cache: ${{ matrix.target == 'aarch64-apple-darwin' }}
       - name: Check translations for release
         run: mise run i18n:check
       - name: Build binary
@@ -164,11 +180,15 @@ jobs:
   # cache; lipo needs a Mac.
   macos-bundle:
     name: macos-bundle
-    needs: macos-build
+    needs: [preflight, macos-build]
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      # A reduced run packages the arm64 app only (release:app takes the
+      # targets it assembles from this).
+      PARLA_RELEASE_TARGETS: ${{ needs.preflight.outputs.full == 'true' && 'aarch64-apple-darwin x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,6 +203,7 @@ jobs:
           name: release-binary-aarch64-apple-darwin
           path: target/aarch64-apple-darwin/release
       - name: Download x86_64 binary
+        if: needs.preflight.outputs.full == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binary-x86_64-apple-darwin
@@ -199,6 +220,7 @@ jobs:
           if-no-files-found: error
           path: target/release-assets/Parla-unsigned-arm64.zip
       - name: Upload unsigned x86_64 app
+        if: needs.preflight.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-app-x86_64
@@ -206,6 +228,7 @@ jobs:
           if-no-files-found: error
           path: target/release-assets/Parla-unsigned-x86_64.zip
       - name: Upload unsigned universal app
+        if: needs.preflight.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-app-universal
@@ -230,6 +253,7 @@ jobs:
     name: linux-build-${{ matrix.arch }}
     continue-on-error: true
     needs: preflight
+    if: needs.preflight.outputs.full == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
@@ -254,7 +278,9 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ matrix.target }}
+          rust-cache: "false"
+          # Restore only: a release leg's mise entry is read by no other job.
+          mise-cache-save: "false"
       - name: Build packages
         env:
           PARLA_LINUX_TARGET: ${{ matrix.target }}
@@ -284,6 +310,7 @@ jobs:
     name: windows-build-${{ matrix.arch }}
     continue-on-error: true
     needs: preflight
+    if: needs.preflight.outputs.full == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     permissions:
@@ -313,7 +340,9 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ matrix.target }}
+          rust-cache: "false"
+          # Restore only: a release leg's mise entry is read by no other job.
+          mise-cache-save: "false"
       - name: Build installer
         env:
           PARLA_WINDOWS_TARGET: ${{ matrix.target }}
@@ -341,7 +370,7 @@ jobs:
   # certificate, no environment and no secrets, to prove the dmg path works.
   macos-package:
     name: macos-package-${{ matrix.variant }}
-    needs: macos-bundle
+    needs: [preflight, macos-bundle]
     runs-on: macos-latest
     # Two notarizations (app, then dmg) can each wait up to 30 minutes.
     timeout-minutes: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && 90 || 30 }}
@@ -351,7 +380,8 @@ jobs:
       contents: read
     strategy:
       matrix:
-        variant: [arm64, x86_64, universal]
+        # arm64 always; the other variants only in a full run.
+        variant: ${{ fromJSON(needs.preflight.outputs.full == 'true' && '["arm64","x86_64","universal"]' || '["arm64"]') }}
     env:
       VARIANT: ${{ matrix.variant }}
       MISE_TASK_RUN_AUTO_INSTALL: "false"
@@ -527,7 +557,8 @@ jobs:
     # signing the rest, but a cancelled run (a superseded pull request) must not
     # start signing. A failed preflight skips every job (no environment request
     # for a bad tag).
-    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
+    # Nothing to sign in a reduced pull request run (no Linux or Windows build).
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.full == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # An empty name means no environment: only a tag waits for release-desktop.

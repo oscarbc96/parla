@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license = "Elastic-2.0"
 publish = false
+autotests = false
 description = "HTTP layer, application state and services of the Parla server (router, handlers, auth, archive, workflows, ops)"
 
 [features]
@@ -62,3 +63,27 @@ mail-parser = "1.0.3"
 videocall-types = "=8.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
+
+[dev-dependencies]
+test_support = { workspace = true, features = ["http"] }
+server_conformance = { path = "../conformance" }
+# Used by the tests that build PDFs, zip files and signal child processes.
+lopdf = { version = "0.47", default-features = false }
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+tempfile = "3"
+proptest = { version = "1", default-features = false, features = ["std"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form"] }
+tokio-tungstenite = "0.30"
+futures = "0.3"
+# A self-signed certificate made at test time, never committed.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+# Real MLS output (openmls through the clients' own crate) for the E2EE parser and
+# route tests. A dev-dependency only: the server itself has no MLS library (D 6.5).
+call_crypto = { path = "../../core/call_crypto" }
+
+# One integration test binary: tests/it.rs declares every tests/<name>.rs as a
+# module, so the tests link once (scripts/test-binaries.test.ts checks it).
+[[test]]
+name = "it"
+path = "tests/it.rs"

@@ -15,7 +15,7 @@ use domain::{
 };
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::BoxFuture;
-use gpui::{App, Task, TestAppContext, VisualTestContext, Window};
+use gpui::{App, TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Phase, RootView};
 use settings::{ConfigPaths, ProviderId, WorkspaceKey};
@@ -101,22 +101,21 @@ impl SignIn for FakeSignIn {
         _: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         *self.runs.borrow_mut() += 1;
         self.signed_in.store(true, Ordering::SeqCst);
         self.expired.store(false, Ordering::SeqCst);
-        Task::ready(Ok(SignInResult::Workspaces(vec![Candidate {
+        components::sign_in::host_ready(Ok(SignInResult::Workspaces(vec![Candidate {
             key: self.key.clone(),
             name: "w1".into(),
             ready: true,
         }])))
     }
-    fn sign_out(&self, ws: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
+    fn sign_out(&self, ws: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
         self.outs.borrow_mut().push(ws.clone());
         self.signed_in.store(false, Ordering::SeqCst);
-        Task::ready(Ok(()))
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
@@ -385,17 +384,16 @@ impl SignIn for ReportingSignIn {
         _: &str,
         _: Vec<(String, String)>,
         progress: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         let _ = progress.unbounded_send(RefreshStep {
             id: self.key.id.0.clone(),
             outcome: RefreshOutcome::Updated(self.key.clone()),
         });
-        cx.spawn(async move |_| std::future::pending().await)
+        Box::pin(std::future::pending())
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
