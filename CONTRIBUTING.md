@@ -415,8 +415,11 @@ than what the index holds: a cancelled or failed update heals on the next
 plugin release. The app installs official plugins only from this index, so
 publish a plugin release before a desktop app release that offers it ships.
 
-`last-release-sha` marks `v0.0.7`, the last release tagged `vX.Y.Z`. The
-in-app updater, `mise run release:version-check` and the release workflows
+`v0.0.7` is the last release tagged `vX.Y.Z`. release-please finds each
+component's previous release by its tag (`<component>-v<manifest version>`),
+so the v0.0.7 commit also carries `desktop-v0.0.7` and
+`client-plugin-<id>-v0.1.0` for the plugins that started at 0.1.0; there is no
+`last-release-sha`. The in-app updater, `mise run release:version-check` and the release workflows
 accept only `desktop-v` tags for the desktop app, so apps at 0.0.7 or older do not
 offer the first `desktop-v` release; install it by hand once. The site lists
 both tag forms by version (`v0.0.8`) and never lists plugin releases.
