@@ -1,7 +1,7 @@
 //! Time-based one-time codes and recovery codes; requiring a second factor
 //! and throttling second-factor guesses.
 
-use crate::common;
+use test_support as common;
 
 use common::accounts::PW;
 use common::auth::*;

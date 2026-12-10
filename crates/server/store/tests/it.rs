@@ -1,0 +1,10 @@
+//! The integration tests of the storage layer: one binary, one module per file.
+
+mod pg_writes;
+mod schema_dump;
+mod statements;
+mod storage_backends;
+mod store_basic;
+mod store_order;
+mod store_replay;
+mod ws_purge_batches;

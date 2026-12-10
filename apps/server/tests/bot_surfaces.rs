@@ -2,7 +2,7 @@
 //! modal fields and their values, view updates and the view stack, display
 //! blocks in views, view actions, options loaded from the bot, and form fields.
 
-use crate::common;
+use test_support as common;
 
 use common::apps::start_images;
 use common::auth::{clock, start, start_clocked, start_with};

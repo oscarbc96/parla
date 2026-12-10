@@ -7,7 +7,7 @@
 //! under "real MLS" feed it what the clients really send: openmls output made
 //! through `call_crypto`, the clients' own crate.
 
-use crate::common;
+use test_support as common;
 
 use std::time::Duration;
 

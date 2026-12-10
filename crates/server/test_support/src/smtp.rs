@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use parla_server::auth::smtp::{MailConfig, MailEncryption};
+use server_http::auth::smtp::{MailConfig, MailEncryption};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 

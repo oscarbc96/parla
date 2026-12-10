@@ -81,8 +81,11 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   be added there as `mod <name>;` or it does not run (`mise run test:repo`
   checks it); shared helpers are `crate::common` or `crate::support`. One
   file: `cargo nextest run -p <crate> -E 'test(/^<name>::/)'`. The server
-  workspace follows the same rule (`apps/server/tests/it.rs`, run from
-  `apps/server`; `mise run server:test`).
+  workspace follows the same rule, and its tests live in the crate they test
+  (`crates/server/<crate>/tests/it.rs`; `apps/server/tests/it.rs` keeps only the
+  command line and end-to-end tests); helpers they share are the dev-only
+  `crates/server/test_support` crate (feature `http` adds the black-box
+  client). Run from `apps/server`: `mise run server:test`.
 - Task code has one home each. `mise.toml` holds only one-line tasks: a
   single command (cargo, bun, a binary) plus `depends`, `env` and
   `description`, no shell logic (no multi-line `run`, `set -e`, `&&` or

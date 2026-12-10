@@ -1,6 +1,6 @@
 //! Pins (P 9.4): pin and unpin, the cap, policy, events and system message.
 
-use crate::common;
+use test_support as common;
 
 use common::convs_people::{events_of, has, quiet, types};
 use common::http::TestServer;

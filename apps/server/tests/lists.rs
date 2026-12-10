@@ -2,7 +2,7 @@
 //! notifications of lists (assignment, due dates, mentions in row comments) and
 //! following rows.
 
-use crate::common;
+use test_support as common;
 
 use common::auth::{start, start_clocked};
 use common::auto::*;

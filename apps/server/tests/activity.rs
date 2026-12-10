@@ -1,7 +1,7 @@
 //! Activity view and account notification settings (protocol 9.60.1,
 //! 9.60.2): the items it lists, reminders as items, and marking items read.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::uid;
 use common::auth::*;

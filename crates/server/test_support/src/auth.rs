@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use parla_server::Config;
-use parla_server::auth::{ArgonParams, tokens};
-use parla_server::store::{ManualClock, sql};
 use serde_json::Value;
+use server_http::Config;
+use server_http::auth::{ArgonParams, tokens};
+use server_http::store::{ManualClock, sql};
 
 use super::convs_people::T0;
 use super::http::{Client, Opts, Resp, TestServer};
@@ -92,7 +92,7 @@ pub fn user_id(srv: &TestServer, login: &str) -> String {
 
 /// Gives a seeded user a password.
 pub fn give_password(srv: &TestServer, login: &str, pw: &str) {
-    let phc = parla_server::auth::password::hash(&cheap(), pw).unwrap();
+    let phc = server_http::auth::password::hash(&cheap(), pw).unwrap();
     let s = srv.storage();
     let id = user_id(srv, login);
     sql(&*s).set_credential(&id, "password", &phc).unwrap();

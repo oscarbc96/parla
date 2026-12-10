@@ -3,7 +3,7 @@
 //! requests, apps acting for a member with user tokens, the revoke of grants,
 //! and the integration log.
 
-use crate::common;
+use test_support as common;
 
 use common::accounts::{PW, grant_for, pw};
 use common::adm::uid;
@@ -140,7 +140,7 @@ async fn an_admin_registers_a_confidential_client_and_sees_the_secret_once() {
     );
     let c = register(
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     assert!(c["id"].as_str().unwrap().starts_with("ic_"));
@@ -152,7 +152,7 @@ async fn an_admin_registers_a_confidential_client_and_sees_the_secret_once() {
     // Members may not.
     b.wpost(
         "/integrations/clients",
-        &json!({ "name": "x", "redirect_uris": [CB], "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
+        &json!({ "name": "x", "redirect_uris": [CB], "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
     )
     .await
     .expect_error(403, ErrorCode::Forbidden);
@@ -184,15 +184,15 @@ async fn registration_rules_for_redirects_and_scopes() {
     let srv = server().await;
     let a = srv.client("alice").await;
     let cases = [
-        json!({ "name": "x", "redirect_uris": ["http://app.example.org/cb"], "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
-        json!({ "name": "x", "redirect_uris": ["https://app.example.org/cb#frag"], "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
-        json!({ "name": "x", "redirect_uris": ["https://u:p@app.example.org/cb"], "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
-        json!({ "name": "x", "redirect_uris": ["javascript:alert(1)"], "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
-        json!({ "name": "x", "redirect_uris": [], "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
+        json!({ "name": "x", "redirect_uris": ["http://app.example.org/cb"], "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
+        json!({ "name": "x", "redirect_uris": ["https://app.example.org/cb#frag"], "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
+        json!({ "name": "x", "redirect_uris": ["https://u:p@app.example.org/cb"], "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
+        json!({ "name": "x", "redirect_uris": ["javascript:alert(1)"], "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
+        json!({ "name": "x", "redirect_uris": [], "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
         json!({ "name": "x", "redirect_uris": [CB], "scopes": [] }),
         json!({ "name": "x", "redirect_uris": [CB], "scopes": ["admin"] }),
         json!({ "name": "x", "redirect_uris": [CB], "scopes": ["everything"] }),
-        json!({ "name": "", "redirect_uris": [CB], "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
+        json!({ "name": "", "redirect_uris": [CB], "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
     ];
     for (i, c) in cases.iter().enumerate() {
         let r = a.wpost("/integrations/clients", c).await;
@@ -213,9 +213,9 @@ async fn consent_lists_the_scopes_and_the_workspace_and_installs_a_limited_bot()
     let a = srv.client("alice").await;
     let c = register(
         &a,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["commands"],
         ]),
     )
@@ -225,7 +225,7 @@ async fn consent_lists_the_scopes_and_the_workspace_and_installs_a_limited_bot()
     let (mut b, page) = to_consent(
         &srv,
         "alice",
-        &authorize(&id, CB, crate::common::sc::READ_WRITE_SCOPE, &f),
+        &authorize(&id, CB, test_support::sc::READ_WRITE_SCOPE, &f),
     )
     .await;
     assert!(page.body.contains("Ticketer"), "{}", page.body);
@@ -247,7 +247,7 @@ async fn consent_lists_the_scopes_and_the_workspace_and_installs_a_limited_bot()
     r.expect(200);
     let t = r.json();
     assert_eq!(t["token_type"], "Bearer");
-    let want = crate::common::sc::owned(&[crate::common::sc::READS, crate::common::sc::WRITES]);
+    let want = test_support::sc::owned(&[test_support::sc::READS, test_support::sc::WRITES]);
     assert_eq!(t["scope"], want.join(" ").as_str());
     assert!(t.get("refresh_token").is_none());
     let bot_id = t["bot"].as_str().unwrap().to_owned();
@@ -277,7 +277,7 @@ async fn consent_lists_the_scopes_and_the_workspace_and_installs_a_limited_bot()
     let it = &list["items"][0];
     assert_eq!(it["client"], json!(id));
     assert_eq!(it["bot"], json!(bot_id));
-    let want = crate::common::sc::owned(&[crate::common::sc::READS, crate::common::sc::WRITES]);
+    let want = test_support::sc::owned(&[test_support::sc::READS, test_support::sc::WRITES]);
     assert_eq!(it["scopes"], json!(want));
     assert_eq!(it["installed_by"], json!(a.user_id));
     assert_eq!(it["name"], "Ticketer");
@@ -289,10 +289,10 @@ async fn tokens_never_get_wider_scopes_than_were_granted() {
     let a = srv.client("alice").await;
     let c = register(
         &a,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
-            crate::common::sc::FILES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
+            test_support::sc::FILES,
         ]),
     )
     .await;
@@ -312,7 +312,7 @@ async fn tokens_never_get_wider_scopes_than_were_granted() {
     let (mut b, page) = to_consent(
         &srv,
         "alice",
-        &authorize(&id, CB, crate::common::sc::READ_SCOPE, &f),
+        &authorize(&id, CB, test_support::sc::READ_SCOPE, &f),
     )
     .await;
     let q = approve(&mut b, &page).await;
@@ -322,7 +322,7 @@ async fn tokens_never_get_wider_scopes_than_were_granted() {
         &secret,
         &q["code"],
         &f,
-        &[("scope", crate::common::sc::READ_WRITE_SCOPE)],
+        &[("scope", test_support::sc::READ_WRITE_SCOPE)],
     )
     .await;
     assert_eq!(r.status, 400);
@@ -335,7 +335,7 @@ async fn tokens_never_get_wider_scopes_than_were_granted() {
     let (mut b, page) = to_consent(
         &srv,
         "alice",
-        &authorize(&id, CB, crate::common::sc::READ_WRITE_SCOPE, &f2),
+        &authorize(&id, CB, test_support::sc::READ_WRITE_SCOPE, &f2),
     )
     .await;
     let q = approve(&mut b, &page).await;
@@ -345,11 +345,11 @@ async fn tokens_never_get_wider_scopes_than_were_granted() {
         &secret,
         &q["code"],
         &f2,
-        &[("scope", crate::common::sc::READ_SCOPE)],
+        &[("scope", test_support::sc::READ_SCOPE)],
     )
     .await;
     r.expect(200);
-    let want = crate::common::sc::owned(&[crate::common::sc::READS]);
+    let want = test_support::sc::owned(&[test_support::sc::READS]);
     assert_eq!(r.json()["scope"], want.join(" ").as_str());
 }
 
@@ -357,7 +357,7 @@ async fn tokens_never_get_wider_scopes_than_were_granted() {
 async fn redirects_match_exactly_and_state_and_pkce_are_required() {
     let srv = server().await;
     let a = srv.client("alice").await;
-    let c = register(&a, &crate::common::sc::of(&[crate::common::sc::READS])).await;
+    let c = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let id = c["id"].as_str().unwrap().to_owned();
     let f = flow();
     // Near misses are never redirected to: the browser stays on an error page.
@@ -375,7 +375,7 @@ async fn redirects_match_exactly_and_state_and_pkce_are_required() {
         assert!(p.headers.get("location").is_none(), "{uri}");
     }
     let mut b = Browser::new(&srv);
-    let base = authorize(&id, CB, crate::common::sc::READ_SCOPE, &f);
+    let base = authorize(&id, CB, test_support::sc::READ_SCOPE, &f);
     let no_state = base.replace(&format!("state={}&", f.state), "");
     let p = b.get(&no_state).await;
     assert_eq!(query_of(&p.location())["error"], "invalid_request");
@@ -387,7 +387,7 @@ async fn redirects_match_exactly_and_state_and_pkce_are_required() {
         .get(&authorize(
             "ic_unknown",
             CB,
-            crate::common::sc::READ_SCOPE,
+            test_support::sc::READ_SCOPE,
             &f,
         ))
         .await;
@@ -408,13 +408,13 @@ async fn redirects_match_exactly_and_state_and_pkce_are_required() {
 async fn the_consent_form_cannot_be_forged_cross_site() {
     let srv = server().await;
     let a = srv.client("alice").await;
-    let c = register(&a, &crate::common::sc::of(&[crate::common::sc::READS])).await;
+    let c = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let id = c["id"].as_str().unwrap().to_owned();
     let f = flow();
     let (mut b, page) = to_consent(
         &srv,
         "alice",
-        &authorize(&id, CB, crate::common::sc::READ_SCOPE, &f),
+        &authorize(&id, CB, test_support::sc::READ_SCOPE, &f),
     )
     .await;
     // No token, a wrong one, and no session at all.
@@ -458,14 +458,14 @@ async fn the_consent_form_cannot_be_forged_cross_site() {
 async fn the_client_secret_is_checked_and_codes_belong_to_their_client() {
     let srv = server().await;
     let a = srv.client("alice").await;
-    let c1 = register(&a, &crate::common::sc::of(&[crate::common::sc::READS])).await;
-    let c2 = register(&a, &crate::common::sc::of(&[crate::common::sc::READS])).await;
+    let c1 = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
+    let c2 = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let (id1, id2) = (c1["id"].as_str().unwrap(), c2["id"].as_str().unwrap());
     let f = flow();
     let (mut b, page) = to_consent(
         &srv,
         "alice",
-        &authorize(id1, CB, crate::common::sc::READ_SCOPE, &f),
+        &authorize(id1, CB, test_support::sc::READ_SCOPE, &f),
     )
     .await;
     let q = approve(&mut b, &page).await;
@@ -498,13 +498,13 @@ async fn the_client_secret_is_checked_and_codes_belong_to_their_client() {
 async fn members_approve_only_when_the_setting_allows_it() {
     let srv = server().await;
     let (a, b) = (srv.client("alice").await, srv.client("bob").await);
-    let c = register(&a, &crate::common::sc::of(&[crate::common::sc::READS])).await;
+    let c = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let id = c["id"].as_str().unwrap().to_owned();
     let f = flow();
     let (mut br, page) = to_consent(
         &srv,
         "bob",
-        &authorize(&id, CB, crate::common::sc::READ_SCOPE, &f),
+        &authorize(&id, CB, test_support::sc::READ_SCOPE, &f),
     )
     .await;
     let p = br
@@ -520,7 +520,7 @@ async fn members_approve_only_when_the_setting_allows_it() {
     let (mut br, page) = to_consent(
         &srv,
         "bob",
-        &authorize(&id, CB, crate::common::sc::READ_SCOPE, &f),
+        &authorize(&id, CB, test_support::sc::READ_SCOPE, &f),
     )
     .await;
     let q = approve(&mut br, &page).await;
@@ -553,14 +553,14 @@ async fn uninstalling_revokes_the_token_and_removes_the_bot_and_its_subscription
     let a = srv.client("alice").await;
     let (c, tok, bot) = install(
         &srv,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["subscriptions"],
         ]),
-        &crate::common::sc::joined(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::joined(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["subscriptions"],
         ]),
     )
@@ -600,8 +600,8 @@ async fn uninstalling_revokes_the_token_and_removes_the_bot_and_its_subscription
     // Deleting the client uninstalls too and the client is gone.
     let (c2, _tok2, bot2) = install(
         &srv,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-        crate::common::sc::READ_SCOPE,
+        &test_support::sc::of(&[test_support::sc::READS]),
+        test_support::sc::READ_SCOPE,
     )
     .await;
     let _ = c;
@@ -629,8 +629,8 @@ async fn an_installed_bot_reads_and_posts_only_where_it_was_added_and_its_scopes
     let a = srv.client("alice").await;
     let (_c, tok, bot) = install(
         &srv,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-        crate::common::sc::READ_SCOPE,
+        &test_support::sc::of(&[test_support::sc::READS]),
+        test_support::sc::READ_SCOPE,
     )
     .await;
     let p = a.create_channel("vault", "private", &[]).await;
@@ -701,16 +701,16 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
     );
     let client = register_client(
         &a,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
-            crate::common::sc::FILES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
+            test_support::sc::FILES,
         ]),
     )
     .await;
     let cid = client["id"].as_str().unwrap().to_owned();
     let (mut wa, mut wb) = (a.live().await, b.live().await);
-    let ask = json!({ "client": cid, "scopes": crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]), "reason": "files our tickets" });
+    let ask = json!({ "client": cid, "scopes": test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]), "reason": "files our tickets" });
     // An admin installs directly; a bad client or scope is refused.
     a.wpost("/integrations/requests", &ask)
         .await
@@ -741,9 +741,9 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
     assert_eq!(r["state"], "pending");
     assert_eq!(
         r["scopes"],
-        ex(&crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES
+        ex(&test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES
         ]))
     );
     let id = r["id"].as_str().unwrap().to_owned();
@@ -774,14 +774,14 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
     // More scopes than asked for are refused; fewer are fine.
     a.wpost(
         &format!("/integrations/requests/{id}/approve"),
-        &json!({ "scopes": crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES, crate::common::sc::FILES]) }),
+        &json!({ "scopes": test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES, test_support::sc::FILES]) }),
     )
     .await
     .expect_error(400, ErrorCode::InvalidRequest);
     let done = a
         .wpost(
             &format!("/integrations/requests/{id}/approve"),
-            &json!({ "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
+            &json!({ "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
         )
         .await
         .expect(200)
@@ -789,7 +789,7 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
     assert_eq!(done["state"], "approved");
     assert_eq!(
         done["scopes"],
-        ex(&crate::common::sc::of(&[crate::common::sc::READS]))
+        ex(&test_support::sc::of(&[test_support::sc::READS]))
     );
     let evs = events_of(&quiet(&mut wb).await);
     let decided = of_json(&evs, "integration_request_decided");
@@ -805,7 +805,7 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
     assert_eq!(items[0]["installed_by"], b.user_id);
     assert_eq!(
         items[0]["scopes"],
-        ex(&crate::common::sc::of(&[crate::common::sc::READS]))
+        ex(&test_support::sc::of(&[test_support::sc::READS]))
     );
     // The requester can finish the install through the app's consent page.
     let f_pkce = pkce();
@@ -817,7 +817,7 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
         ("state", state),
         ("code_challenge", f_pkce.challenge.as_str()),
         ("code_challenge_method", "S256"),
-        ("scope", crate::common::sc::READ_SCOPE),
+        ("scope", test_support::sc::READ_SCOPE),
     ])
     .unwrap();
     let mut br = Browser::new(&srv);
@@ -861,7 +861,7 @@ async fn members_request_an_app_admins_approve_with_fewer_scopes_and_everyone_he
 async fn a_denied_app_request_installs_nothing_and_the_workspace_policy_can_open_installs() {
     let srv = start().await;
     let (a, b) = (srv.client("alice").await, srv.client("carol").await);
-    let client = register_client(&a, &crate::common::sc::of(&[crate::common::sc::READS])).await;
+    let client = register_client(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let cid = client["id"].as_str().unwrap().to_owned();
     let r = b
         .wpost(
@@ -873,7 +873,7 @@ async fn a_denied_app_request_installs_nothing_and_the_workspace_policy_can_open
         .json();
     assert_eq!(
         r["scopes"],
-        ex(&crate::common::sc::of(&[crate::common::sc::READS])),
+        ex(&test_support::sc::of(&[test_support::sc::READS])),
         "the client's scopes by default"
     );
     let id = r["id"].as_str().unwrap().to_owned();
@@ -947,7 +947,7 @@ async fn the_integration_log_records_bots_and_apps_for_admins() {
     let tok = a
         .wpost(
             &format!("/bots/{bot}/tokens"),
-            &json!({"name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS])}),
+            &json!({"name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS])}),
         )
         .await;
     tok.expect(201);
@@ -958,7 +958,7 @@ async fn the_integration_log_records_bots_and_apps_for_admins() {
     let client = a
         .wpost(
             "/integrations/clients",
-            &json!({"name": "Planner", "redirect_uris": ["https://app.example.org/cb"], "scopes": crate::common::sc::of(&[crate::common::sc::READS])}),
+            &json!({"name": "Planner", "redirect_uris": ["https://app.example.org/cb"], "scopes": test_support::sc::of(&[test_support::sc::READS])}),
         )
         .await;
     client.expect(201);
@@ -1128,7 +1128,7 @@ async fn registration_takes_only_documented_user_scopes() {
     assert_eq!(c["approved"], false);
     for bad in [
         json!(["admin"]),
-        json!(crate::common::sc::of(&[crate::common::sc::READS])),
+        json!(test_support::sc::of(&[test_support::sc::READS])),
         json!(["status_write", "root"]),
     ] {
         a.wpost(
@@ -1950,8 +1950,8 @@ async fn an_integrations_bot_gets_no_tokens_minted_by_people() {
     let srv = int_server().await;
     let (_, tok, _) = install(
         &srv,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
-        crate::common::sc::READ_SCOPE,
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
+        test_support::sc::READ_SCOPE,
     )
     .await;
     let a = srv.client("alice").await;
@@ -1959,7 +1959,7 @@ async fn an_integrations_bot_gets_no_tokens_minted_by_people() {
     let r = a
         .wpost(
             &format!("/bots/{bot}/tokens"),
-            &json!({ "name": "wide", "scopes": crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES, &["commands"]]) }),
+            &json!({ "name": "wide", "scopes": test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES, &["commands"]]) }),
         )
         .await;
     assert!(matches!(r.status, 403 | 404), "{}", r.status);
@@ -1978,7 +1978,7 @@ async fn only_an_admin_or_the_installer_reinstalls_and_only_an_admin_widens() {
     a.set_perm("install_integrations", "members").await;
     let c = register(
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let id = c["id"].as_str().unwrap().to_owned();
@@ -1993,13 +1993,13 @@ async fn only_an_admin_or_the_installer_reinstalls_and_only_an_admin_widens() {
         }
     };
     // Alice (admin) installs; bob may not take the installation over.
-    let first = go("alice", crate::common::sc::READ_SCOPE).await;
+    let first = go("alice", test_support::sc::READ_SCOPE).await;
     first.expect(200);
     let bot = Client::new(&srv.base, first.json()["access_token"].as_str().unwrap()).await;
-    assert_eq!(go("bob", crate::common::sc::READ_SCOPE).await.status, 400);
+    assert_eq!(go("bob", test_support::sc::READ_SCOPE).await.status, 400);
     bot.get("/v1/session").await.expect(200);
     // The installer may reinstall; an admin may widen.
-    go("alice", crate::common::sc::READ_WRITE_SCOPE)
+    go("alice", test_support::sc::READ_WRITE_SCOPE)
         .await
         .expect(200);
     let _ = b;
@@ -2012,7 +2012,7 @@ async fn a_member_installer_cannot_widen_the_scopes_on_reinstall() {
     a.set_perm("install_integrations", "members").await;
     let c = register(
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let id = c["id"].as_str().unwrap().to_owned();
@@ -2026,9 +2026,9 @@ async fn a_member_installer_cannot_widen_the_scopes_on_reinstall() {
             exchange_with(srv, &id, &secret, &q["code"], &f, &[]).await
         }
     };
-    go(crate::common::sc::READ_SCOPE).await.expect(200);
-    assert_eq!(go(crate::common::sc::READ_WRITE_SCOPE).await.status, 400);
-    go(crate::common::sc::READ_SCOPE).await.expect(200);
+    go(test_support::sc::READ_SCOPE).await.expect(200);
+    assert_eq!(go(test_support::sc::READ_WRITE_SCOPE).await.status, 400);
+    go(test_support::sc::READ_SCOPE).await.expect(200);
     let _ = b;
 }
 
@@ -2036,14 +2036,14 @@ async fn a_member_installer_cannot_widen_the_scopes_on_reinstall() {
 async fn reusing_an_integration_code_revokes_the_token_it_issued() {
     let srv = int_server().await;
     let a = srv.client("alice").await;
-    let c = register(&a, &crate::common::sc::of(&[crate::common::sc::READS])).await;
+    let c = register(&a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let id = c["id"].as_str().unwrap().to_owned();
     let secret = c["client_secret"].as_str().unwrap().to_owned();
     let f = flow();
     let (mut br, page) = to_consent(
         &srv,
         "alice",
-        &authorize(&id, CB, crate::common::sc::READ_SCOPE, &f),
+        &authorize(&id, CB, test_support::sc::READ_SCOPE, &f),
     )
     .await;
     let q = approve(&mut br, &page).await;

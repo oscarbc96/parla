@@ -4,7 +4,7 @@
 //! ranged reads, delete and exists, the optional encryption header, and
 //! client-side sealing on top.
 
-use crate::common;
+use test_support as common;
 
 use std::sync::Arc;
 

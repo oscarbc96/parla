@@ -1,7 +1,7 @@
 //! Incoming webhooks (protocol 5.5): posting, threads, metadata for apps and
 //! the posting rule of their creator.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::*;
 use common::apps::{hook_path, raw_message};

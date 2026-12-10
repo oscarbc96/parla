@@ -1,8 +1,8 @@
-use crate::common;
+use test_support as common;
 
 use common::*;
-use parla_server::store::{Perms, Resume, Storage, TrimPolicy};
 use protocol::{Event, HistoryQuery, PostMessage};
+use server_store::{Perms, Resume, Storage, TrimPolicy};
 
 fn kinds(f: &Fx, user: &str, after: u64) -> Vec<String> {
     f.s.events_after(&f.ws, user, after, 1000)
@@ -285,10 +285,9 @@ fn bootstrap_contents() {
 fn seed_demo_builds_a_workspace() {
     let f = fx();
     let dir = tempfile::tempdir().unwrap();
-    let clock = std::sync::Arc::new(parla_server::store::ManualClock::new(1_000));
-    let s = parla_server::store::SqliteStorage::open(dir.path().join("d.db"), open_opts(&clock))
-        .unwrap();
-    let seed = parla_server::store::seed_demo(&s).unwrap();
+    let clock = std::sync::Arc::new(server_store::ManualClock::new(1_000));
+    let s = server_store::SqliteStorage::open(dir.path().join("d.db"), open_opts(&clock)).unwrap();
+    let seed = server_store::seed_demo(&s).unwrap();
     assert_eq!(seed.users.len(), 3);
     let b = s.bootstrap(&seed.workspace, &seed.users[0].id).unwrap();
     assert!(b.conversations.len() >= 3);

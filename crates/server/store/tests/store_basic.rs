@@ -1,9 +1,9 @@
-use crate::common;
+use test_support as common;
 
 use common::*;
-use parla_server::store::{ManualClock, Perms, SqliteStorage, Storage, StoreError};
 use protocol::{EditMessage, ErrorCode, HistoryQuery, MessageKind, PostMessage};
 use rusqlite::Connection;
+use server_store::{ManualClock, Perms, SqliteStorage, Storage, StoreError};
 use std::sync::Arc;
 
 #[test]
@@ -501,7 +501,7 @@ async fn async_wrapper_runs_off_the_runtime() {
     let f = fx();
     let c = f.channel("general", &[]);
     let (s, ws, u, cid) = (f.s.clone(), f.ws.clone(), f.alice.clone(), c.id.clone());
-    let m = parla_server::store::blocking(&s, move |s| {
+    let m = server_store::blocking(&s, move |s| {
         s.post_message(&ws, &u, &cid, PostMessage::text("hi"))
     })
     .await

@@ -1,6 +1,6 @@
 //! Operations (D5): health, readiness, drain, metrics and request ids.
 
-use crate::common;
+use test_support as common;
 
 use std::time::Duration;
 

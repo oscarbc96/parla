@@ -2,7 +2,7 @@
 //! every body below is a response or frame of a running server, parsed into
 //! its type and written back to JSON equal to the original.
 
-use crate::common;
+use test_support as common;
 
 use std::time::Duration;
 
@@ -291,7 +291,7 @@ async fn bots_commands_auto_replies_and_exports_parse_into_typed_structs() {
     let minted = a
         .wpost(
             &format!("/bots/{bot_id}/tokens"),
-            &json!({ "name": "again", "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
+            &json!({ "name": "again", "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
         )
         .await
         .expect(201)

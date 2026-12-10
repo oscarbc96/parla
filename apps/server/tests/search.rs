@@ -1,7 +1,7 @@
 //! Search (P§9.3): FTS index in the write transaction, structured filters,
 //! snippets, paging, membership filtering and query-syntax safety.
 
-use crate::common;
+use test_support as common;
 
 use common::http::{TestServer, rich, text_inline};
 use protocol::ErrorCode;

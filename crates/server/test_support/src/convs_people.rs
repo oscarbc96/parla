@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parla_server::store::ManualClock;
 use protocol::{DurableEvent, Ephemeral, Event, ServerFrame};
 use serde_json::{Value, json};
+use server_http::store::ManualClock;
 
 use super::http::{Client, Events, Got, Resp, TestServer, event_type};
 

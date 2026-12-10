@@ -2,7 +2,7 @@
 //! client, the discovery fields, the event socket's first-frame sign-in and
 //! the bundle served under `/app/`.
 
-use crate::common;
+use test_support as common;
 
 use std::sync::Arc;
 use std::time::Duration;

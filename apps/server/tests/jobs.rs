@@ -3,7 +3,7 @@
 //! retries with backoff, crash safety, idempotent handlers, housekeeping, and
 //! claims that a run loses when it lapses.
 
-use crate::common;
+use test_support as common;
 
 use common::convs_people::{SEC, T0, clock, events_of, quiet};
 use common::http::{Opts, TestServer};
@@ -246,13 +246,13 @@ mod jobs {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use crate::common;
     use common::convs_people::{SEC, T0, clock};
     use common::http::TestServer;
     use parla_server::services::jobs::Probe;
     use parla_server::store::{JobFailure, sql};
     use parla_server_ext::{BoxFuture, JobSchedule};
     use serde_json::json;
+    use test_support as common;
     use tokio::sync::Notify;
 
     #[test]

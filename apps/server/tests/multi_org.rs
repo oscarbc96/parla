@@ -7,7 +7,7 @@
 //! `PARLA_TEST_POSTGRES_URL` names a server that may create databases, on
 //! PostgreSQL (one database per organisation).
 
-use crate::common;
+use test_support as common;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -1507,12 +1507,8 @@ async fn a_single_storage_validator_answers_for_its_organisation_only() {
     let srv = TestServer::start().await;
     let st = srv.storage();
     let a = srv.client("alice").await;
-    let (pat, body) = common::adm::pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, body) =
+        common::adm::pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let _ = pat;
     let token = body["token"].as_str().unwrap().to_owned();
     let dev = DevTokens::new(&[("tok-x".to_owned(), "alice".to_owned())], "chat", &*st)

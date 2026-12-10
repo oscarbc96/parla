@@ -1,12 +1,12 @@
-use crate::common;
+use test_support as common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::*;
-use parla_server::store::Storage;
 use protocol::{Event, HistoryQuery, PostMessage};
+use server_store::Storage;
 
 const THREADS: usize = 6;
 const PER_THREAD: usize = 40;

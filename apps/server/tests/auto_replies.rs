@@ -1,6 +1,6 @@
 //! Automatic replies (protocol 9.9.5).
 
-use crate::common;
+use test_support as common;
 
 use common::auth::start;
 use common::auto::*;

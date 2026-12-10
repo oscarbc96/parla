@@ -3,7 +3,7 @@
 //! straight into the audience, the relay's rights per role and the passive
 //! E2EE membership of attendees.
 
-use crate::common;
+use test_support as common;
 
 use std::time::Duration;
 

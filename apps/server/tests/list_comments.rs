@@ -1,6 +1,6 @@
 //! Comments on list rows (protocol 9.40.5).
 
-use crate::common;
+use test_support as common;
 
 use common::auth::*;
 use common::auto::{of_kind, quiet_jsons};

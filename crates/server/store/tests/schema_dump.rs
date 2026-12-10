@@ -8,12 +8,12 @@
 //! migration seeds, so a squash or a rewritten migration that drifts from the
 //! chain it replaces fails here.
 
-use crate::common;
+use test_support as common;
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use parla_server::store::{OpenOptions, SqlStorage};
+use server_store::{OpenOptions, SqlStorage};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/schema/{name}.txt"))

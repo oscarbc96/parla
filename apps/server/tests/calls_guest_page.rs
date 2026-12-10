@@ -3,7 +3,7 @@
 //! assets, its headers, and guest links being off when the server has no
 //! bundle with a call module (a build without the `web-client` feature).
 
-use crate::common;
+use test_support as common;
 
 use std::sync::Arc;
 

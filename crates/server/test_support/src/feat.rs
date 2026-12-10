@@ -16,7 +16,7 @@ pub const MEDIA_URL: &str = "wss://media.example.org";
 pub fn with_media() -> Opts {
     Opts {
         tweak: Box::new(|cfg| {
-            cfg.media = Some(parla_server::features::MediaConfig {
+            cfg.media = Some(server_http::features::MediaConfig {
                 url: MEDIA_URL.into(),
                 key: MEDIA_KEY.into(),
                 token_ttl_s: 300,
@@ -110,8 +110,8 @@ pub fn decode_token(token: &str, key: &str) -> (Value, Value, bool) {
 }
 
 impl TestServer {
-    pub fn mailer(&self) -> std::sync::Arc<parla_server::auth::CapturingMailer> {
-        let m = std::sync::Arc::new(parla_server::auth::CapturingMailer::default());
+    pub fn mailer(&self) -> std::sync::Arc<server_http::auth::CapturingMailer> {
+        let m = std::sync::Arc::new(server_http::auth::CapturingMailer::default());
         self.state.auth.set_mailer(m.clone());
         m
     }

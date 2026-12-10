@@ -23,6 +23,9 @@ own lockfile, `deny.toml` and licences. Run it through `mise run server:*`.
   sandbox); no dependency on the server crate.
 - `conformance/` (`server_conformance`, binary `parla-conformance`): the
   black-box protocol conformance suite; it runs against any server.
+- `test_support/` (`test_support`, never shipped): the helpers the crates'
+  integration tests share (a store fixture and, with the `http` feature, the
+  black-box test client).
 
 ## Run
 
@@ -216,8 +219,9 @@ curl -s -H 'Authorization: Bearer tok2' "localhost:8085/v1/workspaces/$W/convers
 
 `mise run server:test` starts the real server on `127.0.0.1:0` with a temporary
 data directory and speaks HTTP (`reqwest`) and WebSocket (`tokio-tungstenite`)
-with `protocol` types. The reusable client is `core/tests/common/http.rs`
-(`TestServer`, `Client`, `Events`).
+with `protocol` types. The reusable client is `crates/server/test_support/src/http.rs`
+(`TestServer`, `Client`, `Events`). Each crate keeps its tests in its own
+`tests/it.rs`.
 
 Beyond the per-feature tests:
 

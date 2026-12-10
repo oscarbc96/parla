@@ -1,7 +1,7 @@
 //! Slash commands (protocol 9.9.2): registration, invocation, the built-in
 //! `join`, `remove` and `msg` commands, and command response handles.
 
-use crate::common;
+use test_support as common;
 
 use common::auth::{clock, start, start_clocked};
 use common::auto::*;
@@ -112,7 +112,7 @@ async fn registering_needs_the_commands_scope_and_removal_the_owner_or_an_admin(
         &srv,
         &a,
         &id,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let r = register(&plain, "deploy").await;

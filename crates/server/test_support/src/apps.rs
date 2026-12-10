@@ -116,7 +116,7 @@ pub struct Flow {
 pub fn flow() -> Flow {
     Flow {
         pkce: pkce(),
-        state: parla_server::auth::tokens::random_token(12),
+        state: server_http::auth::tokens::random_token(12),
     }
 }
 

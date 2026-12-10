@@ -2,7 +2,7 @@
 //! name conversations, single-conversation guests, admin invites, notes,
 //! resending, and the checks made when an invite is accepted.
 
-use crate::common;
+use test_support as common;
 
 use common::accounts::{GUEST_PW, PW as MEMBER_PW, invite_token, invite_url, new_ws};
 use common::adm::{pat_client, uid};
@@ -842,12 +842,7 @@ async fn resending_needs_the_rights_to_invite_and_is_rate_limited() {
     r.expect_error(429, ErrorCode::RateLimited);
     assert!(r.headers.get("retry-after").is_some());
     // A read-only token is refused.
-    let (ro, _) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (ro, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     ro.post_json(&path, &json!({}))
         .await
         .expect_error(403, ErrorCode::Forbidden);

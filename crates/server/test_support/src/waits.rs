@@ -93,9 +93,9 @@ pub async fn active(e: &mut Events) {
 }
 
 pub async fn wait_mail(
-    m: &parla_server::auth::CapturingMailer,
+    m: &server_http::auth::CapturingMailer,
     n: usize,
-) -> Vec<parla_server::auth::Mail> {
+) -> Vec<server_http::auth::Mail> {
     for _ in 0..200 {
         if m.sent().len() >= n {
             return m.take();

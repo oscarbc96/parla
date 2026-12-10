@@ -1,6 +1,6 @@
 //! Passwordless sign-in with an emailed code (protocol 5.8).
 
-use crate::common;
+use test_support as common;
 
 use common::auth::*;
 use common::http::Client;

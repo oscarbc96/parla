@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use parla_server::store::PostgresConfig;
+use server_store::PostgresConfig;
 
 /// A throwaway database on the server `PARLA_TEST_POSTGRES_URL` names; dropped at the end.
 pub struct TempDb {
@@ -60,14 +60,15 @@ pub fn sqlite_only(why: &str) -> bool {
 
 /// Points `cfg` at a fresh database when the suite runs on PostgreSQL; the
 /// returned guard drops it. Does nothing otherwise.
-pub fn select_backend(cfg: &mut parla_server::Config) -> Option<TempDb> {
+#[cfg(feature = "http")]
+pub fn select_backend(cfg: &mut server_http::Config) -> Option<TempDb> {
     if !suite_on_postgres() {
         return None;
     }
     let db = TempDb::create()?;
     let mut pg = db.cfg.clone();
     pg.pool = 4;
-    cfg.storage.backend = parla_server::store::StorageBackend::Postgres;
+    cfg.storage.backend = server_store::StorageBackend::Postgres;
     cfg.storage.postgres = Some(pg);
     Some(db)
 }

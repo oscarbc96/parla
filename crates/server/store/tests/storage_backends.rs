@@ -4,14 +4,14 @@
 //! created on), and the two transcripts must be equal after ids are
 //! replaced by the order they first appear in. Behaviour cannot drift.
 
-use parla_server::store::*;
 use pg::TempDb;
 use protocol::*;
+use server_store::*;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::Arc;
 
-use crate::common::pg;
+use test_support::pg;
 
 fn id_len(s: &str) -> Option<usize> {
     let p = s.find('_')?;

@@ -6,7 +6,7 @@
 //! Ending access ends everything it should: sessions, personal tokens, app
 //! grants and open sockets.
 
-use crate::common;
+use test_support as common;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -54,7 +54,7 @@ async fn an_admin_signs_a_member_out_everywhere_without_deactivating() {
     let s = sign_in(&srv, "bob", PW).await;
     let bc = s.client(&srv).await;
     let pat = bc
-        .make_pat(&crate::common::sc::of(&[crate::common::sc::READS]))
+        .make_pat(&test_support::sc::of(&[test_support::sc::READS]))
         .await
         .expect(201)
         .json();
@@ -189,9 +189,9 @@ async fn a_member_deactivates_their_own_account_after_re_authenticating() {
     bc.get(&bc.wpath("/bootstrap")).await.expect(200);
     // A personal access token cannot do it.
     let pat = bc
-        .make_pat(&crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        .make_pat(&test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
         ]))
         .await
         .expect(201)
@@ -553,7 +553,7 @@ async fn signing_out_everywhere_ends_browser_sessions_and_personal_tokens() {
     let (pat, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let mut sock = pat.live().await;
@@ -577,12 +577,7 @@ async fn changing_the_password_revokes_personal_tokens() {
     let srv = start().await;
     give_password(&srv, "alice", PW);
     let a = srv.client("alice").await;
-    let (pat, _) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let me = sign_in(&srv, "alice", PW).await.client(&srv).await;
     me.post_json(
         "/v1/me/password",
@@ -1428,9 +1423,9 @@ async fn owners_setup(srv: &TestServer) -> (Client, Client, Client, Client, Stri
             "dave",
             &token[..14],
             &parla_server::auth::tokens::sha256_hex(&token),
-            &crate::common::sc::owned(&[
-                crate::common::sc::READS,
-                crate::common::sc::WRITES,
+            &test_support::sc::owned(&[
+                test_support::sc::READS,
+                test_support::sc::WRITES,
                 &["admin"],
             ]),
             None,
@@ -1522,12 +1517,8 @@ async fn removing_the_last_membership_ends_sessions_and_tokens() {
     .await;
     let a = srv.client("alice").await;
     let b = srv.client("bob").await;
-    let (pat, _) = common::adm::pat_client(
-        &srv,
-        &b,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) =
+        common::adm::pat_client(&srv, &b, &test_support::sc::of(&[test_support::sc::READS])).await;
     // A socket, a signed-in browser session and a push registration.
     let mut sock = pat.live().await;
     let hash = "w".repeat(64);
@@ -1666,12 +1657,8 @@ async fn an_admin_resets_a_members_second_factor() {
     let (smtp, srv) = mailed().await;
     let a = srv.client("alice").await;
     let (b, c) = (srv.client("bob").await, srv.client("carol").await);
-    let (pat, _) = common::adm::pat_client(
-        &srv,
-        &b,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) =
+        common::adm::pat_client(&srv, &b, &test_support::sc::of(&[test_support::sc::READS])).await;
     enrol_totp(&srv, &b.user_id);
     assert!(sql(&*srv.storage()).has_second_factor(&b.user_id).unwrap());
     let path = |u: &str| a.wpath(&format!("/admin/members/{u}/reset-second-factor"));
@@ -1773,9 +1760,9 @@ async fn owners() -> (TestServer, Client, Client, String, String, String) {
             "olga",
             &token[..14],
             &parla_server::auth::tokens::sha256_hex(&token),
-            &crate::common::sc::owned(&[
-                crate::common::sc::READS,
-                crate::common::sc::WRITES,
+            &test_support::sc::owned(&[
+                test_support::sc::READS,
+                test_support::sc::WRITES,
                 &["admin"],
             ]),
             None,
@@ -1859,12 +1846,7 @@ async fn an_organisation_owner_never_acts_on_another_organisation_owner() {
 async fn leaving_the_last_workspace_ends_tokens_and_sockets() {
     let srv = TestServer::start().await;
     let b = srv.client("bob").await;
-    let (pat, _) = pat_client(
-        &srv,
-        &b,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) = pat_client(&srv, &b, &test_support::sc::of(&[test_support::sc::READS])).await;
     let mut sock = pat.live().await;
     b.post_json(&b.wpath("/leave"), &json!({}))
         .await
@@ -1891,12 +1873,7 @@ async fn a_swept_guest_loses_tokens_and_sockets() {
     )
     .await
     .expect(200);
-    let (pat, _) = pat_client(
-        &srv,
-        &g,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) = pat_client(&srv, &g, &test_support::sc::of(&[test_support::sc::READS])).await;
     let mut sock = pat.live().await;
     srv.advance(&c, 7200);
     // The guest's own next request ends their access: no administration call.
@@ -1915,12 +1892,7 @@ async fn a_second_factor_reset_ends_access_in_the_same_write() {
     let a = srv.client("alice").await;
     let b = srv.client("bob").await;
     let bob = uid(&srv, "bob");
-    let (pat, _) = pat_client(
-        &srv,
-        &b,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) = pat_client(&srv, &b, &test_support::sc::of(&[test_support::sc::READS])).await;
     let mut sock = pat.live().await;
     let hash = "w".repeat(32);
     let st = srv.storage();
@@ -2166,7 +2138,7 @@ async fn confirming_a_new_address_ends_personal_access_tokens() {
     let bob = sign_in(&srv, "bob", GOOD_PASSWORD).await;
     let c = bob.client(&srv).await;
     let made = c
-        .make_pat(&crate::common::sc::of(&[crate::common::sc::READS]))
+        .make_pat(&test_support::sc::of(&[test_support::sc::READS]))
         .await;
     made.expect(201);
     let pat = Client::new(&srv.base, made.json()["token"].as_str().unwrap()).await;

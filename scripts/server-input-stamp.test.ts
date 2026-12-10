@@ -51,6 +51,7 @@ describe("server input stamp", () => {
       "crates/server/media",
       "crates/server/realtime",
       "crates/server/store",
+      "crates/server/test_support",
     ]);
   });
 });

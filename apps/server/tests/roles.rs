@@ -1,6 +1,6 @@
 //! Roles, the primary owner, ownership transfer, leaving.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::*;
 use common::auth::start;

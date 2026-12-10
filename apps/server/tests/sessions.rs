@@ -1,7 +1,7 @@
 //! Devices and sessions, revocation and socket closing, the session lifetime,
 //! anonymous browser sessions per address, and the sign-in records of a member.
 
-use crate::common;
+use test_support as common;
 
 use common::accounts::PW;
 use common::adm::uid;
@@ -199,12 +199,12 @@ async fn a_deactivated_account_is_revoked_not_unknown() {
 
 mod anon_sessions_per_address {
     use super::env_of;
-    use crate::common::auth::*;
     use parla_server::cli::settings::{build, resolve_all};
+    use test_support::auth::*;
 
     /// Opens a sign-in page and tries a wrong sign-in with its CSRF token:
     /// `403` when the session is gone, `401` when it is live.
-    async fn open(srv: &crate::common::http::TestServer) -> (Browser, String) {
+    async fn open(srv: &test_support::http::TestServer) -> (Browser, String) {
         let mut b = Browser::new(srv);
         let p = b.get(&authorize_path(&auth_req())).await;
         assert_eq!(p.status, 200);

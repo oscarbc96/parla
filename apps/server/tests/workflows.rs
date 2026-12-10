@@ -2,7 +2,7 @@
 //! ordered list of steps, run by a built-in bot with the owner's rights; steps,
 //! app steps, buttons, triggers, run budgets, and what the owner may reach.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::uid;
 use common::auth::{clock, start, start_clocked, start_with};

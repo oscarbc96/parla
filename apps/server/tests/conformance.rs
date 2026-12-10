@@ -1,6 +1,6 @@
 //! The protocol conformance suite (`server_conformance`) against the real server.
 
-use crate::common;
+use test_support as common;
 
 use common::http::TestServer;
 use server_conformance::{Outcome, Settings, run};

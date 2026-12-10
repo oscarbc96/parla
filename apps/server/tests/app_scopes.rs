@@ -3,7 +3,7 @@
 //! scopes at once and closes what they opened, the old names keep working, and
 //! admin-only actions need the `admin` scope.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::pat_client;
 use common::apps::{CB, Flow, flow};
@@ -66,7 +66,7 @@ async fn a_token_holds_named_scopes_only() {
         .await;
     r.expect(201);
     let want: BTreeSet<String> =
-        crate::common::sc::owned(&[crate::common::sc::READS, crate::common::sc::WRITES])
+        test_support::sc::owned(&[test_support::sc::READS, test_support::sc::WRITES])
             .into_iter()
             .collect();
     assert_eq!(set_of(&r.json()["scopes"]), want);
@@ -102,8 +102,8 @@ async fn a_client_registers_with_named_scopes_only() {
             .await
         }
     };
-    let r = make(json!(crate::common::sc::of(&[
-        crate::common::sc::READS,
+    let r = make(json!(test_support::sc::of(&[
+        test_support::sc::READS,
         &["commands"]
     ])))
     .await;
@@ -430,7 +430,7 @@ async fn a_token_with_the_old_names_keeps_every_route_it_had() {
         &srv,
         &a,
         &bot,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     c.wget("/conversations").await.expect(200);
@@ -465,7 +465,7 @@ async fn emails_reach_a_token_only_with_the_email_scope() {
         &srv,
         &a,
         &bot,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
+        &test_support::sc::of(&[test_support::sc::READS]),
     )
     .await;
     let p = read.wget(&path).await.expect(200).json();
@@ -489,12 +489,8 @@ async fn emails_reach_a_token_only_with_the_email_scope() {
     let r = only.wget(&path).await;
     assert_eq!(refused_scope(&r).as_deref(), Some("users_read"));
     // A personal token of a person is a token too.
-    let (pat, _) = common::adm::pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) =
+        common::adm::pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     assert!(
         pat.wget(&path)
             .await
@@ -536,7 +532,7 @@ async fn a_subscription_needs_the_scope_that_covers_its_events() {
         &srv,
         &a,
         &bot,
-        &crate::common::sc::of(&[&["subscriptions"], crate::common::sc::READS]),
+        &test_support::sc::of(&[&["subscriptions"], test_support::sc::READS]),
     )
     .await;
     let r = wide
@@ -560,7 +556,7 @@ async fn a_narrowed_subscription_stops_hearing_what_it_lost() {
         &srv,
         &a,
         &bot,
-        &crate::common::sc::of(&[crate::common::sc::READS, &["subscriptions"]]),
+        &test_support::sc::of(&[test_support::sc::READS, &["subscriptions"]]),
     )
     .await;
     c.wpost(
@@ -730,15 +726,15 @@ async fn an_installed_app_gets_the_expanded_scopes_it_asked_for_by_alias() {
     let a = srv.client("alice").await;
     let c = register(
         &a,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["commands"],
         ]),
     )
     .await;
     // Asking `read` is asking for every read scope the client holds.
-    let (tok, bot) = install(&srv, &c, crate::common::sc::READ_SCOPE).await;
+    let (tok, bot) = install(&srv, &c, test_support::sc::READ_SCOPE).await;
     let granted: BTreeSet<String> = tok["scope"]
         .as_str()
         .unwrap()
@@ -783,7 +779,7 @@ async fn narrowing_a_client_narrows_its_installations_and_never_adds() {
     let g = a.conversation("general").await;
     let c = register(
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let (tok, bot) = install(&srv, &c, "").await;
@@ -905,7 +901,7 @@ async fn integrations_and_invite_decisions_need_the_admin_scope() {
     let (w, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let (adm, _) = pat_client(&srv, &a, &["admin"]).await;
@@ -1123,7 +1119,7 @@ async fn an_export_needs_the_reads_it_carries() {
     let (pc, _) = pat_client(
         &srv,
         &c,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     pc.post_json("/v1/me/export", &json!({})).await.expect(202);
@@ -1149,12 +1145,7 @@ async fn activity_and_saved_items_need_history_read() {
         let (h, _) = pat_client(&srv, &a, &["history_read"]).await;
         h.wget(rest).await.expect(200);
         // The old alias holds it.
-        let (o, _) = pat_client(
-            &srv,
-            &a,
-            &crate::common::sc::of(&[crate::common::sc::READS]),
-        )
-        .await;
+        let (o, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
         o.wget(rest).await.expect(200);
     }
     // Own drafts stay free.
@@ -1209,7 +1200,7 @@ async fn a_token_mints_only_the_scopes_it_holds() {
     let (w, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     w.wpost(&format!("/bots/{bot}/tokens"), &json!({ "name": "t" }))
