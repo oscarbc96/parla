@@ -19,3 +19,5 @@ path = "tests/it.rs"
 domain.path = "../domain"
 settings = { path = "../settings", default-features = false }
 i18n.path = "../i18n"
+futures.workspace = true
+raw-window-handle = "0.6"

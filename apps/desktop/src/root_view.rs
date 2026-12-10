@@ -1977,7 +1977,7 @@ impl RootView {
         };
         crate::media_viewer::close(cx);
         crate::code_viewer::close(cx);
-        let task = signin.sign_out(&ws, cx);
+        let task = signin.sign_out(&ws);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, _window, cx| match result {

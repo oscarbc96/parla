@@ -10,14 +10,14 @@ use std::sync::Arc;
 
 use domain::ProviderError;
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, Task, Window};
 use native::auth::{self, Begin, Callback};
 use native::{Runtime, SecretStore};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
-use sign_in::RefreshStep;
-use sign_in::{Candidate, SignInError, SignInField, SignInOption, SignInText};
-use sign_in_api::{SignIn, SignInResult};
+use sign_in::{
+    Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInField, SignInHost, SignInOption,
+    SignInResult, SignInText,
+};
 
 use crate::storage::{KeyValue, WebAccount, WebAccounts, WebSecrets};
 
@@ -316,11 +316,10 @@ impl SignIn for WebSignIn {
         option: &str,
         values: Vec<(String, String)>,
         _progress: UnboundedSender<RefreshStep>,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         if option != OPTION_BROWSER {
-            return Task::ready(Err(SignInError::Failed(FlowError::Address.text())));
+            return sign_in::host::ready(Err(SignInError::Failed(FlowError::Address.text())));
         }
         let address = values
             .into_iter()
@@ -328,14 +327,16 @@ impl SignIn for WebSignIn {
             .map(|(_, v)| v)
             .unwrap_or_default();
         let this = self.clone();
-        cx.spawn(async move |_| match this.begin(&address).await {
-            Ok(()) => std::future::pending().await,
-            Err(e) => Err(SignInError::Failed(e.text())),
+        Box::pin(async move {
+            match this.begin(&address).await {
+                Ok(()) => std::future::pending().await,
+                Err(e) => Err(SignInError::Failed(e.text())),
+            }
         })
     }
 
-    fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
+    fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
         let (this, ws) = (self.clone(), ws.clone());
-        cx.spawn(async move |_| this.sign_out_account(&ws).await)
+        Box::pin(async move { this.sign_out_account(&ws).await })
     }
 }

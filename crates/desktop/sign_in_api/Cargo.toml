@@ -13,7 +13,8 @@ path = "src/lib.rs"
 sign_in.path = "../../core/sign_in"
 domain.path = "../../core/domain"
 settings.path = "../../core/settings"
-i18n.path = "../../core/i18n"
+i18n = { path = "../../core/i18n", features = ["gpui"] }
 themes.path = "../themes"
 gpui.workspace = true
 futures.workspace = true
+raw-window-handle = "0.6"

@@ -20,10 +20,11 @@ use crate::controls::{
 use crate::icon::{Icon, IconName};
 use crate::text_input::TextInput;
 use crate::workspace_picker::{WorkspacePicker, WorkspacePickerEvent, WorkspacePickerModel};
+pub use sign_in_api::host_ready;
 pub use sign_in_api::{
-    Candidate, Capability, OVERLAY_TOP, RefreshOutcome, RefreshStep, SignIn, SignInError,
-    SignInField, SignInInsets, SignInOption, SignInResult, SignInText, WorkspaceAdder,
-    WorkspaceChoice, WorkspacePickerSession, overlay_top,
+    Candidate, Capability, GpuiHost, GpuiWindow, HostTask, HostWindow, OVERLAY_TOP, RefreshOutcome,
+    RefreshStep, SignIn, SignInError, SignInField, SignInHost, SignInInsets, SignInOption,
+    SignInResult, SignInText, WorkspaceAdder, WorkspaceChoice, WorkspacePickerSession, overlay_top,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -413,7 +414,11 @@ impl SignInScreen {
             .collect();
         self.reported_refresh.clear();
         let (progress, rx) = futures::channel::mpsc::unbounded();
-        let task = self.signin.run(&option, values, progress, window, cx);
+        let work = {
+            let host = sign_in_api::GpuiHost::new(window, cx);
+            self.signin.run(&option, values, progress, &host)
+        };
+        let task = cx.spawn(async move |_, _| work.await);
         self.step = Step::Waiting;
         self.running = Some(self.drive(task, rx, cx, |this, r, cx| this.finished(r, cx)));
         cx.notify();
@@ -675,7 +680,7 @@ impl Render for SignInScreen {
                 left: self.page_aside,
                 bottom: themes::metrics::LAYOUT_SIGN_IN_NOTE.as_f32(),
             });
-            self.signin.layout_window(window);
+            self.signin.layout_window(&sign_in_api::GpuiWindow(window));
             let cancel = on_activate(
                 button(
                     "cancel",
@@ -786,7 +791,7 @@ impl Render for SignInScreen {
                 top: self.page_header,
                 ..SignInInsets::default()
             });
-            self.signin.layout_window(window);
+            self.signin.layout_window(&sign_in_api::GpuiWindow(window));
             return div().flex().size_full().child(picker.clone());
         }
         let form_option = match &self.step {

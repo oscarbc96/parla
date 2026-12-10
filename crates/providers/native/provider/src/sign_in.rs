@@ -15,12 +15,11 @@ use domain::ProviderError;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, Task, Window};
 use protocol as p;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
 use sign_in::{Candidate, SignInError, SignInField, SignInOption, SignInText};
-use sign_in_api::{SignIn, SignInResult};
+use sign_in::{HostTask, SignIn, SignInHost, SignInResult};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -292,18 +291,18 @@ impl SignIn for NativeSignIn {
         option: &str,
         values: Vec<(String, String)>,
         _progress: UnboundedSender<RefreshStep>,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         if option != OPTION_BROWSER {
-            return Task::ready(Err(SignInError::Failed(FlowError::Address.text())));
+            return sign_in::host::ready(Err(SignInError::Failed(FlowError::Address.text())));
         }
         let address = values
             .into_iter()
             .find(|(k, _)| k == FIELD_ADDRESS)
             .map(|(_, v)| v)
             .unwrap_or_default();
-        let done_page = i18n::gpui::localizer(cx)
+        let done_page = host
+            .localizer()
             .text(&i18n::LocalizedText::new("native", "signin-done-page"))
             .into_owned();
         let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<String>();
@@ -314,7 +313,8 @@ impl SignIn for NativeSignIn {
             })
             .await
         }));
-        cx.spawn(async move |cx| {
+        let open_url = host.url_opener();
+        Box::pin(async move {
             let mut watching = true;
             let joined = loop {
                 if !watching {
@@ -323,7 +323,7 @@ impl SignIn for NativeSignIn {
                 futures::select_biased! {
                     url = url_rx.next() => match url {
                         Some(u) => {
-                            cx.update(|cx| cx.open_url(&u));
+                            open_url(&u);
                         }
                         None => watching = false,
                     },
@@ -338,7 +338,7 @@ impl SignIn for NativeSignIn {
         })
     }
 
-    fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
+    fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
         let (path, secrets, ws) = (self.accounts_path.clone(), self.secrets.clone(), ws.clone());
         let work = self.rt.spawn(async move {
             // Row first, tokens last (see `NativeFactory::remove`).
@@ -351,9 +351,11 @@ impl SignIn for NativeSignIn {
             .map_err(|e| e.to_string())?;
             secrets.delete(&ws).await
         });
-        cx.spawn(async move |_| match work.await {
-            Ok(r) => r,
-            Err(e) => Err(e.to_string()),
+        Box::pin(async move {
+            match work.await {
+                Ok(r) => r,
+                Err(e) => Err(e.to_string()),
+            }
         })
     }
 }

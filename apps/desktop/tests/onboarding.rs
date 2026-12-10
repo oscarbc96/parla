@@ -13,7 +13,7 @@ use domain::test_support::{FakeFactory, FakeProvider, Op, conv, member, uid};
 use domain::{ChatProvider, ContentParser, ExtCodec, ProviderError, ProviderFactory};
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::BoxFuture;
-use gpui::{App, Entity, Focusable as _, Task, TestAppContext, VisualTestContext, Window};
+use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Phase, RootView};
 use settings::{ConfigPaths, ProviderId, WorkspaceKey};
@@ -84,19 +84,18 @@ impl SignIn for FakeSignIn {
         _: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         self.signed_in.store(true, Ordering::SeqCst);
-        Task::ready(Ok(SignInResult::Workspaces(vec![Candidate {
+        components::sign_in::host_ready(Ok(SignInResult::Workspaces(vec![Candidate {
             key: self.key.clone(),
             name: "w1".into(),
             ready: true,
         }])))
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
         self.signed_in.store(false, Ordering::SeqCst);
-        Task::ready(Ok(()))
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
@@ -538,9 +537,8 @@ impl components::workspace_picker::WorkspaceAdder for PickAdder {
         &self,
         ids: Vec<String>,
         progress: UnboundedSender<components::workspace_picker::AddStep>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<Vec<Candidate>, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<Vec<Candidate>, SignInError>> {
         let _ = progress.unbounded_send(components::workspace_picker::AddStep {
             id: ids[0].clone(),
             state: components::workspace_picker::AddState::SigningIn,
@@ -548,7 +546,7 @@ impl components::workspace_picker::WorkspaceAdder for PickAdder {
         let done = self.done.borrow_mut().take().unwrap();
         let key = self.key.clone();
         let signed_in = self.signed_in.clone();
-        window.spawn(cx, async move |_| {
+        Box::pin(async move {
             let _ = done.await;
             signed_in.store(true, Ordering::SeqCst);
             drop(progress);
@@ -580,9 +578,8 @@ impl SignIn for PickSignIn {
         _: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         let row = |id: &str| components::workspace_picker::WorkspaceChoice {
             id: id.into(),
             name: id.into(),
@@ -597,7 +594,7 @@ impl SignIn for PickSignIn {
             update_error: false,
             needs_sign_in: false,
         };
-        Task::ready(Ok(SignInResult::Pick(
+        components::sign_in::host_ready(Ok(SignInResult::Pick(
             components::sign_in::WorkspacePickerSession {
                 choices: vec![row("w1"), row("w2")],
                 adder: Rc::new(PickAdder {
@@ -610,8 +607,8 @@ impl SignIn for PickSignIn {
             },
         )))
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 

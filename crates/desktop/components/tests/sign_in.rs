@@ -11,7 +11,7 @@ use components::workspace_picker::{
     AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
 };
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, Task, TestAppContext, Window};
+use gpui::TestAppContext;
 use settings::WorkspaceKey;
 
 type Calls = Rc<RefCell<Vec<(String, Vec<(String, String)>)>>>;
@@ -96,28 +96,20 @@ impl SignIn for Fake {
         option: &str,
         values: Vec<(String, String)>,
         progress: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         self.calls.borrow_mut().push((option.to_string(), values));
         let reported = std::mem::take(&mut *self.hang_after_progress.borrow_mut());
         if !reported.is_empty() {
             for step in reported {
                 let _ = progress.unbounded_send(step);
             }
-            return cx.spawn(|cx: &mut gpui::AsyncApp| {
-                let executor = cx.background_executor().clone();
-                async move {
-                    loop {
-                        executor.timer(std::time::Duration::from_secs(3600)).await;
-                    }
-                }
-            });
+            return Box::pin(futures::future::pending());
         }
         if let Some(session) = self.session.borrow_mut().take() {
-            return Task::ready(Ok(SignInResult::Pick(session)));
+            return components::sign_in::host_ready(Ok(SignInResult::Pick(session)));
         }
-        Task::ready(
+        components::sign_in::host_ready(
             self.result
                 .borrow_mut()
                 .take()
@@ -125,8 +117,8 @@ impl SignIn for Fake {
                 .map(SignInResult::Workspaces),
         )
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
@@ -247,10 +239,9 @@ impl WorkspaceAdder for NoAdder {
         &self,
         _: Vec<String>,
         _: UnboundedSender<AddStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<Vec<Candidate>, SignInError>> {
-        Task::ready(Ok(Vec::new()))
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<Vec<Candidate>, SignInError>> {
+        components::sign_in::host_ready(Ok(Vec::new()))
     }
 }
 
@@ -342,17 +333,16 @@ async fn restart_with_two_or_more_keys_emits_added_without_pick(cx: &mut TestApp
             _: &str,
             _: Vec<(String, String)>,
             _: UnboundedSender<RefreshStep>,
-            _: &mut Window,
-            _: &mut App,
-        ) -> Task<Result<SignInResult, SignInError>> {
-            Task::ready(Ok(SignInResult::Restart(vec![
+            _: &dyn components::sign_in::SignInHost,
+        ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+            components::sign_in::host_ready(Ok(SignInResult::Restart(vec![
                 cand("w1", true),
                 cand("w2", true),
                 cand("w3", false),
             ])))
         }
-        fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-            Task::ready(Ok(()))
+        fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+            components::sign_in::host_ready(Ok(()))
         }
     }
     cx.update(|cx| {
