@@ -605,16 +605,10 @@ fn provider_walk_finds_transitive_and_dev_leaks() {
 /// The brand is built piecewise so this core file does not name a provider.
 fn gpui_allowlist() -> Vec<(String, &'static str)> {
     let brand = ["sl", "ack"].concat();
-    vec![
-        (
-            brand.clone(),
-            "sign-in implements the GPUI-typed SignIn trait (Window, App, Task)",
-        ),
-        (
-            format!("{brand}_auth"),
-            "the login webview takes a gpui::Window and the keychain store a gpui::AsyncApp",
-        ),
-    ]
+    vec![(
+        brand.clone(),
+        "sign-in implements the GPUI-typed SignIn trait (Window, App, Task)",
+    )]
 }
 
 /// Packages that are the UI toolkit (the `gpui` dependency is the renamed

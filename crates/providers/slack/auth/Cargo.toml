@@ -16,14 +16,13 @@ path = "tests/it.rs"
 
 [dependencies]
 slack_api = { path = "../api" }
-settings = { path = "../../../core/settings" }
+settings = { path = "../../../core/settings", default-features = false }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 url.workspace = true
 zeroize.workspace = true
-gpui.workspace = true
 sign_in.path = "../../../core/sign_in"
 futures.workspace = true
 wry.workspace = true
@@ -37,7 +36,9 @@ tempfile.workspace = true
 tokio.workspace = true
 wiremock.workspace = true
 tracing.workspace = true
+gpui.workspace = true
 gpui_platform.workspace = true
+sign_in_api.path = "../../../desktop/sign_in_api"
 cookie = "0.18"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

@@ -305,7 +305,7 @@ impl KeychainCredentials {
     pub fn new(cx: &mut App) -> Self {
         let (tx, mut rx) = mpsc::unbounded::<Request>();
         cx.spawn(async move |cx| {
-            let store = KeychainStore::new(cx.clone());
+            let store = KeychainStore::new(sign_in_api::GpuiKeychain(cx.clone()));
             while let Some(req) = rx.next().await {
                 match req {
                     Request::Load(ws, reply) => {
