@@ -25,6 +25,12 @@ inputs:
       Jobs that build different things need different keys, or on main the
       first to finish saves and the others are never cached.
     default: ""
+  rust-cache:
+    description: >-
+      `false` skips the Cargo cache entirely (no restore, no save), for a job
+      whose entry the repo quota has no room for (the release build keeps one
+      entry, macOS arm64; see release-build.yml).
+    default: "true"
   rust-cache-save:
     description: >-
       `false` restores the Cargo cache but never saves it, for a job that
@@ -212,7 +218,7 @@ runs:
     # requests and tags restore main's entry (exact key, or the newest for the
     # same toolchain when their lock file differs) and rebuild what they changed.
     - name: Cache Cargo
-      if: inputs.rust == 'true' && inputs.rust-cache-plugins == 'true'
+      if: inputs.rust == 'true' && inputs.rust-cache == 'true' && inputs.rust-cache-plugins == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.rust-cache-key }}
@@ -226,7 +232,7 @@ runs:
     # build them (the browser app's): an expression cannot choose the multi-line
     # `workspaces` value, so this is a second step.
     - name: Cache Cargo (without the client plugins)
-      if: inputs.rust == 'true' && inputs.rust-cache-plugins != 'true'
+      if: inputs.rust == 'true' && inputs.rust-cache == 'true' && inputs.rust-cache-plugins != 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.rust-cache-key }}

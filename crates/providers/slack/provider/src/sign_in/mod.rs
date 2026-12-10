@@ -11,12 +11,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, Task, Window};
 use settings::WorkspaceKey;
-use sign_in_api::RefreshStep;
-use sign_in_api::{
-    Capability, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
-};
+use sign_in::RefreshStep;
+use sign_in::{Capability, SignInError, SignInField, SignInOption, SignInText};
+use sign_in::{HostTask, HostWindow, SignIn, SignInHost, SignInResult};
 use slack_auth::webview::CaptureFailure;
 
 pub use finish::{complete_capture, sign_out};
@@ -68,7 +66,7 @@ pub fn capture_failure(f: CaptureFailure) -> SignInError {
     }
 }
 
-type Relayout = std::rc::Rc<std::cell::RefCell<Option<Box<dyn Fn(&Window)>>>>;
+type Relayout = std::rc::Rc<std::cell::RefCell<Option<Box<dyn Fn(&dyn HostWindow)>>>>;
 
 pub struct SlackSignIn {
     rt: tokio::runtime::Handle,
@@ -76,7 +74,7 @@ pub struct SlackSignIn {
     backend: Arc<dyn CredentialBackend>,
     top_inset: std::cell::Cell<f32>,
     /// Space the host page leaves around the provider window (header, panel, note).
-    insets: std::cell::Cell<sign_in_api::SignInInsets>,
+    insets: std::cell::Cell<sign_in::SignInInsets>,
     /// Re-lays out the open provider window for the current viewport.
     relayout: Relayout,
 }
@@ -92,14 +90,14 @@ impl SlackSignIn {
             accounts_path,
             backend,
             top_inset: std::cell::Cell::new(0.0),
-            insets: std::cell::Cell::new(sign_in_api::SignInInsets::default()),
+            insets: std::cell::Cell::new(sign_in::SignInInsets::default()),
             relayout: Default::default(),
         }
     }
 }
 
-fn failed<T: 'static>(id: &str) -> Task<Result<T, SignInError>> {
-    Task::ready(Err(SignInError::Failed(text(id))))
+fn failed<T: 'static>(id: &str) -> HostTask<Result<T, SignInError>> {
+    sign_in::host::ready(Err(SignInError::Failed(text(id))))
 }
 
 /// Parses the session cookie kept as a header line (it is never cloned as a
@@ -222,9 +220,8 @@ impl SignIn for SlackSignIn {
         option: &str,
         values: Vec<(String, String)>,
         progress: UnboundedSender<RefreshStep>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         match option {
             OPTION_PASTE => {
                 // Moved out of `values`, not cloned, so no unwiped copy is left behind.
@@ -243,7 +240,7 @@ impl SignIn for SlackSignIn {
                 let path = self.accounts_path.clone();
                 let rt = self.rt.clone();
                 let _ = progress;
-                cx.spawn(async move |_| {
+                Box::pin(async move {
                     rt.spawn(
                         async move { complete_manual(&*backend, &path, &cookie, &config).await },
                     )
@@ -252,7 +249,7 @@ impl SignIn for SlackSignIn {
                     .map(SignInResult::Workspaces)
                 })
             }
-            OPTION_WINDOW => self.run_window(progress, window, cx),
+            OPTION_WINDOW => self.run_window(progress, host.window()),
             _ => {
                 let _ = progress;
                 failed("signin-error-unknown-option")
@@ -264,22 +261,22 @@ impl SignIn for SlackSignIn {
         self.top_inset.set(inset);
     }
 
-    fn set_window_insets(&self, insets: sign_in_api::SignInInsets) {
+    fn set_window_insets(&self, insets: sign_in::SignInInsets) {
         self.insets.set(insets);
     }
 
-    fn layout_window(&self, window: &Window) {
+    fn layout_window(&self, window: &dyn HostWindow) {
         if let Some(f) = self.relayout.borrow().as_ref() {
             f(window);
         }
     }
 
-    fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
+    fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
         let backend = self.backend.clone();
         let path = self.accounts_path.clone();
         let rt = self.rt.clone();
         let ws = ws.clone();
-        cx.spawn(async move |_| {
+        Box::pin(async move {
             rt.spawn(async move { sign_out(&*backend, &path, &ws).await })
                 .await
                 .unwrap_or_else(|_| Err("Sign-out was interrupted.".to_string()))
@@ -292,12 +289,11 @@ impl SlackSignIn {
     fn run_window(
         &self,
         progress: UnboundedSender<RefreshStep>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        window: &dyn HostWindow,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         use slack_auth::webview::{CaptureState, LoginWebview, run_capture_with};
 
-        let mut wv = match LoginWebview::open(window, cx) {
+        let mut wv = match LoginWebview::open(window) {
             Ok(w) => w,
             Err(_) => return failed("signin-error-window-open"),
         };
@@ -306,20 +302,10 @@ impl SlackSignIn {
         };
         // Below the host's top strip and our browser bar, right of the side
         // panel and above the note; re-laid out on every resize.
-        let top = gpui::px(sign_in_api::overlay_top(self.top_inset.get()));
+        let top_inset = self.top_inset.get();
         let insets = self.insets.get();
-        let layout = move |wv: &LoginWebview, window: &Window| {
-            let size = window.viewport_size();
-            let x = gpui::px(insets.left.max(0.0));
-            let y = top + gpui::px(insets.top.max(0.0));
-            let bottom = gpui::px(insets.bottom.max(0.0));
-            wv.set_bounds(gpui::Bounds::new(
-                gpui::point(x, y),
-                gpui::size(
-                    (size.width - x).max(gpui::px(0.0)),
-                    (size.height - y - bottom).max(gpui::px(0.0)),
-                ),
-            ));
+        let layout = move |wv: &LoginWebview, window: &dyn HostWindow| {
+            wv.set_bounds(sign_in::overlay_bounds(window.size(), top_inset, insets));
         };
         layout(&wv, window);
         let wv = std::rc::Rc::new(wv);
@@ -337,7 +323,7 @@ impl SlackSignIn {
         let path = self.accounts_path.clone();
         let rt = self.rt.clone();
         let rt_lookup = self.rt.clone();
-        window.spawn(cx, async move |_| {
+        Box::pin(async move {
             let lookup = HandoffLookup { rt: rt_lookup };
             let mut urls = urls;
             let mut fell_back = std::collections::HashSet::new();
@@ -605,7 +591,7 @@ fn close_webview(wv: std::rc::Rc<slack_auth::webview::LoginWebview>, slot: &Rela
 #[cfg(target_os = "macos")]
 fn open_picker(
     ctx: SignInCtx<'_>,
-    rows: Vec<sign_in_api::WorkspaceChoice>,
+    rows: Vec<sign_in::WorkspaceChoice>,
     refreshed: Vec<WorkspaceKey>,
     refresh: Vec<String>,
 ) -> Result<SignInResult, SignInError> {
@@ -630,7 +616,7 @@ fn open_picker(
         urls,
         header,
     ));
-    Ok(SignInResult::Pick(sign_in_api::WorkspacePickerSession {
+    Ok(SignInResult::Pick(sign_in::WorkspacePickerSession {
         choices: rows,
         adder,
         refreshed,
@@ -662,9 +648,8 @@ impl SlackSignIn {
     fn run_window(
         &self,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn HostWindow,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         failed("signin-error-window-unavailable")
     }
 }
@@ -715,19 +700,19 @@ pub(crate) async fn refresh_all_added<D, S, V, Save, SaveFut>(
     driver: &D,
     urls: &mut S,
     ids: &[String],
-    rows: &[sign_in_api::WorkspaceChoice],
+    rows: &[sign_in::WorkspaceChoice],
     mut set_visible: V,
     mut save: Save,
-    progress: &futures::channel::mpsc::UnboundedSender<sign_in_api::RefreshStep>,
-) -> Vec<sign_in_api::Candidate>
+    progress: &futures::channel::mpsc::UnboundedSender<sign_in::RefreshStep>,
+) -> Vec<sign_in::Candidate>
 where
     D: slack_auth::webview::WebviewDriver,
     S: futures::Stream<Item = url::Url> + Unpin,
     V: FnMut(bool),
     Save: FnMut(Box<slack_auth::DiscoveredWorkspace>) -> SaveFut,
-    SaveFut: std::future::Future<Output = Result<Vec<sign_in_api::Candidate>, SignInError>>,
+    SaveFut: std::future::Future<Output = Result<Vec<sign_in::Candidate>, SignInError>>,
 {
-    use sign_in_api::{RefreshOutcome, RefreshStep};
+    use sign_in::{RefreshOutcome, RefreshStep};
     use slack_auth::webview::{CaptureFailure, Start, TeamOutcome, capture_team};
 
     set_visible(false);
@@ -757,7 +742,7 @@ where
                             .find(|r| r.id == *candidate.key.id.0)
                             .map(|r| r.name.clone())
                             .unwrap_or_default();
-                        refreshed.push(sign_in_api::Candidate {
+                        refreshed.push(sign_in::Candidate {
                             key: candidate.key,
                             name,
                             ready: true,
@@ -809,7 +794,7 @@ mod tests {
     use super::*;
     use futures::StreamExt as _;
     use settings::{ProviderId, WorkspaceId, WorkspaceKey};
-    use sign_in_api::{RefreshOutcome, WorkspaceChoice};
+    use sign_in::{RefreshOutcome, WorkspaceChoice};
     use slack_auth::webview::testing::{C2, CONFIG2, FakeWebview, dcookie, scripted};
     use slack_auth::webview::{CaptureFailure, TeamOutcome};
 
@@ -908,7 +893,7 @@ mod tests {
             |ws| {
                 let id = ws.workspace.id.0.clone();
                 async move {
-                    Ok(vec![sign_in_api::Candidate {
+                    Ok(vec![sign_in::Candidate {
                         key: key(&id),
                         name: "Beta".to_string(),
                         ready: true,

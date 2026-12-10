@@ -1,0 +1,27 @@
+[package]
+name = "slack_recon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+# Bin-only: wires the provider-neutral `recon` tool with the Slack rules, so
+# `slack_redact` (a library other crates depend on) stays free of `crates/tools`.
+[[bin]]
+name = "slack_recon"
+path = "src/main.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+recon = { path = "../../../tools/recon" }
+slack_redact = { path = "../redact" }
+
+[dev-dependencies]
+redact = { path = "../../../core/redact" }
+serde_json.workspace = true
+tempfile.workspace = true

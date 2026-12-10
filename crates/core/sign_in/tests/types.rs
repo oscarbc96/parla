@@ -1,0 +1,122 @@
+use sign_in::{AddState, Capability, RefreshOutcome, SignInError, SignInInsets, SignInText};
+
+#[test]
+fn plain_text_resolves_to_itself() {
+    let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
+    assert_eq!(SignInText::from("Ada").resolve(&l), "Ada");
+    assert_eq!(SignInText::from(String::from("Bo")).resolve(&l), "Bo");
+}
+
+#[test]
+fn defaults_and_equality() {
+    assert_eq!(AddState::default(), AddState::Waiting);
+    assert_eq!(SignInInsets::default().top, 0.0);
+    assert_eq!(Capability::Messages, Capability::Messages);
+    assert_ne!(RefreshOutcome::NeedsUser, RefreshOutcome::Failed);
+    assert_eq!(
+        SignInError::Failed("x".into()),
+        SignInError::Failed(SignInText::Plain("x".into()))
+    );
+}
+
+mod host {
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use sign_in::host::{HostWindow, LocalizerSource, SignInHost};
+    use sign_in::{
+        Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInInsets, SignInOption,
+        SignInResult, SignInText, overlay_bounds, overlay_top,
+    };
+
+    #[test]
+    fn overlay_top_sits_below_the_inset_and_the_bar() {
+        let bar = sign_in::OVERLAY_BAR_HEIGHT;
+        assert_eq!(overlay_top(0.0), bar);
+        assert_eq!(overlay_top(32.0), 32.0 + bar);
+        assert_eq!(overlay_top(-4.0), bar);
+    }
+
+    #[test]
+    fn overlay_bounds_fills_what_the_insets_leave() {
+        let insets = SignInInsets {
+            top: 10.0,
+            left: 20.0,
+            bottom: 30.0,
+        };
+        let r = overlay_bounds((800.0, 600.0), 8.0, insets);
+        let y = 8.0 + sign_in::OVERLAY_BAR_HEIGHT + 10.0;
+        assert_eq!((r.x, r.y), (20.0, y));
+        assert_eq!((r.w, r.h), (780.0, 600.0 - y - 30.0));
+        // A window smaller than the chrome never goes negative.
+        let r = overlay_bounds((10.0, 10.0), 0.0, insets);
+        assert_eq!((r.w, r.h), (0.0, 0.0));
+    }
+
+    struct NoWindow;
+    impl raw_window_handle::HasWindowHandle for NoWindow {
+        fn window_handle(
+            &self,
+        ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+            Err(raw_window_handle::HandleError::Unavailable)
+        }
+    }
+    impl HostWindow for NoWindow {
+        fn size(&self) -> (f32, f32) {
+            (640.0, 480.0)
+        }
+    }
+    struct Host(NoWindow);
+    impl LocalizerSource for Host {
+        fn localizer(&self) -> Arc<i18n::Localizer> {
+            Arc::new(i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap())
+        }
+    }
+    impl SignInHost for Host {
+        fn window(&self) -> &dyn HostWindow {
+            &self.0
+        }
+        fn url_opener(&self) -> Rc<dyn Fn(&str)> {
+            Rc::new(|_| {})
+        }
+    }
+
+    struct Fake;
+    impl SignIn for Fake {
+        fn provider_name(&self) -> String {
+            "Fake".into()
+        }
+        fn notice(&self) -> Vec<SignInText> {
+            Vec::new()
+        }
+        fn options(&self) -> Vec<SignInOption> {
+            Vec::new()
+        }
+        fn run(
+            &self,
+            option: &str,
+            _: Vec<(String, String)>,
+            _: futures::channel::mpsc::UnboundedSender<RefreshStep>,
+            host: &dyn SignInHost,
+        ) -> HostTask<Result<SignInResult, SignInError>> {
+            let size = host.window().size();
+            let option = option.to_string();
+            Box::pin(async move {
+                assert_eq!(size, (640.0, 480.0));
+                assert_eq!(option, "go");
+                Ok(SignInResult::Workspaces(Vec::<Candidate>::new()))
+            })
+        }
+        fn sign_out(&self, _: &settings::WorkspaceKey) -> HostTask<Result<(), String>> {
+            sign_in::host::ready(Ok(()))
+        }
+    }
+
+    #[test]
+    fn a_sign_in_runs_against_a_host_without_a_ui_toolkit() {
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let host = Host(NoWindow);
+        let r = futures::executor::block_on(Fake.run("go", Vec::new(), tx, &host));
+        assert!(matches!(r, Ok(SignInResult::Workspaces(v)) if v.is_empty()));
+    }
+}

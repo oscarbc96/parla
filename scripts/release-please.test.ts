@@ -69,10 +69,11 @@ describe("release-please config", () => {
   test("no bootstrap-sha: the repo has no earlier release history to skip", () => {
     expect(config["bootstrap-sha"]).toBeUndefined();
   });
-  test("last-release-sha is the v0.0.7 release commit, the last one before desktop-v tags", () => {
-    // release-please finds no earlier desktop-v tag, so it starts the
-    // changelog after this commit (chore(main): release 0.0.7, #299).
-    expect(config["last-release-sha"]).toBe("7ac63580418fa9fc7653cb3f0033abc20b2e368c");
+  test("no last-release-sha: the desktop-v0.0.7 tag on the v0.0.7 commit starts the changelog", () => {
+    // release-please falls back to the tag desktop-v<manifest version> when no
+    // GitHub release matches, so the changelog starts after
+    // chore(main): release 0.0.7 (#299) without a pin.
+    expect(config["last-release-sha"]).toBeUndefined();
   });
 });
 

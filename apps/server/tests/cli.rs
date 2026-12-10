@@ -1,7 +1,7 @@
 //! The `parla-server` binary, run for real in temporary directories: init,
 //! doctor, migrate, backup and restore, admin, and sign-in over HTTP.
 
-use crate::common;
+use test_support as common;
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
@@ -702,7 +702,7 @@ fn seeded() -> Seeded {
                 "t",
                 &tok[..14],
                 &parla_server::auth::tokens::sha256_hex(&tok),
-                &crate::common::sc::owned(&[crate::common::sc::READS]),
+                &test_support::sc::owned(&[test_support::sc::READS]),
                 None,
             )
             .unwrap();

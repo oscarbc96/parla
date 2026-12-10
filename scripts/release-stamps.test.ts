@@ -5,9 +5,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { STAMP_FILES } from "./stamp-files";
 import {
   STAMP_MARKER,
   applyPlan,
+  assertStampPaths,
   buildMessage,
   commitsSince,
   components,
@@ -372,5 +374,57 @@ describe("the stamp scripts reject an unknown flag", () => {
       expect(r.exitCode).toBe(2);
       expect(r.stderr.toString()).toMatch(/unknown|usage/);
     }
+  });
+});
+
+describe("the CI app pushes only stamp files to main", () => {
+  const entry = (files: Record<string, string>): PlanEntry => ({ component: "x", headline: "h", body: "b", files });
+  test("the allowed paths are exactly the stamp files under apps/", () => {
+    expect([...STAMP_FILES].sort()).toEqual(
+      ["apps/android/bridge.sha256", "apps/ios/bridge.sha256", "apps/server/inputs.sha256", "apps/web/inputs.sha256"],
+    );
+    for (const f of STAMP_FILES) expect(f).toMatch(/^apps\/[a-z]+\/(inputs|bridge)\.sha256$/);
+  });
+  test("every planned stamp file passes", () => {
+    expect(() => assertStampPaths([entry(Object.fromEntries(STAMP_FILES.map((f) => [f, "x\n"])))])).not.toThrow();
+  });
+  test("any other path is refused, naming it", () => {
+    expect(() => assertStampPaths([entry({ "apps/web/inputs.sha256": "x", ".github/workflows/ci.yml": "x" })])).toThrow(
+      ".github/workflows/ci.yml",
+    );
+    expect(() => assertStampPaths([entry({ "apps/web/../../Cargo.toml": "x" })])).toThrow("Cargo.toml");
+  });
+  test("applyPlan refuses before any request", async () => {
+    let calls = 0;
+    const f = (async () => {
+      calls++;
+      return new Response("{}");
+    }) as unknown as typeof fetch;
+    await expect(
+      applyPlan([entry({ "mise.toml": "x" })], { repo: "o/r", branch: "main", headOid: "h", token: "t", fetch: f }),
+    ).rejects.toThrow("mise.toml");
+    expect(calls).toBe(0);
+  });
+  test("stamps.yml runs the guard before every push made with the app token", async () => {
+    const wf = Bun.YAML.parse(await Bun.file(join(import.meta.dir, "../.github/workflows/stamps.yml")).text()) as any;
+    const steps = wf.jobs.stamps.steps as any[];
+    const pushes = steps.flatMap((s, i) => (JSON.stringify(s.env ?? {}).includes("steps.app.outputs.token") ? [i] : []));
+    expect(pushes.length).toBeGreaterThan(0);
+    const mint = steps.findIndex((s) => s.uses?.startsWith("actions/create-github-app-token@"));
+    for (const i of pushes) {
+      const g = steps.findIndex((s) => /release-stamps\.ts guard\b/.test(s.run ?? ""));
+      expect(g).toBeGreaterThan(-1);
+      expect(g).toBeLessThan(i);
+      // The guard needs no token: it runs before the mint, so it cannot be skipped by a minted one.
+      expect(g).toBeLessThan(mint);
+      expect(steps[g].if).toBe(steps[i].if);
+    }
+  });
+  test("no other workflow pushes to main with the app token (release-please pushes release branches)", async () => {
+    const dir = join(import.meta.dir, "../.github/workflows");
+    const users = [...new Bun.Glob("*.yml").scanSync(dir)].filter((f) =>
+      readFileSync(join(dir, f), "utf8").includes("PARLA_CI_APP_PRIVATE_KEY"),
+    );
+    expect(users.sort()).toEqual(["release.yml", "stamps.yml"]);
   });
 });

@@ -19,7 +19,7 @@ use domain::{ConversationId, ImageRef, MessageId};
 use futures::future::BoxFuture;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Task, Window, div, px,
+    Styled as _, Window, div, px,
 };
 use image::RgbaImage;
 use settings::{Clock, WorkspaceKey};
@@ -180,13 +180,12 @@ impl SignIn for ExampleSignIn {
         _option: &str,
         _values: Vec<(String, String)>,
         _: futures::channel::mpsc::UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
-        Task::ready(Ok(SignInResult::Workspaces(Vec::new())))
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        components::sign_in::host_ready(Ok(SignInResult::Workspaces(Vec::new())))
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
@@ -287,10 +286,10 @@ impl WorkspaceAdder for ExampleAdder {
         &self,
         _: Vec<String>,
         _: futures::channel::mpsc::UnboundedSender<components::workspace_picker::AddStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<Vec<components::sign_in::Candidate>, SignInError>> {
-        Task::ready(Ok(Vec::new()))
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<Vec<components::sign_in::Candidate>, SignInError>>
+    {
+        components::sign_in::host_ready(Ok(Vec::new()))
     }
 }
 

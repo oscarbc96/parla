@@ -67,6 +67,11 @@ jobs:
             echo
             jq -r 'if length == 0 then "None: every stamp is current." else .[] | "- `\(.headline)`" end' "$RUNNER_TEMP/stamps-plan.json"
           } >> "$GITHUB_STEP_SUMMARY"
+      # The CI app bypasses main's ruleset and GitHub cannot limit it to paths on a
+      # user-owned repository, so refuse here any plan that writes a non-stamp file.
+      - name: Guard the paths
+        if: steps.plan.outputs.count != '0'
+        run: bun scripts/release-stamps.ts guard --plan "$RUNNER_TEMP/stamps-plan.json"
       - name: Mint the CI app token
         id: app
         if: steps.plan.outputs.count != '0'

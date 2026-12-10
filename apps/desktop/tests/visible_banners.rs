@@ -11,7 +11,7 @@ use domain::test_support::{FakeFactory, FakeProvider, conv, member, uid};
 use domain::{ChatProvider, ContentParser, ExtCodec, ProviderError, ProviderFactory};
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::BoxFuture;
-use gpui::{App, Bounds, Pixels, Task, TestAppContext, VisualTestContext, Window};
+use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext};
 use parla::providers::ProviderRegistry;
 use parla::root_view::{Phase, RootView, SqliteHandle};
 use parla::toast::ConfigBanner;
@@ -84,18 +84,17 @@ impl SignIn for NoSignIn {
         _: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         self.0.store(false, Ordering::SeqCst);
-        Task::ready(Ok(SignInResult::Workspaces(vec![Candidate {
+        components::sign_in::host_ready(Ok(SignInResult::Workspaces(vec![Candidate {
             key: WorkspaceKey::new("fake", "w1"),
             name: "w1".into(),
             ready: true,
         }])))
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 

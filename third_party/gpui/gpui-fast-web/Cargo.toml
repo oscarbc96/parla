@@ -61,7 +61,7 @@ version = "0.5.7"
 version = "1.10"
 
 [target.'cfg(target_family = "wasm")'.dependencies.a11y_dom]
-path = "../../../crates/desktop/a11y_dom"
+path = "../../../apps/web/a11y_dom"
 
 [target.'cfg(target_family = "wasm")'.dependencies.accesskit]
 version = "0.24.0"

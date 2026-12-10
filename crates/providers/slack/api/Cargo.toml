@@ -31,7 +31,7 @@ reqwest.workspace = true
 bytes.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
 redact = { path = "../../../core/redact" }
-slack_redact = { path = "../redact_rules" }
+slack_redact = { path = "../redact" }
 
 governor.workspace = true
 backon.workspace = true
