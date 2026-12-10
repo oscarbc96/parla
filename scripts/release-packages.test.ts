@@ -270,7 +270,29 @@ describe("release workflow", () => {
 
   const jobs = (Bun.YAML.parse(wf) as any).jobs;
 
-  test("linux-build builds x86_64 and arm64 on native Ubuntu runners, each with its own cache and artifact", () => {
+  test("exactly one release target uses a Cargo cache: macOS arm64, which a tag restores and main saves", () => {
+    // The quota is 10 GB: six per-target entries (about 9 GB) would evict the mobile entries.
+    const targets: Record<string, string[]> = {
+      "macos-build": ["aarch64-apple-darwin", "x86_64-apple-darwin"],
+      "linux-build": jobs["linux-build"].strategy.matrix.include.map((m: any) => m.target),
+      "windows-build": jobs["windows-build"].strategy.matrix.include.map((m: any) => m.target),
+    };
+    const cached: string[] = [];
+    for (const [name, list] of Object.entries(targets)) {
+      const setup = jobs[name].steps.find((s: any) => s.uses === "./.github/actions/setup");
+      const flag = setup.with["rust-cache"];
+      for (const target of list) {
+        const m = typeof flag === "string" ? flag.match(/^\$\{\{ matrix\.target == '([^']+)' \}\}$/) : null;
+        const on = m ? m[1] === target : flag === undefined || flag === true || flag === "true";
+        if (on) cached.push(target);
+      }
+    }
+    expect(cached).toEqual(["aarch64-apple-darwin"]);
+    const mac = jobs["macos-build"].steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(mac.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+  });
+
+  test("linux-build builds x86_64 and arm64 on native Ubuntu runners, each with its own artifact and no Cargo cache", () => {
     const j = jobs["linux-build"];
     expect(j.name).toBe("linux-build-${{ matrix.arch }}");
     expect(j.strategy["fail-fast"]).toBe(false);
@@ -280,7 +302,7 @@ describe("release workflow", () => {
     ]);
     expect(j["runs-on"]).toBe("${{ matrix.runner }}");
     const setup = j.steps.find((s: any) => s.uses === "./.github/actions/setup");
-    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    expect(setup.with["rust-cache"]).toBe("false");
     const build = j.steps.find((s: any) => /release:linux/.test(s.run ?? ""));
     expect(build.run).toBe("mise run release:linux");
     expect(build.env.PARLA_LINUX_TARGET).toBe("${{ matrix.target }}");
@@ -300,7 +322,7 @@ describe("release workflow", () => {
     expect(JSON.stringify(j)).not.toContain("release-client-plugins");
   });
 
-  test("windows-build builds x86_64 and arm64 on native Windows runners, each with its own cache and artifact", () => {
+  test("windows-build builds x86_64 and arm64 on native Windows runners, each with its own artifact and no Cargo cache", () => {
     const j = jobs["windows-build"];
     expect(j.name).toBe("windows-build-${{ matrix.arch }}");
     expect(j.strategy["fail-fast"]).toBe(false);
@@ -310,7 +332,7 @@ describe("release workflow", () => {
     ]);
     expect(j["runs-on"]).toBe("${{ matrix.runner }}");
     const setup = j.steps.find((s: any) => s.uses === "./.github/actions/setup");
-    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    expect(setup.with["rust-cache"]).toBe("false");
     const build = j.steps.find((s: any) => /release:windows/.test(s.run ?? ""));
     expect(build.run).toBe("mise run release:windows");
     expect(build.env.PARLA_WINDOWS_TARGET).toBe("${{ matrix.target }}");

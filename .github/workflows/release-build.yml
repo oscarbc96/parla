@@ -29,10 +29,14 @@
 # provenance is attested.
 name: Release build
 
-# Only a release tag pushes (no branch push trigger): tag builds restore the
-# per-target Cargo caches that runs on main save, so dispatch this workflow on main after a build input changes
-# (the lock files, the Rust pin, Cargo config, the setup action) to warm them
-# before a release. Cold fat-LTO builds fit in macos-build's 90 minutes.
+# Only a release tag pushes (no branch push trigger): the macOS arm64 build
+# restores the Cargo cache that a run on main saves, so dispatch this workflow
+# on main after a build input changes (the lock files, the Rust pin, Cargo
+# config, the setup action) to warm it before a release. That is the only
+# release Cargo cache (release-aarch64-apple-darwin, about 1.5 GB): six
+# per-target entries would be about 9 GB of the 10 GB repo quota and evict the
+# mobile entries, so every other target builds cold with `rust-cache: false`.
+# Cold fat-LTO builds fit in macos-build's 90 minutes.
 on:
   workflow_dispatch:
   push:
@@ -124,9 +128,9 @@ jobs:
         run: mise run release:version-check -- "$TAG"
 
   # One macOS architecture per runner, in parallel: a fat-LTO release build of
-  # both on one runner took about 41 minutes back to back. Each target has its
-  # own Cargo cache entry (they share no build artifacts), saved by main runs
-  # (a dispatch on main); tag builds restore the same key. The tag checks run
+  # both on one runner took about 41 minutes back to back. Only arm64 has a
+  # Cargo cache entry, saved by main runs (a dispatch on main); tag builds
+  # restore it. The x86_64 leg builds cold (see the header). The tag checks run
   # first (preflight), so a bad tag fails in minutes instead of after the build.
   # Official plugins are not part of the app: it installs them from the
   # signed plugin index (release-client-plugin.yml), verified with
@@ -153,6 +157,7 @@ jobs:
         with:
           rust: "true"
           rust-cache-key: release-${{ matrix.target }}
+          rust-cache: ${{ matrix.target == 'aarch64-apple-darwin' }}
       - name: Check translations for release
         run: mise run i18n:check
       - name: Build binary
@@ -273,7 +278,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ matrix.target }}
+          rust-cache: "false"
       - name: Build packages
         env:
           PARLA_LINUX_TARGET: ${{ matrix.target }}
@@ -333,7 +338,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ matrix.target }}
+          rust-cache: "false"
       - name: Build installer
         env:
           PARLA_WINDOWS_TARGET: ${{ matrix.target }}
