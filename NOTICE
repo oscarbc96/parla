@@ -99,7 +99,7 @@ those.
 The browser app's call module (apps/web/call, which also serves the server's guest
 call page) is built on videocall-rs by security-union
 (https://github.com/security-union/videocall-rs), revision
-8011b395d598a78c14efe791190aa906ae675c17 (tag videocall-client-v6.0.1): the
+19a0c87da044b5b25614f79726694d2e57427607 (tag videocall-client-v7.0.0): the
 videocall-client crate, patched by apps/web/call/patches (the frame encryption
 hook), and the crates it builds into the call workers, videocall-codecs,
 videocall-diagnostics, videocall-rate-control, videocall-transport,

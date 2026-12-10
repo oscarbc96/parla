@@ -96,7 +96,7 @@ A media packet on the wire is a `PacketWrapper` (fields `packet_type`,
 `user_id`, `data`, `session_id`) whose `data` is a serialised `MediaPacket`
 (fields `media_type`, `user_id`, `data`, `frame_type`, `timestamp`,
 `duration`, `audio_metadata`, `video_metadata`, `heartbeat_metadata`), in
-`videocall-types` 8.0.0.
+`videocall-types` 9.0.0.
 
 **Only `MediaPacket.data` is encrypted**: the Opus frame (with its
 redundancy block when `audio_format` says RED) or the VP9 frame. Everything

@@ -110,7 +110,7 @@ bytes = "1"
 postgres = { version = "0.19", default-features = false }
 # `std` carries the deadline (`Instant`) support the merge budget needs.
 # Call media (spec 8.6): the wire format of the relay, pinned exactly, and WebTransport.
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
 

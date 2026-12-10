@@ -7,7 +7,7 @@
 # lives in `crates/providers/native/call_guest`, in the root workspace, with its tests.
 #
 # `videocall-client` is patched (design doc docs/specs/2026-11-27-call-e2ee-design.md,
-# section 8.2): the build script unpacks the published 6.0.1 crate (checked by its crates.io
+# section 8.2): the build script unpacks the published 7.0.0 crate (checked by its crates.io
 # checksum and against the upstream commit of its tag) into `.upstream/videocall-client` and
 # applies `patches/*.patch`. Run `mise run web:call-prepare` once in a fresh checkout before
 # any cargo command here.
@@ -37,19 +37,19 @@ call_crypto = { path = "../../../crates/core/call_crypto" }
 # The device key's seed is zeroed once copied.
 zeroize = "1"
 # The wire types the relay pins.
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
-# The browser side. Versions are exact: `videocall-client` 6.0.1 is the
-# release on `videocall-types` 8.0.0, the wire format the server's relay pins
-# (`=8.0.0`), with `videocall-transport` 0.2.4 on the same types.
+# The browser side. Versions are exact: `videocall-client` 7.0.0 is the
+# release on `videocall-types` 9.0.0, the wire format the server's relay pins
+# (`=9.0.0`), with `videocall-transport` 0.2.5 on the same types.
 # `wasm-bindgen` and its family match the upstream lockfile of that release
-# (tag videocall-client-v6.0.1), whose workers the build task compiles too,
+# (tag videocall-client-v7.0.0), whose workers the build task compiles too,
 # and the build task installs the `wasm-bindgen` CLI of this exact version.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-videocall-client = { version = "=6.0.1", default-features = false }
-videocall-transport = "=0.2.4"
+videocall-client = { version = "=7.0.0", default-features = false }
+videocall-transport = "=0.2.5"
 # The receive-side speaking level arrives on its event bus.
 videocall-diagnostics = "=0.1.4"
 async-broadcast = "0.7"

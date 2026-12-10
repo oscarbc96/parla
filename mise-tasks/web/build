@@ -31,13 +31,13 @@
 # hashed) and root/ (the two files upstream fetches from fixed paths). What goes in:
 # - the module itself, apps/web/call (our crate, our lockfile), on the shared
 #   guest logic crate native_call_guest;
-# - the browser library `videocall-client` 6.0.1 with our patch series
+# - the browser library `videocall-client` 7.0.0 with our patch series
 #   (apps/web/call/patches, design doc 2026-11-27-call-e2ee-design.md 8.2): the
 #   published crate, checked against its crates.io checksum, the upstream commit it
 #   records and that commit's source, unpacked into apps/web/call/.upstream/videocall-client
 #   and patched there; the module's Cargo.toml points `[patch.crates-io]` at it;
 # - three workers the upstream browser library loads at run time, compiled from the
-#   upstream source at the tag of the library version we use (videocall-client-v6.0.1),
+#   upstream source at the tag of the library version we use (videocall-client-v7.0.0),
 #   with upstream's own lockfile: the NetEq audio worker (`neteq`), the WebCodecs
 #   video decoder worker (`videocall-codecs`) and the microphone encoder worklet
 #   (`videocall-mic-encoder`, not published on crates.io), plus upstream's capture
@@ -56,10 +56,10 @@ set -eu
 
 WASM_BINDGEN=0.2.130 # the version in Cargo.lock
 BINARYEN=133 # binaryen's wasm-opt, for the -Oz pass of the call module
-REV=8011b395d598a78c14efe791190aa906ae675c17 # tag videocall-client-v6.0.1
+REV=19a0c87da044b5b25614f79726694d2e57427607 # tag videocall-client-v7.0.0
 UPSTREAM=https://github.com/security-union/videocall-rs.git
-CLIENT_CRATE=https://static.crates.io/crates/videocall-client/videocall-client-6.0.1.crate
-CLIENT_SHA256=6c0a22b196c7f7462f475820e1082c54a37a8364bd9d4bb6ad46dc3bbd589c2c # crates.io checksum
+CLIENT_CRATE=https://static.crates.io/crates/videocall-client/videocall-client-7.0.0.crate
+CLIENT_SHA256=08d8ef1d264977cf01d46c54cfae8dfe36d0d72caae58a5b4a53eb847d918b64 # crates.io checksum
 TARGET=wasm32-unknown-unknown
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo"
@@ -101,8 +101,8 @@ call_prepare() {
   lib=$call/.upstream/videocall-client
   stamp=$({ echo "$CLIENT_SHA256"; cat "$call"/patches/*.patch; } | shasum -a 256 | cut -c1-64)
   if [ "$(cat "$lib/.parla-patched" 2>/dev/null || true)" != "$stamp" ]; then
-    say "call: patching videocall-client 6.0.1"
-    crate=$call/.upstream/videocall-client-6.0.1.crate
+    say "call: patching videocall-client 7.0.0"
+    crate=$call/.upstream/videocall-client-7.0.0.crate
     if [ ! -f "$crate" ] || [ "$(shasum -a 256 "$crate" | cut -d' ' -f1)" != "$CLIENT_SHA256" ]; then
       curl -fsSL -o "$crate.tmp" "$CLIENT_CRATE" || die "could not download $CLIENT_CRATE"
       mv "$crate.tmp" "$crate"
