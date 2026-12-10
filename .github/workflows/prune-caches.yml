@@ -1,0 +1,57 @@
+# Deletes superseded Actions caches after a workflow that saves them finishes
+# on main. Cargo, mise and Bun cache keys end in a lock file hash, so every
+# lock change leaves the old entry (up to 1.6 GB each) in the 10 GB repo quota
+# until GitHub evicts the least recently used; the mobile and release entries,
+# used least often, went first. This keeps the newest main entry per prefix
+# (scripts/prune-caches.ts) and touches no other key and no pull request or tag
+# entry. It runs once the saving run is over, so nothing is deleted while it is
+# being written. It is the only job with `actions: write`.
+name: Prune caches
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's own script; no pull request code, pull request runs skipped
+    workflows:
+      - CI
+      - Server
+      - Mobile bindings
+      - Android
+      - iOS
+      - Android release
+      - iOS release
+      - Release build
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: prune-caches
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: prune
+    if: >-
+      github.repository == 'oscarbc96/parla'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # The default branch, which holds the script; nothing from the run is used.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Bun
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: bun
+          cache: false
+      - name: Prune superseded caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bun scripts/prune-caches.ts
