@@ -109,7 +109,8 @@ p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 bytes = "1"
 postgres = { version = "0.19", default-features = false }
 # `std` carries the deadline (`Instant`) support the merge budget needs.
-# Call media (spec 8.6): the wire format of the relay, pinned exactly, and WebTransport.
+# Call media (spec 8.6): the wire format of the relay, pinned exactly to 9.0.0, the types of
+# videocall-client 7 that the guest call page and the browser call module run on, and WebTransport.
 videocall-types = "=9.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
