@@ -199,13 +199,12 @@ jobs:
           Write-Host "dumpbin: $db"
           $exe = "target\debug\parla.exe"
           $env:PATH = (Split-Path $db) + ";" + $env:PATH
-          $imp = & $db /imports $exe
-          $dll = $null; $missing = @()
-          foreach ($line in $imp) {
-            if ($line -match '^\s{4}(\S+\.(dll|DLL))\s*$') { $dll = $Matches[1]; Write-Host "DLL $dll"; $exp = (& $db /exports "$env:SystemRoot\System32\$dll" 2>&1) -join "`n"; if ($exp -match 'LNK|fatal|cannot open') { Write-Host "  (no exports readable: $dll)" } continue }
-            if ($dll -and $line -match '^\s{12,}[0-9A-F]+\s+(\S+)\s*$') { $n = $Matches[1]; if ($exp -notmatch "\s$n(\s|$)") { Write-Host "MISSING $dll!$n"; $missing += "$dll!$n" } }
-          }
-          Write-Host "missing count: $($missing.Count)"
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+          $u16 = [System.Text.Encoding]::Unicode.GetString($bytes)
+          foreach ($k in 'Common-Controls','SegmentHeap','requestedExecutionLevel','supportedOS','assembly xmlns') { Write-Host "ascii $k : $($text.Contains($k))  utf16 : $($u16.Contains($k))" }
+          Write-Host "size $($bytes.Length)"
+          & $db /headers $exe | Select-String -Pattern "\.rsrc|resource" | ForEach-Object { Write-Host $_ }
           & $exe --version
           Write-Host "exit $LASTEXITCODE"
       - name: Clippy
