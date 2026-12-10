@@ -832,12 +832,16 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     expect(cfg.customManagers.length).toBeGreaterThan(0);
     expect(cfg.enabledManagers).toContain("custom.regex");
   });
-  test("renovate leaves bun alone everywhere it is pinned by hand (mise and setup-bun)", () => {
+  test("renovate leaves bun alone in every manager (mise, setup-bun, package.json)", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
-    const off = (manager: string) =>
-      rules.some((r) => r.enabled === false && r.matchManagers?.includes(manager) && r.matchDepNames?.includes("bun"));
-    expect(off("mise")).toBe(true);
-    expect(off("github-actions")).toBe(true);
+    expect(rules.some((r) => r.enabled === false && !r.matchManagers && r.matchDepNames?.includes("bun"))).toBe(true);
+  });
+  test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
+    const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
+    const all = rules.findIndex((r) => r.matchPackageNames?.includes("*") && r.semanticCommitType === "chore");
+    const ci = rules.findIndex((r) => r.matchManagers?.includes("github-actions") && r.semanticCommitType === "ci");
+    expect(all).toBe(0);
+    expect(ci).toBeGreaterThan(all);
   });
   test("the cargo-deny leg of ci.yml checks the vendored files against crates.io", () => {
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;

@@ -48,6 +48,11 @@
   "semanticCommitScope": "deps",
   "packageRules": [
     {
+      "description": "Every bump is chore(deps): config:recommended makes dependency bumps fix(deps), which release-please would ship as fixes. Rules below override it.",
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "chore"
+    },
+    {
       "description": "Workflow action bumps are ci(deps).",
       "matchManagers": ["github-actions"],
       "semanticCommitType": "ci"
@@ -116,15 +121,14 @@
       "groupName": "rust"
     },
     {
-      "description": "Bumped by hand: bun matches site/bun.lock and hk matches hk.pkl.",
-      "matchManagers": ["mise"],
-      "matchDepNames": ["bun", "aqua:jdx/hk"],
+      "description": "Bumped by hand: bun (mise, setup-bun's bun-version and site's packageManager) matches site/bun.lock.",
+      "matchDepNames": ["bun"],
       "enabled": false
     },
     {
-      "description": "setup-bun's bun-version in the workflows matches the mise pin, so it is bumped by hand with it.",
-      "matchManagers": ["github-actions"],
-      "matchDepNames": ["bun"],
+      "description": "Bumped by hand: hk matches hk.pkl.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["aqua:jdx/hk"],
       "enabled": false
     }
   ]
