@@ -38,7 +38,7 @@ native_web = { path = "../../crates/providers/native/web" }
 # The call module's seam (call_bridge): JSON bodies and the base64url the wire uses.
 serde.workspace = true
 serde_json.workspace = true
-base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
