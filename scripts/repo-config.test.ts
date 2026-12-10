@@ -252,6 +252,21 @@ describe("cache quota: no entry nobody restores", () => {
     expect(a["rust-cache-save"]).toBeUndefined();
   });
 
+  test("the stamps workflow does not save a mise cache: its rust+bun entry (715 MB) is read by nobody else", () => {
+    const steps = (Bun.YAML.parse(read(".github/workflows/stamps.yml")) as any).jobs.stamps.steps as any[];
+    const mise = steps.find((s) => (s.uses ?? "").startsWith("jdx/mise-action"));
+    expect(mise.with.cache).toBe(false);
+  });
+
+  test("Windows and the server job build without debug info, so their Cargo entries stay small", () => {
+    expect(action.inputs["debug-info"].default).toBe("line-tables-only");
+    const settings = action.runs.steps.find((s: any) => s.name === "Cargo settings");
+    expect(settings.env.DEBUG_INFO).toBe("${{ runner.os == 'Windows' && '0' || inputs.debug-info }}");
+    expect(settings.run).toContain('CARGO_PROFILE_DEV_DEBUG=$DEBUG_INFO');
+    expect(settings.run).toContain('CARGO_PROFILE_TEST_DEBUG=$DEBUG_INFO');
+    expect(wfSetup("server.yml", "server")["debug-info"]).toBe("0");
+  });
+
   test("the server job skips the root workspace Cargo cache: it builds only apps/server, whose own entry stays", () => {
     const w = wfSetup("server.yml", "server");
     expect(w["rust-cache"]).toBe("false");

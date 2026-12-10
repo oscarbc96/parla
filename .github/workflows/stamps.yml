@@ -51,8 +51,9 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: rust bun
-          cache: true
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # No cache: a push to main saved a 715 MB entry (the Rust toolchain)
+          # nothing else restores, against the 10 GB repo quota.
+          cache: false
       # No secret here: the plan is computed from the checked-out main alone.
       - name: Plan
         env:
