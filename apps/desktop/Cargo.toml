@@ -120,7 +120,7 @@ wasmparser = "0.254"
 # install tests); the host's tests use this exact version.
 wasm-encoder = "0.254"
 # gpui-fast uses resvg 0.46.0, so this 0.48.1 builds a second copy; renders the app icons (mise run assets:icons).
-resvg = { version = "0.48.1", default-features = false }
+resvg = { version = "0.50.0", default-features = false }
 tray-icon = "0.26"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
