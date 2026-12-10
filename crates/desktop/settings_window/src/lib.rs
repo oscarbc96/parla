@@ -6,7 +6,7 @@
 //! follows edits made in the file. Nothing here polls or arms a timer.
 
 // The texts of this window are messages of the app's own catalog, `parla`:
-// this `t!` looks them up there (as the `plugins` crate does). The ids live in
+// this `t!` looks them up there (as the `plugin_runtime` crate does). The ids live in
 // `apps/desktop/i18n`.
 macro_rules! t {
     ($cx:expr, $id:literal $(, $k:ident = $v:expr)* $(,)?) => {{
@@ -22,7 +22,7 @@ macro_rules! t {
 }
 
 // The app's leaf modules, under the paths this window's code has always used.
-pub(crate) use ::plugins;
+pub(crate) use ::plugin_runtime as plugins;
 pub(crate) use app_core::{
     actions, ai_backend, log, process_stats, runtime, secret_store, shortcuts, titlebar,
     window_options,

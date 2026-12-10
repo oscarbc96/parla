@@ -26,7 +26,7 @@ export interface Violation {
 
 /** Files the guard applies to (never tests/). */
 export function inScope(file: string): boolean {
-  return /^(crates\/desktop\/(components|app_core|plugins|settings_window)|apps\/desktop|apps\/web)\/src\/.*\.rs$/.test(file);
+  return /^(crates\/desktop\/(components|app_core|plugin_runtime|settings_window)|apps\/desktop|apps\/web)\/src\/.*\.rs$/.test(file);
 }
 
 const px = (v: unknown) => Number.parseFloat(String(v).replace("px", ""));

@@ -247,8 +247,8 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
       ".github/actions/**",
       "apps/desktop/Cargo.toml",
       "apps/desktop/build.rs",
-      "crates/desktop/plugins/Cargo.toml",
-      "crates/desktop/plugins/build.rs",
+      "crates/desktop/plugin_runtime/Cargo.toml",
+      "crates/desktop/plugin_runtime/build.rs",
       ".github/workflows/release.yml",
       ".github/workflows/release-build.yml",
     ]) {

@@ -67,7 +67,7 @@ local steps_all = new Mapping<String, Step> {
   // scale (scripts/design-check.ts, scripts/design-check.test.ts). Reads the
   // staged diff. No builtin does this.
   ["design"] {
-    glob = List("crates/desktop/components/src/**/*.rs", "crates/desktop/app_core/src/**/*.rs", "crates/desktop/plugins/src/**/*.rs", "crates/desktop/settings_window/src/**/*.rs", "apps/desktop/src/**/*.rs")
+    glob = List("crates/desktop/components/src/**/*.rs", "crates/desktop/app_core/src/**/*.rs", "crates/desktop/plugin_runtime/src/**/*.rs", "crates/desktop/settings_window/src/**/*.rs", "apps/desktop/src/**/*.rs")
     check = "mise run lint:design"
   }
   // Stamps are written on main by the Stamps workflow, never in a pull request
