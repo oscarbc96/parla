@@ -68,7 +68,7 @@ protobuf = "=3.7.2"
 test_support = { workspace = true, features = ["http"] }
 server_conformance = { path = "../conformance" }
 # Used by the tests that build PDFs, zip files and signal child processes.
-lopdf = { version = "0.47", default-features = false }
+lopdf = { version = "0.48", default-features = false }
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tempfile = "3"

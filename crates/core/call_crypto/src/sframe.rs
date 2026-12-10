@@ -5,7 +5,7 @@
 //! a counter: [`crate::SenderKey`] owns the counter of a sender's stream and
 //! [`crate::KeyStore`] the replay window of each receiver key.
 
-use aes_gcm::aead::{AeadInPlace, KeyInit};
+use aes_gcm::aead::{AeadInOut, KeyInit};
 use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
 use hkdf::Hkdf;
 use sha2::{Sha256, Sha512};
@@ -257,10 +257,10 @@ impl SealKey {
         out.extend_from_slice(&header[..hlen]);
         out.extend_from_slice(plaintext);
         let body = &mut out[hlen..];
-        let nonce = Nonce::from_slice(&nonce);
+        let nonce = Nonce::try_from(&nonce[..]).map_err(|_| FrameError::Malformed)?;
         let tag = match &self.0.aead {
-            Aead::A128(c) => c.encrypt_in_place_detached(nonce, aad.as_slice(), body),
-            Aead::A256(c) => c.encrypt_in_place_detached(nonce, aad.as_slice(), body),
+            Aead::A128(c) => c.encrypt_inout_detached(&nonce, aad.as_slice(), body.into()),
+            Aead::A256(c) => c.encrypt_inout_detached(&nonce, aad.as_slice(), body.into()),
         }
         .map_err(|_| FrameError::Auth)?;
         out.extend_from_slice(&tag);
@@ -301,12 +301,16 @@ impl OpenKey {
         let aad = AadBuf::new(&frame[..hlen], metadata)?;
         let (body, tag) = frame[hlen..].split_at(frame.len() - hlen - SframeSuite::TAG_LEN);
         let nonce = self.0.nonce(header.ctr);
-        let nonce = Nonce::from_slice(&nonce);
-        let tag = Tag::from_slice(tag);
+        let nonce = Nonce::try_from(&nonce[..]).map_err(|_| FrameError::Malformed)?;
+        let tag = Tag::try_from(tag).map_err(|_| FrameError::Malformed)?;
         let mut out = body.to_vec();
         let ok = match &self.0.aead {
-            Aead::A128(c) => c.decrypt_in_place_detached(nonce, aad.as_slice(), &mut out, tag),
-            Aead::A256(c) => c.decrypt_in_place_detached(nonce, aad.as_slice(), &mut out, tag),
+            Aead::A128(c) => {
+                c.decrypt_inout_detached(&nonce, aad.as_slice(), out.as_mut_slice().into(), &tag)
+            }
+            Aead::A256(c) => {
+                c.decrypt_inout_detached(&nonce, aad.as_slice(), out.as_mut_slice().into(), &tag)
+            }
         };
         match ok {
             Ok(()) => Ok(out),

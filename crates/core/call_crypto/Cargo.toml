@@ -15,8 +15,8 @@ openmls = "=0.10.0-rc.2"
 openmls_rust_crypto = "=0.7.0-rc.2"
 openmls_basic_credential = "=0.7.0-rc.2"
 # SFrame (RFC 9605) on RustCrypto, the versions openmls_rust_crypto already uses.
-aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc", "zeroize"] }
-aes = { version = "0.8", features = ["zeroize"] }
+aes-gcm = { version = "0.11.0", default-features = false, features = ["aes", "alloc", "zeroize"] }
+aes = { version = "0.9", features = ["zeroize"] }
 hkdf = "0.13.0"
 sha2 = "0.11"
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
