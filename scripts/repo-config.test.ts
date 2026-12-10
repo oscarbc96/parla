@@ -181,7 +181,9 @@ describe("setup action", () => {
     // mise-action hashes install_args into its key: a `tools: bun` job used to
     // save a second, bun-only entry per OS beside the full one.
     expect(steps[mise].with.install_args).toBe("${{ inputs.tools }}");
-    expect(steps[mise].with.cache).toBe("${{ inputs.tools == '' }}");
+    // Rust jobs skip it too: the entry is mostly the toolchain (700 MB per
+    // image), and downloading that is as fast as restoring it.
+    expect(steps[mise].with.cache).toBe("${{ inputs.tools == '' && inputs.rust != 'true' }}");
   });
 
   test("it runs after mise installs the tools and before the Cargo cache", () => {
