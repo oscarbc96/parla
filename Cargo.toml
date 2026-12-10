@@ -7,6 +7,7 @@ resolver = "3"
 members = [
   "apps/desktop",
   "apps/web",
+  "apps/web/a11y_dom",
   "crates/core/*",
   "crates/desktop/*",
   "crates/plugins/*",

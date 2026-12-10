@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license = "Elastic-2.0"
 publish = false
+autotests = false
 description = "Storage layer of the Parla server (SQLite and PostgreSQL back ends, migrations, jobs, flows)"
 
 [dependencies]
@@ -37,3 +38,11 @@ similar = { version = "3.2", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tempfile = "3"
+test_support.workspace = true
+serde_json.workspace = true
+
+# One integration test binary: tests/it.rs declares every tests/<name>.rs as a
+# module, so the tests link once (scripts/test-binaries.test.ts checks it).
+[[test]]
+name = "it"
+path = "tests/it.rs"

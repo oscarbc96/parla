@@ -314,7 +314,7 @@ fn app_core_has_no_prose() {
 
 #[test]
 fn plugins_has_no_prose() {
-    let problems = lint(&["crates/desktop/plugins/src"]);
+    let problems = lint(&["crates/desktop/plugin_runtime/src"]);
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 

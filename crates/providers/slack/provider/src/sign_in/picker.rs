@@ -11,11 +11,9 @@ use std::sync::Arc;
 use domain::ImageRef;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, Task, Window};
-use sign_in_api::{
-    AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice,
-};
-use sign_in_api::{Candidate, SignInError};
+use sign_in::{AddState, AddStep, RefreshOutcome, RefreshStep, WorkspaceChoice};
+use sign_in::{Candidate, SignInError};
+use sign_in::{HostTask, SignInHost, WorkspaceAdder};
 use slack_api::{SessionCookie, SigninWorkspace};
 use slack_auth::webview::{
     AdderWebview, CaptureFailure, Start, TeamOutcome, WebviewDriver, capture_team, capture_teams,
@@ -228,7 +226,6 @@ pub struct SlackAdder<W: AdderWebview> {
     urls: Rc<futures::lock::Mutex<Option<UnboundedReceiver<Url>>>>,
     cookie: Zeroizing<String>,
     skip: RefCell<Option<UnboundedSender<()>>>,
-    refresh_task: RefCell<Option<Task<()>>>,
 }
 
 impl<W: AdderWebview> SlackAdder<W> {
@@ -248,7 +245,6 @@ impl<W: AdderWebview> SlackAdder<W> {
             urls: Rc::new(futures::lock::Mutex::new(Some(urls))),
             cookie,
             skip: RefCell::new(None),
-            refresh_task: RefCell::new(None),
         }
     }
 }
@@ -484,28 +480,25 @@ impl<W: AdderWebview> WorkspaceAdder for SlackAdder<W> {
         &self,
         ids: Vec<String>,
         progress: UnboundedSender<RefreshStep>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+        _host: &dyn SignInHost,
+    ) -> HostTask<()> {
         let urls = self.urls.clone();
         let wv = self.webview.clone();
         let rt = self.rt.clone();
         let backend = self.backend.clone();
         let path = self.accounts_path.clone();
         let header = self.cookie.as_str().to_string();
-        let task = window.spawn(cx, async move |_| {
+        Box::pin(async move {
             refresh_session(urls, wv, rt, backend, path, header, ids, progress).await;
-        });
-        *self.refresh_task.borrow_mut() = Some(task);
+        })
     }
 
     fn add(
         &self,
         ids: Vec<String>,
         progress: UnboundedSender<AddStep>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<Vec<Candidate>, SignInError>> {
+        _host: &dyn SignInHost,
+    ) -> HostTask<Result<Vec<Candidate>, SignInError>> {
         let (skip_tx, skip_rx) = futures::channel::mpsc::unbounded();
         *self.skip.borrow_mut() = Some(skip_tx);
         let urls = self.urls.clone();
@@ -514,7 +507,7 @@ impl<W: AdderWebview> WorkspaceAdder for SlackAdder<W> {
         let backend = self.backend.clone();
         let path = self.accounts_path.clone();
         let header = self.cookie.as_str().to_string();
-        window.spawn(cx, async move |_| {
+        Box::pin(async move {
             add_session(urls, wv, rt, backend, path, header, ids, skip_rx, progress).await
         })
     }

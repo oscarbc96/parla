@@ -63,7 +63,7 @@ glob = "crates/desktop/components/src/toast_stack.rs"
 scenarios = ["toast_stack", "plugin_denied_toast"]
 
 [[map]]
-glob = "crates/desktop/plugins/src/denied.rs"
+glob = "crates/desktop/plugin_runtime/src/denied.rs"
 scenarios = ["plugin_denied_toast"]
 
 [[map]]
@@ -183,7 +183,7 @@ glob = "crates/desktop/settings_window/src/gif_page.rs"
 scenarios = ["settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
-glob = "{crates/desktop/settings_window/src/plugin_browser,crates/desktop/plugins/src/browser}.rs"
+glob = "{crates/desktop/settings_window/src/plugin_browser,crates/desktop/plugin_runtime/src/browser}.rs"
 scenarios = ["settings_plugin_browser"]
 
 [[map]]
@@ -259,7 +259,7 @@ glob = "apps/desktop/src/{update_banner,updates/mod,updates/flow}.rs"
 scenarios = ["update_*"]
 
 [[map]]
-glob = "{crates/desktop/components/src/plugin_install.rs,crates/desktop/plugins/src/consent.rs}"
+glob = "{crates/desktop/components/src/plugin_install.rs,crates/desktop/plugin_runtime/src/consent.rs}"
 scenarios = ["plugin_install_giphy", "plugin_install_local_file"]
 
 [[map]]
@@ -291,5 +291,5 @@ glob = "crates/desktop/components/src/{catch_up_all,catch_up,ai_problem}.rs"
 scenarios = ["catch_up_all_*"]
 
 [[map]]
-glob = "crates/desktop/plugins/src/safe_mode.rs"
+glob = "crates/desktop/plugin_runtime/src/safe_mode.rs"
 scenarios = ["plugin_turned_off_notice"]

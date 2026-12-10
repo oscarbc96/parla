@@ -21,8 +21,7 @@ path = "tests/it.rs"
 # for the browser, where `native_web` brings the runtime, socket and sign-in.
 default = ["desktop"]
 desktop = [
-  "dep:sign_in_api",
-  "dep:gpui",
+  "dep:sign_in",
   "dep:tokio-tungstenite",
   "tokio/rt",
   "tokio/time",
@@ -34,9 +33,8 @@ desktop = [
 [dependencies]
 domain = { path = "../../../core/domain" }
 i18n = { path = "../../../core/i18n" }
-settings = { path = "../../../core/settings" }
-sign_in_api = { path = "../../../desktop/sign_in_api", optional = true }
-gpui = { workspace = true, optional = true }
+settings = { path = "../../../core/settings", default-features = false }
+sign_in = { path = "../../../core/sign_in", optional = true }
 zeroize.workspace = true
 protocol = { path = "../../../core/protocol" }
 futures.workspace = true

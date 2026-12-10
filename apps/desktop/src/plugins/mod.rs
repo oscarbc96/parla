@@ -1,9 +1,9 @@
 //! The official GIF provider plugins, wired to the app. The runtime lives in
-//! the `plugins` crate (`crates/desktop/plugins`); this module re-exports it at
+//! the `plugin_runtime` crate (`crates/desktop/plugin_runtime`); this module re-exports it at
 //! the old paths and holds the few pieces that need the app's own types: the
 //! settings window, the write-confirm window and the main window's banner.
 
-pub use ::plugins::*;
+pub use ::plugin_runtime::*;
 
 use std::sync::Arc;
 
@@ -29,7 +29,7 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
     let confirmer = Arc::new(crate::write_confirm_window::WindowConfirmer::new(
         crate::mcp_backend::Hop::start(cx),
     ));
-    ::plugins::install(
+    ::plugin_runtime::install(
         cx,
         paths,
         InstallHost {
@@ -43,11 +43,11 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
 /// The plugin UI bridge; installing it also lends the runtime the app's
 /// callbacks.
 pub mod ui {
-    pub use ::plugins::ui::*;
+    pub use ::plugin_runtime::ui::*;
 
     pub fn install(cx: &mut gpui::App) {
         cx.set_global(super::hooks());
-        ::plugins::ui::install(cx);
+        ::plugin_runtime::ui::install(cx);
     }
 }
 
@@ -57,7 +57,7 @@ pub mod safe_mode {
     use client_plugin_host::install::{SettingsFile, SettingsWriter as _};
     use gpui::{AnyElement, App, Window};
 
-    pub use ::plugins::safe_mode::*;
+    pub use ::plugin_runtime::safe_mode::*;
 
     /// Logs what [`recover`] did, one warning per plugin, and queues the main
     /// window's notice. Call once the log is open and the banner exists.
@@ -102,8 +102,14 @@ pub mod safe_mode {
     }
 
     /// The notice over a scrim on the whole window, in the crash dialog's
-    /// style (see [`::plugins::safe_mode::render`]).
+    /// style (see [`::plugin_runtime::safe_mode::render`]).
     pub fn render(name: &str, actions: NoticeActions, window: &Window, cx: &App) -> AnyElement {
-        ::plugins::safe_mode::render(name, actions, crate::crash_dialog::over_scrim, window, cx)
+        ::plugin_runtime::safe_mode::render(
+            name,
+            actions,
+            crate::crash_dialog::over_scrim,
+            window,
+            cx,
+        )
     }
 }

@@ -194,8 +194,10 @@ describe("release-please components", () => {
     expect(app["changelog-path"]).toBe("CHANGELOG.md");
   });
 
-  test("last-release-sha stays the v0.0.7 commit for every component", () => {
-    expect(config["last-release-sha"]).toBe("7ac63580418fa9fc7653cb3f0033abc20b2e368c");
+  test("no last-release-sha: each component finds its previous release by tag", () => {
+    // desktop-v0.0.7 and client-plugin-<id>-v0.1.0 tag the v0.0.7 commit, so a
+    // pinned sha would only cap how far back release-please looks.
+    expect(config["last-release-sha"]).toBeUndefined();
     for (const pkg of Object.values<any>(config.packages)) expect(pkg["last-release-sha"]).toBeUndefined();
   });
 

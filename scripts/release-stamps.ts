@@ -13,6 +13,9 @@
  *
  *   bun scripts/release-stamps.ts plan [--head <sha>] [--out <file>]
  *       recompute every stamp; print (or write) the commits to make, as JSON
+ *   bun scripts/release-stamps.ts guard --plan <file>
+ *       fail unless the plan writes only stamp files (the CI app may push
+ *       nothing else to main; GitHub cannot enforce it on a user-owned repo)
  *   bun scripts/release-stamps.ts apply --plan <file> --head <sha>
  *       make them on main through the GitHub API (createCommitOnBranch, so
  *       GitHub signs them); GITHUB_TOKEN and GITHUB_REPOSITORY from the env
@@ -26,7 +29,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { arg, git, rejectUnknownFlags } from "./lib";
-import { ANDROID_STAMP, IOS_STAMP, STAMP_MARKER } from "./stamp-files";
+import { ANDROID_STAMP, IOS_STAMP, STAMP_FILES, STAMP_MARKER } from "./stamp-files";
 
 export { STAMP_MARKER };
 
@@ -246,6 +249,17 @@ export interface ApplyOptions {
   fetch?: typeof fetch;
 }
 
+/**
+ * The CI app bypasses main's ruleset, and GitHub cannot restrict it to paths on
+ * a user-owned repository, so the workflow does: every path a plan writes must
+ * be one of STAMP_FILES (exact match, no globbing), or nothing is pushed.
+ */
+export function assertStampPaths(entries: PlanEntry[]): void {
+  const allowed = new Set(STAMP_FILES);
+  const bad = entries.flatMap((e) => Object.keys(e.files)).filter((f) => !allowed.has(f));
+  if (bad.length) throw new Error(`the CI app may push only stamp files to main; refused: ${bad.join(", ")}`);
+}
+
 const MUTATION = `mutation($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
 }`;
@@ -258,6 +272,7 @@ export async function applyPlan(
   entries: PlanEntry[],
   o: ApplyOptions,
 ): Promise<{ status: "done" | "moved"; oid: string; commits: number }> {
+  assertStampPaths(entries);
   const f = o.fetch ?? fetch;
   let oid = o.headOid;
   let commits = 0;
@@ -298,9 +313,9 @@ export async function applyPlan(
 async function main(argv: string[]): Promise<number> {
   const root = join(import.meta.dir, "..");
   const cmd = argv[0];
-  const known: Record<string, string[]> = { plan: ["--head", "--out"], apply: ["--plan", "--head"] };
+  const known: Record<string, string[]> = { plan: ["--head", "--out"], apply: ["--plan", "--head"], guard: ["--plan"] };
   if (!(cmd in known)) {
-    console.error("usage: release-stamps.ts plan [--head <sha>] [--out <file>] | apply --plan <file> --head <sha>");
+    console.error("usage: release-stamps.ts plan [--head <sha>] [--out <file>] | guard --plan <file> | apply --plan <file> --head <sha>");
     return 2;
   }
   // Every option here takes a value; drop the values, reject what is left.
@@ -313,6 +328,14 @@ async function main(argv: string[]): Promise<number> {
     const out = arg(argv, "--out");
     if (out) writeFileSync(out, `${json}\n`);
     else console.log(json);
+    return 0;
+  }
+  if (cmd === "guard") {
+    const file = arg(argv, "--plan");
+    if (!file) throw new Error("guard needs --plan");
+    const entries = JSON.parse(readFileSync(file, "utf8")) as PlanEntry[];
+    assertStampPaths(entries);
+    console.log(`guard: ${entries.length} commit(s), stamp files only`);
     return 0;
   }
   if (cmd === "apply") {

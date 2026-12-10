@@ -247,8 +247,8 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
       ".github/actions/**",
       "apps/desktop/Cargo.toml",
       "apps/desktop/build.rs",
-      "crates/desktop/plugins/Cargo.toml",
-      "crates/desktop/plugins/build.rs",
+      "crates/desktop/plugin_runtime/Cargo.toml",
+      "crates/desktop/plugin_runtime/build.rs",
       ".github/workflows/release.yml",
       ".github/workflows/release-build.yml",
     ]) {
@@ -265,6 +265,26 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
     expect(map.run).toMatch(/\[ "\$EVENT" = push \]/);
     expect(map.run).toContain("--all-unless-stamps");
     expect(map.run).toMatch(/elif[^\n]*\n\s*bun scripts\/changes.ts --base "\$BASE_SHA" --all --github-output/);
+  });
+});
+
+describe("lean pushes to main", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+
+  test("changes exports lean, and the PR-only jobs skip when it is true", () => {
+    expect(ci.jobs.changes.outputs.lean).toBe("${{ steps.map.outputs.lean }}");
+    expect(ci.jobs.lint.if).toBe("needs.changes.outputs.lean != 'true'");
+    for (const job of ["ui", "web-check", "web-test-browser"]) {
+      expect(ci.jobs[job].if, job).toBe("needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'");
+    }
+  });
+
+  test("the jobs that save caches on main are not gated on lean", () => {
+    // test (the per-OS `rust` entries), web-build (the shared web entry), site
+    // (Turborepo and Bun downloads). deps runs through its empty matrix.
+    expect(ci.jobs.test.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(ci.jobs["web-build"].if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(ci.jobs.site.if).toBe("needs.changes.outputs.site == 'true'");
   });
 });
 
@@ -339,9 +359,9 @@ describe("ci matrices", () => {
     const include = ci.jobs.test.strategy.matrix.include as { os: string; "test-profile": string }[];
     expect(ci.jobs.test.strategy.matrix.os).toBeUndefined();
     expect(include).toEqual([
-      { os: "ubuntu-latest", "test-profile": "ci" },
-      { os: "macos-latest", "test-profile": "ci-macos" },
-      { os: "windows-latest", "test-profile": "ci-windows" },
+      { os: "ubuntu-latest", "test-profile": "ci", visual: false },
+      { os: "macos-latest", "test-profile": "ci-macos", visual: true },
+      { os: "windows-latest", "test-profile": "ci-windows", visual: true },
     ]);
     const steps = ci.jobs.test.steps.map((s: any) => s.run ?? "");
     expect(steps).toContain("mise run clippy");
@@ -353,8 +373,26 @@ describe("ci matrices", () => {
     expect(test.shell).toBe("bash");
   });
 
-  test("ui renders on macOS, Linux and Windows", () => {
-    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["macos-latest", "ubuntu-latest", "windows-latest"]);
+  test("macOS and Windows render inside their test job, Linux in its own ui job", () => {
+    // One job per OS compiles the tree once; the check names are test-<os> for
+    // those two, and ui-ubuntu-latest stays. Only `ci-ok` is required.
+    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["ubuntu-latest"]);
+    const include = ci.jobs.test.strategy.matrix.include;
+    expect(include.filter((e: any) => e.visual).map((e: any) => e.os)).toEqual(["macos-latest", "windows-latest"]);
+    expect(include.find((e: any) => e.os === "ubuntu-latest").visual).toBe(false);
+    const steps: any[] = ci.jobs.test.steps;
+    const names = steps.map((s) => s.name);
+    expect(names.indexOf("Test")).toBeLessThan(names.indexOf("Visual tests"));
+    expect(names.indexOf("Visual tests")).toBeLessThan(names.indexOf("E2E tests"));
+    for (const [name, run] of [["Visual tests", "mise run test:visual"], ["E2E tests", "mise run test:e2e"]]) {
+      const step = steps.find((s) => s.name === name);
+      expect(step.run).toBe(run);
+      // Windows' default shell is PowerShell.
+      expect(step.shell).toBe("bash");
+      // Pushes to main only save caches (lean), and a failed test must not hide them.
+      expect(step.if).toBe("${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}");
+    }
+    expect(setupOf(ci.jobs.test).with.vulkan).toBe("${{ matrix.visual && 'true' || 'false' }}");
   });
 
   test("ui restores the test job's Cargo cache for its OS and never saves its own", () => {
@@ -499,6 +537,8 @@ describe("setup action cache and packages", () => {
       );
     const vulkan = [...setups(ci), ...setups(visual)].filter(([, v]) => v === "true").map(([n]) => n);
     expect(vulkan.sort()).toEqual(["render", "ui"]);
+    // `test` passes it through its matrix, for the Windows visual tests only.
+    expect(setups(ci).find(([n]) => n === "test")![1]).toBe("${{ matrix.visual && 'true' || 'false' }}");
   });
 
   test("Windows runs mise file tasks with bash and builds OpenSSL with a native Perl", () => {
@@ -594,21 +634,67 @@ describe("release build cache warming", () => {
     const text = read(".github/workflows/release-build.yml");
     expect(text).not.toContain("github.event_name != 'push'");
     expect(wf.jobs.plugins).toBeUndefined();
-    expect(wf.jobs["macos-package"].needs).toBe("macos-bundle");
+    expect(wf.jobs["macos-package"].needs).toEqual(["preflight", "macos-bundle"]);
     expect(wf.jobs.publish.if).toContain("refs/tags/desktop-v");
   });
 
-  test("one Cargo cache entry per target, the same key on main and tags", () => {
-    expect(wf.jobs["macos-build"].strategy.matrix.include.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
+  test("one Cargo cache entry, macOS arm64, the same key on main and tags", () => {
+    // The matrix is built from the preflight scope: both targets in a full run, arm64 alone otherwise.
+    const include = wf.jobs["macos-build"].strategy.matrix.include as string;
+    expect(include).toContain("needs.preflight.outputs.full == 'true'");
+    expect(include.match(/"target":"([a-z0-9_-]+)"/g)).toEqual([
+      '"target":"aarch64-apple-darwin"',
+      '"target":"x86_64-apple-darwin"',
+      '"target":"aarch64-apple-darwin"',
+    ]);
     const setup = wf.jobs["macos-build"].steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
-    // Linux and Windows build both architectures: one entry per target there too.
+    expect(setup.with["rust-cache"]).toBe("${{ matrix.target == 'aarch64-apple-darwin' }}");
+    // Linux and Windows build both architectures and cache neither (quota).
     for (const job of ["linux-build", "windows-build"]) {
       const targets = wf.jobs[job].strategy.matrix.include.map((m: any) => m.target);
       expect(targets.length, job).toBe(2);
       const s = wf.jobs[job].steps.find((x: any) => x.uses === "./.github/actions/setup");
-      expect(s.with["rust-cache-key"], job).toBe("release-${{ matrix.target }}");
+      expect(s.with["rust-cache"], job).toBe("false");
     }
+  });
+});
+
+describe("release build scope on pull requests", () => {
+  const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+  const FULL = "needs.preflight.outputs.full == 'true'";
+
+  test("labelling a pull request starts the run; only release-build-full does any work", () => {
+    expect(wf.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "labeled"]);
+    expect(wf.jobs.preflight.if).toContain("github.event.label.name == 'release-build-full'");
+    expect(wf.jobs.preflight.if).toContain("github.event.action != 'labeled'");
+    // An unrelated label run never cancels a real run of the same ref.
+    expect(wf.concurrency.group).toContain("github.event.label.name != 'release-build-full'");
+  });
+
+  test("full is true on tags, dispatches and a release-build-full pull request", () => {
+    const full = wf.jobs.preflight.outputs.full as string;
+    expect(full).toContain("github.event_name != 'pull_request'");
+    expect(full).toContain("contains(github.event.pull_request.labels.*.name, 'release-build-full')");
+  });
+
+  test("a reduced run builds and packages the macOS arm64 app only", () => {
+    expect(wf.jobs["macos-build"].strategy.matrix.include).toContain(FULL);
+    expect(wf.jobs["macos-package"].strategy.matrix.variant).toContain(FULL);
+    expect(wf.jobs["macos-package"].strategy.matrix.variant).toContain('["arm64"]');
+    expect(wf.jobs["macos-bundle"].env.PARLA_RELEASE_TARGETS).toContain(FULL);
+    for (const name of ["Download x86_64 binary", "Upload unsigned x86_64 app", "Upload unsigned universal app"]) {
+      expect(wf.jobs["macos-bundle"].steps.find((s: any) => s.name === name).if, name).toBe(FULL);
+    }
+    for (const job of ["linux-build", "windows-build"]) {
+      expect(wf.jobs[job].if, job).toBe(FULL);
+      expect(wf.jobs[job].needs, job).toBe("preflight");
+    }
+    expect(wf.jobs["package-sign"].if).toContain(FULL);
+  });
+
+  test("publish stays tag-only", () => {
+    expect(wf.jobs.publish.if).toContain("startsWith(github.ref, 'refs/tags/desktop-v')");
   });
 });
 
@@ -626,6 +712,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     "i18n",
     "themes",
     "write_confirm",
+    "sign_in",
     "sign_in_api",
     "components",
     "native",
@@ -653,7 +740,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
     const job = ci.jobs["web-check"];
     expect(job.needs).toBe("changes");
-    expect(job.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(job.if).toBe("needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'");
     expect(job.steps.some((s: any) => s.run === "mise run web:check")).toBe(true);
     const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with.rust).toBe("true");
@@ -677,7 +764,7 @@ describe("web build (wasm32-unknown-unknown)", () => {
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
     const job = ci.jobs["web-test-browser"];
     expect(job.needs).toBe("changes");
-    expect(job.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(job.if).toBe("needs.changes.outputs.rust == 'true' && needs.changes.outputs.lean != 'true'");
     expect(job.steps.some((s: any) => s.run === "mise run web:test-browser")).toBe(true);
     const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("web-build");

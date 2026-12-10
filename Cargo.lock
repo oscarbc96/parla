@@ -6698,7 +6698,6 @@ dependencies = [
  "domain",
  "futures",
  "getrandom 0.4.3",
- "gpui-fast",
  "hmac 0.12.1",
  "i18n",
  "jiff",
@@ -6713,7 +6712,7 @@ dependencies = [
  "settings",
  "sha1 0.10.7",
  "sha2 0.10.9",
- "sign_in_api",
+ "sign_in",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
@@ -6761,7 +6760,6 @@ dependencies = [
  "domain",
  "futures",
  "gloo-timers",
- "gpui-fast",
  "i18n",
  "js-sys",
  "log",
@@ -6772,7 +6770,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
- "sign_in_api",
+ "sign_in",
  "tokio",
  "url",
  "wasm-bindgen",
@@ -8040,7 +8038,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "parla",
- "plugins",
+ "plugin_runtime",
  "png 0.18.1",
  "raw-window-handle",
  "redact",
@@ -8055,6 +8053,7 @@ dependencies = [
  "settings",
  "settings_window",
  "sha2 0.11.1",
+ "sign_in_api",
  "slack",
  "slack_api",
  "slack_auth",
@@ -8510,7 +8509,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "plugins"
+name = "plugin_runtime"
 version = "0.0.8"
 dependencies = [
  "app_core",
@@ -10298,7 +10297,7 @@ dependencies = [
  "jiff",
  "log",
  "mcp",
- "plugins",
+ "plugin_runtime",
  "serde",
  "serde_json",
  "settings",
@@ -10391,6 +10390,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "sign_in"
+version = "0.0.8"
+dependencies = [
+ "domain",
+ "futures",
+ "i18n",
+ "raw-window-handle",
+ "settings",
+]
+
+[[package]]
 name = "sign_in_api"
 version = "0.0.8"
 dependencies = [
@@ -10398,7 +10408,9 @@ dependencies = [
  "futures",
  "gpui-fast",
  "i18n",
+ "raw-window-handle",
  "settings",
+ "sign_in",
  "themes",
 ]
 
@@ -10518,7 +10530,6 @@ dependencies = [
  "components",
  "domain",
  "futures",
- "gpui-fast",
  "i18n",
  "jiff",
  "log",
@@ -10527,7 +10538,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
- "sign_in_api",
+ "sign_in",
  "slack_api",
  "slack_auth",
  "slack_markup",
@@ -10581,6 +10592,8 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "sign_in",
+ "sign_in_api",
  "slack_api",
  "slack_auth",
  "tempfile",
@@ -10625,10 +10638,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "slack_redact"
+name = "slack_recon"
 version = "0.0.8"
 dependencies = [
  "recon",
+ "redact",
+ "serde_json",
+ "slack_redact",
+ "tempfile",
+]
+
+[[package]]
+name = "slack_redact"
+version = "0.0.8"
+dependencies = [
  "redact",
  "regex",
  "serde_json",

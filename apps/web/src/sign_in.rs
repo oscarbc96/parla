@@ -5,11 +5,10 @@
 use std::rc::Rc;
 
 use components::sign_in::{
-    SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
+    HostTask, SignIn, SignInError, SignInField, SignInHost, SignInOption, SignInResult, SignInText,
 };
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, Task, Window};
 use i18n::LocalizedText;
 use settings::WorkspaceKey;
 
@@ -117,27 +116,32 @@ impl SignIn for WebSignIn {
         option: &str,
         values: Vec<(String, String)>,
         _progress: UnboundedSender<RefreshStep>,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _host: &dyn SignInHost,
+    ) -> HostTask<Result<SignInResult, SignInError>> {
         let address = if option == OPTION_SERVER {
             match Self::check_server(&values) {
                 Ok(a) => a,
-                Err(e) => return Task::ready(Err(SignInError::Failed(address_error(e).into()))),
+                Err(e) => {
+                    return components::sign_in::host_ready(Err(SignInError::Failed(
+                        address_error(e).into(),
+                    )));
+                }
             }
         } else {
             self.server.clone().unwrap_or_default()
         };
         let flow = self.flow.clone();
         // Leaves the page; it finishes only when the sign-in could not start.
-        cx.spawn(async move |_| match flow.begin(&address).await {
-            Ok(()) => std::future::pending().await,
-            Err(e) => Err(SignInError::Failed(e.text())),
+        Box::pin(async move {
+            match flow.begin(&address).await {
+                Ok(()) => std::future::pending().await,
+                Err(e) => Err(SignInError::Failed(e.text())),
+            }
         })
     }
 
-    fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
+    fn sign_out(&self, ws: &WorkspaceKey) -> HostTask<Result<(), String>> {
         let (flow, ws) = (self.flow.clone(), ws.clone());
-        cx.spawn(async move |_| flow.sign_out_account(&ws).await)
+        Box::pin(async move { flow.sign_out_account(&ws).await })
     }
 }

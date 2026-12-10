@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ALL, classify, decide, githubOutput, prePushTasks } from "./changes";
+import { ALL, classify, decide, githubOutput, MAIN, prePushTasks } from "./changes";
 import { STAMP_FILES } from "./stamp-files";
 
 const tasks = (files: string[]) => prePushTasks(classify(files), files);
@@ -114,8 +114,9 @@ describe("deps legs", () => {
     expect(ALL.deps).toEqual(["rust", "site"]);
   });
   test("the GitHub output is a JSON list for the matrix", () => {
-    expect(githubOutput({ rust: true, site: false, deps: ["site"] })).toEqual(["rust=true", "site=false", 'deps=["site"]']);
-    expect(githubOutput({ rust: false, site: false, deps: [] })).toEqual(["rust=false", "site=false", "deps=[]"]);
+    expect(githubOutput({ rust: true, site: false, deps: ["site"] })).toEqual(["rust=true", "site=false", 'deps=["site"]', "lean=false"]);
+    expect(githubOutput({ rust: false, site: false, deps: [] })).toEqual(["rust=false", "site=false", "deps=[]", "lean=false"]);
+    expect(githubOutput(MAIN)).toEqual(["rust=true", "site=true", "deps=[]", "lean=true"]);
   });
 });
 
@@ -170,18 +171,27 @@ describe("decide with --all-unless-stamps (pushes to main)", () => {
     ]);
   });
   test("one other file beside the stamps runs everything", () => {
-    expect(decide([STAMP_FILES[0], "crates/core/store/src/lib.rs"], false, true)).toEqual({ ...ALL });
-    expect(decide([STAMP_FILES[1], "README.md"], false, true)).toEqual({ ...ALL });
+    expect(decide([STAMP_FILES[0], "crates/core/store/src/lib.rs"], false, true)).toEqual({ ...MAIN });
+    expect(decide([STAMP_FILES[1], "README.md"], false, true)).toEqual({ ...MAIN });
   });
-  test("a non-stamp diff runs everything, as --all does", () => {
-    expect(decide(["site/src/a.ts"], false, true)).toEqual({ ...ALL });
+  test("a push to main is lean: the jobs that save caches, not the PR-only suite", () => {
+    // PRs ran the whole suite before the squash merge; main keeps its caches
+    // warm (test, web-build, site) and skips lint, deps, ui and the wasm
+    // check and browser tests.
+    expect(MAIN).toEqual({ rust: true, site: true, deps: [], lean: true });
+    expect(ALL.lean).toBeUndefined();
+    expect(decide(["crates/core/store/src/lib.rs"], false, true).lean).toBe(true);
+    expect(decide(["crates/core/store/src/lib.rs"], true, false).lean).toBeUndefined();
+  });
+  test("a non-stamp diff runs the lean set, whatever it touches", () => {
+    expect(decide(["site/src/a.ts"], false, true)).toEqual({ ...MAIN });
   });
   test("an empty or unreadable diff runs everything", () => {
-    expect(decide([], false, true)).toEqual({ ...ALL });
-    expect(decide(null, false, true)).toEqual({ ...ALL });
+    expect(decide([], false, true)).toEqual({ ...MAIN });
+    expect(decide(null, false, true)).toEqual({ ...MAIN });
   });
   test("a file that only looks like a stamp runs everything", () => {
-    expect(decide(["apps/web/inputs.sha256.bak", "apps/ios/other.sha256"], false, true)).toEqual({ ...ALL });
+    expect(decide(["apps/web/inputs.sha256.bak", "apps/ios/other.sha256"], false, true)).toEqual({ ...MAIN });
   });
   test("--all still wins", () => {
     expect(decide([STAMP_FILES[0]], true, true)).toEqual({ ...ALL });

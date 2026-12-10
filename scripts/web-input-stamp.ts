@@ -86,7 +86,9 @@ export function graphFromMetadata(m: Meta): { dirs: string[]; external: string[]
     if (p.source === null) {
       // Forward slashes on every OS (Windows paths use backslashes).
       const norm = (x: string) => x.replace(/\\/g, "/");
-      dirs.push(norm(relative(norm(m.workspace_root), dirname(norm(p.manifest_path)))));
+      const dir = norm(relative(norm(m.workspace_root), dirname(norm(p.manifest_path))));
+      // A crate inside the app (apps/web/a11y_dom) is under release-please's path already.
+      if (!dir.startsWith(`${APP}/`)) dirs.push(dir);
     } else {
       external.push(`${p.name} ${p.version}`);
     }

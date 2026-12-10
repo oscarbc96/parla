@@ -79,3 +79,42 @@ fn stored_url_off_slack_is_rejected() {
         );
     }
 }
+
+#[derive(Default)]
+struct FakeKeychain(std::sync::Mutex<std::collections::HashMap<String, (String, Vec<u8>)>>);
+
+impl sign_in::Keychain for FakeKeychain {
+    async fn read(&self, url: &str) -> Result<Option<(String, Vec<u8>)>, sign_in::KeychainError> {
+        Ok(self.0.lock().unwrap().get(url).cloned())
+    }
+    async fn write(
+        &self,
+        url: &str,
+        account: &str,
+        secret: &[u8],
+    ) -> Result<(), sign_in::KeychainError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(url.to_string(), (account.to_string(), secret.to_vec()));
+        Ok(())
+    }
+    async fn delete(&self, url: &str) -> Result<(), sign_in::KeychainError> {
+        self.0.lock().unwrap().remove(url);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn keychain_store_round_trip_through_the_neutral_keychain() {
+    let store = KeychainStore::new(FakeKeychain::default());
+    let c = creds("T0000002");
+    assert!(store.load(&c.workspace).await.unwrap().is_none());
+    store.save(&c).await.unwrap();
+    let got = store.load(&c.workspace).await.unwrap().unwrap();
+    assert_eq!(got.user_id, c.user_id);
+    assert_eq!(got.token.expose(), c.token.expose());
+    assert_eq!(got.cookie.header_value(), c.cookie.header_value());
+    store.delete(&c.workspace).await.unwrap();
+    assert!(store.load(&c.workspace).await.unwrap().is_none());
+}

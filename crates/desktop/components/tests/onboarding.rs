@@ -13,7 +13,7 @@ use components::sign_in::{
 use components::tour::{Tour, TourEvent, TourKeys, TourLayout};
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{App, AppContext as _, Modifiers, Task, TestAppContext, VisualTestContext, Window};
+use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use settings::WorkspaceKey;
 
 struct Fake;
@@ -39,13 +39,12 @@ impl SignIn for Fake {
         _: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
-        Task::ready(Ok(SignInResult::Workspaces(Vec::new())))
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        components::sign_in::host_ready(Ok(SignInResult::Workspaces(Vec::new())))
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
@@ -79,13 +78,12 @@ impl SignIn for Waiting {
         _: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
-        cx.spawn(async move |_| futures::future::pending().await)
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
+        Box::pin(futures::future::pending())
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
@@ -129,17 +127,16 @@ impl SignIn for WaitingManual {
         option: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         if option == "window" {
-            cx.spawn(async move |_| futures::future::pending().await)
+            Box::pin(futures::future::pending())
         } else {
-            Task::ready(Ok(SignInResult::Workspaces(Vec::new())))
+            components::sign_in::host_ready(Ok(SignInResult::Workspaces(Vec::new())))
         }
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
