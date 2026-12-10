@@ -614,12 +614,19 @@ describe("release build cache warming", () => {
     const text = read(".github/workflows/release-build.yml");
     expect(text).not.toContain("github.event_name != 'push'");
     expect(wf.jobs.plugins).toBeUndefined();
-    expect(wf.jobs["macos-package"].needs).toBe("macos-bundle");
+    expect(wf.jobs["macos-package"].needs).toEqual(["preflight", "macos-bundle"]);
     expect(wf.jobs.publish.if).toContain("refs/tags/desktop-v");
   });
 
   test("one Cargo cache entry per target, the same key on main and tags", () => {
-    expect(wf.jobs["macos-build"].strategy.matrix.include.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
+    // The matrix is built from the preflight scope: both targets in a full run, arm64 alone otherwise.
+    const include = wf.jobs["macos-build"].strategy.matrix.include as string;
+    expect(include).toContain("needs.preflight.outputs.full == 'true'");
+    expect(include.match(/"target":"([a-z0-9_-]+)"/g)).toEqual([
+      '"target":"aarch64-apple-darwin"',
+      '"target":"x86_64-apple-darwin"',
+      '"target":"aarch64-apple-darwin"',
+    ]);
     const setup = wf.jobs["macos-build"].steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
     // Linux and Windows build both architectures: one entry per target there too.
@@ -629,6 +636,44 @@ describe("release build cache warming", () => {
       const s = wf.jobs[job].steps.find((x: any) => x.uses === "./.github/actions/setup");
       expect(s.with["rust-cache-key"], job).toBe("release-${{ matrix.target }}");
     }
+  });
+});
+
+describe("release build scope on pull requests", () => {
+  const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+  const FULL = "needs.preflight.outputs.full == 'true'";
+
+  test("labelling a pull request starts the run; only release-build-full does any work", () => {
+    expect(wf.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "labeled"]);
+    expect(wf.jobs.preflight.if).toContain("github.event.label.name == 'release-build-full'");
+    expect(wf.jobs.preflight.if).toContain("github.event.action != 'labeled'");
+    // An unrelated label run never cancels a real run of the same ref.
+    expect(wf.concurrency.group).toContain("github.event.label.name != 'release-build-full'");
+  });
+
+  test("full is true on tags, dispatches and a release-build-full pull request", () => {
+    const full = wf.jobs.preflight.outputs.full as string;
+    expect(full).toContain("github.event_name != 'pull_request'");
+    expect(full).toContain("contains(github.event.pull_request.labels.*.name, 'release-build-full')");
+  });
+
+  test("a reduced run builds and packages the macOS arm64 app only", () => {
+    expect(wf.jobs["macos-build"].strategy.matrix.include).toContain(FULL);
+    expect(wf.jobs["macos-package"].strategy.matrix.variant).toContain(FULL);
+    expect(wf.jobs["macos-package"].strategy.matrix.variant).toContain('["arm64"]');
+    expect(wf.jobs["macos-bundle"].env.PARLA_RELEASE_TARGETS).toContain(FULL);
+    for (const name of ["Download x86_64 binary", "Upload unsigned x86_64 app", "Upload unsigned universal app"]) {
+      expect(wf.jobs["macos-bundle"].steps.find((s: any) => s.name === name).if, name).toBe(FULL);
+    }
+    for (const job of ["linux-build", "windows-build"]) {
+      expect(wf.jobs[job].if, job).toBe(FULL);
+      expect(wf.jobs[job].needs, job).toBe("preflight");
+    }
+    expect(wf.jobs["package-sign"].if).toContain(FULL);
+  });
+
+  test("publish stays tag-only", () => {
+    expect(wf.jobs.publish.if).toContain("startsWith(github.ref, 'refs/tags/desktop-v')");
   });
 });
 

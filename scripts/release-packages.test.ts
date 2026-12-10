@@ -383,7 +383,10 @@ describe("release workflow", () => {
 
     test("each architecture compiles on its own runner with its own Cargo cache", () => {
       const b = jobs["macos-build"];
-      expect(b.strategy.matrix.include.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
+      // The matrix comes from the preflight scope: both architectures in a full run, arm64 alone in a pull request.
+      const [full, reduced] = (b.strategy.matrix.include as string).match(/'(\[[^']*\])'/g)!.map((x) => JSON.parse(x.slice(1, -1)));
+      expect(full.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
+      expect(reduced.map((m: any) => m.arch)).toEqual(["arm64"]);
       const setup = b.steps.find((s: any) => s.uses === "./.github/actions/setup");
       expect(setup.with["rust-cache-key"]).toContain("${{ matrix.target }}");
       const build = b.steps.find((s: any) => /release:app/.test(s.run ?? ""));
@@ -398,7 +401,7 @@ describe("release workflow", () => {
 
     test("macos-bundle packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {
       const j = jobs["macos-bundle"];
-      expect(j.needs).toBe("macos-build");
+      expect(j.needs).toEqual(["preflight", "macos-build"]);
       for (const t of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
         expect(download(j, `release-binary-${t}`)?.with.path, t).toBe(`target/${t}/release`);
       }
@@ -414,7 +417,7 @@ describe("release workflow", () => {
         "release-app-universal",
         "release-sbom",
       ]);
-      expect(jobs["macos-package"].needs).toBe("macos-bundle");
+      expect(jobs["macos-package"].needs).toEqual(["preflight", "macos-bundle"]);
       expect(jobs["macos-sign"]).toBeUndefined();
       expect(jobs["macos-unsigned"]).toBeUndefined();
     });
@@ -422,7 +425,9 @@ describe("release workflow", () => {
     test("macos-package runs one job per variant, each with its own app, dmg and artifact", () => {
       const j = jobs["macos-package"];
       expect(j.name).toBe("macos-package-${{ matrix.variant }}");
-      expect(j.strategy.matrix.variant).toEqual(["arm64", "x86_64", "universal"]);
+      const [full, reduced] = (j.strategy.matrix.variant as string).match(/'(\[[^']*\])'/g)!.map((x) => JSON.parse(x.slice(1, -1)));
+      expect(full).toEqual(["arm64", "x86_64", "universal"]);
+      expect(reduced).toEqual(["arm64"]);
       expect(j.env.VARIANT).toBe("${{ matrix.variant }}");
       expect(download(j, "release-app-${{ matrix.variant }}")?.with.path).toBe("target/release-assets");
       const text = JSON.stringify(j.steps);
@@ -514,7 +519,7 @@ describe("release workflow", () => {
     test("signs the Linux and Windows packages on ubuntu once both builds finish, in release-desktop only on a tag", () => {
       expect(j.needs).toEqual(["preflight", "linux-build", "windows-build"]);
       // A failed Linux or Windows build still signs the rest; a failed preflight or a cancelled run signs nothing and requests no environment.
-      expect(j.if).toBe("${{ !cancelled() && needs.preflight.result == 'success' }}");
+      expect(j.if).toBe("${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.full == 'true' }}");
       expect(j["runs-on"]).toBe("ubuntu-latest");
       expect(j.permissions).toEqual({ contents: "read" });
       expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/desktop-v') && 'release-desktop' || '' }}");
