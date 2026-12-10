@@ -258,6 +258,21 @@ describe("cache quota: no entry nobody restores", () => {
     expect(mise.with.cache).toBe(false);
   });
 
+  test("no job saves a mise cache: the lint job's full install (714 MB) took the repo past its 10 GB quota", () => {
+    const wfs = new Bun.Glob("*.yml").scanSync(".github/workflows");
+    for (const f of wfs) {
+      const jobs = (Bun.YAML.parse(read(`.github/workflows/${f}`)) as any).jobs ?? {};
+      for (const [name, j] of Object.entries(jobs) as [string, any][]) {
+        for (const s of j.steps ?? []) {
+          if (s.uses !== "./.github/actions/setup") continue;
+          const w = s.with ?? {};
+          const caches = (w.tools ?? "") === "" && w.rust !== "true";
+          if (caches) expect(w["mise-cache-save"], `${f} ${name}`).toBe("false");
+        }
+      }
+    }
+  });
+
   test("every job builds without debug info: it was most of the server entry (1226 to 491 MB) and the quota is full", () => {
     expect(action.inputs["debug-info"].default).toBe("0");
     const settings = action.runs.steps.find((s: any) => s.name === "Cargo settings");
