@@ -836,6 +836,10 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
     expect(rules.some((r) => r.enabled === false && !r.matchManagers && r.matchDepNames?.includes("bun"))).toBe(true);
   });
+  test("site's packageManager bun pin matches mise's bun (both bumped by hand together)", () => {
+    const mise = read("mise.toml").match(/^bun = "([^"]+)"/m)![1];
+    expect((JSON.parse(read("site/package.json")) as { packageManager: string }).packageManager).toBe(`bun@${mise}`);
+  });
   test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
     const all = rules.findIndex((r) => r.matchPackageNames?.includes("*") && r.semanticCommitType === "chore");
