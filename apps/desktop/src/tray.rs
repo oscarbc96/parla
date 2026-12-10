@@ -954,9 +954,9 @@ mod system {
         /// Routes menu clicks to the app through one channel; no polling.
         pub fn install(cx: &mut App) -> Rc<Self> {
             let (tx, mut rx) = futures::channel::mpsc::unbounded();
-            MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+            MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
                 let _ = tx.unbounded_send(e.id.0);
-            }));
+            })));
             cx.spawn(async move |cx| {
                 while let Some(id) = rx.next().await {
                     if let Some(action) = action_for_id(&id) {
