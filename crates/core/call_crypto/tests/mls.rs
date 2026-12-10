@@ -256,6 +256,23 @@ fn device_key_round_trips_through_its_private_bytes() {
 }
 
 #[test]
+fn stored_seed_derives_the_same_public_key() {
+    // RFC 8032 section 7.1 test 1: a persisted seed must keep yielding this public key, so a
+    // key stored by an older build still registers the same call identity.
+    let seed: [u8; 32] =
+        hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+            .unwrap()
+            .try_into()
+            .unwrap();
+    let key = DeviceKey::from_private_bytes(&seed).unwrap();
+    assert_eq!(
+        hex::encode(key.public_key()),
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    );
+    assert_eq!(*key.private_bytes(), seed);
+}
+
+#[test]
 fn garbage_key_packages_are_refused() {
     assert!(CallGroup::validate_key_package(b"not a key package").is_err());
     let (_, mut kp, _) = pending(member("UA", "D1"));
