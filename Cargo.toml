@@ -134,7 +134,7 @@ governor = { version = "0.10.4", default-features = false, features = [
   "dashmap",
 ] }
 
-# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.19 under
+# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.22 under
 # third_party/gpui (see its README); the `=` pins above still hold. Patches go in
 # third_party/gpui/patches.
 [patch.crates-io]

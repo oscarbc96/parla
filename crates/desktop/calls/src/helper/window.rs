@@ -254,65 +254,71 @@ pub fn run_helper() -> std::process::ExitCode {
                 view
             },
         );
-        let Ok(window) = window else {
-            std::process::exit(1);
-        };
-        cx.activate(true);
-
-        // The first `Open` goes through the same channel as every output.
-        {
-            let outs = core
-                .lock()
-                .map(|mut c| c.on_parent(ParentMsg::Open(surface)))
-                .unwrap_or_default();
-            send_all(&out_tx, outs);
-        }
-
-        let core_in = core.clone();
-        let out_in = out_tx.clone();
-        cx.spawn(async move |_| {
-            while let Some(line) = line_rx.next().await {
-                let outs = match line {
-                    None => core_in.lock().map(|mut c| c.on_stdin_eof()),
-                    Some(l) => match decode_parent(&l) {
-                        Ok(m) => core_in.lock().map(|mut c| c.on_parent(m)),
-                        Err(e) => {
-                            tracing::debug!(error = %e, "ignored a malformed parent line");
-                            continue;
-                        }
-                    },
-                };
-                send_all(&out_in, outs.unwrap_or_default());
-            }
-        })
-        .detach();
-
-        let handle_exit = handle.clone();
+        // The window opens in a later turn; the rest of the setup follows it.
         cx.spawn(async move |cx| {
-            let stdout = std::io::stdout();
-            while let Some(out) = out_rx.next().await {
-                match out {
-                    HelperOut::Send(m) => {
-                        let mut o = stdout.lock();
-                        let _ = writeln!(o, "{}", encode_helper(&m));
-                        let _ = o.flush();
-                    }
-                    HelperOut::OpenExternal(u) => platform::open_external(&u),
-                    HelperOut::Activate => {
-                        cx.update(|cx| {
-                            cx.activate(true);
-                            let _ = window.update(cx, |_, w, _| w.activate_window());
-                        });
-                    }
-                    HelperOut::Exit => {
-                        // Drop the webview first so WebKit shuts down cleanly.
-                        if let Ok(mut g) = handle_exit.0.try_borrow_mut() {
-                            g.take();
-                        }
-                        std::process::exit(0);
-                    }
+            let Ok(window) = window.await else {
+                std::process::exit(1);
+            };
+            cx.update(|cx| {
+                cx.activate(true);
+
+                // The first `Open` goes through the same channel as every output.
+                {
+                    let outs = core
+                        .lock()
+                        .map(|mut c| c.on_parent(ParentMsg::Open(surface)))
+                        .unwrap_or_default();
+                    send_all(&out_tx, outs);
                 }
-            }
+
+                let core_in = core.clone();
+                let out_in = out_tx.clone();
+                cx.spawn(async move |_| {
+                    while let Some(line) = line_rx.next().await {
+                        let outs = match line {
+                            None => core_in.lock().map(|mut c| c.on_stdin_eof()),
+                            Some(l) => match decode_parent(&l) {
+                                Ok(m) => core_in.lock().map(|mut c| c.on_parent(m)),
+                                Err(e) => {
+                                    tracing::debug!(error = %e, "ignored a malformed parent line");
+                                    continue;
+                                }
+                            },
+                        };
+                        send_all(&out_in, outs.unwrap_or_default());
+                    }
+                })
+                .detach();
+
+                let handle_exit = handle.clone();
+                cx.spawn(async move |cx| {
+                    let stdout = std::io::stdout();
+                    while let Some(out) = out_rx.next().await {
+                        match out {
+                            HelperOut::Send(m) => {
+                                let mut o = stdout.lock();
+                                let _ = writeln!(o, "{}", encode_helper(&m));
+                                let _ = o.flush();
+                            }
+                            HelperOut::OpenExternal(u) => platform::open_external(&u),
+                            HelperOut::Activate => {
+                                cx.update(|cx| {
+                                    cx.activate(true);
+                                    let _ = window.update(cx, |_, w, _| w.activate_window());
+                                });
+                            }
+                            HelperOut::Exit => {
+                                // Drop the webview first so WebKit shuts down cleanly.
+                                if let Ok(mut g) = handle_exit.0.try_borrow_mut() {
+                                    g.take();
+                                }
+                                std::process::exit(0);
+                            }
+                        }
+                    }
+                })
+                .detach();
+            });
         })
         .detach();
     });

@@ -237,9 +237,8 @@ fn popout_ask(
     Entity<Timeline<WorkspaceSession>>,
 ) {
     let ws = r.env.providers[0].workspace().clone();
-    let handle = cx
-        .update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("D1")), cx))
-        .expect("popout opens");
+    cx.update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("D1")), cx));
+    let handle = last_popout(cx);
     settle(cx);
     let tl = cx.update(|_, cx| handle.update(cx, |v, _, _| v.timeline().unwrap()).unwrap());
     tl.update(cx, |t, cx| t.select(Some(mine()), cx));

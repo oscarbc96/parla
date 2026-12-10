@@ -434,9 +434,14 @@ async fn popping_a_panel_out_moves_it_into_its_own_window(cx: &mut TestAppContex
     // Pressing pop out for a view that has a window opens no second one.
     let again = cx.update(|_, cx| {
         let session = view.read(cx).session().unwrap().clone();
-        parla::plugin_window::pop_out(&id, &session, cx)
+        parla::plugin_window::pop_out(&id, &session, cx, |_, _| {
+            panic!("an open window is brought forward, nothing opens")
+        })
     });
-    assert_eq!(again, Some(popped_window));
+    assert!(
+        matches!(again, parla::plugin_window::PopOut::Existing(h) if h == popped_window),
+        "the open window comes forward"
+    );
     cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| cx.windows().len()), 2);
     assert_eq!(events_of(&seen, &ViewEvent::PoppedOut), 1);

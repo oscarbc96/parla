@@ -527,12 +527,12 @@ async fn handle_open_url_delivers_to_window(cx: &mut TestAppContext) {
     let registry = registry_for(p.clone());
     let handle = cx.update(|cx| {
         let r = registry.clone();
-        cx.open_window(Default::default(), |window, cx| {
+        cx.open_window(Default::default(), move |window, cx| {
             cx.new(|cx| RootView::new(&r, store(), window, cx))
         })
-        .unwrap()
     });
     cx.run_until_parked();
+    let handle = handle.await.unwrap();
     let shown = std::rc::Rc::new(std::cell::Cell::new(false));
     let shown2 = shown.clone();
     cx.update(|cx| {

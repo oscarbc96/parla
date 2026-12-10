@@ -50,12 +50,15 @@ impl Render for SignInWindow {
 /// Opens the window over a screen (and the first-run screens ahead of it, when
 /// given) made by `make`, which runs inside the new window so a provider's
 /// webview attaches to it. The first-run screens are laid out for the main
-/// window's size, so the window opens that large.
+/// window's size, so the window opens that large. `then` gets the window's
+/// handle once it exists (`None` when it could not open).
 pub fn open(
     cx: &mut App,
     welcome: bool,
-    make: impl FnOnce(&mut Window, &mut App) -> (Entity<SignInScreen>, Option<Entity<Onboarding>>),
-) -> Option<WindowHandle<SignInWindow>> {
+    make: impl FnOnce(&mut Window, &mut App) -> (Entity<SignInScreen>, Option<Entity<Onboarding>>)
+    + 'static,
+    then: impl FnOnce(Option<WindowHandle<SignInWindow>>, &mut App) + 'static,
+) {
     let (w, h) = if welcome {
         (
             themes::metrics::LAYOUT_WINDOW_WIDTH,
@@ -73,14 +76,18 @@ pub fn open(
     } else {
         crate::window_options::sign_in(bounds)
     };
-    cx.open_window(options, |window, cx| {
-        let (screen, onboarding) = make(window, cx);
-        let focus = match &onboarding {
-            Some(ob) => ob.read(cx).focus_handle_for(cx),
-            None => gpui::Focusable::focus_handle(screen.read(cx), cx),
-        };
-        window.focus(&focus, cx);
-        cx.new(|_| SignInWindow { screen, onboarding })
-    })
-    .ok()
+    components::open_window::open_then(
+        cx,
+        options,
+        |window, cx| {
+            let (screen, onboarding) = make(window, cx);
+            let focus = match &onboarding {
+                Some(ob) => ob.read(cx).focus_handle_for(cx),
+                None => gpui::Focusable::focus_handle(screen.read(cx), cx),
+            };
+            window.focus(&focus, cx);
+            cx.new(|_| SignInWindow { screen, onboarding })
+        },
+        then,
+    );
 }

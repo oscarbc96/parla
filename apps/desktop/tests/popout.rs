@@ -79,9 +79,8 @@ async fn popout_shares_state_with_main(cx: &mut TestAppContext) {
 
     let ws = e.providers[0].workspace().clone();
     let target = PopOutTarget::conversation(ws, cid("D1"));
-    let handle = cxv
-        .update(|_window, cx| parla::popout::open(target, cx))
-        .expect("popout opens");
+    cxv.update(|_window, cx| parla::popout::open(target, cx));
+    let handle = last_popout(cxv);
     settle(cxv);
 
     // Same session entity as main window.
@@ -141,13 +140,11 @@ async fn second_popout_of_same_target_focuses_existing(cx: &mut TestAppContext) 
 
     let ws = e.providers[0].workspace().clone();
     let target = PopOutTarget::conversation(ws, cid("D1"));
-    let a = cxv
-        .update(|_window, cx| parla::popout::open(target.clone(), cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target.clone(), cx));
+    let a = last_popout(cxv);
     settle(cxv);
-    let b = cxv
-        .update(|_window, cx| parla::popout::open(target, cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target, cx));
+    let b = last_popout(cxv);
     assert_eq!(a, b, "same window handle");
 }
 
@@ -175,9 +172,8 @@ async fn closing_popout_releases_window(cx: &mut TestAppContext) {
     let ws = e.providers[0].workspace().clone();
     let target = PopOutTarget::conversation(ws.clone(), cid("D1"));
     let path = window_state::path_in(&data);
-    let handle = cxv
-        .update(|_window, cx| parla::popout::open(target.clone(), cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target.clone(), cx));
+    let handle = last_popout(cxv);
     settle(cxv);
     assert_eq!(window_state::load(&path).len(), 1, "saved while open");
     w.read_with(cxv, |w, _| assert_eq!(w.popout_count(&ws), 1));
@@ -196,9 +192,8 @@ async fn closing_popout_releases_window(cx: &mut TestAppContext) {
     );
     w.read_with(cxv, |w, _| assert_eq!(w.popout_count(&ws), 0));
 
-    let again = cxv
-        .update(|_window, cx| parla::popout::open(target, cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target, cx));
+    let again = last_popout(cxv);
     assert_ne!(handle, again, "closed window is released");
 }
 
@@ -229,9 +224,8 @@ async fn popout_keeps_workspace_out_of_lean(cx: &mut TestAppContext) {
     let s1 = w.read_with(cxv, |w, _| w.session(&k1).unwrap());
     s1.update(cxv, |s, cx| s.set_lean(false, cx));
     let target = PopOutTarget::conversation(k1.clone(), cid("D1"));
-    let handle = cxv
-        .update(|_window, cx| parla::popout::open(target.clone(), cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target.clone(), cx));
+    let handle = last_popout(cxv);
     settle(cxv);
 
     w.read_with(cxv, |w, _| assert_eq!(w.popout_count(&k1), 1));
@@ -272,9 +266,8 @@ async fn quit_preserves_popouts_for_restore(cx: &mut TestAppContext) {
 
     let ws = e.providers[0].workspace().clone();
     let target = PopOutTarget::conversation(ws, cid("D1"));
-    let handle = cxv
-        .update(|_window, cx| parla::popout::open(target, cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target, cx));
+    let handle = last_popout(cxv);
     settle(cxv);
 
     let path = window_state::path_in(&data);
@@ -357,9 +350,8 @@ async fn conversation_popout_loads_history_without_main_open(cx: &mut TestAppCon
     let selected_before = session.read_with(cxv, |s, _| s.selected().cloned());
     // Deliberately do not open in main window.
     let ws = e.providers[0].workspace().clone();
-    let _handle = cxv
-        .update(|_window, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("D1")), cx))
-        .expect("popout opens");
+    cxv.update(|_window, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("D1")), cx));
+    let _handle = last_popout(cxv);
     settle(cxv);
 
     session.read_with(cxv, |s, _| {
@@ -407,11 +399,10 @@ async fn thread_popout_shares_viewers_with_main_panel(cx: &mut TestAppContext) {
     settle(cxv);
 
     let ws = e.providers[0].workspace().clone();
-    let pop = cxv
-        .update(|_window, cx| {
-            parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("1.000000".into()), cx)
-        })
-        .expect("thread popout opens");
+    cxv.update(|_window, cx| {
+        parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("1.000000".into()), cx)
+    });
+    let pop = last_popout(cxv);
     settle(cxv);
 
     // Closing the main panel the real way must not remove the thread while the
@@ -477,11 +468,10 @@ async fn thread_popout_close_releases_only_its_viewer(cx: &mut TestAppContext) {
     settle(cxv);
 
     let ws = e.providers[0].workspace().clone();
-    let pop = cxv
-        .update(|_window, cx| {
-            parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("1.000000".into()), cx)
-        })
-        .expect("thread popout opens");
+    cxv.update(|_window, cx| {
+        parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("1.000000".into()), cx)
+    });
+    let pop = last_popout(cxv);
     settle(cxv);
 
     cxv.update(|_window, cx| {
@@ -531,11 +521,10 @@ async fn remove_workspace_closes_its_popouts(cx: &mut TestAppContext) {
     settle(cxv);
 
     let k1 = e.providers[0].workspace().clone();
-    let _handle = cxv
-        .update(|_window, cx| {
-            parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
-        })
-        .unwrap();
+    cxv.update(|_window, cx| {
+        parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
+    });
+    let _handle = last_popout(cxv);
     settle(cxv);
     let path = window_state::path_in(&data);
     assert_eq!(window_state::load(&path).len(), 1);
@@ -574,11 +563,10 @@ async fn delete_all_closes_popouts_without_repersist(cx: &mut TestAppContext) {
 
     let k1 = e.providers[0].workspace().clone();
     let path = window_state::path_in(&e.data);
-    let _handle = cxv
-        .update(|_window, cx| {
-            parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
-        })
-        .unwrap();
+    cxv.update(|_window, cx| {
+        parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
+    });
+    let _handle = last_popout(cxv);
     settle(cxv);
     assert_eq!(window_state::load(&path).len(), 1);
 
@@ -661,11 +649,10 @@ async fn quit_after_delete_all_does_not_recreate_windows(cx: &mut TestAppContext
 
     let k1 = e.providers[0].workspace().clone();
     let path = window_state::path_in(&e.data);
-    let _handle = cxv
-        .update(|_window, cx| {
-            parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
-        })
-        .unwrap();
+    cxv.update(|_window, cx| {
+        parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
+    });
+    let _handle = last_popout(cxv);
     settle(cxv);
 
     let task = w.update(cxv, |w, cx| w.delete_all(cx));
@@ -701,11 +688,10 @@ async fn persistence_resumes_after_new_session(cx: &mut TestAppContext) {
 
     let k1 = e.providers[0].workspace().clone();
     let path = window_state::path_in(&e.data);
-    let _handle = cxv
-        .update(|_window, cx| {
-            parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
-        })
-        .unwrap();
+    cxv.update(|_window, cx| {
+        parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
+    });
+    let _handle = last_popout(cxv);
     settle(cxv);
     assert_eq!(window_state::load(&path).len(), 1);
 
@@ -718,11 +704,10 @@ async fn persistence_resumes_after_new_session(cx: &mut TestAppContext) {
 
     w.update(cxv, |w, cx| w.adopt(k1.clone(), cx));
     settle_until(cxv, |cx| w.read_with(cx, |w, _| w.session(&k1).is_some()));
-    let _handle = cxv
-        .update(|_window, cx| {
-            parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
-        })
-        .unwrap();
+    cxv.update(|_window, cx| {
+        parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
+    });
+    let _handle = last_popout(cxv);
     settle(cxv);
     assert_eq!(
         window_state::load(&path).len(),
@@ -754,9 +739,8 @@ async fn quit_handler_registered_once(cx: &mut TestAppContext) {
     let k2 = e.providers[1].workspace().clone();
     let k3 = e.providers[2].workspace().clone();
     for (k, c) in [(k1, "D1"), (k2, "D1"), (k3, "D1")] {
-        let _ = cxv
-            .update(|_window, cx| parla::popout::open(PopOutTarget::conversation(k, cid(c)), cx))
-            .unwrap();
+        cxv.update(|_window, cx| parla::popout::open(PopOutTarget::conversation(k, cid(c)), cx));
+        let _ = last_popout(cxv);
     }
     settle(cxv);
     cxv.read(|cx| {
@@ -800,11 +784,10 @@ async fn popout_thread_close_releases_only_its_viewer_once(cx: &mut TestAppConte
     settle(cxv);
 
     let ws = e.providers[0].workspace().clone();
-    let pop = cxv
-        .update(|_window, cx| {
-            parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("1.000000".into()), cx)
-        })
-        .expect("thread popout opens");
+    cxv.update(|_window, cx| {
+        parla::popout::open_thread(ws, cid("D1"), domain::MessageTs("1.000000".into()), cx)
+    });
+    let pop = last_popout(cxv);
     settle(cxv);
 
     pop.update(cxv, |v, window, cx| {
@@ -848,9 +831,8 @@ async fn sign_out_closes_workspace_popouts(cx: &mut TestAppContext) {
     let k1 = e.providers[0].workspace().clone();
     let path = window_state::path_in(&data);
     let target = PopOutTarget::conversation(k1.clone(), cid("D1"));
-    let _handle = cxv
-        .update(|_window, cx| parla::popout::open(target.clone(), cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target.clone(), cx));
+    let _handle = last_popout(cxv);
     settle(cxv);
     assert_eq!(window_state::load(&path).len(), 1);
 
@@ -893,9 +875,8 @@ async fn re_sign_in_closes_old_workspace_popouts(cx: &mut TestAppContext) {
     let k1 = e.providers[0].workspace().clone();
     let path = window_state::path_in(&data);
     let target = PopOutTarget::conversation(k1.clone(), cid("D1"));
-    let _handle = cxv
-        .update(|_window, cx| parla::popout::open(target.clone(), cx))
-        .unwrap();
+    cxv.update(|_window, cx| parla::popout::open(target.clone(), cx));
+    let _handle = last_popout(cxv);
     settle(cxv);
     assert_eq!(window_state::load(&path).len(), 1);
     w.read_with(cxv, |w, _| assert_eq!(w.popout_count(&k1), 1));
@@ -939,9 +920,8 @@ async fn popout_saves_its_draft_on_close_and_restores_it(cx: &mut TestAppContext
 
     let ws = e.providers[0].workspace().clone();
     let target = PopOutTarget::conversation(ws, cid("D1"));
-    let handle = cxv
-        .update(|_window, cx| parla::popout::open(target.clone(), cx))
-        .expect("popout opens");
+    cxv.update(|_window, cx| parla::popout::open(target.clone(), cx));
+    let handle = last_popout(cxv);
     settle(cxv);
     cxv.update(|_window, cx| {
         handle
@@ -965,9 +945,8 @@ async fn popout_saves_its_draft_on_close_and_restores_it(cx: &mut TestAppContext
         "saved when the pop-out closed"
     );
 
-    let handle = cxv
-        .update(|_window, cx| parla::popout::open(target, cx))
-        .expect("popout reopens");
+    cxv.update(|_window, cx| parla::popout::open(target, cx));
+    let handle = last_popout(cxv);
     settle(cxv);
     let text = cxv.update(|_window, cx| {
         handle
@@ -1182,11 +1161,10 @@ async fn popout_images_load_through_their_own_workspace(cx: &mut TestAppContext)
     let (k1, k2) = (key("w1"), key("w2"));
     w.update(cxv, |w, cx| w.activate(&k1, cx));
     settle(cxv);
-    let handle = cxv
-        .update(|_window, cx| {
-            parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
-        })
-        .unwrap();
+    cxv.update(|_window, cx| {
+        parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
+    });
+    let handle = last_popout(cxv);
     settle(cxv);
     let fetched = |p: &FakeProvider| {
         p.calls()
@@ -1277,9 +1255,8 @@ async fn start_live_call_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) 
     );
 
     let ws = e.providers[0].workspace().clone();
-    let handle = cxv
-        .update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("C1")), cx))
-        .expect("popout opens");
+    cxv.update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("C1")), cx));
+    let handle = last_popout(cxv);
     settle(cxv);
     let mut pop = gpui::VisualTestContext::from_window(handle.into(), cxv);
     pop.update(|window, _| window.refresh());

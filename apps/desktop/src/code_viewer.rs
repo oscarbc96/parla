@@ -1499,6 +1499,12 @@ struct OpenCode(
 
 impl Global for OpenCode {}
 
+/// The viewer window was asked for and is still opening: another request
+/// meanwhile opens no second window.
+struct OpeningCode;
+
+impl Global for OpeningCode {}
+
 /// The viewer window, when one is open.
 pub fn open_window(cx: &App) -> Option<WindowHandle<CodeViewer>> {
     cx.try_global::<OpenCode>().and_then(|o| o.0)
@@ -1549,13 +1555,21 @@ pub fn open(gallery: Gallery, host: Rc<dyn CodeHost>, cx: &mut App) {
         size(m::LAYOUT_WINDOW_MEDIA_WIDTH, m::LAYOUT_WINDOW_MEDIA_HEIGHT),
         cx,
     );
-    let opened = cx.open_window(
+    if cx.has_global::<OpeningCode>() {
+        return;
+    }
+    cx.set_global(OpeningCode);
+    components::open_window::open_then(
+        cx,
         crate::window_options::code_viewer(bounds),
         move |window, cx| {
             let v = cx.new(|cx| CodeViewer::new(gallery, fetcher, host, window, cx));
             v.update(cx, |v, cx| v.focus(window, cx));
             v
         },
+        move |opened, cx| {
+            cx.remove_global::<OpeningCode>();
+            cx.set_global(OpenCode(opened, ws));
+        },
     );
-    cx.set_global(OpenCode(opened.ok(), ws));
 }

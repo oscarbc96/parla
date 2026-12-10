@@ -149,9 +149,8 @@ async fn copy_link_in_a_popout_toasts_in_the_popout(cx: &mut TestAppContext) {
     support::settle(main);
     view.read_with(main, |v, _| assert_eq!(*v.phase(), Phase::Ready));
     let target = PopOutTarget::conversation(e.providers[0].workspace().clone(), cid("D1"));
-    let handle = main
-        .update(|_, cx| parla::popout::open(target, cx))
-        .expect("popout opens");
+    main.update(|_, cx| parla::popout::open(target, cx));
+    let handle = support::last_popout(main);
     support::settle(main);
     let (timeline, pop_stack) = main.update(|_, cx| {
         handle

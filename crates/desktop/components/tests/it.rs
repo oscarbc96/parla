@@ -52,6 +52,7 @@ mod media_viewer;
 mod message_row;
 mod notification_controls;
 mod onboarding;
+mod open_window;
 mod people_directory;
 mod plugin_install;
 mod plugin_view;

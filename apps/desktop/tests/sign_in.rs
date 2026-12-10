@@ -216,6 +216,7 @@ async fn expired_shows_banner_and_reauth_restarts_keeping_conversation(cx: &mut 
     assert!(view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
 
     view.update_in(cx, |v, window, cx| v.sign_in_again(window, cx));
+    cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.sign_in_screen().is_some()));
     let screen = view.read_with(cx, |v, _| v.sign_in_screen().unwrap().clone());
     screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
@@ -263,6 +264,7 @@ async fn expired_at_startup_offers_sign_in_again(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Expired);
     assert!(view.update(cx, |v, cx| v.expiry_banner_visible(cx)));
     view.update_in(cx, |v, window, cx| v.sign_in_again(window, cx));
+    cx.run_until_parked();
     let screen = view.read_with(cx, |v, _| v.sign_in_screen().unwrap().clone());
     screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
     cx.run_until_parked();
@@ -348,6 +350,7 @@ async fn signing_in_through_the_window_closes_it_and_shows_the_workspace(cx: &mu
         cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
     cx.run_until_parked();
     view.update_in(cx, |v, window, cx| v.add_workspace(window, cx));
+    cx.run_until_parked();
     let screen = view.read_with(cx, |v, _| v.sign_in_screen().unwrap().clone());
     screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
     cx.run_until_parked();
@@ -510,6 +513,7 @@ async fn sign_in_again_skips_the_welcome(cx: &mut TestAppContext) {
 
 /// A context on the add-workspace window, drawn once so selectors resolve.
 fn sign_in_window_cx(cx: &mut VisualTestContext) -> VisualTestContext {
+    cx.run_until_parked();
     let handle = cx
         .update(|_, cx| {
             cx.windows().into_iter().find(|w| {

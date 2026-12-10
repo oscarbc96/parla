@@ -1156,7 +1156,7 @@ impl Render for AskRoot {
 
 /// The open Ask window, if any.
 #[derive(Default)]
-struct AskWindow(Option<AnyWindowHandle>);
+struct AskWindow(Option<AnyWindowHandle>, bool);
 
 impl Global for AskWindow {}
 
@@ -1167,17 +1167,22 @@ pub fn install(cx: &mut App) {
     });
 }
 
-/// Opens the Ask window, or brings it forward.
-pub fn open(cx: &mut App) -> Option<AnyWindowHandle> {
+/// Opens the Ask window, or brings it forward. A new window appears in a
+/// later turn: [`window`] then returns it.
+pub fn open(cx: &mut App) {
     if crate::idle_lock::is_locked(cx) {
-        return None;
+        return;
     }
     if let Some(h) = cx.default_global::<AskWindow>().0
         && h.update(cx, |_, w, _| w.activate_window()).is_ok()
     {
         crate::tray::bring_to_front(cx);
-        return Some(h);
+        return;
     }
+    if cx.default_global::<AskWindow>().1 {
+        return;
+    }
+    cx.default_global::<AskWindow>().1 = true;
     let bounds = Bounds::centered(
         None,
         size(
@@ -1186,15 +1191,23 @@ pub fn open(cx: &mut App) -> Option<AnyWindowHandle> {
         ),
         cx,
     );
-    let opened = cx
-        .open_window(crate::window_options::ask(bounds), |window, cx| {
-            cx.new(|cx| AskRoot::new(window, cx))
-        })
-        .ok()?;
-    let h: AnyWindowHandle = opened.into();
-    cx.default_global::<AskWindow>().0 = Some(h);
-    crate::tray::bring_to_front(cx);
-    Some(h)
+    components::open_window::open_then(
+        cx,
+        crate::window_options::ask(bounds),
+        |window, cx| cx.new(|cx| AskRoot::new(window, cx)),
+        |opened, cx| {
+            cx.default_global::<AskWindow>().1 = false;
+            if let Some(opened) = opened {
+                cx.default_global::<AskWindow>().0 = Some(opened.into());
+                crate::tray::bring_to_front(cx);
+            }
+        },
+    );
+}
+
+/// The open Ask window, if any.
+pub fn window(cx: &App) -> Option<AnyWindowHandle> {
+    cx.try_global::<AskWindow>().and_then(|w| w.0)
 }
 
 /// Closes the Ask window if it is open (the idle lock); the question in

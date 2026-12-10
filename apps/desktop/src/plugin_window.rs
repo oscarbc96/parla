@@ -213,20 +213,27 @@ fn deliver(
 
 /// Moves the panel of `view` into a window of its own and tells its plugin
 /// (`PoppedOut`). A view that already has a window gets that window in
-/// front instead. `None` when there is no such panel or no window could be
-/// opened: the caller then leaves the panel where it is.
+/// front instead ([`PopOut::Existing`]). With no such panel nothing happens
+/// ([`PopOut::Nothing`]). Otherwise the window opens in a later turn
+/// ([`PopOut::Opening`]) and `done` then gets its handle, or `None` when it
+/// could not open: the caller then leaves the panel where it is.
 pub fn pop_out(
     view: &ViewId,
     session: &Entity<WorkspaceSession>,
     cx: &mut App,
-) -> Option<WindowHandle<PluginWindow>> {
+    done: impl FnOnce(Option<WindowHandle<PluginWindow>>, &mut App) + 'static,
+) -> PopOut {
     if let Some(handle) = find(view, cx) {
         let _ = handle.update(cx, |_, window, _| window.activate_window());
         cx.activate(true);
-        return Some(handle);
+        return PopOut::Existing(handle);
     }
-    let ui = cx.try_global::<PluginUiHandle>()?.0.clone();
-    let panel = ui.read(cx).panel(view)?.clone();
+    let Some(ui) = cx.try_global::<PluginUiHandle>().map(|h| h.0.clone()) else {
+        return PopOut::Nothing;
+    };
+    let Some(panel) = ui.read(cx).panel(view).cloned() else {
+        return PopOut::Nothing;
+    };
     let workspace: SharedString = session.read(cx).state().name.to_string().into();
     panel.update(cx, |p, cx| {
         p.set_window_chrome(
@@ -248,18 +255,49 @@ pub fn pop_out(
     let (id, shown, weak) = (view.clone(), panel.clone(), session.downgrade());
     let notify = crate::session::session_notifier(weak.clone());
     let first = notify.clone();
-    let opened = cx.open_window(crate::window_options::plugin(bounds), move |window, cx| {
-        window.set_window_title(&title_of(&shown, cx));
-        let root = cx.new(|cx| PluginWindow::new(id, shown.clone(), weak, notify, window, cx));
-        let focus = shown.focus_handle(cx);
-        window.focus(&focus, cx);
-        root
-    });
-    let Ok(handle) = opened else {
-        crate::log::warn("plugin window could not open");
-        panel.update(cx, |p, cx| p.set_window_chrome(None, cx));
-        return None;
-    };
+    let view = view.clone();
+    let session = session.downgrade();
+    components::open_window::open_then(
+        cx,
+        crate::window_options::plugin(bounds),
+        move |window, cx| {
+            window.set_window_title(&title_of(&shown, cx));
+            let root = cx.new(|cx| PluginWindow::new(id, shown.clone(), weak, notify, window, cx));
+            let focus = shown.focus_handle(cx);
+            window.focus(&focus, cx);
+            root
+        },
+        move |opened, cx| {
+            let Some(handle) = opened else {
+                crate::log::warn("plugin window could not open");
+                panel.update(cx, |p, cx| p.set_window_chrome(None, cx));
+                done(None, cx);
+                return;
+            };
+            plugin_window_opened(&view, &session, &first, handle, cx);
+            done(Some(handle), cx);
+        },
+    );
+    PopOut::Opening
+}
+
+/// What [`pop_out`] found.
+pub enum PopOut {
+    /// The view already had a window; it is in front now.
+    Existing(WindowHandle<PluginWindow>),
+    /// The window is opening; `done` runs when it exists.
+    Opening,
+    /// There is no such panel.
+    Nothing,
+}
+
+fn plugin_window_opened(
+    view: &ViewId,
+    session: &WeakEntity<WorkspaceSession>,
+    first: &crate::plugins::previews::Notify,
+    handle: WindowHandle<PluginWindow>,
+    cx: &mut App,
+) {
     cx.default_global::<PluginWindows>()
         .open
         .push((view.clone(), handle));
@@ -289,6 +327,5 @@ pub fn pop_out(
         })
         .detach();
     }
-    deliver(view, ViewEvent::PoppedOut, &session.downgrade(), &first, cx);
-    Some(handle)
+    deliver(view, ViewEvent::PoppedOut, session, first, cx);
 }

@@ -285,12 +285,18 @@ fn main() {
                     cx.activate(true);
                     return;
                 }
-                let Some(opened) = parla::main_window::open_saved(restore_all.replace(false), cx)
-                else {
-                    return;
-                };
-                *window.borrow_mut() = Some(opened);
-                cx.activate(true);
+                let slot = window.clone();
+                parla::main_window::open_saved(
+                    restore_all.replace(false),
+                    cx,
+                    move |opened, cx| {
+                        let Some(opened) = opened else {
+                            return;
+                        };
+                        *slot.borrow_mut() = Some(opened);
+                        cx.activate(true);
+                    },
+                );
             }
         };
         let show: Rc<dyn Fn(&mut App)> = Rc::new(show_impl);

@@ -249,7 +249,7 @@ impl ParleyTextSystem {
                 let baseline = glyph_run.baseline();
                 let mut positioned = glyph_run.positioned_glyphs();
                 let mut next_glyph = positioned.next();
-                let mut glyphs = Vec::new();
+                let mut glyphs = gpui::ShapedGlyphs::default();
 
                 for cluster in run.visual_clusters() {
                     let index = cluster.text_range().start;
@@ -269,7 +269,7 @@ impl ParleyTextSystem {
                 }
 
                 match shaped_runs.last_mut() {
-                    Some(run) if run.font_id == font_id => run.glyphs.extend(glyphs),
+                    Some(run) if run.font_id == font_id => run.glyphs.append(&mut glyphs),
                     _ => shaped_runs.push(gpui::ShapedRun { font_id, glyphs }),
                 }
             }

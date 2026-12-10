@@ -5,9 +5,9 @@ index 6ec02e5..5a4fb86 100644
 @@ -1,4 +1,5 @@
  // Modified by Longbridge for gpui-fast.
 +// Modified by the Parla contributors: key events from the accessibility mirror reach GPUI.
- use std::{collections::HashMap, rc::Rc};
+ use gpui_util::collections::FxHashMap;
+ use std::rc::Rc;
  
- use gpui::{
 @@ -212,6 +213,27 @@ impl WebWindowInner {
          EventListenerHandle::add(self.ime_mirror.event_target(), event_name, handler)
      }

@@ -1927,15 +1927,37 @@ impl CallManager {
         // Set before the window builds its views: they sync once the manager
         // notifies them, and a failed open puts it back.
         self.video_window_open = true;
-        let opened = cx.open_window(crate::window_options::call(bounds), move |window, cx| {
-            window.set_window_title(&title);
-            crate::call_window::CallWindow::new(cx)
-        });
-        let Ok(handle) = opened else {
+        let this = cx.weak_entity();
+        components::open_window::open_then(
+            cx,
+            crate::window_options::call(bounds),
+            move |window, cx| {
+                window.set_window_title(&title);
+                crate::call_window::CallWindow::new(cx)
+            },
+            move |opened, cx| {
+                let _ = this.update(cx, |m, cx| m.video_window_opened(opened, cx));
+            },
+        );
+    }
+
+    /// The call window exists (`None`: it could not open).
+    fn video_window_opened(
+        &mut self,
+        opened: Option<gpui::WindowHandle<crate::call_window::CallWindow>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(handle) = opened else {
             self.video_window_open = false;
             crate::log::warn("call window could not open");
             return;
         };
+        if !self.video_window_open {
+            // Closed while it opened.
+            self.video_window_open = false;
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            return;
+        }
         self.video_window = Some(handle);
         if self.keep_on_top {
             self.set_level(handle.into(), true, cx);
@@ -1957,7 +1979,7 @@ impl CallManager {
     /// own update, where removing it now fails and would leave a blank window
     /// behind with its handle already cleared.
     fn close_video_window(&mut self, cx: &mut Context<Self>) {
-        if self.video_window.is_none() {
+        if self.video_window.is_none() && !self.video_window_open {
             return;
         }
         self.video_window_open = false;
@@ -2027,19 +2049,37 @@ impl CallManager {
         self.close_video_window(cx);
         // Set before the window builds its views, like the call window.
         self.mini_window_open = true;
-        let opened = cx.open_window(
+        let this = cx.weak_entity();
+        components::open_window::open_then(
+            cx,
             crate::window_options::call_mini(bounds),
             move |window, cx| {
                 window.set_window_title(&title);
                 crate::call_mini_window::CallMiniWindow::new(cx)
             },
+            move |opened, cx| {
+                let _ = this.update(cx, |m, cx| m.mini_window_opened(opened, cx));
+            },
         );
-        let Ok(handle) = opened else {
+    }
+
+    /// The mini window exists (`None`: it could not open).
+    fn mini_window_opened(
+        &mut self,
+        opened: Option<gpui::WindowHandle<crate::call_mini_window::CallMiniWindow>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(handle) = opened else {
             self.mini_window_open = false;
             crate::log::warn("mini call window could not open");
             cx.notify();
             return;
         };
+        if !self.mini_window_open {
+            // Closed while it opened.
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            return;
+        }
         self.mini_window = Some(handle);
         self.set_level(handle.into(), true, cx);
         if let Ok(view) = handle.entity(cx) {
@@ -2057,6 +2097,11 @@ impl CallManager {
     /// press that closes it may run inside the mini window's own update).
     fn close_mini_window(&mut self, cx: &mut Context<Self>) {
         let Some(h) = self.mini_window.take() else {
+            // Still opening: the window closes when it appears.
+            if self.mini_window_open {
+                self.mini_window_open = false;
+                cx.notify();
+            }
             return;
         };
         self.mini_window_open = false;

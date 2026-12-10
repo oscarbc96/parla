@@ -260,7 +260,7 @@ async fn run() -> Result<(), JsValue> {
         components::init(cx);
         configure_a11y(cx);
         crate::notify::install(cx, Rc::new(crate::notify::BrowserNotifier::new()));
-        let opened = cx.open_window(WindowOptions::default(), move |window, cx| {
+        let opening = cx.open_window(WindowOptions::default(), move |window, cx| {
             window
                 .observe_window_appearance(move |window, cx| {
                     SettingsState::follow_appearance(cx, window.appearance());
@@ -317,16 +317,18 @@ async fn run() -> Result<(), JsValue> {
             .detach();
             root
         });
-        match opened {
+        // The window opens in a later turn.
+        cx.spawn(async move |cx| match opening.await {
             Ok(_) => {
-                cx.activate(true);
+                cx.update(|cx| cx.activate(true));
                 hide_loader();
             }
             Err(error) => {
                 log::error!("could not open the window: {error:#}");
                 fail("window");
             }
-        }
+        })
+        .detach();
     });
     Ok(())
 }

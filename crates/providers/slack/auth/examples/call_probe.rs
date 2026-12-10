@@ -290,157 +290,160 @@ mod probe {
 
             let bounds = Bounds::centered(None, size(px(1100.0), px(800.0)), cx);
             let (t2, c2) = (team.clone(), channel.clone());
-            let window = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        ..Default::default()
-                    },
-                    move |window, cx| {
-                        let wv = WebViewBuilder::new()
-                            .with_url("about:blank")
-                            .with_user_agent(safari_user_agent(slack_auth::webview::os_major()))
-                            .with_incognito(true)
-                            .with_navigation_handler(|raw| {
-                                let Ok(url) = Url::parse(&raw) else {
-                                    return false;
-                                };
-                                if url.scheme() == "about" {
-                                    return true;
+            let window = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    let wv = WebViewBuilder::new()
+                        .with_url("about:blank")
+                        .with_user_agent(safari_user_agent(slack_auth::webview::os_major()))
+                        .with_incognito(true)
+                        .with_navigation_handler(|raw| {
+                            let Ok(url) = Url::parse(&raw) else {
+                                return false;
+                            };
+                            if url.scheme() == "about" {
+                                return true;
+                            }
+                            match allow_navigation(&url, false) {
+                                NavDecision::Allow => {
+                                    println!("nav allow: {}", host_path(&raw));
+                                    true
                                 }
-                                match allow_navigation(&url, false) {
-                                    NavDecision::Allow => {
-                                        println!("nav allow: {}", host_path(&raw));
-                                        true
-                                    }
-                                    NavDecision::OpenExternally => {
-                                        println!(
-                                            "nav external: host={}",
-                                            url.host_str().unwrap_or("")
-                                        );
-                                        let _ = Command::new("open").arg(url.as_str()).spawn();
-                                        false
-                                    }
-                                    NavDecision::Block | NavDecision::Handoff => {
-                                        println!("nav blocked: scheme={}", url.scheme());
-                                        false
-                                    }
+                                NavDecision::OpenExternally => {
+                                    println!("nav external: host={}", url.host_str().unwrap_or(""));
+                                    let _ = Command::new("open").arg(url.as_str()).spawn();
+                                    false
                                 }
-                            })
-                            .with_permission_handler(|kind| {
-                                println!("permission request: {kind:?}");
-                                match kind {
-                                    PermissionKind::Microphone | PermissionKind::Camera => {
-                                        PermissionResponse::Allow
-                                    }
-                                    _ => PermissionResponse::Default,
+                                NavDecision::Block | NavDecision::Handoff => {
+                                    println!("nav blocked: scheme={}", url.scheme());
+                                    false
                                 }
-                            })
-                            .with_on_page_load_handler(|ev, u| {
-                                let ev = match ev {
-                                    wry::PageLoadEvent::Started => "started",
-                                    wry::PageLoadEvent::Finished => "finished",
-                                };
-                                println!("page load {ev}: {}", host_path(&u));
-                            })
-                            .with_bounds(Rect {
-                                position: LogicalPosition::new(0.0, 0.0).into(),
-                                size: LogicalSize::new(1100.0, 800.0).into(),
-                            })
-                            .build_as_child(window)
-                            .expect("build_as_child");
-                        println!("webview attached; RSS: {} KiB", rss_kib());
-                        cx.new(|_| Probe {
-                            webview: Some(Arc::new(SendPtr(wv))),
-                            team: t2,
-                            channel: c2,
+                            }
                         })
-                    },
-                )
-                .expect("open window");
-            let probe: Entity<Probe> = window.entity(cx).expect("entity");
-            cx.activate(true);
-
-            // Obtain the cookie, then set it natively from a worker thread and load the client.
-            let team2 = team.clone();
-            let probe2 = probe.clone();
+                        .with_permission_handler(|kind| {
+                            println!("permission request: {kind:?}");
+                            match kind {
+                                PermissionKind::Microphone | PermissionKind::Camera => {
+                                    PermissionResponse::Allow
+                                }
+                                _ => PermissionResponse::Default,
+                            }
+                        })
+                        .with_on_page_load_handler(|ev, u| {
+                            let ev = match ev {
+                                wry::PageLoadEvent::Started => "started",
+                                wry::PageLoadEvent::Finished => "finished",
+                            };
+                            println!("page load {ev}: {}", host_path(&u));
+                        })
+                        .with_bounds(Rect {
+                            position: LogicalPosition::new(0.0, 0.0).into(),
+                            size: LogicalSize::new(1100.0, 800.0).into(),
+                        })
+                        .build_as_child(window)
+                        .expect("build_as_child");
+                    println!("webview attached; RSS: {} KiB", rss_kib());
+                    cx.new(|_| Probe {
+                        webview: Some(Arc::new(SendPtr(wv))),
+                        team: t2,
+                        channel: c2,
+                    })
+                },
+            );
+            // The window opens in a later turn; the rest follows it.
             cx.spawn(async move |cx| {
-                let cookie = if use_keychain {
-                    let store = KeychainStore::new(sign_in_api::GpuiKeychain(cx.clone()));
-                    match store.load(&WorkspaceKey::new("slack", team2.clone())).await {
-                        Ok(Some(c)) => Some(c.cookie),
-                        Ok(None) => None,
-                        Err(e) => {
-                            println!("keychain error: {e}");
-                            None
-                        }
-                    }
-                } else {
-                    stdin_cookie
-                };
-                let Some(cookie) = cookie else {
-                    println!("no cookie available; quitting");
-                    cx.update(|cx| cx.quit());
-                    return;
-                };
-                let header = cookie.header_value();
-                println!("cookie loaded (header len {})", header.len());
-                let wv = cx.update(|cx| probe2.read(cx).webview.clone());
-                let Some(wv) = wv else { return };
-                let ready = cmd_tx.clone();
-                std::thread::spawn(move || {
-                    let mut set = Vec::new();
-                    for name in ["d", "d-s"] {
-                        if let Some(c) = native_cookie(&header, name) {
-                            set.push((name, wv.0.set_cookie(&c).is_ok()));
-                        }
-                    }
-                    println!("set_cookie off the main thread: {set:?}");
-                    let _ = ready.unbounded_send("w".to_string());
-                });
-            })
-            .detach();
+                let window = window.await.expect("open window");
+                cx.update(|cx| {
+                    let probe: Entity<Probe> = window.entity(cx).expect("entity");
+                    cx.activate(true);
 
-            cx.spawn(async move |cx| {
-                while let Some(cmd) = rx.next().await {
-                    let probe = probe.clone();
-                    let quit = cx.update(|cx| {
-                        probe.update(cx, |p, _| match cmd.as_str() {
-                            "w" => p.load(&format!(
-                                "https://app.slack.com/client/{}/{}",
-                                p.team, p.channel
-                            )),
-                            "h" => {
-                                let url = huddle_url(&p.team, &p.channel).expect("validated");
-                                p.load(url.as_str());
+                    // Obtain the cookie, then set it natively from a worker thread and load the client.
+                    let team2 = team.clone();
+                    let probe2 = probe.clone();
+                    cx.spawn(async move |cx| {
+                        let cookie = if use_keychain {
+                            let store = KeychainStore::new(sign_in_api::GpuiKeychain(cx.clone()));
+                            match store.load(&WorkspaceKey::new("slack", team2.clone())).await {
+                                Ok(Some(c)) => Some(c.cookie),
+                                Ok(None) => None,
+                                Err(e) => {
+                                    println!("keychain error: {e}");
+                                    None
+                                }
                             }
-                            "u" => match &p.webview {
-                                Some(w) => println!(
-                                    "current: {}",
-                                    w.0.url().map(|u| host_path(&u)).unwrap_or_default()
-                                ),
-                                None => println!("no webview"),
-                            },
-                            "M" => p.capture(false, true),
-                            "C" => p.capture(true, true),
-                            "s" => {
-                                p.capture(false, false);
-                                p.capture(true, false);
+                        } else {
+                            stdin_cookie
+                        };
+                        let Some(cookie) = cookie else {
+                            println!("no cookie available; quitting");
+                            cx.update(|cx| cx.quit());
+                            return;
+                        };
+                        let header = cookie.header_value();
+                        println!("cookie loaded (header len {})", header.len());
+                        let wv = cx.update(|cx| probe2.read(cx).webview.clone());
+                        let Some(wv) = wv else { return };
+                        let ready = cmd_tx.clone();
+                        std::thread::spawn(move || {
+                            let mut set = Vec::new();
+                            for name in ["d", "d-s"] {
+                                if let Some(c) = native_cookie(&header, name) {
+                                    set.push((name, wv.0.set_cookie(&c).is_ok()));
+                                }
                             }
-                            "m" => println!("RSS: {} KiB", rss_kib()),
-                            "d" => {
-                                p.webview = None;
-                                println!("webview dropped");
-                            }
-                            _ => {}
+                            println!("set_cookie off the main thread: {set:?}");
+                            let _ = ready.unbounded_send("w".to_string());
                         });
-                        cmd == "q"
-                    });
-                    if quit {
-                        cx.update(|cx| cx.quit());
-                        break;
-                    }
-                }
+                    })
+                    .detach();
+
+                    cx.spawn(async move |cx| {
+                        while let Some(cmd) = rx.next().await {
+                            let probe = probe.clone();
+                            let quit = cx.update(|cx| {
+                                probe.update(cx, |p, _| match cmd.as_str() {
+                                    "w" => p.load(&format!(
+                                        "https://app.slack.com/client/{}/{}",
+                                        p.team, p.channel
+                                    )),
+                                    "h" => {
+                                        let url =
+                                            huddle_url(&p.team, &p.channel).expect("validated");
+                                        p.load(url.as_str());
+                                    }
+                                    "u" => match &p.webview {
+                                        Some(w) => println!(
+                                            "current: {}",
+                                            w.0.url().map(|u| host_path(&u)).unwrap_or_default()
+                                        ),
+                                        None => println!("no webview"),
+                                    },
+                                    "M" => p.capture(false, true),
+                                    "C" => p.capture(true, true),
+                                    "s" => {
+                                        p.capture(false, false);
+                                        p.capture(true, false);
+                                    }
+                                    "m" => println!("RSS: {} KiB", rss_kib()),
+                                    "d" => {
+                                        p.webview = None;
+                                        println!("webview dropped");
+                                    }
+                                    _ => {}
+                                });
+                                cmd == "q"
+                            });
+                            if quit {
+                                cx.update(|cx| cx.quit());
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                });
             })
             .detach();
         });

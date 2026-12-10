@@ -175,9 +175,11 @@ mod restore_all {
 
     /// What the app does at start: opens the saved main windows.
     fn start(cx: &mut TestAppContext) -> Option<WindowHandle<RootView>> {
-        let front = cx.update(|cx| parla::main_window::open_saved(true, cx));
+        let front = std::rc::Rc::new(std::cell::Cell::new(None));
+        let sink = front.clone();
+        cx.update(|cx| parla::main_window::open_saved(true, cx, move |w, _| sink.set(w)));
         settle(cx);
-        front
+        front.get()
     }
 
     /// The main windows, front first, with the workspace each shows.
