@@ -72,16 +72,16 @@ everything. The Rust jobs are matrices
 | Job | Runners | Runs |
 | --- | --- | --- |
 | `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
-| `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
-| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
+| `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them), then `mise run test:visual` and `mise run test:e2e` (Metal) |
+| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way), then `mise run test:visual` and `mise run test:e2e` (lavapipe) |
 | `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown` |
 | `web-test-browser` | `ubuntu-latest` | `mise run web:test-browser`: the browser-side crates' `wasm-bindgen-test` tests (today `native_web`, the real `sessionStorage`) in headless Chrome |
-| `ui` | `macos-latest`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
+| `ui` | `ubuntu-latest` | `mise run test:visual` and `mise run test:e2e` (macOS and Windows run them inside `test`, which compiles the same tree) |
 | `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
 | `deps` (`site` leg) | `ubuntu-latest` | `mise run deny:site`: `bun audit --audit-level=high` and every npm license (prod and dev) against `deny.toml`'s allowlist, when `site/bun.lock`, `site/package.json`, `site/license-exceptions.json`, `scripts/site-licenses.ts` or `deny.toml` changes |
 
-Jobs show as `test-<os>`, `ui-<os>`, `deps-<leg>`, `web-check` and `web-test-browser`; a push to `main` or a
-manual dispatch runs every leg. `mise run deny` runs both `deps` legs locally.
+Jobs show as `test-<os>`, `ui-ubuntu-latest`, `deps-<leg>`, `web-check` and `web-test-browser`; a manual
+dispatch runs every leg (a push to `main` runs the lean set above). `mise run deny` runs both `deps` legs locally.
 A site package whose license is outside the allowlist goes in
 `site/license-exceptions.json` with its exact license string and a reason
 (a trailing `*` covers a family of platform packages).
@@ -118,7 +118,7 @@ Windows without a cfg (path separators, drive letters) is tested only where
 its crate is in the filter.
 
 Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
-per OS for the debug builds (the `test` job saves it under the key `rust`; `ui` and the
+per OS for the debug builds (the `test` job saves it under the key `rust`; the Linux `ui` job and the
 `Visual baselines` workflow restore it with `rust-cache-save: "false"`), and
 one per macOS target for the release build (`release-<target>`). After a
 build input changes (`Cargo.lock`, a `Cargo.toml`, the Rust pin in

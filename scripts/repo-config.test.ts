@@ -359,9 +359,9 @@ describe("ci matrices", () => {
     const include = ci.jobs.test.strategy.matrix.include as { os: string; "test-profile": string }[];
     expect(ci.jobs.test.strategy.matrix.os).toBeUndefined();
     expect(include).toEqual([
-      { os: "ubuntu-latest", "test-profile": "ci" },
-      { os: "macos-latest", "test-profile": "ci-macos" },
-      { os: "windows-latest", "test-profile": "ci-windows" },
+      { os: "ubuntu-latest", "test-profile": "ci", visual: false },
+      { os: "macos-latest", "test-profile": "ci-macos", visual: true },
+      { os: "windows-latest", "test-profile": "ci-windows", visual: true },
     ]);
     const steps = ci.jobs.test.steps.map((s: any) => s.run ?? "");
     expect(steps).toContain("mise run clippy");
@@ -373,8 +373,26 @@ describe("ci matrices", () => {
     expect(test.shell).toBe("bash");
   });
 
-  test("ui renders on macOS, Linux and Windows", () => {
-    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["macos-latest", "ubuntu-latest", "windows-latest"]);
+  test("macOS and Windows render inside their test job, Linux in its own ui job", () => {
+    // One job per OS compiles the tree once; the check names are test-<os> for
+    // those two, and ui-ubuntu-latest stays. Only `ci-ok` is required.
+    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["ubuntu-latest"]);
+    const include = ci.jobs.test.strategy.matrix.include;
+    expect(include.filter((e: any) => e.visual).map((e: any) => e.os)).toEqual(["macos-latest", "windows-latest"]);
+    expect(include.find((e: any) => e.os === "ubuntu-latest").visual).toBe(false);
+    const steps: any[] = ci.jobs.test.steps;
+    const names = steps.map((s) => s.name);
+    expect(names.indexOf("Test")).toBeLessThan(names.indexOf("Visual tests"));
+    expect(names.indexOf("Visual tests")).toBeLessThan(names.indexOf("E2E tests"));
+    for (const [name, run] of [["Visual tests", "mise run test:visual"], ["E2E tests", "mise run test:e2e"]]) {
+      const step = steps.find((s) => s.name === name);
+      expect(step.run).toBe(run);
+      // Windows' default shell is PowerShell.
+      expect(step.shell).toBe("bash");
+      // Pushes to main only save caches (lean), and a failed test must not hide them.
+      expect(step.if).toBe("${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}");
+    }
+    expect(setupOf(ci.jobs.test).with.vulkan).toBe("${{ matrix.visual && 'true' || 'false' }}");
   });
 
   test("ui restores the test job's Cargo cache for its OS and never saves its own", () => {
@@ -519,6 +537,8 @@ describe("setup action cache and packages", () => {
       );
     const vulkan = [...setups(ci), ...setups(visual)].filter(([, v]) => v === "true").map(([n]) => n);
     expect(vulkan.sort()).toEqual(["render", "ui"]);
+    // `test` passes it through its matrix, for the Windows visual tests only.
+    expect(setups(ci).find(([n]) => n === "test")![1]).toBe("${{ matrix.visual && 'true' || 'false' }}");
   });
 
   test("Windows runs mise file tasks with bash and builds OpenSSL with a native Perl", () => {
