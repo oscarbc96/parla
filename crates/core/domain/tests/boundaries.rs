@@ -601,14 +601,8 @@ fn provider_walk_finds_transitive_and_dev_leaks() {
 /// listed provider that no longer does (remove its entry in the same change).
 /// The goal is an empty list: providers talk to the host through neutral
 /// interfaces and never link the UI toolkit.
-///
-/// The brand is built piecewise so this core file does not name a provider.
 fn gpui_allowlist() -> Vec<(String, &'static str)> {
-    let brand = ["sl", "ack"].concat();
-    vec![(
-        brand.clone(),
-        "sign-in implements the GPUI-typed SignIn trait (Window, App, Task)",
-    )]
+    Vec::new()
 }
 
 /// Packages that are the UI toolkit (the `gpui` dependency is the renamed
