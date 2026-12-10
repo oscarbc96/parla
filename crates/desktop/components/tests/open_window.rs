@@ -29,3 +29,19 @@ fn the_callback_runs_with_the_handle_after_the_task(cx: &mut TestAppContext) {
     let handle = got.borrow().expect("the window opened");
     assert!(cx.update(|cx| handle.entity(cx).is_ok()));
 }
+
+#[test]
+fn a_cancelled_request_finishes_false_and_frees_the_slot() {
+    use components::open_window::Opening;
+    let mut o = Opening::default();
+    assert!(!o.busy());
+    let first = o.begin();
+    assert!(o.busy());
+    o.cancel();
+    assert!(!o.busy(), "a new request may start at once");
+    let second = o.begin();
+    assert!(!o.finish(first), "the cancelled window is not wanted");
+    assert!(o.busy(), "the newer request is still in flight");
+    assert!(o.finish(second));
+    assert!(!o.busy());
+}

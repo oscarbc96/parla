@@ -1156,7 +1156,7 @@ impl Render for AskRoot {
 
 /// The open Ask window, if any.
 #[derive(Default)]
-struct AskWindow(Option<AnyWindowHandle>, bool);
+struct AskWindow(Option<AnyWindowHandle>, components::open_window::Opening);
 
 impl Global for AskWindow {}
 
@@ -1179,10 +1179,10 @@ pub fn open(cx: &mut App) {
         crate::tray::bring_to_front(cx);
         return;
     }
-    if cx.default_global::<AskWindow>().1 {
+    if cx.default_global::<AskWindow>().1.busy() {
         return;
     }
-    cx.default_global::<AskWindow>().1 = true;
+    let id = cx.default_global::<AskWindow>().1.begin();
     let bounds = Bounds::centered(
         None,
         size(
@@ -1195,9 +1195,14 @@ pub fn open(cx: &mut App) {
         cx,
         crate::window_options::ask(bounds),
         |window, cx| cx.new(|cx| AskRoot::new(window, cx)),
-        |opened, cx| {
-            cx.default_global::<AskWindow>().1 = false;
+        move |opened, cx| {
+            let wanted = cx.default_global::<AskWindow>().1.finish(id);
             if let Some(opened) = opened {
+                if !wanted || crate::idle_lock::is_locked(cx) {
+                    // Closed, or the app locked, while it opened.
+                    let _ = opened.update(cx, |_, window, _| window.remove_window());
+                    return;
+                }
                 cx.default_global::<AskWindow>().0 = Some(opened.into());
                 crate::tray::bring_to_front(cx);
             }
@@ -1213,6 +1218,7 @@ pub fn window(cx: &App) -> Option<AnyWindowHandle> {
 /// Closes the Ask window if it is open (the idle lock); the question in
 /// flight stops with it.
 pub fn close(cx: &mut App) {
+    cx.default_global::<AskWindow>().1.cancel();
     if let Some(h) = cx.try_global::<AskWindow>().and_then(|w| w.0) {
         let _ = h.update(cx, |_, window, _| window.remove_window());
         cx.default_global::<AskWindow>().0 = None;

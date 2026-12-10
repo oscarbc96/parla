@@ -331,6 +331,47 @@ fn open_reuses_one_window_and_close_shuts_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn two_opens_in_one_turn_make_one_window_and_close_cancels_a_pending_open(cx: &mut TestAppContext) {
+    use components::media::ImageCache;
+    init(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let fetcher: Arc<dyn MediaFetcher> = Arc::new(Body {
+        body: Ok(b"x\n".to_vec()),
+        calls: Arc::default(),
+    });
+    let d = dir.path().to_path_buf();
+    cx.update(|cx| cx.set_global(ImageCache::new(fetcher, d, 1 << 20)));
+    cx.update(|cx| {
+        for _ in 0..2 {
+            parla::code_viewer::open(
+                gallery(code_file(Some("a\n"), 2)),
+                Rc::new(Host::default()),
+                cx,
+            );
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1, "one window for two same-turn opens");
+    cx.update(parla::code_viewer::close);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 0);
+    cx.update(|cx| {
+        parla::code_viewer::open(
+            gallery(code_file(Some("a\n"), 2)),
+            Rc::new(Host::default()),
+            cx,
+        );
+        parla::code_viewer::close(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.windows().len(),
+        0,
+        "closed while opening leaves no window"
+    );
+}
+
+#[gpui::test]
 fn enter_on_a_focused_button_presses_it_and_only_the_find_field_steps(cx: &mut TestAppContext) {
     let text = "theme\ntheme\n";
     let (w, _) = open_with(

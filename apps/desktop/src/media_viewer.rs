@@ -1248,7 +1248,11 @@ impl Global for OpenViewer {}
 
 /// A viewer window was asked for and is still opening: another request
 /// meanwhile opens no second window.
-struct OpeningViewer;
+#[derive(Default)]
+struct OpeningViewer(
+    components::open_window::Opening,
+    Option<settings::WorkspaceKey>,
+);
 
 impl Global for OpeningViewer {}
 
@@ -1259,6 +1263,8 @@ pub fn open_window(cx: &App) -> Option<WindowHandle<MediaViewer>> {
 
 /// Closes the viewer (workspace switch, sign-out, workspace removal).
 pub fn close(cx: &mut App) {
+    // A window still opening is not wanted either: it is removed when it appears.
+    cx.default_global::<OpeningViewer>().0.cancel();
     if let Some(h) = cx.try_global::<OpenViewer>().and_then(|o| o.0) {
         let _ = h.update(cx, |_, window, _| window.remove_window());
         cx.set_global(OpenViewer(None, None));
@@ -1268,6 +1274,10 @@ pub fn close(cx: &mut App) {
 /// Closes the viewer when it shows files of `ws` (or of an unknown
 /// workspace): the main window that showed `ws` switched to another one.
 pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
+    let opening = cx.default_global::<OpeningViewer>();
+    if opening.0.busy() && opening.1.as_ref().is_none_or(|k| k == ws) {
+        opening.0.cancel();
+    }
     let shown = cx.try_global::<OpenViewer>().and_then(|o| o.1.clone());
     if shown.is_none_or(|k| &k == ws) {
         close(cx);
@@ -1291,7 +1301,7 @@ fn show(
     cx: &mut App,
     then: impl FnOnce(WindowHandle<MediaViewer>, &mut App) + 'static,
 ) -> bool {
-    if gallery.is_empty() || cx.has_global::<OpeningViewer>() {
+    if gallery.is_empty() || cx.default_global::<OpeningViewer>().0.busy() {
         return false;
     }
     let ws = host.workspace(cx);
@@ -1386,7 +1396,9 @@ fn open_new(
         size(m::LAYOUT_WINDOW_MEDIA_WIDTH, m::LAYOUT_WINDOW_MEDIA_HEIGHT),
         cx,
     );
-    cx.set_global(OpeningViewer);
+    let opening = cx.default_global::<OpeningViewer>();
+    let id = opening.0.begin();
+    opening.1 = ws.clone();
     components::open_window::open_then(
         cx,
         crate::window_options::media_viewer(bounds),
@@ -1399,7 +1411,12 @@ fn open_new(
             v
         },
         move |opened, cx| {
-            cx.remove_global::<OpeningViewer>();
+            let wanted = cx.default_global::<OpeningViewer>().0.finish(id);
+            if let (false, Some(h)) = (wanted, opened) {
+                // Closed while it opened.
+                let _ = h.update(cx, |_, window, _| window.remove_window());
+                return;
+            }
             if let Some(h) = opened {
                 cx.set_global(OpenViewer(Some(h), ws));
                 then(h, cx);

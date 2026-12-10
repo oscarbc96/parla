@@ -1501,7 +1501,11 @@ impl Global for OpenCode {}
 
 /// The viewer window was asked for and is still opening: another request
 /// meanwhile opens no second window.
-struct OpeningCode;
+#[derive(Default)]
+struct OpeningCode(
+    components::open_window::Opening,
+    Option<settings::WorkspaceKey>,
+);
 
 impl Global for OpeningCode {}
 
@@ -1512,6 +1516,8 @@ pub fn open_window(cx: &App) -> Option<WindowHandle<CodeViewer>> {
 
 /// Closes the viewer (workspace switch, sign-out, workspace removal, idle lock).
 pub fn close(cx: &mut App) {
+    // A window still opening is not wanted either: it is removed when it appears.
+    cx.default_global::<OpeningCode>().0.cancel();
     if let Some(h) = open_window(cx) {
         let _ = h.update(cx, |_, window, _| window.remove_window());
         cx.set_global(OpenCode(None, None));
@@ -1521,6 +1527,10 @@ pub fn close(cx: &mut App) {
 /// Closes the viewer when it shows a file of `ws` (or of an unknown
 /// workspace): the main window that showed `ws` switched to another one.
 pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
+    let opening = cx.default_global::<OpeningCode>();
+    if opening.0.busy() && opening.1.as_ref().is_none_or(|k| k == ws) {
+        opening.0.cancel();
+    }
     let shown = cx.try_global::<OpenCode>().and_then(|o| o.1.clone());
     if shown.is_none_or(|k| &k == ws) {
         close(cx);
@@ -1555,10 +1565,12 @@ pub fn open(gallery: Gallery, host: Rc<dyn CodeHost>, cx: &mut App) {
         size(m::LAYOUT_WINDOW_MEDIA_WIDTH, m::LAYOUT_WINDOW_MEDIA_HEIGHT),
         cx,
     );
-    if cx.has_global::<OpeningCode>() {
+    if cx.default_global::<OpeningCode>().0.busy() {
         return;
     }
-    cx.set_global(OpeningCode);
+    let opening = cx.default_global::<OpeningCode>();
+    let id = opening.0.begin();
+    opening.1 = ws.clone();
     components::open_window::open_then(
         cx,
         crate::window_options::code_viewer(bounds),
@@ -1568,7 +1580,13 @@ pub fn open(gallery: Gallery, host: Rc<dyn CodeHost>, cx: &mut App) {
             v
         },
         move |opened, cx| {
-            cx.remove_global::<OpeningCode>();
+            if !cx.default_global::<OpeningCode>().0.finish(id) {
+                // Closed while it opened.
+                if let Some(h) = opened {
+                    let _ = h.update(cx, |_, window, _| window.remove_window());
+                }
+                return;
+            }
             cx.set_global(OpenCode(opened, ws));
         },
     );

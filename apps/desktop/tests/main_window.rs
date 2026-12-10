@@ -214,6 +214,19 @@ mod restore_all {
     }
 
     #[gpui::test]
+    async fn two_new_windows_for_one_workspace_in_one_turn_open_one(cx: &mut TestAppContext) {
+        let e = env(cx, "{}");
+        let w = launch(cx, &e, "{}");
+        start(cx).expect("a first launch opens one window");
+        cx.update(|cx| {
+            parla::main_window::open_new(Some(key("w2")), cx);
+            parla::main_window::open_new(Some(key("w2")), cx);
+        });
+        settle(cx);
+        assert_eq!(mains(cx, &w).len(), 2, "the first plus one for w2");
+    }
+
+    #[gpui::test]
     async fn two_main_windows_come_back_on_their_workspaces_and_bounds(cx: &mut TestAppContext) {
         let e = env(cx, "{}");
         let w = launch(cx, &e, "{}");

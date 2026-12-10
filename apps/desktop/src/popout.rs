@@ -29,8 +29,11 @@ struct Entry {
 #[derive(Default, Clone)]
 pub struct PopoutRegistry {
     entries: Vec<Entry>,
-    /// Targets whose window was asked for and is still opening.
-    opening: Vec<PopOutTarget>,
+    /// Targets whose window was asked for and is still opening, with the id of
+    /// the request: closing them (workspace removal, delete-all) drops the
+    /// entry, and the window that appears later is removed.
+    opening: Vec<(PopOutTarget, u64)>,
+    next_open: u64,
     pending: Option<Vec<SavedWindow>>,
     quitting: bool,
     suppress_persist: bool,
@@ -782,7 +785,7 @@ fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &m
     let Some(session) = workspace_session(cx, &ws) else {
         return false;
     };
-    if registry(cx).is_some_and(|r| r.opening.contains(&target)) {
+    if registry(cx).is_some_and(|r| r.opening.iter().any(|(t, _)| t == &target)) {
         return true;
     }
     let bounds = bounds.unwrap_or_else(|| {
@@ -798,7 +801,12 @@ fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &m
     let t = target.clone();
     let wsk = ws.clone();
     let sess = session.clone();
-    registry_mut(cx).opening.push(target.clone());
+    let request = {
+        let reg = registry_mut(cx);
+        reg.next_open += 1;
+        reg.opening.push((target.clone(), reg.next_open));
+        reg.next_open
+    };
     let done = target.clone();
     components::open_window::open_then(
         cx,
@@ -816,10 +824,18 @@ fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &m
             view
         },
         move |opened, cx| {
-            if cx.has_global::<PopoutRegistry>() {
-                registry_mut(cx).opening.retain(|t| t != &done);
-            }
+            let wanted = cx.has_global::<PopoutRegistry>() && {
+                let reg = registry_mut(cx);
+                let before = reg.opening.len();
+                reg.opening.retain(|(_, id)| *id != request);
+                reg.opening.len() != before
+            };
             if let Some(opened) = opened {
+                if !wanted {
+                    // Closed (its workspace went away) while it opened.
+                    let _ = opened.update(cx, |_, window, _| window.remove_window());
+                    return;
+                }
                 popout_opened(done, ws, opened, cx);
             }
         },
@@ -1233,7 +1249,9 @@ pub fn close_workspace(ws: &WorkspaceKey, cx: &mut App) {
             keep.push(e);
         }
     }
-    cx.global_mut::<PopoutRegistry>().entries = keep;
+    let reg = cx.global_mut::<PopoutRegistry>();
+    reg.entries = keep;
+    reg.opening.retain(|(t, _)| t.workspace() != ws);
     if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
         wh.update(cx, |w, _| w.clear_popout_count(ws));
     }
@@ -1251,6 +1269,7 @@ pub fn close_all(cx: &mut App, persist: bool) {
     }
     let entries = std::mem::take(&mut cx.global_mut::<PopoutRegistry>().entries);
     let reg = cx.global_mut::<PopoutRegistry>();
+    reg.opening.clear();
     reg.pending = None;
     if !persist {
         reg.suppress_persist = true;

@@ -13,6 +13,20 @@ use themes::metrics as m;
 use crate::root_view::RootView;
 use crate::workspaces::WorkspacesHandle;
 
+/// Workspaces whose main window is still opening (a window opens one turn
+/// after the request): a second request for the same one does not open
+/// another.
+#[derive(Default)]
+struct OpeningMains(Vec<Option<WorkspaceKey>>);
+
+impl gpui::Global for OpeningMains {}
+
+/// Whether a main window on `workspace` is already on its way.
+fn is_opening(workspace: &Option<WorkspaceKey>, cx: &App) -> bool {
+    cx.try_global::<OpeningMains>()
+        .is_some_and(|o| o.0.contains(workspace))
+}
+
 /// How far a new main window sits from the one in front, down and right.
 const CASCADE: Pixels = m::SPACE_9;
 
@@ -35,6 +49,9 @@ pub fn open_new(workspace: Option<WorkspaceKey>, cx: &mut App) {
     if let Some(h) = open {
         let _ = h.update(cx, |_, window, _| window.activate_window());
         cx.activate(true);
+        return;
+    }
+    if is_opening(&ws, cx) {
         return;
     }
     let bounds = cascade(cx);
@@ -102,6 +119,10 @@ fn open_main(
     };
     let registry = w.read(cx).registry().clone();
     let track = restores(cx).then(|| state_path(cx));
+    cx.default_global::<OpeningMains>()
+        .0
+        .push(workspace.clone());
+    let opening_key = workspace.clone();
     components::open_window::open_then(
         cx,
         crate::window_options::main_on(bounds, display),
@@ -115,6 +136,10 @@ fn open_main(
             })
         },
         move |opened, cx| {
+            let o = cx.default_global::<OpeningMains>();
+            if let Some(i) = o.0.iter().position(|k| *k == opening_key) {
+                o.0.remove(i);
+            }
             if opened.is_none() {
                 crate::log::error("failed to open window");
             }

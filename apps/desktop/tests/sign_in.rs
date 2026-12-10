@@ -320,6 +320,25 @@ async fn add_workspace_opens_its_own_window_and_the_main_window_keeps_working(
 }
 
 #[gpui::test]
+async fn two_add_workspace_calls_in_one_turn_open_one_window(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let f = fixture(true, false);
+    let (view, cx) =
+        cx.add_window_view(|window, cx| RootView::new(&f.registry, store(), window, cx));
+    cx.run_until_parked();
+    view.update_in(cx, |v, window, cx| {
+        v.add_workspace(window, cx);
+        v.add_workspace(window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| cx.windows().len()),
+        2,
+        "main plus one sign-in"
+    );
+}
+
+#[gpui::test]
 async fn cancelling_the_sign_in_window_closes_it_and_keeps_the_workspace(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let f = fixture(true, false);

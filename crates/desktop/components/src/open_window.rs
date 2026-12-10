@@ -21,3 +21,43 @@ pub fn open_then<V: Render + 'static>(
     })
     .detach();
 }
+
+/// The "a window is opening" state of one single-instance window. `begin`
+/// hands out an id for the request; `finish(id)` says whether the window that
+/// just appeared is still wanted. A `cancel` (the window was closed, or its
+/// subject went away, while it opened) makes `finish` false, so the late
+/// window is removed, and lets a new request start right away.
+#[derive(Default)]
+pub struct Opening {
+    next: u64,
+    current: Option<u64>,
+}
+
+impl Opening {
+    /// A window is on its way and still wanted.
+    pub fn busy(&self) -> bool {
+        self.current.is_some()
+    }
+
+    /// Starts a request; the id goes to `finish`.
+    pub fn begin(&mut self) -> u64 {
+        self.next += 1;
+        self.current = Some(self.next);
+        self.next
+    }
+
+    /// Drops the request in flight (a later `finish` of it is false).
+    pub fn cancel(&mut self) {
+        self.current = None;
+    }
+
+    /// Ends request `id`: true when it was not cancelled or replaced.
+    pub fn finish(&mut self, id: u64) -> bool {
+        if self.current == Some(id) {
+            self.current = None;
+            true
+        } else {
+            false
+        }
+    }
+}

@@ -149,6 +149,53 @@ async fn second_popout_of_same_target_focuses_existing(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+async fn same_turn_duplicate_opens_make_one_popout_and_close_all_cancels_a_pending_one(
+    cx: &mut TestAppContext,
+) {
+    let e = env(cx, "{}");
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (_view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+    let ws = e.providers[0].workspace().clone();
+    let target = PopOutTarget::conversation(ws, cid("D1"));
+    cxv.update(|_window, cx| {
+        parla::popout::open(target.clone(), cx);
+        parla::popout::open(target.clone(), cx);
+    });
+    settle(cxv);
+    assert_eq!(
+        cxv.update(|_, cx| cx.windows().len()),
+        2,
+        "root + one popout"
+    );
+    cxv.update(|_, cx| parla::popout::close_all(cx, false));
+    settle(cxv);
+    assert_eq!(cxv.update(|_, cx| cx.windows().len()), 1);
+    cxv.update(|_window, cx| {
+        parla::popout::open(target.clone(), cx);
+        parla::popout::close_all(cx, false);
+    });
+    settle(cxv);
+    assert_eq!(
+        cxv.update(|_, cx| cx.windows().len()),
+        1,
+        "closed while opening leaves no popout"
+    );
+}
+
+#[gpui::test]
 async fn closing_popout_releases_window(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
     let dir = tempfile::tempdir().unwrap();

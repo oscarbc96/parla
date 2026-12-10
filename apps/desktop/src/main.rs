@@ -19,6 +19,9 @@ use store_sqlite::{CachingKeySource, KeySource, SqliteConfig, SqliteStore};
 #[global_allocator]
 static ALLOC: parla::perf::CountingAlloc = parla::perf::CountingAlloc;
 
+/// Runs once the first main window exists.
+type FirstWindow = Box<dyn FnOnce(WindowHandle<RootView>, &mut App)>;
+
 fn main() {
     if std::env::args_os().any(|a| a == "--print-actions") {
         print!("{}", parla::actions::print_actions_json());
@@ -261,12 +264,18 @@ fn main() {
         );
         parla::idle_lock::watch_power(&idle_lock, cx);
         let window = shared_window.clone();
+        // Runs once, with the first main window, when it has opened.
+        let first_window: Rc<RefCell<Option<FirstWindow>>> = Rc::default();
         let show_impl = {
-            let (workspaces, window) = (workspaces.clone(), window.clone());
+            let (workspaces, window, first_window) =
+                (workspaces.clone(), window.clone(), first_window.clone());
             let dock_pending = Cell::new(headless || hidden);
             // The first show reopens every main window left open; later
             // ones (the tray, the dock) open the one in front.
             let restore_all = Cell::new(true);
+            // The first main window is on its way (it opens a turn later):
+            // another show before it exists would open a second one.
+            let opening = Rc::new(Cell::new(false));
             move |cx: &mut App| {
                 if dock_pending.replace(false) {
                     // The shim or login launch hid the icon: bring it back as
@@ -285,16 +294,24 @@ fn main() {
                     cx.activate(true);
                     return;
                 }
+                if opening.replace(true) {
+                    return;
+                }
                 let slot = window.clone();
+                let (opening, first) = (opening.clone(), first_window.clone());
                 parla::main_window::open_saved(
                     restore_all.replace(false),
                     cx,
                     move |opened, cx| {
+                        opening.set(false);
                         let Some(opened) = opened else {
                             return;
                         };
                         *slot.borrow_mut() = Some(opened);
                         cx.activate(true);
+                        if let Some(first) = first.borrow_mut().take() {
+                            first(opened, cx);
+                        }
                     },
                 );
             }
@@ -340,18 +357,17 @@ fn main() {
             workspaces.update(cx, |w, cx| mode.start_workspaces(w, cx));
             return;
         }
+        #[cfg(feature = "fixture")]
+        if let (Some(opts), Some(provider)) = (perf.clone(), parla::providers::fixture_provider()) {
+            // The window opens a turn after `show`: start the driver with it.
+            *first_window.borrow_mut() = Some(Box::new(move |window, cx| {
+                parla::perf::driver::spawn(opts, window, provider, cx);
+            }));
+        }
         show(cx);
         cx.defer(|cx| {
             parla::popout::restore_default(cx);
         });
-        #[cfg(feature = "fixture")]
-        if let (Some(opts), Some(provider), Some(window)) = (
-            perf.clone(),
-            parla::providers::fixture_provider(),
-            *window.borrow(),
-        ) {
-            parla::perf::driver::spawn(opts, window, provider, cx);
-        }
     });
 }
 
