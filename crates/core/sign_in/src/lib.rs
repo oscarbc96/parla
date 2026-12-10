@@ -6,6 +6,7 @@
 //! never logged or echoed.
 
 pub mod host;
+pub mod keychain;
 
 use std::rc::Rc;
 
@@ -18,6 +19,7 @@ pub use host::{
     HostTask, HostWindow, LocalizerSource, OVERLAY_BAR_HEIGHT, Rect, SignInHost, overlay_bounds,
     overlay_top,
 };
+pub use keychain::{Keychain, KeychainError};
 
 /// Extra space the host page keeps free around a provider window, beyond the
 /// browser bar: the first-run header above it, the side panel to its left and

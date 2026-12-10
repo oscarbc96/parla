@@ -73,6 +73,37 @@ impl SignInHost for GpuiHost<'_> {
     }
 }
 
+/// GPUI's credentials API as the neutral [`sign_in::Keychain`].
+pub struct GpuiKeychain(pub gpui::AsyncApp);
+
+impl sign_in::Keychain for GpuiKeychain {
+    async fn read(&self, url: &str) -> Result<Option<(String, Vec<u8>)>, sign_in::KeychainError> {
+        self.0
+            .update(|cx| cx.read_credentials(url))
+            .await
+            .map_err(|e| sign_in::KeychainError(e.to_string()))
+    }
+
+    async fn write(
+        &self,
+        url: &str,
+        account: &str,
+        secret: &[u8],
+    ) -> Result<(), sign_in::KeychainError> {
+        self.0
+            .update(|cx| cx.write_credentials(url, account, secret))
+            .await
+            .map_err(|e| sign_in::KeychainError(e.to_string()))
+    }
+
+    async fn delete(&self, url: &str) -> Result<(), sign_in::KeychainError> {
+        self.0
+            .update(|cx| cx.delete_credentials(url))
+            .await
+            .map_err(|e| sign_in::KeychainError(e.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

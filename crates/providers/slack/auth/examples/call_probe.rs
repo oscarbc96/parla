@@ -366,7 +366,7 @@ mod probe {
             let probe2 = probe.clone();
             cx.spawn(async move |cx| {
                 let cookie = if use_keychain {
-                    let store = KeychainStore::new(cx.clone());
+                    let store = KeychainStore::new(sign_in_api::GpuiKeychain(cx.clone()));
                     match store.load(&WorkspaceKey::new("slack", team2.clone())).await {
                         Ok(Some(c)) => Some(c.cookie),
                         Ok(None) => None,

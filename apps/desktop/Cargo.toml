@@ -64,6 +64,7 @@ uuid = { version = "1", features = ["v4"] }
 write_confirm = { path = "../../crates/core/write_confirm" }
 calls = { path = "../../crates/desktop/calls" }
 components.path = "../../crates/desktop/components"
+sign_in_api.path = "../../crates/desktop/sign_in_api"
 app_core.path = "../../crates/desktop/app_core"
 plugin_runtime.path = "../../crates/desktop/plugin_runtime"
 settings_window.path = "../../crates/desktop/settings_window"
