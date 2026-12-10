@@ -74,6 +74,12 @@ inputs:
       runners have neither). Only jobs that render need it; it is the
       slowest package in the apt step.
     default: "false"
+  debug-info:
+    description: >-
+      Debug info level of the dev and test profiles (`CARGO_PROFILE_*_DEBUG`).
+      `0` keeps the Cargo cache entries inside the repo quota. Part of the
+      cache key, so jobs that share a key must pass the same value.
+    default: "0"
   bun-install:
     description: Directory to run `bun install --frozen-lockfile` in (with a download cache).
     default: ""
@@ -105,13 +111,15 @@ runs:
     - name: Cargo settings
       if: inputs.rust == 'true'
       shell: bash
+      env:
+        DEBUG_INFO: ${{ inputs.debug-info }}
       run: |
         {
           echo "CARGO_INCREMENTAL=0"
           echo "CARGO_TERM_COLOR=always"
-          # Line tables keep backtraces readable but shrink target/ (and the cache) a lot.
-          echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
-          echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only"
+          # No debug info: it was most of a test build's target/ (the server entry fell from 1226 to 491 MB).
+          echo "CARGO_PROFILE_DEV_DEBUG=$DEBUG_INFO"
+          echo "CARGO_PROFILE_TEST_DEBUG=$DEBUG_INFO"
         } >> "$GITHUB_ENV"
     # mise file tasks are POSIX sh scripts, and inline tasks use sh quoting
     # (clippy's `--exclude 'test-guest-*'`): run both with Git for Windows'

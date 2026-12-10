@@ -1966,9 +1966,9 @@ fn base32_decode(s: &str) -> Vec<u8> {
 }
 
 fn totp_code(secret: &[u8], step: u64) -> String {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     use sha1::Sha1;
-    let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(secret).expect("any key length");
+    let mut mac = <Hmac<Sha1> as KeyInit>::new_from_slice(secret).expect("any key length");
     mac.update(&step.to_be_bytes());
     let h = mac.finalize().into_bytes();
     let off = (h[19] & 15) as usize;

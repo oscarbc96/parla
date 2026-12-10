@@ -185,11 +185,20 @@ async fn an_oversize_request_line_is_refused_and_the_connection_goes_on() {
         let line = padded_call(900, len);
         // The connection still serves requests: the round trips complete.
         let seen = answers(&mut w, line.as_bytes()).await;
-        // The request did not run, and the client is told one was refused.
-        assert!(seen.iter().all(|v| v["id"] != json!(900)), "{len}");
-        let refused: Vec<_> = seen.iter().filter(|v| v["id"].is_null()).collect();
-        assert_eq!(refused.len(), 1, "{len}: {refused:?}");
-        assert_eq!(refused[0]["error"]["code"], json!(-32600), "{len}");
+        // The request did not run, and the client is told one was refused. rmcp
+        // 3.12 correlates the refusal with the request id it can read from the
+        // line's prefix; an uncorrelatable one carries a null id.
+        assert!(only_refused(&seen, 900), "{len}: {seen:?}");
+        let refused: Vec<_> = seen
+            .iter()
+            .filter(|v| v["id"].is_null() || v["id"] == json!(900))
+            .collect();
+        // rmcp 3.12 answers with the request id and the line cap with a null one.
+        assert!((1..=2).contains(&refused.len()), "{len}: {refused:?}");
+        assert!(
+            refused.iter().all(|v| v["error"]["code"] == json!(-32600)),
+            "{len}"
+        );
         assert!(audit_rows(&w).await.is_empty(), "{len}");
     }
 }
@@ -204,6 +213,13 @@ async fn an_oversize_line_with_a_complete_request_in_front_does_not_run_it() {
     line.push_str(&" ".repeat(MAX_REQUEST_LINE_BYTES));
     line.push('\n');
     let seen = answers(&mut w, line.as_bytes()).await;
-    assert!(seen.iter().all(|v| v["id"] != json!(900)));
+    assert!(only_refused(&seen, 900), "{seen:?}");
     assert!(audit_rows(&w).await.is_empty());
+}
+
+/// No answer to request `id` is a result: it is absent or an invalid-request refusal.
+fn only_refused(seen: &[serde_json::Value], id: u64) -> bool {
+    seen.iter()
+        .filter(|v| v["id"] == json!(id))
+        .all(|v| v.get("result").is_none() && v["error"]["code"] == json!(-32600))
 }

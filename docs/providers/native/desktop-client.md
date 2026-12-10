@@ -277,7 +277,7 @@ The native huddle video pipeline (server spec stage C-5) lives in
 described by the protocol, but this tree has no `calls::relay` module yet: the calls
 crate holds the session state machine, the audio pipeline and the video pipeline, and
 the relay wiring is not in it. It pins the
-videocall-rs wire crate exactly (`videocall-types = 8.0.0`, as the server
+videocall-rs wire crate exactly (`videocall-types = 9.0.0`, as the server
 does), so the desktop client, the relay and the guest page agree on
 `PacketWrapper` and `MediaPacket`.
 

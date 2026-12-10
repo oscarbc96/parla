@@ -11,7 +11,7 @@ description = "Text extraction from uploaded files for the Parla server (pure Ru
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
 futures-util.workspace = true
-lopdf = { version = "0.47", default-features = false }
+lopdf = { version = "0.48", default-features = false }
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

@@ -55,7 +55,7 @@ clap = { version = "4", features = ["derive"] }
 semver = "1"
 url = "2"
 minisign-verify = "0.3"
-wry = "0.57.2"
+wry = "0.58.0"
 dirs = "7.0.0"
 notify = "9.0.0"
 tempfile = "3"

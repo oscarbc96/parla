@@ -60,7 +60,7 @@ tokio-postgres-rustls = "0.14.0"
 similar = { version = "3.2", default-features = false, features = ["std"] }
 mail-parser = "1.0.3"
 # Call media (spec 8.6): the wire format of the relay, pinned exactly, and WebTransport.
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
 
@@ -68,7 +68,7 @@ protobuf = "=3.7.2"
 test_support = { workspace = true, features = ["http"] }
 server_conformance = { path = "../conformance" }
 # Used by the tests that build PDFs, zip files and signal child processes.
-lopdf = { version = "0.47", default-features = false }
+lopdf = { version = "0.48", default-features = false }
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 tempfile = "3"

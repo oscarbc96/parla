@@ -10,18 +10,7 @@ exclude-dev = true
 
 [advisories]
 version = 2
-ignore = [
-  # crypto-bigint 0.5 timing: comes only through the P-256/P-384/k256 code that
-  # `openmls_rust_crypto` (via `call_crypto`) links for other MLS suites; suite
-  # 0x0001 never runs it. The same exception as the client workspace's deny.toml.
-  { id = "RUSTSEC-2026-0387", reason = "NIST-curve code not used by MLS suite 0x0001 in call_crypto; no fixed 0.5 release" },
-  # curve25519-dalek 4 AVX-512 backend: x86_64 only, and in 4.x that backend
-  # needs nightly with `--cfg curve25519_dalek_backend="unstable_avx512"`; the
-  # page is wasm32 and its host tests build on stable. The fix is 5.1.0, which
-  # `ed25519-dalek` 2 and `x25519-dalek` 2 (through `openmls_rust_crypto` 0.6,
-  # the latest) cannot use.
-  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only (x86_64, nightly cfg in 4.x); never built for the wasm32 module; fix 5.1.0 unreachable through openmls_rust_crypto 0.6" },
-]
+ignore = []
 unmaintained = "workspace"
 
 [licenses]

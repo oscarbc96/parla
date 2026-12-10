@@ -96,7 +96,7 @@ A media packet on the wire is a `PacketWrapper` (fields `packet_type`,
 `user_id`, `data`, `session_id`) whose `data` is a serialised `MediaPacket`
 (fields `media_type`, `user_id`, `data`, `frame_type`, `timestamp`,
 `duration`, `audio_metadata`, `video_metadata`, `heartbeat_metadata`), in
-`videocall-types` 8.0.0.
+`videocall-types` 9.0.0.
 
 **Only `MediaPacket.data` is encrypted**: the Opus frame (with its
 redundancy block when `audio_format` says RED) or the VP9 frame. Everything
@@ -344,7 +344,7 @@ stream). Batching (§5.3) keeps a burst of joins to a few epochs.
 | | `openmls` | `mls-rs` (AWS Labs) |
 |---|---|---|
 | Licence | MIT (passes both `deny.toml`) | Apache-2.0 OR MIT (passes) |
-| Version on crates.io (2026-11-27) | 0.9.2 stable; 0.10.0-rc.1 on main | 0.58.0 |
+| Version on crates.io (2026-11-27) | 0.9.2 stable; 0.10.0-rc.1 on main (`call_crypto` now pins 0.10.0-rc.2) | 0.58.0 |
 | wasm32 | `js` feature (randomness and time from the browser); an `openmls-wasm` crate in the repository with a CI size check (2 MB raw, 650 kB compressed) | Documented by the project; not checked here |
 | Pure-Rust crypto | `openmls_rust_crypto` (MIT) | `mls-rs-crypto-rustcrypto` |
 | RFC 9420 test vectors | In the repository, run in its CI; interop runs against `mls-rs` and `mlspp` | Yes |

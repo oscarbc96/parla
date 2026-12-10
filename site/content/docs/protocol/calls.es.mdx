@@ -236,7 +236,7 @@ No se almacena ningún medio.
   `4003` (cuenta o sesión terminadas). El relé no aplica la marca `muted`: el
   silencio es una petición que los clientes respetan.
 - **Las reacciones se quedan en el socket de eventos.** El formato de cable de
-  `videocall-types` 8.0.0 no tiene paquete de reacción ni de emoji (los tipos de
+  `videocall-types` 9.0.0 no tiene paquete de reacción ni de emoji (los tipos de
   paquete son medios, intercambio de claves, conexión, diagnósticos, salud,
   reunión, asignación de sesión y congestión), así que el relé no añade ninguno:
   una reacción llega a los participantes como la trama efímera `call_reaction`
@@ -540,7 +540,7 @@ paquete sellado por el relé de
 nada de ello.
 
 - **El paquete.** Un paquete `MEDIA` cuyo `MediaPacket.media_type` es el valor
-  en bruto **64** (control), fuera del enum de `videocall-types` 8.0.0, cuyos
+  en bruto **64** (control), fuera del enum de `videocall-types` 9.0.0, cuyos
   clientes lo descartan como tipo desconocido. `MediaPacket.data` es una trama
   SFrame sellada como los medios
   ([§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media))

@@ -29,10 +29,10 @@ serde_json.workspace = true
 [dev-dependencies]
 # The guest side, for the interop tests: a guest and two members in one call.
 native_call_guest = { path = "../call_guest" }
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 protobuf = "=3.7.2"
 # A rogue member's raw MLS group, for the tests of a leaf the crate never makes. Pinned like
 # `call_crypto`'s.
-openmls = "=0.9.2"
-openmls_rust_crypto = "=0.6.0"
-openmls_basic_credential = "=0.6.0"
+openmls = "=0.10.0-rc.2"
+openmls_rust_crypto = "=0.7.0-rc.2"
+openmls_basic_credential = "=0.7.0-rc.2"

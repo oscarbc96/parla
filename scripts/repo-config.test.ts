@@ -252,6 +252,30 @@ describe("cache quota: no entry nobody restores", () => {
     expect(a["rust-cache-save"]).toBeUndefined();
   });
 
+  test("the stamps workflow does not save a mise cache: its rust+bun entry (715 MB) is read by nobody else", () => {
+    const steps = (Bun.YAML.parse(read(".github/workflows/stamps.yml")) as any).jobs.stamps.steps as any[];
+    const mise = steps.find((s) => (s.uses ?? "").startsWith("jdx/mise-action"));
+    expect(mise.with.cache).toBe(false);
+  });
+
+  test("every job builds without debug info: it was most of the server entry (1226 to 491 MB) and the quota is full", () => {
+    expect(action.inputs["debug-info"].default).toBe("0");
+    const settings = action.runs.steps.find((s: any) => s.name === "Cargo settings");
+    expect(settings.env.DEBUG_INFO).toBe("${{ inputs.debug-info }}");
+    expect(settings.run).toContain('CARGO_PROFILE_DEV_DEBUG=$DEBUG_INFO');
+    expect(settings.run).toContain('CARGO_PROFILE_TEST_DEBUG=$DEBUG_INFO');
+    expect(wfSetup("server.yml", "server")["debug-info"]).toBeUndefined();
+  });
+
+  test("release-build.yml never saves a mise cache: the package and publish jobs saved 712 MB entries on main", () => {
+    const steps = Object.values((Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any).jobs).flatMap(
+      (j: any) => j.steps ?? [],
+    ) as any[];
+    const mises = steps.filter((s) => (s.uses ?? "").startsWith("jdx/mise-action"));
+    expect(mises.length).toBeGreaterThan(0);
+    for (const s of mises) expect(s.with.cache, s.name).toBe(false);
+  });
+
   test("the server job skips the root workspace Cargo cache: it builds only apps/server, whose own entry stays", () => {
     const w = wfSetup("server.yml", "server");
     expect(w["rust-cache"]).toBe("false");
