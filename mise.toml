@@ -2,7 +2,7 @@
 rust = { version = "1.100.1", components = "rustfmt,clippy", targets = "aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2,wasm32-unknown-unknown" }
 bun = "1.4.4"
 "aqua:jdx/hk" = "2.12.0"
-"aqua:apple/pkl" = "0.33.0"
+"aqua:apple/pkl" = "0.33.1"
 # Every tool installs a prebuilt release binary; nothing compiles from source.
 # `cargo:` tools go through cargo-binstall, which fetches the signed prebuilt
 # from cargo-quickinstall. Versions are exact so every worktree runs the same
@@ -11,8 +11,8 @@ bun = "1.4.4"
 # caches (the mise tool cache and the Cargo cache key) the day a patch is
 # released.
 "github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
-"aqua:EmbarkStudios/cargo-deny" = "0.20.2"
-cargo-binstall = "1.28.0"
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+cargo-binstall = "1.29.0"
 "cargo:cargo-packager" = "0.11.8"
 # No Windows arm64 build upstream; Windows on Arm runs the x64 one emulated.
 "github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-", platforms = { windows-arm64 = { asset_pattern = "cargo-cyclonedx-x86_64-pc-windows-msvc.zip" } } }
@@ -20,7 +20,7 @@ cargo-binstall = "1.28.0"
 "aqua:rhysd/actionlint" = "1.7.12"
 # Security linter for the workflows (config: .github/zizmor.yml).
 "aqua:zizmorcore/zizmor" = "1.33.1"
-"aqua:koalaman/shellcheck" = "0.11.0"
+"aqua:koalaman/shellcheck" = "0.12.0"
 "aqua:tamasfe/taplo" = "0.10.0"
 "aqua:gitleaks/gitleaks" = "8.30.1"
 "aqua:BurntSushi/ripgrep" = "15.2.0"
@@ -38,7 +38,7 @@ android-sdk = { version = "24.0", os = ["linux", "macos"] }
 "aqua:gradle/gradle" = { version = "9.9.3", os = ["linux", "macos"] }
 # Renovate's config validator (lint:renovate). An npm package installed with
 # Bun (settings below) and run with Bun: its launcher asks for Node.
-"npm:renovate" = "45.1.0"
+"npm:renovate" = "45.19.2"
 
 [settings]
 # `cargo:` tools install only as prebuilt binaries: cargo-binstall may use the
