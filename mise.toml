@@ -23,7 +23,7 @@ cargo-binstall = "1.28.0"
 "aqua:koalaman/shellcheck" = "0.11.0"
 "aqua:tamasfe/taplo" = "0.10.0"
 "aqua:gitleaks/gitleaks" = "8.30.1"
-"aqua:BurntSushi/ripgrep" = "15.2.0"
+"aqua:BurntSushi/ripgrep" = "16.0.0"
 "aqua:jqlang/jq" = "1.8.1"
 # libopus (the `opus` crate) builds with cmake.
 "aqua:Kitware/CMake" = "4.5.1"
