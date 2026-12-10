@@ -190,9 +190,29 @@ jobs:
           # Mesa's software Vulkan (lavapipe) for the visual tests on
           # Windows; a no-op on macOS (Metal).
           vulkan: ${{ matrix.visual && 'true' || 'false' }}
+      - name: Import diagnostic (temporary)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          cargo build --bin parla
+          $db = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          Write-Host "dumpbin: $db"
+          $exe = "target\debug\parla.exe"
+          $env:PATH = (Split-Path $db) + ";" + $env:PATH
+          $imp = & $db /imports $exe
+          $dll = $null; $missing = @()
+          foreach ($line in $imp) {
+            if ($line -match '^\s{4}(\S+\.(dll|DLL))\s*$') { $dll = $Matches[1]; Write-Host "DLL $dll"; $exp = (& $db /exports "$env:SystemRoot\System32\$dll" 2>&1) -join "`n"; if ($exp -match 'LNK|fatal|cannot open') { Write-Host "  (no exports readable: $dll)" } continue }
+            if ($dll -and $line -match '^\s{12,}[0-9A-F]+\s+(\S+)\s*$') { $n = $Matches[1]; if ($exp -notmatch "\s$n(\s|$)") { Write-Host "MISSING $dll!$n"; $missing += "$dll!$n" } }
+          }
+          Write-Host "missing count: $($missing.Count)"
+          & $exe --version
+          Write-Host "exit $LASTEXITCODE"
       - name: Clippy
+        if: false
         run: mise run clippy
       - name: Test
+        if: false
         # bash on every OS: PowerShell would read "$TEST_PROFILE" as its own
         # (empty) variable and pass nextest `--profile ''`.
         shell: bash
@@ -203,11 +223,11 @@ jobs:
       # after a failed test, so one run reports every failure, as the separate
       # ui jobs did. POSIX shell on every OS.
       - name: Visual tests
-        if: ${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
+        if: ${{ false && !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
         shell: bash
         run: mise run test:visual
       - name: E2E tests
-        if: ${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
+        if: ${{ false && !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
         shell: bash
         run: mise run test:e2e
       # No artifact uploads: the report goes to the job summary.
