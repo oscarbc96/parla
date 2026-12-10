@@ -58,6 +58,8 @@ jobs:
           # Only apps/server builds here: no root workspace entry (281 MB).
           rust-cache: "false"
           rust-cache-server: "true"
+          # The entry grew from 692 to 1226 MB; debug info is most of a test build.
+          debug-info: "0"
       - name: Lint
         run: mise run server:lint
       - name: Test
