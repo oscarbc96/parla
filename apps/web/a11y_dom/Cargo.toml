@@ -16,7 +16,7 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-accesskit = "0.25"
+accesskit = "0.24"
 
 # The browser side. Exact pins that match apps/web.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
