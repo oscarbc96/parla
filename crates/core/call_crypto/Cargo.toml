@@ -24,8 +24,9 @@ zeroize.workspace = true
 thiserror.workspace = true
 
 # Browser builds (wasm32-unknown-unknown): randomness and the clock openmls reads for key
-# package lifetimes come from the browser. getrandom 0.2 (rand_core 0.6 in
-# openmls_rust_crypto) and 0.4 (openmls) each need their browser backend switched on.
+# package lifetimes come from the browser. getrandom 0.4 (openmls) needs its browser backend
+# switched on, and so does getrandom 0.2, which openmls_rust_crypto no longer uses but the
+# browser page still links through rand_core 0.6 (rand 0.8) and nanorand, videocall-codecs.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 openmls = { version = "=0.10.0-rc.2", features = ["js"] }
 getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
