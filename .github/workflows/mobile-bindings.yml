@@ -64,7 +64,10 @@ jobs:
         with:
           rust: "true"
           tools: "rust"
-          rust-cache-key: mobile-bindings-${{ runner.os }}
+          # Restores the android job's entry (same Linux host deps, saved on
+          # main by android.yml) instead of saving a second 581 MB one.
+          rust-cache-key: mobile-android-${{ runner.os }}
+          rust-cache-save: "false"
       - name: Test the bridge
         run: mise run mobile:test
       - name: Lint the bridge

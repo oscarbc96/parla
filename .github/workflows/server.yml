@@ -55,6 +55,8 @@ jobs:
           rust: "true"
           tools: "rust bun github:nextest-rs/nextest aqua:EmbarkStudios/cargo-deny"
           rust-cache-key: server-${{ runner.os }}
+          # Only apps/server builds here: no root workspace entry (281 MB).
+          rust-cache: "false"
           rust-cache-server: "true"
       - name: Lint
         run: mise run server:lint

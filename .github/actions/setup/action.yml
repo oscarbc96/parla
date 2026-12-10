@@ -27,9 +27,17 @@ inputs:
     default: ""
   rust-cache:
     description: >-
-      `false` skips the Cargo cache entirely (no restore, no save), for a job
-      whose entry the repo quota has no room for (the release build keeps one
-      entry, macOS arm64; see release-build.yml).
+      `false` skips the root workspace Cargo cache (no restore, no save), for a
+      job whose entry the repo quota has no room for (the release build keeps
+      one entry, macOS arm64; see release-build.yml) or that builds none of
+      the root workspace (the server job). The call module and server entries
+      have their own inputs.
+    default: "true"
+  mise-cache-save:
+    description: >-
+      `false` restores the mise cache but never saves it, for a job on a runner
+      image only releases use (an entry nothing else reads still takes quota:
+      the Linux and Windows release legs would hold 1.7 GB of it).
     default: "true"
   rust-cache-save:
     description: >-
@@ -179,7 +187,7 @@ runs:
       with:
         install_args: ${{ inputs.tools }}
         cache: ${{ inputs.tools == '' }}
-        cache_save: ${{ github.ref == 'refs/heads/main' }}
+        cache_save: ${{ github.ref == 'refs/heads/main' && inputs.mise-cache-save == 'true' }}
     # rust-cache hashes every installed toolchain, and the runner image ships
     # its own `stable` beside mise's pinned Rust: the key would change (and
     # flap while an image rollout reaches runners) on every image update. mise

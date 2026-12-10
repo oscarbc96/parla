@@ -224,6 +224,41 @@ describe("Cargo cache quota", () => {
   });
 });
 
+describe("cache quota: no entry nobody restores", () => {
+  const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const wfSetup = (file: string, job: string) =>
+    (Bun.YAML.parse(read(`.github/workflows/${file}`)) as any).jobs[job].steps.find(
+      (s: any) => s.uses === "./.github/actions/setup",
+    ).with;
+
+  test("the setup action can skip saving the mise cache, and only main saves it", () => {
+    expect(action.inputs["mise-cache-save"].default).toBe("true");
+    const mise = action.runs.steps.find((s: any) => (s.uses ?? "").startsWith("jdx/mise-action"));
+    expect(mise.with.cache_save).toBe("${{ github.ref == 'refs/heads/main' && inputs.mise-cache-save == 'true' }}");
+  });
+
+  test("the release Linux and Windows legs restore the mise cache but never save one (1.7 GB of entries only releases read)", () => {
+    expect(wfSetup("release-build.yml", "linux-build")["mise-cache-save"]).toBe("false");
+    expect(wfSetup("release-build.yml", "windows-build")["mise-cache-save"]).toBe("false");
+  });
+
+  test("the bridge job restores the android job's Cargo entry instead of saving its own 581 MB one", () => {
+    const b = wfSetup("mobile-bindings.yml", Object.keys((Bun.YAML.parse(read(".github/workflows/mobile-bindings.yml")) as any).jobs)[0]);
+    const a = wfSetup("android.yml", "android");
+    expect(b["rust-cache-key"]).toBe(a["rust-cache-key"]);
+    expect(b["rust-cache-save"]).toBe("false");
+    expect(a["rust-cache-save"]).toBeUndefined();
+  });
+
+  test("the server job skips the root workspace Cargo cache: it builds only apps/server, whose own entry stays", () => {
+    const w = wfSetup("server.yml", "server");
+    expect(w["rust-cache"]).toBe("false");
+    expect(w["rust-cache-server"]).toBe("true");
+    const server = action.runs.steps.find((s: any) => s.name === "Cache Cargo (server)");
+    expect(server.if).not.toContain("inputs.rust-cache ==");
+  });
+});
+
 describe("packaging runs in release-build.yml, not ci.yml", () => {
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
   const setup = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
@@ -481,7 +516,9 @@ describe("only main saves the mise, Bun and Turborepo caches", () => {
   test("mise-action saves its tool cache only on main", () => {
     for (const [f, s] of uses("jdx/mise-action@")) {
       if (s.with?.cache === false || s.with?.cache === "false") continue;
-      expect(`${f}: ${s.with?.cache_save}`).toBe(`${f}: ${MAIN}`);
+      // The setup action also honours its `mise-cache-save` opt-out.
+      const ok = [MAIN, "${{ github.ref == 'refs/heads/main' && inputs.mise-cache-save == 'true' }}"];
+      expect(ok, `${f}: ${s.with?.cache_save}`).toContain(s.with?.cache_save);
     }
   });
 });
