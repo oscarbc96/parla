@@ -37,7 +37,7 @@ call_crypto = { path = "../../../crates/core/call_crypto" }
 # The device key's seed is zeroed once copied.
 zeroize = "1"
 # The wire types the relay pins.
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 

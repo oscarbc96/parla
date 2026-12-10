@@ -23,7 +23,7 @@ protocol = { path = "../../../core/protocol" }
 # the desktop client's, so the two cannot drift.
 call_crypto = { path = "../../../core/call_crypto" }
 # The wire types the relay pins (the server workspace pins the same version).
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 # Base64url of the guest socket's MLS frames; already in the tree through RustCrypto.
 base64ct = { version = "1.8", features = ["alloc"] }
 serde.workspace = true

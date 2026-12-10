@@ -17,7 +17,7 @@ bytes = "1"
 base64 = { version = "0.23", default-features = false, features = ["alloc"] }
 sha2 = "0.11"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
 url = "2"
