@@ -614,14 +614,6 @@ fn gpui_allowlist() -> Vec<(String, &'static str)> {
             format!("{brand}_auth"),
             "the login webview takes a gpui::Window and the keychain store a gpui::AsyncApp",
         ),
-        (
-            "native".into(),
-            "desktop sign-in implements the GPUI-typed SignIn trait and localizes through cx",
-        ),
-        (
-            "native_web".into(),
-            "browser sign-in implements the GPUI-typed SignIn trait",
-        ),
     ]
 }
 

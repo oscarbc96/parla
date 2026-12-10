@@ -200,7 +200,7 @@ fn cancel_mid_refresh_reports_the_keys_already_saved(cx: &mut gpui::TestAppConte
         AddStep, RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspacePicker, WorkspacePickerEvent,
     };
     use futures::channel::mpsc::UnboundedSender;
-    use gpui::{App, Task, Window};
+
     use settings::WorkspaceKey;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -213,25 +213,25 @@ fn cancel_mid_refresh_reports_the_keys_already_saved(cx: &mut gpui::TestAppConte
             &self,
             ids: Vec<String>,
             progress: UnboundedSender<RefreshStep>,
-            _window: &mut Window,
-            _cx: &mut App,
-        ) {
+            _: &dyn components::sign_in::SignInHost,
+        ) -> components::sign_in::HostTask<()> {
             let _ = progress.unbounded_send(RefreshStep {
                 id: ids[0].clone(),
                 outcome: RefreshOutcome::Updated(WorkspaceKey::new("test", &ids[0])),
             });
             // Hold the sender so the refresh stays in progress for the rest.
             *self.held.borrow_mut() = Some(progress);
+            components::sign_in::host_ready(())
         }
         fn add(
             &self,
             _ids: Vec<String>,
             _progress: UnboundedSender<AddStep>,
-            _window: &mut Window,
-            _cx: &mut App,
-        ) -> Task<Result<Vec<components::sign_in::Candidate>, components::sign_in::SignInError>>
-        {
-            Task::ready(Ok(Vec::new()))
+            _: &dyn components::sign_in::SignInHost,
+        ) -> components::sign_in::HostTask<
+            Result<Vec<components::sign_in::Candidate>, components::sign_in::SignInError>,
+        > {
+            components::sign_in::host_ready(Ok(Vec::new()))
         }
     }
 
@@ -316,7 +316,7 @@ fn escape_after_a_partial_add_closes_and_keeps_the_added_workspace(cx: &mut gpui
         AddStep, WorkspaceAdder, WorkspacePicker, WorkspacePickerEvent,
     };
     use futures::channel::mpsc::UnboundedSender;
-    use gpui::{App, Task, Window};
+
     use settings::WorkspaceKey;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -327,9 +327,8 @@ fn escape_after_a_partial_add_closes_and_keeps_the_added_workspace(cx: &mut gpui
             &self,
             _ids: Vec<String>,
             progress: UnboundedSender<AddStep>,
-            _window: &mut Window,
-            _cx: &mut App,
-        ) -> Task<Result<Vec<Candidate>, SignInError>> {
+            _: &dyn components::sign_in::SignInHost,
+        ) -> components::sign_in::HostTask<Result<Vec<Candidate>, SignInError>> {
             let _ = progress.unbounded_send(AddStep {
                 id: "T1".into(),
                 state: AddState::Done,
@@ -338,7 +337,7 @@ fn escape_after_a_partial_add_closes_and_keeps_the_added_workspace(cx: &mut gpui
                 id: "T2".into(),
                 state: AddState::Failed,
             });
-            Task::ready(Ok(vec![Candidate {
+            components::sign_in::host_ready(Ok(vec![Candidate {
                 key: WorkspaceKey::new("test", "T1"),
                 name: "T1 Workspace".into(),
                 ready: true,
@@ -399,11 +398,11 @@ impl components::workspace_picker::WorkspaceAdder for NoAdd {
         &self,
         _ids: Vec<String>,
         _progress: futures::channel::mpsc::UnboundedSender<components::workspace_picker::AddStep>,
-        _window: &mut gpui::Window,
-        _cx: &mut gpui::App,
-    ) -> gpui::Task<Result<Vec<components::sign_in::Candidate>, components::sign_in::SignInError>>
-    {
-        gpui::Task::ready(Ok(Vec::new()))
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<
+        Result<Vec<components::sign_in::Candidate>, components::sign_in::SignInError>,
+    > {
+        components::sign_in::host_ready(Ok(Vec::new()))
     }
 }
 

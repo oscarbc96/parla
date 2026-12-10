@@ -870,17 +870,17 @@ impl components::sign_in::SignIn for RecordingSignIn {
         _: &str,
         _: Vec<(String, String)>,
         _: futures::channel::mpsc::UnboundedSender<components::workspace_picker::RefreshStep>,
-        _: &mut gpui::Window,
-        _: &mut gpui::App,
-    ) -> gpui::Task<Result<components::sign_in::SignInResult, components::sign_in::SignInError>>
-    {
-        gpui::Task::ready(Err(components::sign_in::SignInError::Failed(
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<
+        Result<components::sign_in::SignInResult, components::sign_in::SignInError>,
+    > {
+        components::sign_in::host_ready(Err(components::sign_in::SignInError::Failed(
             components::sign_in::SignInText::Plain("unused".into()),
         )))
     }
-    fn sign_out(&self, ws: &WorkspaceKey, _: &mut gpui::App) -> gpui::Task<Result<(), String>> {
+    fn sign_out(&self, ws: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
         self.outs.borrow_mut().push(ws.clone());
-        gpui::Task::ready(Ok(()))
+        components::sign_in::host_ready(Ok(()))
     }
 }
 

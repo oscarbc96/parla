@@ -244,6 +244,8 @@ pub struct WorkspacePicker {
     adder: Rc<dyn WorkspaceAdder>,
     running: Option<Task<()>>,
     refresh_running: Option<Task<()>>,
+    /// The provider's background refresh; dropping it stops the refresh.
+    refresh_work: Option<Task<()>>,
     pending_refresh: Option<Vec<String>>,
     error: Option<SignInText>,
     /// Added workspaces held back while failed rows stay visible; reported on
@@ -271,6 +273,7 @@ impl WorkspacePicker {
             adder,
             running: None,
             refresh_running: None,
+            refresh_work: None,
             pending_refresh: (!refresh_ids.is_empty()).then_some(refresh_ids),
             error: None,
             pending: None,
@@ -285,7 +288,11 @@ impl WorkspacePicker {
             return;
         };
         let (tx, rx) = unbounded();
-        self.adder.refresh(ids, tx, window, cx);
+        let work = {
+            let host = sign_in_api::GpuiHost::new(window, cx);
+            self.adder.refresh(ids, tx, &host)
+        };
+        self.refresh_work = Some(cx.spawn(async move |_, _| work.await));
         self.refresh_running = Some(cx.spawn(async move |this, cx| {
             let mut rx = rx.fuse();
             while let Some(step) = rx.next().await {
@@ -339,7 +346,11 @@ impl WorkspacePicker {
         }
         self.error = None;
         let (tx, rx) = unbounded();
-        let task = self.adder.add(ids, tx, window, cx);
+        let work = {
+            let host = sign_in_api::GpuiHost::new(window, cx);
+            self.adder.add(ids, tx, &host)
+        };
+        let task = cx.spawn(async move |_, _| work.await);
         self.running = Some(crate::pump::pump(
             task,
             rx,
@@ -379,6 +390,7 @@ impl WorkspacePicker {
         }
         self.running = None;
         self.refresh_running = None;
+        self.refresh_work = None;
         if self.refreshed.is_empty() {
             cx.emit(WorkspacePickerEvent::Cancelled);
         } else {

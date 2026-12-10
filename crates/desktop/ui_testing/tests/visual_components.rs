@@ -3589,20 +3589,19 @@ impl components::sign_in::SignIn for ExampleProviderSignIn {
         _: &str,
         _: Vec<(String, String)>,
         _: futures::channel::mpsc::UnboundedSender<components::workspace_picker::RefreshStep>,
-        _: &mut gpui::Window,
-        _: &mut gpui::App,
-    ) -> gpui::Task<Result<components::sign_in::SignInResult, components::sign_in::SignInError>>
-    {
-        gpui::Task::ready(Ok(
-            components::sign_in::SignInResult::Workspaces(Vec::new()),
-        ))
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<
+        Result<components::sign_in::SignInResult, components::sign_in::SignInError>,
+    > {
+        components::sign_in::host_ready(Ok(components::sign_in::SignInResult::Workspaces(
+            Vec::new(),
+        )))
     }
     fn sign_out(
         &self,
         _: &settings::WorkspaceKey,
-        _: &mut gpui::App,
-    ) -> gpui::Task<Result<(), String>> {
-        gpui::Task::ready(Ok(()))
+    ) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 

@@ -24,6 +24,7 @@ thiserror.workspace = true
 url.workspace = true
 zeroize.workspace = true
 gpui.workspace = true
+sign_in.path = "../../../core/sign_in"
 futures.workspace = true
 wry.workspace = true
 

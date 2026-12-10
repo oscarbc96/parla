@@ -6698,7 +6698,6 @@ dependencies = [
  "domain",
  "futures",
  "getrandom 0.4.3",
- "gpui-fast",
  "hmac 0.12.1",
  "i18n",
  "jiff",
@@ -6714,7 +6713,6 @@ dependencies = [
  "sha1 0.10.7",
  "sha2 0.10.9",
  "sign_in",
- "sign_in_api",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
@@ -6762,7 +6760,6 @@ dependencies = [
  "domain",
  "futures",
  "gloo-timers",
- "gpui-fast",
  "i18n",
  "js-sys",
  "log",
@@ -6774,7 +6771,6 @@ dependencies = [
  "serde_json",
  "settings",
  "sign_in",
- "sign_in_api",
  "tokio",
  "url",
  "wasm-bindgen",
@@ -10397,7 +10393,9 @@ name = "sign_in"
 version = "0.0.7"
 dependencies = [
  "domain",
+ "futures",
  "i18n",
+ "raw-window-handle",
  "settings",
 ]
 
@@ -10409,6 +10407,7 @@ dependencies = [
  "futures",
  "gpui-fast",
  "i18n",
+ "raw-window-handle",
  "settings",
  "sign_in",
  "themes",
@@ -10594,6 +10593,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "sign_in",
  "slack_api",
  "slack_auth",
  "tempfile",

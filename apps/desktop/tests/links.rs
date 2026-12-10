@@ -13,7 +13,7 @@ use domain::{
 };
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::BoxFuture;
-use gpui::{App, AppContext as _, Task, TestAppContext, Window};
+use gpui::{AppContext as _, TestAppContext};
 use parla::links::{ParlaLink, ResolvedLink, parse_parla_url, resolve_url};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
@@ -208,18 +208,17 @@ impl SignIn for FakeSignIn {
         _: &str,
         _: Vec<(String, String)>,
         _: UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> Task<Result<SignInResult, SignInError>> {
+        _: &dyn components::sign_in::SignInHost,
+    ) -> components::sign_in::HostTask<Result<SignInResult, SignInError>> {
         self.signed_in.store(true, Ordering::SeqCst);
-        Task::ready(Ok(SignInResult::Workspaces(vec![Candidate {
+        components::sign_in::host_ready(Ok(SignInResult::Workspaces(vec![Candidate {
             key: self.key.clone(),
             name: "w1".into(),
             ready: true,
         }])))
     }
-    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
-        Task::ready(Ok(()))
+    fn sign_out(&self, _: &WorkspaceKey) -> components::sign_in::HostTask<Result<(), String>> {
+        components::sign_in::host_ready(Ok(()))
     }
 }
 
