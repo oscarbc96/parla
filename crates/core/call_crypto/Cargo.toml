@@ -16,7 +16,7 @@ aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "al
 aes = { version = "0.8", features = ["zeroize"] }
 hkdf = "0.13.0"
 sha2 = "0.11"
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["std", "zeroize"] }
 zeroize.workspace = true
 thiserror.workspace = true
 
