@@ -1,8 +1,6 @@
 //! The one integration test binary of this crate: every `tests/<name>.rs` is a
 //! module here (cargo builds nothing else, `autotests = false`), so the tests
-//! link once. Shared helpers are `crate::common`.
-
-mod common;
+//! link once. Shared helpers are the `test_support` crate.
 
 mod account_rules;
 mod activity;
@@ -71,7 +69,6 @@ mod pats;
 mod people;
 mod perf;
 mod permalinks;
-mod pg_writes;
 mod pins;
 mod policies;
 mod presence;
@@ -93,7 +90,6 @@ mod s3_files;
 mod saved;
 mod saved_due;
 mod scheduled;
-mod schema_dump;
 mod scope_routes;
 mod seams;
 mod search;
@@ -102,12 +98,8 @@ mod sessions;
 mod settings;
 mod setup;
 mod sidebar;
-mod statements;
-mod storage_backends;
-mod store_basic;
-mod store_order;
-mod store_replay;
 mod subscriptions;
+mod support;
 mod threads;
 mod totp;
 mod user_groups;
@@ -115,4 +107,3 @@ mod web_client;
 mod webhooks;
 mod workflows;
 mod workspaces;
-mod ws_purge_batches;

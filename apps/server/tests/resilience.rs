@@ -6,7 +6,7 @@
 //! restart, a failing write transaction, a missing blob, a corrupt upload, a
 //! clock that goes backwards, a busy database.
 
-use crate::common;
+use test_support as common;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;

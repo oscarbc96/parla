@@ -15,12 +15,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use parla_server::{AppState, Config};
 use protocol::{
     AroundPage, Bootstrap, Conversation, CountsEntry, DurableEvent, ErrorBody, ErrorCode, Event,
     HistoryPage, Message, Page, ServerFrame, Session, ThreadInboxItem,
 };
 use serde_json::{Value, json};
+use server_http::{AppState, Config};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::Message as Ws;
@@ -66,7 +66,7 @@ async fn s3_for_this_binary(cfg: &mut Config) -> Option<super::s3::FakeS3> {
         return None;
     }
     let fake = super::s3::FakeS3::start().await;
-    cfg.blobs = parla_server::blob::BlobsConfig::S3(fake.config());
+    cfg.blobs = server_http::blob::BlobsConfig::S3(fake.config());
     Some(fake)
 }
 
@@ -82,26 +82,23 @@ impl TestServer {
     /// [`start_with`](Self::start_with) with a controllable clock.
     pub async fn start_full(
         opts: Opts,
-        clock: Option<Arc<parla_server::store::ManualClock>>,
+        clock: Option<Arc<server_http::store::ManualClock>>,
     ) -> Self {
         Self::start_inner(opts, clock).await
     }
 
     /// A server whose store and timers read `clock`; advance it with
     /// [`TestServer::advance`].
-    pub async fn start_clocked(clock: Arc<parla_server::store::ManualClock>) -> Self {
+    pub async fn start_clocked(clock: Arc<server_http::store::ManualClock>) -> Self {
         Self::start_inner(Opts::default(), Some(clock)).await
     }
 
     /// [`start_clocked`](Self::start_clocked) with options.
-    pub async fn start_with_clock(
-        clock: Arc<parla_server::store::ManualClock>,
-        opts: Opts,
-    ) -> Self {
+    pub async fn start_with_clock(clock: Arc<server_http::store::ManualClock>, opts: Opts) -> Self {
         Self::start_inner(opts, Some(clock)).await
     }
 
-    async fn start_inner(opts: Opts, clock: Option<Arc<parla_server::store::ManualClock>>) -> Self {
+    async fn start_inner(opts: Opts, clock: Option<Arc<server_http::store::ManualClock>>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -122,7 +119,7 @@ impl TestServer {
         let (tx, rx) = oneshot::channel::<()>();
         let st = state.clone();
         let task = tokio::spawn(async move {
-            parla_server::serve_with_shutdown(listener, st, async {
+            server_http::serve_with_shutdown(listener, st, async {
                 let _ = rx.await;
             })
             .await
@@ -138,12 +135,12 @@ impl TestServer {
         }
     }
 
-    /// A server assembled by `configure` from [`parla_server::Server::builder`]
+    /// A server assembled by `configure` from [`server_http::Server::builder`]
     /// (dev tokens alice, bob and carol, demo organisation, like
     /// [`start`](Self::start)); the seam tests use it to swap parts.
     pub async fn start_built(
         tweak: impl FnOnce(&mut Config),
-        configure: impl FnOnce(parla_server::ServerBuilder) -> parla_server::ServerBuilder,
+        configure: impl FnOnce(server_http::ServerBuilder) -> server_http::ServerBuilder,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -158,7 +155,7 @@ impl TestServer {
         let fake_s3 = s3_for_this_binary(&mut cfg).await;
         tweak(&mut cfg);
         let pgdb = super::pg::select_backend(&mut cfg);
-        let server = configure(parla_server::Server::builder(cfg))
+        let server = configure(server_http::Server::builder(cfg))
             .build()
             .expect("build server");
         let state = server.state().clone();
@@ -182,7 +179,7 @@ impl TestServer {
     }
 
     /// The storage of the organisation (for tests that reach behind the API).
-    pub fn storage(&self) -> Arc<dyn parla_server::store::Storage> {
+    pub fn storage(&self) -> Arc<dyn server_http::store::Storage> {
         self.state.resolver.resolve(None, "/").expect("org").storage
     }
 

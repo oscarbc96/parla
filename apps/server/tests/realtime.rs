@@ -1,7 +1,7 @@
 //! Event socket black-box tests (protocol section 10): echo suppression,
 //! guests' sockets, per-viewer events, catching up and the marks of a write.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::{pat_client, uid};
 use common::auth::*;
@@ -543,11 +543,11 @@ async fn draft_changed_skips_the_connection_that_made_the_change() {
 mod catch_up {
     use std::sync::Arc;
 
-    use crate::common;
     use parla_server::realtime::{BusMessage, Fanout, WsKey};
     use parla_server::store::Storage;
     use parla_server_ext::BusSink;
     use protocol::CLOSE_SLOW_CONSUMER;
+    use test_support as common;
 
     fn head(f: &common::Fx) -> u64 {
         f.s.events_raw(&f.ws, 0, 100_000)
@@ -728,12 +728,7 @@ async fn the_marks_of_a_write_are_carried_by_its_commit() {
     // A queued job is announced by the commit that queued it, and by no other.
     let c = sql(&*st).queue_probe_job("probe:1").unwrap();
     assert!(c.job_armed);
-    let (pat, _) = pat_client(
-        &srv,
-        &b,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) = pat_client(&srv, &b, &test_support::sc::of(&[test_support::sc::READS])).await;
     let _ = pat;
     // Leaving the last workspace names the person and what was revoked.
     let c = sql(&*st).leave_workspace(&a.ws, &bob).unwrap();

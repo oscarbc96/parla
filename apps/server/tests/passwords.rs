@@ -1,7 +1,7 @@
 //! Passwords, throttling, no account enumeration, reset by email, CSRF on
 //! every form, and emailed sign-in codes as an organisation setting.
 
-use crate::common;
+use test_support as common;
 
 use common::accounts::PW;
 use common::auth::*;

@@ -25,7 +25,7 @@ exclude = List(
   "CODE_OF_CONDUCT.md",
   // A patch's blank context lines and a schema snapshot keep their exact bytes.
   "apps/web/call/patches/*.patch",
-  "apps/server/tests/fixtures/schema/sqlite.txt",
+  "crates/server/store/tests/fixtures/schema/sqlite.txt",
 )
 
 local steps_all = new Mapping<String, Step> {

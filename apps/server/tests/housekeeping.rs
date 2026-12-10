@@ -1,6 +1,6 @@
 //! Fallback: unknown paths under implemented families are plain 404s.
 
-use crate::common;
+use test_support as common;
 
 use common::http::TestServer;
 use protocol::ErrorCode;

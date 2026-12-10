@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, Response};
 use hmac::{Hmac, KeyInit, Mac};
-use parla_server::blob::S3Config;
+use server_http::blob::S3Config;
 use sha2::{Digest, Sha256};
 
 pub const ACCESS: &str = "AKIATESTACCESS";

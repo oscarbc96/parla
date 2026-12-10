@@ -1,24 +1,39 @@
-//! Helpers shared by the integration tests.
+//! Helpers shared by the integration tests of the server crates: a store
+//! fixture, and with the `http` feature the black-box test client and the
+//! helpers of the router tests. Development only, never shipped.
 #![allow(dead_code)]
+#[cfg(feature = "http")]
 pub mod accounts;
+#[cfg(feature = "http")]
 pub mod apps;
+#[cfg(feature = "http")]
 pub mod blocks;
+#[cfg(feature = "http")]
 pub mod convs_people;
+#[cfg(feature = "http")]
 pub mod db;
+#[cfg(feature = "http")]
 pub mod docs;
+#[cfg(feature = "http")]
 pub mod files_search;
+#[cfg(feature = "http")]
 pub mod http;
 pub mod pg;
+#[cfg(feature = "http")]
 pub mod s3;
+#[cfg(feature = "http")]
 pub mod site;
+#[cfg(feature = "http")]
 pub mod smtp;
+#[cfg(feature = "http")]
 pub mod waits;
+#[cfg(feature = "http")]
 pub mod wf;
-use parla_server::store::{ManualClock, NewUser, OpenOptions, SqliteStorage, Storage};
 use protocol::{
     Conversation, ConversationKind, CreateConversation, ErrorBody, Message, PostMessage,
 };
 use serde_json::Value;
+use server_store::{ManualClock, NewUser, OpenOptions, SqliteStorage, Storage};
 use std::sync::Arc;
 
 pub struct Fx {
@@ -108,11 +123,17 @@ impl Fx {
             .value
     }
 }
+#[cfg(feature = "http")]
 pub mod adm;
+#[cfg(feature = "http")]
 pub mod auth;
+#[cfg(feature = "http")]
 pub mod auto;
+#[cfg(feature = "http")]
 pub mod client_ext;
+#[cfg(feature = "http")]
 pub mod feat;
+#[cfg(feature = "http")]
 pub mod kept;
 
 /// Named scope sets the tests grant (each a plain list of named scopes).
@@ -197,9 +218,10 @@ pub fn policy_of(e: &ErrorBody) -> &str {
 
 /// A stub browser bundle with a call module (the guest join page, S 8.6.10),
 /// for tests that need guest links on: the page is a placeholder.
-pub fn call_client() -> Arc<parla_server::web_client::WebClient> {
+#[cfg(feature = "http")]
+pub fn call_client() -> Arc<server_http::web_client::WebClient> {
     Arc::new(
-        parla_server::web_client::WebClient::from_files([
+        server_http::web_client::WebClient::from_files([
             ("index.html".to_owned(), b"<!doctype html>app".to_vec()),
             ("call/index.html".to_owned(), b"<!doctype html>".to_vec()),
         ])

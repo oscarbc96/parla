@@ -1,7 +1,7 @@
 //! The one place that decides whether a message notifies a user on a device
 //! class (protocol 9.60.2): levels, device classes, schedule with DST.
 
-use crate::common;
+use test_support as common;
 
 use common::convs_people::{T0, clock};
 use common::http::TestServer;

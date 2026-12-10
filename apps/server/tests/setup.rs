@@ -1,6 +1,6 @@
 //! First-owner setup on an empty database.
 
-use crate::common;
+use test_support as common;
 
 use std::sync::{Arc, Mutex};
 

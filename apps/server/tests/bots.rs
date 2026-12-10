@@ -2,7 +2,7 @@
 //! messages, name and icon overrides, message metadata for apps, automatic
 //! replies, and the bot list per workspace.
 
-use crate::common;
+use test_support as common;
 
 use common::accounts::new_ws;
 use common::adm::uid;
@@ -223,7 +223,7 @@ async fn a_bot_cannot_be_an_admin_create_bots_or_mint_tokens() {
     bot.wpost("/bots", &json!({ "handle": "child", "display_name": "x" }))
         .await
         .expect(403);
-    bot.make_pat(&crate::common::sc::of(&[crate::common::sc::READS]))
+    bot.make_pat(&test_support::sc::of(&[test_support::sc::READS]))
         .await
         .expect(403);
     // A bot token never carries admin.
@@ -250,7 +250,7 @@ async fn tokens_are_hashed_listed_without_secrets_rotated_and_revoked() {
     let created = a
         .wpost(
             &format!("/bots/{id}/tokens"),
-            &json!({ "name": "main", "scopes": crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]) }),
+            &json!({ "name": "main", "scopes": test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]) }),
         )
         .await;
     created.expect(201);
@@ -447,7 +447,7 @@ async fn a_bot_token_without_scopes_gets_the_reads_and_the_plain_writes() {
         .iter()
         .map(|s| s.as_str().unwrap().to_owned())
         .collect();
-    let want = crate::common::sc::owned(&[crate::common::sc::READS, crate::common::sc::WRITES]);
+    let want = test_support::sc::owned(&[test_support::sc::READS, test_support::sc::WRITES]);
     assert_eq!(scopes, want, "the default scopes are stored");
     // An explicit empty list is still refused.
     a.wpost(
@@ -527,7 +527,7 @@ async fn an_app_sends_a_message_only_one_person_sees_and_nothing_is_stored() {
         &srv,
         &a,
         &bot_id,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     weak.wpost(&path, &json!({ "user": b.user_id, "text": "x" }))
@@ -835,9 +835,9 @@ async fn bobs_bot(srv: &TestServer, a: &Client, b: &Client) -> (String, Client) 
         srv,
         b,
         &id,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["commands"],
             &["subscriptions"],
         ]),
@@ -929,7 +929,7 @@ async fn an_admin_cannot_mint_tokens_or_subscriptions_for_another_persons_bot() 
 
     a.wpost(
         &format!("/bots/{id}/tokens"),
-        &json!({ "name": "x", "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
+        &json!({ "name": "x", "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
     )
     .await
     .expect(403);

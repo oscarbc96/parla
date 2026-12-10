@@ -1,7 +1,7 @@
 //! Personal access tokens (protocol 5.5): scopes, lifetimes and who may mint
 //! them.
 
-use crate::common;
+use test_support as common;
 
 use common::DAY;
 use common::accounts::PW;
@@ -21,7 +21,7 @@ async fn a_token_is_shown_once_and_listed_without_its_secret() {
     let r = a
         .post_json(
             "/v1/me/tokens",
-            &json!({ "name": "ci", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 3600 }),
+            &json!({ "name": "ci", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 3600 }),
         )
         .await;
     r.expect(201);
@@ -32,7 +32,7 @@ async fn a_token_is_shown_once_and_listed_without_its_secret() {
     assert_eq!(created["prefix"].as_str().unwrap(), &token[..14]);
     assert_eq!(
         created["scopes"],
-        ex(&crate::common::sc::of(&[crate::common::sc::READS]))
+        ex(&test_support::sc::of(&[test_support::sc::READS]))
     );
     assert!(created["expires"].as_u64().is_some());
     assert!(created["last_used"].is_null());
@@ -61,12 +61,7 @@ async fn a_token_is_shown_once_and_listed_without_its_secret() {
 async fn a_read_token_cannot_write_and_the_error_names_the_scope() {
     let srv = start().await;
     let a = srv.client("alice").await;
-    let (r, _) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (r, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let g = r.conversation("general").await;
     r.get(&r.wpath(&format!("/conversations/{}/messages", g.id)))
         .await
@@ -101,7 +96,7 @@ async fn write_files_and_admin_scopes_are_separate() {
     let (w, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let m = w.post(&g.id, "from a write token").await;
@@ -125,7 +120,7 @@ async fn write_files_and_admin_scopes_are_separate() {
     let (f, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::FILES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::FILES]),
     )
     .await;
     f.create_file_resp("a.txt", "text/plain", 3, None)
@@ -162,8 +157,8 @@ async fn admin_tokens_need_an_admin_and_the_organisation_policy() {
     let (t, body) = pat_client(&srv, &a, &["admin"]).await;
     assert_eq!(
         body["scopes"],
-        ex(&crate::common::sc::of(&[
-            crate::common::sc::READS,
+        ex(&test_support::sc::of(&[
+            test_support::sc::READS,
             &["admin"]
         ]))
     );
@@ -171,9 +166,9 @@ async fn admin_tokens_need_an_admin_and_the_organisation_policy() {
     // The role still limits an admin token: it is only as strong as its user.
     let (tb, _) = {
         let r = b
-            .make_pat(&crate::common::sc::of(&[
-                crate::common::sc::READS,
-                crate::common::sc::WRITES,
+            .make_pat(&test_support::sc::of(&[
+                test_support::sc::READS,
+                test_support::sc::WRITES,
             ]))
             .await;
         r.expect(201);
@@ -192,8 +187,8 @@ async fn bad_requests_and_a_token_cannot_make_tokens() {
     for body in [
         json!({ "name": "x", "scopes": [] }),
         json!({ "name": "x", "scopes": ["root"] }),
-        json!({ "name": "  ", "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
-        json!({ "name": "x", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 5 }),
+        json!({ "name": "  ", "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
+        json!({ "name": "x", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 5 }),
     ] {
         a.post_json("/v1/me/tokens", &body)
             .await
@@ -208,10 +203,10 @@ async fn bad_requests_and_a_token_cannot_make_tokens() {
     let (t, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
-    t.make_pat(&crate::common::sc::of(&[crate::common::sc::READS]))
+    t.make_pat(&test_support::sc::of(&[test_support::sc::READS]))
         .await
         .expect_error(403, ErrorCode::Forbidden);
     t.delete("/v1/me/tokens/pat_x")
@@ -227,7 +222,7 @@ async fn expiry_uses_the_clock() {
     let r = a
         .post_json(
             "/v1/me/tokens",
-            &json!({ "name": "short", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 3600 }),
+            &json!({ "name": "short", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 3600 }),
         )
         .await;
     r.expect(201);
@@ -246,12 +241,8 @@ async fn revoking_stops_the_token_and_closes_its_socket() {
     let srv = start().await;
     let a = srv.client("alice").await;
     let b = srv.client("bob").await;
-    let (t, created) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (t, created) =
+        pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let id = created["id"].as_str().unwrap().to_owned();
     let mut ev = t.live().await;
     // Another user's token is not found.
@@ -279,12 +270,8 @@ async fn last_used_is_written_at_most_once_an_hour() {
     let c = clock();
     let srv = start_clocked(c.clone(), |_| {}).await;
     let a = srv.client("alice").await;
-    let (t, created) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (t, created) =
+        pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let first = created["created"].as_u64().unwrap();
     let last = |a: &Client| {
         let a = a.clone();
@@ -306,12 +293,7 @@ async fn a_deactivated_user_loses_their_tokens() {
     let srv = start().await;
     let a = srv.client("alice").await;
     let b = srv.client("bob").await;
-    let (t, _) = pat_client(
-        &srv,
-        &b,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (t, _) = pat_client(&srv, &b, &test_support::sc::of(&[test_support::sc::READS])).await;
     a.patch_member(&uid(&srv, "bob"), &json!({ "deactivated": true }))
         .await
         .expect(200);
@@ -337,7 +319,7 @@ async fn a_write_token_does_not_reach_admin_only_actions() {
     let (w, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     // Delete, groups and webhooks are admin actions.
@@ -375,7 +357,7 @@ async fn a_write_token_does_not_reach_admin_only_actions() {
     let (cw, _) = pat_client(
         &srv,
         &c,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     cw.patch_json(
@@ -402,19 +384,19 @@ async fn with_a_session_lifetime_a_token_needs_an_expiry_within_it_and_a_fresh_p
         async move { b.post_json("/v1/me/tokens", &body).await }
     };
     // No expiry at all, or one beyond the lifetime: refused.
-    mint(json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "password": PW }))
+    mint(json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS]), "password": PW }))
         .await
         .expect_error(400, ErrorCode::InvalidRequest);
-    mint(json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 30 * DAY, "password": PW }))
+    mint(json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 30 * DAY, "password": PW }))
         .await
         .expect_error(400, ErrorCode::InvalidRequest);
     // Within the lifetime but without the password: refused.
-    let r = mint(json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 3600 })).await;
+    let r = mint(json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 3600 })).await;
     assert!(matches!(r.status, 400 | 403), "{}", r.status);
-    let r = mint(json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 3600, "password": "wrong wrong wrong" })).await;
+    let r = mint(json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 3600, "password": "wrong wrong wrong" })).await;
     assert_eq!(r.status, 403);
     // With both: minted, and it expires with the session's window.
-    mint(json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 3600, "password": PW }))
+    mint(json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 3600, "password": PW }))
         .await
         .expect(201);
 }
@@ -423,7 +405,7 @@ async fn with_a_session_lifetime_a_token_needs_an_expiry_within_it_and_a_fresh_p
 async fn without_a_session_lifetime_tokens_are_minted_as_before() {
     let srv = start().await;
     let a = srv.client("alice").await;
-    a.make_pat(&crate::common::sc::of(&[crate::common::sc::READS]))
+    a.make_pat(&test_support::sc::of(&[test_support::sc::READS]))
         .await
         .expect(201);
 }
@@ -446,7 +428,7 @@ async fn a_passwordless_account_can_mint_a_token_after_a_recent_sign_in() {
     sql(&*srv.storage())
         .delete_credentials(&bob, "password")
         .unwrap();
-    let body = json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 3600 });
+    let body = json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 3600 });
     // Just signed in: that is the proof.
     b.post_json("/v1/me/tokens", &body).await.expect(201);
     // Eleven minutes later the sign-in is no longer recent: sign in again.
@@ -457,7 +439,7 @@ async fn a_passwordless_account_can_mint_a_token_after_a_recent_sign_in() {
     // A password given anyway is not a way round it.
     b.post_json(
         "/v1/me/tokens",
-        &json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS]), "expires_in_s": 3600, "password": PW }),
+        &json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS]), "expires_in_s": 3600, "password": PW }),
     )
     .await
     .expect_error(403, ErrorCode::Forbidden);

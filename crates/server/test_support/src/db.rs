@@ -2,9 +2,7 @@
 //! the command line.
 
 use super::http::*;
-use parla_server::store::sql;
-use std::path::Path;
-use std::process::Command;
+use server_http::store::sql;
 
 pub fn sql_exec(srv: &TestServer, q: &str) {
     let db = rusqlite::Connection::open(srv.dir.path().join("org.db")).unwrap();
@@ -21,21 +19,6 @@ pub fn sql_one(srv: &TestServer, q: &str) -> String {
         })
     })
     .unwrap()
-}
-
-pub fn run_cli(data: &Path, args: &[&str]) -> (i32, String) {
-    let o = Command::new(env!("CARGO_BIN_EXE_parla-server"))
-        .env_clear()
-        .current_dir(data.parent().unwrap())
-        .env("PARLA_SERVER_DATA_DIR", data)
-        .env("PARLA_SERVER_PUBLIC_URL", "http://127.0.0.1:1")
-        .args(args)
-        .output()
-        .expect("run parla-server");
-    (
-        o.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&o.stderr).into_owned(),
-    )
 }
 
 pub fn sql_text(srv: &TestServer, q: &str) -> String {

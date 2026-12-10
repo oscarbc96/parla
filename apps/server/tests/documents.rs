@@ -3,7 +3,7 @@
 //! notifications of mentions and comments in documents (push, email digest and
 //! the activity view).
 
-use crate::common;
+use test_support as common;
 
 use common::adm::pat_client;
 use common::apps::{device, relay_key};
@@ -879,12 +879,7 @@ async fn listings_page_by_recent_update() {
 async fn tokens_without_write_scope_cannot_change_documents() {
     let srv = start().await;
     let a = srv.client("alice").await;
-    let (ro, _) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (ro, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     let id = create_id(&a, "Doc", "x").await;
     ro.wget(&format!("/documents/{id}")).await.expect(200);
     ro.wpost("/documents", &json!({ "title": "x" }))

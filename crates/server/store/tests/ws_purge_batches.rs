@@ -4,17 +4,17 @@
 //! between batches leaves the workspace marked deleted and the next run
 //! resumes where it stopped. Both back ends.
 
-use crate::common::pg;
+use test_support::pg;
 
 use std::path::Path;
 use std::sync::Arc;
 
-use parla_server::store::{
+use protocol::{ConversationKind, CreateConversation, PostMessage};
+use serde_json::{Value, json};
+use server_store::{
     GRACE_US, KIND_PURGE, ManualClock, NewUser, OpenOptions, PURGE_WORKSPACE_BATCH, SqlStorage,
     Storage, sql,
 };
-use protocol::{ConversationKind, CreateConversation, PostMessage};
-use serde_json::{Value, json};
 
 /// More rows than one batch, so the first run cannot finish the purge.
 const MANY: usize = PURGE_WORKSPACE_BATCH * 2 + 7;
@@ -93,7 +93,7 @@ impl Probe {
         Self::Lite(rusqlite::Connection::open(path).unwrap())
     }
 
-    fn pg(cfg: &parla_server::store::PostgresConfig) -> Self {
+    fn pg(cfg: &server_store::PostgresConfig) -> Self {
         Self::Pg(cfg.connect().unwrap())
     }
 

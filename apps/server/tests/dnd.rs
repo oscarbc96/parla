@@ -2,7 +2,7 @@
 //! `dnd_changed` event, and lookups of other people; VIPs and notify-anyway,
 //! which break through it.
 
-use crate::common;
+use test_support as common;
 
 use common::apps::relay_key;
 use common::auth::*;

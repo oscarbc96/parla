@@ -2,7 +2,7 @@
 //! setup token and throttle counters are rows there, so they survive a
 //! restart; their writes run off the async threads and fail closed.
 
-use crate::common;
+use test_support as common;
 
 use common::fx;
 use common::http::TestServer;
@@ -184,11 +184,11 @@ mod signin {
     use std::sync::{Arc, Mutex};
     use std::thread::ThreadId;
 
-    use crate::common;
     use common::auth::*;
     use parla_server::auth::passkey::{Challenges, Kind};
     use parla_server::auth::{Auth, AuthConfig, Denied};
     use parla_server::store::{Clock, ManualClock, OpenOptions, SqliteStorage, sql};
+    use test_support as common;
 
     /// The store's clock: notes the thread of every call (a write reads it).
     struct ThreadClock {

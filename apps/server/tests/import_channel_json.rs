@@ -1,7 +1,7 @@
 //! The channel-json import: a directory (or zip) of one folder per channel
 //! with one JSON file per day, plus `users.json` and `channels.json`.
 
-use crate::common;
+use test_support as common;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

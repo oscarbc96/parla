@@ -1,7 +1,7 @@
 //! Concurrent edits of documents (protocol 9.10.1): block operations that
 //! merge, through the HTTP API and the sockets only.
 
-use crate::common;
+use test_support as common;
 
 use std::time::Duration;
 

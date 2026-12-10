@@ -3,7 +3,7 @@
 //! content hits, the workspace switch and the client-supplied preview image;
 //! file titles and upload idempotency keys.
 
-use crate::common;
+use test_support as common;
 
 use common::DAY;
 use common::auth::*;
@@ -704,7 +704,7 @@ async fn a_preview_must_be_an_image_and_the_file_must_be_the_callers() {
         .expect_error(409, ErrorCode::Conflict);
     // A read-only token may not write.
     let ro =
-        e.a.make_pat(&crate::common::sc::of(&[crate::common::sc::READS]))
+        e.a.make_pat(&test_support::sc::of(&[test_support::sc::READS]))
             .await
             .expect(201)
             .json();

@@ -1,6 +1,6 @@
 //! Keyword notifications (P 9.8).
 
-use crate::common;
+use test_support as common;
 
 use common::convs_people::{events_of, quiet};
 use common::feat::{event_names, of_json};

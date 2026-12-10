@@ -1,6 +1,6 @@
 //! Forwarding messages (P 9.8): references resolved per viewer.
 
-use crate::common;
+use test_support as common;
 
 use common::convs_people::{events_of, has, quiet};
 use common::http::TestServer;

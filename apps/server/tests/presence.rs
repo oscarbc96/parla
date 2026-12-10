@@ -2,7 +2,7 @@
 //! pushed only to subscribers, with a 30 s debounce before away; going away
 //! after inactivity and `@here`.
 
-use crate::common;
+use test_support as common;
 
 use common::auth::*;
 use common::convs_people::{SEC, T0, clock, frames, presence, quiet};
@@ -339,10 +339,10 @@ mod presence {
     use std::sync::{Arc, Mutex, OnceLock};
     use std::time::Duration;
 
-    use crate::common;
     use parla_server::realtime::{SocketObserver, WsKey};
     use parla_server::services::people::PresenceObserver;
     use parla_server_ext::{BoxFuture, PresenceSink, PresenceSource};
+    use test_support as common;
 
     /// Records the transitions; on the first connect it starts a thread that
     /// closes the socket again and waits (briefly) for that to finish, as a

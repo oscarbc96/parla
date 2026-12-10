@@ -1,7 +1,7 @@
 //! Clips, snippets, public links, polls, lists, templates, call notes,
 //! bookmark folders and analytics (protocol 9.40).
 
-use crate::common;
+use test_support as common;
 
 use common::auth::*;
 use common::convs_people::{SEC, clock, events_of, has, quiet};

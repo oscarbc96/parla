@@ -1,6 +1,6 @@
 //! Threads (P§8.4): replies, counters, followers, thread read state, inbox.
 
-use crate::common;
+use test_support as common;
 
 use common::http::{TestServer, of_type};
 use parla_server::store::Storage;

@@ -1,6 +1,6 @@
 //! Mentions (P§8.7, §10.6): resolution from inlines, counts, `mentions_changed`.
 
-use crate::common;
+use test_support as common;
 
 use common::fx;
 use common::http::{

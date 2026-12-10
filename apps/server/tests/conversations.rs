@@ -5,7 +5,7 @@
 //! channel-wide mention limits. Black box: HTTP result, the events each user
 //! gets, and that others get nothing.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::pat_client;
 use common::auth::start;
@@ -856,7 +856,7 @@ async fn a_workspace_admin_outside_a_channel_removes_its_members() {
     let (narrow, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let r = narrow

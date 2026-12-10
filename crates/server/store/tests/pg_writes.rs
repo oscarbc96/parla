@@ -2,13 +2,13 @@
 //! the write lock keeps `seq` gapless and `ts` increasing however many pool
 //! connections write at once. One server process per database.
 
-use crate::common::pg;
+use test_support::pg;
 
 use std::sync::{Arc, Mutex};
 
-use parla_server::store::*;
 use pg::TempDb;
 use protocol::*;
+use server_store::*;
 
 fn node(db: &TempDb, clock: &Arc<ManualClock>, migrate: bool) -> Arc<SqlStorage> {
     Arc::new(

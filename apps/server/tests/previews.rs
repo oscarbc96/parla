@@ -4,7 +4,7 @@
 //! name and port (the operator's allow list), and the security tests assert the
 //! defaults refuse everything.
 
-use crate::common;
+use test_support as common;
 
 use common::apps::{count, got};
 use common::auth::{start, start_with};
@@ -964,10 +964,10 @@ async fn an_app_unfurls_links_on_approved_domains_and_the_card_replaces_the_serv
         &srv,
         &a,
         &bot_id,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
-            crate::common::sc::FILES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
+            test_support::sc::FILES,
         ]),
     )
     .await;

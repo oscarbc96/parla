@@ -273,7 +273,7 @@ pub async fn start_receiver_slow(
 }
 
 /// Server config that lets the preview and subscription fetcher reach `rx`.
-pub fn allow_receiver(rx: &Receiver) -> impl FnOnce(&mut parla_server::Config) + Send + 'static {
+pub fn allow_receiver(rx: &Receiver) -> impl FnOnce(&mut server_http::Config) + Send + 'static {
     let port = rx.port;
     move |c| {
         c.previews.allow_hosts = vec!["127.0.0.1".into()];
@@ -292,5 +292,5 @@ pub fn verify(secret: &str, hit: &Hit, now_s: u64) -> bool {
     ) else {
         return false;
     };
-    parla_server::automation::verify_signature(secret, ts, &hit.body, sig, now_s)
+    server_http::automation::verify_signature(secret, ts, &hit.body, sig, now_s)
 }

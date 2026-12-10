@@ -1,6 +1,6 @@
 //! Workspace and organisation settings (protocol 11).
 
-use crate::common;
+use test_support as common;
 
 use common::adm::pat_client;
 use common::auth::{GOOD_PASSWORD, give_password, sign_in, start};
@@ -285,12 +285,7 @@ async fn members_may_read_but_not_change() {
     assert_eq!(b.settings().await["name"], "Demo");
     // A read-only token cannot read admin settings changes either.
     let a = srv.client("alice").await;
-    let (r, _) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (r, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     r.get(&r.wpath("/settings")).await.expect(200);
     r.patch_settings(&json!({ "name": "x" }))
         .await

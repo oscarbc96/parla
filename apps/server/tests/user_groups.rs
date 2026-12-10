@@ -1,7 +1,7 @@
 //! User groups: details, default channels, disabling a group, posting
 //! rights through groups, and who may manage them.
 
-use crate::common;
+use test_support as common;
 
 use common::accounts::PW;
 use common::auth::*;

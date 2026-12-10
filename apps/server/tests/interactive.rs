@@ -2,7 +2,7 @@
 //! submissions, display blocks (sections, context, images), app block text with
 //! inlines and mentions, and message selects whose options come from the app.
 
-use crate::common;
+use test_support as common;
 
 use common::apps::{hook_path, start_images};
 use common::auth::{clock, start, start_clocked, start_with};
@@ -1464,7 +1464,7 @@ async fn full_bot_named(admin: &Client, conv: &str) -> (String, Client) {
     let r = admin
         .wpost(
             &format!("/bots/{id}/tokens"),
-            &json!({ "name": "t", "scopes": crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES, &["subscriptions"]]) }),
+            &json!({ "name": "t", "scopes": test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES, &["subscriptions"]]) }),
         )
         .await;
     r.expect(201);

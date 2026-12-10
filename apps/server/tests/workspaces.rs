@@ -1,13 +1,13 @@
 //! Several workspaces in one organisation, joining by invite, leaving,
 //! isolation between them, and deleting, restoring and purging a workspace.
 
-use crate::common;
+use test_support as common;
 
+use crate::support::run_cli;
 use common::DAY;
 use common::auth::{GOOD_PASSWORD, clock, give_password, start, start_clocked};
 use common::auto::full_bot;
 use common::convs_people::{SEC, T0, has};
-use common::db::run_cli;
 use common::http::{Client, TestServer};
 use common::waits::sleep_ms;
 use futures_util::{SinkExt, StreamExt};

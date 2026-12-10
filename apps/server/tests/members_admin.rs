@@ -1,7 +1,7 @@
 //! Member management, guest expiry, removal, the overview, the pending
 //! invites and the member list as CSV.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::*;
 use common::auth::*;
@@ -401,12 +401,7 @@ async fn an_admin_exports_the_member_list_as_csv_safe_from_formulas() {
         .get(&a.wpath("/admin/members.csv"))
         .await
         .expect_error(403, ErrorCode::Forbidden);
-    let (narrow, _) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (narrow, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     narrow
         .get(&a.wpath("/admin/members.csv"))
         .await
@@ -536,12 +531,7 @@ async fn an_expired_guest_is_refused_at_once_without_an_admin_call() {
     )
     .await
     .expect(200);
-    let (pat, _) = pat_client(
-        &srv,
-        &g,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (pat, _) = pat_client(&srv, &g, &test_support::sc::of(&[test_support::sc::READS])).await;
     let mut sock = pat.live().await;
     pat.get("/v1/session").await.expect(200);
     srv.advance(&c, 7200);

@@ -1,6 +1,6 @@
 //! Permalinks (P 3 and 9.8), and the links of documents and lists.
 
-use crate::common;
+use test_support as common;
 
 use common::auth::start;
 use common::blocks::s;

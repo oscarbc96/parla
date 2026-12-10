@@ -2,13 +2,13 @@
 //! per workspace, person fields, the events of a profile change, and values
 //! across export, import and removal.
 
-use crate::common;
+use test_support as common;
 
+use crate::support::run_cli;
 use common::accounts::labs_with_member;
 use common::adm::pat_client;
 use common::auth::start;
 use common::auto::*;
-use common::db::run_cli;
 use common::http::{Client, TestServer};
 use protocol::ErrorCode;
 use serde_json::{Value, json};
@@ -573,31 +573,26 @@ async fn a_profile_write_needs_a_write_scope() {
     let a = srv.client("alice").await;
     let body = json!({"title": "Lead"});
     // Personal tokens.
-    let (read, _) = pat_client(
-        &srv,
-        &a,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
-    )
-    .await;
+    let (read, _) = pat_client(&srv, &a, &test_support::sc::of(&[test_support::sc::READS])).await;
     read.patch_json("/v1/me/profile", &body).await.expect(403);
     let (files, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::FILES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::FILES]),
     )
     .await;
     files.patch_json("/v1/me/profile", &body).await.expect(403);
     let (write, _) = pat_client(
         &srv,
         &a,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     write.patch_json("/v1/me/profile", &body).await.expect(200);
     // Bot tokens.
     let bot = make_bot(&a, "reader").await;
     for scopes in [
-        &crate::common::sc::of(&[crate::common::sc::READS])[..],
+        &test_support::sc::of(&[test_support::sc::READS])[..],
         &["commands"][..],
         &["subscriptions"][..],
     ] {

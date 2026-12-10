@@ -2,7 +2,7 @@
 //! registrations, holding a push while the desktop is active, and the pushes of
 //! reminders, saved items, lists and calls.
 
-use crate::common;
+use test_support as common;
 
 use common::adm::{pat_client, uid};
 use common::apps::device;
@@ -1132,7 +1132,7 @@ async fn ending_all_access_deletes_push_registrations_of_tokens() {
     let (pat, _) = pat_client(
         &srv,
         &b,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     pat.post_json("/v1/me/push-devices", &device(&"t".repeat(24)))
@@ -1346,7 +1346,7 @@ async fn only_session_devices_record_activity() {
     let (pat, body) = pat_client(
         &r.srv,
         &r.alice,
-        &crate::common::sc::of(&[crate::common::sc::READS]),
+        &test_support::sc::of(&[test_support::sc::READS]),
     )
     .await;
     let pat_id = body["id"].as_str().unwrap().to_owned();

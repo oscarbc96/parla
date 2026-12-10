@@ -1,6 +1,6 @@
 //! Starred conversations, sidebar sections and preferences (P 9.7).
 
-use crate::common;
+use test_support as common;
 
 use common::convs_people::{events_of, quiet};
 use common::feat::{event_names, of_json};

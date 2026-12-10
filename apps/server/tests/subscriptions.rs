@@ -2,7 +2,7 @@
 //! deliveries, secrets, and the events of conversations, members, links and
 //! uninstalls.
 
-use crate::common;
+use test_support as common;
 
 use common::apps::{CB, Flow, add_member, channel, count, got};
 use common::auth::*;
@@ -462,7 +462,7 @@ async fn management_needs_the_scope_and_the_owning_bot() {
         &srv,
         &a,
         &id,
-        &crate::common::sc::of(&[crate::common::sc::READS, crate::common::sc::WRITES]),
+        &test_support::sc::of(&[test_support::sc::READS, test_support::sc::WRITES]),
     )
     .await;
     let r = subscribe(&plain, &rx.url("/x"), &["message_posted"]).await;
@@ -702,10 +702,10 @@ async fn app_events_cover_workspace_removal_and_edits_that_add_files_or_links() 
         &srv,
         &a,
         &bot_id,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
-            crate::common::sc::FILES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
+            test_support::sc::FILES,
             &["subscriptions"],
         ]),
     )
@@ -940,10 +940,10 @@ async fn an_app_outside_a_private_conversation_hears_nothing_of_it() {
         &srv,
         &a,
         &bot_id,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
-            crate::common::sc::FILES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
+            test_support::sc::FILES,
             &["subscriptions"],
         ]),
     )
@@ -1025,10 +1025,10 @@ async fn mentions_and_files_in_a_conversation_the_app_is_in_are_delivered() {
         &srv,
         &a,
         &bot_id,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
-            crate::common::sc::FILES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
+            test_support::sc::FILES,
             &["subscriptions"],
         ]),
     )
@@ -1075,7 +1075,7 @@ async fn event_types_need_the_scope_of_what_they_show() {
         &srv,
         &a,
         &id,
-        &crate::common::sc::of(&[crate::common::sc::READS, &["subscriptions"]]),
+        &test_support::sc::of(&[test_support::sc::READS, &["subscriptions"]]),
     )
     .await;
     let body = |e: &str| json!({ "url": rx.url("/in"), "events": [e] });
@@ -1099,10 +1099,10 @@ async fn event_types_need_the_scope_of_what_they_show() {
         &srv,
         &a,
         &id,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
-            crate::common::sc::FILES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
+            test_support::sc::FILES,
             &["subscriptions"],
         ]),
     )
@@ -1142,7 +1142,7 @@ async fn revoking_a_token_and_opening_the_home_view_are_delivered() {
     let extra = a
         .wpost(
             &format!("/bots/{bot_id}/tokens"),
-            &json!({ "name": "spare", "scopes": crate::common::sc::of(&[crate::common::sc::READS]) }),
+            &json!({ "name": "spare", "scopes": test_support::sc::of(&[test_support::sc::READS]) }),
         )
         .await
         .expect(201)
@@ -1233,9 +1233,9 @@ async fn uninstalling_an_app_tells_its_subscription_before_it_is_removed() {
     let a = srv.client("alice").await;
     let app = install_app(
         &srv,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["subscriptions"],
         ]),
     )
@@ -1624,9 +1624,9 @@ async fn an_uninstalled_app_gets_only_the_uninstall_notice() {
     let g = a.conversation("general").await;
     let app = install_app_for_test(
         &srv,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["subscriptions"],
         ]),
     )
@@ -1739,9 +1739,9 @@ async fn removing_and_re_adding_a_link_does_not_announce_it_again() {
         &srv,
         &a,
         &bot_id,
-        &crate::common::sc::of(&[
-            crate::common::sc::READS,
-            crate::common::sc::WRITES,
+        &test_support::sc::of(&[
+            test_support::sc::READS,
+            test_support::sc::WRITES,
             &["subscriptions"],
         ]),
     )

@@ -1,6 +1,6 @@
 //! Invite requests (protocol 9.60.4).
 
-use crate::common;
+use test_support as common;
 
 use common::convs_people::{events_of, quiet};
 use common::feat::of_json;

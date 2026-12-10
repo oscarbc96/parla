@@ -1,7 +1,7 @@
 //! The server-rendered pages: headers, cookies, no script, and the
 //! rule that no secret reaches the log.
 
-use crate::common;
+use test_support as common;
 
 use std::sync::{Arc, Mutex};
 
