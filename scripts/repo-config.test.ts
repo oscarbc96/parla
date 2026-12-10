@@ -258,13 +258,22 @@ describe("cache quota: no entry nobody restores", () => {
     expect(mise.with.cache).toBe(false);
   });
 
-  test("Windows and the server job build without debug info, so their Cargo entries stay small", () => {
-    expect(action.inputs["debug-info"].default).toBe("line-tables-only");
+  test("every job builds without debug info: it was most of the server entry (1226 to 491 MB) and the quota is full", () => {
+    expect(action.inputs["debug-info"].default).toBe("0");
     const settings = action.runs.steps.find((s: any) => s.name === "Cargo settings");
-    expect(settings.env.DEBUG_INFO).toBe("${{ runner.os == 'Windows' && '0' || inputs.debug-info }}");
+    expect(settings.env.DEBUG_INFO).toBe("${{ inputs.debug-info }}");
     expect(settings.run).toContain('CARGO_PROFILE_DEV_DEBUG=$DEBUG_INFO');
     expect(settings.run).toContain('CARGO_PROFILE_TEST_DEBUG=$DEBUG_INFO');
-    expect(wfSetup("server.yml", "server")["debug-info"]).toBe("0");
+    expect(wfSetup("server.yml", "server")["debug-info"]).toBeUndefined();
+  });
+
+  test("release-build.yml never saves a mise cache: the package and publish jobs saved 712 MB entries on main", () => {
+    const steps = Object.values((Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any).jobs).flatMap(
+      (j: any) => j.steps ?? [],
+    ) as any[];
+    const mises = steps.filter((s) => (s.uses ?? "").startsWith("jdx/mise-action"));
+    expect(mises.length).toBeGreaterThan(0);
+    for (const s of mises) expect(s.with.cache, s.name).toBe(false);
   });
 
   test("the server job skips the root workspace Cargo cache: it builds only apps/server, whose own entry stays", () => {
