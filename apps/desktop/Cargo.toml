@@ -120,13 +120,18 @@ wasmparser = "0.254"
 # install tests); the host's tests use this exact version.
 wasm-encoder = "0.254"
 # gpui-fast uses resvg 0.46.0, so this 0.48.1 builds a second copy; renders the app icons (mise run assets:icons).
-resvg = { version = "0.48.1", default-features = false }
+resvg = { version = "0.50.0", default-features = false }
 tray-icon = "0.28"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 # The menu-bar icon. Not on Linux: there it needs GTK 3 and a GTK main loop.
 tray-icon = { version = "0.28", default-features = false }
 png = "0.18"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# parla.exe embeds its own manifest (windows/parla.manifest.xml); gpui-fast must
+# not add a second one.
+gpui = { workspace = true, features = ["windows-manifest-provided-by-host"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The tray icon as a StatusNotifierItem over D-Bus, in pure Rust. `async-io`

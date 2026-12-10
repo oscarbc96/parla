@@ -213,6 +213,49 @@ fn a_deleted_message_leaves_the_viewer_and_the_last_one_closes_it(cx: &mut TestA
 }
 
 #[gpui::test]
+fn two_opens_in_one_turn_make_one_viewer_and_close_cancels_a_pending_open(cx: &mut TestAppContext) {
+    use components::media::ImageCache;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let gallery = || {
+        Gallery::new(
+            vec![ViewerItem {
+                file: image("A"),
+                message: msg("C1", "1000.000001", "").id,
+                sender: "Bob".into(),
+            }],
+            0,
+        )
+    };
+    let fetcher: Arc<dyn MediaFetcher> = Arc::new(Pending);
+    let d = dir.path().to_path_buf();
+    cx.update(|cx| cx.set_global(ImageCache::new(fetcher, d, 1 << 20)));
+    cx.update(|cx| {
+        for _ in 0..2 {
+            parla::media_viewer::open(gallery(), Rc::new(Host::default()), cx);
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1, "one viewer for two same-turn opens");
+    cx.update(parla::media_viewer::close);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 0);
+    cx.update(|cx| {
+        parla::media_viewer::open(gallery(), Rc::new(Host::default()), cx);
+        parla::media_viewer::close(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.windows().len(),
+        0,
+        "closed while opening leaves no viewer"
+    );
+}
+
+#[gpui::test]
 fn reopening_from_another_workspace_swaps_its_images_and_host_and_close_shuts_it(
     cx: &mut TestAppContext,
 ) {

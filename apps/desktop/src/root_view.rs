@@ -540,6 +540,8 @@ pub struct RootView {
     sign_in: Option<(Entity<SignInScreen>, Subscription)>,
     /// Sign-in in its own window (add a workspace, sign in again).
     sign_in_window: Option<SignInWindowState>,
+    /// The sign-in window was asked for and is still opening.
+    sign_in_window_opening: bool,
     /// First-run screens around the main window's sign-in: Welcome, the
     /// provider picker and the first-sync progress.
     onboarding: Option<(Entity<Onboarding>, Subscription)>,
@@ -666,6 +668,7 @@ impl RootView {
             account: None,
             sign_in: None,
             sign_in_window: None,
+            sign_in_window_opening: false,
             onboarding: None,
             first_sync: Vec::new(),
             first_sync_failed: Vec::new(),
@@ -786,10 +789,23 @@ impl RootView {
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
         };
-        if crate::plugin_window::pop_out(view, &session, cx).is_none() {
+        let this = cx.weak_entity();
+        let shown = view.clone();
+        match crate::plugin_window::pop_out(view, &session, cx, move |opened, cx| {
             // No window: the panel stays where it is.
-            return;
+            if opened.is_some() {
+                let _ = this.update(cx, |this, cx| this.finish_pop_out_plugin(&shown, cx));
+            }
+        }) {
+            // The window shows up in a later turn; `finish_pop_out_plugin` follows.
+            crate::plugin_window::PopOut::Opening => {}
+            crate::plugin_window::PopOut::Existing(_) => self.finish_pop_out_plugin(view, cx),
+            crate::plugin_window::PopOut::Nothing => {}
         }
+    }
+
+    /// The panel of `view` has its window: the right column lets it go.
+    fn finish_pop_out_plugin(&mut self, view: &client_plugin_view::ViewId, cx: &mut Context<Self>) {
         if let Some(ready) = self.ready.as_mut()
             && matches!(&ready.right, Some(RightPanel::Plugin(p)) if p.panel.read(cx).view_id() == view)
         {
@@ -1720,6 +1736,9 @@ impl RootView {
                 .update(cx, |_, window, _| window.activate_window());
             return;
         }
+        if self.sign_in_window_opening {
+            return;
+        }
         let Some(signin) = self.registry.sign_in() else {
             return;
         };
@@ -1734,19 +1753,40 @@ impl RootView {
                 capabilities: s.provider_capabilities(),
             })
             .collect();
-        let Some(handle) = crate::sign_in_window::open(cx, welcome, |_window, cx| {
-            let screen = cx.new(|cx| SignInScreen::new(signin, cx));
-            let ob = welcome.then(|| {
-                let ob = cx
-                    .new(|cx| Onboarding::new(providers, screen.clone(), cx).for_added_workspace());
-                if let Some(store) = cx.try_global::<SettingsStore>() {
-                    let locale = store.current().locale.clone();
-                    ob.update(cx, |o, cx| o.set_language(locale, cx));
-                }
-                ob
-            });
-            (screen, ob)
-        }) else {
+        self.sign_in_window_opening = true;
+        let this = cx.weak_entity();
+        crate::sign_in_window::open(
+            cx,
+            welcome,
+            move |_window, cx| {
+                let screen = cx.new(|cx| SignInScreen::new(signin, cx));
+                let ob = welcome.then(|| {
+                    let ob = cx.new(|cx| {
+                        Onboarding::new(providers, screen.clone(), cx).for_added_workspace()
+                    });
+                    if let Some(store) = cx.try_global::<SettingsStore>() {
+                        let locale = store.current().locale.clone();
+                        ob.update(cx, |o, cx| o.set_language(locale, cx));
+                    }
+                    ob
+                });
+                (screen, ob)
+            },
+            move |handle, cx| {
+                let _ = this.update(cx, |this, cx| this.sign_in_window_opened(handle, cx));
+            },
+        );
+    }
+
+    /// The sign-in window opened (`None`: it could not): keeps its state and
+    /// follows its screen.
+    fn sign_in_window_opened(
+        &mut self,
+        handle: Option<gpui::WindowHandle<crate::sign_in_window::SignInWindow>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.sign_in_window_opening = false;
+        let Some(handle) = handle else {
             return;
         };
         let Ok(view) = handle.entity(cx) else {

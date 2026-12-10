@@ -121,23 +121,46 @@ impl AuditNames for AppNames {
     }
 }
 
-/// The open audit log window, if any.
+/// A request waiting for the audit window to open.
+type AuditWaiter = Box<dyn FnOnce(AnyWindowHandle, &mut App)>;
+
+/// The open audit log window, if any, and whether one is still opening.
 #[derive(Default)]
-struct AuditWindow(Option<AnyWindowHandle>);
+struct AuditWindow {
+    window: Option<AnyWindowHandle>,
+    opening: components::open_window::Opening,
+    /// What requests made while it opens want done with the window.
+    waiting: Vec<AuditWaiter>,
+}
 
 impl Global for AuditWindow {}
 
-/// Opens the audit log window, or brings the open one forward.
-pub fn open_audit_log(cx: &mut App) -> Option<AnyWindowHandle> {
+/// Opens the audit log window, or brings the open one forward. `then` gets
+/// the window: at once for an open one, else when the new one exists (not
+/// at all when the app is locked or the window could not open).
+pub fn open_audit_log(cx: &mut App, then: impl FnOnce(AnyWindowHandle, &mut App) + 'static) {
     if crate::idle_lock::is_locked(cx) {
-        return None;
+        return;
     }
-    if let Some(h) = cx.default_global::<AuditWindow>().0
+    if let Some(h) = cx.default_global::<AuditWindow>().window
         && h.update(cx, |_, w, _| w.activate_window()).is_ok()
     {
         crate::tray::bring_to_front(cx);
-        return Some(h);
+        then(h, cx);
+        return;
     }
+    if cx.default_global::<AuditWindow>().opening.busy() {
+        // Opening already: the second request joins it.
+        cx.default_global::<AuditWindow>()
+            .waiting
+            .push(Box::new(then));
+        return;
+    }
+    let id = {
+        let w = cx.default_global::<AuditWindow>();
+        w.waiting.push(Box::new(then));
+        w.opening.begin()
+    };
     let store = McpHost::audit_store(cx);
     let bounds = Bounds::centered(
         None,
@@ -147,21 +170,39 @@ pub fn open_audit_log(cx: &mut App) -> Option<AnyWindowHandle> {
         ),
         cx,
     );
-    let opened = cx
-        .open_window(crate::window_options::audit_log(bounds), |_window, cx| {
-            cx.new(|cx| AuditLogView::new(store, Rc::new(AppNames), cx))
-        })
-        .ok()?;
-    let h: AnyWindowHandle = opened.into();
-    cx.default_global::<AuditWindow>().0 = Some(h);
-    crate::tray::bring_to_front(cx);
-    Some(h)
+    components::open_window::open_then(
+        cx,
+        crate::window_options::audit_log(bounds),
+        |_window, cx| cx.new(|cx| AuditLogView::new(store, Rc::new(AppNames), cx)),
+        move |opened, cx| {
+            let w = cx.default_global::<AuditWindow>();
+            let wanted = w.opening.finish(id);
+            let waiting = std::mem::take(&mut w.waiting);
+            let Some(opened) = opened else {
+                return;
+            };
+            if !wanted || crate::idle_lock::is_locked(cx) {
+                // Closed, or the app locked, while it opened.
+                let _ = opened.update(cx, |_, window, _| window.remove_window());
+                return;
+            }
+            let h: AnyWindowHandle = opened.into();
+            cx.default_global::<AuditWindow>().window = Some(h);
+            crate::tray::bring_to_front(cx);
+            for then in waiting {
+                then(h, cx);
+            }
+        },
+    );
 }
 
 /// Closes the audit log window if it is open (the idle lock).
 pub fn close_audit_log(cx: &mut App) {
-    if let Some(h) = cx.try_global::<AuditWindow>().and_then(|w| w.0) {
+    let w = cx.default_global::<AuditWindow>();
+    w.opening.cancel();
+    w.waiting.clear();
+    if let Some(h) = cx.try_global::<AuditWindow>().and_then(|w| w.window) {
         let _ = h.update(cx, |_, window, _| window.remove_window());
-        cx.default_global::<AuditWindow>().0 = None;
+        cx.default_global::<AuditWindow>().window = None;
     }
 }

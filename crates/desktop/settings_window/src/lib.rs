@@ -3687,6 +3687,12 @@ struct OpenWindow(WindowHandle<SettingsView>);
 
 impl Global for OpenWindow {}
 
+/// The Settings window was asked for and is still opening: another request
+/// meanwhile opens no second window.
+struct OpeningWindow;
+
+impl Global for OpeningWindow {}
+
 /// Opens the Settings window on `settings_file`, or focuses the one already open.
 pub fn open_at(cx: &mut App, settings_file: PathBuf, version: &str) {
     open_window(cx, settings_file, version, None);
@@ -3720,13 +3726,25 @@ fn open_window(cx: &mut App, settings_file: PathBuf, version: &str, page: Option
         cx,
     );
     let version = version.to_string();
-    if let Ok(handle) = cx.open_window(window_options::settings(bounds), move |_, cx| {
-        cx.new(|_| match page {
-            Some(page) => view_on(settings_file, version, page),
-            None => view(settings_file, version),
-        })
-    }) {
-        cx.set_global(OpenWindow(handle));
-        cx.activate(true);
+    if cx.has_global::<OpeningWindow>() {
+        return;
     }
+    cx.set_global(OpeningWindow);
+    components::open_window::open_then(
+        cx,
+        window_options::settings(bounds),
+        move |_, cx| {
+            cx.new(|_| match page {
+                Some(page) => view_on(settings_file, version, page),
+                None => view(settings_file, version),
+            })
+        },
+        |opened, cx| {
+            cx.remove_global::<OpeningWindow>();
+            if let Some(handle) = opened {
+                cx.set_global(OpenWindow(handle));
+                cx.activate(true);
+            }
+        },
+    );
 }

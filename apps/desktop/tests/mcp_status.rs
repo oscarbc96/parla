@@ -55,16 +55,54 @@ async fn status_counts_connected_clients(cx: &mut TestAppContext) {
 async fn open_audit_log_reuses_one_window(cx: &mut TestAppContext) {
     let m = start(cx, &settings_json(true, ""));
     let _ = &m;
-    let first = cx
-        .update(parla::mcp_status::open_audit_log)
-        .expect("window");
+    // The window opens in a later turn; the callback gets it.
+    let got: std::rc::Rc<std::cell::RefCell<Vec<gpui::AnyWindowHandle>>> = Default::default();
+    let sink = got.clone();
+    cx.update(|cx| {
+        parla::mcp_status::open_audit_log(cx, move |w, _| sink.borrow_mut().push(w));
+    });
     settle(cx);
-    let second = cx
-        .update(parla::mcp_status::open_audit_log)
-        .expect("window");
+    let sink = got.clone();
+    cx.update(|cx| {
+        parla::mcp_status::open_audit_log(cx, move |w, _| sink.borrow_mut().push(w));
+    });
+    let (first, second) = {
+        let got = got.borrow();
+        assert_eq!(got.len(), 2, "each request gets the window");
+        (got[0], got[1])
+    };
     assert_eq!(first.window_id(), second.window_id());
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     assert!(first.downcast::<AuditLogView>().is_some());
+}
+
+#[gpui::test]
+async fn two_audit_opens_in_one_turn_make_one_window_and_close_cancels(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    let _ = &m;
+    let got: std::rc::Rc<std::cell::RefCell<Vec<gpui::AnyWindowHandle>>> = Default::default();
+    cx.update(|cx| {
+        for _ in 0..2 {
+            let sink = got.clone();
+            parla::mcp_status::open_audit_log(cx, move |w, _| sink.borrow_mut().push(w));
+        }
+    });
+    settle(cx);
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    assert_eq!(got.borrow().len(), 2, "both requests get the one window");
+    cx.update(parla::mcp_status::close_audit_log);
+    settle(cx);
+    assert_eq!(cx.update(|cx| cx.windows().len()), 0);
+    cx.update(|cx| {
+        parla::mcp_status::open_audit_log(cx, |_, _| {});
+        parla::mcp_status::close_audit_log(cx);
+    });
+    settle(cx);
+    assert_eq!(
+        cx.update(|cx| cx.windows().len()),
+        0,
+        "cancelled while opening"
+    );
 }
 
 #[gpui::test]
@@ -72,8 +110,7 @@ async fn the_idle_lock_closes_the_audit_log(cx: &mut TestAppContext) {
     let m = start(cx, &settings_json(true, ""));
     settle(cx);
     let _ = &m;
-    cx.update(parla::mcp_status::open_audit_log)
-        .expect("window");
+    cx.update(|cx| parla::mcp_status::open_audit_log(cx, |_, _| {}));
     settle(cx);
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     cx.update(parla::mcp_status::close_audit_log);

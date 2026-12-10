@@ -291,6 +291,7 @@ fn the_window_is_single_instance(cx: &mut TestAppContext) {
         parla::settings_window::open_at(cx, path.clone(), "1.2.3");
         parla::settings_window::open_at(cx, path, "1.2.3");
     });
+    cx.run_until_parked();
     let n = cx.update(|cx| cx.windows().len());
     assert_eq!(n, 1, "the second open focuses the first window");
 }

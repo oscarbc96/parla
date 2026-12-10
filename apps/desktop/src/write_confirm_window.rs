@@ -36,9 +36,16 @@ struct Active {
     /// The plugin that asked, when a plugin did.
     plugin: Option<std::sync::Arc<str>>,
     live: Option<write_confirm::Liveness>,
-    window: AnyWindowHandle,
+    /// `None` while the window is still opening.
+    window: Option<AnyWindowHandle>,
     tx: oneshot::Sender<Confirmation>,
     _subs: Vec<Subscription>,
+}
+
+fn close_window(window: Option<AnyWindowHandle>, cx: &mut App) {
+    if let Some(window) = window {
+        let _ = window.update(cx, |_, window, _| window.remove_window());
+    }
 }
 
 /// The prompts: the one on screen and those waiting behind it.
@@ -60,7 +67,7 @@ impl ConfirmQueue {
     /// The open prompt window (tests).
     pub fn window(cx: &App) -> Option<AnyWindowHandle> {
         cx.try_global::<ConfirmQueue>()
-            .and_then(|q| q.active.as_ref().map(|a| a.window))
+            .and_then(|q| q.active.as_ref().and_then(|a| a.window))
     }
 }
 
@@ -188,7 +195,18 @@ fn open(cx: &mut App, p: Pending) {
         ),
         cx,
     );
-    let opened = cx.open_window(
+    // The prompt is the active one from now on (a withdrawal or decline finds
+    // it), though its window opens in a later turn.
+    cx.global_mut::<ConfirmQueue>().active = Some(Active {
+        id,
+        plugin,
+        live,
+        window: None,
+        tx,
+        _subs: Vec::new(),
+    });
+    components::open_window::open_then(
+        cx,
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(
@@ -204,11 +222,27 @@ fn open(cx: &mut App, p: Pending) {
             ..Default::default()
         },
         |_window, cx| cx.new(|cx| ConfirmWriteView::new(req, cx)),
+        move |opened, cx| prompt_opened(cx, id, opened),
     );
-    let Ok(handle) = opened else {
-        let _ = tx.send(Confirmation::Declined);
+}
+
+/// The window of prompt `id` exists (`None`: it could not open, so the
+/// request is declined).
+fn prompt_opened(cx: &mut App, id: u64, opened: Option<gpui::WindowHandle<ConfirmWriteView>>) {
+    let waiting = cx
+        .try_global::<ConfirmQueue>()
+        .is_some_and(|q| q.active.as_ref().is_some_and(|a| a.id == id));
+    let Some(handle) = opened else {
+        if waiting {
+            finish(cx, id, Confirmation::Declined);
+        }
         return;
     };
+    if !waiting {
+        // Answered while it opened (withdrawn, declined, locked): no prompt.
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        return;
+    }
     let view = handle.entity(cx).ok();
     let mut subs = Vec::new();
     if let Some(view) = view {
@@ -231,14 +265,10 @@ fn open(cx: &mut App, p: Pending) {
             finish(cx, id, Confirmation::Declined);
         }));
     }
-    cx.global_mut::<ConfirmQueue>().active = Some(Active {
-        id,
-        plugin,
-        live,
-        window: handle.into(),
-        tx,
-        _subs: subs,
-    });
+    if let Some(a) = cx.global_mut::<ConfirmQueue>().active.as_mut() {
+        a.window = Some(handle.into());
+        a._subs = subs;
+    }
     crate::tray::bring_to_front(cx);
 }
 
@@ -259,7 +289,7 @@ fn finish(cx: &mut App, id: u64, answer: Confirmation) {
             other => other,
         };
         let _ = a.tx.send(answer);
-        let _ = a.window.update(cx, |_, window, _| window.remove_window());
+        close_window(a.window, cx);
         drop(a._subs);
     } else if let Some(i) = q.pending.iter().position(|p| p.id == id) {
         let p = q.pending.remove(i).expect("found");
@@ -281,7 +311,7 @@ pub fn decline_all(cx: &mut App) {
     }
     if let Some(a) = active {
         let _ = a.tx.send(Confirmation::Declined);
-        let _ = a.window.update(cx, |_, window, _| window.remove_window());
+        close_window(a.window, cx);
         drop(a._subs);
     }
 }
@@ -314,7 +344,7 @@ pub fn decline_plugin(id: &str, cx: &mut App) {
     {
         let a = q.active.take().expect("checked");
         let _ = a.tx.send(Confirmation::Declined);
-        let _ = a.window.update(cx, |_, window, _| window.remove_window());
+        close_window(a.window, cx);
         drop(a._subs);
     }
     pump(cx);

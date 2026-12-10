@@ -4,6 +4,8 @@
 //! `windows.restore` every main window is saved (`window_state`) and the next
 //! launch reopens them all.
 
+use std::{cell::RefCell, rc::Rc};
+
 use gpui::{App, AppContext as _, Bounds, Pixels, WindowHandle, point, size};
 use settings::WorkspaceKey;
 use themes::metrics as m;
@@ -11,14 +13,30 @@ use themes::metrics as m;
 use crate::root_view::RootView;
 use crate::workspaces::WorkspacesHandle;
 
+/// Workspaces whose main window is still opening (a window opens one turn
+/// after the request): a second request for the same one does not open
+/// another.
+#[derive(Default)]
+struct OpeningMains(Vec<Option<WorkspaceKey>>);
+
+impl gpui::Global for OpeningMains {}
+
+/// Whether a main window on `workspace` is already on its way.
+fn is_opening(workspace: &Option<WorkspaceKey>, cx: &App) -> bool {
+    cx.try_global::<OpeningMains>()
+        .is_some_and(|o| o.0.contains(workspace))
+}
+
 /// How far a new main window sits from the one in front, down and right.
 const CASCADE: Pixels = m::SPACE_9;
 
 /// Opens a main window on `workspace`; `None` (New Window) picks the first
 /// workspace no window shows, else the active one. A workspace another main
 /// window shows already brings that window forward instead.
-pub fn open_new(workspace: Option<WorkspaceKey>, cx: &mut App) -> Option<WindowHandle<RootView>> {
-    let w = cx.try_global::<WorkspacesHandle>()?.0.clone();
+pub fn open_new(workspace: Option<WorkspaceKey>, cx: &mut App) {
+    let Some(w) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) else {
+        return;
+    };
     let (ws, open) = {
         let r = w.read(cx);
         let ws = workspace
@@ -31,12 +49,13 @@ pub fn open_new(workspace: Option<WorkspaceKey>, cx: &mut App) -> Option<WindowH
     if let Some(h) = open {
         let _ = h.update(cx, |_, window, _| window.activate_window());
         cx.activate(true);
-        return h.downcast::<RootView>();
+        return;
+    }
+    if is_opening(&ws, cx) {
+        return;
     }
     let bounds = cascade(cx);
-    let opened = open_main(bounds, None, ws, cx)?;
-    cx.activate(true);
-    Some(opened)
+    open_main(bounds, None, ws, cx, |_, cx| cx.activate(true));
 }
 
 /// The window in front's bounds moved down and right, else the default size
@@ -86,18 +105,28 @@ fn restores(cx: &App) -> bool {
 
 /// Opens a main window on `workspace` (the active one when `None`) at
 /// `bounds` on `display`; saved for the next launch with `windows.restore`.
+/// `then` gets the window once it exists (`None`: it could not open). `false`
+/// (and `then` never runs) when there are no workspaces to show.
 fn open_main(
     bounds: Bounds<Pixels>,
     display: Option<gpui::DisplayId>,
     workspace: Option<WorkspaceKey>,
     cx: &mut App,
-) -> Option<WindowHandle<RootView>> {
-    let w = cx.try_global::<WorkspacesHandle>()?.0.clone();
+    then: impl FnOnce(Option<WindowHandle<RootView>>, &mut App) + 'static,
+) -> bool {
+    let Some(w) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) else {
+        return false;
+    };
     let registry = w.read(cx).registry().clone();
     let track = restores(cx).then(|| state_path(cx));
-    cx.open_window(
+    cx.default_global::<OpeningMains>()
+        .0
+        .push(workspace.clone());
+    let opening_key = workspace.clone();
+    components::open_window::open_then(
+        cx,
         crate::window_options::main_on(bounds, display),
-        |window, cx| {
+        move |window, cx| {
             cx.new(|cx| {
                 let view = RootView::with_workspaces_on(&registry, w, workspace, window, cx);
                 if let Some(path) = track {
@@ -106,9 +135,18 @@ fn open_main(
                 view
             })
         },
-    )
-    .inspect_err(|e| crate::log::error(&format!("failed to open window: {e}")))
-    .ok()
+        move |opened, cx| {
+            let o = cx.default_global::<OpeningMains>();
+            if let Some(i) = o.0.iter().position(|k| *k == opening_key) {
+                o.0.remove(i);
+            }
+            if opened.is_none() {
+                crate::log::error("failed to open window");
+            }
+            then(opened, cx);
+        },
+    );
+    true
 }
 
 /// The saved main windows to reopen, front first: those of removed
@@ -144,8 +182,13 @@ fn reopenable(
 /// saved one (only the one in front when `all` is false) on its workspace,
 /// size, position and display, back to front so the front one ends in front;
 /// otherwise, or with none saved, one window at the default size, centred.
-/// Returns the window in front.
-pub fn open_saved(all: bool, cx: &mut App) -> Option<WindowHandle<RootView>> {
+/// `then` gets the window in front once every window exists (`None` when none
+/// opened).
+pub fn open_saved(
+    all: bool,
+    cx: &mut App,
+    then: impl FnOnce(Option<WindowHandle<RootView>>, &mut App) + 'static,
+) {
     use crate::window_state as ws;
     let saved = if restores(cx) {
         ws::load_mains(&state_path(cx))
@@ -176,25 +219,55 @@ pub fn open_saved(all: bool, cx: &mut App) -> Option<WindowHandle<RootView>> {
         size(m::LAYOUT_WINDOW_WIDTH, m::LAYOUT_WINDOW_HEIGHT),
         cx,
     );
-    if saved.is_empty() {
-        let opened = open_main(default, None, None, cx)?;
-        cx.activate(true);
-        return Some(opened);
+    let plan: Vec<(
+        Bounds<Pixels>,
+        Option<gpui::DisplayId>,
+        Option<WorkspaceKey>,
+    )> = if saved.is_empty() {
+        vec![(default, None, None)]
+    } else {
+        saved
+            .into_iter()
+            .rev()
+            .map(|s| {
+                let placed = ws::restore_display(s.window.display.as_deref(), &displays, primary)
+                    .and_then(|(i, d)| {
+                        let b = ws::clamp_to_display(s.window.bounds, d.visible, min)?;
+                        Some((b, platform_displays[i].id()))
+                    });
+                match placed {
+                    Some((b, id)) => (b, Some(id), s.workspace),
+                    None => (default, None, s.workspace),
+                }
+            })
+            .collect()
+    };
+    // Back to front: the last window that opens is the one in front.
+    let state = Rc::new(RefCell::new((plan.len(), None, Some(then))));
+    for (bounds, display, workspace) in plan {
+        let slot = state.clone();
+        let started = open_main(bounds, display, workspace, cx, move |opened, cx| {
+            let mut st = slot.borrow_mut();
+            st.0 -= 1;
+            if opened.is_some() {
+                st.1 = opened;
+            }
+            if st.0 > 0 {
+                return;
+            }
+            let (front, then) = (st.1, st.2.take());
+            drop(st);
+            cx.activate(true);
+            if let Some(then) = then {
+                then(front, cx);
+            }
+        });
+        if !started {
+            // No workspaces to show: nothing opens.
+            if let Some(then) = state.borrow_mut().2.take() {
+                then(None, cx);
+            }
+            return;
+        }
     }
-    let mut front = None;
-    for s in saved.into_iter().rev() {
-        let placed = ws::restore_display(s.window.display.as_deref(), &displays, primary).and_then(
-            |(i, d)| {
-                let b = ws::clamp_to_display(s.window.bounds, d.visible, min)?;
-                Some((b, platform_displays[i].id()))
-            },
-        );
-        let (bounds, display) = match placed {
-            Some((b, id)) => (b, Some(id)),
-            None => (default, None),
-        };
-        front = open_main(bounds, display, s.workspace, cx).or(front);
-    }
-    cx.activate(true);
-    front
 }

@@ -317,61 +317,59 @@ mod probe {
             }
 
             let bounds = Bounds::centered(None, size(px(1100.0), px(800.0)), cx);
-            let window = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        ..Default::default()
-                    },
-                    |window, cx| {
-                        let url = Arc::new(Mutex::new(String::new()));
-                        let url2 = url.clone();
-                        let mut b = WebViewBuilder::new()
-                            .with_url(
-                                std::env::var("PROBE_URL").unwrap_or_else(|_| SIGNIN.to_string()),
-                            )
-                            .with_user_agent(
-                                std::env::var("PROBE_UA").unwrap_or_else(|_| SAFARI_UA.to_string()),
-                            )
-                            .with_navigation_handler(move |u| {
-                                *url2.lock().unwrap() = u;
-                                true
-                            })
-                            .with_on_page_load_handler(|ev, u| {
-                                let host = u.split('/').nth(2).unwrap_or("").to_string();
-                                let ev = match ev {
-                                    wry::PageLoadEvent::Started => "started",
-                                    wry::PageLoadEvent::Finished => "finished",
-                                };
-                                println!("page load {ev}: host={host}");
-                            });
-                        match std::env::var("PROBE_STORE").as_deref() {
-                            Ok("named") => {
-                                use wry::WebViewBuilderExtDarwin;
-                                b = b.with_data_store_identifier(*b"parla-login-prob");
-                            }
-                            Ok("default") => {}
-                            _ => b = b.with_incognito(true),
-                        }
-                        let wv = b
-                            .with_bounds(Rect {
-                                position: LogicalPosition::new(0.0, 0.0).into(),
-                                size: LogicalSize::new(1100.0, 800.0).into(),
-                            })
-                            .build_as_child(window)
-                            .expect("build_as_child");
-                        println!("webview attached; RSS: {} KiB", rss_kib());
-                        cx.new(|_| Probe {
-                            webview: Some(Arc::new(SendPtr(wv))),
-                            session: Arc::default(),
-                            url,
+            let window = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                |window, cx| {
+                    let url = Arc::new(Mutex::new(String::new()));
+                    let url2 = url.clone();
+                    let mut b = WebViewBuilder::new()
+                        .with_url(std::env::var("PROBE_URL").unwrap_or_else(|_| SIGNIN.to_string()))
+                        .with_user_agent(
+                            std::env::var("PROBE_UA").unwrap_or_else(|_| SAFARI_UA.to_string()),
+                        )
+                        .with_navigation_handler(move |u| {
+                            *url2.lock().unwrap() = u;
+                            true
                         })
-                    },
-                )
-                .expect("open window");
-            let probe: Entity<Probe> = window.entity(cx).expect("entity");
+                        .with_on_page_load_handler(|ev, u| {
+                            let host = u.split('/').nth(2).unwrap_or("").to_string();
+                            let ev = match ev {
+                                wry::PageLoadEvent::Started => "started",
+                                wry::PageLoadEvent::Finished => "finished",
+                            };
+                            println!("page load {ev}: host={host}");
+                        });
+                    match std::env::var("PROBE_STORE").as_deref() {
+                        Ok("named") => {
+                            use wry::WebViewBuilderExtDarwin;
+                            b = b.with_data_store_identifier(*b"parla-login-prob");
+                        }
+                        Ok("default") => {}
+                        _ => b = b.with_incognito(true),
+                    }
+                    let wv = b
+                        .with_bounds(Rect {
+                            position: LogicalPosition::new(0.0, 0.0).into(),
+                            size: LogicalSize::new(1100.0, 800.0).into(),
+                        })
+                        .build_as_child(window)
+                        .expect("build_as_child");
+                    println!("webview attached; RSS: {} KiB", rss_kib());
+                    cx.new(|_| Probe {
+                        webview: Some(Arc::new(SendPtr(wv))),
+                        session: Arc::default(),
+                        url,
+                    })
+                },
+            );
             cx.activate(true);
             cx.spawn(async move |cx| {
+                // The window opens in a later turn.
+                let window = window.await.expect("open window");
+                let probe: Entity<Probe> = cx.update(|cx| window.entity(cx).expect("entity"));
                 while let Some(cmd) = rx.next().await {
                     let probe = probe.clone();
                     let quit = cx.update(|cx| {

@@ -29,6 +29,11 @@ struct Entry {
 #[derive(Default, Clone)]
 pub struct PopoutRegistry {
     entries: Vec<Entry>,
+    /// Targets whose window was asked for and is still opening, with the id of
+    /// the request: closing them (workspace removal, delete-all) drops the
+    /// entry, and the window that appears later is removed.
+    opening: Vec<(PopOutTarget, u64)>,
+    next_open: u64,
     pending: Option<Vec<SavedWindow>>,
     quitting: bool,
     suppress_persist: bool,
@@ -756,7 +761,9 @@ fn workspace_session(cx: &App, ws: &WorkspaceKey) -> Option<Entity<WorkspaceSess
     cx.try_global::<WorkspacesHandle>()?.0.read(cx).session(ws)
 }
 
-pub fn open(target: PopOutTarget, cx: &mut App) -> Option<WindowHandle<PopoutView>> {
+/// Opens the pop-out of `target`, or brings the open one forward. A new window
+/// appears in a later turn; [`find`] then returns it.
+pub fn open(target: PopOutTarget, cx: &mut App) {
     ensure_registry(cx);
     if let Some(handle) = registry(cx).and_then(|r| {
         r.entries
@@ -766,18 +773,21 @@ pub fn open(target: PopOutTarget, cx: &mut App) -> Option<WindowHandle<PopoutVie
     }) {
         let _ = handle.update(cx, |_, window, _| window.activate_window());
         cx.activate(true);
-        return Some(handle);
+        return;
     }
-    open_inner(target, None, cx)
+    open_inner(target, None, cx);
 }
 
-fn open_inner(
-    target: PopOutTarget,
-    bounds: Option<Bounds<gpui::Pixels>>,
-    cx: &mut App,
-) -> Option<WindowHandle<PopoutView>> {
+/// Starts opening the window of `target`; `false` when its workspace has no
+/// session (nothing opens). One still opening counts as started.
+fn open_inner(target: PopOutTarget, bounds: Option<Bounds<gpui::Pixels>>, cx: &mut App) -> bool {
     let ws = target.workspace().clone();
-    let session = workspace_session(cx, &ws)?;
+    let Some(session) = workspace_session(cx, &ws) else {
+        return false;
+    };
+    if registry(cx).is_some_and(|r| r.opening.iter().any(|(t, _)| t == &target)) {
+        return true;
+    }
     let bounds = bounds.unwrap_or_else(|| {
         Bounds::centered(
             None,
@@ -791,24 +801,56 @@ fn open_inner(
     let t = target.clone();
     let wsk = ws.clone();
     let sess = session.clone();
-    let opened = cx
-        .open_window(
-            crate::window_options::popout(bounds, matches!(target, PopOutTarget::Thread { .. })),
-            move |window, cx| {
-                // Its images load through its own workspace, not the active
-                // one: bound before the first draw.
-                if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
-                    let id = window.window_handle().window_id();
-                    wh.update(cx, |w, cx| w.bind_media_window(&wsk, id, cx));
+    let request = {
+        let reg = registry_mut(cx);
+        reg.next_open += 1;
+        reg.opening.push((target.clone(), reg.next_open));
+        reg.next_open
+    };
+    let done = target.clone();
+    components::open_window::open_then(
+        cx,
+        crate::window_options::popout(bounds, matches!(target, PopOutTarget::Thread { .. })),
+        move |window, cx| {
+            // Its images load through its own workspace, not the active
+            // one: bound before the first draw.
+            if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
+                let id = window.window_handle().window_id();
+                wh.update(cx, |w, cx| w.bind_media_window(&wsk, id, cx));
+            }
+            let view = build_view(t.clone(), wsk.clone(), sess.clone(), window, cx);
+            let title = view.read(cx).title(cx);
+            window.set_window_title(&title);
+            view
+        },
+        move |opened, cx| {
+            let wanted = cx.has_global::<PopoutRegistry>() && {
+                let reg = registry_mut(cx);
+                let before = reg.opening.len();
+                reg.opening.retain(|(_, id)| *id != request);
+                reg.opening.len() != before
+            };
+            if let Some(opened) = opened {
+                if !wanted {
+                    // Closed (its workspace went away) while it opened.
+                    let _ = opened.update(cx, |_, window, _| window.remove_window());
+                    return;
                 }
-                let view = build_view(t.clone(), wsk.clone(), sess.clone(), window, cx);
-                let title = view.read(cx).title(cx);
-                window.set_window_title(&title);
-                view
-            },
-        )
-        .ok()?;
+                popout_opened(done, ws, opened, cx);
+            }
+        },
+    );
+    true
+}
 
+/// The window of `target` exists: it joins the registry and its close is
+/// tracked.
+fn popout_opened(
+    target: PopOutTarget,
+    ws: WorkspaceKey,
+    opened: WindowHandle<PopoutView>,
+    cx: &mut App,
+) {
     registry_mut(cx).entries.push(Entry {
         target: target.clone(),
         handle: opened,
@@ -821,8 +863,8 @@ fn open_inner(
 
     // Track close via view release.
     if let Ok(entity) = opened.entity(cx) {
-        let target_for_close = target.clone();
-        let ws_for_close = ws.clone();
+        let target_for_close = target;
+        let ws_for_close = ws;
         cx.observe_release(&entity, move |view, cx| {
             if let Some(task) = save_draft(view, true, cx) {
                 task.detach();
@@ -854,7 +896,6 @@ fn open_inner(
         })
         .detach();
     }
-    Some(opened)
 }
 
 /// Saves the composer text of a pop-out as its draft (blank deletes); the task
@@ -1114,7 +1155,7 @@ pub fn restore_pending(cx: &mut App) -> usize {
             remaining.push(w);
             continue;
         }
-        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, cx).is_some() {
+        if find(&w.target, cx).is_some() || open_inner(w.target, w.bounds, cx) {
             opened += 1;
         }
     }
@@ -1180,11 +1221,7 @@ pub fn composers_for(
         .collect()
 }
 
-pub fn open_conversation(
-    ws: WorkspaceKey,
-    id: ConversationId,
-    cx: &mut App,
-) -> Option<WindowHandle<PopoutView>> {
+pub fn open_conversation(ws: WorkspaceKey, id: ConversationId, cx: &mut App) {
     open(PopOutTarget::conversation(ws, id), cx)
 }
 
@@ -1193,7 +1230,7 @@ pub fn open_thread(
     conversation: ConversationId,
     root: domain::MessageTs,
     cx: &mut App,
-) -> Option<WindowHandle<PopoutView>> {
+) {
     open(PopOutTarget::thread(ws, conversation, root), cx)
 }
 
@@ -1212,7 +1249,9 @@ pub fn close_workspace(ws: &WorkspaceKey, cx: &mut App) {
             keep.push(e);
         }
     }
-    cx.global_mut::<PopoutRegistry>().entries = keep;
+    let reg = cx.global_mut::<PopoutRegistry>();
+    reg.entries = keep;
+    reg.opening.retain(|(t, _)| t.workspace() != ws);
     if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
         wh.update(cx, |w, _| w.clear_popout_count(ws));
     }
@@ -1230,6 +1269,7 @@ pub fn close_all(cx: &mut App, persist: bool) {
     }
     let entries = std::mem::take(&mut cx.global_mut::<PopoutRegistry>().entries);
     let reg = cx.global_mut::<PopoutRegistry>();
+    reg.opening.clear();
     reg.pending = None;
     if !persist {
         reg.suppress_persist = true;

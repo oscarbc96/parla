@@ -1480,6 +1480,26 @@ async fn share_screen_opens_the_picker_with_the_sources(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+async fn ending_the_call_while_the_video_window_opens_leaves_no_window(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    let before = cx.windows().len();
+    let handle = cx.update(|cx| cx.global::<CallManagerHandle>().0.clone());
+    cx.update(|cx| {
+        CallManager::toggle_screen(cx);
+        handle.update(cx, |m, _| m.shutdown());
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.windows().len(),
+        before,
+        "the late video window is removed"
+    );
+}
+
+#[gpui::test]
 async fn choosing_a_window_shares_that_window(cx: &mut TestAppContext) {
     use components::{SharePickerEvent as P, ShareSource, ShareTab};
     let (r, e) = video_setup(cx);

@@ -275,3 +275,18 @@ pub fn memory_session(
     cx.run_until_parked();
     session
 }
+
+/// The pop-out window opened last. A pop-out opens in a later turn, so this
+/// settles first; it panics when none is open.
+pub fn last_popout(
+    cx: &mut gpui::VisualTestContext,
+) -> gpui::WindowHandle<parla::popout::PopoutView> {
+    settle(cx);
+    cx.update(|_, cx| {
+        cx.windows()
+            .into_iter()
+            .rev()
+            .find_map(|w| w.downcast::<parla::popout::PopoutView>())
+    })
+    .expect("a pop-out window is open")
+}

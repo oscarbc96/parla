@@ -366,6 +366,7 @@ async fn signing_in_again_over_an_unreadable_store_paints_the_rebuild_banner(
     cx.run_until_parked();
     assert_painted(cx, "expiry-banner");
     view.update_in(cx, |v, window, cx| v.sign_in_again(window, cx));
+    cx.run_until_parked();
     let screen = view.read_with(cx, |v, _| v.sign_in_screen().unwrap().clone());
     screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
     cx.executor().allow_parking();

@@ -262,6 +262,27 @@ fn a_tool_call_runs_the_real_read_tool_and_the_answer_cites_its_message(cx: &mut
 }
 
 #[gpui::test]
+fn two_opens_in_one_turn_make_one_window_and_close_cancels_a_pending_open(cx: &mut TestAppContext) {
+    let mut ask = open(cx, ON);
+    let base = ask.vcx.update(|_, cx| cx.windows().len());
+    ask.vcx.update(|_, cx| {
+        parla::ask::open(cx);
+        parla::ask::open(cx);
+    });
+    ask.vcx.run_until_parked();
+    assert_eq!(ask.vcx.update(|_, cx| cx.windows().len()), base + 1);
+    ask.vcx.update(|_, cx| parla::ask::close(cx));
+    ask.vcx.run_until_parked();
+    assert_eq!(ask.vcx.update(|_, cx| cx.windows().len()), base);
+    ask.vcx.update(|_, cx| {
+        parla::ask::open(cx);
+        parla::ask::close(cx);
+    });
+    ask.vcx.run_until_parked();
+    assert_eq!(ask.vcx.update(|_, cx| cx.windows().len()), base);
+}
+
+#[gpui::test]
 fn a_follow_up_sends_the_earlier_exchange(cx: &mut TestAppContext) {
     let mut a = open(cx, ON);
     a.script

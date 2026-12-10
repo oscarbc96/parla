@@ -175,9 +175,11 @@ mod restore_all {
 
     /// What the app does at start: opens the saved main windows.
     fn start(cx: &mut TestAppContext) -> Option<WindowHandle<RootView>> {
-        let front = cx.update(|cx| parla::main_window::open_saved(true, cx));
+        let front = std::rc::Rc::new(std::cell::Cell::new(None));
+        let sink = front.clone();
+        cx.update(|cx| parla::main_window::open_saved(true, cx, move |w, _| sink.set(w)));
         settle(cx);
-        front
+        front.get()
     }
 
     /// The main windows, front first, with the workspace each shows.
@@ -209,6 +211,19 @@ mod restore_all {
                 display: None,
             },
         }
+    }
+
+    #[gpui::test]
+    async fn two_new_windows_for_one_workspace_in_one_turn_open_one(cx: &mut TestAppContext) {
+        let e = env(cx, "{}");
+        let w = launch(cx, &e, "{}");
+        start(cx).expect("a first launch opens one window");
+        cx.update(|cx| {
+            parla::main_window::open_new(Some(key("w2")), cx);
+            parla::main_window::open_new(Some(key("w2")), cx);
+        });
+        settle(cx);
+        assert_eq!(mains(cx, &w).len(), 2, "the first plus one for w2");
     }
 
     #[gpui::test]

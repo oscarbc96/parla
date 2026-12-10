@@ -30,12 +30,12 @@ license = "MPL-2.0"
 # Shared, reference-counted request bodies (no second copy of an upload).
 bytes = "1"
 log = "0.4"
-gpui = { package = "gpui-fast", version = "=0.1.19", default-features = false, features = ["font-kit"] }
-gpui_platform = { package = "gpui-fast-platform", version = "=0.1.19", default-features = false, features = ["font-kit"] }
+gpui = { package = "gpui-fast", version = "=0.1.22", default-features = false, features = ["font-kit"] }
+gpui_platform = { package = "gpui-fast-platform", version = "=0.1.22", default-features = false, features = ["font-kit"] }
 # GPUI Base foundations (gpui-kit), exact pin like GPUI itself. `gpui-fast` makes its
 # primitives use our GPUI tree; its optional heavy parts (decimal, inspector,
 # test-support) stay off.
-gpui_base = { package = "gpui-base", version = "=0.11.0", default-features = false, features = [
+gpui_base = { package = "gpui-base", version = "=0.13.0", default-features = false, features = [
   "gpui-fast",
 ] }
 serde_json_lenient = "0.2"
@@ -134,7 +134,7 @@ governor = { version = "0.10.4", default-features = false, features = [
   "dashmap",
 ] }
 
-# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.19 under
+# GPUI Fast and its web platform are vendored unmodified from crates.io 0.1.22 under
 # third_party/gpui (see its README); the `=` pins above still hold. Patches go in
 # third_party/gpui/patches.
 [patch.crates-io]

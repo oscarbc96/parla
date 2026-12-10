@@ -434,6 +434,9 @@ pub struct CallManager {
     /// The call window that shows a native call's video.
     video_window: Option<WindowHandle<crate::call_window::CallWindow>>,
     video_window_open: bool,
+    /// Bumped by every close: a window that finishes opening after its close
+    /// (and maybe a reopen) is removed, not adopted.
+    video_epoch: u32,
     /// The call window floats above other apps (the header's Keep on top);
     /// kept for the app session.
     keep_on_top: bool,
@@ -441,6 +444,7 @@ pub struct CallManager {
     /// call window are never open together.
     mini_window: Option<WindowHandle<crate::call_mini_window::CallMiniWindow>>,
     mini_window_open: bool,
+    mini_epoch: u32,
     /// Takes the window level requests instead of the platform (tests).
     level_hook: Option<LevelHook>,
     _sub: Subscription,
@@ -519,9 +523,11 @@ impl CallManager {
                 then: None,
                 video_window: None,
                 video_window_open: false,
+                video_epoch: 0,
                 keep_on_top: false,
                 mini_window: None,
                 mini_window_open: false,
+                mini_epoch: 0,
                 level_hook: None,
                 _sub: sub,
             }
@@ -1911,6 +1917,9 @@ impl CallManager {
             }
             self.video_window = None;
             self.video_window_open = false;
+        } else if self.video_window_open {
+            // Already opening: a second request would orphan a window.
+            return;
         }
         let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
             return;
@@ -1927,15 +1936,41 @@ impl CallManager {
         // Set before the window builds its views: they sync once the manager
         // notifies them, and a failed open puts it back.
         self.video_window_open = true;
-        let opened = cx.open_window(crate::window_options::call(bounds), move |window, cx| {
-            window.set_window_title(&title);
-            crate::call_window::CallWindow::new(cx)
-        });
-        let Ok(handle) = opened else {
-            self.video_window_open = false;
+        let epoch = self.video_epoch;
+        let this = cx.weak_entity();
+        components::open_window::open_then(
+            cx,
+            crate::window_options::call(bounds),
+            move |window, cx| {
+                window.set_window_title(&title);
+                crate::call_window::CallWindow::new(cx)
+            },
+            move |opened, cx| {
+                let _ = this.update(cx, |m, cx| m.video_window_opened(opened, epoch, cx));
+            },
+        );
+    }
+
+    /// The call window exists (`None`: it could not open).
+    fn video_window_opened(
+        &mut self,
+        opened: Option<gpui::WindowHandle<crate::call_window::CallWindow>>,
+        epoch: u32,
+        cx: &mut Context<Self>,
+    ) {
+        let current = epoch == self.video_epoch;
+        let Some(handle) = opened else {
+            if current {
+                self.video_window_open = false;
+            }
             crate::log::warn("call window could not open");
             return;
         };
+        if !current || !self.video_window_open {
+            // Closed while it opened.
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            return;
+        }
         self.video_window = Some(handle);
         if self.keep_on_top {
             self.set_level(handle.into(), true, cx);
@@ -1957,10 +1992,11 @@ impl CallManager {
     /// own update, where removing it now fails and would leave a blank window
     /// behind with its handle already cleared.
     fn close_video_window(&mut self, cx: &mut Context<Self>) {
-        if self.video_window.is_none() {
+        if self.video_window.is_none() && !self.video_window_open {
             return;
         }
         self.video_window_open = false;
+        self.video_epoch = self.video_epoch.wrapping_add(1);
         cx.defer(|cx| {
             let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
                 return;
@@ -2001,6 +2037,9 @@ impl CallManager {
             }
             self.mini_window = None;
             self.mini_window_open = false;
+        } else if self.mini_window_open {
+            // Already opening: a second request would orphan a window.
+            return;
         }
         let Some(n) = self.native.as_ref() else {
             return;
@@ -2027,19 +2066,42 @@ impl CallManager {
         self.close_video_window(cx);
         // Set before the window builds its views, like the call window.
         self.mini_window_open = true;
-        let opened = cx.open_window(
+        let epoch = self.mini_epoch;
+        let this = cx.weak_entity();
+        components::open_window::open_then(
+            cx,
             crate::window_options::call_mini(bounds),
             move |window, cx| {
                 window.set_window_title(&title);
                 crate::call_mini_window::CallMiniWindow::new(cx)
             },
+            move |opened, cx| {
+                let _ = this.update(cx, |m, cx| m.mini_window_opened(opened, epoch, cx));
+            },
         );
-        let Ok(handle) = opened else {
-            self.mini_window_open = false;
+    }
+
+    /// The mini window exists (`None`: it could not open).
+    fn mini_window_opened(
+        &mut self,
+        opened: Option<gpui::WindowHandle<crate::call_mini_window::CallMiniWindow>>,
+        epoch: u32,
+        cx: &mut Context<Self>,
+    ) {
+        let current = epoch == self.mini_epoch;
+        let Some(handle) = opened else {
+            if current {
+                self.mini_window_open = false;
+            }
             crate::log::warn("mini call window could not open");
             cx.notify();
             return;
         };
+        if !current || !self.mini_window_open {
+            // Closed while it opened.
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            return;
+        }
         self.mini_window = Some(handle);
         self.set_level(handle.into(), true, cx);
         if let Ok(view) = handle.entity(cx) {
@@ -2057,9 +2119,16 @@ impl CallManager {
     /// press that closes it may run inside the mini window's own update).
     fn close_mini_window(&mut self, cx: &mut Context<Self>) {
         let Some(h) = self.mini_window.take() else {
+            // Still opening: the window closes when it appears.
+            if self.mini_window_open {
+                self.mini_window_open = false;
+                self.mini_epoch = self.mini_epoch.wrapping_add(1);
+                cx.notify();
+            }
             return;
         };
         self.mini_window_open = false;
+        self.mini_epoch = self.mini_epoch.wrapping_add(1);
         cx.defer(move |cx| {
             let _ = h.update(cx, |_, window, _| window.remove_window());
         });

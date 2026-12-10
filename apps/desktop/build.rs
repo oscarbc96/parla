@@ -31,6 +31,7 @@ fn main() {
 /// version resource wants four numbers; a pre-release suffix is dropped.
 fn embed_windows_resources() {
     println!("cargo:rerun-if-changed=windows/parla.rc");
+    println!("cargo:rerun-if-changed=windows/parla.manifest.xml");
     println!("cargo:rerun-if-changed=../../assets/icons/app/icon.ico");
     let version = std::env::var("CARGO_PKG_VERSION").expect("package version");
     let number = |key: &str| {

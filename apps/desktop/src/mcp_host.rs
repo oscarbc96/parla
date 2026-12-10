@@ -98,15 +98,15 @@ impl McpHost {
         });
         cx.on_action(|_: &crate::actions::RebuildAuditLog, cx| Self::rebuild_audit(cx));
         cx.on_action(|_: &crate::actions::OpenAuditLog, cx| {
-            crate::mcp_status::open_audit_log(cx);
+            crate::mcp_status::open_audit_log(cx, |_, _| {});
         });
         // Reached only when no audit log window has the focus: open it first.
         cx.on_action(|_: &components::ClearAuditLog, cx| {
-            if let Some(w) = crate::mcp_status::open_audit_log(cx)
-                && let Some(w) = w.downcast::<components::AuditLogView>()
-            {
-                let _ = w.update(cx, |v, _, cx| v.request_clear(cx));
-            }
+            crate::mcp_status::open_audit_log(cx, |w, cx| {
+                if let Some(w) = w.downcast::<components::AuditLogView>() {
+                    let _ = w.update(cx, |v, _, cx| v.request_clear(cx));
+                }
+            });
         });
         Self::sync(cx);
     }

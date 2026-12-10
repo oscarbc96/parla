@@ -566,12 +566,16 @@ pub fn open(cx: &mut App, catalogs: Vec<&'static i18n::Catalog>) {
         ),
         cx,
     );
-    cx.open_window(crate::window_options::about(bounds), |_window, cx| {
-        cx.new(|cx| {
-            let mut v = view(catalogs, env!("CARGO_PKG_VERSION"));
-            v.watch_updates(cx);
-            v
-        })
-    })
-    .ok();
+    components::open_window::open_then(
+        cx,
+        crate::window_options::about(bounds),
+        |_window, cx| {
+            cx.new(|cx| {
+                let mut v = view(catalogs, env!("CARGO_PKG_VERSION"));
+                v.watch_updates(cx);
+                v
+            })
+        },
+        |_, _| {},
+    );
 }

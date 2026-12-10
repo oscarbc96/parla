@@ -1246,6 +1246,16 @@ struct OpenViewer(
 
 impl Global for OpenViewer {}
 
+/// A viewer window was asked for and is still opening: another request
+/// meanwhile opens no second window.
+#[derive(Default)]
+struct OpeningViewer(
+    components::open_window::Opening,
+    Option<settings::WorkspaceKey>,
+);
+
+impl Global for OpeningViewer {}
+
 /// The viewer window, when one is open.
 pub fn open_window(cx: &App) -> Option<WindowHandle<MediaViewer>> {
     cx.try_global::<OpenViewer>().and_then(|o| o.0)
@@ -1253,6 +1263,8 @@ pub fn open_window(cx: &App) -> Option<WindowHandle<MediaViewer>> {
 
 /// Closes the viewer (workspace switch, sign-out, workspace removal).
 pub fn close(cx: &mut App) {
+    // A window still opening is not wanted either: it is removed when it appears.
+    cx.default_global::<OpeningViewer>().0.cancel();
     if let Some(h) = cx.try_global::<OpenViewer>().and_then(|o| o.0) {
         let _ = h.update(cx, |_, window, _| window.remove_window());
         cx.set_global(OpenViewer(None, None));
@@ -1262,6 +1274,10 @@ pub fn close(cx: &mut App) {
 /// Closes the viewer when it shows files of `ws` (or of an unknown
 /// workspace): the main window that showed `ws` switched to another one.
 pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
+    let opening = cx.default_global::<OpeningViewer>();
+    if opening.0.busy() && opening.1.as_ref().is_none_or(|k| k == ws) {
+        opening.0.cancel();
+    }
     let shown = cx.try_global::<OpenViewer>().and_then(|o| o.1.clone());
     if shown.is_none_or(|k| &k == ws) {
         close(cx);
@@ -1272,18 +1288,21 @@ pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
 /// Images load through the [`components::media::ImageCache`] of the host's
 /// workspace (its fetcher and disk cache); without one nothing opens.
 pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
-    show(gallery, host, cx);
+    show(gallery, host, cx, |_, _| {});
 }
 
-/// [`open`], returning the viewer window it shows (`None` when nothing
-/// opened: an empty gallery, or no image cache for the host's workspace).
+/// [`open`], calling `then` with the viewer window that shows `gallery`: at
+/// once for a viewer already open, else when the new window exists. `false`
+/// when nothing will open (an empty gallery, no image cache for the host's
+/// workspace, or a viewer window still opening); `then` is not called then.
 fn show(
     gallery: Gallery,
     host: Rc<dyn ViewerHost>,
     cx: &mut App,
-) -> Option<WindowHandle<MediaViewer>> {
-    if gallery.is_empty() {
-        return None;
+    then: impl FnOnce(WindowHandle<MediaViewer>, &mut App) + 'static,
+) -> bool {
+    if gallery.is_empty() || cx.default_global::<OpeningViewer>().0.busy() {
+        return false;
     }
     let ws = host.workspace(cx);
     let images = |cx: &App| {
@@ -1293,7 +1312,9 @@ fn show(
         }
         .map(|c| ViewerCache::with_budget(c.fetcher(), c.disk_dir().to_path_buf(), c.disk_budget()))
     };
-    let first = images(cx)?;
+    let Some(first) = images(cx) else {
+        return false;
+    };
     if let Some(h) = open_window(cx) {
         let (g, host2) = (gallery.clone(), host.clone());
         let mut fresh = Some(first);
@@ -1310,12 +1331,17 @@ fn show(
             if let Some(o) = cx.try_global::<OpenViewer>().map(|o| o.0) {
                 cx.set_global(OpenViewer(o, ws.clone()));
             }
-            return Some(h);
+            then(h, cx);
+            return true;
         }
-        let again = images(cx)?;
-        return open_new(gallery, again, host, cx);
+        let Some(again) = images(cx) else {
+            return false;
+        };
+        open_new(gallery, again, host, cx, then);
+        return true;
     }
-    open_new(gallery, first, host, cx)
+    open_new(gallery, first, host, cx, then);
+    true
 }
 
 /// Opens the viewer on the video clip of `gallery` (Open in viewer or Full
@@ -1330,24 +1356,30 @@ pub fn open_clip(
     factory: PlayerFactory,
     cx: &mut App,
 ) -> Result<(), Box<ClipHandoff>> {
-    let Some(h) = show(gallery, host, cx) else {
-        return Err(Box::new(clip));
-    };
-    let mut clip = Some(clip);
-    let mut factory = Some(factory);
-    let shown = h.update(cx, |v, window, cx| {
-        if let (Some(c), Some(f)) = (clip.take(), factory.take()) {
-            v.set_clip(c, f, cx);
-        }
-        if full_screen && !window.is_fullscreen() {
-            window.toggle_fullscreen();
-        }
+    // The window may still be opening: the clip goes in once it exists. Then
+    // a window that fails to open takes the clip with it (nothing to give back).
+    let slot = Rc::new(std::cell::RefCell::new(Some((clip, factory))));
+    let taken = slot.clone();
+    let accepted = show(gallery, host, cx, move |h, cx| {
+        let Some((c, f)) = taken.borrow_mut().take() else {
+            return;
+        };
+        let (mut clip, mut factory) = (Some(c), Some(f));
+        let _ = h.update(cx, |v, window, cx| {
+            if let (Some(c), Some(f)) = (clip.take(), factory.take()) {
+                v.set_clip(c, f, cx);
+            }
+            if full_screen && !window.is_fullscreen() {
+                window.toggle_fullscreen();
+            }
+        });
     });
-    match (shown, clip) {
-        (Ok(()), _) => Ok(()),
-        (Err(_), Some(c)) => Err(Box::new(c)),
-        // Taken, then the window went: nothing left to give back.
-        (Err(_), None) => Ok(()),
+    if accepted {
+        return Ok(());
+    }
+    match slot.borrow_mut().take() {
+        Some((clip, _)) => Err(Box::new(clip)),
+        None => Ok(()),
     }
 }
 
@@ -1356,14 +1388,19 @@ fn open_new(
     images: ViewerCache,
     host: Rc<dyn ViewerHost>,
     cx: &mut App,
-) -> Option<WindowHandle<MediaViewer>> {
+    then: impl FnOnce(WindowHandle<MediaViewer>, &mut App) + 'static,
+) {
     let ws = host.workspace(cx);
     let bounds = Bounds::centered(
         None,
         size(m::LAYOUT_WINDOW_MEDIA_WIDTH, m::LAYOUT_WINDOW_MEDIA_HEIGHT),
         cx,
     );
-    let opened = cx.open_window(
+    let opening = cx.default_global::<OpeningViewer>();
+    let id = opening.0.begin();
+    opening.1 = ws.clone();
+    components::open_window::open_then(
+        cx,
         crate::window_options::media_viewer(bounds),
         move |window, cx| {
             let v = cx.new(|cx| MediaViewer::new(gallery, images, host, cx));
@@ -1373,8 +1410,17 @@ fn open_new(
             });
             v
         },
+        move |opened, cx| {
+            let wanted = cx.default_global::<OpeningViewer>().0.finish(id);
+            if let (false, Some(h)) = (wanted, opened) {
+                // Closed while it opened.
+                let _ = h.update(cx, |_, window, _| window.remove_window());
+                return;
+            }
+            if let Some(h) = opened {
+                cx.set_global(OpenViewer(Some(h), ws));
+                then(h, cx);
+            }
+        },
     );
-    let h = opened.ok()?;
-    cx.set_global(OpenViewer(Some(h), ws));
-    Some(h)
 }
