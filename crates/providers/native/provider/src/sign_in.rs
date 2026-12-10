@@ -18,10 +18,9 @@ use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
 use protocol as p;
 use settings::WorkspaceKey;
-use sign_in_api::RefreshStep;
-use sign_in_api::{
-    Candidate, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
-};
+use sign_in::RefreshStep;
+use sign_in::{Candidate, SignInError, SignInField, SignInOption, SignInText};
+use sign_in_api::{SignIn, SignInResult};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 

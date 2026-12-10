@@ -10,6 +10,7 @@ description = "The provider-facing sign-in contract (SignIn, WorkspaceAdder and 
 path = "src/lib.rs"
 
 [dependencies]
+sign_in.path = "../../core/sign_in"
 domain.path = "../../core/domain"
 settings.path = "../../core/settings"
 i18n.path = "../../core/i18n"

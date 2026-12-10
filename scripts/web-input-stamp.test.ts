@@ -52,7 +52,7 @@ describe("web input stamp", () => {
   });
   test("the real inputs are the web build's crates, never the app or other apps", () => {
     const dirs = inputDirs(root);
-    for (const d of ["crates/core/domain", "crates/desktop/components", "crates/desktop/sign_in_api", "crates/desktop/themes", "crates/providers/native/web"]) {
+    for (const d of ["crates/core/domain", "crates/desktop/components", "crates/core/sign_in", "crates/desktop/sign_in_api", "crates/desktop/themes", "crates/providers/native/web"]) {
       expect(dirs).toContain(d);
     }
     expect(dirs.some((d) => d.startsWith("apps/"))).toBe(false);

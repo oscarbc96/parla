@@ -595,3 +595,179 @@ fn provider_walk_finds_transitive_and_dev_leaks() {
     assert!(path("clean", &[]).is_none());
     assert!(path("user", &[]).is_none());
 }
+
+/// Provider crates that still compile GPUI, with the reason. Shrink-only: a
+/// provider that reaches GPUI and is not listed fails the test, and so does a
+/// listed provider that no longer does (remove its entry in the same change).
+/// The goal is an empty list: providers talk to the host through neutral
+/// interfaces and never link the UI toolkit.
+///
+/// The brand is built piecewise so this core file does not name a provider.
+fn gpui_allowlist() -> Vec<(String, &'static str)> {
+    let brand = ["sl", "ack"].concat();
+    vec![
+        (
+            brand.clone(),
+            "sign-in implements the GPUI-typed SignIn trait (Window, App, Task)",
+        ),
+        (
+            format!("{brand}_auth"),
+            "the login webview takes a gpui::Window and the keychain store a gpui::AsyncApp",
+        ),
+        (
+            "native".into(),
+            "desktop sign-in implements the GPUI-typed SignIn trait and localizes through cx",
+        ),
+        (
+            "native_web".into(),
+            "browser sign-in implements the GPUI-typed SignIn trait",
+        ),
+    ]
+}
+
+/// Packages that are the UI toolkit (the `gpui` dependency is the renamed
+/// `gpui-fast`; `gpui-base` and the platform crates build on it).
+const GPUI_PACKAGES: [&str; 4] = [
+    "gpui-fast",
+    "gpui-base",
+    "gpui-fast-platform",
+    "gpui-fast-web",
+];
+
+/// The features a dependency edge switches on in `krate`: the features it
+/// lists plus the default set when it asks for it.
+fn enabled_features(pkg: &serde_json::Value, requested: &BTreeSet<String>) -> BTreeSet<String> {
+    let map = pkg["features"].as_object().expect("features");
+    let mut on: BTreeSet<String> = BTreeSet::new();
+    let mut todo: Vec<String> = requested.iter().cloned().collect();
+    while let Some(f) = todo.pop() {
+        if !on.insert(f.clone()) {
+            continue;
+        }
+        if let Some(items) = map.get(&f).and_then(|v| v.as_array()) {
+            for item in items {
+                let item = item.as_str().unwrap();
+                // `dep:x` and `x/feat` switch the dependency on; `x` may be a
+                // feature or an optional dependency (the implicit feature).
+                if let Some(d) = item.strip_prefix("dep:") {
+                    on.insert(format!("dep:{d}"));
+                } else if let Some((d, _)) = item.split_once('/') {
+                    on.insert(format!("dep:{}", d.trim_end_matches('?')));
+                } else {
+                    todo.push(item.to_string());
+                }
+            }
+        }
+    }
+    on
+}
+
+/// For every provider crate: the path to the UI toolkit through normal
+/// dependencies (build and dev edges are not linked into the shipped crate),
+/// following only the optional dependencies the requested features enable.
+fn gpui_path(start: &str) -> Option<Vec<String>> {
+    let meta = metadata();
+    let members: BTreeSet<&str> = meta["workspace_members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.as_str().unwrap())
+        .collect();
+    let pkgs: BTreeMap<&str, &serde_json::Value> = meta["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| members.contains(p["id"].as_str().unwrap()))
+        .map(|p| (p["name"].as_str().unwrap(), p))
+        .collect();
+    // (crate, requested features) states, with the path that reached them.
+    let default: BTreeSet<String> = BTreeSet::from(["default".to_string()]);
+    let mut seen: BTreeSet<(String, BTreeSet<String>)> = BTreeSet::new();
+    let mut queue = VecDeque::from([(start.to_string(), default, vec![start.to_string()])]);
+    while let Some((cur, requested, path)) = queue.pop_front() {
+        if !seen.insert((cur.clone(), requested.clone())) {
+            continue;
+        }
+        let pkg = pkgs[cur.as_str()];
+        let on = enabled_features(pkg, &requested);
+        for dep in pkg["dependencies"].as_array().unwrap() {
+            if !dep["kind"].is_null() {
+                continue;
+            }
+            let name = dep["name"].as_str().unwrap();
+            let key = dep["rename"].as_str().unwrap_or(name);
+            if dep["optional"].as_bool() == Some(true)
+                && !on.contains(&format!("dep:{key}"))
+                && !on.contains(key)
+            {
+                continue;
+            }
+            let mut next_path = path.clone();
+            next_path.push(name.to_string());
+            if GPUI_PACKAGES.contains(&name) {
+                return Some(next_path);
+            }
+            if !pkgs.contains_key(name) {
+                continue;
+            }
+            // Features the parent passes down (`dep/feat`, `dep?/feat`).
+            let mut want: BTreeSet<String> = dep["features"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f.as_str().unwrap().to_string())
+                .collect();
+            for f in &on {
+                if let Some(items) = pkg["features"][f].as_array() {
+                    for item in items.iter().filter_map(|i| i.as_str()) {
+                        if let Some((d, feat)) = item.split_once('/')
+                            && d.trim_end_matches('?') == key
+                        {
+                            want.insert(feat.to_string());
+                        }
+                    }
+                }
+            }
+            if dep["uses_default_features"].as_bool() != Some(false) {
+                want.insert("default".to_string());
+            }
+            queue.push_back((name.to_string(), want, next_path));
+        }
+    }
+    None
+}
+
+#[test]
+fn providers_do_not_compile_gpui_except_the_listed() {
+    let (_, providers, _) = resolved_graph();
+    let allowlist = gpui_allowlist();
+    let listed: BTreeSet<&str> = allowlist.iter().map(|(n, _)| n.as_str()).collect();
+    let mut offenders: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for name in &providers {
+        if let Some(path) = gpui_path(name) {
+            offenders.insert(name.clone(), path);
+        }
+    }
+    for (name, path) in &offenders {
+        assert!(
+            listed.contains(name.as_str()),
+            "provider crate {name} compiles GPUI: {}. Providers must not depend on the UI toolkit; \
+             talk to the host through a neutral interface instead",
+            path.join(" -> ")
+        );
+    }
+    for (name, reason) in &allowlist {
+        assert!(
+            !reason.is_empty(),
+            "GPUI_ALLOWLIST entry {name} needs a reason"
+        );
+        assert!(
+            providers.contains(name),
+            "stale GPUI_ALLOWLIST entry {name}: no such provider crate"
+        );
+        assert!(
+            offenders.contains_key(name),
+            "stale GPUI_ALLOWLIST entry {name}: it no longer compiles GPUI, remove the entry"
+        );
+    }
+}

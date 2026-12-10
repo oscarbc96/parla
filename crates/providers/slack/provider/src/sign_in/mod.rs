@@ -13,10 +13,9 @@ use std::sync::Arc;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, Task, Window};
 use settings::WorkspaceKey;
-use sign_in_api::RefreshStep;
-use sign_in_api::{
-    Capability, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
-};
+use sign_in::RefreshStep;
+use sign_in::{Capability, SignInError, SignInField, SignInOption, SignInText};
+use sign_in_api::{SignIn, SignInResult};
 use slack_auth::webview::CaptureFailure;
 
 pub use finish::{complete_capture, sign_out};
@@ -76,7 +75,7 @@ pub struct SlackSignIn {
     backend: Arc<dyn CredentialBackend>,
     top_inset: std::cell::Cell<f32>,
     /// Space the host page leaves around the provider window (header, panel, note).
-    insets: std::cell::Cell<sign_in_api::SignInInsets>,
+    insets: std::cell::Cell<sign_in::SignInInsets>,
     /// Re-lays out the open provider window for the current viewport.
     relayout: Relayout,
 }
@@ -92,7 +91,7 @@ impl SlackSignIn {
             accounts_path,
             backend,
             top_inset: std::cell::Cell::new(0.0),
-            insets: std::cell::Cell::new(sign_in_api::SignInInsets::default()),
+            insets: std::cell::Cell::new(sign_in::SignInInsets::default()),
             relayout: Default::default(),
         }
     }
@@ -264,7 +263,7 @@ impl SignIn for SlackSignIn {
         self.top_inset.set(inset);
     }
 
-    fn set_window_insets(&self, insets: sign_in_api::SignInInsets) {
+    fn set_window_insets(&self, insets: sign_in::SignInInsets) {
         self.insets.set(insets);
     }
 
@@ -605,7 +604,7 @@ fn close_webview(wv: std::rc::Rc<slack_auth::webview::LoginWebview>, slot: &Rela
 #[cfg(target_os = "macos")]
 fn open_picker(
     ctx: SignInCtx<'_>,
-    rows: Vec<sign_in_api::WorkspaceChoice>,
+    rows: Vec<sign_in::WorkspaceChoice>,
     refreshed: Vec<WorkspaceKey>,
     refresh: Vec<String>,
 ) -> Result<SignInResult, SignInError> {
@@ -715,19 +714,19 @@ pub(crate) async fn refresh_all_added<D, S, V, Save, SaveFut>(
     driver: &D,
     urls: &mut S,
     ids: &[String],
-    rows: &[sign_in_api::WorkspaceChoice],
+    rows: &[sign_in::WorkspaceChoice],
     mut set_visible: V,
     mut save: Save,
-    progress: &futures::channel::mpsc::UnboundedSender<sign_in_api::RefreshStep>,
-) -> Vec<sign_in_api::Candidate>
+    progress: &futures::channel::mpsc::UnboundedSender<sign_in::RefreshStep>,
+) -> Vec<sign_in::Candidate>
 where
     D: slack_auth::webview::WebviewDriver,
     S: futures::Stream<Item = url::Url> + Unpin,
     V: FnMut(bool),
     Save: FnMut(Box<slack_auth::DiscoveredWorkspace>) -> SaveFut,
-    SaveFut: std::future::Future<Output = Result<Vec<sign_in_api::Candidate>, SignInError>>,
+    SaveFut: std::future::Future<Output = Result<Vec<sign_in::Candidate>, SignInError>>,
 {
-    use sign_in_api::{RefreshOutcome, RefreshStep};
+    use sign_in::{RefreshOutcome, RefreshStep};
     use slack_auth::webview::{CaptureFailure, Start, TeamOutcome, capture_team};
 
     set_visible(false);
@@ -757,7 +756,7 @@ where
                             .find(|r| r.id == *candidate.key.id.0)
                             .map(|r| r.name.clone())
                             .unwrap_or_default();
-                        refreshed.push(sign_in_api::Candidate {
+                        refreshed.push(sign_in::Candidate {
                             key: candidate.key,
                             name,
                             ready: true,
@@ -809,7 +808,7 @@ mod tests {
     use super::*;
     use futures::StreamExt as _;
     use settings::{ProviderId, WorkspaceId, WorkspaceKey};
-    use sign_in_api::{RefreshOutcome, WorkspaceChoice};
+    use sign_in::{RefreshOutcome, WorkspaceChoice};
     use slack_auth::webview::testing::{C2, CONFIG2, FakeWebview, dcookie, scripted};
     use slack_auth::webview::{CaptureFailure, TeamOutcome};
 
@@ -908,7 +907,7 @@ mod tests {
             |ws| {
                 let id = ws.workspace.id.0.clone();
                 async move {
-                    Ok(vec![sign_in_api::Candidate {
+                    Ok(vec![sign_in::Candidate {
                         key: key(&id),
                         name: "Beta".to_string(),
                         ready: true,

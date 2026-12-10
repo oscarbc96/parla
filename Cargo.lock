@@ -6713,6 +6713,7 @@ dependencies = [
  "settings",
  "sha1 0.10.7",
  "sha2 0.10.9",
+ "sign_in",
  "sign_in_api",
  "tempfile",
  "tokio",
@@ -6772,6 +6773,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "sign_in",
  "sign_in_api",
  "tokio",
  "url",
@@ -10391,6 +10393,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "sign_in"
+version = "0.0.7"
+dependencies = [
+ "domain",
+ "i18n",
+ "settings",
+]
+
+[[package]]
 name = "sign_in_api"
 version = "0.0.7"
 dependencies = [
@@ -10399,6 +10410,7 @@ dependencies = [
  "gpui-fast",
  "i18n",
  "settings",
+ "sign_in",
  "themes",
 ]
 
@@ -10527,6 +10539,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "sign_in",
  "sign_in_api",
  "slack_api",
  "slack_auth",

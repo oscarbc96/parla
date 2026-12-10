@@ -18,6 +18,7 @@ path = "tests/it.rs"
 domain = { path = "../../../core/domain" }
 i18n = { path = "../../../core/i18n" }
 settings = { path = "../../../core/settings" }
+sign_in.path = "../../../core/sign_in"
 sign_in_api = { path = "../../../desktop/sign_in_api" }
 gpui.workspace = true
 slack_api = { path = "../api" }
