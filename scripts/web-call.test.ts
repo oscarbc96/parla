@@ -39,7 +39,7 @@ describe("apps/web/call", () => {
     const wasm = m.target['cfg(target_arch = "wasm32")'].dependencies;
     expect(wasm["wasm-bindgen"]).toBe("=0.2.130");
     expect(wasm["web-sys"].version).toBe("=0.3.107");
-    expect(wasm["videocall-client"].version).toBe("=6.0.1");
+    expect(wasm["videocall-client"].version).toBe("=7.0.0");
     expect(m.patch["crates-io"]["videocall-client"].path).toBe(".upstream/videocall-client");
   });
 
@@ -118,12 +118,12 @@ describe("web build of the call module", () => {
 
   test("pins the upstream of the call module exactly", () => {
     const pins: Record<string, string> = {
-      REV: "8011b395d598a78c14efe791190aa906ae675c17",
+      REV: "19a0c87da044b5b25614f79726694d2e57427607",
       UPSTREAM: "https://github.com/security-union/videocall-rs.git",
       WASM_BINDGEN: "0.2.130",
       BINARYEN: "133",
-      CLIENT_CRATE: "https://static.crates.io/crates/videocall-client/videocall-client-6.0.1.crate",
-      CLIENT_SHA256: "6c0a22b196c7f7462f475820e1082c54a37a8364bd9d4bb6ad46dc3bbd589c2c",
+      CLIENT_CRATE: "https://static.crates.io/crates/videocall-client/videocall-client-7.0.0.crate",
+      CLIENT_SHA256: "08d8ef1d264977cf01d46c54cfae8dfe36d0d72caae58a5b4a53eb847d918b64",
     };
     for (const [k, v] of Object.entries(pins)) expect(pinned(web, k), k).toBe(v);
   });

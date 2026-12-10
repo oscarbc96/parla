@@ -393,7 +393,7 @@ cd apps/server && cargo build --release -p parla_server --features web-client
 
 `web:build` installs the `wasm-bindgen` CLI of the version the lockfile uses
 (through mise), fetches the upstream source at the pinned tag
-`videocall-client-v6.0.1` into `apps/web/call/.upstream/` (for the three
+`videocall-client-v7.0.0` into `apps/web/call/.upstream/` (for the three
 workers the library loads: the NetEq audio worker, the video decoder worker
 and the microphone encoder worklet), checks every dependency of the page and
 of the workers with `cargo deny` against `apps/web/call/deny.toml`, and

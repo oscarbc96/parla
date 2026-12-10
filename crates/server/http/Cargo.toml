@@ -60,7 +60,7 @@ tokio-postgres-rustls = "0.14.0"
 similar = { version = "3.2", default-features = false, features = ["std"] }
 mail-parser = "1.0.3"
 # Call media (spec 8.6): the wire format of the relay, pinned exactly, and WebTransport.
-videocall-types = "=8.0.0"
+videocall-types = "=9.0.0"
 web-transport-quinn = "0.14"
 protobuf = "=3.7.2"
 

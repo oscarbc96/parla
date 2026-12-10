@@ -2052,7 +2052,10 @@ Rules.
 Capability `calls_relay` (always with `calls`). The server forwards the media
 of one call between its participants, in the wire format of the open source
 project videocall-rs (`videocall-types`, protocol buffers: a `PacketWrapper`
-holding `MediaPacket`, `MeetingPacket` and the other packet types). The
+holding `MediaPacket`, `MeetingPacket` and the other packet types; the
+server builds on `videocall-types` 9.0.0, whose protocol buffers are those of
+8.0.0 byte for byte: version 9 only adds display-name validation helpers
+the relay does not use, so clients and servers on either version interoperate). The
 server reads media unless the call runs **end-to-end encryption**
 (§9.5.3), and media is encrypted in transit (TLS 1.3 on both transports).
 No media is stored.
@@ -2429,7 +2432,7 @@ Every event travels as a sealed packet over the relay of §9.5.1. The server
 reads none of it.
 
 - **The packet.** A `MEDIA` packet whose `MediaPacket.media_type` is the raw
-  value **64** (control), outside the enum of `videocall-types` 8.0.0, whose
+  value **64** (control), outside the enum of `videocall-types` 9.0.0, whose
   clients drop it as an unknown type. `MediaPacket.data` is an SFrame frame
   sealed like media (§9.5.3) under the stream context **4** (control) in its
   KID: `KID = (context << (S + E)) | (leaf_index << E) | (epoch mod 2^E)`,

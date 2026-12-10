@@ -234,7 +234,7 @@ s'emmagatzema cap mitjà.
   sessió acabats). El repetidor no aplica l'indicador `muted`: el silenci és una
   petició que els clients respecten.
 - **Les reaccions es queden al sòcol d'esdeveniments.** El format de fil de
-  `videocall-types` 8.0.0 no té cap paquet de reacció ni d'emoji (els tipus de
+  `videocall-types` 9.0.0 no té cap paquet de reacció ni d'emoji (els tipus de
   paquet són mitjans, intercanvi de claus, connexió, diagnòstics, salut, reunió,
   assignació de sessió i congestió), així que el repetidor no n'afegeix cap: una
   reacció arriba als participants com el marc efímer `call_reaction` de
@@ -541,7 +541,7 @@ paquet segellat pel repetidor de
 llegeix res.
 
 - **El paquet.** Un paquet `MEDIA` el `MediaPacket.media_type` del qual és el
-  valor en brut **64** (control), fora de l'enum de `videocall-types` 8.0.0,
+  valor en brut **64** (control), fora de l'enum de `videocall-types` 9.0.0,
   els clients del qual el descarten com a tipus desconegut. `MediaPacket.data`
   és una trama SFrame segellada com els mitjans
   ([§9.5.3](/parla/ca/docs/protocol/calls/#end-to-end-encryption-of-call-media))

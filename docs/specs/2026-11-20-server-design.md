@@ -819,8 +819,8 @@ queues.
   Status (2026-11-27, superseded: the page is now the call module of the
   browser app build, `mise run web:build`, embedded by `web-client`; the
   `server:guest-page` task and `guest-page` feature are gone): built. `mise run server:guest-page` built the page
-  on `videocall-client` 6.0.1 (the release on `videocall-types` 8.0.0) plus the three workers that library loads, from
-  upstream's tag `videocall-client-v6.0.1`; the server feature `guest-page` embeds it. A
+  on `videocall-client` 7.0.0 (the release on `videocall-types` 9.0.0) plus the three workers that library loads, from
+  upstream's tag `videocall-client-v7.0.0`; the server feature `guest-page` embeds it. A
   server without it does not advertise `call_guests` and answers the guest
   routes with `422`. The page needs two fixed files at the site root
   (`/mic_encoder_worklet.js`, `/mic_encoder_bg.wasm`), as upstream fetches
