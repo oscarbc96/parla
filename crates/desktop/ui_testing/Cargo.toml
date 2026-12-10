@@ -30,12 +30,12 @@ oxipng = { version = "10", default-features = false }
 # One text pipeline on every OS, ported from gpui-ce: parley
 # shapes and fontique resolves bundled fonts, skrifa reads metrics, swash
 # rasterises. Versions match the gpui-ce workspace.
-parley = { version = "0.12.0", default-features = false, features = [
+parley = { version = "0.14.0", default-features = false, features = [
   "std",
   "complex-scripts",
 ] }
-fontique = { version = "0.12.0", default-features = false, features = ["std"] }
-skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
+fontique = { version = "0.14.0", default-features = false, features = ["std"] }
+skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 swash = "0.2.10"
 
 # GPUI's Windows platform has no headless renderer at this rev: the visual
