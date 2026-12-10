@@ -120,10 +120,12 @@ its crate is in the filter.
 Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
 per OS for the debug builds (the `test` job saves it under the key `rust`; the Linux `ui` job and the
 `Visual baselines` workflow restore it with `rust-cache-save: "false"`), and
-one per macOS target for the release build (`release-<target>`). After a
+one for the release build, macOS arm64 only (`release-aarch64-apple-darwin`; the
+other release targets use `rust-cache: "false"`, since six entries would fill
+the 10 GB repo quota and evict the mobile entries). After a
 build input changes (`Cargo.lock`, a `Cargo.toml`, the Rust pin in
 `mise.toml`, Cargo config, the setup action), dispatch `release-build.yml` on
-`main` before tagging a release, so the tag restores warm per-target caches
+`main` before tagging a release, so the tag restores the warm arm64 cache
 instead of building fat LTO from cold (`macos-build` allows 90 minutes for a
 cold build). The server workspace (`apps/server`, its own `Cargo.lock`) has its
 own entry, keyed by that lock (`rust-cache-server`, used by `server.yml`), and

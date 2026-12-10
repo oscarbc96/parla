@@ -35,6 +35,14 @@ describe("cachePrefix", () => {
 });
 
 describe("planPrune", () => {
+  test("release entries are their own prefix: a superseded one goes, the rest stay", () => {
+    const rel = "v0-rust-release-aarch64-apple-darwin-macOS-arm64-21413282";
+    const mobile = "v0-rust-mobile-ios-macOS-arm64-21413282";
+    const old = entry(`${rel}-${h8("1")}`, "2026-12-01T00:00:00Z", MAIN, 1);
+    const fresh = entry(`${rel}-${h8("2")}`, "2026-12-05T00:00:00Z", MAIN, 2);
+    const other = entry(`${mobile}-${h8("3")}`, "2026-11-01T00:00:00Z", MAIN, 3);
+    expect(planPrune([old, fresh, other]).map((e) => e.id)).toEqual([1]);
+  });
   const p = "v0-rust-mobile-ios-macOS-arm64-21413282";
   test("keeps the newest entry per prefix and deletes the older ones", () => {
     const old = entry(`${p}-${h8("1")}`, "2026-12-01T00:00:00Z", MAIN, 1);

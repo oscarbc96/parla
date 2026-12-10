@@ -638,7 +638,7 @@ describe("release build cache warming", () => {
     expect(wf.jobs.publish.if).toContain("refs/tags/desktop-v");
   });
 
-  test("one Cargo cache entry per target, the same key on main and tags", () => {
+  test("one Cargo cache entry, macOS arm64, the same key on main and tags", () => {
     // The matrix is built from the preflight scope: both targets in a full run, arm64 alone otherwise.
     const include = wf.jobs["macos-build"].strategy.matrix.include as string;
     expect(include).toContain("needs.preflight.outputs.full == 'true'");
@@ -649,12 +649,13 @@ describe("release build cache warming", () => {
     ]);
     const setup = wf.jobs["macos-build"].steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
-    // Linux and Windows build both architectures: one entry per target there too.
+    expect(setup.with["rust-cache"]).toBe("${{ matrix.target == 'aarch64-apple-darwin' }}");
+    // Linux and Windows build both architectures and cache neither (quota).
     for (const job of ["linux-build", "windows-build"]) {
       const targets = wf.jobs[job].strategy.matrix.include.map((m: any) => m.target);
       expect(targets.length, job).toBe(2);
       const s = wf.jobs[job].steps.find((x: any) => x.uses === "./.github/actions/setup");
-      expect(s.with["rust-cache-key"], job).toBe("release-${{ matrix.target }}");
+      expect(s.with["rust-cache"], job).toBe("false");
     }
   });
 });
