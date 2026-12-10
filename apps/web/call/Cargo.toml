@@ -48,7 +48,7 @@ serde_json = "1.0"
 # (tag videocall-client-v6.0.1), whose workers the build task compiles too,
 # and the build task installs the `wasm-bindgen` CLI of this exact version.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-videocall-client = { version = "=6.0.1", default-features = false }
+videocall-client = { version = "=7.0.0", default-features = false }
 videocall-transport = "=0.2.4"
 # The receive-side speaking level arrives on its event bus.
 videocall-diagnostics = "=0.1.4"
