@@ -147,27 +147,34 @@ jobs:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run deny:site
 
-  # Clippy and tests share one runner and one Cargo cache per OS (the ui job
-  # restores the same entry). Linux runs the whole suite; macOS and Windows
-  # run clippy and only the crates with code for their OS (the nextest
-  # `ci-macos` and `ci-windows` profiles' default filters), since the rest is
-  # the same code Linux already tests.
+  # Clippy and tests share one runner and one Cargo cache per OS. Linux runs
+  # the whole suite; macOS and Windows run clippy and only the crates with code
+  # for their OS (the nextest `ci-macos` and `ci-windows` profiles' default
+  # filters), since the rest is the same code Linux already tests. macOS and
+  # Windows also run the visual and end-to-end tests here (`visual`), in the
+  # same job: they compile the same tree, so two jobs per OS compiled and
+  # restored it twice. Linux keeps the `ui` job: its test run is long enough
+  # that a separate job finishes sooner. The Visual and E2E steps skip on a
+  # push to main (lean), which only saves caches.
   test:
     name: test-${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             test-profile: ci
+            visual: false
           - os: macos-latest
             test-profile: ci-macos
+            visual: true
           - os: windows-latest
             test-profile: ci-windows
+            visual: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,6 +187,9 @@ jobs:
           # The Cargo cache entry keeps the job's old id, so main's saved
           # entries still serve after the rename from `rust` to `test`.
           rust-cache-key: rust
+          # Mesa's software Vulkan (lavapipe) for the visual tests on
+          # Windows; a no-op on macOS (Metal).
+          vulkan: ${{ matrix.visual && 'true' || 'false' }}
       - name: Clippy
         run: mise run clippy
       - name: Test
@@ -189,6 +199,26 @@ jobs:
         env:
           TEST_PROFILE: ${{ matrix.test-profile }}
         run: mise run test -- --profile "$TEST_PROFILE" --locked
+      # Each OS compares with its own baselines. `!cancelled()` runs them even
+      # after a failed test, so one run reports every failure, as the separate
+      # ui jobs did. POSIX shell on every OS.
+      - name: Visual tests
+        if: ${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
+        shell: bash
+        run: mise run test:visual
+      - name: E2E tests
+        if: ${{ !cancelled() && matrix.visual && needs.changes.outputs.lean != 'true' }}
+        shell: bash
+        run: mise run test:e2e
+      # No artifact uploads: the report goes to the job summary.
+      - name: Visual report summary
+        if: ${{ always() && matrix.visual && needs.changes.outputs.lean != 'true' }}
+        shell: bash
+        run: |
+          for f in target/visual/*/report.md; do
+            [ -f "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
+          true
 
   # The crates the web client shares must keep building for the browser
   # (wasm32-unknown-unknown): `cargo check` only, in its own target dir.
@@ -265,9 +295,9 @@ jobs:
       - name: Build the browser app and its call module
         run: mise run web:build
 
-  # Visual and end-to-end tests: Metal on macOS, wgpu on Mesa's software
-  # Vulkan (lavapipe) on Linux and Windows (the setup action installs it).
-  # Each OS compares with its own baselines.
+  # Visual and end-to-end tests on Linux: wgpu on Mesa's software Vulkan
+  # (lavapipe, installed by the setup action), against the Linux baselines.
+  # macOS (Metal) and Windows run the same two tasks inside their `test` job.
   ui:
     name: ui-${{ matrix.os }}
     needs: changes
@@ -277,11 +307,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    # Windows' default shell is PowerShell; every step here is POSIX shell.
-    defaults:
-      run:
-        shell: bash
+        os: [ubuntu-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -291,8 +317,8 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          # The test job's entry for this OS: it builds every crate ui
-          # builds, so one entry per OS serves both and only test saves it.
+          # The test job's entry for Linux: it builds every crate ui builds,
+          # so one entry serves both and only test saves it.
           rust-cache-key: rust
           rust-cache-save: "false"
           vulkan: "true"
