@@ -715,11 +715,9 @@ impl LinkPreviews {
                 notify_session(&this, cx);
                 if let Some(done) = done {
                     // A runtime that went away is a failure too: nothing
-                    // spins forever.
-                    done(
-                        result.unwrap_or_else(|_| Err("the plugin task failed".to_owned())),
-                        cx,
-                    );
+                    // spins forever. No text: the panel says it in the
+                    // user's language.
+                    done(result.unwrap_or_else(|_| Err(String::new())), cx);
                 }
             });
         })
