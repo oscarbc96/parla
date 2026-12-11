@@ -152,6 +152,9 @@ pub const ISSUE_CREATED_TEXT: &str = "GitHub created the issue as you.";
 pub const DIFF_UNAVAILABLE: &str =
     "The diff is too large or could not be loaded. Open the pull request on GitHub to see it.";
 pub const DIFF_CUT: &str = "This diff was cut short. See the rest on GitHub.";
+pub const FILES_NOT_LOADED: &str = "Files did not load.";
+pub const CHECKS_NOT_LOADED: &str = "Checks did not load.";
+pub const REFRESH_FAILED: &str = "Could not update. Showing what was loaded before.";
 pub const BINARY_DIFF: &str = "Binary file";
 
 /// "1 commit", "3 commits".

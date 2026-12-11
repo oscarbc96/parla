@@ -64,10 +64,22 @@ pub struct PluginPanel {
     slow: bool,
     /// The one-shot timer behind `slow`; dropping it cancels it.
     slow_timer: Option<Task<()>>,
-    /// What the user last did in the view: Retry sends it again.
+    /// The last tracked action (a click, a submit, Refresh, Load more): Retry
+    /// sends it again. Typing, tabs and selections are not tracked.
     last_event: Option<ViewEvent>,
+    /// Counts the tracked actions; only the latest one's `done` updates the
+    /// panel.
+    seq: u64,
+    /// The ticket of the event sent last (`None` when it was not tracked).
+    ticket: Option<u64>,
     /// The last call failed: the chrome shows the error with Retry.
     failed: bool,
+    /// What the host said went wrong (trimmed, capped); may be empty.
+    failed_error: String,
+    /// "{plugin} is slow to answer", built when the row turns slow.
+    slow_text: Option<SharedString>,
+    /// The error line, built when the call fails.
+    failed_text: Option<SharedString>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -98,7 +110,11 @@ impl PluginPanel {
             this.update(cx, |_, cx| cx.notify()).ok();
         });
         // A language switch changes the chrome's strings.
-        let subs = vec![cx.observe_global::<i18n::gpui::I18n>(|_, cx| cx.notify())];
+        let subs = vec![cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
+            this.ui.clear_busy_name();
+            this.refresh_texts(cx);
+            cx.notify();
+        })];
         Self {
             view,
             plugin,
@@ -112,7 +128,12 @@ impl PluginPanel {
             slow: false,
             slow_timer: None,
             last_event: None,
+            seq: 0,
+            ticket: None,
             failed: false,
+            failed_error: String::new(),
+            slow_text: None,
+            failed_text: None,
             focus: cx.focus_handle(),
             _subs: subs,
         }
@@ -157,29 +178,75 @@ impl PluginPanel {
     }
 
     /// Shows the step the plugin reports above the content (`None` removes
-    /// it). A new step arms one one-shot timer; when it fires the row says the
-    /// plugin is slow and offers Cancel. Clearing the step drops the timer.
+    /// it). The first step arms one one-shot timer that keeps running across
+    /// step changes; when it fires the row says the plugin is slow and offers
+    /// Cancel. Clearing the step drops the timer.
     pub fn set_progress(&mut self, step: Option<SharedString>, cx: &mut Context<Self>) {
         if self.progress == step {
             return;
         }
-        self.slow = false;
-        self.slow_timer = step.is_some().then(|| {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SLOW_AFTER).await;
-                this.update(cx, |this, cx| {
-                    this.slow = true;
-                    cx.notify();
-                })
-                .ok();
-            })
-        });
+        match (&step, self.progress.is_some()) {
+            (None, _) => {
+                self.slow = false;
+                self.slow_text = None;
+                self.slow_timer = None;
+            }
+            (Some(_), false) => {
+                self.slow = false;
+                self.slow_text = None;
+                self.slow_timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(SLOW_AFTER).await;
+                    this.update(cx, |this, cx| {
+                        this.slow = true;
+                        this.refresh_texts(cx);
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }
+            // A later step of the same run: the timer keeps counting.
+            (Some(_), true) => {}
+        }
         if step.is_some() {
             // A new attempt hides the last error.
-            self.failed = false;
+            self.clear_failure();
         }
         self.progress = step;
         cx.notify();
+    }
+
+    fn clear_failure(&mut self) {
+        self.failed = false;
+        self.failed_error.clear();
+        self.failed_text = None;
+    }
+
+    /// Rebuilds the strings that depend on the language or on a state change,
+    /// so `render` allocates none.
+    fn refresh_texts(&mut self, cx: &mut Context<Self>) {
+        let l = i18n::gpui::localizer(cx);
+        let plugin = self.plugin.to_string();
+        self.slow_text = self.slow.then(|| {
+            t!(l, "plugin-panel-slow", plugin = plugin.clone())
+                .into_owned()
+                .into()
+        });
+        self.failed_text = self.failed.then(|| {
+            if self.failed_error.is_empty() {
+                t!(l, "plugin-panel-failed-unknown", plugin = plugin)
+                    .into_owned()
+                    .into()
+            } else {
+                t!(
+                    l,
+                    "plugin-panel-failed",
+                    plugin = plugin,
+                    error = self.failed_error.clone()
+                )
+                .into_owned()
+                .into()
+            }
+        });
     }
 
     /// A seam for the visual scenarios: the state once the step lasted
@@ -188,6 +255,7 @@ impl PluginPanel {
     pub fn show_slow(&mut self, cx: &mut Context<Self>) {
         self.slow_timer = None;
         self.slow = self.progress.is_some();
+        self.refresh_texts(cx);
         cx.notify();
     }
 
@@ -197,41 +265,95 @@ impl PluginPanel {
         self.finish_event(Err(String::new()), cx);
     }
 
-    /// The call for the last event the panel emitted finished. An error
-    /// shows the error with Retry (also before the first tree arrived);
-    /// either way the busy button is released and the step cleared.
+    /// The call for the latest tracked action finished. An error shows the
+    /// error with Retry (also before the first tree arrived); either way the
+    /// busy button is released. The step row is the host's: it clears it when
+    /// the call returns.
     pub fn finish_event(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
+        self.finish_event_for(Some(self.seq), result, cx);
+    }
+
+    /// The call of the event with `ticket` (see [`Self::event_ticket`])
+    /// finished. A call that was not a tracked action (`None`) or was
+    /// superseded by a later one changes nothing.
+    pub fn finish_event_for(
+        &mut self,
+        ticket: Option<u64>,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
+        if ticket != Some(self.seq) {
+            return;
+        }
         self.ui.set_pending(None);
-        self.set_progress(None, cx);
-        self.failed = result.is_err();
+        match result {
+            Ok(()) => self.clear_failure(),
+            Err(error) => {
+                self.failed = true;
+                self.failed_error = error_line(&error);
+            }
+        }
+        self.refresh_texts(cx);
         cx.notify();
     }
 
-    /// Sends the last event again (a Refresh when there was none).
-    fn retry(&mut self, cx: &mut Context<Self>) {
-        let event = self.last_event.clone().unwrap_or(ViewEvent::Refresh);
+    /// The ticket of the event the panel emitted last: `Some` for a tracked
+    /// action (click, submit, Refresh, Load more), `None` for typing, tabs and
+    /// selections. Hand it back to [`Self::finish_event_for`].
+    pub fn event_ticket(&self) -> Option<u64> {
+        self.ticket
+    }
+
+    /// The error line while the last tracked call failed.
+    #[doc(hidden)]
+    pub fn failed_text(&self) -> Option<&SharedString> {
+        self.failed_text.as_ref()
+    }
+
+    /// Emits `event` as if the user did it in the view.
+    #[doc(hidden)]
+    pub fn send_event(&mut self, event: ViewEvent, cx: &mut Context<Self>) {
         self.send(event, cx);
     }
 
-    /// Emits what the user did in the view; a pressed button is busy until
-    /// [`Self::finish_event`].
+    /// Sends the latest tracked action again (a Refresh when there was none).
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let event = self.last_event.clone().unwrap_or(ViewEvent::Refresh);
+        self.send(event, cx);
+        // The Retry button is gone: keep the keyboard in the panel.
+        window.focus(&self.focus, cx);
+    }
+
+    /// Emits what the user did in the view. Clicks, submits, Refresh and Load
+    /// more are tracked: the button is busy and the error hidden until that
+    /// call finishes. Anything else (typing, tabs, selections) passes through
+    /// without touching that state.
     fn send(&mut self, event: ViewEvent, cx: &mut Context<Self>) {
-        let pressed = match &event {
-            ViewEvent::Click(node) => Some(node.clone()),
+        let (pressed, tracked) = match &event {
+            ViewEvent::Click(node) => (Some(node.clone()), true),
             // The pressed button of a form is the last value.
-            ViewEvent::Submit { values, .. } => values.last().map(|(node, _)| node.clone()),
-            _ => None,
+            ViewEvent::Submit { values, .. } => (values.last().map(|(node, _)| node.clone()), true),
+            ViewEvent::Refresh | ViewEvent::LoadMore(_) => (None, true),
+            _ => (None, false),
         };
-        self.failed = false;
-        self.last_event = Some(event.clone());
-        self.ui.set_pending(pressed);
+        if tracked {
+            self.seq += 1;
+            self.ticket = Some(self.seq);
+            self.clear_failure();
+            self.last_event = Some(event.clone());
+            self.ui.set_pending(pressed);
+        } else {
+            self.ticket = None;
+        }
         cx.emit(PluginPanelEvent::View(event));
         cx.notify();
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_progress(None, cx);
         cx.emit(PluginPanelEvent::Cancel);
+        // The Cancel button is gone: keep the keyboard in the panel.
+        window.focus(&self.focus, cx);
     }
 
     /// Shows `tree` (the plugin's first tree, or an update of it).
@@ -530,12 +652,9 @@ impl Render for PluginPanel {
                 .into_any_element(),
         };
         let progress_row = self.progress.clone().map(|step| {
-            let text: SharedString = if self.slow {
-                t!(l, "plugin-panel-slow", plugin = self.plugin.to_string())
-                    .into_owned()
-                    .into()
-            } else {
-                step
+            let text: SharedString = match (&self.slow_text, self.slow) {
+                (Some(slow), true) => slow.clone(),
+                _ => step,
             };
             div()
                 .id("plugin-panel-progress")
@@ -547,12 +666,14 @@ impl Render for PluginPanel {
                 .items_center()
                 .gap(metrics::SPACE_4)
                 .px(metrics::SPACE_5)
-                .py(metrics::SPACE_3)
+                // One height with or without Cancel.
+                .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+                .py(metrics::SPACE_2)
                 .border_b_1()
                 .border_color(tokens.border_subtle)
                 .text_size(metrics::FONT_SIZE_SM)
                 .text_color(colors.text_muted)
-                .child(spinner(&colors))
+                .child(spinner(colors.text_muted))
                 .child(div().flex_1().min_w_0().truncate().child(text))
                 .when(self.slow, |d| {
                     let this = this.clone();
@@ -565,49 +686,55 @@ impl Render for PluginPanel {
                         )
                         .debug_selector(|| "plugin-panel-cancel".into())
                         .flex_none(),
-                        move |_, cx| this.update(cx, |this, cx| this.cancel(cx)),
+                        move |window, cx| this.update(cx, |this, cx| this.cancel(window, cx)),
                     ))
                 })
         });
-        let error = self.failed.then(|| {
-            div()
-                .id("plugin-panel-error")
-                .debug_selector(|| "plugin-panel-error".into())
-                .role(gpui::Role::Alert)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(metrics::SPACE_4)
-                .mx(metrics::SPACE_5)
-                .mt(metrics::SPACE_4)
-                .px(metrics::SPACE_5)
-                .py(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
-                .bg(tokens.danger_soft)
-                .text_size(metrics::FONT_SIZE_SM)
-                .child(
-                    Icon::new(IconName::Alert)
-                        .size(metrics::ICON_SIZE_MD)
-                        .color(theme.status().error),
-                )
-                .child(div().flex_1().min_w_0().child(
-                    t!(l, "plugin-panel-failed", plugin = self.plugin.to_string()).into_owned(),
-                ))
-                .child(controls::on_activate_app(
-                    controls::button_small(
-                        "plugin-panel-retry",
-                        t!(l, "plugin-panel-retry").into_owned(),
-                        ButtonKind::Secondary,
-                        &colors,
+        let error = self
+            .failed_text
+            .clone()
+            .filter(|_| self.failed)
+            .map(|text| {
+                div()
+                    .id("plugin-panel-error")
+                    .debug_selector(|| "plugin-panel-error".into())
+                    .role(gpui::Role::Alert)
+                    .aria_label(text.clone())
+                    .flex()
+                    .flex_none()
+                    .items_start()
+                    .gap(metrics::SPACE_4)
+                    .mx(metrics::SPACE_5)
+                    .mt(metrics::SPACE_4)
+                    .px(metrics::SPACE_5)
+                    .py(metrics::SPACE_4)
+                    .rounded(metrics::RADIUS_MD)
+                    .bg(tokens.danger_soft)
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(tokens.danger_text)
+                    .child(
+                        div().flex_none().pt(metrics::SPACE_1).child(
+                            Icon::new(IconName::Alert)
+                                .size(metrics::ICON_SIZE_MD)
+                                .color(tokens.danger_text),
+                        ),
                     )
-                    .debug_selector(|| "plugin-panel-retry".into())
-                    .flex_none(),
-                    {
-                        let this = this.clone();
-                        move |_, cx| this.update(cx, |this, cx| this.retry(cx))
-                    },
-                ))
-        });
+                    .child(div().flex_1().min_w_0().child(text))
+                    .child(controls::on_activate_app(
+                        controls::button_small(
+                            "plugin-panel-retry",
+                            t!(l, "plugin-panel-retry").into_owned(),
+                            ButtonKind::Secondary,
+                            &colors,
+                        )
+                        .debug_selector(|| "plugin-panel-retry".into())
+                        .flex_none(),
+                        {
+                            let this = this.clone();
+                            move |window, cx| this.update(cx, |this, cx| this.retry(window, cx))
+                        },
+                    ))
+            });
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -643,5 +770,15 @@ impl Render for PluginPanel {
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "plugin-panel-footer").into_owned()),
             )
+    }
+}
+
+/// The host's error text as one short line: trimmed and capped.
+fn error_line(error: &str) -> String {
+    const MAX_CHARS: usize = 200;
+    let error = error.trim();
+    match error.char_indices().nth(MAX_CHARS) {
+        Some((end, _)) => format!("{}…", error[..end].trim_end()),
+        None => error.to_owned(),
     }
 }

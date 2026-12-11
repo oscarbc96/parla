@@ -127,6 +127,8 @@ struct UiState {
     links: LinkGate,
     /// The button the user pressed whose call has not finished: drawn busy.
     pending: Option<NodeId>,
+    /// The busy button's accessible name, built when it turns busy.
+    busy_name: Option<(String, SharedString)>,
 }
 
 /// The host-kept state of one drawn view. Cloning shares the state.
@@ -164,7 +166,29 @@ impl ViewUi {
             return false;
         }
         state.pending = node;
+        state.busy_name = None;
         true
+    }
+
+    /// Forgets the busy button's accessible name (the language changed).
+    pub fn clear_busy_name(&self) {
+        self.0.borrow_mut().busy_name = None;
+    }
+
+    /// The accessible name of the busy button labelled `label`: built once
+    /// per busy spell, not per frame.
+    fn busy_name(&self, label: &str, l: &i18n::Localizer) -> SharedString {
+        let mut state = self.0.borrow_mut();
+        if let Some((cached, name)) = &state.busy_name
+            && cached == label
+        {
+            return name.clone();
+        }
+        let name: SharedString = t!(l, "plugin-view-button-busy", label = label.to_owned())
+            .into_owned()
+            .into();
+        state.busy_name = Some((label.to_owned(), name.clone()));
+        name
     }
 
     /// The button drawn busy, if any.
@@ -723,7 +747,7 @@ impl Renderer<'_> {
                 .flex_none()
                 .role(Role::ProgressIndicator)
                 .aria_label(t!(self.l, "plugin-view-loading").into_owned())
-                .child(spinner(&self.colors))
+                .child(spinner(self.colors.text_muted))
                 .into_any_element(),
             NodeKind::Skeleton => block(skeleton(&self.colors)).into_any_element(),
         };
@@ -2115,38 +2139,43 @@ impl Renderer<'_> {
     ) -> Stateful<Div> {
         // A button without an id cannot say what was clicked.
         let busy = id.is_some_and(|id| self.ui.0.borrow().pending.as_ref() == Some(id));
-        let enabled = !button.disabled && id.is_some() && !busy;
+        // A busy button stays focusable (the keyboard keeps its place) but
+        // does nothing until the call finished.
+        let enabled = !button.disabled && id.is_some();
+        let active = enabled && !busy;
         let label = SharedString::from(button.label.clone());
         let key = ("pv-button", ix);
-        let frame = match button.look {
-            ButtonLook::Primary => {
-                controls::button(key, label, ButtonKind::Primary, enabled, &self.colors)
-            }
-            ButtonLook::Default => {
-                controls::button(key, label, ButtonKind::Secondary, enabled, &self.colors)
-            }
-            ButtonLook::Danger => controls::danger_button(key, label, enabled, &self.theme),
+        let (frame, spin) = match button.look {
+            ButtonLook::Primary => (
+                controls::button(key, label, ButtonKind::Primary, enabled, &self.colors),
+                self.colors.text_on_accent,
+            ),
+            ButtonLook::Default => (
+                controls::button(key, label, ButtonKind::Secondary, enabled, &self.colors),
+                self.colors.text_muted,
+            ),
+            ButtonLook::Danger => (
+                controls::danger_button(key, label, enabled, &self.theme),
+                self.tokens.danger_text,
+            ),
             ButtonLook::Ghost => {
                 let hover = self.colors.element_hover;
-                controls::button(key, label, ButtonKind::Secondary, enabled, &self.colors)
-                    .bg(gpui::transparent_black())
-                    .border_color(gpui::transparent_black())
-                    .text_color(if enabled {
-                        self.colors.text_muted
-                    } else {
-                        controls::dimmed(self.colors.text_muted)
-                    })
-                    .when(enabled, |d| d.hover(move |d| d.bg(hover)))
+                (
+                    controls::button(key, label, ButtonKind::Secondary, enabled, &self.colors)
+                        .bg(gpui::transparent_black())
+                        .border_color(gpui::transparent_black())
+                        .text_color(if enabled {
+                            self.colors.text_muted
+                        } else {
+                            controls::dimmed(self.colors.text_muted)
+                        })
+                        .when(active, |d| d.hover(move |d| d.bg(hover))),
+                    self.colors.text_muted,
+                )
             }
         };
         let name: SharedString = if busy {
-            t!(
-                self.l,
-                "plugin-view-button-busy",
-                label = button.label.clone()
-            )
-            .into_owned()
-            .into()
+            self.ui.busy_name(&button.label, &self.l)
         } else {
             crate::a11y::disabled_label(button.label.clone(), !enabled, &self.l)
         };
@@ -2154,10 +2183,23 @@ impl Renderer<'_> {
             .flex_none()
             .role(Role::Button)
             .aria_label(name)
+            // The spinner takes the label's place: the label stays laid out
+            // (invisible) so the button keeps its width.
             .when(busy, |d| {
-                d.gap(metrics::SPACE_3).child(spinner(&self.colors))
+                d.relative()
+                    .cursor_default()
+                    .text_color(gpui::transparent_black())
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(spinner(spin)),
+                    )
             });
-        let Some(id) = id.filter(|_| enabled) else {
+        let Some(id) = id.filter(|_| active) else {
             return frame;
         };
         match form {
@@ -2590,10 +2632,10 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
 /// The host's spinner glyph: the one place a spinner is drawn (the `spinner`
 /// node, the panel's progress row, a busy button). The animated spinner
 /// replaces it here.
-pub(crate) fn spinner(colors: &ThemeColors) -> Icon {
+pub(crate) fn spinner(color: gpui::Hsla) -> Icon {
     Icon::new(IconName::Refresh)
         .size(metrics::ICON_SIZE_MD)
-        .color(colors.text_muted)
+        .color(color)
 }
 
 /// Placeholder bars for content that is on its way.

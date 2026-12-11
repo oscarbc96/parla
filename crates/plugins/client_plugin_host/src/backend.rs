@@ -238,6 +238,14 @@ pub trait HostBackend: Send + Sync + 'static {
         max_body: usize,
     ) -> BoxFuture<'_, Result<HttpResponse, ApiError>>;
 
+    /// Counts the times the user cancelled this plugin's requests (the
+    /// panel's Cancel). A batch compares it with the value it saw at its
+    /// start, so a request still queued when Cancel ran is not started.
+    /// Backends without a Cancel stay at 0.
+    fn cancel_epoch(&self) -> u64 {
+        0
+    }
+
     fn secret_get(
         &self,
         plugin: &PluginId,
@@ -328,6 +336,10 @@ impl HostBackend for RefusingBackend {
             appearance: Appearance::Light,
             density: Density::Cozy,
         }
+    }
+
+    fn cancel_epoch(&self) -> u64 {
+        self.lock().cancels
     }
 
     fn http_fetch(
@@ -422,6 +434,7 @@ struct MemoryState {
     http_yields: u32,
     http_in_flight: usize,
     http_peak: usize,
+    cancels: u64,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -452,6 +465,11 @@ impl MemoryBackend {
     /// it is answered, so concurrent requests overlap.
     pub fn script_http_yields(&self, polls: u32) {
         self.lock().http_yields = polls;
+    }
+
+    /// The user cancels the plugin's requests (what the panel's Cancel does).
+    pub fn cancel_requests(&self) {
+        self.lock().cancels += 1;
     }
 
     /// The most HTTP requests that were pending at once.

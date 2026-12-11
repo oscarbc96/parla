@@ -447,14 +447,20 @@ fn build(
         ),
         strings::commits(count(pr, "commits"))
     )));
-    files = files.children(file_tree(pr));
+    files = if pr.get("filesFailed").and_then(Value::as_bool) == Some(true) {
+        files.child(caption(strings::FILES_NOT_LOADED))
+    } else {
+        files.children(file_tree(pr))
+    };
     files = match diff {
         Some(diff) => files.children(diff_nodes(diff, budget)),
         None => files.child(callout(Tone::Info, strings::DIFF_UNAVAILABLE)),
     };
 
     let mut checks_tab = column();
-    if checks.is_empty() {
+    if pr.get("checksFailed").and_then(Value::as_bool) == Some(true) {
+        checks_tab = checks_tab.child(caption(strings::CHECKS_NOT_LOADED));
+    } else if checks.is_empty() {
         checks_tab = checks_tab.child(caption(strings::NO_CHECKS));
     }
     for check in checks.iter().take(MAX_CHECKS) {

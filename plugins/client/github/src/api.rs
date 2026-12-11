@@ -8,6 +8,7 @@
 //! sha, ref or path; nothing from a link reaches a URL unchecked.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
 
 use parla_client_plugin_sdk::Error;
 use parla_client_plugin_sdk::host::http::{self, Method, Request, Response};
@@ -90,6 +91,9 @@ pub struct Tail {
     files: Option<Value>,
     check_runs: Option<Value>,
     status: Option<Value>,
+    /// The files, or the checks, were asked for and did not come back.
+    files_failed: bool,
+    checks_failed: bool,
 }
 
 /// The first wave: the pull request, its reviews and (`panel`) its comments,
@@ -180,22 +184,36 @@ pub fn load_tail(repo: &Repo, number: &str, head: &Head, panel: bool) -> Tail {
     if requests.is_empty() {
         return tail;
     }
-    let Ok(answers) = send_all(requests) else {
-        return tail;
+    let answers = match send_all(requests) {
+        Ok(answers) => answers,
+        Err(_) => {
+            tail.files_failed = panel;
+            tail.checks_failed = !sha.is_empty();
+            return tail;
+        }
     };
     for (part, answer) in parts.into_iter().zip(answers) {
-        let Ok(response) = answer else {
-            continue;
-        };
+        let response = answer.ok();
         match part {
-            Part::Files => tail.files = decode(&response).ok(),
-            Part::Diff => {
-                tail.diff = check(&response)
-                    .ok()
-                    .map(|()| String::from_utf8_lossy(&response.body).into_owned());
+            Part::Files => {
+                tail.files = response.and_then(|r| decode(&r).ok());
+                tail.files_failed = tail.files.is_none();
             }
-            Part::CheckRuns => tail.check_runs = decode(&response).ok(),
-            Part::Status => tail.status = decode(&response).ok(),
+            Part::Diff => {
+                tail.diff = response.and_then(|response| {
+                    check(&response)
+                        .ok()
+                        .map(|()| String::from_utf8_lossy(&response.body).into_owned())
+                });
+            }
+            Part::CheckRuns => {
+                tail.check_runs = response.and_then(|r| decode(&r).ok());
+                tail.checks_failed |= tail.check_runs.is_none();
+            }
+            Part::Status => {
+                tail.status = response.and_then(|r| decode(&r).ok());
+                tail.checks_failed |= tail.status.is_none();
+            }
         }
     }
     tail
@@ -283,6 +301,14 @@ pub fn shape(head: &Head, tail: Option<&Tail>, panel: bool) -> Value {
                 Value::Array(comments(head.comments.as_ref())),
             );
             object.insert("reviews".into(), Value::Array(reviews));
+            object.insert(
+                "filesFailed".into(),
+                Value::Bool(tail.is_some_and(|t| t.files_failed)),
+            );
+            object.insert(
+                "checksFailed".into(),
+                Value::Bool(tail.is_some_and(|t| t.checks_failed)),
+            );
         }
     }
     pr
@@ -519,29 +545,34 @@ fn send(
     body: Option<Vec<u8>>,
 ) -> Result<Response, Failure> {
     let request = request(method, path, accept, body)?;
+    let cached = snapshot(&request);
     let response = http::fetch(&request).map_err(host_failure)?;
     let _ = host::log(LogLevel::Debug, &format!("{path} {}", response.status));
-    Ok(settle(&request, response))
+    Ok(settle(&request, response, cached))
 }
 
-fn get_request(path: &str, accept: &str) -> Result<Request, Failure> {
+pub(crate) fn get_request(path: &str, accept: &str) -> Result<Request, Failure> {
     request(Method::Get, path, accept, None)
 }
 
 /// Sends the requests as one batch (the host runs several at once); the
 /// answers come in the order of the requests.
-fn send_all(requests: Vec<Request>) -> Result<Vec<Result<Response, Failure>>, Failure> {
+pub(crate) fn send_all(requests: Vec<Request>) -> Result<Vec<Result<Response, Failure>>, Failure> {
+    // Taken before any answer is stored: a store can evict what a later 304
+    // in this batch needs.
+    let cached: Vec<_> = requests.iter().map(snapshot).collect();
     let answers = http::fetch_all(&requests).map_err(host_failure)?;
     Ok(answers
         .into_iter()
         .zip(&requests)
-        .map(|(answer, request)| {
+        .zip(cached)
+        .map(|((answer, request), cached)| {
             let response = answer.map_err(host_failure)?;
             let _ = host::log(
                 LogLevel::Debug,
                 &format!("{} {}", request.url, response.status),
             );
-            Ok(settle(request, response))
+            Ok(settle(request, response, cached))
         })
         .collect())
 }
@@ -584,30 +615,37 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
+/// The stored body the request's `If-None-Match` stands for.
+fn snapshot(request: &Request) -> Option<Rc<Vec<u8>>> {
+    header(&request.headers, "if-none-match")?;
+    let accept = header(&request.headers, "accept").unwrap_or_default();
+    let key = cache_key(&request.url, accept);
+    CACHE.with(|cache| cache.get(&key).map(|e| e.body.clone()))
+}
+
 /// Applies the conditional-request cache to an answer: a 304 becomes the
-/// stored body as a 200, a 200 with an ETag is stored. Errors are never kept.
-fn settle(request: &Request, response: Response) -> Response {
+/// body the request was sent with (`cached`) as a 200, a 200 with an ETag is
+/// stored when its body is small enough. Errors are never kept.
+fn settle(request: &Request, mut response: Response, cached: Option<Rc<Vec<u8>>>) -> Response {
     if request.method != Method::Get {
         return response;
     }
-    let accept = header(&request.headers, "accept").unwrap_or_default();
-    let key = cache_key(&request.url, accept);
     match response.status {
-        304 => {
-            let body = CACHE.with(|cache| cache.get(&key).map(|e| e.body.clone()));
-            match body {
-                Some(body) => Response {
-                    status: 200,
-                    headers: response.headers,
-                    body,
-                },
-                None => response,
+        304 => match cached {
+            Some(body) => {
+                response.status = 200;
+                response.body = Rc::try_unwrap(body).unwrap_or_else(|shared| (*shared).clone());
+                response
             }
-        }
-        200 => {
+            None => response,
+        },
+        200 if response.body.len() <= CACHE_BODY_MAX => {
             if let Some(etag) = header(&response.headers, "etag") {
                 let etag = etag.to_owned();
-                CACHE.with(|cache| cache.put(key, etag, response.body.clone()));
+                let accept = header(&request.headers, "accept").unwrap_or_default();
+                let key = cache_key(&request.url, accept);
+                let body = response.body.clone();
+                CACHE.with(|cache| cache.put(key, etag, body));
             }
             response
         }
@@ -621,12 +659,15 @@ fn cache_key(url: &str, accept: &str) -> String {
 
 /// Most entries and most bytes of bodies the cache keeps.
 pub const CACHE_ENTRIES: usize = 48;
-pub const CACHE_BYTES: usize = 4 * 1024 * 1024;
+pub const CACHE_BYTES: usize = 1024 * 1024;
+/// A body over this is never kept (the diff and a big file list are
+/// fetched again): the guest has little memory.
+pub const CACHE_BODY_MAX: usize = 256 * 1024;
 
 pub struct Entry {
     key: String,
     etag: String,
-    body: Vec<u8>,
+    body: Rc<Vec<u8>>,
 }
 
 /// ETags and bodies of earlier GETs, oldest first, for conditional
@@ -651,11 +692,15 @@ impl Cache {
 
     pub fn put(&mut self, key: String, etag: String, body: Vec<u8>) {
         self.remove(&key);
-        if body.len() > CACHE_BYTES {
+        if body.len() > CACHE_BODY_MAX {
             return;
         }
         self.bytes += body.len();
-        self.entries.push_back(Entry { key, etag, body });
+        self.entries.push_back(Entry {
+            key,
+            etag,
+            body: Rc::new(body),
+        });
         while self.entries.len() > CACHE_ENTRIES || self.bytes > CACHE_BYTES {
             if let Some(oldest) = self.entries.pop_front() {
                 self.bytes -= oldest.body.len();

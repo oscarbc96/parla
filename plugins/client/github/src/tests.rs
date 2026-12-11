@@ -1946,14 +1946,97 @@ fn the_cache_drops_the_oldest_entry_first() {
     assert!(cache.get("u2").is_some());
     // The byte bound counts too.
     let mut cache = api::Cache::default();
-    let big = api::CACHE_BYTES / 2 + 1;
-    cache.put("a".into(), "\"e\"".into(), vec![0; big]);
-    cache.put("b".into(), "\"e\"".into(), vec![0; big]);
+    let body = api::CACHE_BODY_MAX;
+    for key in ["a", "b", "c", "d"] {
+        cache.put(key.into(), "\"e\"".into(), vec![0; body]);
+    }
+    assert_eq!(cache.len(), 4);
+    cache.put("e".into(), "\"e\"".into(), vec![0; body]);
     assert!(cache.get("a").is_none());
-    assert!(cache.get("b").is_some());
-    // A body over the whole bound is not kept.
-    cache.put("c".into(), "\"e\"".into(), vec![0; api::CACHE_BYTES + 1]);
-    assert!(cache.get("c").is_none());
+    assert!(cache.get("e").is_some());
+}
+
+#[test]
+fn a_body_over_the_per_body_cap_is_not_cached() {
+    assert_eq!(api::CACHE_BYTES, 1024 * 1024);
+    assert_eq!(api::CACHE_BODY_MAX, 256 * 1024);
+    let mut cache = api::Cache::default();
+    cache.put("big".into(), "\"e\"".into(), vec![0; api::CACHE_BODY_MAX + 1]);
+    assert!(cache.get("big").is_none());
+    cache.put("fits".into(), "\"e\"".into(), vec![0; api::CACHE_BODY_MAX]);
+    assert!(cache.get("fits").is_some());
+}
+
+#[test]
+fn a_304_after_an_eviction_in_the_same_batch_still_gets_its_body() {
+    let fake = host();
+    let body_of = |url: &str| {
+        let name = url.rsplit('/').next().unwrap();
+        let size = if name == "a" || name == "b" { 200_000 } else { 250_000 };
+        vec![name.as_bytes()[0]; size]
+    };
+    on_api(&fake, move |request| {
+        let mut response = if if_none_match(request).is_some() {
+            status(304, "", Vec::new())?
+        } else {
+            ok(body_of(&request.url))?
+        };
+        response.headers.push(("etag".into(), "\"t\"".into()));
+        Ok(response)
+    });
+    let get = |name: &str| api::get_request(&format!("/x/{name}"), "application/json").unwrap();
+    // Cache: b (oldest), c, d, e: 950 000 bytes.
+    let primed = api::send_all(vec![get("b"), get("c"), get("d"), get("e")]).unwrap();
+    assert!(primed.iter().all(|r| r.as_ref().unwrap().status == 200));
+    // a is new (200, 200 000 bytes: evicts b); b answers 304.
+    let answers = api::send_all(vec![get("a"), get("b")]).unwrap();
+    let b = answers[1].as_ref().unwrap();
+    assert_eq!(b.status, 200);
+    assert_eq!(b.body, vec![b'b'; 200_000]);
+}
+
+#[test]
+fn files_and_checks_that_did_not_load_say_so_and_keep_the_rest() {
+    for failure in [Error::Offline, Error::Failed("cancelled".into())] {
+        let fake = host();
+        on_api(&fake, move |request| {
+            let path = path_of(request);
+            if path.contains("/files?") || path.contains("/check-runs") {
+                return Err(failure.clone());
+            }
+            api_ok(request)
+        });
+        let (panel, _) = open_panel(&fake);
+        let tree = shown(&fake, &panel);
+        assert_text(&tree, strings::FILES_NOT_LOADED);
+        assert_text(&tree, strings::CHECKS_NOT_LOADED);
+        assert_no_text(&tree, strings::NO_CHECKS);
+        assert!(has_diff(&tree), "the diff still shows");
+        assert!(!has_skeleton(&tree));
+        assert_text(&tree, &format!("#385 {PR_TITLE}"));
+        view::validate(&tree).unwrap();
+    }
+}
+
+#[test]
+fn a_failed_refresh_keeps_the_shown_content_and_says_so() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    let (panel, _) = open_panel(&fake);
+    let before = trees_for(&fake, &panel).len();
+    on_api(&fake, |_| status(500, r#"{"message":"boom"}"#, Vec::new()));
+    let steps_before = steps(&fake, &panel).len();
+    click(&fake, &panel, "refresh-panel|northwind/parla|385").unwrap();
+    assert_eq!(
+        trees_for(&fake, &panel).len(),
+        before,
+        "the shown tree is left alone"
+    );
+    assert_eq!(steps(&fake, &panel)[steps_before..].last(), Some(&None));
+    assert!(
+        fake.toasts()
+            .contains(&(strings::REFRESH_FAILED.to_string(), ToastKind::Error))
+    );
 }
 
 #[test]

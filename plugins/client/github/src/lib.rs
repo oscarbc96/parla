@@ -691,10 +691,17 @@ fn progress(view: &str, step: Option<&str>) {
 /// Loads the pull request in two waves into `view`. `progressive` draws the
 /// header (with skeletons for the files and the checks) after the first
 /// wave; a refresh leaves the old content until the one final update. A
-/// failed pull request draws the failure and clears the progress.
+/// failed pull request draws the failure (a failed refresh keeps the old
+/// content and toasts) and clears the progress.
 fn load_panel(view: &str, repo: &Repo, number: &str, progressive: bool) -> Result<(), Error> {
     let head = match api::load_head(repo, number, true) {
         Ok(head) => head,
+        Err(_) if !progressive => {
+            // A refresh that fails leaves the content already shown.
+            progress(view, None);
+            let _ = ui::toast(strings::REFRESH_FAILED, ui::ToastKind::Error);
+            return Ok(());
+        }
         Err(failure) => {
             let result = update(view, &panel::failed(&failure, repo, number));
             progress(view, None);

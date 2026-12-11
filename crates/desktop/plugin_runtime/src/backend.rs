@@ -45,11 +45,27 @@ const USER_AGENT: &str = "Parla-Plugin";
 /// ones registered so far, so a request started later is unaffected. Nothing
 /// polls: each waiter is a one-shot channel, dropped with its request.
 #[derive(Clone, Default)]
-pub struct CancelSignal(Arc<std::sync::Mutex<Vec<futures::channel::oneshot::Sender<()>>>>);
+pub struct CancelSignal(Arc<CancelState>);
+
+#[derive(Default)]
+struct CancelState {
+    waiting: std::sync::Mutex<Vec<futures::channel::oneshot::Sender<()>>>,
+    /// Counts the cancels, so a batch can tell that one ran while a request
+    /// of it was still queued.
+    epoch: std::sync::atomic::AtomicU64,
+}
 
 impl CancelSignal {
+    /// How many times [`Self::cancel`] ran.
+    pub fn epoch(&self) -> u64 {
+        self.0.epoch.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Cancels every request that started before this call.
     pub fn cancel(&self) {
+        self.0
+            .epoch
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let waiting = std::mem::take(&mut *self.lock());
         for tx in waiting {
             let _ = tx.send(());
@@ -76,6 +92,7 @@ impl CancelSignal {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<futures::channel::oneshot::Sender<()>>> {
         self.0
+            .waiting
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -393,6 +410,10 @@ impl HostBackend for AppBackend {
         self.ui.denied(plugin.as_str(), what);
     }
 
+    fn cancel_epoch(&self) -> u64 {
+        self.cancel.epoch()
+    }
+
     fn http_fetch(
         &self,
         _plugin: &PluginId,
@@ -400,8 +421,14 @@ impl HostBackend for AppBackend {
         max_body: usize,
     ) -> BoxFuture<'_, Result<HttpResponse, ApiError>> {
         // Registered when the call is made: Cancel reaches requests started
-        // before it, not later ones.
-        let cancelled = self.cancel.watch();
+        // before it, not later ones. Only reads: a write that was sent may
+        // have taken effect, so Cancel never abandons one.
+        let cancelled: BoxFuture<'static, ()> =
+            if matches!(request.method, HttpMethod::Get | HttpMethod::Head) {
+                Box::pin(self.cancel.watch())
+            } else {
+                Box::pin(std::future::pending())
+            };
         Box::pin(async move {
             let url = Url::parse(&request.url).map_err(|_| ApiError::Invalid("url".to_owned()))?;
             if url.scheme() != "https" {
@@ -417,7 +444,7 @@ impl HostBackend for AppBackend {
             let fetch = self
                 .transport
                 .fetch(self.manifest.id.as_str(), request, max_body);
-            let response = match futures::future::select(fetch, Box::pin(cancelled)).await {
+            let response = match futures::future::select(fetch, cancelled).await {
                 futures::future::Either::Left((response, _)) => response?,
                 futures::future::Either::Right(_) => return Err(ApiError::Cancelled),
             };
@@ -1009,6 +1036,66 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
             // Started after the cancel: not affected by it.
             assert!(backend.http_fetch(&id(), get(), 1024).await.is_ok());
         });
+    }
+
+    #[test]
+    fn cancel_does_not_abort_a_write_and_bumps_the_epoch() {
+        let manifest = Arc::new(
+            client_plugin_host::manifest::parse(
+                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.1\"\n\
+                 [capabilities]\nnetwork = [\"api.example.test\"]\n",
+                client_plugin_host::manifest::ManifestSource::Package,
+            )
+            .expect("a valid manifest"),
+        );
+        let cancel = CancelSignal::default();
+        let backend = AppBackend::new(
+            manifest,
+            Arc::new(HangsOnce(Default::default())),
+            Arc::new(crate::secrets::MemorySecrets::new()),
+            PluginsSettings::default(),
+            AppInfo {
+                app_version: "0".into(),
+                platform: "test".into(),
+                locale: "en".into(),
+                appearance: Appearance::Light,
+                density: Density::Cozy,
+            },
+            Arc::new(ExecResolver::new("settings.json")),
+            Arc::new(CountingUi::default()),
+        )
+        .with_cancel(cancel.clone());
+        let before = backend.cancel_epoch();
+        let post = HttpRequest {
+            method: HttpMethod::Post,
+            body: Some(b"{}".to_vec()),
+            ..get()
+        };
+        rt().block_on(async {
+            // The first request hangs; Cancel must leave a write alone.
+            use futures::FutureExt as _;
+            let mut write = Box::pin(backend.http_fetch(&id(), post, 1024));
+            let canceller = async {
+                tokio::task::yield_now().await;
+                cancel.cancel();
+            };
+            let mut canceller = Box::pin(canceller);
+            // Drive both until the cancel ran.
+            loop {
+                if write.as_mut().now_or_never().is_some() {
+                    panic!("the write ended");
+                }
+                if canceller.as_mut().now_or_never().is_some() {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            assert!(
+                write.as_mut().now_or_never().is_none(),
+                "the write was still in flight after Cancel"
+            );
+        });
+        assert_ne!(backend.cancel_epoch(), before, "Cancel moves the epoch");
     }
 
     #[test]

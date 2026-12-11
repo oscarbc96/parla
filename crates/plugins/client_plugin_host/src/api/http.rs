@@ -104,10 +104,18 @@ pub(crate) async fn fetch_all(
         )));
     }
     let ctx = &ctx;
+    // A request still queued behind the in-flight cap when the user cancels
+    // must not start: it answers `cancelled` at once.
+    let epoch = ctx.backend.cancel_epoch();
     Ok(futures::stream::iter(requests)
         .map(|request| {
             let (ctx, limiter) = (ctx.share(), limiter.clone());
-            async move { fetch(ctx, limiter, request).await }
+            async move {
+                if ctx.backend.cancel_epoch() != epoch {
+                    return Err(ApiError::Cancelled);
+                }
+                fetch(ctx, limiter, request).await
+            }
         })
         .buffered(crate::context::HTTP_CONCURRENT)
         .collect()
@@ -718,6 +726,38 @@ mod tests {
         assert_eq!(
             backend.http_peak_in_flight(),
             crate::context::HTTP_CONCURRENT
+        );
+    }
+
+    #[test]
+    fn fetch_all_does_not_start_requests_still_queued_when_cancel_ran() {
+        let backend = Arc::new(MemoryBackend::new());
+        backend.script_http_yields(5);
+        let requests = (0..MAX_BATCH)
+            .map(|_| request("https://api.example.test/x"))
+            .collect();
+        let c = ctx(backend.clone());
+        let limiter = Arc::new(Limiter::http());
+        let out = rt().block_on(async {
+            let canceller = async {
+                tokio::task::yield_now().await;
+                backend.cancel_requests();
+            };
+            let (out, ()) =
+                futures::join!(fetch_all(c.clone_for_test(), limiter, requests), canceller);
+            out.unwrap()
+        });
+        let started = backend.requests().len();
+        assert_eq!(
+            started,
+            crate::context::HTTP_CONCURRENT,
+            "the queue never started"
+        );
+        assert!(
+            out[started..]
+                .iter()
+                .all(|r| matches!(r, Err(ApiError::Cancelled))),
+            "{out:?}"
         );
     }
 
