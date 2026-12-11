@@ -78,6 +78,11 @@ pub struct StageOptions {
     /// Show the scenario's call as the mini call window does (no video: the
     /// speaker's initials).
     pub call_mini: bool,
+    /// The sidebar's width in logical pixels (default `LAYOUT_SIDEBAR`),
+    /// clamped as the app does.
+    pub sidebar_width: Option<f32>,
+    /// The sidebar is closed: no column, the handle on the rail's edge.
+    pub sidebar_collapsed: bool,
 }
 
 /// A sign-in provider with two options and a consent notice, for the sign-in screen.
@@ -502,6 +507,8 @@ pub struct Stage {
     share: Option<(crate::scenario::ShareStage, gpui::FocusHandle)>,
     /// The body is the mini call window.
     call_mini: Option<Entity<components::CallMini>>,
+    /// The sidebar's state, restored as the app does at start.
+    sidebar: components::sidebar_resize::SidebarWidth,
 }
 
 impl Stage {
@@ -545,6 +552,7 @@ impl Stage {
                 keep_on_top,
                 share: None,
                 call_mini: None,
+                sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
                 popout_conversation: false,
@@ -577,6 +585,7 @@ impl Stage {
                 keep_on_top,
                 share: None,
                 call_mini: None,
+                sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
                 popout_conversation: false,
@@ -958,6 +967,7 @@ impl Stage {
                 keep_on_top,
                 share: None,
                 call_mini: None,
+                sidebar: Default::default(),
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
                 popout_conversation: false,
@@ -1116,6 +1126,11 @@ impl Stage {
             keep_on_top,
             share,
             call_mini,
+            sidebar: components::sidebar_resize::SidebarWidth::restore(
+                opts.sidebar_width
+                    .unwrap_or(f32::from(themes::metrics::LAYOUT_SIDEBAR)),
+                opts.sidebar_collapsed,
+            ),
             switcher,
             command_palette,
             menu,
@@ -1365,7 +1380,14 @@ impl Render for Stage {
                         .border_r_1()
                         .border_color(tokens.sidebar_border)
                         .children(components::rail::render_rail(&items, &actions, cx))
+                        .child(components::sidebar_handle::sidebar_toggle(
+                            !self.sidebar.collapsed(),
+                            cx,
+                            |_, _| {},
+                        ))
                 });
+                let sidebar_w = self.sidebar.shown(window.viewport_size().width);
+                let rail_shown = rail.is_some();
                 if self.rail_scroll.pending() {
                     let me = cx.entity();
                     window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
@@ -1456,11 +1478,11 @@ impl Render for Stage {
                         rail.filter(|_| !popout_conversation)
                             .map(|r| track(components::tour::TourPart::Rail, r.into_any_element())),
                     )
-                    .children((!popout_conversation).then(|| {
+                    .children((!popout_conversation && sidebar_w > themes::metrics::SPACE_0).then(|| {
                         track(
                             components::tour::TourPart::Sidebar,
                             div()
-                                .w(themes::metrics::LAYOUT_SIDEBAR)
+                                .w(sidebar_w)
                                 .h_full()
                                 .bg(tokens.sidebar_background)
                                 .text_color(tokens.sidebar_text)
@@ -1541,6 +1563,23 @@ impl Render for Stage {
                             // Last, so it paints over the composer.
                             .child(components::Toasts::overlay(window, cx)),
                     );
+                // The app's resize handle on the sidebar edge: invisible at
+                // rest, the action does nothing here.
+                if rail_shown && !popout_conversation {
+                    root = root
+                        .relative()
+                        .child(components::sidebar_handle::sidebar_handle(
+                            &components::sidebar_handle::SidebarHandle {
+                                width: sidebar_w,
+                                dragging: false,
+                            },
+                            components::sidebar_handle::handle_left(
+                                themes::metrics::LAYOUT_RAIL + sidebar_w,
+                            ),
+                            cx,
+                            |_, _, _| {},
+                        ));
+                }
                 if let Some(v) = profile {
                     root = root.child(
                         div()
@@ -1609,7 +1648,7 @@ impl Render for Stage {
                     // The panel sizes itself: the hits, and the hit in
                     // context beside them when the window has room (the
                     // search stage has no rail).
-                    let avail = window.viewport_size().width - themes::metrics::LAYOUT_SIDEBAR;
+                    let avail = window.viewport_size().width - sidebar_w;
                     t.update(cx, |p, _| {
                         p.set_context_width(components::search_context_width(avail))
                     });

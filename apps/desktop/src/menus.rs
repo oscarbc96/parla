@@ -9,7 +9,7 @@ use gpui::{App, Menu, MenuItem, OsAction, SharedString};
 use crate::actions::{
     About, BringAllToFront, CheckForUpdates, CloseWindow, CommandPalette, Hide, HideOthers,
     Minimize, NewWindow, OpenDocs, OpenKeyboardShortcuts, OpenSettings, OpenWorkspaceInNewWindow,
-    PopOutConversation, PopOutThread, Quit, ReportIssue, ShowAll, ToggleMode, Zoom,
+    PopOutConversation, PopOutThread, Quit, ReportIssue, ShowAll, ToggleMode, ToggleSidebar, Zoom,
 };
 
 /// A workspace in the Window menu's "Open Workspace in New Window" submenu,
@@ -85,6 +85,9 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
     ];
 
     let view = vec![
+        item("workspace::ToggleSidebar", &|n| {
+            MenuItem::action(n, ToggleSidebar)
+        }),
         item("theme::ToggleMode", &|n| MenuItem::action(n, ToggleMode)),
         MenuItem::separator(),
         item("app::CommandPalette", &|n| {

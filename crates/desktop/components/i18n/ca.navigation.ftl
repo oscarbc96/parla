@@ -4,6 +4,13 @@ rail-settings = Paràmetres
 rail-live-call = Trucada en curs a { $place }
 rail-self = El teu perfil: { $name }
 
+## Sidebar handle and toggle
+sidebar-resize-label = Canvia l'amplada de la barra lateral
+sidebar-show = Mostra la barra lateral
+sidebar-hide = Amaga la barra lateral
+sidebar-announce-hidden = Barra lateral amagada
+sidebar-announce-shown = Barra lateral visible
+
 ## Quick switcher
 switcher-not-joined = No t'hi has unit
 switcher-placeholder = Vés a una conversa

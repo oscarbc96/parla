@@ -97,6 +97,7 @@ mod settings_window;
 mod shell;
 mod shortcuts;
 mod sidebar_flow;
+mod sidebar_resize;
 mod sidebar_sections;
 mod sign_in;
 mod starred;

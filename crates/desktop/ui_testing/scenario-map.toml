@@ -305,3 +305,11 @@ scenarios = ["catch_up_all_*"]
 [[map]]
 glob = "crates/desktop/plugin_runtime/src/safe_mode.rs"
 scenarios = ["plugin_turned_off_notice"]
+
+[[map]]
+glob = "crates/desktop/components/src/{sidebar_handle,sidebar_resize}.rs"
+scenarios = ["sidebar_width_*", "sidebar_collapsed", "sidebar_busy", "rail_*"]
+
+[[map]]
+glob = "crates/desktop/ui_testing/src/stage.rs"
+scenarios = ["*"]

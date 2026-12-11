@@ -868,20 +868,41 @@ async fn in_narrow_windows_the_context_pane_gives_way_to_the_timeline(cx: &mut T
     cx.run_until_parked();
     let panel = view.read_with(cx, |v, _| v.search_panel().unwrap().clone());
     panel.update(cx, |p, cx| p.set_query("deploy", cx));
-    for w in [800.0, 1134.0] {
-        cx.simulate_resize(gpui::size(gpui::px(w), gpui::px(700.0)));
-        cx.run_until_parked();
-        let side = cx.debug_bounds("side-panel").expect("search open");
-        // The hits alone, and the panel's left border.
-        assert!(
-            side.size.width <= LAYOUT_DETAIL_PANEL + gpui::px(1.0),
-            "{w}"
-        );
-        assert!(cx.debug_bounds("search-preview").is_none(), "{w}");
-        // What the timeline had beside a detail panel.
-        let timeline = gpui::px(w) - LAYOUT_RAIL - LAYOUT_SIDEBAR - LAYOUT_DETAIL_PANEL;
-        assert!(side.left() - LAYOUT_RAIL - LAYOUT_SIDEBAR >= timeline - gpui::px(1.0));
+    // The default width, then a wider one the user dragged to: the timeline
+    // maths reads the sidebar as drawn, not the default.
+    for sidebar in [LAYOUT_SIDEBAR, gpui::px(360.0)] {
+        if sidebar != LAYOUT_SIDEBAR {
+            view.update(cx, |v, cx| {
+                v.set_sidebar_for_test(components::sidebar_resize::SidebarWidth::restore(
+                    f32::from(sidebar),
+                    false,
+                ));
+                cx.notify();
+            });
+        }
+        for w in [800.0, 1134.0] {
+            cx.simulate_resize(gpui::size(gpui::px(w), gpui::px(700.0)));
+            cx.run_until_parked();
+            let drawn = cx.debug_bounds("workspace-sidebar").expect("sidebar drawn");
+            let side = cx.debug_bounds("side-panel").expect("search open");
+            // The hits alone, and the panel's left border.
+            assert!(
+                side.size.width <= LAYOUT_DETAIL_PANEL + gpui::px(1.0),
+                "{w}"
+            );
+            assert!(cx.debug_bounds("search-preview").is_none(), "{w}");
+            // What the timeline had beside a detail panel.
+            let timeline = gpui::px(w) - LAYOUT_RAIL - drawn.size.width - LAYOUT_DETAIL_PANEL;
+            assert!(
+                side.left() - LAYOUT_RAIL - drawn.size.width >= timeline - gpui::px(1.0),
+                "{w} with a {sidebar:?} sidebar"
+            );
+        }
     }
+    view.update(cx, |v, cx| {
+        v.set_sidebar_for_test(Default::default());
+        cx.notify();
+    });
     cx.simulate_resize(gpui::size(gpui::px(1600.0), gpui::px(700.0)));
     cx.run_until_parked();
     assert!(

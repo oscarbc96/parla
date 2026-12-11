@@ -140,7 +140,11 @@ fn view_window_and_help_wiring() {
     let all = menus("en", true);
     assert_eq!(
         names(menu(&all, "View")),
-        ["theme::ToggleMode", "app::CommandPalette"]
+        [
+            "workspace::ToggleSidebar",
+            "theme::ToggleMode",
+            "app::CommandPalette"
+        ]
     );
     assert_eq!(
         names(menu(&all, "Go")),

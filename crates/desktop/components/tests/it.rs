@@ -75,6 +75,7 @@ mod shortcuts_sheet;
 mod sidebar;
 mod sidebar_entry_points;
 mod sidebar_organise;
+mod sidebar_resize;
 mod sidebar_sections;
 mod sign_in;
 mod slash_menu;

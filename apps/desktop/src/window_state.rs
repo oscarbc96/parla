@@ -190,6 +190,60 @@ struct MainFile {
     display: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     windows: Vec<MainEntry>,
+    /// App-wide sidebar width, shared by every main window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sidebar: Option<SidebarFile>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct SidebarFile {
+    width: f32,
+    #[serde(default)]
+    collapsed: bool,
+}
+
+/// The sidebar as last left: the width the user chose and whether it is closed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SavedSidebar {
+    pub width: f32,
+    pub collapsed: bool,
+}
+
+impl From<SidebarFile> for SavedSidebar {
+    fn from(f: SidebarFile) -> Self {
+        Self {
+            width: f.width,
+            collapsed: f.collapsed,
+        }
+    }
+}
+
+impl From<SavedSidebar> for SidebarFile {
+    fn from(s: SavedSidebar) -> Self {
+        Self {
+            width: s.width,
+            collapsed: s.collapsed,
+        }
+    }
+}
+
+fn read_main_file(path: &Path) -> Option<MainFile> {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<MainFile>(&b).ok())
+}
+
+/// The sidebar saved for this run's data dir; `None` when never saved or
+/// when no [`crate::removal::AppDirs`] is set (tests that do not set it never
+/// read the real data dir).
+pub fn saved_sidebar(cx: &gpui::App) -> Option<SavedSidebar> {
+    let dirs = cx.try_global::<crate::removal::AppDirs>()?;
+    load_sidebar(&main_path_in(&dirs.data))
+}
+
+/// The saved sidebar; `None` when missing, unreadable or never saved.
+pub fn load_sidebar(path: &Path) -> Option<SavedSidebar> {
+    read_main_file(path)?.sidebar.map(Into::into)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -221,10 +275,7 @@ mod opt_ws_key {
 /// file from a version that saved one window gives that window, with no
 /// workspace.
 pub fn load_mains(path: &Path) -> Vec<SavedMain> {
-    let Some(f) = std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<MainFile>(&b).ok())
-    else {
+    let Some(f) = read_main_file(path) else {
         return Vec::new();
     };
     if f.windows.is_empty() {
@@ -255,7 +306,16 @@ pub fn load_mains(path: &Path) -> Vec<SavedMain> {
 }
 
 /// Writes the main windows (front first) atomically (temp file then rename).
+/// The sidebar already in the file stays.
 pub fn save_mains(path: &Path, windows: &[SavedMain]) -> std::io::Result<()> {
+    write_main_file(path, windows, load_sidebar(path).map(Into::into))
+}
+
+fn write_main_file(
+    path: &Path,
+    windows: &[SavedMain],
+    sidebar: Option<SidebarFile>,
+) -> std::io::Result<()> {
     let front = windows.first().map(|w| &w.window);
     let bytes = serde_json::to_vec(&MainFile {
         bounds: front.map(|w| w.bounds),
@@ -268,6 +328,7 @@ pub fn save_mains(path: &Path, windows: &[SavedMain]) -> std::io::Result<()> {
                 display: w.window.display.clone(),
             })
             .collect(),
+        sidebar,
     })
     .map_err(std::io::Error::other)?;
     settings::write_atomic(path, &bytes)
@@ -369,6 +430,8 @@ struct MainTracker {
     pending: Option<gpui::Task<()>>,
     /// Follows workspace switches and the front order.
     workspaces: Option<gpui::Subscription>,
+    /// The app-wide sidebar, loaded with the tracker and written with the windows.
+    sidebar: Option<SidebarFile>,
 }
 
 struct Tracked {
@@ -393,7 +456,9 @@ impl MainTracker {
             std::future::ready(())
         })
         .detach();
+        let sidebar = read_main_file(&path).and_then(|f| f.sidebar);
         Self {
+            sidebar,
             path,
             windows: Vec::new(),
             quitting: false,
@@ -491,6 +556,20 @@ impl MainTracker {
         }));
     }
 
+    /// Sets the sidebar and writes at once. With no window to write, the
+    /// windows already in the file are kept.
+    fn set_sidebar(&mut self, s: SavedSidebar) {
+        self.sidebar = Some(s.into());
+        self.write();
+        if self.windows.iter().any(|t| t.window.is_some()) {
+            return;
+        }
+        let kept = load_mains(&self.path);
+        if let Err(e) = write_main_file(&self.path, &kept, self.sidebar) {
+            crate::log::error(&format!("saving the sidebar width failed: {e}"));
+        }
+    }
+
     fn write(&mut self) {
         self.pending = None;
         let list: Vec<SavedMain> = self
@@ -506,7 +585,7 @@ impl MainTracker {
         if list.is_empty() {
             return;
         }
-        if let Err(e) = save_mains(&self.path, &list) {
+        if let Err(e) = write_main_file(&self.path, &list, self.sidebar) {
             crate::log::error(&format!("saving the window position failed: {e}"));
         }
     }
@@ -554,4 +633,14 @@ pub fn track_main<T: 'static>(path: PathBuf, window: &mut gpui::Window, cx: &mut
         tracker.update(cx, |t, cx| t.moved(id, now, cx));
     })
     .detach();
+}
+
+/// Saves the app-wide sidebar width and state at once. Call it once when a
+/// drag ends or the sidebar is toggled, never per frame. Does nothing before
+/// a main window is tracked.
+pub fn set_sidebar(s: SavedSidebar, cx: &mut gpui::App) {
+    let Some(tracker) = cx.try_global::<MainTrackerHandle>().map(|h| h.0.clone()) else {
+        return;
+    };
+    tracker.update(cx, |t, _| t.set_sidebar(s));
 }

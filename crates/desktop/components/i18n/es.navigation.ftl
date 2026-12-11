@@ -4,6 +4,13 @@ rail-settings = Ajustes
 rail-live-call = Llamada en curso en { $place }
 rail-self = Tu perfil: { $name }
 
+## Sidebar handle and toggle
+sidebar-resize-label = Cambiar el ancho de la barra lateral
+sidebar-show = Mostrar la barra lateral
+sidebar-hide = Ocultar la barra lateral
+sidebar-announce-hidden = Barra lateral oculta
+sidebar-announce-shown = Barra lateral visible
+
 ## Quick switcher
 switcher-not-joined = No te has unido
 switcher-placeholder = Ir a una conversación

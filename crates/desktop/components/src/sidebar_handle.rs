@@ -1,0 +1,206 @@
+//! The sidebar's resize handle, the rail's show/hide control and the live
+//! region that tells screen readers the sidebar closed or opened. Presentation
+//! only: the host owns the [`crate::sidebar_resize::SidebarWidth`] model and
+//! feeds it the drag, the keys and the double click reported here.
+
+use gpui::{
+    App, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::*, px,
+};
+use themes::{ActiveTheme as _, metrics, parla_tokens};
+
+use crate::icon::{Icon, IconName};
+
+/// Debug selector of the resize handle.
+pub const HANDLE_SELECTOR: &str = "sidebar-resize-handle";
+/// Debug selector of the rail's show/hide control.
+pub const TOGGLE_SELECTOR: &str = "sidebar-toggle";
+
+/// Payload of a drag that started on the handle. The host listens for
+/// `on_drag_move::<SidebarEdgeDrag>` on its root and `on_drop` to end it.
+pub struct SidebarEdgeDrag;
+
+/// What the handle asks the host for besides dragging.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandleAction {
+    /// Back to the default width (double click).
+    Reset,
+    /// Widen (positive) or narrow by this many keyboard steps.
+    Step(i32),
+    /// Home: the narrowest width.
+    Min,
+    /// End: the widest width.
+    Max,
+}
+
+/// What the handle shows and reports.
+pub struct SidebarHandle {
+    /// The width on screen now, for the accessible value.
+    pub width: Pixels,
+    /// A drag is in progress: the line stays drawn.
+    pub dragging: bool,
+}
+
+/// Width of the strip that takes the pointer, centred on the border.
+pub const HIT_WIDTH: Pixels = metrics::SPACE_4;
+
+/// Where the handle's left edge goes for a border at `border_x`.
+pub fn handle_left(border_x: Pixels) -> Pixels {
+    border_x - HIT_WIDTH / 2.0
+}
+
+/// Empty ghost for the drag: the handle itself moves the sidebar edge.
+struct NoGhost;
+
+impl Render for NoGhost {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// The handle: an absolutely positioned strip the host places at
+/// [`handle_left`] over the sidebar's right edge (as the last child of the
+/// relative columns row, so nothing paints over it). A splitter for screen
+/// readers, a tab stop with the focus ring, arrows and Home/End resize it,
+/// a double click resets it.
+pub fn sidebar_handle(
+    state: &SidebarHandle,
+    left: Pixels,
+    cx: &App,
+    on_action: impl Fn(HandleAction, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let colors = theme.colors();
+    let line = colors.border_focused;
+    let label = {
+        let l = i18n::gpui::localizer(cx);
+        t!(l, "sidebar-resize-label").into_owned()
+    };
+    let on_action = std::rc::Rc::new(on_action);
+    let on_click = on_action.clone();
+    let dragging = state.dragging;
+    div()
+        .id("sidebar-resize-handle")
+        .debug_selector(|| HANDLE_SELECTOR.into())
+        .group("sidebar-resize-handle")
+        .role(gpui::Role::Splitter)
+        .aria_label(label)
+        .aria_orientation(gpui::accesskit::Orientation::Vertical)
+        .aria_numeric_value(f64::from(state.width))
+        .aria_min_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MIN))
+        .aria_max_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MAX))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(left)
+        .w(HIT_WIDTH)
+        .flex()
+        .justify_center()
+        .cursor_col_resize()
+        .tab_stop(true)
+        .focusable()
+        .focus_visible(crate::controls::focus_style(colors))
+        .child(
+            div()
+                .h_full()
+                .w(metrics::SPACE_1)
+                .when(dragging, |d| d.bg(line))
+                .group_hover("sidebar-resize-handle", move |s| s.bg(line)),
+        )
+        .on_drag(SidebarEdgeDrag, |_, _, _, cx| cx.new(|_| NoGhost))
+        .on_click(move |ev, window, cx| {
+            if ev.click_count() >= 2 {
+                on_click(HandleAction::Reset, window, cx);
+            }
+        })
+        .on_key_down(move |ev: &KeyDownEvent, window, cx| {
+            let k = &ev.keystroke;
+            if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+                return;
+            }
+            let action = match k.key.as_str() {
+                "left" => HandleAction::Step(-1),
+                "right" => HandleAction::Step(1),
+                "home" => HandleAction::Min,
+                "end" => HandleAction::Max,
+                _ => return,
+            };
+            on_action(action, window, cx);
+            cx.stop_propagation();
+        })
+}
+
+/// The rail's control that closes or reopens the sidebar. `shown` is the
+/// sidebar's state now; the label names what activating does.
+pub fn sidebar_toggle(
+    shown: bool,
+    cx: &App,
+    on_toggle: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let tokens = parla_tokens(theme);
+    let label: gpui::SharedString = {
+        let l = i18n::gpui::localizer(cx);
+        if shown {
+            t!(l, "sidebar-hide")
+        } else {
+            t!(l, "sidebar-show")
+        }
+        .into_owned()
+        .into()
+    };
+    let tip = label.to_string();
+    crate::controls::on_activate_app(
+        div()
+            .id("sidebar-toggle")
+            .debug_selector(|| TOGGLE_SELECTOR.into())
+            .flex_none()
+            .size(metrics::SPACE_10)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(metrics::RADIUS_LG)
+            .cursor_pointer()
+            .hover(|h| h.bg(tokens.sidebar_hover))
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .aria_expanded(shown)
+            .tooltip(crate::reactions::tooltip_lazy(move |_| tip.clone()))
+            .child(
+                Icon::new(IconName::Sidebar)
+                    .size(metrics::ICON_SIZE_XL)
+                    .color(tokens.sidebar_muted),
+            )
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(crate::controls::focus_style(theme.colors())),
+        on_toggle,
+    )
+}
+
+/// The polite live region for the sidebar: empty until the sidebar closes or
+/// opens, then it says which. Zero-looking, but in the accessibility tree.
+pub fn sidebar_announcement(shown_now: Option<bool>, cx: &App) -> Stateful<Div> {
+    let text: gpui::SharedString = match shown_now {
+        None => "".into(),
+        Some(shown) => {
+            let l = i18n::gpui::localizer(cx);
+            if shown {
+                t!(l, "sidebar-announce-shown")
+            } else {
+                t!(l, "sidebar-announce-hidden")
+            }
+            .into_owned()
+            .into()
+        }
+    };
+    div()
+        .id("sidebar-announcement")
+        .debug_selector(|| "sidebar-announcement".into())
+        .role(gpui::Role::Status)
+        .aria_label(text)
+        .a11y_synthetic_children(crate::a11y::polite_live_region)
+        .absolute()
+        .size(px(1.0))
+        .overflow_hidden()
+}
