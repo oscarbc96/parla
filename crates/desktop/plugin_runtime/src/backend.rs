@@ -40,6 +40,47 @@ use super::ui::{OpenUrlHosts, ScopedUi, StopGuard, UiSink};
 /// `User-Agent` of every plugin request; the plugin id is appended.
 const USER_AGENT: &str = "Parla-Plugin";
 
+/// Lets the app cancel what one plugin has in flight (the Cancel button of a
+/// slow panel). A request registers when it starts; [`Self::cancel`] wakes the
+/// ones registered so far, so a request started later is unaffected. Nothing
+/// polls: each waiter is a one-shot channel, dropped with its request.
+#[derive(Clone, Default)]
+pub struct CancelSignal(Arc<std::sync::Mutex<Vec<futures::channel::oneshot::Sender<()>>>>);
+
+impl CancelSignal {
+    /// Cancels every request that started before this call.
+    pub fn cancel(&self) {
+        let waiting = std::mem::take(&mut *self.lock());
+        for tx in waiting {
+            let _ = tx.send(());
+        }
+    }
+
+    /// Registers a request now; resolves when [`Self::cancel`] runs later
+    /// and never if it does not.
+    fn watch(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        {
+            let mut waiting = self.lock();
+            // Requests that finished dropped their receiver: the list stays
+            // as long as the requests in flight.
+            waiting.retain(|tx| !tx.is_canceled());
+            waiting.push(tx);
+        }
+        async move {
+            if rx.await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<futures::channel::oneshot::Sender<()>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 /// One HTTP request, from [`AppBackend`] to the network (or a test script).
 pub trait Transport: Send + Sync + 'static {
     fn fetch<'a>(
@@ -254,6 +295,8 @@ pub struct AppBackend {
     guard: StopGuard,
     /// Who asks the user before a write runs; without one no write runs.
     confirmer: Option<Arc<dyn write_confirm::Confirmer>>,
+    /// Cancels this plugin's requests in flight (the panel's Cancel).
+    cancel: CancelSignal,
 }
 
 impl AppBackend {
@@ -282,7 +325,15 @@ impl AppBackend {
             raw_ui,
             guard: StopGuard::default(),
             confirmer: None,
+            cancel: CancelSignal::default(),
         }
+    }
+
+    /// The signal the app uses to cancel this plugin's requests in flight;
+    /// shared by every instance of the plugin.
+    pub fn with_cancel(mut self, cancel: CancelSignal) -> Self {
+        self.cancel = cancel;
+        self
     }
 
     /// The stop generation of this instance (see [`StopGuard`]). Without
@@ -348,6 +399,9 @@ impl HostBackend for AppBackend {
         request: HttpRequest,
         max_body: usize,
     ) -> BoxFuture<'_, Result<HttpResponse, ApiError>> {
+        // Registered when the call is made: Cancel reaches requests started
+        // before it, not later ones.
+        let cancelled = self.cancel.watch();
         Box::pin(async move {
             let url = Url::parse(&request.url).map_err(|_| ApiError::Invalid("url".to_owned()))?;
             if url.scheme() != "https" {
@@ -360,10 +414,13 @@ impl HostBackend for AppBackend {
             if !self.host_allowed(&host) {
                 return Err(ApiError::Denied(format!("network: {host}")));
             }
-            let response = self
+            let fetch = self
                 .transport
-                .fetch(self.manifest.id.as_str(), request, max_body)
-                .await?;
+                .fetch(self.manifest.id.as_str(), request, max_body);
+            let response = match futures::future::select(fetch, Box::pin(cancelled)).await {
+                futures::future::Either::Left((response, _)) => response?,
+                futures::future::Either::Right(_) => return Err(ApiError::Cancelled),
+            };
             if response.body.len() > max_body {
                 return Err(ApiError::Limit("response body".to_owned()));
             }
@@ -877,6 +934,81 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
 
     fn id() -> PluginId {
         PluginId::parse("writer").unwrap()
+    }
+
+    /// A transport whose first request hangs until dropped and whose later
+    /// ones answer at once.
+    struct HangsOnce(std::sync::atomic::AtomicUsize);
+
+    impl Transport for HangsOnce {
+        fn fetch<'a>(
+            &'a self,
+            _plugin: &str,
+            _request: HttpRequest,
+            _max_body: usize,
+        ) -> BoxFuture<'a, Result<HttpResponse, ApiError>> {
+            let first = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+            Box::pin(async move {
+                if first {
+                    std::future::pending::<()>().await;
+                }
+                Ok(HttpResponse {
+                    status: 200,
+                    headers: Vec::new(),
+                    body: Vec::new(),
+                })
+            })
+        }
+    }
+
+    fn get() -> HttpRequest {
+        HttpRequest {
+            method: HttpMethod::Get,
+            url: "https://api.example.test/x".into(),
+            headers: Vec::new(),
+            body: None,
+            timeout_ms: 1000,
+        }
+    }
+
+    #[test]
+    fn cancel_ends_a_hanging_fetch_and_a_later_fetch_is_unaffected() {
+        let manifest = Arc::new(
+            client_plugin_host::manifest::parse(
+                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.1\"\n\
+                 [capabilities]\nnetwork = [\"api.example.test\"]\n",
+                client_plugin_host::manifest::ManifestSource::Package,
+            )
+            .expect("a valid manifest"),
+        );
+        let cancel = CancelSignal::default();
+        let backend = AppBackend::new(
+            manifest,
+            Arc::new(HangsOnce(Default::default())),
+            Arc::new(crate::secrets::MemorySecrets::new()),
+            PluginsSettings::default(),
+            AppInfo {
+                app_version: "0".into(),
+                platform: "test".into(),
+                locale: "en".into(),
+                appearance: Appearance::Light,
+                density: Density::Cozy,
+            },
+            Arc::new(ExecResolver::new("settings.json")),
+            Arc::new(CountingUi::default()),
+        )
+        .with_cancel(cancel.clone());
+        rt().block_on(async {
+            let hanging = backend.http_fetch(&id(), get(), 1024);
+            let canceller = async {
+                tokio::task::yield_now().await;
+                cancel.cancel();
+            };
+            let (answer, ()) = futures::join!(hanging, canceller);
+            assert_eq!(answer, Err(ApiError::Cancelled));
+            // Started after the cancel: not affected by it.
+            assert!(backend.http_fetch(&id(), get(), 1024).await.is_ok());
+        });
     }
 
     #[test]

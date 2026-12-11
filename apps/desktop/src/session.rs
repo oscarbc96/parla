@@ -4262,7 +4262,23 @@ impl WorkspaceSession {
         event: client_plugin_view::ViewEvent,
         cx: &mut App,
     ) {
+        self.plugin_view_event_then(view, event, None, cx);
+    }
+
+    /// [`Self::plugin_view_event`], then `done` runs once with how the call
+    /// ended (also when nothing could be delivered), so the panel can free
+    /// its busy button or show its error.
+    pub(crate) fn plugin_view_event_then(
+        &mut self,
+        view: &client_plugin_view::ViewId,
+        event: client_plugin_view::ViewEvent,
+        done: Option<crate::plugins::previews::EventDone>,
+        cx: &mut App,
+    ) {
         let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            if let Some(done) = done {
+                cx.defer(move |cx| done(Ok(()), cx));
+            }
             return;
         };
         let plugins = self.settings(cx).plugins.clone();
@@ -4270,7 +4286,7 @@ impl WorkspaceSession {
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
             .clone();
-        service.event(&manager, &plugins, view, event, this, cx);
+        service.event_then(&manager, &plugins, view, event, this, done, cx);
     }
 }
 

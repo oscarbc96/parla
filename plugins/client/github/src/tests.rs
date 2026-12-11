@@ -373,9 +373,13 @@ fn repo() -> Repo {
     }
 }
 
+/// Opens the panel and gives its view with the tree it ends up showing (the
+/// panel opens with a loading tree and fills in).
 fn open_panel(fake: &FakeHost) -> (String, ViewTree) {
     click(fake, VIEW, "open-panel|northwind/parla|385").unwrap();
-    opened_panel(fake)
+    let (view, _) = opened_panel(fake);
+    let tree = shown(fake, &view);
+    (view, tree)
 }
 
 fn compose_form() -> String {
@@ -596,9 +600,9 @@ fn pull_request_card() {
         paths(&calls),
         [
             "/repos/northwind/parla/pulls/385",
+            "/repos/northwind/parla/pulls/385/reviews?per_page=100",
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/check-runs?per_page=100",
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/status",
-            "/repos/northwind/parla/pulls/385/reviews?per_page=100",
         ]
     );
     assert_text(tree, "northwind/parla · #385");
@@ -1131,12 +1135,12 @@ fn panel_opens_with_four_tabs() {
         paths(&calls),
         [
             "/repos/northwind/parla/pulls/385",
+            "/repos/northwind/parla/pulls/385/reviews?per_page=100",
+            "/repos/northwind/parla/issues/385/comments?per_page=100",
+            "/repos/northwind/parla/pulls/385/files?per_page=100",
+            "/repos/northwind/parla/pulls/385",
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/check-runs?per_page=100",
             "/repos/northwind/parla/commits/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9/status",
-            "/repos/northwind/parla/pulls/385/reviews?per_page=100",
-            "/repos/northwind/parla/pulls/385/files?per_page=100",
-            "/repos/northwind/parla/issues/385/comments?per_page=100",
-            "/repos/northwind/parla/pulls/385",
         ]
     );
     let tabs = tree.nodes.iter().find_map(|node| match &node.kind {
@@ -1698,4 +1702,272 @@ fn panel_render_states_are_valid_trees() {
         let card = cards::failure(&failure, "retry".into());
         view::validate(&card.tree.build()).unwrap();
     }
+}
+
+// Progress, progressive open and the conditional-request cache (PAR-030).
+
+const PR_TITLE: &str = "feat(themes): Parla Light and Parla Dark brand themes as defaults";
+
+fn has_skeleton(tree: &ViewTree) -> bool {
+    tree.nodes
+        .iter()
+        .any(|node| matches!(node.kind, NodeKind::Skeleton))
+}
+
+fn has_diff(tree: &ViewTree) -> bool {
+    tree.nodes
+        .iter()
+        .any(|node| matches!(node.kind, NodeKind::Diff(_)))
+}
+
+/// The trees the host was given for `view`, in order.
+fn trees_for(fake: &FakeHost, view: &str) -> Vec<ViewTree> {
+    fake.ui_calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            UiCall::OpenPanel { view: v, tree, .. } | UiCall::Update { view: v, tree }
+                if v == view =>
+            {
+                Some(tree)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn steps(fake: &FakeHost, view: &str) -> Vec<Option<String>> {
+    fake.progress()
+        .into_iter()
+        .filter(|(v, _)| v == view)
+        .map(|(_, step)| step)
+        .collect()
+}
+
+#[test]
+fn opening_the_panel_shows_progress_steps_in_order() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    let (panel, _) = open_panel(&fake);
+    assert_eq!(
+        steps(&fake, &panel),
+        vec![
+            Some("Loading pull request #385…".to_string()),
+            Some("Loading 14 changed files…".to_string()),
+            None
+        ]
+    );
+}
+
+#[test]
+fn the_header_renders_before_the_files() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    let (panel, _) = open_panel(&fake);
+    let trees = trees_for(&fake, &panel);
+    assert_eq!(trees.len(), 3, "loading, header, full");
+    assert!(has_skeleton(&trees[0]));
+    assert_no_text(&trees[0], PR_TITLE);
+    assert_text(&trees[1], &format!("#385 {PR_TITLE}"));
+    assert!(has_skeleton(&trees[1]), "Files and Checks are skeletons");
+    assert!(!has_diff(&trees[1]));
+    assert!(has_diff(&trees[2]));
+    assert!(!has_skeleton(&trees[2]));
+    for tree in &trees {
+        view::validate(tree).unwrap();
+    }
+}
+
+#[test]
+fn requests_run_in_two_waves() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    open_panel(&fake);
+    let base = "https://api.github.com/repos/northwind/parla";
+    let batches = fake.http_batches();
+    assert_eq!(batches.len(), 2, "{batches:#?}");
+    assert_eq!(
+        batches[0],
+        vec![
+            format!("{base}/pulls/385"),
+            format!("{base}/pulls/385/reviews?per_page=100"),
+            format!("{base}/issues/385/comments?per_page=100"),
+        ]
+    );
+    assert_eq!(batches[1].len(), 4);
+    assert!(batches[1][0].contains("/pulls/385/files?"));
+    assert!(batches[1][1].ends_with("/pulls/385"), "the diff");
+    assert!(batches[1][2].contains("/check-runs"));
+    assert!(batches[1][3].ends_with("/status"));
+}
+
+#[test]
+fn a_failed_pull_request_shows_retry_and_clears_progress() {
+    let fake = host();
+    on_api(&fake, |_| {
+        status(404, r#"{"message":"Not Found"}"#, Vec::new())
+    });
+    let (panel, _) = open_panel(&fake);
+    let tree = fake.view_tree(&panel).unwrap();
+    assert!(
+        buttons(&tree)
+            .iter()
+            .any(|(id, label)| id == "refresh-panel|northwind/parla|385" && label == "Retry")
+    );
+    assert_eq!(steps(&fake, &panel).last(), Some(&None));
+    assert_eq!(fake.http_batches().len(), 1, "no second wave");
+}
+
+#[test]
+fn refresh_keeps_the_content_and_says_updating() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    let (panel, _) = open_panel(&fake);
+    let before = trees_for(&fake, &panel).len();
+    let steps_before = steps(&fake, &panel).len();
+    click(&fake, &panel, "refresh-panel|northwind/parla|385").unwrap();
+    let trees = trees_for(&fake, &panel);
+    assert_eq!(trees.len(), before + 1, "one final update");
+    assert!(!has_skeleton(&trees[before]));
+    assert!(has_diff(&trees[before]));
+    assert_eq!(
+        steps(&fake, &panel)[steps_before..],
+        [Some("Updating…".to_string()), None]
+    );
+    assert_eq!(fake.http_batches().len(), 4);
+}
+
+#[test]
+fn posting_says_posting_then_updating() {
+    let fake = host();
+    on_api(&fake, api_ok);
+    let (panel, _) = open_panel(&fake);
+    let steps_before = steps(&fake, &panel).len();
+    let confirm = ids::confirm_form(&repo(), "385", ids::Post::Reply);
+    submit(
+        &fake,
+        &panel,
+        &confirm,
+        vec![
+            (ids::BODY, FieldValue::Text("Looks good".into())),
+            (ids::POST_CONFIRM, FieldValue::Toggle(true)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        steps(&fake, &panel)[steps_before..],
+        [
+            Some("Posting…".to_string()),
+            Some("Updating…".to_string()),
+            None
+        ]
+    );
+}
+
+fn etag_api(request: &Request) -> Result<Response, Error> {
+    let mut response = api_ok(request)?;
+    response
+        .headers
+        .push(("etag".into(), format!("\"{}\"", path_of(request))));
+    Ok(response)
+}
+
+fn if_none_match(request: &Request) -> Option<&str> {
+    request
+        .headers
+        .iter()
+        .find(|(name, _)| name == "if-none-match")
+        .map(|(_, value)| value.as_str())
+}
+
+#[test]
+fn a_second_load_sends_the_etag_and_a_304_gives_the_same_tree() {
+    let fake = host();
+    let calls = on_api(&fake, etag_api);
+    let (panel, _) = open_panel(&fake);
+    let first = shown(&fake, &panel);
+    assert!(
+        calls.borrow().iter().all(|r| if_none_match(r).is_none()),
+        "nothing cached yet"
+    );
+    let first_requests = calls.borrow().len();
+    let calls = on_api(&fake, |request| {
+        if if_none_match(request).is_some() {
+            status(304, "", Vec::new())
+        } else {
+            panic!("unconditional request: {}", request.url)
+        }
+    });
+    click(&fake, &panel, "refresh-panel|northwind/parla|385").unwrap();
+    assert_eq!(calls.borrow().len(), first_requests);
+    let again = shown(&fake, &panel);
+    assert_eq!(texts(&again).len(), texts(&first).len());
+    assert_eq!(texts(&again), texts(&first));
+    let diff_request = calls
+        .borrow()
+        .iter()
+        .find(|r| accepts_diff(r))
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        if_none_match(&diff_request),
+        Some("\"/repos/northwind/parla/pulls/385\""),
+        "the diff and the JSON of one URL are cached apart"
+    );
+}
+
+#[test]
+fn errors_are_not_cached() {
+    let fake = host();
+    let calls = on_api(&fake, |request| {
+        let mut response = status(404, r#"{"message":"Not Found"}"#, Vec::new())?;
+        response.headers.push(("etag".into(), "\"x\"".into()));
+        let _ = request;
+        Ok(response)
+    });
+    open_panel(&fake);
+    let first = calls.borrow().len();
+    open_panel(&fake);
+    assert!(
+        calls.borrow()[first..]
+            .iter()
+            .all(|r| if_none_match(r).is_none())
+    );
+}
+
+#[test]
+fn the_cache_drops_the_oldest_entry_first() {
+    let mut cache = api::Cache::default();
+    for n in 0..(api::CACHE_ENTRIES + 2) {
+        cache.put(format!("u{n}"), "\"e\"".into(), vec![0; 10]);
+    }
+    assert_eq!(cache.len(), api::CACHE_ENTRIES);
+    assert!(cache.get("u0").is_none());
+    assert!(cache.get("u1").is_none());
+    assert!(cache.get("u2").is_some());
+    // The byte bound counts too.
+    let mut cache = api::Cache::default();
+    let big = api::CACHE_BYTES / 2 + 1;
+    cache.put("a".into(), "\"e\"".into(), vec![0; big]);
+    cache.put("b".into(), "\"e\"".into(), vec![0; big]);
+    assert!(cache.get("a").is_none());
+    assert!(cache.get("b").is_some());
+    // A body over the whole bound is not kept.
+    cache.put("c".into(), "\"e\"".into(), vec![0; api::CACHE_BYTES + 1]);
+    assert!(cache.get("c").is_none());
+}
+
+#[test]
+fn a_new_token_clears_the_cache() {
+    let fake = host();
+    let calls = on_api(&fake, etag_api);
+    open_panel(&fake);
+    crate::login::save_token("another-token").unwrap();
+    let first = calls.borrow().len();
+    open_panel(&fake);
+    assert!(
+        calls.borrow()[first..]
+            .iter()
+            .all(|r| if_none_match(r).is_none()),
+        "nothing from the old account is reused"
+    );
 }

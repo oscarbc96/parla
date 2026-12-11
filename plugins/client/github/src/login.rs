@@ -86,10 +86,13 @@ pub fn app_access_url() -> Option<String> {
 }
 
 pub fn save_token(token: &str) -> Result<(), Failure> {
+    // Answers kept for the old token are not for the new one.
+    api::clear_cache();
     secrets::secret_set(TOKEN_SECRET, token.trim()).map_err(api::host_failure)
 }
 
 pub fn sign_out() -> Result<(), Failure> {
+    api::clear_cache();
     secrets::secret_delete(TOKEN_SECRET).map_err(api::host_failure)
 }
 

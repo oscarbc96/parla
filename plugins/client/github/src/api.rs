@@ -7,11 +7,12 @@
 //! confirmation step. Every path is built from a checked [`Repo`], number,
 //! sha, ref or path; nothing from a link reaches a URL unchecked.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use parla_client_plugin_sdk::Error;
 use parla_client_plugin_sdk::host::http::{self, Method, Request, Response};
 use parla_client_plugin_sdk::host::{self, LogLevel, secrets};
+use parla_client_plugin_sdk::plugin_state;
 use serde_json::{Value, json};
 
 use crate::target::Repo;
@@ -63,22 +64,157 @@ pub fn signed_in() -> bool {
     token().is_ok()
 }
 
+/// What the first wave of requests gives: the pull request, its reviews
+/// and, for the panel, its comments. Only the pull request is required.
+pub struct Head {
+    pr: Value,
+    reviews: Option<Value>,
+    comments: Option<Value>,
+}
+
+impl Head {
+    /// The number of changed files GitHub reports.
+    pub fn changed_files(&self) -> u64 {
+        self.pr
+            .get("changed_files")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    }
+}
+
+/// What the second wave gives: the files, the diff and the checks, each
+/// missing when its request failed.
+#[derive(Default)]
+pub struct Tail {
+    pub diff: Option<String>,
+    files: Option<Value>,
+    check_runs: Option<Value>,
+    status: Option<Value>,
+}
+
+/// The first wave: the pull request, its reviews and (`panel`) its comments,
+/// in one batch. A failure of the pull request is the failure of the load.
+pub fn load_head(repo: &Repo, number: &str, panel: bool) -> Result<Head, Failure> {
+    let slug = repo.slug();
+    let mut requests = vec![
+        get_request(&format!("/repos/{slug}/pulls/{number}"), ACCEPT)?,
+        get_request(
+            &format!("/repos/{slug}/pulls/{number}/reviews?per_page=100"),
+            ACCEPT,
+        )?,
+    ];
+    if panel {
+        requests.push(get_request(
+            &format!("/repos/{slug}/issues/{number}/comments?per_page=100"),
+            ACCEPT,
+        )?);
+    }
+    let mut answers = send_all(requests)?.into_iter();
+    let pr = answers.next().ok_or(Failure::Status(0))??;
+    let pr = decode(&pr)?;
+    let mut optional = || {
+        answers
+            .next()
+            .and_then(Result::ok)
+            .and_then(|response| decode(&response).ok())
+    };
+    let reviews = optional();
+    let comments = optional();
+    Ok(Head {
+        pr,
+        reviews,
+        comments,
+    })
+}
+
+/// The second wave: the checks and (`panel`) the files and the diff, in one
+/// batch. A request that fails leaves its part out, like an empty one.
+pub fn load_tail(repo: &Repo, number: &str, head: &Head, panel: bool) -> Tail {
+    #[derive(Clone, Copy)]
+    enum Part {
+        Files,
+        Diff,
+        CheckRuns,
+        Status,
+    }
+    let slug = repo.slug();
+    let sha = head
+        .pr
+        .pointer("/head/sha")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut wanted = Vec::new();
+    if panel {
+        wanted.push((
+            Part::Files,
+            format!("/repos/{slug}/pulls/{number}/files?per_page=100"),
+            ACCEPT,
+        ));
+        wanted.push((
+            Part::Diff,
+            format!("/repos/{slug}/pulls/{number}"),
+            DIFF_ACCEPT,
+        ));
+    }
+    if !sha.is_empty() {
+        wanted.push((
+            Part::CheckRuns,
+            format!("/repos/{slug}/commits/{sha}/check-runs?per_page=100"),
+            ACCEPT,
+        ));
+        wanted.push((
+            Part::Status,
+            format!("/repos/{slug}/commits/{sha}/status"),
+            ACCEPT,
+        ));
+    }
+    let mut parts = Vec::new();
+    let mut requests = Vec::new();
+    for (part, path, accept) in wanted {
+        if let Ok(request) = get_request(&path, accept) {
+            parts.push(part);
+            requests.push(request);
+        }
+    }
+    let mut tail = Tail::default();
+    if requests.is_empty() {
+        return tail;
+    }
+    let Ok(answers) = send_all(requests) else {
+        return tail;
+    };
+    for (part, answer) in parts.into_iter().zip(answers) {
+        let Ok(response) = answer else {
+            continue;
+        };
+        match part {
+            Part::Files => tail.files = decode(&response).ok(),
+            Part::Diff => {
+                tail.diff = check(&response)
+                    .ok()
+                    .map(|()| String::from_utf8_lossy(&response.body).into_owned());
+            }
+            Part::CheckRuns => tail.check_runs = decode(&response).ok(),
+            Part::Status => tail.status = decode(&response).ok(),
+        }
+    }
+    tail
+}
+
 /// A pull request, shaped for the cards and the panel. `panel` also loads
 /// the description, the files, the comments and the reviews.
 pub fn pr_view(repo: &Repo, number: &str, panel: bool) -> Result<Value, Failure> {
-    let path = format!("/repos/{}/pulls/{number}", repo.slug());
-    let mut pr = get_json(&path)?;
-    let sha = pr
-        .pointer("/head/sha")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    let checks = if sha.is_empty() {
-        Vec::new()
-    } else {
-        checks(repo, &sha)
-    };
-    let (reviews, decision) = reviews(repo, number);
+    let head = load_head(repo, number, panel)?;
+    let tail = load_tail(repo, number, &head, panel);
+    Ok(shape(&head, Some(&tail), panel))
+}
+
+/// The JSON the cards and the panel read. Without a `tail` the checks and
+/// the files are empty: the header of a pull request still being loaded.
+pub fn shape(head: &Head, tail: Option<&Tail>, panel: bool) -> Value {
+    let mut pr = head.pr.clone();
+    let checks = tail.map_or_else(Vec::new, checks);
+    let (reviews, decision) = reviews(head.reviews.as_ref());
     let requested = pr
         .get("requested_reviewers")
         .and_then(Value::as_array)
@@ -99,13 +235,13 @@ pub fn pr_view(repo: &Repo, number: &str, panel: bool) -> Result<Value, Failure>
             .unwrap_or_default()
             .to_owned();
         object.insert("baseRefName".into(), Value::String(base));
-        let head = object
+        let head_ref = object
             .get("head")
             .and_then(|head| head.get("ref"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        object.insert("headRefName".into(), Value::String(head));
+        object.insert("headRefName".into(), Value::String(head_ref));
         object.insert(
             "isDraft".into(),
             object.get("draft").cloned().unwrap_or(Value::Bool(false)),
@@ -140,24 +276,16 @@ pub fn pr_view(repo: &Repo, number: &str, panel: bool) -> Result<Value, Failure>
         if panel {
             object.insert(
                 "files".into(),
-                Value::Array(files(repo, number).unwrap_or_default()),
+                Value::Array(tail.map_or_else(Vec::new, files)),
             );
             object.insert(
                 "comments".into(),
-                Value::Array(comments(repo, number).unwrap_or_default()),
+                Value::Array(comments(head.comments.as_ref())),
             );
             object.insert("reviews".into(), Value::Array(reviews));
         }
     }
-    Ok(pr)
-}
-
-/// `GET /repos/{owner}/{repo}/pulls/{number}` as a unified diff.
-pub fn pr_diff(repo: &Repo, number: &str) -> Result<String, Failure> {
-    let path = format!("/repos/{}/pulls/{number}", repo.slug());
-    let response = send(Method::Get, &path, DIFF_ACCEPT, None)?;
-    check(&response)?;
-    Ok(String::from_utf8_lossy(&response.body).into_owned())
+    pr
 }
 
 pub fn issue_view(repo: &Repo, number: &str) -> Result<Value, Failure> {
@@ -251,12 +379,9 @@ pub fn pr_review(
     post_json(&path, &payload).map(drop)
 }
 
-fn checks(repo: &Repo, sha: &str) -> Vec<Value> {
+fn checks(tail: &Tail) -> Vec<Value> {
     let mut out = Vec::new();
-    let slug = repo.slug();
-    if let Ok(value) = get_json(&format!(
-        "/repos/{slug}/commits/{sha}/check-runs?per_page=100"
-    )) {
+    if let Some(value) = &tail.check_runs {
         for run in value
             .get("check_runs")
             .and_then(Value::as_array)
@@ -273,7 +398,7 @@ fn checks(repo: &Repo, sha: &str) -> Vec<Value> {
             }));
         }
     }
-    if let Ok(value) = get_json(&format!("/repos/{slug}/commits/{sha}/status")) {
+    if let Some(value) = &tail.status {
         for status in value
             .get("statuses")
             .and_then(Value::as_array)
@@ -289,13 +414,10 @@ fn checks(repo: &Repo, sha: &str) -> Vec<Value> {
     out
 }
 
-fn files(repo: &Repo, number: &str) -> Result<Vec<Value>, Failure> {
-    let list = get_json(&format!(
-        "/repos/{}/pulls/{number}/files?per_page=100",
-        repo.slug()
-    ))?;
-    Ok(list
-        .as_array()
+fn files(tail: &Tail) -> Vec<Value> {
+    tail.files
+        .as_ref()
+        .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice)
         .iter()
         .map(|file| {
@@ -305,16 +427,11 @@ fn files(repo: &Repo, number: &str) -> Result<Vec<Value>, Failure> {
                 "deletions": file.get("deletions").cloned().unwrap_or(Value::from(0)),
             })
         })
-        .collect())
+        .collect()
 }
 
-fn comments(repo: &Repo, number: &str) -> Result<Vec<Value>, Failure> {
-    let list = get_json(&format!(
-        "/repos/{}/issues/{number}/comments?per_page=100",
-        repo.slug()
-    ))?;
-    Ok(list
-        .as_array()
+fn comments(list: Option<&Value>) -> Vec<Value> {
+    list.and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice)
         .iter()
         .map(|comment| {
@@ -325,16 +442,13 @@ fn comments(repo: &Repo, number: &str) -> Result<Vec<Value>, Failure> {
                 "url": comment.get("html_url").cloned().unwrap_or(Value::Null),
             })
         })
-        .collect())
+        .collect()
 }
 
-/// The reviews (oldest first) and the decision they add up to. A failure here
-/// leaves the pull request usable without a review badge.
-fn reviews(repo: &Repo, number: &str) -> (Vec<Value>, &'static str) {
-    let Ok(value) = get_json(&format!(
-        "/repos/{}/pulls/{number}/reviews?per_page=100",
-        repo.slug()
-    )) else {
+/// The reviews (oldest first) and the decision they add up to. A failed
+/// request leaves the pull request usable without a review badge.
+fn reviews(value: Option<&Value>) -> (Vec<Value>, &'static str) {
+    let Some(value) = value else {
         return (Vec::new(), "");
     };
     let list = value.as_array().map_or(&[][..], Vec::as_slice);
@@ -384,18 +498,17 @@ fn upper(value: Option<&Value>) -> Value {
 
 fn get_json(path: &str) -> Result<Value, Failure> {
     let response = send(Method::Get, path, ACCEPT, None)?;
-    json(&response, path)
+    decode(&response)
 }
 
 fn post_json(path: &str, payload: &Value) -> Result<Value, Failure> {
     let body = serde_json::to_vec(payload).map_err(|_| Failure::Status(0))?;
     let response = send(Method::Post, path, ACCEPT, Some(body))?;
-    json(&response, path)
+    decode(&response)
 }
 
-fn json(response: &Response, path: &str) -> Result<Value, Failure> {
+fn decode(response: &Response) -> Result<Value, Failure> {
     check(response)?;
-    let _ = host::log(LogLevel::Debug, &format!("{path} {}", response.status));
     serde_json::from_slice(&response.body).map_err(|_| Failure::Status(response.status))
 }
 
@@ -405,21 +518,183 @@ fn send(
     accept: &str,
     body: Option<Vec<u8>>,
 ) -> Result<Response, Failure> {
-    let token = token()?;
-    let request = Request {
-        method,
-        url: format!("{API}{path}"),
-        headers: vec![
-            ("accept".into(), accept.into()),
-            ("x-github-api-version".into(), API_VERSION.into()),
-            ("authorization".into(), format!("Bearer {token}")),
-        ],
-        body,
-        timeout_ms: TIMEOUT_MS,
-    };
+    let request = request(method, path, accept, body)?;
     let response = http::fetch(&request).map_err(host_failure)?;
     let _ = host::log(LogLevel::Debug, &format!("{path} {}", response.status));
-    Ok(response)
+    Ok(settle(&request, response))
+}
+
+fn get_request(path: &str, accept: &str) -> Result<Request, Failure> {
+    request(Method::Get, path, accept, None)
+}
+
+/// Sends the requests as one batch (the host runs several at once); the
+/// answers come in the order of the requests.
+fn send_all(requests: Vec<Request>) -> Result<Vec<Result<Response, Failure>>, Failure> {
+    let answers = http::fetch_all(&requests).map_err(host_failure)?;
+    Ok(answers
+        .into_iter()
+        .zip(&requests)
+        .map(|(answer, request)| {
+            let response = answer.map_err(host_failure)?;
+            let _ = host::log(
+                LogLevel::Debug,
+                &format!("{} {}", request.url, response.status),
+            );
+            Ok(settle(request, response))
+        })
+        .collect())
+}
+
+fn request(
+    method: Method,
+    path: &str,
+    accept: &str,
+    body: Option<Vec<u8>>,
+) -> Result<Request, Failure> {
+    let token = token()?;
+    let url = format!("{API}{path}");
+    let mut headers = vec![
+        ("accept".into(), accept.into()),
+        ("x-github-api-version".into(), API_VERSION.into()),
+        ("authorization".into(), format!("Bearer {token}")),
+    ];
+    if method == Method::Get {
+        let etag = CACHE.with(|cache| {
+            cache.bind(&token);
+            cache.get(&cache_key(&url, accept)).map(|e| e.etag.clone())
+        });
+        if let Some(etag) = etag {
+            headers.push(("if-none-match".into(), etag));
+        }
+    }
+    Ok(Request {
+        method,
+        url,
+        headers,
+        body,
+        timeout_ms: TIMEOUT_MS,
+    })
+}
+
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
+/// Applies the conditional-request cache to an answer: a 304 becomes the
+/// stored body as a 200, a 200 with an ETag is stored. Errors are never kept.
+fn settle(request: &Request, response: Response) -> Response {
+    if request.method != Method::Get {
+        return response;
+    }
+    let accept = header(&request.headers, "accept").unwrap_or_default();
+    let key = cache_key(&request.url, accept);
+    match response.status {
+        304 => {
+            let body = CACHE.with(|cache| cache.get(&key).map(|e| e.body.clone()));
+            match body {
+                Some(body) => Response {
+                    status: 200,
+                    headers: response.headers,
+                    body,
+                },
+                None => response,
+            }
+        }
+        200 => {
+            if let Some(etag) = header(&response.headers, "etag") {
+                let etag = etag.to_owned();
+                CACHE.with(|cache| cache.put(key, etag, response.body.clone()));
+            }
+            response
+        }
+        _ => response,
+    }
+}
+
+fn cache_key(url: &str, accept: &str) -> String {
+    format!("{url}\n{accept}")
+}
+
+/// Most entries and most bytes of bodies the cache keeps.
+pub const CACHE_ENTRIES: usize = 48;
+pub const CACHE_BYTES: usize = 4 * 1024 * 1024;
+
+pub struct Entry {
+    key: String,
+    etag: String,
+    body: Vec<u8>,
+}
+
+/// ETags and bodies of earlier GETs, oldest first, for conditional
+/// requests. Bound by [`CACHE_ENTRIES`] and [`CACHE_BYTES`]; it belongs to
+/// one token and is emptied when the token changes.
+#[derive(Default)]
+pub struct Cache {
+    token: String,
+    entries: VecDeque<Entry>,
+    bytes: usize,
+}
+
+impl Cache {
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.key == key)
+    }
+
+    pub fn put(&mut self, key: String, etag: String, body: Vec<u8>) {
+        self.remove(&key);
+        if body.len() > CACHE_BYTES {
+            return;
+        }
+        self.bytes += body.len();
+        self.entries.push_back(Entry { key, etag, body });
+        while self.entries.len() > CACHE_ENTRIES || self.bytes > CACHE_BYTES {
+            if let Some(oldest) = self.entries.pop_front() {
+                self.bytes -= oldest.body.len();
+            }
+        }
+    }
+
+    fn remove(&mut self, key: &str) {
+        if let Some(at) = self.entries.iter().position(|entry| entry.key == key)
+            && let Some(old) = self.entries.remove(at)
+        {
+            self.bytes -= old.body.len();
+        }
+    }
+
+    /// Keeps the cache for `token` only.
+    fn bind(&mut self, token: &str) {
+        if self.token != token {
+            self.clear();
+            self.token = token.to_owned();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+        self.token.clear();
+    }
+}
+
+plugin_state!(static CACHE: Cache = Cache {
+    token: String::new(),
+    entries: VecDeque::new(),
+    bytes: 0,
+});
+
+/// Forgets every stored answer: the token changed or was removed.
+pub fn clear_cache() {
+    CACHE.with(Cache::clear);
 }
 
 /// Maps GitHub's status and message to a failure the card can explain.

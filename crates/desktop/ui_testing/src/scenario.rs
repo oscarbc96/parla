@@ -308,6 +308,22 @@ pub struct PluginPanel {
     pub tree: Arc<ViewTree>,
     /// The selected tab of the tree's `tabs` node (its id is `tabs`).
     pub tab: usize,
+    /// What the panel's chrome shows besides the tree.
+    pub phase: PanelPhase,
+}
+
+/// The state of a plugin panel's chrome in a scenario.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanelPhase {
+    /// The tree only.
+    #[default]
+    Ready,
+    /// No tree yet: the plugin reports a step above the skeleton.
+    Loading(&'static str),
+    /// The step has lasted past the threshold: "slow to answer" and Cancel.
+    Slow(&'static str),
+    /// The plugin failed before any tree arrived: the error with Retry.
+    Failed,
 }
 
 /// Screen sharing in the call window (board ScreenShare).
@@ -1886,7 +1902,39 @@ fn plugin_panel() -> Scenario {
         subtitle: "northwind/parla",
         tree: plugin_panel_tree(),
         tab: 1,
+        phase: PanelPhase::Ready,
     });
+    s
+}
+
+/// The PR panel before its first tree: the step the plugin reports sits above
+/// the skeleton.
+fn plugin_panel_loading() -> Scenario {
+    plugin_panel_phase(
+        "plugin_panel_loading",
+        PanelPhase::Loading("Loading pull request #385…"),
+    )
+}
+
+/// The same wait past five seconds: the row says the plugin is slow, with Cancel.
+fn plugin_panel_slow() -> Scenario {
+    plugin_panel_phase(
+        "plugin_panel_slow",
+        PanelPhase::Slow("Loading pull request #385…"),
+    )
+}
+
+/// The plugin failed before it drew anything: the error with Retry.
+fn plugin_panel_error() -> Scenario {
+    plugin_panel_phase("plugin_panel_error", PanelPhase::Failed)
+}
+
+fn plugin_panel_phase(name: &'static str, phase: PanelPhase) -> Scenario {
+    let mut s = plugin_panel();
+    s.name = name;
+    if let Some(panel) = s.plugin_panel.as_mut() {
+        panel.phase = phase;
+    }
     s
 }
 
@@ -1989,6 +2037,7 @@ fn plugin_panel_conversation() -> Scenario {
         subtitle: "northwind/parla",
         tree: plugin_panel_conversation_tree(),
         tab: 3,
+        phase: PanelPhase::Ready,
     });
     s
 }
@@ -2111,6 +2160,7 @@ fn plugin_panel_markdown() -> Scenario {
         subtitle: "northwind/parla",
         tree: plugin_panel_markdown_tree(),
         tab: 0,
+        phase: PanelPhase::Ready,
     });
     s
 }
@@ -5053,6 +5103,9 @@ pub fn all() -> Vec<Scenario> {
         plugin_panel(),
         plugin_panel_conversation(),
         plugin_panel_markdown(),
+        plugin_panel_loading(),
+        plugin_panel_slow(),
+        plugin_panel_error(),
         reactions(),
         thread_open(),
         popout_thread(),

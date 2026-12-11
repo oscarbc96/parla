@@ -1787,13 +1787,13 @@ pub mod imp {
         pub fn progress(view: &str, step: Option<&str>) -> Result<(), Error> {
             gate("ui.progress")?;
             open(view)?;
-            if let Some(step) = step {
-                if step.len() > 120 {
-                    return Err(Error::Invalid(format!(
-                        "progress step: {} bytes, at most 120",
-                        step.len()
-                    )));
-                }
+            if let Some(step) = step
+                && step.len() > 120
+            {
+                return Err(Error::Invalid(format!(
+                    "progress step: {} bytes, at most 120",
+                    step.len()
+                )));
             }
             let step = step.filter(|s| !s.trim().is_empty()).map(str::to_owned);
             with(|s| s.progress.push((view.to_owned(), step)));

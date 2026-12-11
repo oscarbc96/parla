@@ -125,6 +125,8 @@ struct UiState {
     on_event: Option<OnViewEvent>,
     open_url: Option<OpenUrl>,
     links: LinkGate,
+    /// The button the user pressed whose call has not finished: drawn busy.
+    pending: Option<NodeId>,
 }
 
 /// The host-kept state of one drawn view. Cloning shares the state.
@@ -152,6 +154,22 @@ impl ViewUi {
     /// link spans draw as plain text.
     pub fn set_link_gate(&self, gate: LinkGate) {
         self.0.borrow_mut().links = gate;
+    }
+
+    /// Marks the button `node` busy (its call is in flight), or none.
+    /// Answers whether this changed what is drawn.
+    pub fn set_pending(&self, node: Option<NodeId>) -> bool {
+        let mut state = self.0.borrow_mut();
+        if state.pending == node {
+            return false;
+        }
+        state.pending = node;
+        true
+    }
+
+    /// The button drawn busy, if any.
+    pub fn pending(&self) -> Option<NodeId> {
+        self.0.borrow().pending.clone()
     }
 
     /// The selected tab of the `tabs` node `node` (the first by default).
@@ -705,11 +723,7 @@ impl Renderer<'_> {
                 .flex_none()
                 .role(Role::ProgressIndicator)
                 .aria_label(t!(self.l, "plugin-view-loading").into_owned())
-                .child(
-                    Icon::new(IconName::Refresh)
-                        .size(metrics::ICON_SIZE_MD)
-                        .color(self.colors.text_muted),
-                )
+                .child(spinner(&self.colors))
                 .into_any_element(),
             NodeKind::Skeleton => block(skeleton(&self.colors)).into_any_element(),
         };
@@ -2100,7 +2114,8 @@ impl Renderer<'_> {
         form: Option<&NodeId>,
     ) -> Stateful<Div> {
         // A button without an id cannot say what was clicked.
-        let enabled = !button.disabled && id.is_some();
+        let busy = id.is_some_and(|id| self.ui.0.borrow().pending.as_ref() == Some(id));
+        let enabled = !button.disabled && id.is_some() && !busy;
         let label = SharedString::from(button.label.clone());
         let key = ("pv-button", ix);
         let frame = match button.look {
@@ -2124,15 +2139,24 @@ impl Renderer<'_> {
                     .when(enabled, |d| d.hover(move |d| d.bg(hover)))
             }
         };
-        let frame =
-            small(frame)
-                .flex_none()
-                .role(Role::Button)
-                .aria_label(crate::a11y::disabled_label(
-                    button.label.clone(),
-                    !enabled,
-                    &self.l,
-                ));
+        let name: SharedString = if busy {
+            t!(
+                self.l,
+                "plugin-view-button-busy",
+                label = button.label.clone()
+            )
+            .into_owned()
+            .into()
+        } else {
+            crate::a11y::disabled_label(button.label.clone(), !enabled, &self.l)
+        };
+        let frame = small(frame)
+            .flex_none()
+            .role(Role::Button)
+            .aria_label(name)
+            .when(busy, |d| {
+                d.gap(metrics::SPACE_3).child(spinner(&self.colors))
+            });
         let Some(id) = id.filter(|_| enabled) else {
             return frame;
         };
@@ -2561,6 +2585,15 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::FONT_SIZE_XS)
+}
+
+/// The host's spinner glyph: the one place a spinner is drawn (the `spinner`
+/// node, the panel's progress row, a busy button). The animated spinner
+/// replaces it here.
+pub(crate) fn spinner(colors: &ThemeColors) -> Icon {
+    Icon::new(IconName::Refresh)
+        .size(metrics::ICON_SIZE_MD)
+        .color(colors.text_muted)
 }
 
 /// Placeholder bars for content that is on its way.

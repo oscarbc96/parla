@@ -449,6 +449,8 @@ struct State {
     found: Mutex<Option<Found>>,
     /// One stop generation per plugin id that stopped or ran.
     gens: Mutex<HashMap<String, super::ui::StopGen>>,
+    /// One cancel signal per plugin id (what its panel's Cancel reaches).
+    cancels: Mutex<HashMap<String, super::backend::CancelSignal>>,
     /// Installed plugins the last load could not run, with the reason
     /// (bounded by the installed plugins).
     incompatible: Mutex<HashMap<String, String>>,
@@ -468,6 +470,16 @@ impl State {
     /// `id`'s stop generation, made on first use.
     fn stop_gen(&self, id: &str) -> super::ui::StopGen {
         self.gens
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(id.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    /// `id`'s cancel signal, made on first use.
+    fn cancel_signal(&self, id: &str) -> super::backend::CancelSignal {
+        self.cancels
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .entry(id.to_owned())
@@ -635,6 +647,7 @@ impl PluginManager {
                 loaded: AtomicBool::new(false),
                 found: Mutex::new(None),
                 gens: Mutex::new(HashMap::new()),
+                cancels: Mutex::new(HashMap::new()),
                 incompatible: Mutex::new(HashMap::new()),
                 index: Mutex::new(None),
                 index_cache_read: AtomicBool::new(false),
@@ -1800,6 +1813,13 @@ impl PluginManager {
         self.drop_slot(id);
     }
 
+    /// Cancels the HTTP requests `id` has in flight (the Cancel button of a
+    /// slow panel): each ends with `cancelled`. Requests it starts later are
+    /// not affected, and nothing else about the plugin changes.
+    pub fn cancel(&self, id: &str) {
+        self.state.cancel_signal(id).cancel();
+    }
+
     /// Bumps `id`'s stop generation: what its running instance still has in
     /// flight (a panel to open, a write already approved) is refused from now
     /// on. Nothing is told to the UI.
@@ -1981,7 +2001,8 @@ impl PluginManager {
                 self.state.config.ui.clone(),
             )
             .with_confirmer(self.state.config.confirmer.clone())
-            .with_guard(guard.clone()),
+            .with_guard(guard.clone())
+            .with_cancel(self.state.cancel_signal(id)),
         );
         let context = PluginContext::new(
             manifest.id.clone(),

@@ -245,13 +245,16 @@ fn ask_to_post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) ->
 /// text of the field.
 fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result<(), Error> {
     let text = text.trim();
+    if matches!(what, Post::Reply) && text.is_empty() {
+        return Ok(());
+    }
+    if matches!(what, Post::Review(Review::RequestChanges)) && text.is_empty() {
+        let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
+        return redraw_compose(view, repo, number, Some(&notice));
+    }
+    progress(view, Some(strings::POSTING));
     let (result, done) = match what {
-        Post::Reply if text.is_empty() => return Ok(()),
         Post::Reply => (api::pr_comment(repo, number, text), strings::REPLY_POSTED),
-        Post::Review(Review::RequestChanges) if text.is_empty() => {
-            let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
-            return redraw_compose(view, repo, number, Some(&notice));
-        }
         Post::Review(review) => (
             api::pr_review(repo, number, review, Some(text)),
             match review {
@@ -264,18 +267,17 @@ fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result
         Ok(()) => {
             // The toast is extra: the panel below shows the result too.
             let _ = ui::toast(done, ui::ToastKind::Success);
-            let tree = panel_tree(repo, number);
             // The field leaves the view for a moment, so the host drops
             // the text that was just posted.
             let _ = ui::patch(view, ids::COMPOSE, &panel::compose_cleared().build());
-            VIEWS.with(|views| {
-                views.panel = Some((view.to_string(), repo.clone(), number.to_string()));
-            });
-            update(view, &tree)
+            refresh_panel(view, repo, number)
         }
         // The form is drawn again with the reason above it; the host keeps
         // the typed text, because the field is the same.
-        Err(failure) => redraw_compose(view, repo, number, Some(&panel::write_failure(&failure))),
+        Err(failure) => {
+            progress(view, None);
+            redraw_compose(view, repo, number, Some(&panel::write_failure(&failure)))
+        }
     }
 }
 
@@ -680,32 +682,55 @@ fn show(view: &str, target: &Target, limit: usize) -> Result<(), Error> {
     update(view, &finish(card).0)
 }
 
-fn panel_tree(repo: &Repo, number: &str) -> ViewTree {
-    match api::pr_view(repo, number, true) {
-        Ok(pr) => {
-            let diff = api::pr_diff(repo, number).ok();
-            panel::panel(&pr, diff.as_deref(), repo, number)
-        }
-        Err(failure) => panel::failed(&failure, repo, number),
-    }
+/// The host draws `step` beside its spinner; a view that is gone, or a host
+/// that refuses, does not stop the load.
+fn progress(view: &str, step: Option<&str>) {
+    let _ = ui::progress(view, step);
 }
 
-/// Opens the panel, or shows the pull request in the one already open.
+/// Loads the pull request in two waves into `view`. `progressive` draws the
+/// header (with skeletons for the files and the checks) after the first
+/// wave; a refresh leaves the old content until the one final update. A
+/// failed pull request draws the failure and clears the progress.
+fn load_panel(view: &str, repo: &Repo, number: &str, progressive: bool) -> Result<(), Error> {
+    let head = match api::load_head(repo, number, true) {
+        Ok(head) => head,
+        Err(failure) => {
+            let result = update(view, &panel::failed(&failure, repo, number));
+            progress(view, None);
+            return result;
+        }
+    };
+    if progressive {
+        let pr = api::shape(&head, None, true);
+        update(view, &panel::partial(&pr, repo, number))?;
+        progress(view, Some(&strings::loading_files(head.changed_files())));
+    }
+    let tail = api::load_tail(repo, number, &head, true);
+    let pr = api::shape(&head, Some(&tail), true);
+    let result = update(view, &panel::panel(&pr, tail.diff.as_deref(), repo, number));
+    progress(view, None);
+    result
+}
+
+/// Opens the panel, or shows the pull request in the one already open: at
+/// once with a loading tree, then filled in as the data arrives.
 fn open_panel(repo: &Repo, number: &str) -> Result<(), Error> {
-    let tree = panel_tree(repo, number);
+    let tree = panel::loading(repo, number);
     let open = VIEWS.with(|views| views.panel.as_ref().map(|(view, ..)| view.clone()));
     let view = match open {
         Some(view) if ui::update(&view, &tree).is_ok() => view,
         _ => ui::open_panel(PANEL, &tree)?,
     };
-    VIEWS.with(|views| views.panel = Some((view, repo.clone(), number.to_string())));
-    Ok(())
+    VIEWS.with(|views| views.panel = Some((view.clone(), repo.clone(), number.to_string())));
+    progress(&view, Some(&strings::loading_pull_request(number)));
+    load_panel(&view, repo, number, true)
 }
 
 fn refresh_panel(view: &str, repo: &Repo, number: &str) -> Result<(), Error> {
-    let tree = panel_tree(repo, number);
     VIEWS.with(|views| views.panel = Some((view.to_string(), repo.clone(), number.to_string())));
-    update(view, &tree)
+    progress(view, Some(strings::UPDATING));
+    load_panel(view, repo, number, false)
 }
 
 /// The host's `refresh`: it names only the view, so this works from what

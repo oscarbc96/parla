@@ -7,19 +7,25 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use client_plugin_view::{ViewEvent, ViewId, ViewTree};
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString,
-    Subscription, Window, div, prelude::*,
+    Subscription, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
+use crate::controls::{self, ButtonKind};
 use crate::icon::{Icon, IconName};
 use crate::plugin_header;
-use crate::plugin_view::{OnViewEvent, ViewUi, plugin_tag, render_tree, skeleton};
+use crate::plugin_view::{OnViewEvent, ViewUi, plugin_tag, render_tree, skeleton, spinner};
 use crate::rich_text::OpenUrl;
 use crate::thread_panel::{ClosePanel, KEY_CONTEXT};
+
+/// How long a step may last before the row says the plugin is slow and
+/// offers Cancel.
+pub const SLOW_AFTER: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginPanelEvent {
@@ -33,6 +39,9 @@ pub enum PluginPanelEvent {
     Permissions,
     /// What the user did in the view (a click, a tab, Refresh from the header).
     View(ViewEvent),
+    /// The user gave up waiting: the host cancels the plugin's requests in
+    /// flight. The panel has already cleared its progress row.
+    Cancel,
 }
 
 pub struct PluginPanel {
@@ -49,6 +58,16 @@ pub struct PluginPanel {
     window: Option<WindowChrome>,
     /// The header's More menu starts open (scenarios and screenshots).
     menu_open: bool,
+    /// The step the plugin reported (`ui.progress`), shown above the content.
+    progress: Option<SharedString>,
+    /// The step has lasted [`SLOW_AFTER`]: the row says so and offers Cancel.
+    slow: bool,
+    /// The one-shot timer behind `slow`; dropping it cancels it.
+    slow_timer: Option<Task<()>>,
+    /// What the user last did in the view: Retry sends it again.
+    last_event: Option<ViewEvent>,
+    /// The last call failed: the chrome shows the error with Retry.
+    failed: bool,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -89,6 +108,11 @@ impl PluginPanel {
             ui,
             window: None,
             menu_open: false,
+            progress: None,
+            slow: false,
+            slow_timer: None,
+            last_event: None,
+            failed: false,
             focus: cx.focus_handle(),
             _subs: subs,
         }
@@ -110,6 +134,104 @@ impl PluginPanel {
     /// The host-kept state of the view (the selected tabs).
     pub fn ui(&self) -> &ViewUi {
         &self.ui
+    }
+
+    /// The step the plugin reports, if any.
+    pub fn progress(&self) -> Option<&SharedString> {
+        self.progress.as_ref()
+    }
+
+    /// Whether the step has lasted [`SLOW_AFTER`].
+    pub fn is_slow(&self) -> bool {
+        self.slow
+    }
+
+    /// The node whose button is drawn busy.
+    pub fn pending(&self) -> Option<String> {
+        self.ui.pending()
+    }
+
+    /// Whether the error with Retry is shown.
+    pub fn has_failed(&self) -> bool {
+        self.failed
+    }
+
+    /// Shows the step the plugin reports above the content (`None` removes
+    /// it). A new step arms one one-shot timer; when it fires the row says the
+    /// plugin is slow and offers Cancel. Clearing the step drops the timer.
+    pub fn set_progress(&mut self, step: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.progress == step {
+            return;
+        }
+        self.slow = false;
+        self.slow_timer = step.is_some().then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SLOW_AFTER).await;
+                this.update(cx, |this, cx| {
+                    this.slow = true;
+                    cx.notify();
+                })
+                .ok();
+            })
+        });
+        if step.is_some() {
+            // A new attempt hides the last error.
+            self.failed = false;
+        }
+        self.progress = step;
+        cx.notify();
+    }
+
+    /// A seam for the visual scenarios: the state once the step lasted
+    /// [`SLOW_AFTER`], without waiting for the timer.
+    #[doc(hidden)]
+    pub fn show_slow(&mut self, cx: &mut Context<Self>) {
+        self.slow_timer = None;
+        self.slow = self.progress.is_some();
+        cx.notify();
+    }
+
+    /// A seam for the visual scenarios: the error state with Retry.
+    #[doc(hidden)]
+    pub fn show_failed(&mut self, cx: &mut Context<Self>) {
+        self.finish_event(Err(String::new()), cx);
+    }
+
+    /// The call for the last event the panel emitted finished. An error
+    /// shows the error with Retry (also before the first tree arrived);
+    /// either way the busy button is released and the step cleared.
+    pub fn finish_event(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
+        self.ui.set_pending(None);
+        self.set_progress(None, cx);
+        self.failed = result.is_err();
+        cx.notify();
+    }
+
+    /// Sends the last event again (a Refresh when there was none).
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let event = self.last_event.clone().unwrap_or(ViewEvent::Refresh);
+        self.send(event, cx);
+    }
+
+    /// Emits what the user did in the view; a pressed button is busy until
+    /// [`Self::finish_event`].
+    fn send(&mut self, event: ViewEvent, cx: &mut Context<Self>) {
+        let pressed = match &event {
+            ViewEvent::Click(node) => Some(node.clone()),
+            // The pressed button of a form is the last value.
+            ViewEvent::Submit { values, .. } => values.last().map(|(node, _)| node.clone()),
+            _ => None,
+        };
+        self.failed = false;
+        self.last_event = Some(event.clone());
+        self.ui.set_pending(pressed);
+        cx.emit(PluginPanelEvent::View(event));
+        cx.notify();
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.set_progress(None, cx);
+        cx.emit(PluginPanelEvent::Cancel);
     }
 
     /// Shows `tree` (the plugin's first tree, or an update of it).
@@ -181,7 +303,7 @@ impl PluginPanel {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        cx.emit(PluginPanelEvent::View(ViewEvent::Refresh));
+        self.send(ViewEvent::Refresh, cx);
     }
 
     fn pop_out(&mut self, cx: &mut Context<Self>) {
@@ -212,8 +334,7 @@ impl Render for PluginPanel {
         let on_event: OnViewEvent = {
             let this = this.downgrade();
             Rc::new(move |event, _, cx| {
-                this.update(cx, |_, cx| cx.emit(PluginPanelEvent::View(event)))
-                    .ok();
+                this.update(cx, |this, cx| this.send(event, cx)).ok();
             })
         };
         let tree = self.tree.clone();
@@ -397,6 +518,9 @@ impl Render for PluginPanel {
             });
         let content = match &self.tree {
             Some(tree) => render_tree(tree, &self.ui, on_event, window, cx),
+            // The plugin failed before it drew anything: say so, with Retry,
+            // instead of a skeleton that never fills.
+            None if self.failed => div().into_any_element(),
             None => div()
                 .id("plugin-panel-loading")
                 .debug_selector(|| "plugin-panel-loading".into())
@@ -405,6 +529,85 @@ impl Render for PluginPanel {
                 .child(skeleton(&colors))
                 .into_any_element(),
         };
+        let progress_row = self.progress.clone().map(|step| {
+            let text: SharedString = if self.slow {
+                t!(l, "plugin-panel-slow", plugin = self.plugin.to_string())
+                    .into_owned()
+                    .into()
+            } else {
+                step
+            };
+            div()
+                .id("plugin-panel-progress")
+                .debug_selector(|| "plugin-panel-progress".into())
+                .role(gpui::Role::Status)
+                .aria_label(text.clone())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_3)
+                .border_b_1()
+                .border_color(tokens.border_subtle)
+                .text_size(metrics::FONT_SIZE_SM)
+                .text_color(colors.text_muted)
+                .child(spinner(&colors))
+                .child(div().flex_1().min_w_0().truncate().child(text))
+                .when(self.slow, |d| {
+                    let this = this.clone();
+                    d.child(controls::on_activate_app(
+                        controls::button_small(
+                            "plugin-panel-cancel",
+                            t!(l, "plugin-panel-cancel").into_owned(),
+                            ButtonKind::Secondary,
+                            &colors,
+                        )
+                        .debug_selector(|| "plugin-panel-cancel".into())
+                        .flex_none(),
+                        move |_, cx| this.update(cx, |this, cx| this.cancel(cx)),
+                    ))
+                })
+        });
+        let error = self.failed.then(|| {
+            div()
+                .id("plugin-panel-error")
+                .debug_selector(|| "plugin-panel-error".into())
+                .role(gpui::Role::Alert)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .mx(metrics::SPACE_5)
+                .mt(metrics::SPACE_4)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_MD)
+                .bg(tokens.danger_soft)
+                .text_size(metrics::FONT_SIZE_SM)
+                .child(
+                    Icon::new(IconName::Alert)
+                        .size(metrics::ICON_SIZE_MD)
+                        .color(theme.status().error),
+                )
+                .child(div().flex_1().min_w_0().child(
+                    t!(l, "plugin-panel-failed", plugin = self.plugin.to_string()).into_owned(),
+                ))
+                .child(controls::on_activate_app(
+                    controls::button_small(
+                        "plugin-panel-retry",
+                        t!(l, "plugin-panel-retry").into_owned(),
+                        ButtonKind::Secondary,
+                        &colors,
+                    )
+                    .debug_selector(|| "plugin-panel-retry".into())
+                    .flex_none(),
+                    {
+                        let this = this.clone();
+                        move |_, cx| this.update(cx, |this, cx| this.retry(cx))
+                    },
+                ))
+        });
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -415,6 +618,8 @@ impl Render for PluginPanel {
             .bg(colors.surface_background)
             .text_color(colors.text)
             .child(header)
+            .when_some(progress_row, |d, row| d.child(row))
+            .children(error)
             .child(
                 div()
                     .id("plugin-panel-body")

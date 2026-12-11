@@ -29,6 +29,9 @@ use super::manager::on_runtime;
 /// held Timeline row would keep its "Loading" card).
 pub type Notify = Arc<dyn Fn(&mut App) + Send + Sync>;
 
+/// Runs once a view event's call to its plugin ended, with how it ended.
+pub type EventDone = Box<dyn FnOnce(Result<(), String>, &mut App)>;
+
 fn notify_session(session: &Notify, cx: &mut App) {
     session(cx);
 }
@@ -668,6 +671,23 @@ impl LinkPreviews {
         this: Notify,
         cx: &mut App,
     ) {
+        self.event_then(manager, plugins, view, event, this, None, cx);
+    }
+
+    /// [`Self::event`], then `done` runs with how the call ended (a panel
+    /// frees its busy button there, or shows its error). It runs once, also
+    /// when the event is not delivered at all.
+    #[allow(clippy::too_many_arguments)]
+    pub fn event_then(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+        view: &ViewId,
+        event: ViewEvent,
+        this: Notify,
+        done: Option<EventDone>,
+        cx: &mut App,
+    ) {
         let observer = self.lock().observer.clone();
         if let Some(observer) = observer {
             observer(view, &event);
@@ -676,6 +696,9 @@ impl LinkPreviews {
         // is cached says nothing about its panels, so that is not asked: the
         // manager drops an event for a plugin that is not installed.
         if !view.contains(':') {
+            if let Some(done) = done {
+                cx.defer(move |cx| done(Ok(()), cx));
+            }
             return;
         }
         self.lock().delivered += 1;
@@ -684,11 +707,21 @@ impl LinkPreviews {
         let view = view.clone();
         let handle = app_core::runtime::handle(cx);
         cx.spawn(async move |cx| {
-            let _ = on_runtime(handle, async move {
+            let result = on_runtime(handle, async move {
                 manager.view_event(&settings, &view, event).await
             })
             .await;
-            cx.update(|cx| notify_session(&this, cx));
+            cx.update(|cx| {
+                notify_session(&this, cx);
+                if let Some(done) = done {
+                    // A runtime that went away is a failure too: nothing
+                    // spins forever.
+                    done(
+                        result.unwrap_or_else(|_| Err("the plugin task failed".to_owned())),
+                        cx,
+                    );
+                }
+            });
         })
         .detach();
     }

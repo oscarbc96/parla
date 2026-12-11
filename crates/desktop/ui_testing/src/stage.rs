@@ -875,7 +875,19 @@ impl Stage {
             let panel =
                 cx.new(|cx| PluginPanel::new(p.view.into(), p.plugin.into(), p.title.into(), cx));
             panel.update(cx, |panel, cx| {
-                panel.set_tree(p.tree.clone(), cx);
+                use crate::scenario::PanelPhase;
+                if matches!(p.phase, PanelPhase::Ready) {
+                    panel.set_tree(p.tree.clone(), cx);
+                }
+                match p.phase {
+                    PanelPhase::Loading(step) => panel.set_progress(Some(step.into()), cx),
+                    PanelPhase::Slow(step) => {
+                        panel.set_progress(Some(step.into()), cx);
+                        panel.show_slow(cx);
+                    }
+                    PanelPhase::Failed => panel.show_failed(cx),
+                    PanelPhase::Ready => {}
+                }
                 // What the app gives the plugin's views: its own host only.
                 panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
                     url.starts_with("https://github.com/")

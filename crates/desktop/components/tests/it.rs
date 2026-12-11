@@ -56,6 +56,7 @@ mod onboarding;
 mod open_window;
 mod people_directory;
 mod plugin_install;
+mod plugin_progress;
 mod plugin_view;
 mod popover_dialog;
 mod profile_panel;

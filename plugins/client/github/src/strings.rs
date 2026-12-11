@@ -347,6 +347,22 @@ pub fn exit_code(code: i32) -> String {
     }
 }
 
+/// Progress steps the host shows beside its spinner while the panel loads.
+pub fn loading_pull_request(number: &str) -> String {
+    format!("Loading pull request #{number}…")
+}
+
+pub fn loading_files(n: u64) -> String {
+    match n {
+        0 => "Loading changed files…".to_string(),
+        1 => "Loading 1 changed file…".to_string(),
+        n => format!("Loading {n} changed files…"),
+    }
+}
+
+pub const UPDATING: &str = "Updating…";
+pub const POSTING: &str = "Posting…";
+
 /// "PR title" heading in the panel: "#385 Title".
 pub fn panel_heading(number: &str, title: &str) -> String {
     format!("#{number} {title}")

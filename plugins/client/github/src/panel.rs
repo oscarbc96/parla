@@ -6,7 +6,7 @@
 use parla_client_plugin_sdk::view::{
     self, Builder, ButtonLook, DiffBlock, DiffHunk, DiffLine, DiffLineKind, NodeKind, Tone,
     TreeBlock, TreeEntry, ViewTree, avatar, badge, button, callout, caption, column, divider, form,
-    heading, input, label, node, row, tabs, text,
+    heading, input, label, node, row, skeleton, tabs, text,
 };
 use serde_json::Value;
 
@@ -410,6 +410,7 @@ fn build(
     repo: &Repo,
     number: &str,
     now: Option<i64>,
+    pending: bool,
 ) -> Builder {
     let url = crate::target::Target::Pull {
         repo: repo.clone(),
@@ -481,6 +482,12 @@ fn build(
         checks_tab = checks_tab.child(caption(strings::more_checks(
             (checks.len() - MAX_CHECKS) as u64,
         )));
+    }
+
+    // The files and checks are still loading: skeletons in their place.
+    if pending {
+        files = column().child(skeleton()).child(skeleton());
+        checks_tab = column().child(skeleton());
     }
 
     let mut conversation = column();
@@ -564,6 +571,7 @@ pub fn panel(pr: &Value, diff: Option<&str>, repo: &Repo, number: &str) -> ViewT
         repo,
         number,
         now,
+        false,
     )
     .build();
     let budget = Budget {
@@ -571,7 +579,30 @@ pub fn panel(pr: &Value, diff: Option<&str>, repo: &Repo, number: &str) -> ViewT
         nodes: view::MAX_NODES.saturating_sub(base.nodes.len() + SPARE_NODES),
         lines: MAX_DIFF_LINES,
     };
-    build(pr, files.as_deref(), budget, repo, number, now).build()
+    build(pr, files.as_deref(), budget, repo, number, now, false).build()
+}
+
+/// The panel while the first request is out: the heading and the
+/// repository, with skeletons where the content will be.
+pub fn loading(repo: &Repo, number: &str) -> ViewTree {
+    column()
+        .child(heading(strings::panel_heading(number, "")))
+        .child(caption(repo.slug()))
+        .child(skeleton())
+        .child(skeleton())
+        .child(skeleton())
+        .build()
+}
+
+/// The panel with the pull request, its description and its conversation,
+/// while the files and the checks are still loading (skeletons).
+pub fn partial(pr: &Value, repo: &Repo, number: &str) -> ViewTree {
+    let empty = Budget {
+        bytes: 0,
+        nodes: 0,
+        lines: 0,
+    };
+    build(pr, None, empty, repo, number, time::now(), true).build()
 }
 
 /// The panel when the pull request could not be loaded.
