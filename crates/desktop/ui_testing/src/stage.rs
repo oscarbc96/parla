@@ -55,6 +55,8 @@ pub struct StageOptions {
     pub menu: Option<(components::MenuKind, (f32, f32))>,
     /// Open the menu's notification levels (a row menu's submenu).
     pub menu_levels: bool,
+    /// Open the Conversation menu's Sound choices (a select inside a menu).
+    pub menu_sound: bool,
     /// `menu` is the header's title menu: a `Row` menu with the title
     /// menu's entries (a direct message's without the levels), and the
     /// header's title drawn pressed.
@@ -1039,6 +1041,9 @@ impl Stage {
             let m = cx.new(|cx| components::NotifyMenu::new(ss, kind, extra, window, cx));
             if opts.menu_levels {
                 m.update(cx, |m, cx| m.show_levels(true, cx));
+            }
+            if opts.menu_sound {
+                m.update(cx, |m, cx| m.toggle_sound_choices(cx));
             }
             if direct {
                 m.update(cx, |m, cx| m.hide_levels(cx));

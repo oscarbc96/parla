@@ -911,6 +911,35 @@ fn notify_menu_extras() {
     );
 }
 
+/// The Sound select open: its choices in a submenu beside the menu.
+#[test]
+fn notify_menu_sound_open() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("notify_menu_sound_open").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                menu: Some((
+                    components::MenuKind::Conversation(domain::test_support::cid("C1")),
+                    (400.0, 80.0),
+                )),
+                menu_sound: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(
+            SUITE,
+            "notify_menu_sound_open",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 /// A sidebar row's right-click menu (the starred channel, so it offers Unstar).
 #[test]
 fn conversation_menu_open() {
