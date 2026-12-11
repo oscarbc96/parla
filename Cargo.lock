@@ -10565,18 +10565,13 @@ dependencies = [
 name = "slack_auth"
 version = "0.0.8"
 dependencies = [
- "block2 0.6.2",
  "cookie",
  "futures",
- "gpui-fast",
- "gpui-fast-platform",
- "objc2-web-kit",
  "reqwest",
  "serde",
  "serde_json",
  "settings",
  "sign_in",
- "sign_in_api",
  "slack_api",
  "slack_auth",
  "tempfile",

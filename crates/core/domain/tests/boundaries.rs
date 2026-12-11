@@ -827,3 +827,31 @@ fn provider_libraries_do_not_depend_on_tools() {
         );
     }
 }
+
+/// Provider tests and examples do not compile GPUI either: no provider
+/// manifest names the UI toolkit or the GPUI sign-in adapter in any dependency
+/// section, dev and build included (a provider auth crate kept GPUI dev-dependencies for
+/// two manual probe examples, now removed).
+#[test]
+fn provider_manifests_name_no_gpui_in_any_dependency_section() {
+    let meta = metadata();
+    let mut offenders = Vec::new();
+    for p in meta["packages"].as_array().expect("packages") {
+        if !is_provider_manifest(p["manifest_path"].as_str().unwrap()) {
+            continue;
+        }
+        for d in p["dependencies"].as_array().expect("dependencies") {
+            let name = d["name"].as_str().unwrap();
+            let local = d["rename"].as_str().unwrap_or(name);
+            if ["gpui", "gpui_platform", "sign_in_api"].contains(&local)
+                || GPUI_PACKAGES.contains(&name)
+            {
+                offenders.push(format!("{} -> {local}", p["name"].as_str().unwrap()));
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "provider crates depend on GPUI: {offenders:?}"
+    );
+}

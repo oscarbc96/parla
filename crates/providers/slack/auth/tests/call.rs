@@ -15,17 +15,3 @@ fn huddle_url_rejects_ids_that_are_not_ids() {
     assert!(huddle_url("T1", "").is_none());
     assert!(huddle_url("t1", "C1").is_none());
 }
-
-#[test]
-fn capture_toggle_keys_are_documented() {
-    let src = include_str!("../examples/call_probe.rs");
-    let doc: String = src
-        .lines()
-        .take_while(|l| l.starts_with("//!"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    for key in ["  M ", "  C ", "  s "] {
-        assert!(doc.contains(key), "probe module doc lacks key {key:?}");
-    }
-    assert!(doc.contains("CALL_PROBE_PIPED"));
-}
