@@ -49,6 +49,15 @@ Rust map and the board to code map are in the `design-system` skill
 (`.agents/skills/design-system/SKILL.md`); the `design-reviewer` subagent
 checks UI PRs against them.
 
+A select or choice list inside a menu opens as a submenu beside its row, never
+inline: the panel's top aligns with the row, it sits to the right and flips to
+the left when there is no room, and the menu's height does not change when it
+opens. Choosing closes the submenu and keeps the menu open; with the keyboard,
+Right or Enter opens it, Up and Down move, Left or Esc closes only the submenu.
+Every submenu is drawn by `components::submenu` (`submenu`, `menu_panel` and the
+`SubmenuAnchor` probe on the opening row), so they all behave the same; do not lay a
+submenu out as a sibling of its menu.
+
 ## Deviations from the boards
 
 Where the app differs from a board on purpose, the reason is recorded here.

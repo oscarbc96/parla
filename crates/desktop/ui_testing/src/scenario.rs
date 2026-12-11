@@ -4739,6 +4739,13 @@ fn notify_menu_extras() -> Scenario {
     s
 }
 
+/// The header bell's menu with the Sound select open as a submenu.
+fn notify_menu_sound_open() -> Scenario {
+    let mut s = notify_controls();
+    s.name = "notify_menu_sound_open";
+    s
+}
+
 /// The sidebar with one channel muted for an hour (the mute mark shows).
 fn sidebar_timed_mute() -> Scenario {
     let mut s = sidebar_busy();
@@ -5137,6 +5144,7 @@ pub fn all() -> Vec<Scenario> {
         rail_org(),
         notify_controls(),
         notify_menu_extras(),
+        notify_menu_sound_open(),
         sidebar_timed_mute(),
         sidebar_starred(),
         search_results(),

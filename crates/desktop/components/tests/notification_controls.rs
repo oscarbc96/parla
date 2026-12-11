@@ -664,6 +664,7 @@ fn thread_replies_and_sound_rows_flip_the_extras(cx: &mut TestAppContext) {
     let (_m, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
     // Sound opens its choices; "Off" (the second) turns the sound off.
     for sel in ["notify-threads", "notify-sound", "notify-sound-1"] {
+        vcx.run_until_parked();
         let b = vcx.debug_bounds(sel).expect(sel);
         vcx.simulate_click(b.center(), gpui::Modifiers::none());
     }
@@ -752,4 +753,166 @@ fn an_expired_deadline_does_not_count_as_muted(cx: &mut TestAppContext) {
     let (m, vcx) = setup(cx, s, MenuKind::Conversation(cid("C1")), vec![]);
     assert!(!m.read_with(vcx, |m, cx| m.muted_now(cx)));
     assert!(vcx.debug_bounds("notify-mute-hour").is_some());
+}
+
+/// The Sound choices open as a submenu beside the menu, aligned to the
+/// Sound row, and the menu does not grow.
+#[gpui::test]
+fn sound_choices_open_beside_the_menu(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let (_m, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    let before = vcx.debug_bounds("notify-menu").expect("menu");
+    assert!(vcx.debug_bounds("notify-sound-menu").is_none());
+    let row = vcx.debug_bounds("notify-sound").expect("row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("notify-menu").expect("menu");
+    let sub = vcx.debug_bounds("notify-sound-menu").expect("submenu");
+    assert_eq!(menu.size.height, before.size.height, "the menu grew");
+    assert!(
+        sub.left() >= menu.right() || sub.right() <= menu.left(),
+        "{sub:?} overlaps {menu:?}"
+    );
+    assert!(
+        (sub.top() - row.top()).abs() <= gpui::px(1.0),
+        "top aligned with the Sound row: {sub:?} {row:?}"
+    );
+    // A second click on the row closes it again.
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("notify-sound-menu").is_none());
+}
+
+/// The menu pushed against the window's right edge.
+struct RightEdge(Menu);
+
+impl gpui::Render for RightEdge {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .size_full()
+            .flex()
+            .justify_end()
+            .child(self.0.clone())
+    }
+}
+
+/// With no room to the right the submenu flips to the left of the menu.
+#[gpui::test]
+fn sound_submenu_flips_left_without_room(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        components::set_now(cx, Arc::new(FixedNow(Timestamp::from_second(NOW).unwrap())));
+    });
+    let src = cx.new(|_| src(&calls));
+    let (_host, vcx) = cx.add_window_view(move |w, cx| {
+        let m = cx.new(|cx| NotifyMenu::new(src, MenuKind::Conversation(cid("C1")), vec![], w, cx));
+        RightEdge(m)
+    });
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("notify-sound").expect("row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("notify-menu").expect("menu");
+    let sub = vcx.debug_bounds("notify-sound-menu").expect("submenu");
+    assert!(
+        sub.right() <= menu.left(),
+        "{sub:?} not left of {menu:?} row {row:?}"
+    );
+}
+
+/// The row menu's levels open as a submenu beside the Notifications row,
+/// top aligned with it, and the menu keeps its size.
+#[gpui::test]
+fn levels_open_as_a_submenu_beside_the_notifications_row(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::default();
+    let (_m, vcx) = setup(cx, src(&calls), MenuKind::Row(cid("C1")), row_extras(&ran));
+    let before = vcx.debug_bounds("notify-menu").expect("menu");
+    assert!(vcx.debug_bounds("notify-submenu").is_none());
+    let row = vcx.debug_bounds("notify-levels").expect("row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("notify-menu").expect("menu");
+    let sub = vcx.debug_bounds("notify-submenu").expect("submenu");
+    assert_eq!(menu.size, before.size, "the menu changed size");
+    assert_eq!(menu.origin, before.origin, "the menu moved");
+    assert!(sub.left() >= menu.right(), "{sub:?} not right of {menu:?}");
+    assert!(
+        (sub.top() - row.top()).abs() <= gpui::px(1.0),
+        "top aligned with the Notifications row: {sub:?} {row:?}"
+    );
+}
+
+/// With no room to the right the levels flip to the left of the menu.
+#[gpui::test]
+fn levels_submenu_flips_left_without_room(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::default();
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        components::set_now(cx, Arc::new(FixedNow(Timestamp::from_second(NOW).unwrap())));
+    });
+    let src = cx.new(|_| src(&calls));
+    let (_host, vcx) = cx.add_window_view(move |w, cx| {
+        let m =
+            cx.new(|cx| NotifyMenu::new(src, MenuKind::Row(cid("C1")), row_extras(&ran), w, cx));
+        RightEdge(m)
+    });
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("notify-levels").expect("row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("notify-menu").expect("menu");
+    let sub = vcx.debug_bounds("notify-submenu").expect("submenu");
+    assert!(sub.right() <= menu.left(), "{sub:?} not left of {menu:?}");
+}
+
+/// Arrows reach the Sound row, Right opens the submenu, Down moves, Enter
+/// picks; Left and Escape close only the submenu.
+#[gpui::test]
+fn sound_submenu_keyboard(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let (m, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    // Three level radios, thread replies, then Sound.
+    vcx.simulate_keystrokes("down down down down down right");
+    vcx.run_until_parked();
+    assert!(m.read_with(vcx, |m, _| m.sound_choices_open()));
+    assert!(vcx.debug_bounds("notify-sound-menu").is_some());
+    // Left closes the submenu; the menu stays.
+    vcx.simulate_keystrokes("left");
+    assert!(!m.read_with(vcx, |m, _| m.sound_choices_open()));
+    // Enter opens it again; Escape closes only the submenu.
+    vcx.simulate_keystrokes("enter");
+    assert!(m.read_with(vcx, |m, _| m.sound_choices_open()));
+    let dismissed = Rc::new(std::cell::Cell::new(false));
+    let d = dismissed.clone();
+    let _s = vcx.update(|_, cx| cx.subscribe(&m, move |_, _: &gpui::DismissEvent, _| d.set(true)));
+    vcx.simulate_keystrokes("escape");
+    assert!(!m.read_with(vcx, |m, _| m.sound_choices_open()));
+    assert!(!dismissed.get(), "the first Escape keeps the menu");
+    // Open, move to Off, pick it.
+    vcx.simulate_keystrokes("right down enter");
+    vcx.run_until_parked();
+    assert!(!m.read_with(vcx, |m, _| m.sound_choices_open()));
+    assert_eq!(
+        calls.borrow().extras,
+        [(
+            cid("C1"),
+            domain::NotifyExtras {
+                sound_off: true,
+                ..Default::default()
+            }
+        )]
+    );
+    // The mark is back on the Sound row: Escape now dismisses the menu.
+    vcx.simulate_keystrokes("escape");
+    assert!(dismissed.get());
 }
