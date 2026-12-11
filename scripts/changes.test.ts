@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ALL, classify, decide, githubOutput, MAIN, prePushTasks } from "./changes";
+import { ALL, classify, decide, githubOutput, MAIN, miseDiffIsNonRustTools, prePushTasks } from "./changes";
 import { STAMP_FILES } from "./stamp-files";
 
 const tasks = (files: string[]) => prePushTasks(classify(files), files);
@@ -142,6 +142,38 @@ describe("pre-push tasks", () => {
       "site:verify",
       "test:repo",
     ]);
+  });
+});
+
+describe("mise.toml tool bumps", () => {
+  const bump = (tool: string) => [`-${tool} = "1.0.0"`, `+${tool} = "1.0.1"`];
+  const renovate = bump('"npm:renovate"');
+  test("a bump of a non-Rust tool skips Rust but still runs the repo checks", () => {
+    expect(classify(["mise.toml"], renovate)).toEqual({ rust: false, site: true, deps: [] });
+    const withHeaders = ["--- a/mise.toml", "+++ b/mise.toml", "@@ -41 +41 @@", ...renovate];
+    expect(classify(["mise.toml"], withHeaders)).toMatchObject({ rust: false, site: true });
+  });
+  test("a bump of the Rust toolchain or a cargo tool runs Rust", () => {
+    expect(classify(["mise.toml"], bump("rust")).rust).toBe(true);
+    expect(classify(["mise.toml"], bump('"github:nextest-rs/nextest"')).rust).toBe(true);
+    expect(classify(["mise.toml"], bump('"cargo:cargo-packager"')).rust).toBe(true);
+  });
+  test("a mix of allowed and Rust tools runs Rust", () => {
+    expect(classify(["mise.toml"], [...renovate, ...bump("rust")]).rust).toBe(true);
+  });
+  test("a task or env edit runs Rust", () => {
+    expect(classify(["mise.toml"], ['+run = "cargo build"']).rust).toBe(true);
+    expect(classify(["mise.toml"], [...renovate, '+[tasks.foo]']).rust).toBe(true);
+  });
+  test("no or unreadable diff runs Rust", () => {
+    expect(classify(["mise.toml"]).rust).toBe(true);
+    expect(classify(["mise.toml"], null).rust).toBe(true);
+    expect(classify(["mise.toml"], []).rust).toBe(true);
+    expect(miseDiffIsNonRustTools(["garbage"])).toBe(false);
+  });
+  test("other changed files still decide", () => {
+    expect(classify(["mise.toml", "crates/core/store/src/lib.rs"], renovate).rust).toBe(true);
+    expect(decide(["mise.toml"], false, false, renovate)).toMatchObject({ rust: false, site: true });
   });
 });
 
