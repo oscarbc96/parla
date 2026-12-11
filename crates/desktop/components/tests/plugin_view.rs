@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use client_plugin_view::{
-    ButtonBlock, ButtonLook, FieldValue, Node, NodeKind, Span, TextInput, ToggleInput, ViewEvent,
-    ViewTree,
+    ButtonBlock, ButtonLook, FieldValue, HeaderAction, HeaderSpec, MenuItem, Node, NodeKind, Span,
+    TextInput, ToggleInput, ViewEvent, ViewTree,
 };
 use components::message_actions::{MessageAction, PluginMenuAction};
 use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
@@ -1430,4 +1430,99 @@ fn work_queued_by_a_draw_is_started_once_after_the_frame(cx: &mut TestAppContext
     assert!(now > started, "the queued fetch was started");
     assert!(now - started <= (asked_now - asked) / 2);
     assert!(!src.read_with(vcx, |s, _| s.queued.get()));
+}
+
+fn header_tree(pop_out: Option<&str>) -> Arc<ViewTree> {
+    let item = |id: &str, danger: bool, disabled: bool, note: Option<&str>| MenuItem {
+        id: id.into(),
+        label: id.into(),
+        icon: None,
+        danger,
+        disabled,
+        note: note.map(str::to_string),
+        separator_before: danger,
+    };
+    Arc::new(ViewTree {
+        nodes: vec![node(None, None, NodeKind::Column)],
+        header: Some(HeaderSpec {
+            badge: None,
+            subtitle: Vec::new(),
+            actions: vec![HeaderAction {
+                id: "approve".into(),
+                label: "Approve".into(),
+                icon: None,
+                look: ButtonLook::Primary,
+                disabled: false,
+                icon_only: false,
+            }],
+            menu: vec![
+                item("merge", false, true, Some("Checks are failing")),
+                item("close", true, false, None),
+            ],
+            pop_out: pop_out.map(str::to_string),
+        }),
+    })
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn open_menu(vcx: &mut VisualTestContext) {
+    click(vcx, "ph-more");
+    draw(vcx);
+    draw(vcx);
+}
+
+#[gpui::test]
+fn header_action_click_sends_click(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(None), cx));
+    vcx.run_until_parked();
+    click(vcx, "ph-action-approve");
+    assert_eq!(
+        *events.borrow(),
+        [PluginPanelEvent::View(ViewEvent::Click("approve".into()))]
+    );
+}
+
+#[gpui::test]
+fn disabled_menu_item_sends_nothing(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(None), cx));
+    vcx.run_until_parked();
+    open_menu(vcx);
+    assert!(vcx.debug_bounds("ph-menu-merge").is_some());
+    click(vcx, "ph-menu-merge");
+    draw(vcx);
+    assert!(events.borrow().is_empty());
+    // The menu stays open: nothing was chosen.
+    assert!(vcx.debug_bounds("ph-menu-merge").is_some());
+}
+
+#[gpui::test]
+fn pop_out_override_sends_click_not_window(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(Some("open-web")), cx));
+    vcx.run_until_parked();
+    click(vcx, "plugin-panel-pop-out");
+    assert_eq!(
+        *events.borrow(),
+        [PluginPanelEvent::View(ViewEvent::Click("open-web".into()))]
+    );
+}
+
+#[gpui::test]
+fn menu_closes_on_select(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(None), cx));
+    vcx.run_until_parked();
+    open_menu(vcx);
+    click(vcx, "ph-menu-close");
+    draw(vcx);
+    assert_eq!(
+        *events.borrow(),
+        [PluginPanelEvent::View(ViewEvent::Click("close".into()))]
+    );
+    assert!(vcx.debug_bounds("ph-menu-close").is_none());
 }

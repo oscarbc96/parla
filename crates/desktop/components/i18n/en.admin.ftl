@@ -121,6 +121,7 @@ confirm-write-label-command = Command
 confirm-write-as-program = You, through { $program } on this computer
 confirm-write-exact-text = Exact text
 plugin-panel-pop-out = Pop out into a window
+plugin-header-more = More actions
 welcome-all-set = You're all set
 welcome-synced = { $workspace } is synced: { $channels ->
         [one] 1 channel

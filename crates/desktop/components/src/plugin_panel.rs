@@ -16,6 +16,7 @@ use gpui::{
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use crate::icon::{Icon, IconName};
+use crate::plugin_header;
 use crate::plugin_view::{OnViewEvent, ViewUi, plugin_tag, render_tree, skeleton};
 use crate::rich_text::OpenUrl;
 use crate::thread_panel::{ClosePanel, KEY_CONTEXT};
@@ -193,13 +194,40 @@ impl Render for PluginPanel {
             .as_ref()
             .map(|w| w.workspace.clone())
             .filter(|name| !name.is_empty());
+        let on_event: OnViewEvent = {
+            let this = this.downgrade();
+            Rc::new(move |event, _, cx| {
+                this.update(cx, |_, cx| cx.emit(PluginPanelEvent::View(event)))
+                    .ok();
+            })
+        };
+        let spec = self.tree.as_ref().and_then(|t| t.header.as_ref()).cloned();
+        let under = spec
+            .as_ref()
+            .filter(|spec| plugin_header::has_under_title(spec))
+            .map(|spec| plugin_header::under_title(spec, &theme));
+        let extras = spec
+            .as_ref()
+            .map(|spec| {
+                plugin_header::actions(
+                    spec,
+                    &theme,
+                    &l,
+                    t!(l, "plugin-header-more").into_owned().into(),
+                    &on_event,
+                )
+            })
+            .unwrap_or_default();
+        // A plugin's pop out override sends its click instead of moving the view.
+        let pop_out_click = spec.as_ref().and_then(|spec| spec.pop_out.clone());
         let header = div()
             .debug_selector(|| "plugin-panel-header".into())
             .flex()
             .flex_none()
             .items_center()
             .gap(metrics::SPACE_4)
-            .h(metrics::LAYOUT_HEADER)
+            .min_h(metrics::LAYOUT_HEADER)
+            .when(under.is_some(), |d| d.py(metrics::SPACE_3))
             // In a window on macOS the header is the title bar: it keeps
             // clear of the window's buttons and drags the window.
             .pl(if lights {
@@ -269,7 +297,8 @@ impl Render for PluginPanel {
                                         .child(self.subtitle.clone()),
                                 )
                             }),
-                    ),
+                    )
+                    .when_some(under, |d, row| d.child(row)),
             )
             .child(
                 crate::controls::icon_button(
@@ -300,6 +329,18 @@ impl Render for PluginPanel {
                 // The header drags the window; its buttons must not.
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
+            // The plugin's actions and menu. The header drags the window; they must not.
+            .when(!extras.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(metrics::SPACE_3)
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(extras),
+                )
+            })
             // A window is closed by the window itself, and cannot be popped
             // out of itself.
             .when(!windowed, |d| {
@@ -311,7 +352,11 @@ impl Render for PluginPanel {
                         &colors,
                         {
                             let this = this.clone();
-                            move |_, cx| this.update(cx, |this, cx| this.pop_out(cx))
+                            let on_event = on_event.clone();
+                            move |window, cx| match &pop_out_click {
+                                Some(id) => on_event(ViewEvent::Click(id.clone()), window, cx),
+                                None => this.update(cx, |this, cx| this.pop_out(cx)),
+                            }
                         },
                     )
                     .debug_selector(|| "plugin-panel-pop-out".into()),
@@ -330,13 +375,6 @@ impl Render for PluginPanel {
                     .debug_selector(|| "plugin-panel-close".into()),
                 )
             });
-        let on_event: OnViewEvent = {
-            let this = this.downgrade();
-            Rc::new(move |event, _, cx| {
-                this.update(cx, |_, cx| cx.emit(PluginPanelEvent::View(event)))
-                    .ok();
-            })
-        };
         let content = match &self.tree {
             Some(tree) => render_tree(tree, &self.ui, on_event, window, cx),
             None => div()
