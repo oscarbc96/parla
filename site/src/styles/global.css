@@ -354,18 +354,6 @@
     }
 
     /* The artifact type scale (tokens.font.size / line-height / tracking). */
-    .parla-display {
-        font-size: 44px;
-        line-height: 1.1;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-    }
-    .parla-h1 {
-        font-size: 24px;
-        line-height: 1.2;
-        font-weight: 700;
-        letter-spacing: -0.01em;
-    }
     .parla-h2 {
         font-size: 20px;
         line-height: 1.25;
@@ -379,9 +367,6 @@
     }
     .parla-sm {
         font-size: 13px;
-    }
-    .parla-xs {
-        font-size: 12px;
     }
 
     /* Inputs (tokens.css `.input`). */
@@ -481,24 +466,6 @@
         background: var(--parla-surface);
         border: 1px solid var(--parla-line);
         border-radius: 12px;
-    }
-
-    .kbd {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 20px;
-        height: 20px;
-        padding: 0 5px;
-        border-radius: 5px;
-        border: 1px solid var(--parla-line);
-        border-bottom-width: 2px;
-        background: var(--parla-surface);
-        color: var(--parla-muted);
-        font:
-            500 11px "Inter Variable",
-            system-ui,
-            sans-serif;
     }
 
     .code {
@@ -769,11 +736,6 @@ html.site-menu-open {
 }
 .site-menu-group {
     margin: 16px 4px 6px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--parla-subtle);
 }
 
 .site-menu-row {
