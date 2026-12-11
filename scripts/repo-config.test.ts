@@ -881,6 +881,16 @@ describe("vendored GPUI Fast (third_party/gpui)", () => {
     const mise = read("mise.toml").match(/^bun = "([^"]+)"/m)![1];
     expect((JSON.parse(read("site/package.json")) as { packageManager: string }).packageManager).toBe(`bun@${mise}`);
   });
+  test("renovate keeps accesskit at gpui-fast's version (<0.25) until the vendored gpui moves", () => {
+    const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
+    const rule = rules.find((r) => r.matchPackageNames?.length === 1 && r.matchPackageNames[0] === "accesskit");
+    expect(rule?.allowedVersions).toBe("<0.25");
+    expect(rule.description).toContain("gpui-fast");
+    const gpui = rules.findIndex((r) => r.groupName === "gpui");
+    expect(rules.indexOf(rule)).toBeGreaterThan(gpui);
+    const a11y = read("apps/web/a11y_dom/Cargo.toml").match(/^accesskit = "([^"]+)"/m)![1];
+    expect(a11y).toBe("0.24");
+  });
   test("renovate titles are chore(deps), not the preset's fix(deps), except ci(deps) for actions", () => {
     const rules = (JSON.parse(read("renovate.json")) as { packageRules: any[] }).packageRules;
     const all = rules.findIndex((r) => r.matchPackageNames?.includes("*") && r.semanticCommitType === "chore");

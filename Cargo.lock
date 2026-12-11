@@ -6,7 +6,7 @@ version = 4
 name = "a11y_dom"
 version = "0.0.8"
 dependencies = [
- "accesskit 0.25.2",
+ "accesskit 0.24.1",
  "proptest",
  "wasm-bindgen",
  "wasm-bindgen-test",

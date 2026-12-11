@@ -90,6 +90,11 @@
       "groupName": "gpui"
     },
     {
+      "description": "accesskit must match the version gpui-fast uses (apps/web/a11y_dom builds the same tree types as gpui-fast-web; a mismatch breaks web-build and the a11y_dom tests). gpui-fast 0.1.22 uses accesskit 0.24. Lift this cap in the same PR that moves the vendored gpui-fast to an accesskit 0.25 release.",
+      "matchPackageNames": ["accesskit"],
+      "allowedVersions": "<0.25"
+    },
+    {
       "description": "ui_testing's font stack shares types across these crates.",
       "matchPackageNames": ["parley", "fontique", "swash", "skrifa"],
       "groupName": "fonts"
