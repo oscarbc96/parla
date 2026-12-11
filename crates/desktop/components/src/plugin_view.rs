@@ -20,21 +20,23 @@ use std::sync::Arc;
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffLineKind,
     EmptyBlock, FieldValue, IconBlock, ImageBlock, ListBlock, Node, NodeId, NodeKind, Picker,
-    ProgressBlock, SelectInput, Span, StatBlock, TableBlock, TextInput as TextField, ToggleInput,
-    Tone, TreeEntry, ViewEvent, ViewTree,
+    ProgressBlock, SelectInput, Span, SplitBlock, StatBlock, TableBlock, TextInput as TextField,
+    ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
-    InteractiveText, IntoElement, Role, SharedString, Stateful, StyledText, Subscription,
+    InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful, StyledText, Subscription,
     UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
 
 use crate::controls::{self, ButtonKind, on_activate_app};
 use crate::icon::{Icon, IconName};
+use crate::resize_handle::ResizeHandle;
 use crate::rich_text::OpenUrl;
 use crate::settings_controls;
 use crate::text_input::{TextInput, TextInputEvent};
+use crate::tree_filter::{clamp_pane, visible_entries};
 
 /// Receives what the user did in a drawn tree.
 pub type OnViewEvent = Rc<dyn Fn(ViewEvent, &mut Window, &mut App)>;
@@ -92,6 +94,12 @@ struct InputSlot {
     _sub: Subscription,
 }
 
+/// The filter field of a `tree` node.
+struct FilterSlot {
+    input: Entity<TextInput>,
+    _sub: Subscription,
+}
+
 #[derive(Default)]
 struct UiState {
     /// Selected tab of each `tabs` node, by node id.
@@ -102,6 +110,12 @@ struct UiState {
     /// The `select` whose list is open.
     open_select: Option<NodeId>,
     inputs: HashMap<NodeId, InputSlot>,
+    /// The host-side filter field of each `tree` node.
+    tree_filter: HashMap<NodeId, FilterSlot>,
+    /// Folders the user collapsed in each `tree` node, by entry index.
+    tree_collapsed: HashMap<NodeId, HashSet<u32>>,
+    /// The width the user gave the side pane of each `split` node.
+    pane_width: HashMap<NodeId, Pixels>,
     on_change: Option<OnUiChange>,
     on_event: Option<OnViewEvent>,
     open_url: Option<OpenUrl>,
@@ -148,7 +162,12 @@ impl ViewUi {
     /// Entries kept (for tests: the state stays bounded by the tree).
     pub fn len(&self) -> usize {
         let s = self.0.borrow();
-        s.tabs.len() + s.values.len() + s.inputs.len()
+        s.tabs.len()
+            + s.values.len()
+            + s.inputs.len()
+            + s.tree_filter.len()
+            + s.tree_collapsed.len()
+            + s.pane_width.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -165,6 +184,9 @@ impl ViewUi {
         s.tabs.retain(|k, _| ids.contains(k.as_str()));
         s.values.retain(|k, _| ids.contains(k.as_str()));
         s.inputs.retain(|k, _| ids.contains(k.as_str()));
+        s.tree_filter.retain(|k, _| ids.contains(k.as_str()));
+        s.tree_collapsed.retain(|k, _| ids.contains(k.as_str()));
+        s.pane_width.retain(|k, _| ids.contains(k.as_str()));
         if s.open_select
             .as_ref()
             .is_some_and(|k| !ids.contains(k.as_str()))
@@ -262,6 +284,74 @@ impl ViewUi {
             },
         );
         input
+    }
+
+    /// The filter field of the tree `node`, made on first use. Typing in it
+    /// draws the view again; the plugin is not told.
+    fn filter_input(
+        &self,
+        node: &str,
+        placeholder: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<TextInput> {
+        if let Some(slot) = self.0.borrow().tree_filter.get(node) {
+            return slot.input.clone();
+        }
+        let input = cx.new(|cx| {
+            let mut i = TextInput::new(cx);
+            i.set_single_line(true);
+            i.set_placeholder_str(placeholder);
+            i
+        });
+        let (ui, handle) = (Rc::downgrade(&self.0), window.window_handle());
+        let sub = cx.subscribe(&input, move |_, _: &TextInputEvent, cx| {
+            let Some(ui) = ui.upgrade().map(ViewUi) else {
+                return;
+            };
+            handle
+                .update(cx, |_, window, cx| ui.changed(window, cx))
+                .ok();
+        });
+        self.0.borrow_mut().tree_filter.insert(
+            node.to_string(),
+            FilterSlot {
+                input: input.clone(),
+                _sub: sub,
+            },
+        );
+        input
+    }
+
+    /// The folders of the tree `node` the user collapsed.
+    fn collapsed(&self, node: &str) -> HashSet<u32> {
+        self.0
+            .borrow()
+            .tree_collapsed
+            .get(node)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn toggle_collapsed(&self, node: &str, index: u32) {
+        let mut s = self.0.borrow_mut();
+        let set = s.tree_collapsed.entry(node.to_string()).or_default();
+        if !set.remove(&index) {
+            set.insert(index);
+        }
+    }
+
+    /// The width of the side pane of the split `node`.
+    fn pane_width(&self, node: &str) -> Pixels {
+        let w = self.0.borrow().pane_width.get(node).copied();
+        clamp_pane(w.unwrap_or(metrics::LAYOUT_FIELD_MD))
+    }
+
+    fn set_pane_width(&self, node: &str, width: Pixels) {
+        self.0
+            .borrow_mut()
+            .pane_width
+            .insert(node.to_string(), clamp_pane(width));
     }
 
     fn input_text(&self, node: &str, cx: &App) -> Option<String> {
@@ -506,26 +596,8 @@ impl Renderer<'_> {
             NodeKind::Tabs(labels) => {
                 block(self.tabs(depth, id?, labels, form, window, cx)).into_any_element()
             }
-            NodeKind::Split(_) => {
-                let mut kids = self
-                    .children_of(ix, depth, Place::Column, form, window, cx)
-                    .into_iter();
-                block(div())
-                    .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap(metrics::SPACE_5)
-                    .children(kids.next().map(|main| {
-                        div()
-                            .flex_1()
-                            .min_w(metrics::LAYOUT_CONTEXT_PANE_MIN)
-                            .child(main)
-                    }))
-                    .children(
-                        kids.next()
-                            .map(|side| div().flex_none().w(metrics::LAYOUT_FIELD_MD).child(side)),
-                    )
-                    .into_any_element()
+            NodeKind::Split(split) => {
+                block(self.split(ix, id, split, depth, form, window, cx)).into_any_element()
             }
             NodeKind::Heading(text) => self
                 .inline(place)
@@ -555,7 +627,9 @@ impl Renderer<'_> {
                 let rows = self.children_of(ix, depth, Place::Column, form, window, cx);
                 block(self.list(ix, id, list, rows)).into_any_element()
             }
-            NodeKind::Tree(tree) => block(self.file_tree(ix, id, &tree.entries)).into_any_element(),
+            NodeKind::Tree(tree) => {
+                block(self.file_tree(ix, id, tree, window, cx)).into_any_element()
+            }
             NodeKind::Stat(stat) => self.stat(stat).into_any_element(),
             NodeKind::Progress(p) => block(self.progress(ix, p)).into_any_element(),
             NodeKind::Badge(b) => self.badge(b).into_any_element(),
@@ -1095,9 +1169,98 @@ impl Renderer<'_> {
         frame
     }
 
-    /// A file list: one row per entry, indented by its depth. An expandable
-    /// entry that is closed sends `Expand` when activated.
-    fn file_tree(&self, ix: usize, id: Option<&NodeId>, entries: &[TreeEntry]) -> Div {
+    /// Main and side pane. The side pane sits at the end unless `side_start`,
+    /// holds the width the user dragged it to when `resizable`, and goes under
+    /// the main pane in a window narrower than `LAYOUT_PANE_STACK`.
+    #[allow(clippy::too_many_arguments)]
+    fn split(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        split: &SplitBlock,
+        depth: usize,
+        form: Option<&NodeId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let mut kids = self
+            .children_of(ix, depth, Place::Column, form, window, cx)
+            .into_iter();
+        let (main, side) = (kids.next(), kids.next());
+        let stacked = window.viewport_size().width < metrics::LAYOUT_PANE_STACK;
+        let resize = id.filter(|_| split.resizable && !stacked);
+        let main = main.map(|m| {
+            div()
+                .when(stacked, |d| d.w_full())
+                .when(!stacked, |d| {
+                    d.flex_1().min_w(metrics::LAYOUT_CONTEXT_PANE_MIN)
+                })
+                .child(m)
+        });
+        let width = resize.map_or(metrics::LAYOUT_FIELD_MD, |id| self.ui.pane_width(id));
+        let side = side.map(|s| {
+            div()
+                .when(stacked, |d| d.w_full())
+                .when(!stacked, |d| d.flex_none().w(width))
+                .child(s)
+        });
+        let handle = resize
+            .filter(|_| main.is_some() && side.is_some())
+            .map(|id| {
+                let (ui, node, start) = (self.ui.clone(), id.clone(), split.side_start);
+                let reset = (ui.clone(), node.clone());
+                ResizeHandle::new(
+                    format!("pv-{id}"),
+                    t!(self.l, "plugin-pane-resize").into_owned(),
+                    move |delta, window, cx| {
+                        let now = ui.pane_width(&node);
+                        ui.set_pane_width(&node, if start { now + delta } else { now - delta });
+                        ui.changed(window, cx);
+                    },
+                )
+                .on_reset(move |window, cx| {
+                    reset.0.set_pane_width(&reset.1, metrics::LAYOUT_FIELD_MD);
+                    reset.0.changed(window, cx);
+                })
+            });
+        let frame = div().flex().gap(metrics::SPACE_5);
+        if stacked {
+            return frame.flex_col().children(main).children(side);
+        }
+        let frame = if resize.is_some() {
+            frame.items_stretch()
+        } else {
+            frame.flex_wrap().items_start()
+        };
+        if split.side_start {
+            frame.children(side).children(handle).children(main)
+        } else {
+            frame.children(main).children(handle).children(side)
+        }
+    }
+
+    /// A file list: one row per entry, indented by its depth. A folder
+    /// collapses on the host's side; one that is `expandable` and not yet
+    /// `expanded` sends `Expand`. A file sends `Select`, a check box `Check`.
+    /// `filter` shows a field that narrows the rows to matching files.
+    fn file_tree(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        tree: &TreeBlock,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let entries = &tree.entries;
+        let field = id
+            .zip(tree.filter.as_deref())
+            .map(|(id, placeholder)| (id, self.ui.filter_input(id, placeholder, window, cx)));
+        let filter = field
+            .as_ref()
+            .map(|(_, input)| input.read(cx).text().to_string())
+            .unwrap_or_default();
+        let collapsed = id.map(|id| self.ui.collapsed(id)).unwrap_or_default();
+        let filtering = !filter.trim().is_empty();
         let mut frame = div()
             .flex()
             .flex_col()
@@ -1107,18 +1270,39 @@ impl Renderer<'_> {
             .border_color(self.colors.border)
             .font_family(self.code_font.clone())
             .text_size(metrics::FONT_SIZE_XS);
-        for (i, entry) in entries.iter().enumerate() {
+        if let Some((id, input)) = field {
+            frame = frame.child(self.tree_filter_field(ix, id, &input, filtering, window, cx));
+        }
+        for i in visible_entries(entries, &filter, &collapsed) {
+            let i = i as usize;
+            let Some(entry) = entries.get(i) else {
+                continue;
+            };
+            let folder = entry.expandable;
+            let closed = folder && !filtering && collapsed.contains(&(i as u32));
             let indent = metrics::SPACE_6 * f32::from(entry.depth.min(16));
-            let row = div()
+            let hover = self.colors.element_hover;
+            let main = div()
                 .flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_ROW_COMPACT)
                 .pl(metrics::SPACE_4 + indent)
-                .pr(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_SM)
+                .when(folder, |d| {
+                    d.child(
+                        Icon::new(if closed || (!entry.expanded && !filtering) {
+                            IconName::ChevRight
+                        } else {
+                            IconName::ChevDown
+                        })
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(self.colors.text_muted),
+                    )
+                })
                 .child(
-                    Icon::new(if entry.expandable {
+                    Icon::new(if folder {
                         IconName::Folder
                     } else {
                         IconName::File
@@ -1132,31 +1316,151 @@ impl Renderer<'_> {
                         .min_w_0()
                         .truncate()
                         .child(SharedString::from(entry.label.clone())),
-                );
-            frame = match id.filter(|_| entry.expandable && !entry.expanded) {
+                )
+                .children(entry.note.as_ref().map(|note| {
+                    div()
+                        .flex_none()
+                        .text_color(self.colors.text_muted)
+                        .child(SharedString::from(note.clone()))
+                }));
+            let main = match id {
                 Some(id) => {
-                    let hover = self.colors.element_hover;
                     let sel = format!("pv-{id}-entry-{i}");
-                    frame.child(on_activate_app(
-                        row.id(("pv-entry", ix * 4096 + i))
-                            .debug_selector(move || sel.clone())
-                            .cursor_pointer()
-                            .tab_stop(true)
-                            .focusable()
-                            .focus_visible(controls::focus_style(&self.colors))
-                            .hover(move |d| d.bg(hover))
-                            .role(Role::TreeItem)
-                            .aria_expanded(false),
-                        self.send(ViewEvent::Expand {
-                            node: id.clone(),
-                            index: i as u32,
-                        }),
-                    ))
+                    let main = main
+                        .id(("pv-entry", ix * 4096 + i))
+                        .debug_selector(move || sel.clone())
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(controls::focus_style(&self.colors))
+                        .hover(move |d| d.bg(hover))
+                        .role(Role::TreeItem);
+                    if folder {
+                        let (ui, on_event, node) =
+                            (self.ui.clone(), self.on_event.clone(), id.clone());
+                        let expand = !entry.expanded;
+                        on_activate_app(
+                            main.aria_expanded(!closed && !expand),
+                            move |window, cx| {
+                                if expand {
+                                    on_event(
+                                        ViewEvent::Expand {
+                                            node: node.clone(),
+                                            index: i as u32,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    ui.toggle_collapsed(&node, i as u32);
+                                    ui.changed(window, cx);
+                                }
+                            },
+                        )
+                        .into_any_element()
+                    } else {
+                        on_activate_app(
+                            main,
+                            self.send(ViewEvent::Select {
+                                node: id.clone(),
+                                index: i as u32,
+                            }),
+                        )
+                        .into_any_element()
+                    }
                 }
-                None => frame.child(row),
+                None => main.into_any_element(),
             };
+            let check = entry.checked.zip(id).map(|(on, id)| {
+                let sel = format!("pv-{id}-check-{i}");
+                let toggled = if on {
+                    gpui::accesskit::Toggled::True
+                } else {
+                    gpui::accesskit::Toggled::False
+                };
+                on_activate_app(
+                    controls::check_box(on, &self.colors, self.tokens.border_control)
+                        .id(("pv-tree-check", ix * 4096 + i))
+                        .debug_selector(move || sel.clone())
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(controls::focus_style(&self.colors))
+                        .role(Role::CheckBox)
+                        .aria_label(SharedString::from(entry.label.clone()))
+                        .aria_toggled(toggled),
+                    self.send(ViewEvent::Check {
+                        node: id.clone(),
+                        index: i as u32,
+                        checked: !on,
+                    }),
+                )
+            });
+            frame = frame.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_4)
+                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .pr(metrics::SPACE_4)
+                    .rounded(metrics::RADIUS_SM)
+                    .when(entry.selected, |d| d.bg(self.colors.element_selected))
+                    .child(main)
+                    .children(check),
+            );
         }
         frame
+    }
+
+    /// The filter field of a tree, with a button that clears it while it
+    /// holds text.
+    fn tree_filter_field(
+        &self,
+        ix: usize,
+        id: &NodeId,
+        input: &Entity<TextInput>,
+        filtering: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let focus = gpui::Focusable::focus_handle(input.read(cx), cx);
+        let focused = focus.is_focused(window);
+        let label = SharedString::from(t!(self.l, "plugin-tree-filter-clear").into_owned());
+        let clear = filtering.then(|| {
+            let input = input.clone();
+            let sel = format!("pv-{id}-filter-clear");
+            on_activate_app(
+                div()
+                    .id(("pv-tree-clear", ix))
+                    .debug_selector(move || sel.clone())
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(controls::focus_style(&self.colors))
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .child(
+                        Icon::new(IconName::X)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(self.colors.text_muted),
+                    ),
+                move |_, cx| input.update(cx, |i, cx| i.set_text("", cx)),
+            )
+        });
+        div().pb(metrics::SPACE_2).child(
+            div()
+                .id(("pv-tree-filter", ix))
+                .track_focus(&focus.clone().tab_stop(true))
+                .role(Role::TextInput)
+                .child(
+                    controls::field_frame(focused, &self.colors, self.tokens.border_control)
+                        .child(input.clone())
+                        .children(clear),
+                ),
+        )
     }
 
     fn stat(&self, stat: &StatBlock) -> Div {

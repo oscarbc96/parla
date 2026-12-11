@@ -82,6 +82,7 @@ mod thread_panel;
 mod timeline;
 mod timeline_dividers;
 mod toast_stack;
+mod tree_filter;
 mod video_stage;
 mod vtt;
 mod workspace_picker;

@@ -269,6 +269,15 @@ pub const LAYOUT_TIMELINE_MIN: Pixels = px(320.0);
 /// Token `layout.context-pane-min`.
 pub const LAYOUT_CONTEXT_PANE_MIN: Pixels = px(280.0);
 
+/// Token `layout.pane-min`.
+pub const LAYOUT_PANE_MIN: Pixels = px(200.0);
+
+/// Token `layout.pane-max`.
+pub const LAYOUT_PANE_MAX: Pixels = px(480.0);
+
+/// Token `layout.pane-stack`.
+pub const LAYOUT_PANE_STACK: Pixels = px(720.0);
+
 /// Token `layout.avatar-lg`.
 pub const LAYOUT_AVATAR_LG: Pixels = px(72.0);
 

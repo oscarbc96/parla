@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use client_plugin_view::{
     ButtonBlock, ButtonLook, FieldValue, HeaderAction, HeaderSpec, MenuItem, Node, NodeKind, Span,
-    TextInput, ToggleInput, ViewEvent, ViewTree,
+    SplitBlock, TextInput, ToggleInput, TreeBlock, TreeEntry, ViewEvent, ViewTree,
 };
 use components::message_actions::{MessageAction, PluginMenuAction};
 use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
@@ -1525,4 +1525,109 @@ fn menu_closes_on_select(cx: &mut TestAppContext) {
         [PluginPanelEvent::View(ViewEvent::Click("close".into()))]
     );
     assert!(vcx.debug_bounds("ph-menu-close").is_none());
+}
+
+fn entry(label: &str, depth: u16, expandable: bool, checked: Option<bool>) -> TreeEntry {
+    TreeEntry {
+        label: label.into(),
+        depth,
+        expandable,
+        expanded: expandable,
+        selected: false,
+        checked,
+        note: None,
+    }
+}
+
+fn file_tree(entries: Vec<TreeEntry>) -> Arc<ViewTree> {
+    tree(vec![node(
+        Some("t"),
+        None,
+        NodeKind::Tree(TreeBlock {
+            entries,
+            filter: None,
+        }),
+    )])
+}
+
+#[gpui::test]
+fn tree_check_sends_check(cx: &mut TestAppContext) {
+    let (_view, events, vcx) = host(
+        cx,
+        file_tree(vec![
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, Some(false)),
+        ]),
+    );
+    click(vcx, "pv-t-check-1");
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Check {
+            node: "t".into(),
+            index: 1,
+            checked: true
+        }]
+    );
+    events.borrow_mut().clear();
+    click(vcx, "pv-t-entry-1");
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Select {
+            node: "t".into(),
+            index: 1
+        }],
+        "a file row selects, the box checks"
+    );
+}
+
+#[gpui::test]
+fn tree_folder_click_collapses_locally(cx: &mut TestAppContext) {
+    let (_view, events, vcx) = host(
+        cx,
+        file_tree(vec![
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, None),
+        ]),
+    );
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_some());
+    click(vcx, "pv-t-entry-0");
+    assert!(events.borrow().is_empty(), "collapsing tells nobody");
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_none());
+    click(vcx, "pv-t-entry-0");
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_some());
+}
+
+#[gpui::test]
+fn resize_handle_keyboard_steps(cx: &mut TestAppContext) {
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(
+                Some("s"),
+                None,
+                NodeKind::Split(SplitBlock {
+                    side_start: false,
+                    resizable: true,
+                }),
+            ),
+            node(None, Some(0), plain("Main")),
+            node(None, Some(0), plain("Side")),
+        ]),
+    );
+    let x = |vcx: &mut VisualTestContext| {
+        vcx.debug_bounds("pv-s-resize")
+            .expect("the handle is drawn")
+            .origin
+            .x
+    };
+    let before = x(vcx);
+    vcx.update(|w, cx| w.focus_next(cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("right");
+    vcx.run_until_parked();
+    // The side pane sits at the end, so a step right narrows it by SPACE_6.
+    assert_eq!(x(vcx), before + themes::metrics::SPACE_6);
+    vcx.simulate_keystrokes("left left");
+    vcx.run_until_parked();
+    assert_eq!(x(vcx), before - themes::metrics::SPACE_6);
 }

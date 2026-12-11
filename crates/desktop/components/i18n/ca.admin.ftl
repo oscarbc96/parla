@@ -122,6 +122,8 @@ confirm-write-as-program = Tu, mitjançant { $program } en aquest ordinador
 confirm-write-exact-text = Text exacte
 plugin-panel-pop-out = Obre en una finestra a part
 plugin-header-more = Més accions
+plugin-tree-filter-clear = Esborra el filtre
+plugin-pane-resize = Canvia la mida del panell
 welcome-all-set = Tot a punt
 welcome-synced = { $workspace } està sincronitzat: { $channels ->
         [one] 1 canal
