@@ -422,8 +422,9 @@ publish a plugin release before a desktop app release that offers it ships.
 Every merge to `main` that can change the desktop app cuts a beta
 (`.github/workflows/beta.yml`, `scripts/release-beta.ts`). It skips merges that
 only touch `site/`, `docs/`, the server, the browser app, plugins, `.github/` or
-Markdown, and the Release PR's own merge commit. The latest merge wins: a newer
-push cancels a running beta.
+Markdown, and the Release PR's own merge commit. A running beta is never
+cancelled (a macOS build takes up to 80 minutes); while one runs, only the
+newest waiting merge is kept.
 
 - Version and tag: `desktop-vX.Y.Z-beta.N`. X.Y.Z is the version of the open
   desktop Release PR (its title), else the manifest version plus a patch bump;
@@ -438,12 +439,15 @@ push cancels a running beta.
   `release-build.yml` like a stable tag, then creates the draft prerelease with
   the commit subjects since the previous beta (else the last stable tag) as
   notes. `release-build.yml` signs, notarizes and publishes it as a prerelease,
-  never latest; a burst of beta tags builds only the newest.
+  never latest; one beta builds at a time, and a burst of beta tags builds the
+running one plus the newest.
 - The `release-desktop` environment keeps its tag rule `desktop-v*`, which
   already admits `desktop-vX.Y.Z-beta.N`; do not widen it.
 - Pruning: after each beta the job keeps the newest 10 betas by version and
-  deletes older beta releases with their tags, and beta tags left without a
-  release (`mise run release:beta-prune`). Stable tags and releases are never
+  deletes older beta releases with their tags, beta tags left without a
+  release, and draft betas whose build was superseded, that is every
+  `release-build.yml` run of the tag finished without success
+  (`mise run release:beta-prune`). Stable tags and releases are never
   touched.
 - release-please ignores betas: it reads `.release-please-manifest.json`, not
   tags or prereleases, so a beta never moves a stable version.

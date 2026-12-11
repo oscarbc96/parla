@@ -57,13 +57,17 @@ gh api -X POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$oid" > /d
 gh api -X DELETE "repos/$repo/git/refs/heads/$branch" > /dev/null 2>&1 || true
 
 # 6. Prune: keep the newest $keep betas; delete older releases with their tag,
-# and orphan beta tags a cancelled run left without a release. The tag just
-# created is never pruned. Stale temporary branches beta/* are removed too.
+# orphan beta tags a cancelled run left without a release, and draft betas
+# whose build was superseded (every release-build run of the tag finished
+# without success). The tag just created is never pruned. Stale temporary
+# branches beta/* are removed too.
 gh api --paginate "repos/$repo/releases" \
   --jq '.[] | {tag_name, created_at, draft, prerelease}' | jq -s . > "$work/releases.json"
 gh api --paginate "repos/$repo/git/matching-refs/tags/desktop-v" \
   --jq '.[].ref | sub("^refs/tags/"; "")' > "$work/tags.txt"
-mise run -q release:beta-prune -- --releases "$work/releases.json" --tags "$work/tags.txt" --keep "$keep" --current "$tag" > "$work/prune.txt"
+gh api "repos/$repo/actions/workflows/release-build.yml/runs?event=push&per_page=100" \
+  --jq '[.workflow_runs[] | {head_branch, status, conclusion}]' > "$work/runs.json"
+mise run -q release:beta-prune -- --releases "$work/releases.json" --tags "$work/tags.txt" --keep "$keep" --current "$tag" --runs "$work/runs.json" > "$work/prune.txt"
 while IFS= read -r old; do
   [ -n "$old" ] || continue
   echo "Pruning $old"
