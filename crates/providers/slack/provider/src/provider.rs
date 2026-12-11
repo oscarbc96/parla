@@ -2306,4 +2306,3 @@ mod tests {
         assert!(matches!(s.next().await, Some(ProviderEvent::Disconnected)));
     }
 }
-
