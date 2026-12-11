@@ -67,26 +67,22 @@ function walk(dir: string): string[] {
 }
 
 function loadPages(): Page[] {
-  return (
-    walk(dist)
-      .filter((f) => f.endsWith("/index.html"))
-      .map((file) => {
-        const rel = `/${dirname(file).slice(dist.length + 1)}/`
-          .replace(/^\/\.\/$/, "/")
-          .replace("//", "/");
-        const first = rel.split("/")[1];
-        const locale =
-          codes.includes(first) && first !== defaultLocale
-            ? first
-            : defaultLocale;
-        const path =
-          locale === defaultLocale ? rel : rel.slice(locale.length + 1);
-        return { file, locale, path, html: readFileSync(file, "utf8") };
-      })
-      .filter((p) => !p.path.startsWith("/404/") && !p.path.startsWith("/api/"))
-      // Old URLs of moved docs pages only redirect (DocsRedirect.astro).
-      .filter((p) => !p.html.includes('http-equiv="refresh"'))
-  );
+  return walk(dist)
+    .filter((f) => f.endsWith("/index.html"))
+    .map((file) => {
+      const rel = `/${dirname(file).slice(dist.length + 1)}/`
+        .replace(/^\/\.\/$/, "/")
+        .replace("//", "/");
+      const first = rel.split("/")[1];
+      const locale =
+        codes.includes(first) && first !== defaultLocale
+          ? first
+          : defaultLocale;
+      const path =
+        locale === defaultLocale ? rel : rel.slice(locale.length + 1);
+      return { file, locale, path, html: readFileSync(file, "utf8") };
+    })
+    .filter((p) => !p.path.startsWith("/404/") && !p.path.startsWith("/api/"));
 }
 
 const pages = loadPages();
