@@ -31,6 +31,31 @@ The crate version stays `0.0.0`, the workspace version every member shares
 Rust plugins use the guest SDK `parla_client_plugin_sdk` instead of these files
 directly.
 
+## Changes in 0.2
+
+While the major version is 0 only the exact minor loads: **0.1 plugins do not
+load on 0.2 apps; rebuild with the SDK** and change `api = "0.1"` to
+`api = "0.2"` in `plugin.toml`. What 0.2 adds to `view.wit` and `ui.wit`:
+
+- `header` on the view tree: a badge, a subtitle, up to 6 actions, a More
+  menu of up to 12 items and a `pop-out` override that replaces the host's
+  Pop out button. Actions and menu items send `click` with their id.
+- `tree`: a selectable, checkable, filterable tree. A row click sends
+  `select`, a check box `check` (the new `check` event: node, index,
+  checked) and an expandable entry `expand`.
+- `split`: main plus side pane, now with `side-start` and `resizable`. The
+  host stacks the side under the main pane in a window narrower than 720 px.
+- `diff`: per-hunk `notes` (an inline review note after a line), a `title`
+  (a per-file head) and `viewed` (a Viewed box; its toggle sends `change`),
+  `hidden-before` (an "N hidden lines" row) and `split` (side by side).
+- `tabs`: one extra last child is drawn at the right end of the tab row.
+- `ui.open-window`: capability `windows`, at most 2 per plugin (a third
+  gives `limit`). The window is the view alone with the window's own
+  chrome. `width` and `height` are a wish, kept between 900 x 700 and
+  1200 x 800 (the default). The window's events reach the plugin like a
+  panel's; `ui.close(view)` closes it and the user closing it sends
+  `closed`, once.
+
 ## Licence
 
 Licensed under either of Apache License, Version 2.0 (`LICENSE-APACHE`) or

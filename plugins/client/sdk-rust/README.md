@@ -72,6 +72,28 @@ Build with `cargo build --release --target wasm32-wasip2`; the `.wasm` in
   `features = ["testing"]`. `export!` does nothing on native targets, and
   a native build without `testing` stops with a `compile_error!`.
 
+## Plugin API 0.2
+
+The SDK targets `parla:client-plugin@0.2.0`. **0.1 plugins do not load on 0.2
+apps; rebuild with the SDK** and set `api = "0.2"` in `plugin.toml`. New in
+`view`:
+
+- `header()`: `.badge(text, tone)`, `.subtitle(spans)`, `.action(..)`,
+  `.menu_item(menu_item(id, label))` and `.pop_out(id)`; pass it to the tree
+  builder's `.header(..)`.
+- `tree_block(id, entries).filter(placeholder)` with `tree_entry(label,
+  depth)`; entries carry `selected`, `checked` and a trailing `note`. A
+  check box toggle arrives as `Event::Check(..)`.
+- `split(id).side_start().resizable()`.
+- `diff(id, hunks).split(true).title(path).viewed(false)`, hunk `.note(..)`
+  and `hidden_before`.
+- `tabs(..)` takes one more last child, drawn at the right end of the tab
+  row.
+- `ui::open_window(&WindowSpec { title, width, height }, &tree)` (needs
+  `windows = true` under `[capabilities]`; two windows per plugin at most,
+  the third is `Error::Limit`). `FakeHost` enforces both and records an
+  `UiCall::OpenWindow`.
+
 ## Pre-send checks
 
 A `[[composer_transforms]]` entry with `kind = "check"` runs when the user
