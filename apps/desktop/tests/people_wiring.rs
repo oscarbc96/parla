@@ -188,7 +188,9 @@ async fn leaving_for_threads_stops_watching_the_cards(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn closing_a_profile_opened_from_the_directory_returns_to_it(cx: &mut TestAppContext) {
+async fn a_profile_opens_beside_the_directory_and_closing_it_keeps_the_directory(
+    cx: &mut TestAppContext,
+) {
     let _dir = init(cx);
     let (view, cx) = window(cx, provider());
     open_people(&view, cx);
@@ -197,6 +199,13 @@ async fn closing_a_profile_opened_from_the_directory_returns_to_it(cx: &mut Test
         .unwrap();
     dir.update(cx, |d, cx| d.set_query("lund", cx));
     emit(&view, cx, PeopleEvent::ViewProfile(uid("u3")));
+    view.read_with(cx, |v, _| {
+        assert!(v.people_directory().is_some(), "the directory stays");
+        assert!(v.profile_panel().is_some() && v.right_panel_open());
+    });
+    draw(cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    assert!(!session.read_with(cx, |s, _| s.directory_watch().is_empty()));
     let panel = view
         .read_with(cx, |v, _| v.profile_panel().cloned())
         .expect("profile open");
@@ -204,11 +213,9 @@ async fn closing_a_profile_opened_from_the_directory_returns_to_it(cx: &mut Test
     cx.run_until_parked();
     let back = view
         .read_with(cx, |v, _| v.people_directory().cloned())
-        .expect("directory back");
+        .expect("directory still open");
     assert_eq!(back.update(cx, |d, cx| d.results(cx)), [uid("u3")]);
-    draw(cx);
-    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
-    assert!(!session.read_with(cx, |s, _| s.directory_watch().is_empty()));
+    view.read_with(cx, |v, _| assert!(!v.right_panel_open()));
 }
 
 #[gpui::test]

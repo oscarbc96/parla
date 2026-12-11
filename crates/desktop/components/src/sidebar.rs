@@ -68,6 +68,29 @@ impl SidebarEntry {
     ];
 }
 
+/// The workspace view open in the centre column, whose quick-link row draws
+/// as selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidebarView {
+    Scheduled,
+    Reminders,
+    Threads,
+    Later,
+    Drafts,
+    People,
+}
+
+impl SidebarEntry {
+    fn view(self) -> SidebarView {
+        match self {
+            SidebarEntry::Scheduled => SidebarView::Scheduled,
+            SidebarEntry::Reminders => SidebarView::Reminders,
+            SidebarEntry::Threads => SidebarView::Threads,
+            SidebarEntry::Later => SidebarView::Later,
+        }
+    }
+}
+
 /// A conversation row picked up in organise mode.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DraggedRow {
@@ -846,6 +869,9 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     drafts: Option<usize>,
     /// The "People" entry is shown.
     people: bool,
+    /// The view open in the centre column: its row is selected and no
+    /// conversation row is.
+    open_view: Option<SidebarView>,
     /// The connection the footer shows, or `None` for no footer.
     connection: Option<domain::Connection>,
     /// Each conversation row's text (prefix, name), by row.
@@ -931,6 +957,31 @@ enum RowTone {
     Normal,
 }
 
+/// The look of a quick-link row's inner box: a selected one (its view is
+/// open) matches a selected conversation row, else it hovers.
+fn quick_link_tone(
+    d: gpui::Div,
+    selected: bool,
+    outlined: bool,
+    tokens: &themes::ParlaTokens,
+) -> gpui::Div {
+    if selected {
+        d.text_color(tokens.sidebar_text_strong)
+            .font_weight(if outlined {
+                themes::metrics::FONT_WEIGHT_BOLD
+            } else {
+                themes::metrics::FONT_WEIGHT_SEMIBOLD
+            })
+            .when(outlined, |d| {
+                d.border_2().border_color(tokens.sidebar_text_strong)
+            })
+            .when(!outlined, |d| d.bg(tokens.sidebar_active))
+    } else {
+        d.text_color(tokens.sidebar_text)
+            .hover(|h| h.bg(tokens.sidebar_hover))
+    }
+}
+
 /// Row text tone: selected and unread rows read strong (selected wins over
 /// muted, so the highlighted row keeps its contrast), muted ones recede.
 fn row_tone(selected: bool, unread: bool, muted: bool) -> RowTone {
@@ -985,6 +1036,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             later,
             drafts,
             people,
+            open_view: None,
             connection,
             texts: Vec::new(),
             hovered_section: None,
@@ -1023,6 +1075,30 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         this.sync_sections(cx);
         this.place();
         this
+    }
+
+    /// Marks the view open in the centre column (`None`: a conversation).
+    pub fn set_open_view(&mut self, view: Option<SidebarView>, cx: &mut Context<Self>) {
+        if self.open_view != view {
+            self.open_view = view;
+            cx.notify();
+        }
+    }
+
+    /// The view whose row is selected, if any.
+    pub fn open_view(&self) -> Option<SidebarView> {
+        self.open_view
+    }
+
+    /// The conversation row drawn as selected: none while a view is open.
+    pub fn selected_row(&self) -> Option<&ConversationId> {
+        if self.open_view.is_some() {
+            return None;
+        }
+        self.rows.iter().find_map(|r| match r {
+            SidebarRow::Conversation { id, selected, .. } if *selected => Some(id),
+            _ => None,
+        })
     }
 
     /// How many times the sidebar has rendered (a test hook: it must not grow
@@ -1887,6 +1963,8 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     live_call,
                 } => {
                     let cursor = ring_ix == Some(ix);
+                    // A view open in the centre column holds the selection.
+                    let selected = &(*selected && self.open_view.is_none());
                     let in_section = self
                         .row_section
                         .get(ix)
@@ -2293,6 +2371,8 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                             )),
                     ),
             );
+        let open_view = self.open_view;
+        let outlined = cx.theme().kind() == themes::ThemeKind::HighContrast;
         // A quick-link row (Scheduled, Reminders, Threads, Later): the board's
         // `.sb-row`, an icon, the label and a badge (unread) or count at the end.
         let entry_row = |id: &'static str,
@@ -2303,6 +2383,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                          count: Option<usize>|
          -> gpui::Stateful<gpui::Div> {
             let focus = self.entry_focus(entry);
+            let selected = open_view == Some(entry.view());
             div()
                 .id(id)
                 .debug_selector(|| id.to_string())
@@ -2319,14 +2400,13 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .child(
                     div()
                         .size_full()
-                        .hover(|h| h.bg(tokens.sidebar_hover))
                         .px(themes::metrics::SPACE_5)
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .rounded(themes::metrics::RADIUS_SM)
                         .text_size(themes::metrics::FONT_SIZE_MD)
-                        .text_color(tokens.sidebar_text)
+                        .map(|d| quick_link_tone(d, selected, outlined, &tokens))
                         .child(
                             div()
                                 .debug_selector(move || format!("{id}-icon"))
@@ -2444,14 +2524,20 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .child(
                     div()
                         .size_full()
-                        .hover(|h| h.bg(tokens.sidebar_hover))
                         .px(themes::metrics::SPACE_5)
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_4)
                         .rounded(themes::metrics::RADIUS_SM)
                         .text_size(themes::metrics::FONT_SIZE_MD)
-                        .text_color(tokens.sidebar_text)
+                        .map(|d| {
+                            quick_link_tone(
+                                d,
+                                open_view == Some(SidebarView::Drafts),
+                                outlined,
+                                &tokens,
+                            )
+                        })
                         .child(
                             div()
                                 .debug_selector(|| "sidebar-drafts-icon".to_string())
@@ -2498,14 +2584,20 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     .child(
                         div()
                             .size_full()
-                            .hover(|h| h.bg(tokens.sidebar_hover))
                             .px(themes::metrics::SPACE_5)
                             .flex()
                             .items_center()
                             .gap(themes::metrics::SPACE_4)
                             .rounded(themes::metrics::RADIUS_SM)
                             .text_size(themes::metrics::FONT_SIZE_MD)
-                            .text_color(tokens.sidebar_text)
+                            .map(|d| {
+                                quick_link_tone(
+                                    d,
+                                    open_view == Some(SidebarView::People),
+                                    outlined,
+                                    &tokens,
+                                )
+                            })
                             .child(
                                 crate::icon::Icon::new(crate::icon::IconName::Users)
                                     .size(themes::metrics::ICON_SIZE_MD)

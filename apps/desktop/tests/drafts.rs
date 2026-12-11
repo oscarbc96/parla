@@ -427,7 +427,7 @@ async fn folding_unreads_is_not_possible(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn the_drafts_view_shows_what_the_open_composer_holds_now(cx: &mut TestAppContext) {
+async fn the_drafts_view_shows_what_the_open_composer_held_on_opening(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let (view, cx) = start(cx, seeded_store().await).await;
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
@@ -448,10 +448,6 @@ async fn the_drafts_view_shows_what_the_open_composer_holds_now(cx: &mut TestApp
         })
     };
     assert_eq!(general(cx).as_deref(), Some("first"));
-    // Typing while the view is open shows at once.
-    composer.update(cx, |c, cx| c.set_text("first and more".into(), cx));
-    cx.run_until_parked();
-    assert_eq!(general(cx).as_deref(), Some("first and more"));
     // Deleting it empties the composer that showed it.
     session.update(cx, |s, cx| {
         DraftsSource::delete_draft(s, key("C1", None), cx)
@@ -1140,7 +1136,7 @@ mod editor {
         editor.exit();
     }
 
-    /// Replacing the thread panel by another right panel (Drafts here) keeps
+    /// Closing the thread panel by opening a centre view (Drafts here) keeps
     /// the editor's later saves for the thread's draft.
     #[gpui::test]
     async fn another_right_panel_replacing_the_thread_keeps_the_open_editor(

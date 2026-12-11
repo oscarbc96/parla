@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use components::{
-    MemberIndex, Sidebar, SidebarEvent, SidebarRow, SidebarSection, SidebarSource,
+    MemberIndex, Sidebar, SidebarEvent, SidebarRow, SidebarSection, SidebarSource, SidebarView,
     build_rows_sections,
 };
 use domain::{Conversation, ConversationId, ConversationKind, ProviderExt, WorkspaceState};
@@ -568,4 +568,34 @@ fn a_draft_row_draws_the_pencil_icon(cx: &mut TestAppContext) {
         vcx.debug_bounds("sidebar-draft-icon-1").is_some(),
         "the draft marker is an icon element, not a text glyph"
     );
+}
+
+#[gpui::test]
+fn an_open_view_marks_its_row_and_no_conversation_row(cx: &mut TestAppContext) {
+    let sel = ConversationId(Arc::from("C1"));
+    let s = sample();
+    let (_src, view, vcx, _) = setup_with(
+        cx,
+        Src {
+            drafts: Some(1),
+            people: true,
+            rows: rows(&s, Some(&sel), &[]),
+            ..Src::default()
+        },
+    );
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.open_view(), None);
+        assert_eq!(v.selected_row(), Some(&sel), "the conversation is selected");
+    });
+    for which in [SidebarView::People, SidebarView::Drafts] {
+        view.update(vcx, |v, cx| v.set_open_view(Some(which), cx));
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.open_view(), Some(which));
+            assert_eq!(v.selected_row(), None, "only one row is selected");
+        });
+    }
+    view.update(vcx, |v, cx| v.set_open_view(None, cx));
+    view.read_with(vcx, |v, _| assert_eq!(v.selected_row(), Some(&sel)));
 }

@@ -758,6 +758,19 @@ impl Stage {
                 v
             })
         });
+        // The open view's sidebar row is selected, as in the app.
+        let open_view = if scheduled.is_some() {
+            Some(components::SidebarView::Scheduled)
+        } else if reminders.is_some() {
+            Some(components::SidebarView::Reminders)
+        } else if drafts.is_some() {
+            Some(components::SidebarView::Drafts)
+        } else if people.is_some() {
+            Some(components::SidebarView::People)
+        } else {
+            None
+        };
+        sidebar.update(cx, |v, cx| v.set_open_view(open_view, cx));
         let files = s.files_tab.then(|| {
             let (ss, c) = (session.clone(), open.clone());
             cx.new(|cx| components::FilesTab::new(ss, c, cx))
@@ -1376,6 +1389,15 @@ impl Render for Stage {
                         cx,
                     ))
                 });
+                // Drafts, People, Reminders and Scheduled fill the centre column in
+                // place of the conversation, like Later and Threads. A profile or
+                // thread opened next to them keeps its right panel.
+                let full: Option<gpui::AnyView> = scheduled
+                    .as_ref()
+                    .map(|v| gpui::AnyView::from(v.clone()))
+                    .or_else(|| drafts.as_ref().map(|v| gpui::AnyView::from(v.clone())))
+                    .or_else(|| people.as_ref().map(|v| gpui::AnyView::from(v.clone())))
+                    .or_else(|| reminders.as_ref().map(|v| gpui::AnyView::from(v.clone())));
                 // A host that shows the first-run tour measures the parts it points at.
                 let targets = cx.try_global::<components::tour::TourTargets>().cloned();
                 let track = |part, el: AnyElement| match &targets {
@@ -1410,11 +1432,14 @@ impl Render for Stage {
                             .children(call_bar.clone())
                             .children(video.as_ref().map(|v| v.render(window, cx)))
                             .relative()
-                            .children(match (aggregate, collection) {
-                                (Some(v), _) => {
+                            .children(match (full, aggregate, collection) {
+                                (Some(v), _, _) => {
+                                    vec![div().flex_1().min_h_0().child(v).into_any_element()]
+                                }
+                                (None, Some(v), _) => {
                                     vec![div().flex_1().child(v.clone()).into_any_element()]
                                 }
-                                (None, Some(c)) => vec![
+                                (None, None, Some(c)) => vec![
                                     div()
                                         .flex_1()
                                         .min_h_0()
@@ -1428,7 +1453,7 @@ impl Render for Stage {
                                         })
                                         .into_any_element(),
                                 ],
-                                (None, None) => header
+                                (None, None, None) => header
                                     .into_iter()
                                     .chain(live_call.clone().map(|b| b.into_any_element()))
                                     .chain(match files {
@@ -1466,50 +1491,6 @@ impl Render for Stage {
                             // Last, so it paints over the composer.
                             .child(components::Toasts::overlay(window, cx)),
                     );
-                if let Some(v) = scheduled {
-                    root = root.child(
-                        div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
-                            .h_full()
-                            .bg(colors.panel_background)
-                            .border_l_1()
-                            .border_color(colors.border)
-                            .child(div().size_full().child(v.clone())),
-                    );
-                }
-                if let Some(v) = drafts {
-                    root = root.child(
-                        div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
-                            .h_full()
-                            .bg(colors.panel_background)
-                            .border_l_1()
-                            .border_color(colors.border)
-                            .child(div().size_full().child(v.clone())),
-                    );
-                }
-                if let Some(v) = people {
-                    root = root.child(
-                        div()
-                            .w(themes::metrics::LAYOUT_PEOPLE_PANEL)
-                            .h_full()
-                            .bg(colors.panel_background)
-                            .border_l_1()
-                            .border_color(colors.border)
-                            .child(div().size_full().child(v.clone())),
-                    );
-                }
-                if let Some(v) = reminders {
-                    root = root.child(
-                        div()
-                            .w(themes::metrics::LAYOUT_DETAIL_PANEL)
-                            .h_full()
-                            .bg(colors.panel_background)
-                            .border_l_1()
-                            .border_color(colors.border)
-                            .child(div().size_full().child(v.clone())),
-                    );
-                }
                 if let Some(v) = profile {
                     root = root.child(
                         div()

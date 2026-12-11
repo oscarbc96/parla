@@ -20,6 +20,7 @@ mod catch_up_all;
 mod channel_admin;
 mod cli;
 mod code_viewer;
+mod collection_views;
 mod collections_wiring;
 mod crash;
 mod delete_all;

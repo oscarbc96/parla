@@ -876,6 +876,9 @@ pub const LAYOUT_ASK_HISTORY: Pixels = px(240.0);
 /// Token `layout.ask-column`.
 pub const LAYOUT_ASK_COLUMN: Pixels = px(720.0);
 
+/// Token `layout.collection-column`.
+pub const LAYOUT_COLLECTION_COLUMN: Pixels = px(920.0);
+
 /// Token `layout.code-head`.
 pub const LAYOUT_CODE_HEAD: Pixels = px(36.0);
 

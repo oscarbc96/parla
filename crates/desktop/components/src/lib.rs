@@ -223,8 +223,8 @@ pub use share_picker::{
 };
 pub use sidebar::{
     DraggedRow, DraggedSection, MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar,
-    SidebarEvent, SidebarOption, SidebarRow, SidebarSection, SidebarSource, best_name, build_rows,
-    build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
+    SidebarEvent, SidebarOption, SidebarRow, SidebarSection, SidebarSource, SidebarView, best_name,
+    build_rows, build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
     conversation_label, header_chevron, next_unread,
 };
 pub use sidebar_sections::{SECTION_NAME_MAX, SectionOp, apply_section_op, section_of};

@@ -224,16 +224,15 @@ struct Ready {
     session: Entity<WorkspaceSession>,
     sidebar: Entity<Sidebar<WorkspaceSession>>,
     chat: Option<Chat>,
-    /// The one open right-column panel (search, scheduled, reminders, profile
-    /// or thread): opening another replaces it.
+    /// The one open right-column panel (search, profile, details, thread or
+    /// plugin): opening another replaces it.
     right: Option<RightPanel>,
-    /// Threads or Later, filling the centre column.
+    /// A workspace view (Threads, Later, Scheduled, Reminders, Drafts, People
+    /// or a catch-up) filling the centre column. Written only through
+    /// `set_collection`.
     collection: Option<CollectionPane>,
     /// The pins popover under the header.
     pins: Option<PinsPane>,
-    /// The People directory a profile was opened from: closing that profile
-    /// shows it again.
-    people_back: Option<PeoplePane>,
     _sub: Subscription,
     _events: Subscription,
     _sidebar_events: Subscription,
@@ -242,10 +241,6 @@ struct Ready {
 /// What fills the right column. Only one at a time.
 enum RightPanel {
     Search(SearchPane),
-    Scheduled(ScheduledPane),
-    Reminders(RemindersPane),
-    Drafts(DraftsPane),
-    People(PeoplePane),
     Profile(ProfilePane),
     Details(DetailsPane),
     Thread(ThreadPane),
@@ -263,10 +258,6 @@ impl RightPanel {
     fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
         match self {
             RightPanel::Search(p) => p.panel.focus_handle(cx),
-            RightPanel::Scheduled(p) => p.view.focus_handle(cx),
-            RightPanel::Reminders(p) => p.view.focus_handle(cx),
-            RightPanel::Drafts(p) => p.view.focus_handle(cx),
-            RightPanel::People(p) => p.view.focus_handle(cx),
             RightPanel::Profile(p) => p.panel.focus_handle(cx),
             RightPanel::Details(p) => p.panel.focus_handle(cx),
             RightPanel::Thread(p) => p.panel.focus_handle(cx),
@@ -279,11 +270,6 @@ impl Ready {
     /// Empties the right column. A thread there keeps its composer text as a
     /// draft and is closed on the session.
     fn close_right(&mut self, cx: &mut App) {
-        // Whatever replaces the panel, the directory a profile came from is gone.
-        self.people_back = None;
-        if matches!(self.right, Some(RightPanel::People(_))) {
-            self.session.update(cx, |s, cx| s.clear_directory_watch(cx));
-        }
         if let Some(RightPanel::Thread(t)) = self.right.take() {
             let panel = t.panel.read(cx);
             let root = panel.root().clone();
@@ -295,29 +281,61 @@ impl Ready {
             });
         }
     }
+
+    /// Opens a centre view: the right column closes entirely (a thread keeps
+    /// its draft) and so do the pins.
+    fn prepare_centre_view(&mut self, cx: &mut App) {
+        self.close_right(cx);
+        self.pins = None;
+    }
+
+    /// Replaces the centre view. Every write of `collection` goes through
+    /// here: the People directory stops watching its cards when it leaves, and
+    /// the sidebar learns which row is open.
+    fn set_collection(&mut self, pane: Option<CollectionPane>, cx: &mut App) {
+        replace_collection(&mut self.collection, &self.session, &self.sidebar, pane, cx);
+    }
 }
 
-struct ScheduledPane {
-    view: Entity<ScheduledView<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct RemindersPane {
-    view: Entity<RemindersView<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct DraftsPane {
-    view: Entity<components::DraftsView<WorkspaceSession>>,
-    _sub: Subscription,
-    /// Follows the open composer, so its text shows in the list as typed.
-    _live: Option<Subscription>,
+/// `Ready::set_collection` on separate fields, for callers that hold another
+/// borrow of the `Ready`.
+fn replace_collection(
+    slot: &mut Option<CollectionPane>,
+    session: &Entity<WorkspaceSession>,
+    sidebar: &Entity<Sidebar<WorkspaceSession>>,
+    pane: Option<CollectionPane>,
+    cx: &mut App,
+) {
+    let was_people = matches!(
+        slot,
+        Some(CollectionPane {
+            kind: CollectionKind::People(_),
+            ..
+        })
+    );
+    let view = pane.as_ref().and_then(|p| p.kind.sidebar_view());
+    *slot = pane;
+    let is_people = matches!(
+        slot,
+        Some(CollectionPane {
+            kind: CollectionKind::People(_),
+            ..
+        })
+    );
+    if was_people && !is_people {
+        session.update(cx, |s, cx| s.clear_directory_watch(cx));
+    }
+    sidebar.update(cx, |s, cx| s.set_open_view(view, cx));
 }
 
 /// The workspace views that fill the centre column.
 enum CollectionKind {
     Threads(Entity<ThreadsView<WorkspaceSession>>),
     Later(Entity<SavedView<WorkspaceSession>>),
+    Scheduled(Entity<ScheduledView<WorkspaceSession>>),
+    Reminders(Entity<RemindersView<WorkspaceSession>>),
+    Drafts(Entity<components::DraftsView<WorkspaceSession>>),
+    People(Entity<components::PeopleDirectory<WorkspaceSession>>),
     /// The catch-up and its model requests (dropped with it, which cancels them).
     CatchUp(
         Entity<components::catch_up::CatchUpView>,
@@ -328,6 +346,49 @@ enum CollectionKind {
         Entity<components::catch_up_all::CatchUpAllView>,
         Option<crate::catch_up::CatchUpRun>,
     ),
+}
+
+impl CollectionKind {
+    /// The sidebar row this view belongs to (a catch-up has none).
+    fn sidebar_view(&self) -> Option<components::SidebarView> {
+        use components::SidebarView as V;
+        match self {
+            CollectionKind::Threads(_) => Some(V::Threads),
+            CollectionKind::Later(_) => Some(V::Later),
+            CollectionKind::Scheduled(_) => Some(V::Scheduled),
+            CollectionKind::Reminders(_) => Some(V::Reminders),
+            CollectionKind::Drafts(_) => Some(V::Drafts),
+            CollectionKind::People(_) => Some(V::People),
+            CollectionKind::CatchUp(..) | CollectionKind::CatchUpAll(..) => None,
+        }
+    }
+
+    /// The view's focus handle (People: its search field).
+    fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
+        match self {
+            CollectionKind::Threads(v) => v.focus_handle(cx),
+            CollectionKind::Later(v) => v.focus_handle(cx),
+            CollectionKind::Scheduled(v) => v.focus_handle(cx),
+            CollectionKind::Reminders(v) => v.focus_handle(cx),
+            CollectionKind::Drafts(v) => v.focus_handle(cx),
+            CollectionKind::People(v) => v.read(cx).search_focus(cx),
+            CollectionKind::CatchUp(v, _) => v.focus_handle(cx),
+            CollectionKind::CatchUpAll(v, _) => v.focus_handle(cx),
+        }
+    }
+
+    fn element(&self) -> AnyElement {
+        match self {
+            CollectionKind::Threads(v) => v.clone().into_any_element(),
+            CollectionKind::Later(v) => v.clone().into_any_element(),
+            CollectionKind::Scheduled(v) => v.clone().into_any_element(),
+            CollectionKind::Reminders(v) => v.clone().into_any_element(),
+            CollectionKind::Drafts(v) => v.clone().into_any_element(),
+            CollectionKind::People(v) => v.clone().into_any_element(),
+            CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
+            CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
+        }
+    }
 }
 
 struct CollectionPane {
@@ -342,11 +403,6 @@ struct PinsPane {
 
 struct DetailsPane {
     panel: Entity<ChannelDetailsPanel<WorkspaceSession>>,
-    _sub: Subscription,
-}
-
-struct PeoplePane {
-    view: Entity<components::PeopleDirectory<WorkspaceSession>>,
     _sub: Subscription,
 }
 
@@ -2089,7 +2145,7 @@ impl RootView {
                 SessionEvent::Picked(_) => {
                     // Picking a conversation leaves Threads, Later and the pins.
                     if let Some(r) = this.ready.as_mut() {
-                        r.collection = None;
+                        r.set_collection(None, cx);
                         r.pins = None;
                     }
                     this.focus_composer(window, cx);
@@ -2153,6 +2209,7 @@ impl RootView {
                     });
                 }
                 old.close_right(cx);
+                old.set_collection(None, cx);
             }
         }
         self.ready = Some(Ready {
@@ -2162,7 +2219,6 @@ impl RootView {
             right: None,
             collection: None,
             pins: None,
-            people_back: None,
             _sub: sub,
             _events: events,
             _sidebar_events: sidebar_events,
@@ -2250,7 +2306,13 @@ impl RootView {
                 }
                 chat.conversation = selected.clone();
                 // Another conversation leaves Threads, Later and the pins.
-                ready.collection = None;
+                replace_collection(
+                    &mut ready.collection,
+                    &ready.session,
+                    &ready.sidebar,
+                    None,
+                    cx,
+                );
                 ready.pins = None;
                 if let Some(b) = &chat.bookmarks {
                     b.update(cx, |b, cx| b.set_conversation(selected.clone(), cx));
@@ -2452,7 +2514,7 @@ impl RootView {
     pub fn open_catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.catch_up_view().is_some() {
             if let Some(r) = self.ready.as_mut() {
-                r.collection = None;
+                r.set_collection(None, cx);
             }
             self.focus_chat_or_root(window, cx);
             cx.notify();
@@ -2467,7 +2529,7 @@ impl RootView {
         }
         ready.pins = None;
         // Drop an older run before the new one starts.
-        ready.collection = None;
+        ready.set_collection(None, cx);
         let session = ready.session.clone();
         let view = cx.new(|cx| {
             components::catch_up::CatchUpView::new(components::catch_up::CatchUpData::new(""), cx)
@@ -2477,10 +2539,13 @@ impl RootView {
         let focus = view.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         if let Some(ready) = self.ready.as_mut() {
-            ready.collection = Some(CollectionPane {
-                kind: CollectionKind::CatchUp(view, run),
-                _sub: sub,
-            });
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::CatchUp(view, run),
+                    _sub: sub,
+                }),
+                cx,
+            );
         }
         cx.notify();
     }
@@ -2510,12 +2575,12 @@ impl RootView {
         };
         match ev {
             E::Close => {
-                ready.collection = None;
+                ready.set_collection(None, cx);
                 self.focus_chat_or_root(window, cx);
                 cx.notify();
             }
             E::OpenChannel(c) => {
-                ready.collection = None;
+                ready.set_collection(None, cx);
                 let c = c.clone();
                 session.update(cx, |s, cx| s.open(c, cx));
                 self.focus_composer(window, cx);
@@ -2562,7 +2627,7 @@ impl RootView {
         use components::catch_up_all::{CatchUpAllData, CatchUpAllView, CatchUpPeriod};
         if self.catch_up_all_view().is_some() {
             if let Some(r) = self.ready.as_mut() {
-                r.collection = None;
+                r.set_collection(None, cx);
             }
             self.focus_chat_or_root(window, cx);
             cx.notify();
@@ -2577,7 +2642,7 @@ impl RootView {
         }
         ready.pins = None;
         // Drop an older run before the new one starts.
-        ready.collection = None;
+        ready.set_collection(None, cx);
         let period = CatchUpPeriod::default();
         let view = cx.new(|cx| CatchUpAllView::new(CatchUpAllData::new(period), cx));
         let run = crate::catch_up_all::start(&view, &self.workspaces, period, cx);
@@ -2585,10 +2650,13 @@ impl RootView {
         let focus = view.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         if let Some(ready) = self.ready.as_mut() {
-            ready.collection = Some(CollectionPane {
-                kind: CollectionKind::CatchUpAll(view, run),
-                _sub: sub,
-            });
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::CatchUpAll(view, run),
+                    _sub: sub,
+                }),
+                cx,
+            );
         }
         cx.notify();
     }
@@ -2617,7 +2685,7 @@ impl RootView {
         match ev {
             E::Close => {
                 if let Some(r) = self.ready.as_mut() {
-                    r.collection = None;
+                    r.set_collection(None, cx);
                 }
                 self.focus_chat_or_root(window, cx);
                 cx.notify();
@@ -2627,7 +2695,7 @@ impl RootView {
                 conversation,
             } => {
                 if let Some(r) = self.ready.as_mut() {
-                    r.collection = None;
+                    r.set_collection(None, cx);
                 }
                 self.open_aggregate_row(
                     workspace.clone(),
@@ -2638,7 +2706,7 @@ impl RootView {
             }
             E::OpenThread { workspace, root } => {
                 if let Some(r) = self.ready.as_mut() {
-                    r.collection = None;
+                    r.set_collection(None, cx);
                 }
                 self.open_aggregate_row(
                     workspace.clone(),
@@ -2752,52 +2820,52 @@ impl RootView {
 
     /// The open Scheduled view, if any.
     pub fn scheduled_view(&self) -> Option<&Entity<ScheduledView<WorkspaceSession>>> {
-        self.ready
-            .as_ref()
-            .and_then(|r| match &r.right {
-                Some(RightPanel::Scheduled(s)) => Some(s),
-                _ => None,
-            })
-            .map(|s| &s.view)
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Scheduled(v) => Some(v),
+            _ => None,
+        }
     }
 
-    /// Opens the workspace's Scheduled view in the right column.
+    /// Opens the workspace's Scheduled view in the centre column.
     pub fn open_scheduled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ready) = self.ready.as_mut() else {
             return;
         };
-        if !matches!(ready.right, Some(RightPanel::Scheduled(_))) {
-            ready.close_right(cx);
+        ready.prepare_centre_view(cx);
+        if self.scheduled_view().is_none() {
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
             let view = cx.new(|cx| ScheduledView::new(ready.session.clone(), cx));
             let sub =
                 cx.subscribe_in(
                     &view,
                     window,
                     |this, _, ev: &ScheduledEvent, window, cx| match ev {
-                        ScheduledEvent::Close => this.close_scheduled(window, cx),
+                        ScheduledEvent::Close => this.close_collection(window, cx),
                     },
                 );
-            ready.right = Some(RightPanel::Scheduled(ScheduledPane { view, _sub: sub }));
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::Scheduled(view),
+                    _sub: sub,
+                }),
+                cx,
+            );
         }
-        if let Some(RightPanel::Scheduled(p)) = &ready.right {
-            let focus = p.view.read(cx).focus_handle(cx);
-            window.focus(&focus, cx);
-        }
+        self.focus_collection(window, cx);
         cx.notify();
     }
 
     /// The open Drafts view, if any.
     pub fn drafts_view(&self) -> Option<&Entity<components::DraftsView<WorkspaceSession>>> {
-        self.ready
-            .as_ref()
-            .and_then(|r| match &r.right {
-                Some(RightPanel::Drafts(d)) => Some(d),
-                _ => None,
-            })
-            .map(|d| &d.view)
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Drafts(v) => Some(v),
+            _ => None,
+        }
     }
 
-    /// Opens the workspace's Drafts view in the right column. The text in the
+    /// Opens the workspace's Drafts view in the centre column. The text in the
     /// composers on screen is saved first, so the list is current.
     pub fn open_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ready.is_none() {
@@ -2807,53 +2875,29 @@ impl RootView {
         let Some(ready) = self.ready.as_mut() else {
             return;
         };
-        if !matches!(ready.right, Some(RightPanel::Drafts(_))) {
-            ready.close_right(cx);
+        ready.prepare_centre_view(cx);
+        if self.drafts_view().is_none() {
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
             let view = cx.new(|cx| components::DraftsView::new(ready.session.clone(), cx));
             let sub = cx.subscribe_in(
                 &view,
                 window,
                 |this, _, ev: &components::DraftsEvent, window, cx| match ev {
-                    components::DraftsEvent::Close => this.close_drafts(window, cx),
+                    components::DraftsEvent::Close => this.close_collection(window, cx),
                     components::DraftsEvent::Open(key) => this.open_draft(key.clone(), window, cx),
                 },
             );
-            let live = ready.chat.as_ref().map(|chat| {
-                cx.observe(&chat.composer, |this, composer, cx| {
-                    let Some(ready) = this.ready.as_ref() else {
-                        return;
-                    };
-                    if !matches!(ready.right, Some(RightPanel::Drafts(_))) {
-                        return;
-                    }
-                    let Some(chat) = ready.chat.as_ref() else {
-                        return;
-                    };
-                    let c = composer.read(cx);
-                    if c.editing().is_some() {
-                        return;
-                    }
-                    let key = DraftKey {
-                        conversation: chat.conversation.clone(),
-                        thread: None,
-                    };
-                    let text = c.composed(cx);
-                    ready
-                        .session
-                        .clone()
-                        .update(cx, |s, cx| s.set_live_draft(key, text, cx));
-                })
-            });
-            ready.right = Some(RightPanel::Drafts(DraftsPane {
-                view,
-                _sub: sub,
-                _live: live,
-            }));
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::Drafts(view),
+                    _sub: sub,
+                }),
+                cx,
+            );
         }
-        if let Some(RightPanel::Drafts(p)) = &ready.right {
-            let focus = p.view.read(cx).focus_handle(cx);
-            window.focus(&focus, cx);
-        }
+        self.focus_collection(window, cx);
         cx.notify();
     }
 
@@ -2861,13 +2905,10 @@ impl RootView {
     pub fn people_directory(
         &self,
     ) -> Option<&Entity<components::PeopleDirectory<WorkspaceSession>>> {
-        self.ready
-            .as_ref()
-            .and_then(|r| match &r.right {
-                Some(RightPanel::People(p)) => Some(p),
-                _ => None,
-            })
-            .map(|p| &p.view)
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::People(v) => Some(v),
+            _ => None,
+        }
     }
 
     /// The plugin panel shown in the right column, if any.
@@ -2878,20 +2919,23 @@ impl RootView {
         })
     }
 
-    /// Opens the workspace's People directory in the right column, with the
+    /// Opens the workspace's People directory in the centre column, with the
     /// keyboard in its search field.
     pub fn open_people(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ready) = self.ready.as_mut() else {
             return;
         };
-        if !matches!(ready.right, Some(RightPanel::People(_))) {
-            ready.close_right(cx);
+        ready.prepare_centre_view(cx);
+        if self.people_directory().is_none() {
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
             let view = cx.new(|cx| components::PeopleDirectory::new(ready.session.clone(), cx));
             let sub = cx.subscribe_in(
                 &view,
                 window,
                 |this, _, ev: &components::PeopleEvent, window, cx| match ev {
-                    components::PeopleEvent::Close => this.close_people(window, cx),
+                    components::PeopleEvent::Close => this.close_collection(window, cx),
                     components::PeopleEvent::Message { user, name } => {
                         this.message_person(user.clone(), name.to_string(), window, cx)
                     }
@@ -2900,50 +2944,51 @@ impl RootView {
                     }
                 },
             );
-            ready.right = Some(RightPanel::People(PeoplePane { view, _sub: sub }));
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::People(view),
+                    _sub: sub,
+                }),
+                cx,
+            );
         }
-        if let Some(RightPanel::People(p)) = &ready.right {
-            let focus = p.view.read(cx).search_focus(cx);
-            window.focus(&focus, cx);
-        }
+        self.focus_collection(window, cx);
         cx.notify();
     }
 
-    /// Shows `u`'s profile in place of the directory, keeping the directory
-    /// (query, filters, scroll) to come back to when the profile closes.
+    /// Shows `u`'s profile in the right column beside the directory, which
+    /// stays open (query, filters, scroll) in the centre.
     fn profile_from_people(
         &mut self,
         u: domain::UserId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ready) = self.ready.as_mut() else {
-            return;
-        };
-        let Some(RightPanel::People(pane)) = ready.right.take() else {
+        let Some(ready) = self.ready.as_ref() else {
             return;
         };
         let session = ready.session.clone();
-        session.update(cx, |s, cx| {
-            s.clear_directory_watch(cx);
-            s.show_profile(u, cx);
-        });
+        session.update(cx, |s, cx| s.show_profile(u, cx));
         self.open_profile_panel(window, cx);
-        if let Some(ready) = self.ready.as_mut() {
-            ready.people_back = Some(pane);
-        }
     }
 
-    fn close_people(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
-            return;
-        };
-        if matches!(ready.right, Some(RightPanel::People(_))) {
-            ready.close_right(cx);
-            ready.right = None;
+    /// Closes the centre view (Escape or its close button) and gives the
+    /// keyboard to the composer.
+    fn close_collection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(r) = self.ready.as_mut() {
+            r.set_collection(None, cx);
         }
         self.focus_composer(window, cx);
         cx.notify();
+    }
+
+    /// Gives the keyboard to the open centre view.
+    fn focus_collection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(c) = self.ready.as_ref().and_then(|r| r.collection.as_ref()) else {
+            return;
+        };
+        let focus = c.kind.focus_handle(cx);
+        window.focus(&focus, cx);
     }
 
     /// Opens the direct message with `u` in the shown workspace, or starts
@@ -2996,27 +3041,14 @@ impl RootView {
         session.update(cx, |s, cx| s.open_direct_now(u, cx));
     }
 
-    fn close_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
-            return;
-        };
-        if matches!(ready.right, Some(RightPanel::Drafts(_))) {
-            ready.right = None;
-        }
-        self.focus_composer(window, cx);
-        cx.notify();
-    }
-
     /// Opens the conversation or thread of a draft, with the draft in its
     /// composer and the keyboard there.
     fn open_draft(&mut self, key: DraftKey, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ws) = self.account.clone() else {
             return;
         };
-        if let Some(ready) = self.ready.as_mut()
-            && matches!(ready.right, Some(RightPanel::Drafts(_)))
-        {
-            ready.right = None;
+        if let Some(ready) = self.ready.as_mut() {
+            ready.set_collection(None, cx);
         }
         match key.thread {
             Some(ts) => {
@@ -3036,8 +3068,8 @@ impl RootView {
 
     /// A draft deleted from the Drafts view empties every composer showing it
     /// (the main window's and pop-outs'), so leaving one does not save it back.
-    /// The Drafts view and a thread panel share the right column, so a thread
-    /// draft can only be on screen in a pop-out.
+    /// A thread panel can sit beside the Drafts view, so the open thread's
+    /// composer is emptied too when its root matches.
     fn clear_deleted_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
         let Some(ready) = self.ready.as_ref() else {
             return;
@@ -3049,6 +3081,12 @@ impl RootView {
             .map(|c| c.composer.clone())
             .into_iter()
             .collect();
+        if let Some(RightPanel::Thread(t)) = &ready.right {
+            let panel = t.panel.read(cx);
+            if thread_key(panel.root()) == *key {
+                composers.push(panel.composer().clone());
+            }
+        }
         if let Some(ws) = self.account.clone() {
             composers.extend(crate::popout::composers_for(&ws, key, cx));
         }
@@ -3124,9 +3162,27 @@ impl RootView {
         self.notice.as_deref()
     }
 
-    /// The open Threads or Later view, if any.
+    /// The open centre view (Threads, Later, Scheduled, ...), if any.
     pub fn collection_open(&self) -> bool {
         self.ready.as_ref().is_some_and(|r| r.collection.is_some())
+    }
+
+    /// Whether the right column holds a panel (a test hook).
+    #[doc(hidden)]
+    pub fn right_panel_open(&self) -> bool {
+        self.ready.as_ref().is_some_and(|r| r.right.is_some())
+    }
+
+    /// The workspace view open in the centre column, if it has a sidebar row
+    /// (a test hook).
+    #[doc(hidden)]
+    pub fn open_collection_kind(&self) -> Option<components::SidebarView> {
+        self.ready
+            .as_ref()?
+            .collection
+            .as_ref()?
+            .kind
+            .sidebar_view()
     }
 
     /// The open pins popover, if any.
@@ -3160,7 +3216,7 @@ impl RootView {
             (CollectionKind::Later(view), focus, sub)
         };
         window.focus(&focus, cx);
-        ready.collection = Some(CollectionPane { kind, _sub: sub });
+        ready.set_collection(Some(CollectionPane { kind, _sub: sub }), cx);
         cx.notify();
     }
 
@@ -3172,16 +3228,10 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         match ev {
-            CollectionEvent::Close => {
-                if let Some(r) = self.ready.as_mut() {
-                    r.collection = None;
-                }
-                self.focus_composer(window, cx);
-                cx.notify();
-            }
+            CollectionEvent::Close => self.close_collection(window, cx),
             CollectionEvent::OpenMessage(id) => {
                 if let Some(r) = self.ready.as_mut() {
-                    r.collection = None;
+                    r.set_collection(None, cx);
                 }
                 self.open_hit(id.clone(), cx);
                 self.focus_composer(window, cx);
@@ -3256,60 +3306,47 @@ impl RootView {
 
     /// The open Reminders view, if any.
     pub fn reminders_view(&self) -> Option<&Entity<RemindersView<WorkspaceSession>>> {
-        self.ready
-            .as_ref()
-            .and_then(|r| match &r.right {
-                Some(RightPanel::Reminders(s)) => Some(s),
-                _ => None,
-            })
-            .map(|s| &s.view)
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::Reminders(v) => Some(v),
+            _ => None,
+        }
     }
 
-    /// Opens the workspace's Reminders view in the right column.
+    /// Opens the workspace's Reminders view in the centre column.
     pub fn open_reminders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ready) = self.ready.as_mut() else {
             return;
         };
-        if !matches!(ready.right, Some(RightPanel::Reminders(_))) {
-            ready.close_right(cx);
+        ready.prepare_centre_view(cx);
+        if self.reminders_view().is_none() {
+            let Some(ready) = self.ready.as_mut() else {
+                return;
+            };
             let view = cx.new(|cx| RemindersView::new(ready.session.clone(), cx));
             let sub =
                 cx.subscribe_in(
                     &view,
                     window,
                     |this, _, ev: &RemindersEvent, window, cx| match ev {
-                        RemindersEvent::Close => this.close_reminders(window, cx),
-                        RemindersEvent::OpenMessage(id) => this.open_hit(id.clone(), cx),
+                        RemindersEvent::Close => this.close_collection(window, cx),
+                        RemindersEvent::OpenMessage(id) => {
+                            if let Some(r) = this.ready.as_mut() {
+                                r.set_collection(None, cx);
+                            }
+                            this.open_hit(id.clone(), cx);
+                            this.focus_composer(window, cx);
+                        }
                     },
                 );
-            ready.right = Some(RightPanel::Reminders(RemindersPane { view, _sub: sub }));
+            ready.set_collection(
+                Some(CollectionPane {
+                    kind: CollectionKind::Reminders(view),
+                    _sub: sub,
+                }),
+                cx,
+            );
         }
-        if let Some(RightPanel::Reminders(p)) = &ready.right {
-            let focus = p.view.read(cx).focus_handle(cx);
-            window.focus(&focus, cx);
-        }
-        cx.notify();
-    }
-
-    fn close_reminders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
-            return;
-        };
-        if matches!(ready.right, Some(RightPanel::Reminders(_))) {
-            ready.right = None;
-        }
-        self.focus_composer(window, cx);
-        cx.notify();
-    }
-
-    fn close_scheduled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ready) = self.ready.as_mut() else {
-            return;
-        };
-        if matches!(ready.right, Some(RightPanel::Scheduled(_))) {
-            ready.right = None;
-        }
-        self.focus_composer(window, cx);
+        self.focus_collection(window, cx);
         cx.notify();
     }
 
@@ -3610,15 +3647,13 @@ impl RootView {
         };
         if matches!(ready.right, Some(RightPanel::Profile(_))) {
             ready.right = None;
-            // Back to the directory this profile was opened from.
-            if let Some(pane) = ready.people_back.take() {
-                pane.view.update(cx, |v, cx| v.rewatch(cx));
-                let focus = pane.view.read(cx).grid_focus();
-                ready.right = Some(RightPanel::People(pane));
-                window.focus(&focus, cx);
-                cx.notify();
-                return;
-            }
+        }
+        // The directory the profile came from is still open in the centre.
+        if let Some(CollectionKind::People(v)) = ready.collection.as_ref().map(|c| &c.kind) {
+            let focus = v.read(cx).grid_focus();
+            window.focus(&focus, cx);
+            cx.notify();
+            return;
         }
         self.focus_composer(window, cx);
         cx.notify();
@@ -3922,6 +3957,11 @@ impl RootView {
     }
 
     fn step_history(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Back from a centre view closes it and keeps the conversation under it.
+        if back && self.ready.as_ref().is_some_and(|r| r.collection.is_some()) {
+            self.close_collection(window, cx);
+            return;
+        }
         // An entry whose workspace or conversation is gone is skipped.
         let workspaces = self.workspaces.clone();
         let valid = nav_entry_valid(&workspaces, cx);
@@ -5709,12 +5749,7 @@ impl RootView {
                     }
                 }
                 if let Some(c) = &r.collection {
-                    let view = match &c.kind {
-                        CollectionKind::Threads(v) => v.clone().into_any_element(),
-                        CollectionKind::Later(v) => v.clone().into_any_element(),
-                        CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
-                        CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
-                    };
+                    let view = c.kind.element();
                     return col
                         .child(div().flex_1().min_h_0().child(view))
                         .into_any_element();
@@ -6118,10 +6153,6 @@ impl Render for RootView {
                 .and_then(|r| r.right.as_ref())
                 .map(|p| match p {
                     RightPanel::Search(p) => p.panel.clone().into_any_element(),
-                    RightPanel::Scheduled(p) => p.view.clone().into_any_element(),
-                    RightPanel::Reminders(p) => p.view.clone().into_any_element(),
-                    RightPanel::Drafts(p) => p.view.clone().into_any_element(),
-                    RightPanel::People(p) => p.view.clone().into_any_element(),
                     RightPanel::Profile(p) => p.panel.clone().into_any_element(),
                     RightPanel::Details(p) => p.panel.clone().into_any_element(),
                     RightPanel::Thread(p) => p.panel.clone().into_any_element(),
@@ -6134,13 +6165,6 @@ impl Render for RootView {
                 .debug_selector(|| "side-panel".into())
                 .flex_none()
                 .when(!sized, |d| d.w(themes::metrics::LAYOUT_DETAIL_PANEL))
-                .when(
-                    matches!(
-                        self.ready.as_ref().and_then(|r| r.right.as_ref()),
-                        Some(RightPanel::People(_))
-                    ),
-                    |d| d.w(themes::metrics::LAYOUT_PEOPLE_PANEL),
-                )
                 .h_full()
                 .bg(colors.panel_background)
                 .border_l_1()
@@ -6581,12 +6605,7 @@ impl RootView {
                     return Some(a.view.focus_handle(cx));
                 }
                 if let Some(c) = self.ready.as_ref().and_then(|r| r.collection.as_ref()) {
-                    return match &c.kind {
-                        CollectionKind::Threads(v) => Some(v.focus_handle(cx)),
-                        CollectionKind::Later(v) => Some(v.focus_handle(cx)),
-                        CollectionKind::CatchUp(v, _) => Some(v.focus_handle(cx)),
-                        CollectionKind::CatchUpAll(v, _) => Some(v.focus_handle(cx)),
-                    };
+                    return Some(c.kind.focus_handle(cx));
                 }
                 self.ready
                     .as_ref()
