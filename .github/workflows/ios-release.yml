@@ -2,6 +2,9 @@
 # `ios-vX.Y.Z` (release-please package apps/ios) builds the XCFramework and
 # attaches it to that release and publishes it. Manual dispatch on a tag can
 # also upload to TestFlight.
+# The beta channel's TestFlight upload is mobile-beta.yml. Stable and beta store
+# builds take CFBundleVersion from the minutes since the Unix epoch, so it grows
+# across both.
 name: iOS release
 
 on:
@@ -144,10 +147,11 @@ jobs:
           printf '%s' "$ASC_PRIVATE_KEY" > "$key"
           chmod 600 "$key"
           echo "ASC_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Set the build number
+        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
       - name: Archive, export and upload to TestFlight
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          PARLA_BUILD_NUMBER: ${{ github.run_number }}
         run: mise run mobile:ios-store

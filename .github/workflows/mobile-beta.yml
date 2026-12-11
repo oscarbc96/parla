@@ -1,0 +1,170 @@
+# The mobile beta channel, called by beta.yml after every desktop beta: a signed
+# build of the same commit goes to the Play beta track (PARLA_ANDROID_BETA_TRACK,
+# default `internal`) and to TestFlight, each from its own environment
+# (`beta-android`, `beta-ios`; a branch rule for main, while release-android and
+# release-ios admit only their release tags). When an environment's secrets are
+# missing the job ends with a notice, not a failure. Kept apart from
+# android-release.yml and ios-release.yml: those hold jobs that need
+# `contents: write` and `actions: write`, which a caller granting only
+# `contents: read` cannot pass down. Build numbers are minutes since the Unix
+# epoch, as in the stable store jobs, so they grow across both.
+name: Mobile beta
+
+on:
+  workflow_call:
+
+env:
+  MISE_AUTO_INSTALL: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-beta
+  cancel-in-progress: false
+
+jobs:
+  # The same signed AAB, built from the commit beta.yml calls us with,
+  # uploaded to the beta track. No release, no tag.
+  android-store-beta:
+    name: android-store-beta
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: beta-android
+    env:
+      TRACK: ${{ vars.PARLA_ANDROID_BETA_TRACK || 'internal' }}
+    steps:
+      # Missing secrets are not a failure: a fork or a fresh setup has none.
+      # Only presence is tested; no value is printed.
+      - name: Check the secrets
+        id: secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD GOOGLE_PLAY_SERVICE_ACCOUNT_JSON; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Android beta upload skipped: the beta-android environment lacks:$missing"
+            echo "Android beta upload skipped, missing secrets:$missing" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up
+        if: steps.secrets.outputs.ready == 'true'
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust java android-sdk aqua:gradle/gradle"
+          rust-cache-key: mobile-android-${{ runner.os }}
+      - name: Decode the signing keystore
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          keystore="$RUNNER_TEMP/parla-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          echo "PARLA_ANDROID_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+      - name: Set the build number
+        if: steps.secrets.outputs.ready == 'true'
+        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
+      - name: Build the signed release AAB
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          PARLA_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          PARLA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PARLA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: mise run mobile:android-release
+      - name: Upload to Google Play
+        if: steps.secrets.outputs.ready == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.justparla.parla
+          releaseFiles: apps/android/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ env.TRACK }}
+          status: completed
+
+  # The same TestFlight upload, built from the commit beta.yml calls us with.
+  # No release, no tag.
+  ios-store-beta:
+    name: ios-store-beta
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: beta-ios
+    steps:
+      # Missing secrets are not a failure: a fork or a fresh setup has none.
+      # Only presence is tested; no value is printed.
+      - name: Check the secrets
+        id: secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          missing=""
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::iOS beta upload skipped: the beta-ios environment lacks:$missing"
+            echo "iOS beta upload skipped, missing secrets:$missing" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Use the latest Xcode
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+      - name: Set up
+        if: steps.secrets.outputs.ready == 'true'
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
+          rust-cache-key: mobile-ios-${{ runner.os }}
+      - name: Install the App Store Connect key
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          mkdir -p "$(dirname "$key")"
+          printf '%s' "$ASC_PRIVATE_KEY" > "$key"
+          chmod 600 "$key"
+          echo "ASC_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Set the build number
+        if: steps.secrets.outputs.ready == 'true'
+        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
+      - name: Archive, export and upload to TestFlight
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          # The next patch of apps/ios/version.txt as the short version:
+          # TestFlight rejects a build under an already approved one.
+          PARLA_IOS_BETA: "1"
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: mise run mobile:ios-store

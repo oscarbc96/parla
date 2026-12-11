@@ -425,6 +425,6 @@ describe("the CI app pushes only stamp files to main", () => {
     const users = [...new Bun.Glob("*.yml").scanSync(dir)].filter((f) =>
       readFileSync(join(dir, f), "utf8").includes("PARLA_CI_APP_PRIVATE_KEY"),
     );
-    expect(users.sort()).toEqual(["release.yml", "stamps.yml"]);
+    expect(users.sort()).toEqual(["beta.yml", "release.yml", "stamps.yml"]);
   });
 });

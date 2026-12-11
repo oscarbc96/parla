@@ -60,7 +60,8 @@ export function toEntry(raw: RawRelease): ChangelogEntry | undefined {
       prerelease: Boolean(raw.prerelease),
     };
   }
-  if (raw.draft) return undefined;
+  // Drafts and prereleases (the desktop betas) are not changelog entries.
+  if (raw.draft || raw.prerelease) return undefined;
   // release-please names a desktop-v release "desktop: v0.0.8"; show the
   // version as the older v tags did.
   const title = desktopVersion(
@@ -235,7 +236,10 @@ export function desktopReleasePr(
 
 /** The raw tag of the newest release, for `/compare/<tag>...main`. */
 export function compareBase(released: ChangelogEntry[]): string | undefined {
-  const latest = released.find((release) => release.tag || release.id);
+  // A beta prerelease is never the base of the Unreleased compare.
+  const latest = released.find(
+    (release) => !release.prerelease && (release.tag || release.id),
+  );
   return latest?.tag || latest?.id || undefined;
 }
 

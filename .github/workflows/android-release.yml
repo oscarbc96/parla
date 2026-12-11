@@ -3,6 +3,10 @@
 # release APK/AAB (a build check: unsigned packages are never attached) and
 # publishes the release. Manual dispatch on a tag can also publish the signed
 # AAB to a Google Play track.
+# The beta channel's Play upload is mobile-beta.yml. Stable and beta store
+# builds take their versionCode from the minutes since the Unix epoch, so it
+# grows across both (Play caps it at 2100000000; minutes pass that in about
+# 3900 years).
 name: Android release
 
 on:
@@ -117,12 +121,13 @@ jobs:
           keystore="$RUNNER_TEMP/parla-release.keystore"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
           echo "PARLA_ANDROID_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+      - name: Set the build number
+        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
       - name: Build the signed release AAB
         env:
           PARLA_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           PARLA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           PARLA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          PARLA_BUILD_NUMBER: ${{ github.run_number }}
         run: mise run mobile:android-release
       - name: Upload to Google Play
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5

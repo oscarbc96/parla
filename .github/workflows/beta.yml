@@ -1,0 +1,111 @@
+# The beta channel: every merge to main that can change the desktop app cuts a
+# beta, `desktop-vX.Y.Z-beta.N`, built and published exactly like a stable
+# release (release-build.yml) but as a GitHub prerelease that is never latest.
+# X.Y.Z is the version of the open release-please desktop PR (its title, `chore(main): release
+# desktop X.Y.Z`), else the manifest version plus a patch bump; N counts up per
+# X.Y.Z (scripts/release-beta.ts).
+# The tagged commit is the merge commit's own tree plus one signed commit that
+# only sets the version (Cargo.toml and Cargo.lock, the same files and rules as
+# release-please-config.json for the desktop app), so the build, its
+# `release:version-check` and the updater see `X.Y.Z-beta.N`. That commit lives
+# only on a temporary branch `beta/<tag>` (created and deleted here); main is
+# never pushed to. The tag is created with the CI GitHub App's token, not
+# GITHUB_TOKEN: a tag pushed by the app starts release-build.yml, one pushed with
+# GITHUB_TOKEN would start nothing (see release.yml). The `release-desktop`
+# environment tag rule `desktop-v*` already admits beta tags and is not widened.
+# The job then creates the draft prerelease (release-build.yml uploads the
+# assets and publishes it) and prunes the betas: the newest 10 stay, older
+# releases and their tags, and orphan beta tags, are deleted.
+# release-please ignores all of it: it reads `.release-please-manifest.json`,
+# not tags or prereleases, so betas never move a stable version, and a beta
+# never becomes `latest`. The Release PR's own merge commit is skipped here.
+# paths-ignore lists what cannot change the desktop app: the paths
+# release-please-config.json excludes for the desktop component that no
+# app or mobile build uses (the mobile ones stay: android and ios below build
+# from them), plus site, docs and the workflows' own files
+# (scripts/release-please.test.ts checks the list).
+# The latest merge wins: a newer push cancels a running beta, and
+# release-build.yml cancels all but the newest beta build.
+# mobile calls mobile-beta.yml: a signed build of the same commit goes to the
+# Play beta track and TestFlight from the `beta-android` and `beta-ios`
+# environments, or ends with a notice when their secrets are missing
+# (CONTRIBUTING.md "Releases").
+name: Beta
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - site/**
+      - docs/**
+      - plugins/**
+      - apps/server/**
+      - crates/server/**
+      - mise-tasks/server/**
+      - mise-tasks/web/**
+      - apps/web/**
+      - .github/**
+      - "**/*.md"
+      - LICENSE*
+
+permissions: {}
+
+concurrency:
+  group: beta
+  cancel-in-progress: true
+
+jobs:
+  tag:
+    name: tag
+    if: >-
+      github.repository == 'oscarbc96/parla'
+      && !startsWith(github.event.head_commit.message, 'chore(main): release ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The app key is a secret of this environment, which admits only main.
+    environment: ci-app
+    env:
+      # Only bun, set up below: `mise run` would otherwise install every tool.
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_AUTO_INSTALL: "false"
+    # The checkout reads; the app token does every write.
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.beta.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The full history and the tags: the notes start at the previous beta.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          tools: "bun"
+      - name: Mint the CI app token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # app-id is deprecated in v3.4.0 for client-id; only PARLA_CI_APP_ID exists as a variable.
+          app-id: ${{ vars.PARLA_CI_APP_ID }}
+          private-key: ${{ secrets.PARLA_CI_APP_PRIVATE_KEY }}
+          # This repository only, not every repository the app is installed on.
+          repositories: parla
+          # The temporary branch, the tag, the draft prerelease and the pruning.
+          permission-contents: write
+          # gh pr list reads the open release PR.
+          permission-pull-requests: read
+      - name: Tag and publish the beta
+        id: beta
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: mise run release:beta
+
+  mobile:
+    name: mobile
+    needs: tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mobile-beta.yml
