@@ -85,6 +85,12 @@
       "groupName": "mise tools minor and patch"
     },
     {
+      "description": "call_crypto keeps getrandom 0.2 under the getrandom_02 alias (its `js` feature); Renovate would otherwise bump the alias to 0.4, which has no such feature.",
+      "matchPackageNames": ["getrandom"],
+      "matchCurrentVersion": "<0.3",
+      "enabled": false
+    },
+    {
       "description": "gpui-fast snapshots are exact pins that move together, resvg and accesskit follow gpui-fast. gpui-fast and gpui-fast-web are vendored (third_party/gpui), so Renovate only bumps the pins: run `mise run vendor:gpui -- <version>` in the same PR.",
       "matchPackageNames": ["gpui-fast", "gpui-fast-*", "gpui-base", "resvg", "accesskit", "accesskit_*"],
       "groupName": "gpui"
