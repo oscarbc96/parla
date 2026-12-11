@@ -3,7 +3,7 @@
  *
  *   bun scripts/release-beta.ts plan [--pr-title <t>]   print version= and tag= for the next beta
  *   bun scripts/release-beta.ts version <x.y.z-beta.n>  rewrite Cargo.toml and Cargo.lock in place
- *   bun scripts/release-beta.ts prune --releases <json> [--tags <file>] [--keep 10]
+ *   bun scripts/release-beta.ts prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>]
  *                                                       print the beta tags to delete, one per line
  *   bun scripts/release-beta.ts notes [--sha <sha>]     print the release notes for the next beta
  *
@@ -108,13 +108,17 @@ export interface ReleaseRef {
 
 /**
  * The beta tags to delete: every beta (from the releases and from `tags`, the
- * orphans a failed run left without a release) except the newest `keep` by semver.
+ * orphans a failed run left without a release) except the newest `keep` by semver
+ * and `current`, the tag just created, which is never pruned even if it sorts low.
  */
-export function pruneList(releases: ReleaseRef[], keep = 10, tags: string[] = []): string[] {
+export function pruneList(releases: ReleaseRef[], keep = 10, tags: string[] = [], current?: string): string[] {
   const betas = new Set<string>();
   for (const t of [...releases.map((r) => r.tag_name), ...tags]) if (BETA_TAG.test(t)) betas.add(t);
   const key = (t: string) => t.match(BETA_TAG)!.slice(1).map(Number);
-  return [...betas].sort((a, b) => cmp(key(b), key(a))).slice(Math.max(0, keep));
+  return [...betas]
+    .sort((a, b) => cmp(key(b), key(a)))
+    .slice(Math.max(0, keep))
+    .filter((t) => t !== current);
 }
 
 /** The tag the next beta's notes start from: the newest beta, else the newest stable desktop tag. */
@@ -157,11 +161,11 @@ function main(argv: string[]) {
     }
     case "prune": {
       const file = arg(rest, "--releases");
-      if (!file) throw new Error("usage: prune --releases <json> [--tags <file>] [--keep 10]");
+      if (!file) throw new Error("usage: prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>]");
       const releases = JSON.parse(readFileSync(file, "utf8")) as ReleaseRef[];
       const tf = arg(rest, "--tags");
       const orphans = tf ? readFileSync(tf, "utf8").split("\n").filter(Boolean) : [];
-      for (const t of pruneList(releases, Number(arg(rest, "--keep") ?? 10), orphans)) console.log(t);
+      for (const t of pruneList(releases, Number(arg(rest, "--keep") ?? 10), orphans, arg(rest, "--current"))) console.log(t);
       return;
     }
     case "notes": {

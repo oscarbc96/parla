@@ -447,8 +447,8 @@ push cancels a running beta.
   touched.
 - release-please ignores betas: it reads `.release-please-manifest.json`, not
   tags or prereleases, so a beta never moves a stable version.
-- Mobile: after the tag job, `android-release.yml` and `ios-release.yml` run
-  with `beta: true` and upload a signed build of the same commit to the Google
+- Mobile: after the tag job, `mobile-beta.yml` (kept apart from the release
+  workflows, whose jobs need write permissions) uploads a signed build of the same commit to the Google
   Play track in the `PARLA_ANDROID_BETA_TRACK` variable (default `internal`)
   and to TestFlight. Create the GitHub environments `beta-android` (branch rule
   `main`; secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`,
@@ -458,7 +458,9 @@ push cancels a running beta.
   and `release-ios`, whose rules admit only their release tags. With a secret
   missing the job ends with a notice and succeeds. Stable and beta store builds
   number from the minutes since the Unix epoch (`PARLA_BUILD_NUMBER`), so the
-  Play versionCode and the iOS build number grow across both.
+  Play versionCode and the iOS build number grow across both. The iOS beta
+  uploads under the next patch of `apps/ios/version.txt` as its short version,
+  since TestFlight rejects a build under an already approved one.
 
 `v0.0.7` is the last release tagged `vX.Y.Z`. release-please finds each
 component's previous release by its tag (`<component>-v<manifest version>`),

@@ -3,14 +3,10 @@
 # release APK/AAB (a build check: unsigned packages are never attached) and
 # publishes the release. Manual dispatch on a tag can also publish the signed
 # AAB to a Google Play track.
-# beta.yml calls this workflow (`workflow_call`, `beta: true`) after every
-# desktop beta: only the android-store-beta job runs, in the `beta-android`
-# environment (a branch rule for main; release-android admits only android-v*
-# tags). It uploads to the track in the PARLA_ANDROID_BETA_TRACK variable
-# (default `internal`) and, when the environment's secrets are missing, ends
-# with a notice instead of a failure. Stable and beta store builds take their
-# versionCode from the minutes since the Unix epoch, so it grows across both
-# (Play caps it at 2100000000; minutes pass that in about 3900 years).
+# The beta channel's Play upload is mobile-beta.yml. Stable and beta store
+# builds take their versionCode from the minutes since the Unix epoch, so it
+# grows across both (Play caps it at 2100000000; minutes pass that in about
+# 3900 years).
 name: Android release
 
 on:
@@ -30,12 +26,6 @@ on:
         default: internal
   push:
     tags: ["android-v*"]
-  workflow_call:
-    inputs:
-      beta:
-        description: "Beta channel: upload a signed AAB of this commit to the beta track, skip the release jobs"
-        type: boolean
-        default: false
 
 env:
   # Only the tools installed above are needed; do not let `mise ls` install
@@ -46,13 +36,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-release-${{ inputs.beta && 'beta' || github.ref }}
+  group: android-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   android:
     name: android
-    if: ${{ !inputs.beta }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -147,78 +136,4 @@ jobs:
           packageName: com.justparla.parla
           releaseFiles: apps/android/app/build/outputs/bundle/release/app-release.aab
           track: ${{ inputs.track }}
-          status: completed
-
-  # The beta channel: the same signed AAB, built from the commit beta.yml calls
-  # us with, uploaded to the beta track. No release, no tag.
-  android-store-beta:
-    name: android-store-beta
-    if: ${{ inputs.beta }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    environment: beta-android
-    env:
-      TRACK: ${{ vars.PARLA_ANDROID_BETA_TRACK || 'internal' }}
-    steps:
-      # Missing secrets are not a failure: a fork or a fresh setup has none.
-      # Only presence is tested; no value is printed.
-      - name: Check the secrets
-        id: secrets
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          missing=""
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD GOOGLE_PLAY_SERVICE_ACCOUNT_JSON; do
-            [ -n "${!name}" ] || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Android beta upload skipped: the beta-android environment lacks:$missing"
-            echo "Android beta upload skipped, missing secrets:$missing" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Checkout
-        if: steps.secrets.outputs.ready == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Set up
-        if: steps.secrets.outputs.ready == 'true'
-        uses: ./.github/actions/setup
-        with:
-          rust: "true"
-          tools: "rust java android-sdk aqua:gradle/gradle"
-          rust-cache-key: mobile-android-${{ runner.os }}
-      - name: Decode the signing keystore
-        if: steps.secrets.outputs.ready == 'true'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          keystore="$RUNNER_TEMP/parla-release.keystore"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
-          echo "PARLA_ANDROID_KEYSTORE=$keystore" >> "$GITHUB_ENV"
-      - name: Set the build number
-        if: steps.secrets.outputs.ready == 'true'
-        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
-      - name: Build the signed release AAB
-        if: steps.secrets.outputs.ready == 'true'
-        env:
-          PARLA_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          PARLA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          PARLA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: mise run mobile:android-release
-      - name: Upload to Google Play
-        if: steps.secrets.outputs.ready == 'true'
-        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.justparla.parla
-          releaseFiles: apps/android/app/build/outputs/bundle/release/app-release.aab
-          track: ${{ env.TRACK }}
           status: completed

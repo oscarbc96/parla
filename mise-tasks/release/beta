@@ -46,26 +46,36 @@ jq -n \
 oid=$(gh api graphql --input "$work/commit.json" --jq '.data.createCommitOnBranch.commit.oid')
 [ -n "$oid" ] || { echo "the version commit was not created" >&2; exit 1; }
 
-# 4. The tag, pushed with the app token so release-build.yml starts on it.
+# 4. The draft prerelease first, then the tag: a cancel between the two leaves
+# an untagged draft, never a tag without a release. release-build.yml uploads
+# the assets and publishes it.
+gh release create "$tag" --repo "$repo" --draft --prerelease --target "$oid" \
+  --title "desktop: v$version" --notes-file "$work/notes.md"
+
+# 5. The tag, pushed with the app token so release-build.yml starts on it.
 gh api -X POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$oid" > /dev/null
 gh api -X DELETE "repos/$repo/git/refs/heads/$branch" > /dev/null 2>&1 || true
 
-# 5. The draft prerelease; release-build.yml uploads the assets and publishes it.
-gh release create "$tag" --repo "$repo" --draft --prerelease \
-  --title "desktop: v$version" --notes-file "$work/notes.md"
-
 # 6. Prune: keep the newest $keep betas; delete older releases with their tag,
-# and orphan beta tags a cancelled run left without a release.
+# and orphan beta tags a cancelled run left without a release. The tag just
+# created is never pruned. Stale temporary branches beta/* are removed too.
 gh api --paginate "repos/$repo/releases" \
   --jq '.[] | {tag_name, created_at, draft, prerelease}' | jq -s . > "$work/releases.json"
 gh api --paginate "repos/$repo/git/matching-refs/tags/desktop-v" \
   --jq '.[].ref | sub("^refs/tags/"; "")' > "$work/tags.txt"
-mise run -q release:beta-prune -- --releases "$work/releases.json" --tags "$work/tags.txt" --keep "$keep" > "$work/prune.txt"
+mise run -q release:beta-prune -- --releases "$work/releases.json" --tags "$work/tags.txt" --keep "$keep" --current "$tag" > "$work/prune.txt"
 while IFS= read -r old; do
   [ -n "$old" ] || continue
   echo "Pruning $old"
   gh release delete "$old" --repo "$repo" --cleanup-tag --yes 2>/dev/null \
     || gh api -X DELETE "repos/$repo/git/refs/tags/$old" > /dev/null
 done < "$work/prune.txt"
+
+gh api --paginate "repos/$repo/git/matching-refs/heads/beta/" --jq '.[].ref' |
+  while IFS= read -r ref; do
+    [ -n "$ref" ] && [ "$ref" != "refs/heads/$branch" ] || continue
+    echo "Deleting stale $ref"
+    gh api -X DELETE "repos/$repo/git/$ref" > /dev/null 2>&1 || true
+  done
 
 echo "tag=$tag" >> "${GITHUB_OUTPUT:-/dev/null}"

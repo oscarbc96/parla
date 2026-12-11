@@ -26,10 +26,10 @@
 # (scripts/release-please.test.ts checks the list).
 # The latest merge wins: a newer push cancels a running beta, and
 # release-build.yml cancels all but the newest beta build.
-# android and ios call the mobile release workflows with `beta: true`: a signed
-# build of the same commit goes to the Play beta track and TestFlight from the
-# `beta-android` and `beta-ios` environments, or ends with a notice when their
-# secrets are missing (CONTRIBUTING.md "Releases").
+# mobile calls mobile-beta.yml: a signed build of the same commit goes to the
+# Play beta track and TestFlight from the `beta-android` and `beta-ios`
+# environments, or ends with a notice when their secrets are missing
+# (CONTRIBUTING.md "Releases").
 name: Beta
 
 on:
@@ -64,6 +64,10 @@ jobs:
     timeout-minutes: 15
     # The app key is a secret of this environment, which admits only main.
     environment: ci-app
+    env:
+      # Only bun, set up below: `mise run` would otherwise install every tool.
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_AUTO_INSTALL: "false"
     # The checkout reads; the app token does every write.
     permissions:
       contents: read
@@ -91,26 +95,17 @@ jobs:
           repositories: parla
           # The temporary branch, the tag, the draft prerelease and the pruning.
           permission-contents: write
+          # gh pr list reads the open release PR.
+          permission-pull-requests: read
       - name: Tag and publish the beta
         id: beta
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: mise run release:beta
 
-  android:
-    name: android
+  mobile:
+    name: mobile
     needs: tag
     permissions:
       contents: read
-    uses: ./.github/workflows/android-release.yml
-    with:
-      beta: true
-
-  ios:
-    name: ios
-    needs: tag
-    permissions:
-      contents: read
-    uses: ./.github/workflows/ios-release.yml
-    with:
-      beta: true
+    uses: ./.github/workflows/mobile-beta.yml

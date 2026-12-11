@@ -200,35 +200,56 @@ describe("beta channel", () => {
     expect(read("scripts/release-beta.ts")).toContain("release-please-manifest.json");
   });
 
-  test("the mobile betas run after the tag job, in their own environments, never the release ones", () => {
-    expect(beta.jobs.android.needs).toBe("tag");
-    expect(beta.jobs.ios.needs).toBe("tag");
-    expect(beta.jobs.android.with).toEqual({ beta: true });
-    expect(beta.jobs.ios.with).toEqual({ beta: true });
-    const android = Bun.YAML.parse(read(".github/workflows/android-release.yml")) as any;
-    const ios = Bun.YAML.parse(read(".github/workflows/ios-release.yml")) as any;
-    expect(android.jobs["android-store-beta"].environment).toBe("beta-android");
-    expect(ios.jobs["ios-store-beta"].environment).toBe("beta-ios");
-    for (const [w, job] of [[android, "android-store-beta"], [ios, "ios-store-beta"]] as const) {
-      expect(w.on.workflow_call.inputs.beta.type).toBe("boolean");
-      expect(w.jobs[job].if).toBe("${{ inputs.beta }}");
-      const steps = w.jobs[job].steps;
+  test("the mobile betas run after the tag job through mobile-beta.yml, with read permission only, in their own environments", () => {
+    expect(beta.jobs.mobile.needs).toBe("tag");
+    expect(beta.jobs.mobile.uses).toBe("./.github/workflows/mobile-beta.yml");
+    expect(beta.jobs.mobile.permissions).toEqual({ contents: "read" });
+    const mobile = Bun.YAML.parse(read(".github/workflows/mobile-beta.yml")) as any;
+    expect(Object.keys(mobile.on)).toEqual(["workflow_call"]);
+    expect(mobile.permissions).toEqual({ contents: "read" });
+    for (const j of Object.values<any>(mobile.jobs)) expect(j.permissions).toBeUndefined();
+    expect(mobile.jobs["android-store-beta"].environment).toBe("beta-android");
+    expect(mobile.jobs["ios-store-beta"].environment).toBe("beta-ios");
+    for (const job of ["android-store-beta", "ios-store-beta"]) {
+      const steps = mobile.jobs[job].steps;
       expect(steps[0].id).toBe("secrets");
       for (const st of steps.slice(1)) expect(st.if, st.name).toBe("steps.secrets.outputs.ready == 'true'");
       // Secrets are tested for presence, never printed.
       expect(steps[0].run).not.toMatch(/echo[^\n]*\$\{?[A-Z_]*(KEY|PASSWORD|JSON|BASE64)\b/);
-      for (const j of ["android", "ios", "publish", "pages"]) if (w.jobs[j]) expect(w.jobs[j].if ?? "", j).not.toContain("inputs.beta == true");
+      expect(steps[0].run).toContain("::notice::");
     }
-    expect(android.jobs["android-store-beta"].env.TRACK).toBe("${{ vars.PARLA_ANDROID_BETA_TRACK || 'internal' }}");
-    expect(android.jobs.android.if).toBe("${{ !inputs.beta }}");
-    expect(ios.jobs.ios.if).toBe("${{ !inputs.beta }}");
+    expect(mobile.jobs["android-store-beta"].env.TRACK).toBe("${{ vars.PARLA_ANDROID_BETA_TRACK || 'internal' }}");
+    const iosUpload = mobile.jobs["ios-store-beta"].steps.find((st: any) => st.name?.startsWith("Archive"));
+    expect(iosUpload.env.PARLA_IOS_BETA).toBe("1");
+    expect(read("mise-tasks/mobile/ios-store")).toContain("PARLA_IOS_BETA");
+    // The release workflows no longer know the beta.
+    for (const f of ["android-release.yml", "ios-release.yml"]) {
+      const t = read(`.github/workflows/${f}`);
+      expect(t, f).not.toContain("inputs.beta");
+      expect(t, f).not.toContain("workflow_call");
+      expect(t, f).not.toContain("-store-beta");
+    }
+  });
+
+  test("the tag job installs no tools on mise run and the token may read pull requests", () => {
+    expect(beta.jobs.tag.env.MISE_TASK_RUN_AUTO_INSTALL).toBe("false");
+    expect(beta.jobs.tag.env.MISE_AUTO_INSTALL).toBe("false");
+    const mint = beta.jobs.tag.steps.find((st: any) => (st.uses ?? "").startsWith("actions/create-github-app-token@"));
+    expect(mint.with["permission-pull-requests"]).toBe("read");
+  });
+
+  test("the beta task creates the draft before the tag and never prunes the tag it just made", () => {
+    const task = read("mise-tasks/release/beta");
+    expect(task.indexOf("gh release create")).toBeLessThan(task.indexOf("refs/tags/$tag"));
+    expect(task).toContain('--current "$tag"');
+    expect(task).toContain("matching-refs/heads/beta/");
   });
 
   test("stable and beta store builds number from the minutes since the epoch, so they grow together", () => {
-    for (const f of ["android-release.yml", "ios-release.yml"]) {
+    for (const [f, n] of [["android-release.yml", 1], ["ios-release.yml", 1], ["mobile-beta.yml", 2]] as const) {
       const t = read(`.github/workflows/${f}`);
       expect(t).not.toContain("github.run_number");
-      expect(t.match(/PARLA_BUILD_NUMBER=\$\(\( \$\(date \+%s\) \/ 60 \)\)/g)!.length, f).toBe(2);
+      expect(t.match(/PARLA_BUILD_NUMBER=\$\(\( \$\(date \+%s\) \/ 60 \)\)/g)!.length, f).toBe(n);
     }
   });
 });

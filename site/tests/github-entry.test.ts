@@ -40,10 +40,31 @@ describe("toEntry (GitHub API shape)", () => {
     ).toBeUndefined();
   });
 
-  test("prerelease flag is kept", () => {
+  test("prereleases (the desktop betas) are dropped", () => {
     expect(
-      toEntry({ tag_name: "v0.2.0-rc.1", prerelease: true })?.prerelease,
-    ).toBe(true);
+      toEntry({
+        tag_name: "desktop-v0.0.9-beta.3",
+        name: "desktop: v0.0.9-beta.3",
+        prerelease: true,
+      }),
+    ).toBeUndefined();
+  });
+
+  test("the compare base skips a prerelease entry", () => {
+    const stable = toEntry({
+      tag_name: "desktop-v0.0.8",
+      name: "desktop: v0.0.8",
+    });
+    expect(
+      compareBase([
+        {
+          id: "v0.0.9-beta.3",
+          tag: "desktop-v0.0.9-beta.3",
+          prerelease: true,
+        } as never,
+        stable!,
+      ]),
+    ).toBe("desktop-v0.0.8");
   });
 
   test("plugin, SDK and index releases are dropped", () => {

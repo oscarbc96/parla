@@ -1121,7 +1121,7 @@ describe("app token scoping", () => {
     for (const f of files) expect(text(f), f).not.toMatch(/secrets:\s*inherit/);
   });
 
-  test("every minted token names its permissions; only release.yml may touch pull requests", () => {
+  test("every minted token names its permissions; only release.yml may write pull requests (beta.yml reads them)", () => {
     let minted = 0;
     for (const f of APP_FILES) {
       for (const { job, st } of steps(parse(f))) {
@@ -1129,7 +1129,10 @@ describe("app token scoping", () => {
         minted++;
         const perms = Object.keys(st.with).filter((k) => k.startsWith("permission-"));
         expect(perms.length, `${f} ${job}`).toBeGreaterThan(0);
-        if (f !== "release.yml") expect(perms, `${f} ${job}`).not.toContain("permission-pull-requests");
+        if (f !== "release.yml") {
+          if (f === "beta.yml") expect(st.with["permission-pull-requests"], `${f} ${job}`).toBe("read");
+          else expect(perms, `${f} ${job}`).not.toContain("permission-pull-requests");
+        }
         expect(st.with["permission-contents"], `${f} ${job}`).toBe("write");
       }
     }

@@ -172,6 +172,10 @@ describe("pruneList", () => {
       "desktop-v0.0.9-beta.4",
     ]);
   });
+  test("never prunes the current tag, even when it sorts below the kept ones", () => {
+    const releases = [rel("desktop-v0.0.9-beta.5"), rel("desktop-v0.0.9-beta.4"), rel("desktop-v0.0.8-beta.1")];
+    expect(pruneList(releases, 1, [], "desktop-v0.0.8-beta.1")).toEqual(["desktop-v0.0.9-beta.4"]);
+  });
   test("defaults to keeping 10", () => {
     const releases = Array.from({ length: 13 }, (_, i) => rel(`desktop-v0.0.9-beta.${i + 1}`));
     expect(pruneList(releases).sort()).toEqual(["desktop-v0.0.9-beta.1", "desktop-v0.0.9-beta.2", "desktop-v0.0.9-beta.3"].sort());

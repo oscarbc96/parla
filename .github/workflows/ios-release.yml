@@ -2,12 +2,9 @@
 # `ios-vX.Y.Z` (release-please package apps/ios) builds the XCFramework and
 # attaches it to that release and publishes it. Manual dispatch on a tag can
 # also upload to TestFlight.
-# beta.yml calls this workflow (`workflow_call`, `beta: true`) after every
-# desktop beta: only the ios-store-beta job runs, in the `beta-ios` environment
-# (a branch rule for main; release-ios admits only ios-v* tags) and uploads to
-# TestFlight, or ends with a notice when the environment's secrets are missing.
-# Stable and beta store builds take CFBundleVersion from the minutes since the
-# Unix epoch, so it grows across both.
+# The beta channel's TestFlight upload is mobile-beta.yml. Stable and beta store
+# builds take CFBundleVersion from the minutes since the Unix epoch, so it grows
+# across both.
 name: iOS release
 
 on:
@@ -22,12 +19,6 @@ on:
         default: false
   push:
     tags: ["ios-v*"]
-  workflow_call:
-    inputs:
-      beta:
-        description: "Beta channel: upload a build of this commit to TestFlight, skip the release jobs"
-        type: boolean
-        default: false
 
 env:
   # Only the tools installed above are needed; do not let `mise ls` install
@@ -38,13 +29,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-release-${{ inputs.beta && 'beta' || github.ref }}
+  group: ios-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   ios:
     name: ios
-    if: ${{ !inputs.beta }}
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -160,76 +150,6 @@ jobs:
       - name: Set the build number
         run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
       - name: Archive, export and upload to TestFlight
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: mise run mobile:ios-store
-
-  # The beta channel: the same TestFlight upload, built from the commit
-  # beta.yml calls us with. No release, no tag.
-  ios-store-beta:
-    name: ios-store-beta
-    if: ${{ inputs.beta }}
-    runs-on: xcode-27
-    timeout-minutes: 60
-    environment: beta-ios
-    steps:
-      # Missing secrets are not a failure: a fork or a fresh setup has none.
-      # Only presence is tested; no value is printed.
-      - name: Check the secrets
-        id: secrets
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: |
-          missing=""
-          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
-            [ -n "${!name}" ] || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::iOS beta upload skipped: the beta-ios environment lacks:$missing"
-            echo "iOS beta upload skipped, missing secrets:$missing" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Checkout
-        if: steps.secrets.outputs.ready == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Use the latest Xcode
-        if: steps.secrets.outputs.ready == 'true'
-        run: |
-          sudo xcode-select -s /Applications/Xcode_27.2.app
-          xcodebuild -version
-      - name: Set up
-        if: steps.secrets.outputs.ready == 'true'
-        uses: ./.github/actions/setup
-        with:
-          rust: "true"
-          tools: "rust aqua:yonaskolb/XcodeGen"
-          rust-cache-key: mobile-ios-${{ runner.os }}
-      - name: Install the App Store Connect key
-        if: steps.secrets.outputs.ready == 'true'
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: |
-          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
-          mkdir -p "$(dirname "$key")"
-          printf '%s' "$ASC_PRIVATE_KEY" > "$key"
-          chmod 600 "$key"
-          echo "ASC_API_KEY_PATH=$key" >> "$GITHUB_ENV"
-      - name: Set the build number
-        if: steps.secrets.outputs.ready == 'true'
-        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
-      - name: Archive, export and upload to TestFlight
-        if: steps.secrets.outputs.ready == 'true'
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
