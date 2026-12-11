@@ -6031,7 +6031,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// The row of formatting buttons above the input: icons of one size, so the row is
     /// narrow enough for the thread panel and wraps rather than clipping.
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
+    fn render_toolbar(&self, a11y: bool, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
         use crate::icon::IconName;
         let colors = *cx.theme().colors();
         let hover = colors.element_selected;
@@ -6045,6 +6045,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let on = self.active_styles(cx);
         let active = move |f: Format| style_kind(f).is_some_and(|k| on.contains(k));
         let labels = self.toolbar_labels.clone();
+        let toggled = |on: bool| {
+            if on {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            }
+        };
         // Tooltips are built when they open: a redraw formats no label.
         let button = |id: &'static str,
                       glyph: gpui::AnyElement,
@@ -6053,7 +6060,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
             div()
                 .id(id)
                 .role(gpui::Role::Button)
-                .aria_label(label)
+                // Accessible names and states only while assistive technology
+                // listens: each boxes the element's properties every redraw, and
+                // gpui redraws when it connects.
+                .when(a11y, |d| d.aria_label(label))
                 .debug_selector(|| id.into())
                 .flex()
                 .items_center()
@@ -6115,11 +6125,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             };
             row = row.child(
                 button(id, glyph, tip, labels.get(id))
-                    .aria_toggled(if active(f) {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
+                    .when(a11y, |d| d.aria_toggled(toggled(active(f))))
                     .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
@@ -6133,11 +6139,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 labels.get("fmt-link"),
             )
             // The caret is in a link: the pressed look and state, as for a style that is on.
-            .aria_toggled(if link_active {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
+            .when(a11y, |d| d.aria_toggled(toggled(link_active)))
             .when(link_active, |d| d.bg(on_ground).text_color(on_text))
             .on_click(cx.listener(|this, _, w, cx| {
                 // A press outside closed the editor: this press must not reopen it.
@@ -6173,11 +6175,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             };
             row = row.child(
                 button(id, glyph, tip, labels.get(id))
-                    .aria_toggled(if active(f) {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
+                    .when(a11y, |d| d.aria_toggled(toggled(active(f))))
                     .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
@@ -6204,11 +6202,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             };
             row = row.child(
                 button(id, glyph, tip, labels.get(id))
-                    .aria_toggled(if active(f) {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
+                    .when(a11y, |d| d.aria_toggled(toggled(active(f))))
                     .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
@@ -6391,7 +6385,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
         let slash_menu = self.slash.as_ref().map(|m| self.render_slash_menu(m, cx));
         use crate::icon::IconName;
-        let toolbar = self.render_toolbar(cx);
+        let toolbar = self.render_toolbar(window.is_a11y_active(), cx);
         let emoji_picker = self.emoji_picker.clone();
         let gif_picker = self.gif_picker.clone();
         let gif_button = self.gif_button_shown(cx);
