@@ -37,4 +37,3 @@ tokio.workspace = true
 wiremock.workspace = true
 tracing.workspace = true
 cookie = "0.18"
-
