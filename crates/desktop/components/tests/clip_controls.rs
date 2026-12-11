@@ -85,6 +85,10 @@ impl VideoPlayer for Fake {
     fn position_ms(&self) -> u64 {
         self.0.borrow().1
     }
+    /// What a decoder reports for a file the provider gave no length for.
+    fn duration_ms(&self) -> Option<u64> {
+        Some(42_000)
+    }
     fn set_rate(&mut self, rate: f32) {
         self.0.borrow_mut().0.push(format!("rate {rate}"));
     }
@@ -596,6 +600,23 @@ fn audio_file() -> FileRef {
     f.mime = Arc::from("audio/mp4");
     f.name = Arc::from("voice.m4a");
     f
+}
+
+#[gpui::test]
+fn an_audio_clip_bar_uses_the_length_the_player_reports(cx: &mut TestAppContext) {
+    // A voice note has no `VideoInfo`: its length only comes from the player.
+    let mut f = audio_file();
+    f.video = Some(VideoInfo {
+        mp4_low: Some(url("https://files.example/voice.m4a")),
+        ..Default::default()
+    });
+    let s = setup_with(cx, Answer::Captions, true, f);
+    click(s.vcx, "clip-seek");
+    assert_eq!(
+        calls(&s.log).last().unwrap(),
+        "seek 21000",
+        "the middle of the bar is the middle of the 42 s note"
+    );
 }
 
 fn card_height(s: &mut Setup<'_>) -> gpui::Pixels {

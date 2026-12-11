@@ -123,6 +123,14 @@ impl VideoPlayer for AvPlayer {
         }
     }
 
+    fn duration_ms(&self) -> Option<u64> {
+        let o = self.open.as_ref()?;
+        // SAFETY: UI thread, live item. The duration is indefinite (not
+        // finite) until the file is loaded.
+        let s = unsafe { o.item.duration().seconds() };
+        (s.is_finite() && s > 0.0).then_some((s * 1000.0) as u64)
+    }
+
     fn set_rate(&mut self, rate: f32) {
         if let Some(o) = &self.open {
             // SAFETY: UI thread, live player. A paused player stays paused:
