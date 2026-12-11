@@ -682,7 +682,9 @@ impl Render for PluginPanel {
                         t!(l, "plugin-view-loading").into_owned(),
                         metrics::ICON_SIZE_MD,
                     )
-                    .color(colors.text_muted),
+                    .color(colors.text_muted)
+                    // The row is the Status node and says the step.
+                    .decorative(),
                 )
                 .child(div().flex_1().min_w_0().truncate().child(text))
                 .when(self.slow, |d| {

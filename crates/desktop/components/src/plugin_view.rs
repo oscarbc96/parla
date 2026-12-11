@@ -2203,7 +2203,9 @@ impl Renderer<'_> {
                                     t!(self.l, "plugin-view-loading").into_owned(),
                                     metrics::ICON_SIZE_MD,
                                 )
-                                .color(spin),
+                                .color(spin)
+                                // The button's own label says it is busy.
+                                .decorative(),
                             ),
                     )
             });
