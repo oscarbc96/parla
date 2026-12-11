@@ -76,6 +76,8 @@ pub fn forbidden_import(engine: &Engine, component: &Component) -> Option<String
 /// Views one instance may own at a time; past it the oldest is forgotten
 /// (the plugin can then no longer update it).
 pub const MAX_OWNED_VIEWS: usize = 256;
+/// Most windows one plugin has open at once.
+pub const MAX_WINDOWS: usize = 2;
 
 /// What an instance is handling right now. The guest call entry points set
 /// it; `ui.copy`, `ui.open-url` and `ui.toast` read it.
@@ -105,6 +107,9 @@ pub struct PluginState {
     /// The views this instance owns, oldest first: the ones the host handed
     /// to `render` or sent an event for, and the panels it opened.
     views: VecDeque<String>,
+    /// The views of the windows this instance opened (at most
+    /// [`MAX_WINDOWS`]); a window leaves the list when its view is gone.
+    windows: Vec<String>,
 }
 
 impl PluginState {
@@ -138,6 +143,7 @@ impl PluginState {
             handling: Handling::default(),
             clock: crate::clock::CallClock::default(),
             views: VecDeque::new(),
+            windows: Vec::new(),
         }
     }
 
@@ -194,13 +200,23 @@ impl PluginState {
     }
 
     /// Records that the instance owns `view`: it may `update`, `patch`,
-    /// `close` and `refresh-after` it. At most [`MAX_OWNED_VIEWS`] are kept.
+    /// `close` and `refresh-after` it. At most [`MAX_OWNED_VIEWS`] are kept;
+    /// past it the oldest view that is not a window is forgotten.
     pub fn own_view(&mut self, view: &str) {
         if self.owns_view(view) {
             return;
         }
         if self.views.len() == MAX_OWNED_VIEWS {
-            self.views.pop_front();
+            // The oldest view that is not a window: a window stays owned
+            // until it is closed (it holds one of the plugin's window slots).
+            let at = self
+                .views
+                .iter()
+                .position(|v| !self.windows.contains(v))
+                .unwrap_or(0);
+            if let Some(gone) = self.views.remove(at) {
+                self.windows.retain(|w| *w != gone);
+            }
         }
         self.views.push_back(view.to_owned());
     }
@@ -208,6 +224,20 @@ impl PluginState {
     /// The view is gone (closed, or its link left the screen for good).
     pub fn forget_view(&mut self, view: &str) {
         self.views.retain(|v| v != view);
+        self.windows.retain(|v| v != view);
+    }
+
+    /// How many windows the instance has open.
+    pub fn windows_open(&self) -> usize {
+        self.windows.len()
+    }
+
+    /// Records `view` as one of the instance's windows (and owns it).
+    pub fn own_window(&mut self, view: &str) {
+        self.own_view(view);
+        if !self.windows.iter().any(|v| v == view) {
+            self.windows.push(view.to_owned());
+        }
     }
 
     pub fn owns_view(&self, view: &str) -> bool {
@@ -384,10 +414,23 @@ mod tests {
     }
 
     #[test]
+    fn eviction_never_forgets_a_window() {
+        let mut state = PluginState::new(MemoryLimiter::new(None));
+        state.own_window("w");
+        for i in 0..MAX_OWNED_VIEWS + 4 {
+            state.own_view(&format!("v{i}"));
+        }
+        assert!(state.owns_view("w"), "the window is still owned");
+        assert_eq!(state.windows_open(), 1);
+        assert_eq!(state.owned_views().count(), MAX_OWNED_VIEWS);
+        assert!(!state.owns_view("v0"), "the oldest other view went");
+    }
+
+    #[test]
     fn allow_list() {
         assert!(import_allowed("wasi:io/poll@0.2.12"));
         assert!(import_allowed("wasi:cli/terminal-stderr@0.2.0"));
-        assert!(import_allowed("parla:client-plugin/host@0.1.0"));
+        assert!(import_allowed("parla:client-plugin/host@0.2.0"));
         assert!(!import_allowed("wasi:filesystem/types@0.2.12"));
         assert!(!import_allowed("wasi:filesystem/preopens@0.2.12"));
         assert!(!import_allowed("wasi:sockets/tcp@0.2.12"));

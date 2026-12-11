@@ -30,12 +30,14 @@ struct Caps {
     panel: bool,
     clipboard: bool,
     exec: bool,
+    windows: bool,
 }
 
 const ALL: Caps = Caps {
     panel: true,
     clipboard: true,
     exec: true,
+    windows: true,
 };
 
 fn manifest(caps: Caps) -> Arc<Manifest> {
@@ -48,12 +50,13 @@ fn manifest(caps: Caps) -> Arc<Manifest> {
         r#"id = "views-test"
 name = "Views"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 
 [capabilities]
 network = ["img.example.test"]
 panel = {panel}
 clipboard_write = {clipboard}
+windows = {windows}
 
 {exec}
 [[renderers]]
@@ -71,6 +74,7 @@ icon = "plugin"
 "#,
         panel = caps.panel,
         clipboard = caps.clipboard,
+        windows = caps.windows,
     ))
 }
 
@@ -169,6 +173,7 @@ fn small_tree(title: &str) -> ViewTree {
             node(None, Some(0), plain(title)),
             go_button(Some(0), "Go"),
         ],
+        header: None,
     }
 }
 
@@ -196,6 +201,7 @@ fn render_returns_the_validated_tree() {
                     node(None, Some(0), NodeKind::Caption("view-1 in C1".to_owned())),
                     go_button(Some(0), "Go"),
                 ],
+                header: None,
             }
         );
         // The guest asked for 5 s.
@@ -741,6 +747,7 @@ fn update_patch_and_refresh_work_on_an_owned_view() {
                     node: "go".to_owned(),
                     tree: ViewTree {
                         nodes: vec![go_button(None, "Gone")],
+                        header: None,
                     },
                 },
                 // The guest asked for 1 s.
@@ -844,18 +851,6 @@ fn toast_is_capped_and_needs_a_view_or_a_user_action() {
 }
 
 #[test]
-fn windows_are_not_built_yet() {
-    common::runtime().block_on(async {
-        let engine = PluginEngine::new();
-        let backend = backend();
-        let mut plugin = instance(&engine, &backend, ALL).await;
-        let err = click(&engine, &mut plugin, "window").await.unwrap_err();
-        assert_eq!(err, GuestError::Unsupported);
-        assert!(backend.ui_requests().is_empty());
-    });
-}
-
-#[test]
 fn a_message_action_is_a_user_action_with_its_message_and_context() {
     common::runtime().block_on(async {
         let engine = PluginEngine::new();
@@ -912,4 +907,80 @@ fn the_manifest_names_the_renderer_of_a_url() {
     );
     let other = url::Url::parse("https://code.example.test/o").unwrap();
     assert!(renderer::renderer_for(&m, &other).is_none());
+}
+
+#[test]
+fn open_window_needs_windows_grant() {
+    common::runtime().block_on(async {
+        let engine = PluginEngine::new();
+        let backend = backend();
+        let mut plugin = instance(
+            &engine,
+            &backend,
+            Caps {
+                windows: false,
+                ..ALL
+            },
+        )
+        .await;
+        let why = denied(click(&engine, &mut plugin, "window").await);
+        assert_eq!(why, "windows");
+        assert!(backend.ui_requests().is_empty());
+
+        let mut plugin = instance(&engine, &backend, ALL).await;
+        click(&engine, &mut plugin, "window").await.unwrap();
+        assert!(matches!(
+            backend.ui_requests().as_slice(),
+            [UiRequest::OpenWindow { title, width: None, height: None, .. }] if title == "Window"
+        ));
+        assert!(plugin.owns_view("window-1"));
+    });
+}
+
+#[test]
+fn third_window_is_refused() {
+    common::runtime().block_on(async {
+        let engine = PluginEngine::new();
+        let backend = backend();
+        let mut plugin = instance(&engine, &backend, ALL).await;
+        click(&engine, &mut plugin, "window").await.unwrap();
+        click(&engine, &mut plugin, "window").await.unwrap();
+        let err = click(&engine, &mut plugin, "window").await.unwrap_err();
+        assert!(matches!(err, GuestError::Limit(_)), "{err:?}");
+        assert_eq!(backend.ui_requests().len(), 2);
+        // A window the user closed frees its place.
+        view_event(&engine, &mut plugin, "window-1", &ViewEvent::Closed)
+            .await
+            .unwrap();
+        click(&engine, &mut plugin, "window").await.unwrap();
+        assert_eq!(backend.ui_requests().len(), 3);
+    });
+}
+
+#[test]
+fn close_closes_window() {
+    common::runtime().block_on(async {
+        let engine = PluginEngine::new();
+        let backend = backend();
+        let mut plugin = instance(&engine, &backend, ALL).await;
+        click(&engine, &mut plugin, "window").await.unwrap();
+        view_event(
+            &engine,
+            &mut plugin,
+            "window-1",
+            &ViewEvent::Click("close".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            backend.ui_requests().last(),
+            Some(&UiRequest::Close {
+                view: "window-1".to_owned()
+            })
+        );
+        assert!(!plugin.owns_view("window-1"));
+        // Room for two again.
+        click(&engine, &mut plugin, "window").await.unwrap();
+        click(&engine, &mut plugin, "window").await.unwrap();
+    });
 }

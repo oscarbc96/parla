@@ -114,8 +114,8 @@ interface mcp-tools {
 /// A Parla plugin: every host interface imported (each call checked against
 /// the grant), and `lifecycle` exported. Every other extension point is an
 /// optional export the guest adds only when its manifest declares it, for
-/// example `world my-plugin { include parla:client-plugin/plugin@0.1.0; export
-/// parla:client-plugin/commands@0.1.0; }`. The host looks each export up by its
+/// example `world my-plugin { include parla:client-plugin/plugin@0.2.0; export
+/// parla:client-plugin/commands@0.2.0; }`. The host looks each export up by its
 /// interface name and calls only what the manifest declares.
 world plugin {
   import host;

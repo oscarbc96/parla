@@ -3,8 +3,9 @@
 
 use parla_client_plugin_sdk::Error;
 use parla_client_plugin_sdk::view::{
-    self, ButtonLook, NodeKind, Tone, ViewTree, button, callout, card, column, empty, heading,
-    icon, image, input, list, node, row, split, stat, table, tabs, text, textarea,
+    self, ButtonLook, DiffLineKind, NodeKind, Tone, ViewTree, button, callout, card, column, diff,
+    empty, header, header_action, heading, hunk, icon, image, input, list, menu_item, node, row,
+    span, split, stat, table, tabs, text, textarea, tree_block, tree_entry,
 };
 
 #[test]
@@ -75,7 +76,7 @@ fn validate_checks_tabs_and_split_shapes() {
     view::validate(&ok).unwrap();
     let short = tabs("t", ["One", "Two"]).child(text("1")).build();
     assert!(invalid(&short).contains("tabs"));
-    let lopsided = split().child(card()).build();
+    let lopsided = split("s").child(card()).build();
     assert!(invalid(&lopsided).contains("split"));
 }
 
@@ -180,5 +181,97 @@ fn validate_limits_image_sources() {
 
 #[test]
 fn empty_tree_is_invalid() {
-    assert!(invalid(&ViewTree { nodes: vec![] }).starts_with("rule 1:"));
+    assert!(
+        invalid(&ViewTree {
+            nodes: vec![],
+            header: None,
+        })
+        .starts_with("rule 1:")
+    );
+}
+
+#[test]
+fn tabs_allow_one_trailing_child() {
+    let with = |n: usize| {
+        let mut t = tabs("t", ["One", "Two"]);
+        for _ in 0..n {
+            t = t.child(card());
+        }
+        t.build()
+    };
+    view::validate(&with(2)).unwrap();
+    view::validate(&with(3)).unwrap();
+    assert!(invalid(&with(4)).starts_with("rule 6:"));
+}
+
+#[test]
+fn header_builders_flatten_and_validate() {
+    let tree = column()
+        .header(
+            header()
+                .badge("Open", Tone::Success)
+                .subtitle([span("#1 "), span("main")])
+                .action(
+                    header_action("approve", "Approve")
+                        .icon("check")
+                        .look(ButtonLook::Primary),
+                )
+                .menu_item(menu_item("close", "Close").danger().note("Soon"))
+                .pop_out("pop"),
+        )
+        .build();
+    view::validate(&tree).unwrap();
+    let h = tree.header.as_ref().unwrap();
+    assert_eq!(h.actions[0].look, ButtonLook::Primary);
+    assert!(h.menu[0].danger);
+    assert_eq!(h.pop_out.as_deref(), Some("pop"));
+    // `approve` is also a node id.
+    let clash = column()
+        .child(button("approve", "A"))
+        .header(header().action(header_action("approve", "Approve")))
+        .build();
+    assert!(invalid(&clash).starts_with("rule 3:"));
+    let many = (0..7).fold(header(), |h, i| {
+        h.action(header_action(format!("a{i}"), "A"))
+    });
+    let err = view::validate(&column().header(many).build()).unwrap_err();
+    assert!(matches!(err, Error::Limit(_)), "{err:?}");
+}
+
+#[test]
+fn tree_split_and_diff_builders() {
+    let mut entry = tree_entry("main.rs", 1);
+    entry.selected = true;
+    entry.checked = Some(false);
+    entry.note = Some("+1 -1".into());
+    let hunk = hunk("@@ -1 +1 @@")
+        .line(DiffLineKind::Added, "x")
+        .note(0, "ada", "nit", "1h")
+        .hidden_before(3);
+    let tree = split("pane")
+        .side_start()
+        .resizable()
+        .child(diff("d", [hunk.build()]).title("main.rs").viewed(false))
+        .child(tree_block("files", [entry]).filter("Filter"))
+        .build();
+    view::validate(&tree).unwrap();
+    assert!(matches!(
+        &tree.nodes[0].kind,
+        NodeKind::Split(s) if s.side_start && s.resizable
+    ));
+    let NodeKind::Tree(t) = &tree.nodes[2].kind else {
+        panic!("not a tree");
+    };
+    assert_eq!(t.filter.as_deref(), Some("Filter"));
+}
+
+#[test]
+fn a_patch_keeps_the_header() {
+    let base = column()
+        .header(header().pop_out("pop"))
+        .child(text("a").id("t"))
+        .build();
+    let patch = text("b").id("t").build();
+    let next = view::apply_patch(&base, "t", &patch).unwrap();
+    assert_eq!(next.header.unwrap().pop_out.as_deref(), Some("pop"));
 }

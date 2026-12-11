@@ -97,7 +97,7 @@ pub async fn activate(
     why: &str,
 ) -> Result<(), client_plugin_host::engine::CallError> {
     let func = plugin
-        .export_func("parla:client-plugin/lifecycle@0.1.0", "activate")
+        .export_func("parla:client-plugin/lifecycle@0.2.0", "activate")
         .expect("activate export");
     let mut results = [Val::Bool(false)];
     engine

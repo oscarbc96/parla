@@ -411,7 +411,7 @@ describe("release:version-check per component", () => {
     mkdirSync(join(dir, "plugins", "client", "giphy"), { recursive: true });
     writeFileSync(
       join(dir, "plugins/client/giphy/plugin.toml"),
-      `id = "${opts.id ?? "giphy"}"\nname = "GIF search: Giphy"\nversion = "${opts.manifest}"\napi = "0.1"\n\n[grants]\nversion = "9.9.9"\n`,
+      `id = "${opts.id ?? "giphy"}"\nname = "GIF search: Giphy"\nversion = "${opts.manifest}"\napi = "0.2"\n\n[grants]\nversion = "9.9.9"\n`,
     );
     writeFileSync(
       join(dir, "plugins/client/Cargo.lock"),

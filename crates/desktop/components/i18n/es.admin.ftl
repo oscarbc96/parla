@@ -121,6 +121,9 @@ confirm-write-label-command = Comando
 confirm-write-as-program = Tú, mediante { $program } en este equipo
 confirm-write-exact-text = Texto exacto
 plugin-panel-pop-out = Abrir en una ventana aparte
+plugin-header-more = Más acciones
+plugin-tree-filter-clear = Borrar filtro
+plugin-pane-resize = Cambiar el tamaño del panel
 welcome-all-set = Todo listo
 welcome-synced = { $workspace } está sincronizado: { $channels ->
         [one] 1 canal
@@ -171,3 +174,8 @@ clip-recorder-error-unsupported = Grabar clips no está disponible en este siste
 clip-review-title = Clip grabado
 clip-review-caption = Añade un texto…
 clip-review-retake = Repetir
+plugin-diff-viewed = Visto
+plugin-diff-hidden-lines = { $count ->
+    [one] 1 línea oculta
+   *[other] { $count } líneas ocultas
+}

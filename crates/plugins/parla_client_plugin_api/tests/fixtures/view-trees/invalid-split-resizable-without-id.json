@@ -1,0 +1,22 @@
+{
+  "verdict": "invalid",
+  "rule": 4,
+  "nodes": [
+    {
+      "parent": null,
+      "kind": {
+        "split": {
+          "resizable": true
+        }
+      }
+    },
+    {
+      "parent": 0,
+      "kind": "card"
+    },
+    {
+      "parent": 0,
+      "kind": "card"
+    }
+  ]
+}

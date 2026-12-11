@@ -166,6 +166,10 @@ impl Render for PluginWindow {
 #[derive(Default)]
 struct PluginWindows {
     open: Vec<(ViewId, WindowHandle<PluginWindow>)>,
+    /// Views whose window is being opened (it opens in a later turn): a
+    /// second request for the same view, from another main window, waits
+    /// for the first.
+    opening: Vec<ViewId>,
 }
 
 impl Global for PluginWindows {}
@@ -234,6 +238,133 @@ pub fn pop_out(
     let Some(panel) = ui.read(cx).panel(view).cloned() else {
         return PopOut::Nothing;
     };
+    let bounds = Bounds::centered(
+        None,
+        size(
+            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH,
+            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT,
+        ),
+        cx,
+    );
+    let (view, shown) = (view.clone(), panel.clone());
+    show_panel(
+        &view,
+        panel,
+        session,
+        bounds,
+        true,
+        cx,
+        move |opened, cx| {
+            if opened.is_none() {
+                shown.update(cx, |p, cx| p.set_window_chrome(None, cx));
+            }
+            done(opened, cx);
+        },
+    );
+    PopOut::Opening
+}
+
+/// The size of a window a plugin opens: what it asked for, kept between the
+/// pop-out size and the plugin window tokens (also the default).
+pub fn plugin_window_size(width: Option<u32>, height: Option<u32>) -> gpui::Size<gpui::Pixels> {
+    use themes::metrics::{
+        LAYOUT_WINDOW_PLUGIN_HEIGHT as MAX_H, LAYOUT_WINDOW_PLUGIN_WIDTH as MAX_W,
+        LAYOUT_WINDOW_POPOUT_HEIGHT as MIN_H, LAYOUT_WINDOW_POPOUT_WIDTH as MIN_W,
+    };
+    let clamp = |wish: Option<u32>, min: gpui::Pixels, max: gpui::Pixels| {
+        wish.map_or(max, |w| gpui::px(w as f32).clamp(min, max))
+    };
+    size(clamp(width, MIN_W, MAX_W), clamp(height, MIN_H, MAX_H))
+}
+
+/// Opens the window a plugin asked for with `ui.open-window`: the view's
+/// panel (made by the plugin UI) in a window of its own, with the same
+/// chrome as a popped-out panel. The plugin is not told `PoppedOut`; if the
+/// window cannot open (no session, no panel, the window failed), the view is
+/// closed and the plugin told `Closed`. Every main window hears the request,
+/// so only the first one opens the window; the others find it opening.
+pub fn open_plugin_window(
+    view: &ViewId,
+    width: Option<u32>,
+    height: Option<u32>,
+    session: Option<&Entity<WorkspaceSession>>,
+    cx: &mut App,
+) {
+    if find(view, cx).is_some()
+        || cx
+            .try_global::<PluginWindows>()
+            .is_some_and(|w| w.opening.contains(view))
+    {
+        return;
+    }
+    let weak = session.map_or_else(WeakEntity::new_invalid, |s| s.downgrade());
+    let notify = crate::session::session_notifier(weak.clone());
+    let ui = cx.try_global::<PluginUiHandle>().map(|h| h.0.clone());
+    let panel = ui.as_ref().and_then(|ui| ui.read(cx).panel(view).cloned());
+    let (Some(session), Some(ui), Some(panel)) = (session, ui.clone(), panel) else {
+        refuse(view, &weak, &notify, ui.as_ref(), cx);
+        return;
+    };
+    let bounds = Bounds::centered(None, plugin_window_size(width, height), cx);
+    let id = view.clone();
+    cx.default_global::<PluginWindows>()
+        .opening
+        .push(view.clone());
+    show_panel(
+        view,
+        panel,
+        session,
+        bounds,
+        false,
+        cx,
+        move |opened, cx| {
+            cx.default_global::<PluginWindows>()
+                .opening
+                .retain(|v| v != &id);
+            if opened.is_none() {
+                refuse(&id, &weak, &notify, Some(&ui), cx);
+            }
+        },
+    );
+}
+
+/// A window that will not open: the plugin is told `Closed` and the view is
+/// closed (when the plugin UI is there to close it).
+fn refuse(
+    view: &ViewId,
+    session: &WeakEntity<WorkspaceSession>,
+    notify: &crate::plugins::previews::Notify,
+    ui: Option<&Entity<crate::plugins::ui::PluginUi>>,
+    cx: &mut App,
+) {
+    deliver(view, ViewEvent::Closed, session, notify, cx);
+    if let Some(ui) = ui {
+        ui.update(cx, |ui, cx| ui.close(view, cx));
+    }
+}
+
+/// What [`pop_out`] found.
+pub enum PopOut {
+    /// The view already had a window; it is in front now.
+    Existing(WindowHandle<PluginWindow>),
+    /// The window is opening; `done` runs when it exists.
+    Opening,
+    /// There is no such panel.
+    Nothing,
+}
+
+/// Puts `panel` (the view's) in a new window at `bounds` with the window
+/// chrome (traffic lights on macOS); `done` gets the handle, or `None` when
+/// the window could not open. `popped` tells the plugin `PoppedOut`.
+fn show_panel(
+    view: &ViewId,
+    panel: Entity<PluginPanel>,
+    session: &Entity<WorkspaceSession>,
+    bounds: Bounds<gpui::Pixels>,
+    popped: bool,
+    cx: &mut App,
+    done: impl FnOnce(Option<WindowHandle<PluginWindow>>, &mut App) + 'static,
+) {
     let workspace: SharedString = session.read(cx).state().name.to_string().into();
     panel.update(cx, |p, cx| {
         p.set_window_chrome(
@@ -244,15 +375,7 @@ pub fn pop_out(
             cx,
         )
     });
-    let bounds = Bounds::centered(
-        None,
-        size(
-            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH,
-            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT,
-        ),
-        cx,
-    );
-    let (id, shown, weak) = (view.clone(), panel.clone(), session.downgrade());
+    let (id, shown, weak) = (view.clone(), panel, session.downgrade());
     let notify = crate::session::session_notifier(weak.clone());
     let first = notify.clone();
     let view = view.clone();
@@ -270,25 +393,13 @@ pub fn pop_out(
         move |opened, cx| {
             let Some(handle) = opened else {
                 crate::log::warn("plugin window could not open");
-                panel.update(cx, |p, cx| p.set_window_chrome(None, cx));
                 done(None, cx);
                 return;
             };
-            plugin_window_opened(&view, &session, &first, handle, cx);
+            plugin_window_opened(&view, &session, &first, handle, popped, cx);
             done(Some(handle), cx);
         },
     );
-    PopOut::Opening
-}
-
-/// What [`pop_out`] found.
-pub enum PopOut {
-    /// The view already had a window; it is in front now.
-    Existing(WindowHandle<PluginWindow>),
-    /// The window is opening; `done` runs when it exists.
-    Opening,
-    /// There is no such panel.
-    Nothing,
 }
 
 fn plugin_window_opened(
@@ -296,6 +407,7 @@ fn plugin_window_opened(
     session: &WeakEntity<WorkspaceSession>,
     first: &crate::plugins::previews::Notify,
     handle: WindowHandle<PluginWindow>,
+    popped: bool,
     cx: &mut App,
 ) {
     cx.default_global::<PluginWindows>()
@@ -327,5 +439,7 @@ fn plugin_window_opened(
         })
         .detach();
     }
-    deliver(view, ViewEvent::PoppedOut, session, first, cx);
+    if popped {
+        deliver(view, ViewEvent::PoppedOut, session, first, cx);
+    }
 }

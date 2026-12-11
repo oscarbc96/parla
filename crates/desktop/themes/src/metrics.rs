@@ -269,6 +269,21 @@ pub const LAYOUT_TIMELINE_MIN: Pixels = px(320.0);
 /// Token `layout.context-pane-min`.
 pub const LAYOUT_CONTEXT_PANE_MIN: Pixels = px(280.0);
 
+/// Token `layout.pane-default`.
+pub const LAYOUT_PANE_DEFAULT: Pixels = px(220.0);
+
+/// Token `layout.pane-main-min`.
+pub const LAYOUT_PANE_MAIN_MIN: Pixels = px(280.0);
+
+/// Token `layout.pane-min`.
+pub const LAYOUT_PANE_MIN: Pixels = px(200.0);
+
+/// Token `layout.pane-max`.
+pub const LAYOUT_PANE_MAX: Pixels = px(480.0);
+
+/// Token `layout.pane-stack`.
+pub const LAYOUT_PANE_STACK: Pixels = px(720.0);
+
 /// Token `layout.avatar-lg`.
 pub const LAYOUT_AVATAR_LG: Pixels = px(72.0);
 
@@ -488,6 +503,12 @@ pub const LAYOUT_WINDOW_POPOUT_HEIGHT: Pixels = px(700.0);
 
 /// Token `layout.window-popout-width`.
 pub const LAYOUT_WINDOW_POPOUT_WIDTH: Pixels = px(900.0);
+
+/// Token `layout.window-plugin-width`.
+pub const LAYOUT_WINDOW_PLUGIN_WIDTH: Pixels = px(1200.0);
+
+/// Token `layout.window-plugin-height`.
+pub const LAYOUT_WINDOW_PLUGIN_HEIGHT: Pixels = px(800.0);
 
 /// Token `layout.window-about-width`.
 pub const LAYOUT_WINDOW_ABOUT_WIDTH: Pixels = px(560.0);

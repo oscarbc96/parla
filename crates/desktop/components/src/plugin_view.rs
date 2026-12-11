@@ -19,22 +19,25 @@ use std::sync::Arc;
 
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffLineKind,
-    EmptyBlock, FieldValue, IconBlock, ImageBlock, ListBlock, Node, NodeId, NodeKind, Picker,
-    ProgressBlock, SelectInput, Span, StatBlock, TableBlock, TextInput as TextField, ToggleInput,
-    Tone, TreeEntry, ViewEvent, ViewTree,
+    DiffNote, EmptyBlock, FieldValue, IconBlock, ImageBlock, ListBlock, Node, NodeId, NodeKind,
+    Picker, ProgressBlock, SelectInput, Span, SplitBlock, StatBlock, TableBlock,
+    TextInput as TextField, ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
-    InteractiveText, IntoElement, Role, SharedString, Stateful, StyledText, Subscription,
-    UnderlineStyle, Window, div, prelude::*, px, relative,
+    AnyElement, App, AppContext as _, Div, ElementId, Entity, FontStyle, FontWeight,
+    HighlightStyle, Hsla, InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful,
+    StyledText, Subscription, UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
 
 use crate::controls::{self, ButtonKind, on_activate_app};
+use crate::diff_rows::{DiffCell, DiffRow, split_rows, unified_rows};
 use crate::icon::{Icon, IconName};
+use crate::resize_handle::ResizeHandle;
 use crate::rich_text::OpenUrl;
 use crate::settings_controls;
 use crate::text_input::{TextInput, TextInputEvent};
+use crate::tree_filter::{clamp_pane, entry_path, visible_entries};
 
 /// Receives what the user did in a drawn tree.
 pub type OnViewEvent = Rc<dyn Fn(ViewEvent, &mut Window, &mut App)>;
@@ -92,6 +95,12 @@ struct InputSlot {
     _sub: Subscription,
 }
 
+/// The filter field of a `tree` node.
+struct FilterSlot {
+    input: Entity<TextInput>,
+    _sub: Subscription,
+}
+
 #[derive(Default)]
 struct UiState {
     /// Selected tab of each `tabs` node, by node id.
@@ -102,6 +111,16 @@ struct UiState {
     /// The `select` whose list is open.
     open_select: Option<NodeId>,
     inputs: HashMap<NodeId, InputSlot>,
+    /// The host-side filter field of each `tree` node.
+    tree_filter: HashMap<NodeId, FilterSlot>,
+    /// Folders the user collapsed in each `tree` node, by label path (see
+    /// `tree_filter::entry_path`). Shared, so a frame borrows it for free.
+    tree_collapsed: HashMap<NodeId, Rc<HashSet<String>>>,
+    /// The width the user gave the side pane of each `split` node.
+    pane_width: HashMap<NodeId, Pixels>,
+    /// The width each `split` node was laid out in, by node index: a split
+    /// stacks when its own container is narrow, not only the window.
+    split_width: HashMap<usize, Pixels>,
     on_change: Option<OnUiChange>,
     on_event: Option<OnViewEvent>,
     open_url: Option<OpenUrl>,
@@ -148,7 +167,13 @@ impl ViewUi {
     /// Entries kept (for tests: the state stays bounded by the tree).
     pub fn len(&self) -> usize {
         let s = self.0.borrow();
-        s.tabs.len() + s.values.len() + s.inputs.len()
+        s.tabs.len()
+            + s.values.len()
+            + s.inputs.len()
+            + s.tree_filter.len()
+            + s.tree_collapsed.len()
+            + s.pane_width.len()
+            + s.split_width.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -165,6 +190,10 @@ impl ViewUi {
         s.tabs.retain(|k, _| ids.contains(k.as_str()));
         s.values.retain(|k, _| ids.contains(k.as_str()));
         s.inputs.retain(|k, _| ids.contains(k.as_str()));
+        s.tree_filter.retain(|k, _| ids.contains(k.as_str()));
+        s.tree_collapsed.retain(|k, _| ids.contains(k.as_str()));
+        s.pane_width.retain(|k, _| ids.contains(k.as_str()));
+        s.split_width.retain(|k, _| *k < tree.nodes.len());
         if s.open_select
             .as_ref()
             .is_some_and(|k| !ids.contains(k.as_str()))
@@ -262,6 +291,84 @@ impl ViewUi {
             },
         );
         input
+    }
+
+    /// The filter field of the tree `node`, made on first use. Typing in it
+    /// draws the view again; the plugin is not told.
+    fn filter_input(
+        &self,
+        node: &str,
+        placeholder: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<TextInput> {
+        if let Some(slot) = self.0.borrow().tree_filter.get(node) {
+            return slot.input.clone();
+        }
+        let input = cx.new(|cx| {
+            let mut i = TextInput::new(cx);
+            i.set_single_line(true);
+            i.set_placeholder_str(placeholder);
+            i
+        });
+        let (ui, handle) = (Rc::downgrade(&self.0), window.window_handle());
+        let sub = cx.subscribe(&input, move |_, _: &TextInputEvent, cx| {
+            let Some(ui) = ui.upgrade().map(ViewUi) else {
+                return;
+            };
+            handle
+                .update(cx, |_, window, cx| ui.changed(window, cx))
+                .ok();
+        });
+        self.0.borrow_mut().tree_filter.insert(
+            node.to_string(),
+            FilterSlot {
+                input: input.clone(),
+                _sub: sub,
+            },
+        );
+        input
+    }
+
+    /// The folders of the tree `node` the user collapsed.
+    fn collapsed(&self, node: &str) -> Rc<HashSet<String>> {
+        self.0
+            .borrow()
+            .tree_collapsed
+            .get(node)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn toggle_collapsed(&self, node: &str, path: String) {
+        let mut s = self.0.borrow_mut();
+        let set = Rc::make_mut(s.tree_collapsed.entry(node.to_string()).or_default());
+        if !set.remove(&path) {
+            set.insert(path);
+        }
+    }
+
+    /// The width of the side pane of the split `node`.
+    fn pane_width(&self, node: &str) -> Pixels {
+        let w = self.0.borrow().pane_width.get(node).copied();
+        clamp_pane(w.unwrap_or(metrics::LAYOUT_PANE_DEFAULT))
+    }
+
+    /// Notes the width the split at `ix` was laid out in; true when that
+    /// changes whether it stacks.
+    fn record_split_width(&self, ix: usize, width: Pixels) -> bool {
+        let mut s = self.0.borrow_mut();
+        let was = s.split_width.insert(ix, width);
+        was.is_some_and(|w| {
+            (w < metrics::LAYOUT_PANE_STACK) != (width < metrics::LAYOUT_PANE_STACK)
+        })
+    }
+
+    fn set_pane_width(&self, node: &str, width: Pixels) {
+        self.0
+            .borrow_mut()
+            .pane_width
+            .insert(node.to_string(), clamp_pane(width));
     }
 
     fn input_text(&self, node: &str, cx: &App) -> Option<String> {
@@ -506,26 +613,8 @@ impl Renderer<'_> {
             NodeKind::Tabs(labels) => {
                 block(self.tabs(depth, id?, labels, form, window, cx)).into_any_element()
             }
-            NodeKind::Split => {
-                let mut kids = self
-                    .children_of(ix, depth, Place::Column, form, window, cx)
-                    .into_iter();
-                block(div())
-                    .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap(metrics::SPACE_5)
-                    .children(kids.next().map(|main| {
-                        div()
-                            .flex_1()
-                            .min_w(metrics::LAYOUT_CONTEXT_PANE_MIN)
-                            .child(main)
-                    }))
-                    .children(
-                        kids.next()
-                            .map(|side| div().flex_none().w(metrics::LAYOUT_FIELD_MD).child(side)),
-                    )
-                    .into_any_element()
+            NodeKind::Split(split) => {
+                block(self.split(ix, id, split, depth, form, window, cx)).into_any_element()
             }
             NodeKind::Heading(text) => self
                 .inline(place)
@@ -549,13 +638,15 @@ impl Renderer<'_> {
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
             NodeKind::Code(code) => block(self.code(ix, code)).into_any_element(),
-            NodeKind::Diff(diff) => block(self.diff(diff)).into_any_element(),
+            NodeKind::Diff(diff) => block(self.diff(ix, id, diff)).into_any_element(),
             NodeKind::Table(table) => block(self.table(ix, id, table)).into_any_element(),
             NodeKind::List(list) => {
                 let rows = self.children_of(ix, depth, Place::Column, form, window, cx);
                 block(self.list(ix, id, list, rows)).into_any_element()
             }
-            NodeKind::Tree(entries) => block(self.file_tree(ix, id, entries)).into_any_element(),
+            NodeKind::Tree(tree) => {
+                block(self.file_tree(ix, id, tree, window, cx)).into_any_element()
+            }
             NodeKind::Stat(stat) => self.stat(stat).into_any_element(),
             NodeKind::Progress(p) => block(self.progress(ix, p)).into_any_element(),
             NodeKind::Badge(b) => self.badge(b).into_any_element(),
@@ -674,20 +765,21 @@ impl Renderer<'_> {
             .position(|n| n.id.as_ref() == Some(id))
             .unwrap_or(0);
         let selected = self.ui.selected_tab(id).min(labels.len().saturating_sub(1));
+        let tab_id = SharedString::from(format!("pv-tab-{ix}"));
         let mut strip = div()
             .id(("pv-tabs", ix))
             .role(Role::TabList)
             .flex()
+            .flex_1()
+            .min_w_0()
             .flex_wrap()
-            .gap(metrics::SPACE_6)
-            .border_b_1()
-            .border_color(self.tokens.border_subtle);
+            .gap(metrics::SPACE_6);
         for (i, label) in labels.iter().enumerate() {
             let on = i == selected;
             let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
             let sel = format!("pv-{id}-tab-{i}");
             let tab = div()
-                .id(("pv-tab", ix * 64 + i))
+                .id((tab_id.clone(), i))
                 .debug_selector(move || sel.clone())
                 .flex()
                 .items_center()
@@ -730,15 +822,29 @@ impl Renderer<'_> {
                 );
             }));
         }
-        // Only the selected body is built: child i is the body of tab i.
+        // Only the selected body is built: child i is the body of tab i. A
+        // child past the labels is a control drawn at the right end of the
+        // tab row; it is not a body.
         let body = self.kids[ix]
             .get(selected)
+            .filter(|_| selected < labels.len())
             .and_then(|&k| self.node(k, depth + 1, Place::Column, form, window, cx));
+        let trailing = self.kids[ix]
+            .get(labels.len())
+            .and_then(|&k| self.node(k, depth + 1, Place::Row, form, window, cx));
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .border_b_1()
+            .border_color(self.tokens.border_subtle)
+            .child(strip)
+            .children(trailing.map(|t| div().flex_none().child(t)));
         div()
             .flex()
             .flex_col()
             .gap(metrics::SPACE_5)
-            .child(strip)
+            .child(row)
             .children(body)
     }
 
@@ -876,9 +982,17 @@ impl Renderer<'_> {
             )
     }
 
-    /// A unified diff; a `split` one is drawn the same way in this version.
-    fn diff(&self, diff: &DiffBlock) -> Div {
-        let status = self.theme.status();
+    /// A diff: an optional file head (path and Viewed box), then the hunks
+    /// as unified rows or, with `split`, as an old and a new column.
+    fn diff(&self, ix: usize, id: Option<&NodeId>, diff: &DiffBlock) -> Div {
+        let name = id.map_or_else(|| format!("pv-diff{ix}"), |id| format!("pv-{id}"));
+        let viewed = match (id, diff.viewed) {
+            (Some(id), Some(v)) => matches!(
+                self.ui.value(id, &FieldValue::Toggle(v)),
+                FieldValue::Toggle(true)
+            ),
+            _ => false,
+        };
         let mut frame = div()
             .debug_selector(|| "pv-diff".into())
             .flex()
@@ -888,92 +1002,278 @@ impl Renderer<'_> {
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.surface_background)
-            .font_family(self.code_font.clone())
             .text_size(metrics::FONT_SIZE_2XS)
             .text_color(self.colors.text);
-        let number = |n: Option<u32>| {
-            div()
-                .flex_none()
-                .w(metrics::SPACE_9)
-                .pr(metrics::SPACE_3)
-                .text_right()
-                .text_color(self.tokens.text_subtle)
-                .children(n.map(|n| n.to_string()))
-        };
+        if let Some(title) = &diff.title {
+            frame = frame.child(self.diff_head(ix, id, title, diff.viewed.map(|_| viewed), &name));
+        }
+        if viewed {
+            return frame;
+        }
+        let hunks_sel = format!("{name}-hunks");
+        let mut body = div()
+            .debug_selector(move || hunks_sel.clone())
+            .flex()
+            .flex_col();
+        let mut first_line = true;
+        // Unified rows show an old and a new number; each split column one.
+        let gutters = if diff.split { 1 } else { 2 };
         for hunk in &diff.hunks {
-            let (soft, text) = self.tone_soft(Tone::Info);
-            frame = frame.child(
-                div()
-                    .flex()
-                    .bg(soft)
-                    .text_color(text)
-                    .py(metrics::SPACE_1)
-                    .child(number(None))
-                    .child(div().flex_none().w(metrics::SPACE_6))
-                    .child(
-                        div()
-                            .flex_none()
-                            .whitespace_nowrap()
-                            .child(SharedString::from(hunk.header.clone())),
-                    ),
-            );
-            let (mut old, mut new) = match hunk_start(&hunk.header) {
-                Some((o, n)) => (Some(o), Some(n)),
-                None => (None, None),
+            let rows = if diff.split {
+                split_rows(hunk)
+            } else {
+                unified_rows(hunk)
             };
-            for line in &hunk.lines {
-                let (shown, mark, ground, mark_color) = match line.kind {
-                    DiffLineKind::Context => {
-                        let shown = new;
-                        old = old.map(|n| n + 1);
-                        new = new.map(|n| n + 1);
-                        (shown, " ", None, self.tokens.text_subtle)
+            for row in rows {
+                body = body.child(match row {
+                    DiffRow::Hunk(header) => self.diff_hunk_row(&header, gutters),
+                    DiffRow::Hidden(count) => self.diff_hidden_row(count, gutters),
+                    DiffRow::Note(note) => self.diff_note(note),
+                    DiffRow::Line { old, new } if diff.split => {
+                        let marks = first_line.then(|| name.clone());
+                        first_line = false;
+                        self.diff_split_row(old, new, marks)
                     }
-                    DiffLineKind::Added => {
-                        let shown = new;
-                        new = new.map(|n| n + 1);
-                        (shown, "+", Some(self.tokens.success_soft), status.success)
-                    }
-                    DiffLineKind::Removed => {
-                        let shown = old;
-                        old = old.map(|n| n + 1);
-                        (
-                            shown,
-                            "\u{2212}",
-                            Some(self.tokens.danger_soft),
-                            status.error,
-                        )
-                    }
-                };
-                let text = if line.text.is_empty() {
-                    " "
-                } else {
-                    &line.text
-                };
-                frame = frame.child(
-                    div()
-                        .flex()
-                        .when_some(ground, |d, g| d.bg(g))
-                        .child(number(shown))
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(metrics::SPACE_6)
-                                .text_center()
-                                .text_color(mark_color)
-                                .child(mark),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .whitespace_nowrap()
-                                .pr(metrics::SPACE_4)
-                                .child(SharedString::from(text.to_string())),
-                        ),
-                );
+                    DiffRow::Line { old, new } => self.diff_unified_row(old, new),
+                });
             }
         }
-        frame
+        if diff.split {
+            let sel = format!("{name}-split");
+            body = body.debug_selector(move || sel.clone());
+        }
+        frame.child(body)
+    }
+
+    /// The per-file head: the path in the code font, a Viewed box on the right.
+    fn diff_head(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        title: &str,
+        viewed: Option<bool>,
+        name: &str,
+    ) -> Div {
+        let head_sel = format!("{name}-head");
+        let mut head = div()
+            .debug_selector(move || head_sel.clone())
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(metrics::SPACE_4)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_3)
+            .bg(self.tokens.bg_sunken)
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .font_family(self.code_font.clone())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .child(SharedString::from(title.to_string())),
+            );
+        if let (Some(on), Some(id)) = (viewed, id) {
+            let label = SharedString::from(t!(self.l, "plugin-diff-viewed").into_owned());
+            let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
+            let tree = FieldValue::Toggle(on);
+            let flip = move |window: &mut Window, cx: &mut App| {
+                ui.set_value(&node, tree.clone(), FieldValue::Toggle(!on));
+                ui.changed(window, cx);
+                on_event(
+                    ViewEvent::Change {
+                        node: node.clone(),
+                        value: FieldValue::Toggle(!on),
+                    },
+                    window,
+                    cx,
+                );
+            };
+            let sel = format!("{name}-viewed");
+            let toggled = if on {
+                gpui::accesskit::Toggled::True
+            } else {
+                gpui::accesskit::Toggled::False
+            };
+            let control = div()
+                .id(("pv-diff-viewed", ix))
+                .debug_selector(move || sel.clone())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(self.colors.text_muted)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(controls::focus_style(&self.colors))
+                .role(Role::CheckBox)
+                .aria_label(label.clone())
+                .aria_toggled(toggled)
+                .child(controls::check_box_small(
+                    on,
+                    &self.colors,
+                    self.tokens.border_control,
+                ))
+                .child(label);
+            head = head.child(on_activate_app(control, flip));
+        }
+        head
+    }
+
+    fn diff_number(&self, n: Option<u32>) -> Div {
+        div()
+            .flex_none()
+            .w(metrics::SPACE_9)
+            .pr(metrics::SPACE_3)
+            .text_right()
+            .text_color(self.tokens.text_subtle)
+            .children(n.map(|n| n.to_string()))
+    }
+
+    fn diff_hunk_row(&self, header: &str, gutters: usize) -> Div {
+        let (soft, text) = self.tone_soft(Tone::Info);
+        div()
+            .flex()
+            .font_family(self.code_font.clone())
+            .bg(soft)
+            .text_color(text)
+            .py(metrics::SPACE_1)
+            .children((0..gutters).map(|_| self.diff_number(None)))
+            .child(div().flex_none().w(metrics::SPACE_6))
+            .child(
+                div()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .child(SharedString::from(header.to_string())),
+            )
+    }
+
+    fn diff_hidden_row(&self, count: u32, gutters: usize) -> Div {
+        div()
+            .flex()
+            .bg(self.tokens.bg_sunken)
+            .text_color(self.colors.text_muted)
+            .py(metrics::SPACE_1)
+            .children((0..gutters).map(|_| self.diff_number(None)))
+            .child(div().flex_none().w(metrics::SPACE_6))
+            .child(SharedString::from(
+                t!(self.l, "plugin-diff-hidden-lines", count = count).into_owned(),
+            ))
+    }
+
+    /// One side of a line: number, mark and text on the kind's soft ground.
+    fn diff_cell(&self, cell: Option<DiffCell<'_>>) -> Div {
+        let numbers = [cell.and_then(|c| c.number)];
+        self.diff_cell_numbered(cell, &numbers)
+    }
+
+    /// [`Self::diff_cell`] with its own number gutters (unified rows: old
+    /// and new).
+    fn diff_cell_numbered(&self, cell: Option<DiffCell<'_>>, numbers: &[Option<u32>]) -> Div {
+        let status = self.theme.status();
+        let Some(cell) = cell else {
+            return div().flex().flex_1().min_w_0();
+        };
+        let (mark, ground, mark_color) = match cell.kind {
+            DiffLineKind::Context => (" ", None, self.tokens.text_subtle),
+            DiffLineKind::Added => ("+", Some(self.tokens.success_soft), status.success),
+            DiffLineKind::Removed => ("\u{2212}", Some(self.tokens.danger_soft), status.error),
+        };
+        let text = if cell.text.is_empty() { " " } else { cell.text };
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .font_family(self.code_font.clone())
+            .when_some(ground, |d, g| d.bg(g))
+            .children(numbers.iter().map(|n| self.diff_number(*n)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(metrics::SPACE_6)
+                    .text_center()
+                    .text_color(mark_color)
+                    .child(mark),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .pr(metrics::SPACE_4)
+                    .child(SharedString::from(text.to_string())),
+            )
+    }
+
+    fn diff_unified_row(&self, old: Option<DiffCell<'_>>, new: Option<DiffCell<'_>>) -> Div {
+        let numbers = [old.and_then(|c| c.number), new.and_then(|c| c.number)];
+        div()
+            .flex()
+            .child(self.diff_cell_numbered(old.or(new), &numbers))
+    }
+
+    /// An old and a new column. `marks` names the column selectors (the
+    /// first line row carries them, so a test can measure the columns).
+    fn diff_split_row(
+        &self,
+        old: Option<DiffCell<'_>>,
+        new: Option<DiffCell<'_>>,
+        marks: Option<String>,
+    ) -> Div {
+        let (mut left, mut right) = (self.diff_cell(old), self.diff_cell(new));
+        if let Some(name) = marks {
+            let (a, b) = (format!("{name}-split-old"), format!("{name}-split-new"));
+            left = left.debug_selector(move || a.clone());
+            right = right.debug_selector(move || b.clone());
+        }
+        div().flex().child(left).child(right)
+    }
+
+    /// A review note: a card on the sunken ground, in the UI font.
+    fn diff_note(&self, note: &DiffNote) -> Div {
+        div()
+            .flex()
+            .items_start()
+            .gap(metrics::SPACE_4)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
+            .bg(self.tokens.bg_sunken)
+            .text_size(metrics::FONT_SIZE_SM)
+            .child(crate::message_row::avatar_sized(
+                &note.author,
+                &self.theme,
+                metrics::LAYOUT_AVATAR_2XS,
+                None,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(metrics::SPACE_3)
+                            .child(
+                                div()
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(SharedString::from(note.author.clone())),
+                            )
+                            .child(
+                                div()
+                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_color(self.colors.text_muted)
+                                    .child(SharedString::from(note.when.clone())),
+                            ),
+                    )
+                    .child(SharedString::from(note.body.clone())),
+            )
     }
 
     /// A "load more" row for a table or list that asked for one.
@@ -997,11 +1297,11 @@ impl Renderer<'_> {
     }
 
     /// A row of a selectable table or list: a tab stop that sends `Select`.
-    fn selectable(&self, key: usize, id: &NodeId, index: usize, row: Div) -> Stateful<Div> {
+    fn selectable(&self, key: ElementId, id: &NodeId, index: usize, row: Div) -> Stateful<Div> {
         let hover = self.colors.element_hover;
         let sel = format!("pv-{id}-row-{index}");
         on_activate_app(
-            row.id(("pv-row", key))
+            row.id(key)
                 .debug_selector(move || sel.clone())
                 .cursor_pointer()
                 .tab_stop(true)
@@ -1048,13 +1348,15 @@ impl Renderer<'_> {
                     .children(table.columns.iter().map(|c| cell(c))),
             );
         }
+        // One name per node and the row as its index: ids cannot collide.
+        let rows_id = SharedString::from(format!("pv-row-{ix}"));
         for (i, cells) in table.rows.iter().enumerate() {
             let row = line()
                 .border_t_1()
                 .border_color(self.tokens.border_subtle)
                 .children(cells.iter().map(|c| cell(c)));
             frame = match id.filter(|_| table.selectable) {
-                Some(id) => frame.child(self.selectable(ix * 4096 + i, id, i, row)),
+                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, row)),
                 None => frame.child(row),
             };
         }
@@ -1074,6 +1376,7 @@ impl Renderer<'_> {
 
     fn list(&self, ix: usize, id: Option<&NodeId>, list: &ListBlock, rows: Vec<AnyElement>) -> Div {
         let mut frame = div().flex().flex_col();
+        let rows_id = SharedString::from(format!("pv-row-{ix}"));
         for (i, row) in rows.into_iter().enumerate() {
             let line = div()
                 .py(metrics::SPACE_3)
@@ -1082,7 +1385,7 @@ impl Renderer<'_> {
                 })
                 .child(row);
             frame = match id.filter(|_| list.selectable) {
-                Some(id) => frame.child(self.selectable(ix * 4096 + i, id, i, line)),
+                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, line)),
                 None => frame.child(line),
             };
         }
@@ -1095,9 +1398,126 @@ impl Renderer<'_> {
         frame
     }
 
-    /// A file list: one row per entry, indented by its depth. An expandable
-    /// entry that is closed sends `Expand` when activated.
-    fn file_tree(&self, ix: usize, id: Option<&NodeId>, entries: &[TreeEntry]) -> Div {
+    /// Main and side pane. The side pane sits at the end unless `side_start`,
+    /// holds the width the user dragged it to when `resizable`, and stacks
+    /// with the main pane (above it when `side_start`, under it otherwise)
+    /// when the split is narrower than `LAYOUT_PANE_STACK`.
+    #[allow(clippy::too_many_arguments)]
+    fn split(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        split: &SplitBlock,
+        depth: usize,
+        form: Option<&NodeId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let mut kids = self
+            .children_of(ix, depth, Place::Column, form, window, cx)
+            .into_iter();
+        let (main, side) = (kids.next(), kids.next());
+        // The split's own width (measured last frame), the window's before.
+        let own = self.ui.0.borrow().split_width.get(&ix).copied();
+        let stacked = own.unwrap_or(window.viewport_size().width) < metrics::LAYOUT_PANE_STACK;
+        let resize = id.filter(|_| split.resizable && !stacked);
+        let main = main.map(|m| {
+            div()
+                .when(stacked, |d| d.w_full())
+                .when(!stacked, |d| {
+                    d.flex_1().min_w(metrics::LAYOUT_PANE_MAIN_MIN)
+                })
+                .child(m)
+        });
+        let width = resize.map_or(metrics::LAYOUT_PANE_DEFAULT, |id| self.ui.pane_width(id));
+        let side = side.map(|s| {
+            div()
+                .when(stacked, |d| d.w_full())
+                .when(!stacked, |d| d.flex_none().w(width))
+                .child(s)
+        });
+        let handle = resize
+            .filter(|_| main.is_some() && side.is_some())
+            .map(|id| {
+                let (ui, node, start) = (self.ui.clone(), id.clone(), split.side_start);
+                let reset = (ui.clone(), node.clone());
+                ResizeHandle::new(
+                    format!("pv-{id}"),
+                    t!(self.l, "plugin-pane-resize").into_owned(),
+                    move |delta, window, cx| {
+                        let now = ui.pane_width(&node);
+                        ui.set_pane_width(&node, if start { now + delta } else { now - delta });
+                        ui.changed(window, cx);
+                    },
+                )
+                .value(width, metrics::LAYOUT_PANE_MIN, metrics::LAYOUT_PANE_MAX)
+                .on_reset(move |window, cx| {
+                    reset
+                        .0
+                        .set_pane_width(&reset.1, metrics::LAYOUT_PANE_DEFAULT);
+                    reset.0.changed(window, cx);
+                })
+            });
+        // Measures the container: the stacked layout follows its width.
+        let ui = self.ui.clone();
+        let measure = gpui::canvas(
+            move |bounds, window, cx| {
+                if ui.record_split_width(ix, bounds.size.width) {
+                    let ui = ui.clone();
+                    window.on_next_frame(move |window, cx| ui.changed(window, cx));
+                }
+                let _ = cx;
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        let frame = div().relative().flex().gap(metrics::SPACE_5).child(measure);
+        if stacked {
+            let frame = frame.flex_col();
+            return if split.side_start {
+                frame.children(side).children(main)
+            } else {
+                frame.children(main).children(side)
+            };
+        }
+        let frame = if resize.is_some() {
+            frame.items_stretch()
+        } else {
+            frame.flex_wrap().items_start()
+        };
+        if split.side_start {
+            frame.children(side).children(handle).children(main)
+        } else {
+            frame.children(main).children(handle).children(side)
+        }
+    }
+
+    /// A file list: one row per entry, indented by its depth. A folder
+    /// collapses on the host's side; one that is `expandable` and not yet
+    /// `expanded` sends `Expand`. A file sends `Select`, a check box `Check`.
+    /// `filter` shows a field that narrows the rows to matching files.
+    fn file_tree(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        tree: &TreeBlock,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let entries = &tree.entries;
+        let field = id
+            .zip(tree.filter.as_deref())
+            .map(|(id, placeholder)| (id, self.ui.filter_input(id, placeholder, window, cx)));
+        let filter = field
+            .as_ref()
+            .map(|(_, input)| input.read(cx).text().to_string())
+            .unwrap_or_default();
+        let collapsed = id.map(|id| self.ui.collapsed(id)).unwrap_or_default();
+        let placeholder = tree.filter.as_deref().unwrap_or_default();
+        let filtering = !filter.trim().is_empty();
         let mut frame = div()
             .flex()
             .flex_col()
@@ -1107,18 +1527,54 @@ impl Renderer<'_> {
             .border_color(self.colors.border)
             .font_family(self.code_font.clone())
             .text_size(metrics::FONT_SIZE_XS);
-        for (i, entry) in entries.iter().enumerate() {
+        if let Some((id, input)) = field {
+            frame = frame.child(self.tree_filter_field(
+                ix,
+                id,
+                &input,
+                placeholder,
+                filtering,
+                window,
+                cx,
+            ));
+        }
+        let entry_id = SharedString::from(format!("pv-entry-{ix}"));
+        let check_id = SharedString::from(format!("pv-tree-check-{ix}"));
+        for i in visible_entries(entries, &filter, &collapsed) {
+            let i = i as usize;
+            let Some(entry) = entries.get(i) else {
+                continue;
+            };
+            let folder = entry.expandable;
+            let path = if folder {
+                entry_path(entries, i)
+            } else {
+                String::new()
+            };
+            let closed = folder && !filtering && collapsed.contains(&path);
             let indent = metrics::SPACE_6 * f32::from(entry.depth.min(16));
-            let row = div()
+            let hover = self.colors.element_hover;
+            let main = div()
                 .flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                .h(metrics::LAYOUT_ROW_COMPACT)
                 .pl(metrics::SPACE_4 + indent)
-                .pr(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_SM)
+                .when(folder, |d| {
+                    d.child(
+                        Icon::new(if closed || (!entry.expanded && !filtering) {
+                            IconName::ChevRight
+                        } else {
+                            IconName::ChevDown
+                        })
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(self.colors.text_muted),
+                    )
+                })
                 .child(
-                    Icon::new(if entry.expandable {
+                    Icon::new(if folder {
                         IconName::Folder
                     } else {
                         IconName::File
@@ -1132,31 +1588,144 @@ impl Renderer<'_> {
                         .min_w_0()
                         .truncate()
                         .child(SharedString::from(entry.label.clone())),
-                );
-            frame = match id.filter(|_| entry.expandable && !entry.expanded) {
+                )
+                .children(entry.note.as_ref().map(|note| {
+                    div()
+                        .flex_none()
+                        .text_color(self.colors.text_muted)
+                        .child(SharedString::from(note.clone()))
+                }));
+            let main = match id {
                 Some(id) => {
-                    let hover = self.colors.element_hover;
                     let sel = format!("pv-{id}-entry-{i}");
-                    frame.child(on_activate_app(
-                        row.id(("pv-entry", ix * 4096 + i))
-                            .debug_selector(move || sel.clone())
-                            .cursor_pointer()
-                            .tab_stop(true)
-                            .focusable()
-                            .focus_visible(controls::focus_style(&self.colors))
-                            .hover(move |d| d.bg(hover))
-                            .role(Role::TreeItem)
-                            .aria_expanded(false),
-                        self.send(ViewEvent::Expand {
-                            node: id.clone(),
-                            index: i as u32,
-                        }),
-                    ))
+                    let main = main
+                        .id((entry_id.clone(), i))
+                        .debug_selector(move || sel.clone())
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(controls::focus_style(&self.colors))
+                        .hover(move |d| d.bg(hover))
+                        .role(Role::TreeItem);
+                    if folder {
+                        let (ui, on_event, node) =
+                            (self.ui.clone(), self.on_event.clone(), id.clone());
+                        let expand = !entry.expanded;
+                        on_activate_app(
+                            main.aria_expanded(!closed && !expand),
+                            move |window, cx| {
+                                if expand {
+                                    on_event(
+                                        ViewEvent::Expand {
+                                            node: node.clone(),
+                                            index: i as u32,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    ui.toggle_collapsed(&node, path.clone());
+                                    ui.changed(window, cx);
+                                }
+                            },
+                        )
+                        .into_any_element()
+                    } else {
+                        on_activate_app(
+                            main,
+                            self.send(ViewEvent::Select {
+                                node: id.clone(),
+                                index: i as u32,
+                            }),
+                        )
+                        .into_any_element()
+                    }
                 }
-                None => frame.child(row),
+                None => main.into_any_element(),
             };
+            let check = entry.checked.zip(id).map(|(on, id)| {
+                let sel = format!("pv-{id}-check-{i}");
+                let toggled = if on {
+                    gpui::accesskit::Toggled::True
+                } else {
+                    gpui::accesskit::Toggled::False
+                };
+                on_activate_app(
+                    controls::check_box(on, &self.colors, self.tokens.border_control)
+                        .id((check_id.clone(), i))
+                        .debug_selector(move || sel.clone())
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(controls::focus_style(&self.colors))
+                        .role(Role::CheckBox)
+                        .aria_label(SharedString::from(entry.label.clone()))
+                        .aria_toggled(toggled),
+                    self.send(ViewEvent::Check {
+                        node: id.clone(),
+                        index: i as u32,
+                        checked: !on,
+                    }),
+                )
+            });
+            frame = frame.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_4)
+                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .pr(metrics::SPACE_4)
+                    .rounded(metrics::RADIUS_SM)
+                    .when(entry.selected, |d| d.bg(self.colors.element_selected))
+                    .child(main)
+                    .children(check),
+            );
         }
         frame
+    }
+
+    /// The filter field of a tree, with a button that clears it while it
+    /// holds text.
+    #[allow(clippy::too_many_arguments)]
+    fn tree_filter_field(
+        &self,
+        ix: usize,
+        id: &NodeId,
+        input: &Entity<TextInput>,
+        placeholder: &str,
+        filtering: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let focus = gpui::Focusable::focus_handle(input.read(cx), cx);
+        let focused = focus.is_focused(window);
+        let label = SharedString::from(t!(self.l, "plugin-tree-filter-clear").into_owned());
+        let clear = filtering.then(|| {
+            let input = input.clone();
+            let sel = format!("pv-{id}-filter-clear");
+            controls::icon_button_sized(
+                ("pv-tree-clear", ix),
+                IconName::X,
+                label,
+                controls::IconButtonSize::Small,
+                &self.colors,
+                move |_, cx| input.update(cx, |i, cx| i.set_text("", cx)),
+            )
+            .debug_selector(move || sel.clone())
+            .rounded(metrics::RADIUS_SM)
+        });
+        div().pb(metrics::SPACE_2).child(
+            div()
+                .id(("pv-tree-filter", ix))
+                .track_focus(&focus.clone().tab_stop(true))
+                .role(Role::TextInput)
+                .aria_label(SharedString::from(placeholder.to_string()))
+                .child(
+                    controls::field_frame(focused, &self.colors, self.tokens.border_control)
+                        .child(input.clone())
+                        .children(clear),
+                ),
+        )
     }
 
     fn stat(&self, stat: &StatBlock) -> Div {
@@ -1967,7 +2536,7 @@ fn is_block(kind: &NodeKind) -> bool {
             | NodeKind::Card
             | NodeKind::Divider
             | NodeKind::Tabs(_)
-            | NodeKind::Split
+            | NodeKind::Split(_)
             | NodeKind::Code(_)
             | NodeKind::Diff(_)
             | NodeKind::Table(_)
@@ -2013,19 +2582,6 @@ pub(crate) fn skeleton(colors: &ThemeColors) -> Div {
         .child(bar(0.4))
 }
 
-/// The first old and new line numbers of a hunk header
-/// (`@@ -3,8 +3,8 @@ ...`), when it has the usual shape.
-fn hunk_start(header: &str) -> Option<(u32, u32)> {
-    let rest = header.strip_prefix("@@")?.trim_start();
-    let mut parts = rest.split_whitespace();
-    let first = |part: &str, sign: char| -> Option<u32> {
-        part.strip_prefix(sign)?.split(',').next()?.parse().ok()
-    };
-    let old = first(parts.next()?, '-')?;
-    let new = first(parts.next()?, '+')?;
-    Some((old, new))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2047,6 +2603,7 @@ mod tests {
                 node(Some(1), NodeKind::Spinner),
                 node(Some(0), NodeKind::Divider),
             ],
+            header: None,
         };
         assert_eq!(
             children(&tree),
@@ -2060,26 +2617,22 @@ mod tests {
         // The root names a parent.
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(Some(0), NodeKind::Column)],
+            header: None,
         }));
         // A second node without a parent.
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(None, NodeKind::Column), node(None, NodeKind::Row)],
+            header: None,
         }));
         // A parent that comes after its child, or is the node itself.
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(None, NodeKind::Column), node(Some(1), NodeKind::Row)],
+            header: None,
         }));
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(None, NodeKind::Column), node(Some(7), NodeKind::Row)],
+            header: None,
         }));
-    }
-
-    #[test]
-    fn hunk_headers_give_the_first_line_numbers() {
-        assert_eq!(hunk_start("@@ -3,8 +3,8 @@ \"themes\": ["), Some((3, 3)));
-        assert_eq!(hunk_start("@@ -76 +80,2 @@"), Some((76, 80)));
-        assert_eq!(hunk_start("not a header"), None);
-        assert_eq!(hunk_start("@@ +3 -3 @@"), None);
     }
 
     #[test]

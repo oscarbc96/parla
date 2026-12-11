@@ -24,7 +24,7 @@ pub const RENDER_DEADLINE: Duration = Duration::from_secs(5);
 /// Shortest time a rendered tree is cached, in seconds.
 pub const MIN_CACHE_SECONDS: u32 = 30;
 
-const INTERFACE: (&str, &str) = ("parla:client-plugin/renderer@0.1.0", "renderer");
+const INTERFACE: (&str, &str) = ("parla:client-plugin/renderer@0.2.0", "renderer");
 
 /// Why a `render` call failed. [`GuestError::Invalid`] and
 /// [`GuestError::Limit`] are also what a tree that breaks the view rules
@@ -108,7 +108,7 @@ mod tests {
             r#"id = "link-test"
 name = "Links"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 
 [[renderers]]
 id = "pull"

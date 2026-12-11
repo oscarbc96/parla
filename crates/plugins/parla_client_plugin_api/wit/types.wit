@@ -1,4 +1,4 @@
-package parla:client-plugin@0.1.0;
+package parla:client-plugin@0.2.0;
 
 /// Shared types. Every host function returns
 /// `result<T, error>`. Ids are opaque strings the host hands out; a plugin

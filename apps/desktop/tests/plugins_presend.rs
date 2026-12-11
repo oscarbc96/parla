@@ -27,7 +27,7 @@ const TODO_MANIFEST: &str = include_str!("../../../plugins/client/examples/todo-
 const ACTIONS_MANIFEST: &str = r#"id = "views-test"
 name = "Views"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 license = "MIT"
 activation = ["message_action:copy", "render:echo", "panel:main"]
 

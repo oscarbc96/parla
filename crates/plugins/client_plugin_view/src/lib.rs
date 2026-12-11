@@ -20,6 +20,10 @@ pub type NodeId = String;
 pub const MAX_NODES: usize = 2_000;
 /// At most this many measured bytes per tree (see `view.wit`, rule 8).
 pub const MAX_BYTES: usize = 262_144;
+/// At most this many header actions (see `view.wit`, rule 8).
+pub const MAX_HEADER_ACTIONS: usize = 6;
+/// At most this many header menu items (see `view.wit`, rule 8).
+pub const MAX_HEADER_MENU: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tone {
@@ -70,16 +74,35 @@ pub struct DiffLine {
     pub text: String,
 }
 
+/// A review note shown under a hunk line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffNote {
+    /// Index into the hunk's `lines`; the note is drawn after that line.
+    pub line: u32,
+    pub author: String,
+    pub body: String,
+    pub when: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffHunk {
     pub header: String,
     pub lines: Vec<DiffLine>,
+    pub notes: Vec<DiffNote>,
+    /// When above 0 the host draws an "N hidden lines" row before the hunk
+    /// (not expandable in API 0.2).
+    pub hidden_before: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffBlock {
     pub split: bool,
     pub hunks: Vec<DiffHunk>,
+    /// A per-file head with the path; `None` draws the hunks alone.
+    pub title: Option<String>,
+    /// `Some` adds a Viewed box to the head; its toggle sends
+    /// `Change { node, Toggle }` and the node needs an id.
+    pub viewed: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +126,59 @@ pub struct TreeEntry {
     pub depth: u16,
     pub expandable: bool,
     pub expanded: bool,
+    pub selected: bool,
+    /// `Some` draws a check box; a toggle sends `ViewEvent::Check`.
+    pub checked: Option<bool>,
+    /// A short trailing note such as "+12 -3".
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeBlock {
+    pub entries: Vec<TreeEntry>,
+    /// The filter field's placeholder; `Some` shows a host-side filter.
+    pub filter: Option<String>,
+}
+
+/// Which side the side pane sits on and whether the user can resize it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SplitBlock {
+    pub side_start: bool,
+    pub resizable: bool,
+}
+
+/// Header chrome a plugin adds to its panel or window.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeaderSpec {
+    pub badge: Option<BadgeBlock>,
+    pub subtitle: Vec<Span>,
+    /// At most [`MAX_HEADER_ACTIONS`].
+    pub actions: Vec<HeaderAction>,
+    /// At most [`MAX_HEADER_MENU`].
+    pub menu: Vec<MenuItem>,
+    /// When set, the host Pop out button sends `Click(this)`.
+    pub pop_out: Option<NodeId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeaderAction {
+    pub id: NodeId,
+    pub label: String,
+    pub icon: Option<String>,
+    pub look: ButtonLook,
+    pub disabled: bool,
+    pub icon_only: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuItem {
+    pub id: NodeId,
+    pub label: String,
+    pub icon: Option<String>,
+    pub danger: bool,
+    pub disabled: bool,
+    pub note: Option<String>,
+    pub separator_before: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,10 +285,11 @@ pub enum NodeKind {
     Card,
     Divider,
     Spacer,
-    /// Tab labels; child i is the body of tab i.
+    /// Tab labels; child i is the body of tab i, and one more last child
+    /// is drawn at the right end of the tab row.
     Tabs(Vec<String>),
     /// Main plus side: exactly two children.
-    Split,
+    Split(SplitBlock),
     // Text.
     Heading(String),
     Text(Vec<Span>),
@@ -223,7 +300,7 @@ pub enum NodeKind {
     // Data.
     Table(TableBlock),
     List(ListBlock),
-    Tree(Vec<TreeEntry>),
+    Tree(TreeBlock),
     Stat(StatBlock),
     Progress(ProgressBlock),
     Badge(BadgeBlock),
@@ -260,6 +337,7 @@ pub struct Node {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewTree {
     pub nodes: Vec<Node>,
+    pub header: Option<HeaderSpec>,
 }
 
 /// A picked conversation or person: the id with its workspace.
@@ -307,6 +385,12 @@ pub enum ViewEvent {
     Expand {
         node: NodeId,
         index: u32,
+    },
+    /// A tree entry's check box was toggled.
+    Check {
+        node: NodeId,
+        index: u32,
+        checked: bool,
     },
     /// A table or list with `load_more` reached its end.
     LoadMore(NodeId),

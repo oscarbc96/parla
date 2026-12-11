@@ -929,6 +929,20 @@ impl RootView {
                 }
                 cx.notify();
             }
+            PluginUiEvent::OpenWindow {
+                view,
+                width,
+                height,
+            } => {
+                let session = self.ready.as_ref().map(|r| r.session.clone());
+                crate::plugin_window::open_plugin_window(
+                    view,
+                    *width,
+                    *height,
+                    session.as_ref(),
+                    cx,
+                );
+            }
             PluginUiEvent::Changed(_) => cx.notify(),
             PluginUiEvent::Refresh(view) => {
                 let event = client_plugin_view::ViewEvent::Refresh;

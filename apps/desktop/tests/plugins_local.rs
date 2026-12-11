@@ -19,7 +19,7 @@ use tokio::runtime::Runtime;
 pub const LOCAL_MANIFEST: &str = r#"id = "standup-notes"
 name = "Standup notes"
 version = "0.3.1"
-api = "0.1"
+api = "0.2"
 license = "MIT"
 authors = ["Ada Example"]
 activation = ["command:standup_notes::open"]

@@ -2,7 +2,7 @@
 //! between Parla and its WebAssembly component plugins.
 
 /// Plugin API version as `(major, minor)`.
-pub const API_VERSION: (u16, u16) = (0, 1);
+pub const API_VERSION: (u16, u16) = (0, 2);
 
 /// Directory that holds the WIT package.
 pub const WIT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/wit");

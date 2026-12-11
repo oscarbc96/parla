@@ -1,6 +1,6 @@
 //! View trees: the WIT types plus nested builders that flatten
 //! into the flat node list the host draws, and [`validate`], the host's
-//! eight tree rules, so a plugin can check a tree in its own tests.
+//! tree rules, so a plugin can check a tree in its own tests.
 //!
 //! ```ignore
 //! use parla_client_plugin_sdk::view::{button, column, heading, text};
@@ -18,6 +18,10 @@ use crate::types::Error;
 pub const MAX_NODES: usize = 2_000;
 /// Most bytes in one tree by [`size`] (rule 8).
 pub const MAX_BYTES: usize = 256 * 1024;
+/// Most header actions (rule 8).
+pub const MAX_HEADER_ACTIONS: usize = 6;
+/// Most header menu items (rule 8).
+pub const MAX_HEADER_MENU: usize = 12;
 const NODE_BYTES: usize = 16;
 const ELEMENT_BYTES: usize = 4;
 
@@ -29,6 +33,7 @@ pub struct Builder {
     id: Option<String>,
     kind: NodeKind,
     children: Vec<Builder>,
+    header: Option<HeaderSpec>,
 }
 
 impl Builder {
@@ -50,12 +55,20 @@ impl Builder {
         self
     }
 
+    /// Sets the header chrome (actions, menu, badge) of the whole view; only
+    /// the root node's header counts.
+    pub fn header(mut self, header: impl Into<HeaderSpec>) -> Self {
+        self.header = Some(header.into());
+        self
+    }
+
     /// Flattens the tree in document order: each node follows its parent,
     /// which it names by index.
-    pub fn build(self) -> ViewTree {
+    pub fn build(mut self) -> ViewTree {
+        let header = self.header.take();
         let mut nodes = Vec::new();
         flatten(self, None, &mut nodes);
-        ViewTree { nodes }
+        ViewTree { nodes, header }
     }
 }
 
@@ -121,6 +134,12 @@ typed_builder! {
     TableBuilder(Table);
     /// [`list`]: `selectable`, `load_more` (both need an id), `child`.
     ListBuilder(List);
+    /// [`tree_block`]: `filter`.
+    TreeBuilder(Tree);
+    /// [`split`]: `side_start`, `resizable`, `child`.
+    SplitBuilder(Split);
+    /// [`diff`]: `split`, `title`, `viewed`.
+    DiffBuilder(Diff);
 }
 
 impl ButtonBuilder {
@@ -256,12 +275,246 @@ impl ListBuilder {
     }
 }
 
+impl TreeBuilder {
+    /// Shows a host-side filter field with this placeholder.
+    pub fn filter(self, placeholder: impl Into<String>) -> Self {
+        let p = placeholder.into();
+        self.edit(|k| {
+            if let NodeKind::Tree(t) = k {
+                t.filter = Some(p);
+            }
+        })
+    }
+}
+
+impl SplitBuilder {
+    /// Puts the side pane at the start instead of the end.
+    pub fn side_start(self) -> Self {
+        self.edit(|k| {
+            if let NodeKind::Split(s) = k {
+                s.side_start = true;
+            }
+        })
+    }
+    /// Lets the user drag the divider (the host keeps the width by node id).
+    pub fn resizable(self) -> Self {
+        self.edit(|k| {
+            if let NodeKind::Split(s) = k {
+                s.resizable = true;
+            }
+        })
+    }
+    /// Appends the main pane, then the side pane.
+    pub fn child(self, child: impl Into<Builder>) -> Self {
+        Self(self.0.child(child))
+    }
+}
+
+impl DiffBuilder {
+    /// Draws the hunks side by side.
+    pub fn split(self, split: bool) -> Self {
+        self.edit(|k| {
+            if let NodeKind::Diff(d) = k {
+                d.split = split;
+            }
+        })
+    }
+    /// A per-file head with the path.
+    pub fn title(self, title: impl Into<String>) -> Self {
+        let t = title.into();
+        self.edit(|k| {
+            if let NodeKind::Diff(d) = k {
+                d.title = Some(t);
+            }
+        })
+    }
+    /// Adds a Viewed box to the head; its toggle arrives as a `change`
+    /// event with `FieldValue::Toggle` for this node's id.
+    pub fn viewed(self, viewed: bool) -> Self {
+        self.edit(|k| {
+            if let NodeKind::Diff(d) = k {
+                d.viewed = Some(viewed);
+            }
+        })
+    }
+}
+
+/// A hunk with its lines and review notes; converts into [`DiffHunk`].
+#[derive(Clone, Debug)]
+pub struct HunkBuilder(DiffHunk);
+
+impl HunkBuilder {
+    /// Appends a line.
+    pub fn line(mut self, kind: DiffLineKind, text: impl Into<String>) -> Self {
+        self.0.lines.push(DiffLine {
+            kind,
+            text: text.into(),
+        });
+        self
+    }
+    /// A review note drawn after line `line` (an index into the lines).
+    pub fn note(
+        mut self,
+        line: u32,
+        author: impl Into<String>,
+        body: impl Into<String>,
+        when: impl Into<String>,
+    ) -> Self {
+        self.0.notes.push(DiffNote {
+            line,
+            author: author.into(),
+            body: body.into(),
+            when: when.into(),
+        });
+        self
+    }
+    /// Draws an "N hidden lines" row before the hunk.
+    pub fn hidden_before(mut self, lines: u32) -> Self {
+        self.0.hidden_before = lines;
+        self
+    }
+    pub fn build(self) -> DiffHunk {
+        self.0
+    }
+}
+
+impl From<HunkBuilder> for DiffHunk {
+    fn from(b: HunkBuilder) -> DiffHunk {
+        b.0
+    }
+}
+
+/// The header chrome of a view: see [`Builder::header`].
+#[derive(Clone, Debug, Default)]
+pub struct HeaderBuilder(HeaderSpecParts);
+
+#[derive(Clone, Debug, Default)]
+struct HeaderSpecParts {
+    badge: Option<BadgeBlock>,
+    subtitle: Vec<Span>,
+    actions: Vec<HeaderAction>,
+    menu: Vec<MenuItem>,
+    pop_out: Option<String>,
+}
+
+impl HeaderBuilder {
+    /// The state badge next to the title.
+    pub fn badge(mut self, text: impl Into<String>, tone: Tone) -> Self {
+        self.0.badge = Some(BadgeBlock {
+            text: text.into(),
+            tone,
+        });
+        self
+    }
+    /// The line under the title.
+    pub fn subtitle(mut self, spans: impl IntoIterator<Item = Span>) -> Self {
+        self.0.subtitle = spans.into_iter().collect();
+        self
+    }
+    /// Appends an action (at most 6), drawn right of the host Refresh.
+    pub fn action(mut self, action: impl Into<HeaderAction>) -> Self {
+        self.0.actions.push(action.into());
+        self
+    }
+    /// Appends an item (at most 12) to the More menu.
+    pub fn menu_item(mut self, item: impl Into<MenuItem>) -> Self {
+        self.0.menu.push(item.into());
+        self
+    }
+    /// Makes the host Pop out button send `click` for this id.
+    pub fn pop_out(mut self, id: impl Into<String>) -> Self {
+        self.0.pop_out = Some(id.into());
+        self
+    }
+    pub fn build(self) -> HeaderSpec {
+        let p = self.0;
+        HeaderSpec {
+            badge: p.badge,
+            subtitle: p.subtitle,
+            actions: p.actions,
+            menu: p.menu,
+            pop_out: p.pop_out,
+        }
+    }
+}
+
+impl From<HeaderBuilder> for HeaderSpec {
+    fn from(b: HeaderBuilder) -> HeaderSpec {
+        b.build()
+    }
+}
+
+/// A header action: see [`header_action`].
+#[derive(Clone, Debug)]
+pub struct HeaderActionBuilder(HeaderAction);
+
+impl HeaderActionBuilder {
+    pub fn icon(mut self, icon: impl Into<String>) -> Self {
+        self.0.icon = Some(icon.into());
+        self
+    }
+    pub fn look(mut self, look: ButtonLook) -> Self {
+        self.0.look = look;
+        self
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.0.disabled = disabled;
+        self
+    }
+    /// Draws only the icon; the label stays the accessible name.
+    pub fn icon_only(mut self) -> Self {
+        self.0.icon_only = true;
+        self
+    }
+}
+
+impl From<HeaderActionBuilder> for HeaderAction {
+    fn from(b: HeaderActionBuilder) -> HeaderAction {
+        b.0
+    }
+}
+
+/// A More menu item: see [`menu_item`].
+#[derive(Clone, Debug)]
+pub struct MenuItemBuilder(MenuItem);
+
+impl MenuItemBuilder {
+    pub fn icon(mut self, icon: impl Into<String>) -> Self {
+        self.0.icon = Some(icon.into());
+        self
+    }
+    pub fn danger(mut self) -> Self {
+        self.0.danger = true;
+        self
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.0.disabled = disabled;
+        self
+    }
+    /// A caption under the label, such as why the item is disabled.
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.0.note = Some(note.into());
+        self
+    }
+    pub fn separator_before(mut self) -> Self {
+        self.0.separator_before = true;
+        self
+    }
+}
+
+impl From<MenuItemBuilder> for MenuItem {
+    fn from(b: MenuItemBuilder) -> MenuItem {
+        b.0
+    }
+}
+
 /// Any node kind, for kinds without a helper below.
 pub fn node(kind: NodeKind) -> Builder {
     Builder {
         id: None,
         kind,
         children: Vec::new(),
+        header: None,
     }
 }
 
@@ -300,9 +553,16 @@ pub fn tabs<S: Into<String>>(
 ) -> Builder {
     with_id(id, NodeKind::Tabs(strings(labels)))
 }
-/// Main plus side: add exactly two children.
-pub fn split() -> Builder {
-    node(NodeKind::Split)
+/// Main plus side: add exactly two children. The id is needed for a
+/// `resizable` split (the host keeps the pane width by it).
+pub fn split(id: impl Into<String>) -> SplitBuilder {
+    SplitBuilder(with_id(
+        id,
+        NodeKind::Split(SplitBlock {
+            side_start: false,
+            resizable: false,
+        }),
+    ))
 }
 
 // Text.
@@ -344,6 +604,82 @@ pub fn code(text: impl Into<String>, language: Option<&str>) -> Builder {
 }
 
 // Data.
+
+/// A tree entry at `depth`: not expandable, selected or checked, no note.
+/// The fields are public to set the rest.
+pub fn tree_entry(label: impl Into<String>, depth: u16) -> TreeEntry {
+    TreeEntry {
+        label: label.into(),
+        depth,
+        expandable: false,
+        expanded: false,
+        selected: false,
+        checked: None,
+        note: None,
+    }
+}
+/// A selectable, checkable tree; a row click sends `select`, a check box
+/// toggle `check`, an `expandable` entry `expand`.
+pub fn tree_block(
+    id: impl Into<String>,
+    entries: impl IntoIterator<Item = TreeEntry>,
+) -> TreeBuilder {
+    TreeBuilder(with_id(
+        id,
+        NodeKind::Tree(TreeBlock {
+            entries: entries.into_iter().collect(),
+            filter: None,
+        }),
+    ))
+}
+/// A diff of hunks. The id is needed for `viewed` (its toggle sends `change`).
+pub fn diff(id: impl Into<String>, hunks: impl IntoIterator<Item = DiffHunk>) -> DiffBuilder {
+    DiffBuilder(with_id(
+        id,
+        NodeKind::Diff(DiffBlock {
+            split: false,
+            hunks: hunks.into_iter().collect(),
+            title: None,
+            viewed: None,
+        }),
+    ))
+}
+/// A hunk: add lines, notes and hidden lines.
+pub fn hunk(header: impl Into<String>) -> HunkBuilder {
+    HunkBuilder(DiffHunk {
+        header: header.into(),
+        lines: Vec::new(),
+        notes: Vec::new(),
+        hidden_before: 0,
+    })
+}
+/// A header action: `header_action("approve", "Approve").look(ButtonLook::Primary)`.
+pub fn header_action(id: impl Into<String>, label: impl Into<String>) -> HeaderActionBuilder {
+    HeaderActionBuilder(HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        look: ButtonLook::Default,
+        disabled: false,
+        icon_only: false,
+    })
+}
+/// A More menu item.
+pub fn menu_item(id: impl Into<String>, label: impl Into<String>) -> MenuItemBuilder {
+    MenuItemBuilder(MenuItem {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        danger: false,
+        disabled: false,
+        note: None,
+        separator_before: false,
+    })
+}
+/// The header chrome of a view; pass it to [`Builder::header`].
+pub fn header() -> HeaderBuilder {
+    HeaderBuilder::default()
+}
 
 pub fn badge(text: impl Into<String>, tone: Tone) -> Builder {
     node(NodeKind::Badge(BadgeBlock {
@@ -540,7 +876,7 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Divider => "divider",
         NodeKind::Spacer => "spacer",
         NodeKind::Tabs(_) => "tabs",
-        NodeKind::Split => "split",
+        NodeKind::Split(_) => "split",
         NodeKind::Heading(_) => "heading",
         NodeKind::Text(_) => "text",
         NodeKind::Label(_) => "label",
@@ -582,7 +918,7 @@ fn is_container(kind: &NodeKind) -> bool {
             | NodeKind::Grid(_)
             | NodeKind::Card
             | NodeKind::Tabs(_)
-            | NodeKind::Split
+            | NodeKind::Split(_)
             | NodeKind::Form
             | NodeKind::List(_)
     )
@@ -604,6 +940,8 @@ fn needs_id(kind: &NodeKind) -> bool {
         | NodeKind::Tree(_) => true,
         NodeKind::Table(t) => t.selectable || t.load_more,
         NodeKind::List(l) => l.selectable || l.load_more,
+        NodeKind::Diff(d) => d.viewed.is_some(),
+        NodeKind::Split(s) => s.resizable,
         _ => false,
     }
 }
@@ -668,7 +1006,7 @@ fn node_size(n: &Node) -> usize {
         | NodeKind::Card
         | NodeKind::Divider
         | NodeKind::Spacer
-        | NodeKind::Split
+        | NodeKind::Split(_)
         | NodeKind::Form
         | NodeKind::List(_)
         | NodeKind::Spinner
@@ -679,11 +1017,20 @@ fn node_size(n: &Node) -> usize {
         }
         NodeKind::Text(spans) => spans.iter().map(|s| el(s.text.len() + opt(&s.link))).sum(),
         NodeKind::Code(c) => c.text.len() + opt(&c.language),
-        NodeKind::Diff(d) => d
-            .hunks
-            .iter()
-            .map(|h| el(h.header.len() + h.lines.iter().map(|l| el(l.text.len())).sum::<usize>()))
-            .sum(),
+        NodeKind::Diff(d) => {
+            opt(&d.title)
+                + d.hunks
+                    .iter()
+                    .map(|h| {
+                        el(h.header.len()
+                            + h.lines.iter().map(|l| el(l.text.len())).sum::<usize>()
+                            + h.notes
+                                .iter()
+                                .map(|n| el(n.author.len() + n.body.len() + n.when.len()))
+                                .sum::<usize>())
+                    })
+                    .sum::<usize>()
+        }
         NodeKind::Table(t) => {
             t.columns.iter().map(|c| el(c.len())).sum::<usize>()
                 + t.rows
@@ -691,7 +1038,13 @@ fn node_size(n: &Node) -> usize {
                     .map(|r| el(r.iter().map(|c| el(c.len())).sum()))
                     .sum::<usize>()
         }
-        NodeKind::Tree(entries) => entries.iter().map(|e| el(e.label.len())).sum(),
+        NodeKind::Tree(t) => {
+            opt(&t.filter)
+                + t.entries
+                    .iter()
+                    .map(|e| el(e.label.len() + opt(&e.note)))
+                    .sum::<usize>()
+        }
         NodeKind::Stat(s) => s.label.len() + s.value.len() + opt(&s.note),
         NodeKind::Progress(p) => opt(&p.label),
         NodeKind::Badge(b) => b.text.len(),
@@ -712,7 +1065,26 @@ fn node_size(n: &Node) -> usize {
 /// A tree's size in bytes by the measure in rule 8 of the WIT `view`
 /// interface.
 pub fn size(tree: &ViewTree) -> usize {
-    tree.nodes.iter().map(node_size).sum()
+    tree.nodes.iter().map(node_size).sum::<usize>() + tree.header.as_ref().map_or(0, header_size)
+}
+
+/// The header's size by rule 8: every string, 4 per span, action and menu
+/// item, no node bytes.
+fn header_size(h: &HeaderSpec) -> usize {
+    h.badge.as_ref().map_or(0, |b| b.text.len())
+        + h.subtitle
+            .iter()
+            .map(|s| el(s.text.len() + opt(&s.link)))
+            .sum::<usize>()
+        + h.actions
+            .iter()
+            .map(|a| el(a.id.len() + a.label.len() + opt(&a.icon)))
+            .sum::<usize>()
+        + h.menu
+            .iter()
+            .map(|m| el(m.id.len() + m.label.len() + opt(&m.icon) + opt(&m.note)))
+            .sum::<usize>()
+        + opt(&h.pop_out)
 }
 
 fn fail(rule: u8, why: String) -> Result<(), Error> {
@@ -765,6 +1137,18 @@ pub fn validate(tree: &ViewTree) -> Result<(), Error> {
             return fail(3, format!("node ids must be unique: `{id}` repeats"));
         }
     }
+    if let Some(h) = &tree.header {
+        for id in h
+            .actions
+            .iter()
+            .map(|a| &a.id)
+            .chain(h.menu.iter().map(|m| &m.id))
+        {
+            if !ids.insert(id.as_str()) {
+                return fail(3, format!("node ids must be unique: `{id}` repeats"));
+            }
+        }
+    }
     // 4. Interactive.
     for (i, n) in nodes.iter().enumerate() {
         if n.id.is_none() && needs_id(&n.kind) {
@@ -789,12 +1173,13 @@ pub fn validate(tree: &ViewTree) -> Result<(), Error> {
     // 6. Tabs. 7. Split.
     for (i, n) in nodes.iter().enumerate() {
         if let NodeKind::Tabs(labels) = &n.kind
-            && children[i] != labels.len()
+            && (labels.is_empty()
+                || (children[i] != labels.len() && children[i] != labels.len() + 1))
         {
             return fail(
                 6,
                 format!(
-                    "tabs node {i} has {} children for {} labels",
+                    "tabs node {i} has {} children for {} labels (at least one label; one more child is allowed)",
                     children[i],
                     labels.len()
                 ),
@@ -802,7 +1187,7 @@ pub fn validate(tree: &ViewTree) -> Result<(), Error> {
         }
     }
     for (i, n) in nodes.iter().enumerate() {
-        if matches!(n.kind, NodeKind::Split) && children[i] != 2 {
+        if matches!(n.kind, NodeKind::Split(_)) && children[i] != 2 {
             return fail(
                 7,
                 format!("split node {i} has {} children, needs 2", children[i]),
@@ -816,6 +1201,26 @@ pub fn validate(tree: &ViewTree) -> Result<(), Error> {
             format!("view tree has {} nodes, over {MAX_NODES}", nodes.len()),
         );
     }
+    if let Some(h) = &tree.header {
+        if h.actions.len() > MAX_HEADER_ACTIONS {
+            return fail(
+                8,
+                format!(
+                    "header has {} actions, over {MAX_HEADER_ACTIONS}",
+                    h.actions.len()
+                ),
+            );
+        }
+        if h.menu.len() > MAX_HEADER_MENU {
+            return fail(
+                8,
+                format!(
+                    "header has {} menu items, over {MAX_HEADER_MENU}",
+                    h.menu.len()
+                ),
+            );
+        }
+    }
     let bytes = size(tree);
     if bytes > MAX_BYTES {
         return fail(8, format!("view tree is {bytes} bytes, over {MAX_BYTES}"));
@@ -827,6 +1232,13 @@ pub fn validate(tree: &ViewTree) -> Result<(), Error> {
                 9,
                 format!("node {i} ({}) needs a label", kind_name(&n.kind)),
             );
+        }
+    }
+    if let Some(h) = &tree.header {
+        let blank = h.actions.iter().any(|a| a.label.trim().is_empty())
+            || h.menu.iter().any(|m| m.label.trim().is_empty());
+        if blank {
+            return fail(9, "a header action or menu item needs a label".into());
         }
     }
     // 10. Images.
@@ -861,7 +1273,8 @@ pub fn apply_patch(base: &ViewTree, node: &str, patch: &ViewTree) -> Result<View
     let mut out = Builder::unflatten(base);
     let replacement = Builder::unflatten(patch);
     out.replace(&mut 0, target, &mut Some(replacement));
-    let tree = out.build();
+    let mut tree = out.build();
+    tree.header = base.header.clone();
     validate(&tree)?;
     Ok(tree)
 }
@@ -877,6 +1290,7 @@ impl Builder {
                     id: n.id.clone(),
                     kind: n.kind.clone(),
                     children: vec![],
+                    header: None,
                 })
             })
             .collect();

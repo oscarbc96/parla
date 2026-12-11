@@ -16,6 +16,7 @@ use gpui::{
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use crate::icon::{Icon, IconName};
+use crate::plugin_header;
 use crate::plugin_view::{OnViewEvent, ViewUi, plugin_tag, render_tree, skeleton};
 use crate::rich_text::OpenUrl;
 use crate::thread_panel::{ClosePanel, KEY_CONTEXT};
@@ -46,6 +47,8 @@ pub struct PluginPanel {
     ui: ViewUi,
     /// Set while the view is in a window of its own.
     window: Option<WindowChrome>,
+    /// The header's More menu starts open (scenarios and screenshots).
+    menu_open: bool,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -85,6 +88,7 @@ impl PluginPanel {
             tree: None,
             ui,
             window: None,
+            menu_open: false,
             focus: cx.focus_handle(),
             _subs: subs,
         }
@@ -137,6 +141,18 @@ impl PluginPanel {
             self.window = chrome;
             cx.notify();
         }
+    }
+
+    /// Draws the header's More menu open the first time it is shown, for
+    /// scenarios and screenshots; the user opens it with its button.
+    pub fn show_header_menu(&mut self, cx: &mut Context<Self>) {
+        self.menu_open = true;
+        cx.notify();
+    }
+
+    /// The chrome of the window the view is drawn in, if any.
+    pub fn window_chrome(&self) -> Option<&WindowChrome> {
+        self.window.as_ref()
     }
 
     /// Whether the view is drawn as a window's content.
@@ -193,13 +209,41 @@ impl Render for PluginPanel {
             .as_ref()
             .map(|w| w.workspace.clone())
             .filter(|name| !name.is_empty());
+        let on_event: OnViewEvent = {
+            let this = this.downgrade();
+            Rc::new(move |event, _, cx| {
+                this.update(cx, |_, cx| cx.emit(PluginPanelEvent::View(event)))
+                    .ok();
+            })
+        };
+        let tree = self.tree.clone();
+        let spec = tree.as_ref().and_then(|t| t.header.as_ref());
+        let under = spec
+            .filter(|spec| plugin_header::has_under_title(spec))
+            .map(|spec| plugin_header::under_title(spec, &theme));
+        let extras = tree
+            .as_ref()
+            .map(|tree| {
+                plugin_header::actions(
+                    tree,
+                    &theme,
+                    &l,
+                    t!(l, "plugin-header-more").into_owned().into(),
+                    &on_event,
+                    self.menu_open,
+                )
+            })
+            .unwrap_or_default();
+        // A plugin's pop out override sends its click instead of moving the view.
+        let pop_out_click = spec.and_then(|spec| spec.pop_out.clone());
         let header = div()
             .debug_selector(|| "plugin-panel-header".into())
             .flex()
             .flex_none()
             .items_center()
             .gap(metrics::SPACE_4)
-            .h(metrics::LAYOUT_HEADER)
+            .min_h(metrics::LAYOUT_HEADER)
+            .when(under.is_some(), |d| d.py(metrics::SPACE_3))
             // In a window on macOS the header is the title bar: it keeps
             // clear of the window's buttons and drags the window.
             .pl(if lights {
@@ -269,7 +313,8 @@ impl Render for PluginPanel {
                                         .child(self.subtitle.clone()),
                                 )
                             }),
-                    ),
+                    )
+                    .when_some(under, |d, row| d.child(row)),
             )
             .child(
                 crate::controls::icon_button(
@@ -300,6 +345,22 @@ impl Render for PluginPanel {
                 // The header drags the window; its buttons must not.
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
+            // The plugin's actions and menu. The header drags the window; they must not.
+            .when(!extras.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        // At most a third of the header, so the title keeps room;
+                        // labelled actions truncate inside this.
+                        .flex_shrink_1()
+                        .min_w_0()
+                        .max_w(gpui::relative(0.3))
+                        .items_center()
+                        .gap(metrics::SPACE_3)
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(extras),
+                )
+            })
             // A window is closed by the window itself, and cannot be popped
             // out of itself.
             .when(!windowed, |d| {
@@ -311,7 +372,11 @@ impl Render for PluginPanel {
                         &colors,
                         {
                             let this = this.clone();
-                            move |_, cx| this.update(cx, |this, cx| this.pop_out(cx))
+                            let on_event = on_event.clone();
+                            move |window, cx| match &pop_out_click {
+                                Some(id) => on_event(ViewEvent::Click(id.clone()), window, cx),
+                                None => this.update(cx, |this, cx| this.pop_out(cx)),
+                            }
                         },
                     )
                     .debug_selector(|| "plugin-panel-pop-out".into()),
@@ -330,13 +395,6 @@ impl Render for PluginPanel {
                     .debug_selector(|| "plugin-panel-close".into()),
                 )
             });
-        let on_event: OnViewEvent = {
-            let this = this.downgrade();
-            Rc::new(move |event, _, cx| {
-                this.update(cx, |_, cx| cx.emit(PluginPanelEvent::View(event)))
-                    .ok();
-            })
-        };
         let content = match &self.tree {
             Some(tree) => render_tree(tree, &self.ui, on_event, window, cx),
             None => div()

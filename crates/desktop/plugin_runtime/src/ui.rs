@@ -248,6 +248,13 @@ impl UiSink for NoUi {
 pub enum PluginUiEvent {
     /// A panel was opened; the root view should show it.
     Open(ViewId),
+    /// A plugin asked for a window of its own (`ui.open-window`); the app
+    /// opens it. The sizes are the plugin's wish, in logical pixels.
+    OpenWindow {
+        view: ViewId,
+        width: Option<u32>,
+        height: Option<u32>,
+    },
     /// A panel changed; redraw.
     Changed(ViewId),
     /// A panel was closed (by the plugin, by the user, or because the plugin
@@ -285,8 +292,37 @@ impl PluginUi {
     }
 
     fn open(&mut self, plugin: &str, tree: ViewTree, cx: &mut Context<Self>) -> ViewId {
+        self.open_as(plugin, tree, None, None, cx)
+    }
+
+    /// A panel for a window of the plugin's: `title` is its title until the
+    /// view's own heading replaces it, and the app is asked for the window.
+    fn open_window(
+        &mut self,
+        plugin: &str,
+        title: String,
+        size: (Option<u32>, Option<u32>),
+        tree: ViewTree,
+        cx: &mut Context<Self>,
+    ) -> ViewId {
+        self.open_as(plugin, tree, Some(title), Some(size), cx)
+    }
+
+    fn open_as(
+        &mut self,
+        plugin: &str,
+        tree: ViewTree,
+        window_title: Option<String>,
+        window: Option<(Option<u32>, Option<u32>)>,
+        cx: &mut Context<Self>,
+    ) -> ViewId {
         let view = self.view_id(plugin);
-        let title = tree_title(&tree);
+        let mut title = tree_title(&tree);
+        if title.is_empty()
+            && let Some(own) = window_title
+        {
+            title = own.into();
+        }
         let name = official::get(plugin)
             .map(|o| o.title)
             .unwrap_or(plugin)
@@ -310,8 +346,17 @@ impl PluginUi {
         let id = view.clone();
         cx.spawn(async move |this, cx| {
             // The root view may be drawing when the panel arrives.
-            this.update(cx, |_, cx| cx.emit(PluginUiEvent::Open(id)))
-                .ok();
+            this.update(cx, |_, cx| {
+                cx.emit(match window {
+                    Some((width, height)) => PluginUiEvent::OpenWindow {
+                        view: id,
+                        width,
+                        height,
+                    },
+                    None => PluginUiEvent::Open(id),
+                })
+            })
+            .ok();
         })
         .detach();
         self.panels.insert(view.clone(), panel);
@@ -581,6 +626,17 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
     match request {
         UiRequest::OpenPanel { tree, .. } => {
             let view = handle.0.update(cx, |ui, cx| ui.open(plugin, tree, cx));
+            Ok(UiReply::View(view))
+        }
+        UiRequest::OpenWindow {
+            title,
+            width,
+            height,
+            tree,
+        } => {
+            let view = handle.0.update(cx, |ui, cx| {
+                ui.open_window(plugin, title, (width, height), tree, cx)
+            });
             Ok(UiReply::View(view))
         }
         UiRequest::Update { view, tree } => {

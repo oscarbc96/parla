@@ -50,6 +50,7 @@ fn invalid_tree() -> ViewTree {
                 disabled: false,
             }),
         }],
+        header: None,
     }
 }
 

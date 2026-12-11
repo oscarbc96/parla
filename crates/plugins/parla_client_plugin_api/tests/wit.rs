@@ -129,7 +129,7 @@ fn wit_package_parses() {
     assert_eq!(name.namespace, "parla");
     assert_eq!(name.name, "client-plugin");
     let version = name.version.as_ref().expect("versioned package");
-    assert_eq!(version.to_string(), "0.1.0");
+    assert_eq!(version.to_string(), "0.2.0");
     let (major, minor) = API_VERSION;
     assert_eq!((version.major, version.minor), (major.into(), minor.into()));
 }
@@ -147,14 +147,14 @@ fn world_plugin_exports_only_lifecycle_activate() {
 
 #[test]
 fn a_world_with_only_lifecycle_is_valid() {
-    guest_world("include parla:client-plugin/plugin@0.1.0;").expect("lifecycle-only guest world");
+    guest_world("include parla:client-plugin/plugin@0.2.0;").expect("lifecycle-only guest world");
 }
 
 #[test]
 fn every_extension_point_is_its_own_optional_export() {
     for name in EXTENSION_POINTS {
         guest_world(&format!(
-            "include parla:client-plugin/plugin@0.1.0;\nexport parla:client-plugin/{name}@0.1.0;"
+            "include parla:client-plugin/plugin@0.2.0;\nexport parla:client-plugin/{name}@0.2.0;"
         ))
         .unwrap_or_else(|e| panic!("guest world exporting `{name}`: {e}"));
     }
@@ -443,4 +443,11 @@ fn supports_only_the_exact_minor_while_major_is_zero() {
     assert!(!supports((major, minor + 1)));
     assert!(!supports((major + 1, 0)));
     assert!(!supports((major + 1, minor)));
+}
+
+#[test]
+fn api_version_is_0_2() {
+    assert_eq!(API_VERSION, (0, 2));
+    assert!(supports((0, 2)));
+    assert!(!supports((0, 1)));
 }

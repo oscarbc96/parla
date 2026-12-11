@@ -15,7 +15,7 @@ use crate::view;
 /// (see [`HostBackend::exec_confirm`](crate::backend::HostBackend::exec_confirm)).
 pub const VIEW_EVENT_DEADLINE: Duration = Duration::from_secs(5);
 
-const INTERFACE: (&str, &str) = ("parla:client-plugin/views@0.1.0", "views");
+const INTERFACE: (&str, &str) = ("parla:client-plugin/views@0.2.0", "views");
 
 /// Why a `view-event` call failed.
 pub type ViewEventError = GuestError;

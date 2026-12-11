@@ -1433,7 +1433,7 @@ fn plugin_install_local_file() {
     const TOML: &str = r#"id = "standup-notes"
 name = "Standup notes"
 version = "0.3.1"
-api = "0.1"
+api = "0.2"
 license = "MIT"
 authors = ["Ada Example"]
 activation = ["command:standup_notes::open"]
@@ -1664,6 +1664,106 @@ fn plugin_window() {
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, "plugin_window", &v, &img, Tolerance::default());
     }
+}
+
+/// A plugin's window (API 0.2) at `width`: the pull-request Files tab with
+/// the header actions and, when `menu`, the More menu open. Window chrome
+/// and traffic lights as a window a plugin opened.
+fn plugin_window_scenario(
+    name: &str,
+    tree: std::sync::Arc<client_plugin_view::ViewTree>,
+    width: gpui::Pixels,
+    menu: bool,
+) {
+    use gpui::AppContext as _;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let tree = tree.clone();
+        let w = h.open_sized(
+            width.into(),
+            themes::metrics::LAYOUT_WINDOW_PLUGIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|cx| {
+                    let mut panel = components::PluginPanel::new(
+                        "pull-request".into(),
+                        "GitHub".into(),
+                        "#385 Parla Light and Parla Dark as defaults".into(),
+                        cx,
+                    );
+                    panel.set_tree(tree, cx);
+                    panel.ui().select_tab("tabs", 1);
+                    panel.set_window_chrome(
+                        Some(components::plugin_panel::WindowChrome {
+                            workspace: "Example Workspace".into(),
+                            lights: true,
+                        }),
+                        cx,
+                    );
+                    if menu {
+                        panel.show_header_menu(cx);
+                    }
+                    panel
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// The Files tab as a plugin window: unified diffs, file tree on the left.
+#[test]
+fn plugin_window_pr_files_unified() {
+    plugin_window_scenario(
+        "plugin_window_pr_files_unified",
+        scenario::plugin_pr_files_tree(false, false),
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        false,
+    );
+}
+
+/// The same with side-by-side diffs.
+#[test]
+fn plugin_window_pr_files_split() {
+    plugin_window_scenario(
+        "plugin_window_pr_files_split",
+        scenario::plugin_pr_files_tree(true, false),
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        false,
+    );
+}
+
+/// The file tree with its folders folded.
+#[test]
+fn plugin_window_pr_tree_collapsed() {
+    plugin_window_scenario(
+        "plugin_window_pr_tree_collapsed",
+        scenario::plugin_pr_files_tree(false, true),
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        false,
+    );
+}
+
+/// Narrower than `pane-stack`: the tree sits above the diffs.
+#[test]
+fn plugin_window_narrow_stacked() {
+    plugin_window_scenario(
+        "plugin_window_narrow_stacked",
+        scenario::plugin_pr_files_tree(false, false),
+        themes::metrics::LAYOUT_PANE_STACK - gpui::px(40.0),
+        false,
+    );
+}
+
+/// The header's More menu open over the Files tab.
+#[test]
+fn plugin_panel_header_menu_open() {
+    plugin_window_scenario(
+        "plugin_panel_header_menu_open",
+        scenario::plugin_pr_files_tree(false, false),
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        true,
+    );
 }
 
 /// The GitHub plugin's "New issue" panel, at the width of a side panel:

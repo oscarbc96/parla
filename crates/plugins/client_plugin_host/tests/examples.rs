@@ -54,7 +54,7 @@ fn exports(engine: &Engine, wasm: &Path) -> BTreeSet<String> {
         .exports(engine)
         .map(|(name, _)| {
             name.strip_prefix("parla:client-plugin/")
-                .and_then(|n| n.strip_suffix("@0.1.0"))
+                .and_then(|n| n.strip_suffix("@0.2.0"))
                 .unwrap_or_else(|| panic!("{}: unexpected export {name}", wasm.display()))
                 .to_string()
         })

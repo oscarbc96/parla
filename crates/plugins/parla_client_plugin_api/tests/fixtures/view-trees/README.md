@@ -16,3 +16,9 @@ case:
   Record fields use the WIT kebab-case names; a missing `bool` is `false`,
   a missing `option` is absent, a missing list is empty, and enums are
   their WIT names (`"tone": "accent"`).
+
+API 0.2 adds a top-level `header` object (`title`, `badge`, `subtitle`,
+`actions`, `menu`, `pop-out`) next to `nodes`, and payloads for `tree`
+(`{ "entries": [...], "filter": ... }`), `split` (`side-start`, `resizable`)
+and `diff` (`title`, `viewed`, hunk `notes` and `hidden-before`). Header
+counts over the limits report as `limit` (rule 8).

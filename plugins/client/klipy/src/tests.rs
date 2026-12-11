@@ -503,7 +503,7 @@ fn manifest_matches_host_expectations() {
         manifest["version"].as_str(),
         Some(env!("CARGO_PKG_VERSION"))
     );
-    assert_eq!(manifest["api"].as_str(), Some("0.1"));
+    assert_eq!(manifest["api"].as_str(), Some("0.2"));
     assert_eq!(manifest["license"].as_str(), Some("Apache-2.0 OR MIT"));
 
     let categories: Vec<&str> = manifest["categories"]

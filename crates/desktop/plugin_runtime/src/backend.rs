@@ -744,7 +744,7 @@ mod tests {
             r#"id = "writer"
 name = "Writer"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 
 [[capabilities.exec]]
 program = "gh"
@@ -831,7 +831,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     ) -> (AppBackend, Arc<Approves>) {
         let manifest = Arc::new(
             client_plugin_host::manifest::parse(
-                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.1\"\n",
+                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.2\"\n",
                 client_plugin_host::manifest::ManifestSource::Package,
             )
             .expect("a valid manifest"),
@@ -886,7 +886,10 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         let (backend, confirmer) = stoppable(&generation, ui.clone(), false);
         let open = || UiRequest::OpenPanel {
             panel_id: "p".into(),
-            tree: client_plugin_view::ViewTree { nodes: vec![] },
+            tree: client_plugin_view::ViewTree {
+                nodes: vec![],
+                header: None,
+            },
         };
         rt().block_on(async {
             assert!(backend.ui(&id(), open()).await.is_ok());

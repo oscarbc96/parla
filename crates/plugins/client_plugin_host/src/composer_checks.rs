@@ -24,7 +24,7 @@ pub const MAX_DRAFT_BYTES: usize = 40 * 1024;
 pub const MAX_ISSUES: usize = 50;
 
 const INTERFACE: (&str, &str) = (
-    "parla:client-plugin/composer-transforms@0.1.0",
+    "parla:client-plugin/composer-transforms@0.2.0",
     "composer-transforms",
 );
 

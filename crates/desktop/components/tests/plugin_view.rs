@@ -6,8 +6,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use client_plugin_view::{
-    ButtonBlock, ButtonLook, FieldValue, Node, NodeKind, Span, TextInput, ToggleInput, ViewEvent,
-    ViewTree,
+    ButtonBlock, ButtonLook, DiffBlock, DiffHunk, DiffLine, DiffLineKind, FieldValue, HeaderAction,
+    HeaderSpec, MenuItem, Node, NodeKind, Span, SplitBlock, TextInput, ToggleInput, TreeBlock,
+    TreeEntry, ViewEvent, ViewTree,
 };
 use components::message_actions::{MessageAction, PluginMenuAction};
 use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
@@ -21,7 +22,7 @@ use domain::{
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     Modifiers, ParentElement as _, Render, SharedString, Styled as _, TestAppContext,
-    VisualTestContext, Window, div,
+    VisualTestContext, Window, div, prelude::FluentBuilder as _,
 };
 use settings::{Clock, WorkspaceKey};
 
@@ -34,7 +35,10 @@ fn node(id: Option<&str>, parent: Option<u32>, kind: NodeKind) -> Node {
 }
 
 fn tree(nodes: Vec<Node>) -> Arc<ViewTree> {
-    Arc::new(ViewTree { nodes })
+    Arc::new(ViewTree {
+        nodes,
+        header: None,
+    })
 }
 
 fn button(label: &str, disabled: bool) -> NodeKind {
@@ -63,6 +67,8 @@ struct Host {
     ui: ViewUi,
     events: Events,
     focus: FocusHandle,
+    /// A container narrower than the window, when set.
+    width: Option<gpui::Pixels>,
 }
 
 impl Focusable for Host {
@@ -74,22 +80,31 @@ impl Focusable for Host {
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let events = self.events.clone();
-        div()
-            .size_full()
-            .track_focus(&self.focus)
-            .child(render_tree(
-                &self.tree,
-                &self.ui,
-                Rc::new(move |event, _, _| events.borrow_mut().push(event)),
-                window,
-                cx,
-            ))
+        div().size_full().track_focus(&self.focus).child(
+            div()
+                .when_some(self.width, |d, w| d.w(w))
+                .child(render_tree(
+                    &self.tree,
+                    &self.ui,
+                    Rc::new(move |event, _, _| events.borrow_mut().push(event)),
+                    window,
+                    cx,
+                )),
+        )
     }
 }
 
 fn host(
     cx: &mut TestAppContext,
     tree: Arc<ViewTree>,
+) -> (Entity<Host>, Events, &mut VisualTestContext) {
+    host_sized(cx, tree, None)
+}
+
+fn host_sized(
+    cx: &mut TestAppContext,
+    tree: Arc<ViewTree>,
+    width: Option<gpui::Pixels>,
 ) -> (Entity<Host>, Events, &mut VisualTestContext) {
     cx.update(|cx| {
         themes::init_default(cx);
@@ -108,6 +123,7 @@ fn host(
             ui,
             events: seen,
             focus: cx.focus_handle(),
+            width,
         }
     });
     vcx.run_until_parked();
@@ -520,7 +536,7 @@ fn a_malformed_tree_draws_nothing_and_does_not_panic(cx: &mut TestAppContext) {
             node(Some("leaf"), Some(0), NodeKind::Divider),
             node(Some("under-leaf"), Some(4), plain("Hidden")),
             node(None, Some(0), button("No id", false)),
-            node(None, Some(0), NodeKind::Split),
+            node(None, Some(0), NodeKind::Split(Default::default())),
         ]);
         h.ui.select_tab("tabs", 7);
         cx.notify();
@@ -1427,4 +1443,472 @@ fn work_queued_by_a_draw_is_started_once_after_the_frame(cx: &mut TestAppContext
     assert!(now > started, "the queued fetch was started");
     assert!(now - started <= (asked_now - asked) / 2);
     assert!(!src.read_with(vcx, |s, _| s.queued.get()));
+}
+
+fn header_tree(pop_out: Option<&str>) -> Arc<ViewTree> {
+    let item = |id: &str, danger: bool, disabled: bool, note: Option<&str>| MenuItem {
+        id: id.into(),
+        label: id.into(),
+        icon: None,
+        danger,
+        disabled,
+        note: note.map(str::to_string),
+        separator_before: danger,
+    };
+    Arc::new(ViewTree {
+        nodes: vec![node(None, None, NodeKind::Column)],
+        header: Some(HeaderSpec {
+            badge: None,
+            subtitle: Vec::new(),
+            actions: vec![HeaderAction {
+                id: "approve".into(),
+                label: "Approve".into(),
+                icon: None,
+                look: ButtonLook::Primary,
+                disabled: false,
+                icon_only: false,
+            }],
+            menu: vec![
+                item("merge", false, true, Some("Checks are failing")),
+                item("close", true, false, None),
+            ],
+            pop_out: pop_out.map(str::to_string),
+        }),
+    })
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn open_menu(vcx: &mut VisualTestContext) {
+    click(vcx, "ph-more");
+    draw(vcx);
+    draw(vcx);
+}
+
+#[gpui::test]
+fn header_action_click_sends_click(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(None), cx));
+    vcx.run_until_parked();
+    click(vcx, "ph-action-approve");
+    assert_eq!(
+        *events.borrow(),
+        [PluginPanelEvent::View(ViewEvent::Click("approve".into()))]
+    );
+}
+
+#[gpui::test]
+fn disabled_menu_item_sends_nothing(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(None), cx));
+    vcx.run_until_parked();
+    open_menu(vcx);
+    assert!(vcx.debug_bounds("ph-menu-merge").is_some());
+    click(vcx, "ph-menu-merge");
+    draw(vcx);
+    assert!(events.borrow().is_empty());
+    // The menu stays open: nothing was chosen.
+    assert!(vcx.debug_bounds("ph-menu-merge").is_some());
+}
+
+#[gpui::test]
+fn pop_out_override_sends_click_not_window(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(Some("open-web")), cx));
+    vcx.run_until_parked();
+    click(vcx, "plugin-panel-pop-out");
+    assert_eq!(
+        *events.borrow(),
+        [PluginPanelEvent::View(ViewEvent::Click("open-web".into()))]
+    );
+}
+
+#[gpui::test]
+fn menu_closes_on_select(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(header_tree(None), cx));
+    vcx.run_until_parked();
+    open_menu(vcx);
+    click(vcx, "ph-menu-close");
+    draw(vcx);
+    assert_eq!(
+        *events.borrow(),
+        [PluginPanelEvent::View(ViewEvent::Click("close".into()))]
+    );
+    assert!(vcx.debug_bounds("ph-menu-close").is_none());
+}
+
+fn entry(label: &str, depth: u16, expandable: bool, checked: Option<bool>) -> TreeEntry {
+    TreeEntry {
+        label: label.into(),
+        depth,
+        expandable,
+        expanded: expandable,
+        selected: false,
+        checked,
+        note: None,
+    }
+}
+
+fn file_tree(entries: Vec<TreeEntry>) -> Arc<ViewTree> {
+    tree(vec![node(
+        Some("t"),
+        None,
+        NodeKind::Tree(TreeBlock {
+            entries,
+            filter: None,
+        }),
+    )])
+}
+
+#[gpui::test]
+fn tree_check_sends_check(cx: &mut TestAppContext) {
+    let (_view, events, vcx) = host(
+        cx,
+        file_tree(vec![
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, Some(false)),
+        ]),
+    );
+    click(vcx, "pv-t-check-1");
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Check {
+            node: "t".into(),
+            index: 1,
+            checked: true
+        }]
+    );
+    events.borrow_mut().clear();
+    click(vcx, "pv-t-entry-1");
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Select {
+            node: "t".into(),
+            index: 1
+        }],
+        "a file row selects, the box checks"
+    );
+}
+
+#[gpui::test]
+fn tree_folder_click_collapses_locally(cx: &mut TestAppContext) {
+    let (_view, events, vcx) = host(
+        cx,
+        file_tree(vec![
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, None),
+        ]),
+    );
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_some());
+    click(vcx, "pv-t-entry-0");
+    assert!(events.borrow().is_empty(), "collapsing tells nobody");
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_none());
+    click(vcx, "pv-t-entry-0");
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_some());
+}
+
+#[gpui::test]
+fn resize_handle_keyboard_steps(cx: &mut TestAppContext) {
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(
+                Some("s"),
+                None,
+                NodeKind::Split(SplitBlock {
+                    side_start: false,
+                    resizable: true,
+                }),
+            ),
+            node(None, Some(0), plain("Main")),
+            node(None, Some(0), plain("Side")),
+        ]),
+    );
+    let x = |vcx: &mut VisualTestContext| {
+        vcx.debug_bounds("pv-s-resize")
+            .expect("the handle is drawn")
+            .origin
+            .x
+    };
+    let before = x(vcx);
+    vcx.update(|w, cx| w.focus_next(cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("right");
+    vcx.run_until_parked();
+    // The side pane sits at the end, so a step right narrows it by SPACE_6.
+    assert_eq!(x(vcx), before + themes::metrics::SPACE_6);
+    vcx.simulate_keystrokes("left left");
+    vcx.run_until_parked();
+    assert_eq!(x(vcx), before - themes::metrics::SPACE_6);
+}
+
+fn diff_node(id: &str, split: bool, title: Option<&str>, viewed: Option<bool>) -> Node {
+    let line = |kind, text: &str| DiffLine {
+        kind,
+        text: text.into(),
+    };
+    node(
+        Some(id),
+        None,
+        NodeKind::Diff(DiffBlock {
+            split,
+            title: title.map(str::to_string),
+            viewed,
+            hunks: vec![DiffHunk {
+                header: "@@ -1,2 +1,2 @@".into(),
+                lines: vec![
+                    line(DiffLineKind::Context, "keep"),
+                    line(DiffLineKind::Removed, "old"),
+                    line(DiffLineKind::Added, "new"),
+                ],
+                notes: Vec::new(),
+                hidden_before: 0,
+            }],
+        }),
+    )
+}
+
+#[gpui::test]
+fn split_flag_draws_two_columns(cx: &mut TestAppContext) {
+    let (_view, _events, vcx) = host(cx, tree(vec![diff_node("d", true, None, None)]));
+    let split = vcx.debug_bounds("pv-d-split").expect("the split frame");
+    let old = vcx.debug_bounds("pv-d-split-old").expect("old column");
+    let new = vcx.debug_bounds("pv-d-split-new").expect("new column");
+    assert!((old.size.width - new.size.width).abs() < gpui::px(2.0));
+    assert!(new.left() >= old.right());
+    assert!(old.size.width < split.size.width);
+    let (_view, _events, vcx) = host(cx, tree(vec![diff_node("d", false, None, None)]));
+    assert!(vcx.debug_bounds("pv-d-split").is_none());
+}
+
+#[gpui::test]
+fn viewed_box_sends_change(cx: &mut TestAppContext) {
+    let (_view, events, vcx) = host(
+        cx,
+        tree(vec![diff_node("d", false, Some("src/a.rs"), Some(false))]),
+    );
+    assert!(vcx.debug_bounds("pv-d-hunks").is_some());
+    click(vcx, "pv-d-viewed");
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Change {
+            node: "d".into(),
+            value: FieldValue::Toggle(true)
+        }]
+    );
+    // Checked collapses the hunks, and the head stays.
+    assert!(vcx.debug_bounds("pv-d-hunks").is_none());
+    assert!(vcx.debug_bounds("pv-d-head").is_some());
+}
+
+#[gpui::test]
+fn trailing_tab_child_is_in_tab_row(cx: &mut TestAppContext) {
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(
+                Some("tabs"),
+                None,
+                NodeKind::Tabs(vec!["One".into(), "Two".into()]),
+            ),
+            node(Some("one"), Some(0), plain("First body")),
+            node(Some("two"), Some(0), plain("Second body")),
+            node(Some("ctl"), Some(0), button("Unified", false)),
+        ]),
+    );
+    let tab0 = vcx.debug_bounds("pv-tabs-tab-0").expect("first tab");
+    let tab1 = vcx.debug_bounds("pv-tabs-tab-1").expect("second tab");
+    let ctl = vcx.debug_bounds("pv-ctl").expect("the trailing control");
+    let body = vcx.debug_bounds("pv-one").expect("the selected body");
+    assert!(ctl.left() >= tab1.right());
+    assert!(ctl.center().y >= tab0.top() && ctl.center().y <= tab0.bottom());
+    assert!(body.top() >= tab0.bottom());
+    click(vcx, "pv-tabs-tab-1");
+    assert!(vcx.debug_bounds("pv-ctl").is_some());
+    assert!(vcx.debug_bounds("pv-two").is_some());
+}
+
+fn split_tree() -> Arc<ViewTree> {
+    tree(vec![
+        node(
+            Some("s"),
+            None,
+            NodeKind::Split(SplitBlock {
+                side_start: false,
+                resizable: true,
+            }),
+        ),
+        node(None, Some(0), plain("Main")),
+        node(None, Some(0), plain("Side")),
+    ])
+}
+
+#[gpui::test]
+fn a_split_in_a_narrow_container_stacks_in_a_wide_window(cx: &mut TestAppContext) {
+    // The window is wider than the stack width; the panel is not.
+    let (_view, _events, vcx) = host_sized(cx, split_tree(), Some(gpui::px(500.0)));
+    assert!(
+        vcx.debug_bounds("pv-s-resize").is_none(),
+        "a split in a narrow container is stacked, with no handle"
+    );
+    let (_view, _events, vcx) = host_sized(cx, split_tree(), None);
+    assert!(vcx.debug_bounds("pv-s-resize").is_some());
+}
+
+#[gpui::test]
+fn a_stacked_split_puts_a_start_side_pane_on_top(cx: &mut TestAppContext) {
+    let split = |side_start: bool| {
+        tree(vec![
+            node(
+                Some("s"),
+                None,
+                NodeKind::Split(SplitBlock {
+                    side_start,
+                    resizable: true,
+                }),
+            ),
+            node(Some("main"), Some(0), plain("Main")),
+            node(Some("side"), Some(0), plain("Side")),
+        ])
+    };
+    for side_start in [true, false] {
+        let (_view, _events, vcx) = host_sized(cx, split(side_start), Some(gpui::px(500.0)));
+        let main = vcx.debug_bounds("pv-main").expect("main pane");
+        let side = vcx.debug_bounds("pv-side").expect("side pane");
+        assert_eq!(
+            side.top() < main.top(),
+            side_start,
+            "side_start {side_start}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_collapsed_folder_stays_collapsed_when_the_plugin_adds_entries_above(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = host(
+        cx,
+        file_tree(vec![
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, None),
+        ]),
+    );
+    click(vcx, "pv-t-entry-0");
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_none());
+    view.update(vcx, |h, cx| {
+        h.tree = file_tree(vec![
+            entry("README.md", 0, false, None),
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, None),
+        ]);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_some(), "src/ is drawn");
+    assert!(
+        vcx.debug_bounds("pv-t-entry-2").is_none(),
+        "the folder is still collapsed"
+    );
+}
+
+#[gpui::test]
+fn dragging_one_handle_leaves_other_splits_alone(cx: &mut TestAppContext) {
+    let split = |id: &str| {
+        node(
+            Some(id),
+            Some(0),
+            NodeKind::Split(SplitBlock {
+                side_start: false,
+                resizable: true,
+            }),
+        )
+    };
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            split("a"),
+            node(None, Some(1), plain("Main")),
+            node(None, Some(1), plain("Side")),
+            split("b"),
+            node(None, Some(4), plain("Main")),
+            node(None, Some(4), plain("Side")),
+        ]),
+    );
+    let x = |vcx: &mut VisualTestContext, sel: &'static str| {
+        vcx.debug_bounds(sel).expect("the handle is drawn").origin.x
+    };
+    let (a0, b0) = (x(vcx, "pv-a-resize"), x(vcx, "pv-b-resize"));
+    let from = vcx.debug_bounds("pv-a-resize").unwrap().center();
+    let to = gpui::point(from.x - gpui::px(40.0), from.y);
+    vcx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    for step in 1..=4 {
+        let at = gpui::point(from.x - gpui::px(10.0 * step as f32), from.y);
+        vcx.simulate_mouse_move(at, gpui::MouseButton::Left, Modifiers::none());
+    }
+    vcx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    // The side pane is at the end: dragging left widens it by 40px.
+    let moved = a0 - x(vcx, "pv-a-resize");
+    assert!(
+        moved >= gpui::px(30.0) && moved <= gpui::px(40.0),
+        "{moved:?}"
+    );
+    assert_eq!(x(vcx, "pv-b-resize"), b0, "the other split did not move");
+}
+
+fn crowded_header(icon_only_without_icon: bool) -> Arc<ViewTree> {
+    let action = |id: &str, label: &str| HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        look: ButtonLook::Default,
+        disabled: false,
+        icon_only: icon_only_without_icon,
+    };
+    Arc::new(ViewTree {
+        nodes: vec![node(None, None, NodeKind::Column)],
+        header: Some(HeaderSpec {
+            badge: None,
+            subtitle: Vec::new(),
+            actions: vec![
+                action("a", "Request changes on this pull request"),
+                action("b", "Approve and merge when the checks pass"),
+                action("c", "Close without merging this one"),
+            ],
+            menu: Vec::new(),
+            pop_out: None,
+        }),
+    })
+}
+
+#[gpui::test]
+fn many_labelled_header_actions_do_not_starve_the_title(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    vcx.simulate_resize(gpui::size(gpui::px(520.0), gpui::px(600.0)));
+    view.update(vcx, |p, cx| p.set_tree(crowded_header(false), cx));
+    vcx.run_until_parked();
+    let header = vcx.debug_bounds("plugin-panel-header").expect("drawn");
+    let title = vcx.debug_bounds("plugin-panel-title").expect("drawn");
+    assert!(
+        title.size.width >= header.size.width * 0.2,
+        "the title keeps room: {:?} of {:?}",
+        title.size.width,
+        header.size.width
+    );
+}
+
+#[gpui::test]
+fn an_icon_only_action_without_an_icon_shows_its_label(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(crowded_header(true), cx));
+    vcx.run_until_parked();
+    let wide = vcx.debug_bounds("ph-action-a").expect("drawn");
+    assert!(
+        wide.size.width > themes::metrics::LAYOUT_TITLEBAR_BUTTON * 2.0,
+        "a text button, not a 28px icon button: {:?}",
+        wide.size.width
+    );
 }

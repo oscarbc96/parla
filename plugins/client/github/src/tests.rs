@@ -275,7 +275,7 @@ fn texts(tree: &ViewTree) -> Vec<String> {
                 out.push(c.text.clone());
             }
             NodeKind::Tabs(labels) => out.extend(labels.iter().cloned()),
-            NodeKind::Tree(entries) => out.extend(entries.iter().map(|e| e.label.clone())),
+            NodeKind::Tree(block) => out.extend(block.entries.iter().map(|e| e.label.clone())),
             NodeKind::Avatar(a) => out.push(format!("avatar:{}", a.name)),
             _ => {}
         }

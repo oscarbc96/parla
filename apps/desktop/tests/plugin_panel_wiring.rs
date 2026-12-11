@@ -79,6 +79,7 @@ fn tree() -> ViewTree {
             parent: None,
             kind: NodeKind::Heading("A pull request".into()),
         }],
+        header: None,
     }
 }
 
@@ -261,7 +262,13 @@ async fn a_link_in_the_panel_opens_only_on_the_plugins_hosts(cx: &mut TestAppCon
     for (id, url) in refused {
         nodes.push(link(id, url));
     }
-    open_panel_with(ViewTree { nodes }, cx);
+    open_panel_with(
+        ViewTree {
+            nodes,
+            header: None,
+        },
+        cx,
+    );
     cx.run_until_parked();
 
     let click = |id: &str, cx: &mut VisualTestContext| {
@@ -335,6 +342,7 @@ fn heading(text: &str) -> ViewTree {
             parent: None,
             kind: NodeKind::Heading(text.into()),
         }],
+        header: None,
     }
 }
 
@@ -550,7 +558,13 @@ async fn a_link_in_the_plugin_window_opens_only_on_the_plugins_hosts(cx: &mut Te
         link("good", GOOD),
         link("other", "https://example.org/northwind/parla"),
     ];
-    let id = open_panel_with(ViewTree { nodes }, cx);
+    let id = open_panel_with(
+        ViewTree {
+            nodes,
+            header: None,
+        },
+        cx,
+    );
     let button = cx.debug_bounds("plugin-panel-pop-out").unwrap();
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     cx.run_until_parked();
@@ -718,4 +732,129 @@ async fn a_reload_closes_the_plugins_panels(cx: &mut TestAppContext) {
     assert!(!has_panel(&mine, cx));
     assert!(has_panel(&other, cx));
     assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
+}
+
+/// `ui.open-window` opens a window with the view's panel and nothing else:
+/// traffic-light chrome on macOS, no rail or sidebar, the right column
+/// untouched, sized inside the plugin window tokens. The plugin closing the
+/// view closes the window without being told `Closed`.
+#[gpui::test]
+async fn a_plugin_window_is_the_panel_alone_with_window_chrome(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(
+        PLUGIN,
+        UiRequest::OpenWindow {
+            title: "Files".into(),
+            width: Some(10_000),
+            height: None,
+            tree: heading("A pull request"),
+        },
+    );
+    cx.run_until_parked();
+    let id = match futures::executor::block_on(call) {
+        Ok(UiReply::View(id)) => id,
+        other => panic!("no window: {other:?}"),
+    };
+    let handle = popped(&id, cx).expect("a window shows the view");
+    assert!(shown(&view, cx).is_none(), "the right column is untouched");
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 2);
+    let root = handle.entity(cx).unwrap();
+    let panel = root.read_with(cx, |w, _| w.panel().clone());
+    let chrome = panel
+        .read_with(cx, |p, _| p.window_chrome().cloned())
+        .unwrap();
+    assert_eq!(chrome.lights, cfg!(target_os = "macos"));
+    // A window of the plugin's is not "popped out": the plugin is told nothing.
+    assert!(seen.lock().unwrap().is_empty());
+    assert_eq!(
+        root.read_with(cx, |w, cx| w.title(cx)),
+        "A pull request - GitHub"
+    );
+
+    // The plugin closes the view: the window goes, `Closed` is not sent.
+    drop(root);
+    let call = bridge.call(PLUGIN, UiRequest::Close { view: id.clone() });
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
+    assert!(popped(&id, cx).is_none());
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
+}
+
+/// Every main window hears `ui.open-window`; only one opens the window.
+#[gpui::test]
+async fn two_main_windows_open_a_plugin_window_once(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (_first, _) = window(cx);
+    let (_second, cx) = window(cx);
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(
+        PLUGIN,
+        UiRequest::OpenWindow {
+            title: "Files".into(),
+            width: None,
+            height: None,
+            tree: heading("A pull request"),
+        },
+    );
+    cx.run_until_parked();
+    let id = match futures::executor::block_on(call) {
+        Ok(UiReply::View(id)) => id,
+        other => panic!("no window: {other:?}"),
+    };
+    assert!(popped(&id, cx).is_some());
+    assert_eq!(cx.update(|_, cx| parla::plugin_window::count(cx)), 1);
+    // Two main windows and one plugin window.
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 3);
+}
+
+/// A request that cannot open a window (no panel behind the view) closes
+/// the view and tells the plugin.
+#[gpui::test]
+async fn a_window_that_cannot_open_tells_the_plugin_closed(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let session = view.read_with(cx, |v, _| v.session().cloned());
+    cx.update(|_, cx| {
+        parla::plugin_window::open_plugin_window(
+            &"gone".to_string(),
+            None,
+            None,
+            session.as_ref(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 1);
+    assert_eq!(cx.update(|_, cx| parla::plugin_window::count(cx)), 0);
+}
+
+#[test]
+fn a_plugin_window_is_sized_between_the_popout_and_the_plugin_tokens() {
+    use parla::plugin_window::plugin_window_size as size;
+    use themes::metrics::*;
+    let both = |w, h| {
+        let s = size(w, h);
+        (s.width, s.height)
+    };
+    assert_eq!(
+        both(None, None),
+        (LAYOUT_WINDOW_PLUGIN_WIDTH, LAYOUT_WINDOW_PLUGIN_HEIGHT)
+    );
+    assert_eq!(
+        both(Some(10), Some(10)),
+        (LAYOUT_WINDOW_POPOUT_WIDTH, LAYOUT_WINDOW_POPOUT_HEIGHT)
+    );
+    assert_eq!(
+        both(Some(5000), Some(5000)),
+        (LAYOUT_WINDOW_PLUGIN_WIDTH, LAYOUT_WINDOW_PLUGIN_HEIGHT)
+    );
+    assert_eq!(
+        both(Some(1000), Some(750)),
+        (gpui::px(1000.0), gpui::px(750.0))
+    );
 }

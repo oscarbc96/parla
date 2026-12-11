@@ -412,7 +412,7 @@ mod tests {
     fn simple(sequence: u64) -> Vec<u8> {
         index_json(
             sequence,
-            serde_json::json!({ "giphy": [entry_json("giphy", "0.2.0", "0.1", None)] }),
+            serde_json::json!({ "giphy": [entry_json("giphy", "0.2.0", "0.2", None)] }),
             serde_json::json!([]),
         )
     }
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(index.sequence, 7);
         let e = &index.plugins["giphy"][0];
         assert_eq!(e.version, v("0.2.0"));
-        assert_eq!(e.api, (0, 1));
+        assert_eq!(e.api, (0, 2));
         assert_eq!(e.sha256[1], 0x11);
         assert_eq!(
             e.url(),
@@ -518,15 +518,15 @@ mod tests {
             serde_json::json!({
                 "giphy": [
                     entry_json("giphy", "1.0.0", "1.0", None),
-                    entry_json("giphy", "0.3.0", "0.1", Some("9.0.0")),
-                    entry_json("giphy", "0.2.1", "0.1", None),
-                    entry_json("giphy", "0.2.0", "0.1", None),
+                    entry_json("giphy", "0.3.0", "0.2", Some("9.0.0")),
+                    entry_json("giphy", "0.2.1", "0.2", None),
+                    entry_json("giphy", "0.2.0", "0.2", None),
                 ],
             }),
             serde_json::json!([{ "id": "giphy", "version": "0.2.1" }]),
         );
         let index = parse(&bytes).unwrap();
-        let supports = |api: (u16, u16)| api == (0, 1);
+        let supports = |api: (u16, u16)| api == (0, 2);
         // 1.0.0: api 1.0 unsupported; 0.3.0: needs app 9; 0.2.1: blocked.
         let e = select(&index, "giphy", &v("0.0.7"), supports).unwrap();
         assert_eq!(e.version, v("0.2.0"));
@@ -540,7 +540,7 @@ mod tests {
     fn blocking_without_a_version_blocks_the_plugin() {
         let bytes = index_json(
             1,
-            serde_json::json!({ "giphy": [entry_json("giphy", "0.2.0", "0.1", None)] }),
+            serde_json::json!({ "giphy": [entry_json("giphy", "0.2.0", "0.2", None)] }),
             serde_json::json!([{ "id": "giphy" }, "not an object"]),
         );
         let index = parse(&bytes).unwrap();
@@ -549,19 +549,19 @@ mod tests {
 
     #[test]
     fn entries_whose_tag_file_or_checksum_do_not_hold_are_dropped() {
-        let mut wrong_tag = entry_json("giphy", "0.2.0", "0.1", None);
+        let mut wrong_tag = entry_json("giphy", "0.2.0", "0.2", None);
         wrong_tag["tag"] = "client-plugin-giphy-v0.1.0".into();
-        let mut other_id = entry_json("giphy", "0.2.0", "0.1", None);
+        let mut other_id = entry_json("giphy", "0.2.0", "0.2", None);
         other_id["tag"] = "client-plugin-klipy-v0.2.0".into();
-        let mut v_tag = entry_json("giphy", "0.2.0", "0.1", None);
+        let mut v_tag = entry_json("giphy", "0.2.0", "0.2", None);
         v_tag["tag"] = "v0.2.0".into();
-        let mut path = entry_json("giphy", "0.2.0", "0.1", None);
+        let mut path = entry_json("giphy", "0.2.0", "0.2", None);
         path["file"] = "../giphy-0.2.0.parlaclientplugin".into();
-        let mut sha = entry_json("giphy", "0.2.0", "0.1", None);
+        let mut sha = entry_json("giphy", "0.2.0", "0.2", None);
         sha["sha256"] = "abc".into();
-        let mut api = entry_json("giphy", "0.2.0", "0.1", None);
+        let mut api = entry_json("giphy", "0.2.0", "0.2", None);
         api["api"] = "one".into();
-        let good = entry_json("giphy", "0.1.0", "0.1", None);
+        let good = entry_json("giphy", "0.1.0", "0.2", None);
         let bytes = index_json(
             1,
             serde_json::json!({ "giphy": [wrong_tag, other_id, v_tag, path, sha, api, good, 42] }),

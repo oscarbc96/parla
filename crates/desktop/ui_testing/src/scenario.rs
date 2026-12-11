@@ -7,8 +7,8 @@ use std::sync::Arc;
 use crate::source::RichExt;
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
-    DiffLineKind, IconBlock, Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, Tone,
-    TreeEntry, ViewTree,
+    DiffLineKind, DiffNote, HeaderAction, HeaderSpec, IconBlock, MenuItem, Node as ViewNode,
+    NodeKind as ViewNodeKind, Span as ViewSpan, SplitBlock, Tone, TreeBlock, TreeEntry, ViewTree,
 };
 use domain::test_support::{FakeProvider, cid, cmid, conv, member, mid, ts, uid};
 use domain::{
@@ -1415,7 +1415,17 @@ impl TreeBuilder {
     }
 
     fn arc(self) -> Arc<ViewTree> {
-        Arc::new(ViewTree { nodes: self.nodes })
+        Arc::new(ViewTree {
+            nodes: self.nodes,
+            header: None,
+        })
+    }
+
+    fn arc_with_header(self, header: HeaderSpec) -> Arc<ViewTree> {
+        Arc::new(ViewTree {
+            nodes: self.nodes,
+            header: Some(header),
+        })
     }
 }
 
@@ -1658,39 +1668,58 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
     t.id(
         files,
         "tree",
-        ViewNodeKind::Tree(vec![
-            TreeEntry {
-                label: "assets/themes".into(),
-                depth: 0,
-                expandable: true,
-                expanded: true,
-            },
-            TreeEntry {
-                label: "parla.json".into(),
-                depth: 1,
-                expandable: false,
-                expanded: false,
-            },
-            TreeEntry {
-                label: "crates/settings/src".into(),
-                depth: 0,
-                expandable: true,
-                expanded: false,
-            },
-            TreeEntry {
-                label: "docs/design".into(),
-                depth: 0,
-                expandable: true,
-                expanded: false,
-            },
-        ]),
+        ViewNodeKind::Tree(TreeBlock {
+            filter: None,
+            entries: vec![
+                TreeEntry {
+                    label: "assets/themes".into(),
+                    depth: 0,
+                    expandable: true,
+                    expanded: true,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+                TreeEntry {
+                    label: "parla.json".into(),
+                    depth: 1,
+                    expandable: false,
+                    expanded: false,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+                TreeEntry {
+                    label: "crates/settings/src".into(),
+                    depth: 0,
+                    expandable: true,
+                    expanded: false,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+                TreeEntry {
+                    label: "docs/design".into(),
+                    depth: 0,
+                    expandable: true,
+                    expanded: false,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+            ],
+        }),
     );
     t.add(
         files,
         ViewNodeKind::Diff(DiffBlock {
             split: false,
+            title: None,
+            viewed: None,
             hunks: vec![DiffHunk {
                 header: "@@ -3,8 +3,8 @@ \"themes\": [".into(),
+                notes: vec![],
+                hidden_before: 0,
                 lines: vec![
                     vdiff_line(DiffLineKind::Context, "    {"),
                     vdiff_line(DiffLineKind::Removed, "      \"name\": \"Paper\","),
@@ -1738,8 +1767,12 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
         files,
         ViewNodeKind::Diff(DiffBlock {
             split: false,
+            title: None,
+            viewed: None,
             hunks: vec![DiffHunk {
                 header: "@@ -76,1 +76,1 @@ crates/settings/src/model.rs".into(),
+                notes: vec![],
+                hidden_before: 0,
                 lines: vec![
                     vdiff_line(
                         DiffLineKind::Removed,
@@ -2158,6 +2191,155 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
 
 pub fn plugin_window_tree() -> Arc<ViewTree> {
     plugin_panel_tree()
+}
+
+/// The pull-request window of the 0.2 API: a header with an Open badge, a
+/// Merge action and a More menu, and the Files tab as a split. The file
+/// tree is the side pane (with a filter, check boxes and change counts),
+/// the main pane stacks one titled diff per file with a Viewed box and an
+/// inline review note. `split_diff` draws the diffs side by side;
+/// `tree_collapsed` folds the folders of the tree.
+pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
+        "Overview".into(),
+        "Files 3".into(),
+        "Checks".into(),
+        "Conversation".into(),
+    ]));
+    t.nodes[0].id = Some("tabs".into());
+    t.id(0, "overview", ViewNodeKind::Column);
+    let files = t.id(
+        0,
+        "files",
+        ViewNodeKind::Split(SplitBlock {
+            side_start: true,
+            resizable: true,
+        }),
+    );
+    let entry =
+        |label: &str, depth: u16, expandable: bool, expanded: bool, selected: bool| TreeEntry {
+            label: label.into(),
+            depth,
+            expandable,
+            expanded,
+            selected,
+            checked: (!expandable).then_some(selected),
+            note: (!expandable).then(|| "+12 -3".to_owned()),
+        };
+    // Main pane first, then the side pane (the tree, drawn at the start).
+    let main = t.add(files, ViewNodeKind::Column);
+    let open = !tree_collapsed;
+    t.id(
+        files,
+        "tree",
+        ViewNodeKind::Tree(TreeBlock {
+            filter: Some("Filter files".into()),
+            entries: if open {
+                vec![
+                    entry("crates", 0, true, true, false),
+                    entry("themes", 1, true, true, false),
+                    entry("metrics.rs", 2, false, false, true),
+                    entry("lib.rs", 2, false, false, false),
+                    entry("docs", 0, true, true, false),
+                    entry("tokens.json", 1, false, false, false),
+                ]
+            } else {
+                vec![
+                    entry("crates", 0, true, false, false),
+                    entry("docs", 0, true, false, false),
+                ]
+            },
+        }),
+    );
+    let hunk = |header: &str, hidden: u32, notes: Vec<DiffNote>| DiffHunk {
+        header: header.into(),
+        lines: vec![
+            vdiff_line(
+                DiffLineKind::Context,
+                "pub const LAYOUT_PANE_MIN: Pixels = px(200.0);",
+            ),
+            vdiff_line(
+                DiffLineKind::Removed,
+                "pub const LAYOUT_PANE_STACK: Pixels = px(640.0);",
+            ),
+            vdiff_line(
+                DiffLineKind::Added,
+                "pub const LAYOUT_PANE_STACK: Pixels = px(720.0);",
+            ),
+            vdiff_line(
+                DiffLineKind::Added,
+                "pub const LAYOUT_PANE_MAX: Pixels = px(480.0);",
+            ),
+            vdiff_line(DiffLineKind::Context, ""),
+        ],
+        notes,
+        hidden_before: hidden,
+    };
+    let note = DiffNote {
+        line: 2,
+        author: "ana".into(),
+        body: "Is 720 enough for a split with a 480 side pane?".into(),
+        when: "2 h ago".into(),
+    };
+    for (ix, (path, viewed, hidden, notes)) in [
+        (
+            "crates/desktop/themes/src/metrics.rs",
+            Some(false),
+            24,
+            vec![note],
+        ),
+        ("docs/design/parla.tokens.json", Some(true), 0, vec![]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        t.id(
+            main,
+            &format!("diff-{ix}"),
+            ViewNodeKind::Diff(DiffBlock {
+                split: split_diff,
+                hunks: vec![hunk("@@ -10,4 +10,5 @@ pub const LAYOUT", hidden, notes)],
+                title: Some(path.into()),
+                viewed,
+            }),
+        );
+    }
+    t.arc_with_header(HeaderSpec {
+        badge: Some(BadgeBlock {
+            text: "Open".into(),
+            tone: Tone::Success,
+        }),
+        subtitle: vec![vspan("northwind/parla #385")],
+        actions: vec![HeaderAction {
+            id: "merge".into(),
+            label: "Merge".into(),
+            icon: None,
+            look: ButtonLook::Primary,
+            disabled: false,
+            icon_only: false,
+        }],
+        menu: vec![
+            MenuItem {
+                id: "draft".into(),
+                label: "Convert to draft".into(),
+                icon: None,
+                danger: false,
+                disabled: false,
+                note: None,
+                separator_before: false,
+            },
+            MenuItem {
+                id: "close".into(),
+                label: "Close pull request".into(),
+                icon: None,
+                danger: true,
+                disabled: false,
+                note: None,
+                separator_before: true,
+            },
+        ],
+        pop_out: None,
+    })
 }
 
 /// Opened with unread messages: a day divider per day and the "New" divider

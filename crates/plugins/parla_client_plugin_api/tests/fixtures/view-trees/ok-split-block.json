@@ -1,0 +1,24 @@
+{
+  "verdict": "ok",
+  "size": 52,
+  "nodes": [
+    {
+      "parent": null,
+      "id": "pane",
+      "kind": {
+        "split": {
+          "side-start": true,
+          "resizable": true
+        }
+      }
+    },
+    {
+      "parent": 0,
+      "kind": "card"
+    },
+    {
+      "parent": 0,
+      "kind": "card"
+    }
+  ]
+}

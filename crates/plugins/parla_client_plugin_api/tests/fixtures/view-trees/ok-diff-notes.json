@@ -1,0 +1,44 @@
+{
+  "verdict": "ok",
+  "size": 75,
+  "nodes": [
+    {
+      "parent": null,
+      "kind": "column"
+    },
+    {
+      "parent": 0,
+      "id": "d1",
+      "kind": {
+        "diff": {
+          "title": "a.rs",
+          "viewed": false,
+          "hunks": [
+            {
+              "header": "@@ -1 +1 @@",
+              "hidden-before": 3,
+              "lines": [
+                {
+                  "kind": "context",
+                  "text": "x"
+                },
+                {
+                  "kind": "added",
+                  "text": "y"
+                }
+              ],
+              "notes": [
+                {
+                  "line": 1,
+                  "author": "ada",
+                  "body": "nit",
+                  "when": "1h"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

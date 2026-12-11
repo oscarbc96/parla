@@ -19,7 +19,7 @@ const HEAD: &str = r#"
 id = "test-plugin"
 name = "Test plugin"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 "#;
 
 fn manifest(rest: &str) -> Manifest {
