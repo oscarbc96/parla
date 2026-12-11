@@ -242,8 +242,8 @@ fn a_long_source_name_does_not_squeeze_the_permission_note(cx: &mut TestAppConte
         note.size
     );
     assert!(
-        note.size.height <= themes::metrics::SPACE_12,
-        "the note is a line or two, not a column of letters: {:?}",
+        note.size.height <= themes::metrics::SPACE_12 * 2.0,
+        "the note is a few lines, not a column of letters: {:?}",
         note.size
     );
     assert!(

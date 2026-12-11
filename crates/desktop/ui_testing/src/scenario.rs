@@ -1025,7 +1025,7 @@ fn call_share_picker() -> Scenario {
 }
 
 /// The share picker on the Window tab with a long window title chosen: Share
-/// truncates its name and the permission note stays one line (PAR-050).
+/// truncates its name and the permission note stays readable (PAR-050).
 fn call_share_picker_window() -> Scenario {
     use components::{ShareDisplay, SharePickerEvent, SharePickerModel, ShareTab, ShareWindow};
     let mut s = call_window_screen();

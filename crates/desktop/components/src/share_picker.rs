@@ -544,7 +544,9 @@ pub fn share_picker(
     )
     .debug_selector(|| "share-start".to_string())
     // A long source name truncates here instead of squeezing the
-    // permission note beside it to one letter per line (PAR-050).
+    // permission note beside it to one letter per line (PAR-050): Share
+    // takes at most half the footer (a fraction, not a size), the note
+    // keeps the rest and wraps readably.
     .min_w_0()
     .max_w(gpui::relative(0.5))
     .aria_label(share_label.clone())
