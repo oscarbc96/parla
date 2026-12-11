@@ -362,7 +362,7 @@ reason = "keymap context name (keymap.json syntax), shown as written like action
 
 [[allow]]
 path = "crates/desktop/app_core/src/shortcuts.rs"
-literal = "Sidebar"
+literal = "Sidebar && !SidebarField"
 reason = "keymap context name (keymap.json syntax), shown as written like action names"
 
 [[allow]]
@@ -663,6 +663,11 @@ reason = "keymap context expression (keymap.json syntax) matched to its translat
 [[allow]]
 path = "crates/desktop/settings_window/src/keymap_page.rs"
 literal = "Sidebar"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/desktop/settings_window/src/keymap_page.rs"
+literal = "Sidebar && !SidebarField"
 reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
 
 [[allow]]
