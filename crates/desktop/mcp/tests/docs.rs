@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 fn docs_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site/content/docs")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site/content/docs/(desktop)")
 }
 
 fn pages() -> Vec<(String, String)> {
