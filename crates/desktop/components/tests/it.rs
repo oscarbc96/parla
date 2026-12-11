@@ -26,6 +26,7 @@ mod completion;
 mod composer;
 mod composer_external_editor;
 mod composer_extras;
+mod composer_links;
 mod composer_presend;
 mod composer_snippet;
 mod composer_staging;

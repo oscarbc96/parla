@@ -264,6 +264,19 @@ nothing is selected. Press the same shortcut again to remove the markers.
 | `cmd-shift-7`     | Numbered list | `1. ` before a line   |
 | `cmd-shift-u`     | Link          | a web or mail address |
 
+**Link** (or `cmd-shift-u`) opens a small editor next to the selection with a
+**Text** field and a **URL** field. The text starts as the selected words, and
+the URL starts from the clipboard when it holds a web address. A bare address
+such as `example.com` gets `https://`; only web and mail addresses are accepted,
+and a message under the field says what is wrong. Press Enter or **Save** to
+add the link, Escape or **Cancel** to leave. The link is one unit in the message
+box: put the caret on it and a small card shows its address with **Edit link**,
+**Copy link**, **Remove link** (the text stays) and **Open link**. The toolbar
+button is highlighted while the caret is in a link. Tab moves from the message box
+onto the card's buttons. In the desktop app, pasting a web address over selected
+text links that text at once and undo restores it; the browser app does not do
+this yet.
+
 The smiley button opens the emoji picker. It has fuzzy search, a keyboard grid
 and a **Recent** row. Icon tabs list one category at a time: Recent (the
 opening view), Smileys, People, Objects (with nature, food, travel and

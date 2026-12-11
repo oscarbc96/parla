@@ -82,6 +82,17 @@ impl Buffer {
         );
     }
 
+    /// Removes the span whose range is exactly `range`; the text stays. False if none.
+    pub fn unlink(&mut self, range: Range<usize>) -> bool {
+        match self.spans.iter().position(|s| s.range == range) {
+            Some(i) => {
+                self.spans.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Widens `range` over every span it cuts into (removing those), then shifts the spans
     /// after it for a replacement of `new_len` bytes. Returns the range to replace.
     fn absorb(&mut self, range: Range<usize>, new_len: usize) -> Range<usize> {
@@ -278,6 +289,24 @@ fn is_wordy(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unlink_drops_only_the_exact_span_and_keeps_text() {
+        let link = || domain::Inline::Link {
+            url: "https://a.test".into(),
+            label: Some("docs".into()),
+            style: Default::default(),
+        };
+        let mut b = Buffer::default();
+        b.set_text("see ");
+        b.insert_span(4..4, "docs", link());
+        assert_eq!(b.spans().len(), 1);
+        assert!(!b.unlink(4..7), "range must match exactly");
+        assert!(b.unlink(4..8));
+        assert!(b.spans().is_empty());
+        assert_eq!(b.text(), "see docs");
+        assert!(!b.unlink(4..8));
+    }
 
     #[test]
     fn words_skip_spaces_and_punctuation() {

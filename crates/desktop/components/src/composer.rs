@@ -26,7 +26,13 @@ use crate::timeline::TimelineEvent;
 use crate::upload::{Refusal, refusals_text};
 use i18n::{Localizer, Translate as _};
 
+mod links;
 mod recorder;
+
+pub use links::{
+    LinkAt, LinkEdit, LinkError, LinkForm, clipboard_url, form_for, link_at, paste_link, save,
+    target_ok, validate,
+};
 
 actions!(
     composer,
@@ -124,12 +130,48 @@ struct CustomFields {
     _subs: Vec<Subscription>,
 }
 
-/// The URL field shown while a link is being added.
-struct LinkPrompt {
-    input: Entity<TextInput>,
-    /// Where the link goes: the selection when the prompt opened.
-    range: std::ops::Range<usize>,
-    invalid: bool,
+/// The link editor popover: the Text and URL fields of a link being added or edited.
+struct LinkEditor {
+    text: Entity<TextInput>,
+    url: Entity<TextInput>,
+    /// What the saved link replaces: the selection (or the link) when the editor opened.
+    target: std::ops::Range<usize>,
+    editing_existing: bool,
+    /// The link being edited, for a bare link to follow its new URL.
+    prior: Option<LinkAt>,
+    /// Keeps the editor's keys and focus together; Tab and Shift-Tab wrap inside it.
+    focus: FocusHandle,
+    /// The URL field holds an address that can be saved (kept by the field's observer, so a
+    /// redraw validates nothing).
+    valid: bool,
+    /// The message under the URL field.
+    error: Option<LinkError>,
+    /// A save was tried: an empty URL now shows its message.
+    attempted: bool,
+    strings: LinkStrings,
+    _subs: Vec<Subscription>,
+}
+
+/// The editor's visible text, built when it opens (never per frame).
+struct LinkStrings {
+    title: SharedString,
+    text: SharedString,
+    url: SharedString,
+    save: SharedString,
+    cancel: SharedString,
+    empty: SharedString,
+    invalid: SharedString,
+}
+
+/// The card on the link under the caret: its URL and the four actions' labels.
+struct LinkCard {
+    at: LinkAt,
+    url: SharedString,
+    label: SharedString,
+    edit: SharedString,
+    copy: SharedString,
+    remove: SharedString,
+    open: SharedString,
 }
 
 /// The draft while it is out in the user's editor ("Open in editor").
@@ -247,26 +289,6 @@ pub struct NewSnippet {
     /// Upload as an ordinary text file, not a snippet (a paste over
     /// [`crate::snippet::MAX_SNIPPET_BYTES`]); `language` is then ignored.
     pub as_file: bool,
-}
-
-/// `https://` is assumed for a bare address; only web and mail links are accepted.
-fn normalize_url(raw: &str) -> Option<String> {
-    let u = raw.trim();
-    if u.is_empty() || u.contains(char::is_whitespace) {
-        return None;
-    }
-    let lower = u.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") {
-        return (u.split_once("://").is_some_and(|(_, h)| !h.is_empty())).then(|| u.to_string());
-    }
-    if let Some(rest) = lower.strip_prefix("mailto:") {
-        return (!rest.is_empty()).then(|| u.to_string());
-    }
-    // `host:8080/path` is an address; any other `scheme:` is refused.
-    let scheme_like = u.split_once(':').is_some_and(|(_, after)| {
-        !after.starts_with(|c: char| c.is_ascii_digit()) || u.contains("://")
-    });
-    (!scheme_like).then(|| format!("https://{u}"))
 }
 
 /// Key context of the composer view.
@@ -695,7 +717,26 @@ pub struct Composer<S: ComposerSource + 'static> {
     slash_dismissed: bool,
     /// Why the last slash command did not run, with the text it was typed as.
     slash_notice: Option<(SlashNotice, String)>,
-    link: Option<LinkPrompt>,
+    link: Option<LinkEditor>,
+    /// The link under the caret (for the card and the toolbar's active state).
+    link_card: Option<LinkCard>,
+    /// The card is visible: the caret moved onto the link, and Escape or a text edit has not
+    /// hidden it since.
+    link_card_shown: bool,
+    /// The input's text changed since the card last looked.
+    text_edited: bool,
+    /// The input's selection when the card last looked: a move of it shows the card again.
+    link_card_sel: std::ops::Range<usize>,
+    /// Keeps the card's keys and focus together while a button of it has the focus.
+    link_card_focus: FocusHandle,
+    /// The card's first button (Edit): where Tab from the message input lands.
+    link_card_edit: FocusHandle,
+    /// Where the editor and the card were last painted, so they stay put for the frame in
+    /// which an edit makes the input's layout stale.
+    link_anchor: std::cell::Cell<Option<gpui::Bounds<Pixels>>>,
+    link_card_anchor: std::cell::Cell<Option<gpui::Bounds<Pixels>>>,
+    /// A press outside closed the editor: its toolbar button must leave it closed.
+    link_just_closed: crate::menu_toggle::JustClosed,
     /// The long paste waiting for a choice: snippet or plain text.
     snippet_offer: Option<SnippetOffer>,
     /// A paste too large for a snippet, held until it is attached as a file or dropped.
@@ -831,9 +872,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 this.late = None;
             }
             this.refresh_popup(cx);
+            let edited = std::mem::take(&mut this.text_edited);
+            this.sync_link_card(edited, cx);
             cx.notify();
         });
         let typed = cx.subscribe(&input, |this, input, _: &TextInputEvent, cx| {
+            this.text_edited = true;
             if this.convert_typed_emoji(cx) {
                 return;
             }
@@ -888,6 +932,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
             slash_dismissed: false,
             slash_notice: None,
             link: None,
+            link_card: None,
+            link_card_shown: false,
+            text_edited: false,
+            link_card_sel: 0..0,
+            link_card_focus: cx.focus_handle(),
+            link_card_edit: cx.focus_handle().tab_stop(true),
+            link_anchor: Default::default(),
+            link_card_anchor: Default::default(),
+            link_just_closed: Default::default(),
             snippet_offer: None,
             oversized: None,
             code_font: crate::live_settings::code_font(cx),
@@ -1095,7 +1148,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let mut fields = self
             .link
             .iter()
-            .map(|l| &l.input)
+            .flat_map(|l| [&l.text, &l.url])
             .chain(
                 self.snippet_offer
                     .iter()
@@ -1150,7 +1203,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 gpui::ClipboardEntry::ExternalPaths(p) => self.attach_paths(p.paths().to_vec(), cx),
                 gpui::ClipboardEntry::String(s) => {
                     let t = s.text().replace("\r\n", "\n").replace('\r', "\n");
-                    if snippets && crate::snippet::offers_snippet(&t) {
+                    // A URL pasted over selected text links that text, as one undo step.
+                    let link = {
+                        let i = self.input.read(cx);
+                        (!i.is_composing())
+                            .then(|| paste_link(i.text(), i.spans(), i.selection().range(), &t))
+                            .flatten()
+                    };
+                    if let Some(edit) = link {
+                        self.input.update(cx, |i, cx| {
+                            i.insert_span(edit.range, &edit.label, edit.inline, cx)
+                        });
+                    } else if snippets && crate::snippet::offers_snippet(&t) {
                         self.offer_snippet(t, window, cx);
                     } else {
                         self.input.update(cx, |i, cx| i.replace_selection(&t, cx));
@@ -1984,6 +2048,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             window.focus(if d.is_focused(window) { &t } else { &d }, cx);
             return;
         }
+        // The link editor holds the focus: Tab cycles Text, URL, Cancel, Save and wraps.
+        if let Some(l) = &self.link {
+            let focus = l.focus.clone();
+            self.move_focus_in(true, window, cx, |w, cx| focus.contains_focused(w, cx));
+            return;
+        }
         // A key that acts on a menu or a field does not also move the focus.
         let overlay = self.overlay_open();
         if self.accept(cx) || self.accept_slash(cx) {
@@ -1994,6 +2064,21 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if overlay {
             return;
         }
+        // The card on the link under the caret is next after the message input; Tab walks its
+        // buttons and the last one returns to the input.
+        if self.link_card_shown && self.link_card.is_some() {
+            if self.link_card_focus.contains_focused(window, cx) {
+                window.focus_next(cx);
+                if !self.link_card_focus.contains_focused(window, cx) {
+                    window.focus(&self.input.read(cx).focus_handle(cx), cx);
+                }
+                return;
+            }
+            if self.input.read(cx).focus_handle(cx).is_focused(window) {
+                window.focus(&self.link_card_edit, cx);
+                return;
+            }
+        }
         // Nothing open: Tab moves on to the next of the composer's own
         // controls (the buttons, the pickers), as GPUI has no Tab traversal
         // of its own.
@@ -2002,10 +2087,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// A menu or a field is open: Tab and Shift-Tab belong to it.
     fn overlay_open(&self) -> bool {
-        self.popup.is_some()
-            || self.slash.is_some()
-            || self.link.is_some()
-            || self.send_later.is_some()
+        self.popup.is_some() || self.slash.is_some() || self.send_later.is_some()
     }
 
     /// Whether the focus is on one of this composer's own controls.
@@ -2021,6 +2103,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// Moves the focus to the next (or previous) tab stop, wrapping inside the
     /// composer: from its last stop to its first, never out to the page.
     fn move_focus(&self, forward: bool, window: &mut Window, cx: &mut App) {
+        self.move_focus_in(forward, window, cx, |w, cx| self.has_focus_inside(w, cx));
+    }
+
+    /// [`Self::move_focus`] wrapping inside the region `inside` tells.
+    fn move_focus_in(
+        &self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut App,
+        inside: impl Fn(&Window, &App) -> bool,
+    ) {
         let step = |window: &mut Window, cx: &mut App, forward: bool| {
             if forward {
                 window.focus_next(cx)
@@ -2032,7 +2125,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             return;
         };
         step(window, cx, forward);
-        if self.has_focus_inside(window, cx) {
+        if inside(window, cx) {
             return;
         }
         // It left: walk back from where it was to the composer's other end.
@@ -2041,7 +2134,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         for _ in 0..MAX_TAB_STOPS {
             step(window, cx, !forward);
             match window.focused(cx) {
-                Some(h) if self.has_focus_inside(window, cx) && h != end => end = h,
+                Some(h) if inside(window, cx) && h != end => end = h,
                 _ => break,
             }
         }
@@ -2062,8 +2155,23 @@ impl<S: ComposerSource + 'static> Composer<S> {
             window.focus(if t.is_focused(window) { &d } else { &t }, cx);
             return;
         }
+        // The link editor holds the focus: Shift-Tab walks it back and wraps.
+        if let Some(l) = &self.link {
+            let focus = l.focus.clone();
+            self.move_focus_in(false, window, cx, |w, cx| focus.contains_focused(w, cx));
+            return;
+        }
         // Consumed, as in `accept_completion`: the page focus stays put.
         if self.overlay_open() {
+            return;
+        }
+        // On the card: back along its buttons, and from the first to the message input.
+        if self.link_card_focus.contains_focused(window, cx) {
+            if self.link_card_edit.is_focused(window) {
+                window.focus(&self.input.read(cx).focus_handle(cx), cx);
+            } else {
+                window.focus_prev(cx);
+            }
             return;
         }
         self.move_focus(false, window, cx);
@@ -2110,62 +2218,221 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
-    /// Whether the URL field of the link flow is open.
+    /// Whether the link editor is open.
     pub fn link_prompt_open(&self) -> bool {
         self.link.is_some()
     }
 
-    /// Opens the URL field for the current selection (or the caret).
+    /// The link editor's Text field, while it is open.
+    pub fn link_editor_text(&self) -> Option<Entity<TextInput>> {
+        self.link.as_ref().map(|l| l.text.clone())
+    }
+
+    /// The link editor's URL field, while it is open.
+    pub fn link_editor_url(&self) -> Option<Entity<TextInput>> {
+        self.link.as_ref().map(|l| l.url.clone())
+    }
+
+    /// Whether the editor was opened on an existing link (its title says Edit, not Add).
+    pub fn link_editor_editing_existing(&self) -> bool {
+        self.link.as_ref().is_some_and(|l| l.editing_existing)
+    }
+
+    /// The message shown under the URL field.
+    pub fn link_editor_error(&self) -> Option<LinkError> {
+        self.link.as_ref().and_then(|l| l.error)
+    }
+
+    /// The URL of the link the card shows, while it is visible.
+    pub fn link_card_url(&self) -> Option<std::sync::Arc<str>> {
+        self.link_card
+            .as_ref()
+            .filter(|_| self.link_card_shown)
+            .map(|c| c.at.url.clone())
+    }
+
+    /// Whether the caret is in a link (the toolbar's Link button is then active).
+    pub fn link_active(&self) -> bool {
+        self.link_card.is_some()
+    }
+
+    /// Opens the link editor for the current selection (or the caret, or the link it is in).
     pub fn begin_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.link.is_some() {
             return;
         }
-        let range = self.input.read(cx).selection().range();
-        let input = cx.new(TextInput::new);
-        window.focus(&input.read(cx).focus_handle(cx), cx);
-        self.link = Some(LinkPrompt {
-            input,
-            range,
-            invalid: false,
+        // A mention or slash list (or the Send-later field) would take Enter and Tab from
+        // the editor: it closes first.
+        while self.dismiss_popup(cx) {}
+        let (text, spans, sel) = {
+            let i = self.input.read(cx);
+            (
+                i.text().to_string(),
+                i.spans().to_vec(),
+                i.selection().range(),
+            )
+        };
+        let (mut form, target) = form_for(&text, &spans, sel.clone());
+        let editing_existing = !form.url.is_empty();
+        let prior = editing_existing.then(|| link_at(&spans, sel)).flatten();
+        if !editing_existing
+            && let Some(u) = cx
+                .read_from_clipboard()
+                .and_then(|c| c.text())
+                .and_then(|t| clipboard_url(&t))
+        {
+            form.url = u;
+        }
+        let strings = LinkStrings {
+            title: if editing_existing {
+                t!(cx, "composer-link-title-edit")
+            } else {
+                t!(cx, "composer-link-title-add")
+            }
+            .into_owned()
+            .into(),
+            text: t!(cx, "composer-link-text-label").into_owned().into(),
+            url: t!(cx, "composer-link-url-label").into_owned().into(),
+            save: t!(cx, "composer-link-save").into_owned().into(),
+            cancel: t!(cx, "composer-link-cancel").into_owned().into(),
+            empty: t!(cx, "composer-link-empty").into_owned().into(),
+            invalid: t!(cx, "composer-link-invalid").into_owned().into(),
+        };
+        let field =
+            |value: &str, placeholder: String, name: SharedString, cx: &mut Context<Self>| {
+                let f = cx.new(TextInput::new);
+                f.update(cx, |i, cx| {
+                    i.set_single_line(true);
+                    i.set_tab_stop(true);
+                    i.set_aria_label(name);
+                    i.set_placeholder_str(&placeholder);
+                    i.set_text(value, cx);
+                });
+                f
+            };
+        let text_field = field(
+            &form.text,
+            t!(cx, "composer-link-text-placeholder").into_owned(),
+            strings.text.clone(),
+            cx,
+        );
+        let url_field = field(
+            &form.url,
+            t!(cx, "composer-link-placeholder").into_owned(),
+            strings.url.clone(),
+            cx,
+        );
+        let valid = validate(&form.url).is_ok();
+        let input_focus = self.input.read(cx).focus_handle(cx);
+        let subs = vec![
+            cx.observe(&url_field, |this, url, cx| {
+                let value = url.read(cx).text().to_string();
+                if let Some(l) = &mut this.link {
+                    let checked = validate(&value);
+                    l.valid = checked.is_ok();
+                    l.error = match checked {
+                        Ok(_) => None,
+                        Err(LinkError::Empty) => l.attempted.then_some(LinkError::Empty),
+                        Err(e) => Some(e),
+                    };
+                }
+                cx.notify();
+            }),
+            cx.observe(&text_field, |_, _, cx| cx.notify()),
+            // The focus went to the message input (a click in it): the editor closes, so its
+            // fixed target can never go stale and Enter there behaves normally.
+            cx.on_focus_in(&input_focus, window, |this, _, cx| {
+                this.close_link(cx);
+            }),
+        ];
+        let first = if form.text.is_empty() {
+            &text_field
+        } else {
+            &url_field
+        };
+        window.focus(&first.read(cx).focus_handle(cx), cx);
+        self.link_card_shown = false;
+        self.link_anchor.set(None);
+        self.link = Some(LinkEditor {
+            text: text_field,
+            url: url_field,
+            target,
+            editing_existing,
+            prior,
+            focus: cx.focus_handle(),
+            valid,
+            error: None,
+            attempted: false,
+            strings,
+            _subs: subs,
         });
         cx.notify();
     }
 
-    /// Turns the selection (or the URL itself, with no selection) into a link span.
-    /// False, with the prompt kept open, when `url` is not a web or mail address.
-    pub fn apply_link(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
-        let Some(url) = normalize_url(url) else {
-            if let Some(l) = &mut self.link {
-                l.invalid = true;
-                cx.notify();
-            }
+    /// Saves the editor's form as one link span over its target. False, with the editor kept
+    /// open and the message shown, when the URL is not a web or mail address.
+    fn save_link(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(l) = &mut self.link else {
             return false;
         };
-        let (text_len, current) = {
+        let form = LinkForm {
+            text: l.text.read(cx).text().to_string(),
+            url: l.url.read(cx).text().to_string(),
+        };
+        let edit = match save(&form, l.target.clone(), l.prior.as_ref()) {
+            Ok(edit) => edit,
+            Err(e) => {
+                l.attempted = true;
+                l.error = Some(e);
+                cx.notify();
+                return false;
+            }
+        };
+        let target = l.target.clone();
+        self.link = None;
+        self.refocus = true;
+        // A target the text no longer has, or one that cuts a mention, emoji or link in two,
+        // is refused: inserting there would widen the edit and drop text.
+        let fits = {
             let i = self.input.read(cx);
-            (i.text().len(), i.selection().range())
+            target_ok(i.text(), i.spans(), target)
         };
-        let range = match self.link.take() {
-            Some(l) => l.range,
-            None => current,
+        if fits {
+            self.input.update(cx, |i, cx| {
+                i.insert_span(edit.range, &edit.label, edit.inline, cx)
+            });
+        }
+        cx.notify();
+        fits
+    }
+
+    /// Links the selection (or, with none, the URL itself) to `url`, through the editor when
+    /// it is open. False, with the editor kept open, when `url` is not a web or mail address.
+    pub fn apply_link(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
+        if let Some(l) = &self.link {
+            l.url.update(cx, |i, cx| i.set_text(url, cx));
+            return self.save_link(cx);
+        }
+        let (text, spans, sel) = {
+            let i = self.input.read(cx);
+            (
+                i.text().to_string(),
+                i.spans().to_vec(),
+                i.selection().range(),
+            )
         };
-        let valid = range.end <= text_len
-            && self.input.read(cx).text().is_char_boundary(range.start)
-            && self.input.read(cx).text().is_char_boundary(range.end);
-        let range = if valid { range } else { text_len..text_len };
-        let selected = self.input.read(cx).text()[range.clone()].to_string();
-        let (label, shown) = if selected.is_empty() {
-            (url.clone(), None)
-        } else {
-            (selected.clone(), Some(selected))
+        let (mut form, target) = form_for(&text, &spans, sel.clone());
+        form.url = url.to_string();
+        let prior = link_at(&spans, sel);
+        let Ok(edit) = save(&form, target.clone(), prior.as_ref()) else {
+            return false;
         };
-        let inline = Inline::Link {
-            url: url.as_str().into(),
-            label: shown.map(|l| l.as_str().into()),
-            style: Default::default(),
-        };
-        self.input
-            .update(cx, |i, cx| i.insert_span(range, &label, inline, cx));
+        if !target_ok(&text, &spans, target) {
+            return false;
+        }
+        self.input.update(cx, |i, cx| {
+            i.insert_span(edit.range, &edit.label, edit.inline, cx)
+        });
         self.refocus = true;
         cx.notify();
         true
@@ -2178,6 +2445,94 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.refocus = true;
         cx.notify();
         true
+    }
+
+    /// The card on the link under the caret follows the message input: it shows when the
+    /// caret moves onto a link (or is put on it again by a click) and hides on a text edit.
+    /// Notifies only on a change.
+    fn sync_link_card(&mut self, edited: bool, cx: &mut Context<Self>) {
+        let (at, sel) = {
+            let i = self.input.read(cx);
+            (
+                link_at(i.spans(), i.selection().range()),
+                i.selection().range(),
+            )
+        };
+        let moved = sel != self.link_card_sel;
+        self.link_card_sel = sel;
+        let same = self.link_card.as_ref().map(|c| &c.at) == at.as_ref();
+        let shown = at.is_some()
+            && self.link.is_none()
+            && !edited
+            && (moved || !same || self.link_card_shown);
+        if same && shown == self.link_card_shown {
+            return;
+        }
+        self.link_card_shown = shown;
+        if !same {
+            self.link_card = at.map(|at| LinkCard {
+                url: at.url.to_string().into(),
+                label: t!(cx, "composer-link-card-label", url = at.url.to_string())
+                    .into_owned()
+                    .into(),
+                edit: t!(cx, "composer-link-card-edit").into_owned().into(),
+                copy: t!(cx, "composer-link-card-copy").into_owned().into(),
+                remove: t!(cx, "composer-link-card-remove").into_owned().into(),
+                open: t!(cx, "composer-link-card-open").into_owned().into(),
+                at,
+            });
+        }
+        cx.notify();
+    }
+
+    /// Escape on the card: hide it until the caret moves.
+    fn hide_link_card(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.link_card_shown {
+            return false;
+        }
+        self.link_card_shown = false;
+        self.refocus = true;
+        cx.notify();
+        true
+    }
+
+    /// Edit on the card: open the editor on that link.
+    fn edit_link_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(c) = &self.link_card else {
+            return;
+        };
+        let range = c.at.range.clone();
+        self.input.update(cx, |i, cx| i.select(range, cx));
+        self.begin_link(window, cx);
+    }
+
+    /// Copy link on the card: the URL goes to the clipboard.
+    fn copy_link_card(&mut self, cx: &mut Context<Self>) {
+        if let Some(c) = &self.link_card {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(c.at.url.to_string()));
+        }
+        self.refocus = true;
+        cx.notify();
+    }
+
+    /// Remove link on the card: the text stays, the link goes.
+    fn remove_link_card(&mut self, cx: &mut Context<Self>) {
+        if let Some(c) = &self.link_card {
+            let range = c.at.range.clone();
+            self.input.update(cx, |i, cx| i.remove_span(range, cx));
+        }
+        self.refocus = true;
+        cx.notify();
+    }
+
+    /// Open link on the card.
+    fn open_link_card(&mut self, cx: &mut Context<Self>) {
+        // Only web and mail addresses leave the app, as for a link in a message.
+        if let Some(c) = &self.link_card
+            && let crate::links::LinkAction::OpenExternal(u) = crate::links::open_link(&c.at.url)
+        {
+            cx.open_url(&u);
+        }
     }
 
     /// Why the last slash command did not run, in the active language.
@@ -3195,6 +3550,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if s.read_only() || s.must_join(&self.conversation) {
             return;
         }
+        // A button of the link card has the focus: Enter is the button's.
+        if self.link_card_focus.contains_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
         // Sending ends an editor session with the file's latest text.
         if self.external.is_some() {
             self.late = None;
@@ -3225,9 +3585,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.create_snippet(cx);
             return;
         }
-        if let Some(l) = &self.link {
-            let url = l.input.read(cx).text().to_string();
-            self.apply_link(&url, cx);
+        if self.link.is_some() {
+            // Enter in a field saves; on the Save or Cancel button it is theirs.
+            if self.focused_field(window, cx).is_some() {
+                self.save_link(cx);
+            } else {
+                cx.propagate();
+            }
             return;
         }
         if let Some(m) = &self.slash {
@@ -3750,7 +4114,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.finish_external(false, cx);
             return;
         }
-        if self.close_link(cx) || self.dismiss_popup(cx) {
+        if self.close_link(cx) || self.dismiss_popup(cx) || self.hide_link_card(cx) {
             return;
         }
         // Escape with the language list open closes only the list.
@@ -5343,6 +5707,258 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
     }
 
+    /// The link editor: a popover with the Text and URL fields, floating at the link's target.
+    fn render_link_editor(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let l = self.link.as_ref()?;
+        let theme = cx.theme();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(theme);
+        let error_colour = theme.status().error;
+        let valid = l.valid;
+        let label = |text: SharedString| {
+            div()
+                .text_size(metrics::FONT_SIZE_2XS)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(colors.text_muted)
+                .child(text)
+        };
+        let field =
+            |id: &'static str, name: SharedString, input: &Entity<TextInput>, invalid: bool| {
+                let focused = input.read(cx).focus_handle(cx).is_focused(window);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(metrics::SPACE_2)
+                    .child(label(name.clone()))
+                    .child(
+                        crate::controls::field_frame(focused, &colors, tokens.border_control)
+                            .id(id)
+                            .debug_selector(move || id.into())
+                            .when(invalid && !focused, |d| d.border_color(error_colour))
+                            .child(div().flex_1().min_w_0().child(input.clone())),
+                    )
+            };
+        let message = l.error.map(|e| match e {
+            LinkError::Empty => l.strings.empty.clone(),
+            LinkError::Invalid => l.strings.invalid.clone(),
+        });
+        let error = message.map(|m| {
+            // Text and a live region, so the message is announced and not only coloured.
+            div()
+                .id("composer-link-error")
+                .debug_selector(|| "composer-link-error".into())
+                .role(gpui::Role::Alert)
+                .aria_label(m.clone())
+                .a11y_synthetic_children(crate::a11y::polite_live_region)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(error_colour)
+                .child(m)
+        });
+        let save = crate::controls::compact(
+            crate::controls::button(
+                "composer-link-save",
+                l.strings.save.clone(),
+                crate::controls::ButtonKind::Primary,
+                valid,
+                &colors,
+            )
+            .debug_selector(|| "composer-link-save".into()),
+        );
+        let save = if valid {
+            crate::controls::on_activate(save, cx, |this, _, cx| {
+                this.save_link(cx);
+            })
+        } else {
+            save.aria_label(crate::a11y::disabled_label(
+                l.strings.save.clone(),
+                true,
+                cx.localizer(),
+            ))
+        };
+        let cancel = crate::controls::on_activate(
+            crate::controls::compact(
+                crate::controls::button(
+                    "composer-link-cancel",
+                    l.strings.cancel.clone(),
+                    crate::controls::ButtonKind::Secondary,
+                    true,
+                    &colors,
+                )
+                .debug_selector(|| "composer-link-cancel".into()),
+            ),
+            cx,
+            |this, _, cx| {
+                this.close_link(cx);
+            },
+        );
+        let card = div()
+            .id("composer-link-editor")
+            .debug_selector(|| "composer-link-editor".into())
+            .role(gpui::Role::Dialog)
+            .aria_label(l.strings.title.clone())
+            .track_focus(&l.focus)
+            // A press on the card's own ground (a label, a gap) leaves the focus in its field.
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.prevent_default()
+            })
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                if this.close_link(cx) {
+                    this.link_just_closed.closed(());
+                }
+            }))
+            .child(
+                popover_frame(&colors)
+                    .w(metrics::LAYOUT_POPOVER_MD)
+                    .p(metrics::SPACE_6)
+                    .gap(metrics::SPACE_5)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(l.strings.title.clone()),
+                    )
+                    .child(field(
+                        "composer-link-text",
+                        l.strings.text.clone(),
+                        &l.text,
+                        false,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(metrics::SPACE_2)
+                            .child(field(
+                                "composer-link-url",
+                                l.strings.url.clone(),
+                                &l.url,
+                                l.error.is_some(),
+                            ))
+                            .children(error),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(metrics::SPACE_4)
+                            .child(cancel)
+                            .child(save),
+                    ),
+            )
+            .into_any_element();
+        // After an edit the input's layout is stale for a frame: the last place stays.
+        let bounds = self
+            .input
+            .read(cx)
+            .range_bounds(l.target.clone())
+            .or(self.link_anchor.get());
+        self.link_anchor.set(bounds);
+        Some(float_at(bounds, link_editor_height(), card))
+    }
+
+    /// The small card on the link under the caret: its URL and Edit, Copy, Remove and Open.
+    fn render_link_card(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let c = self.link_card.as_ref().filter(|_| self.link_card_shown)?;
+        let focus = &self.link_card_focus;
+        let in_input = self.input.read(cx).focus_handle(cx).is_focused(window);
+        if self.link.is_some() || !(in_input || focus.contains_focused(window, cx)) {
+            return None;
+        }
+        let colors = *cx.theme().colors();
+        let this = cx.entity();
+        let action = |id: &'static str,
+                      icon: crate::icon::IconName,
+                      label: SharedString,
+                      run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let this = this.clone();
+            crate::controls::no_focus_on_click(
+                crate::controls::icon_button_sized(
+                    id,
+                    icon,
+                    label,
+                    crate::controls::IconButtonSize::Small,
+                    &colors,
+                    move |w, cx| this.update(cx, |c, cx| run(c, w, cx)),
+                )
+                .debug_selector(move || id.into()),
+            )
+        };
+        let edit_focus = self.link_card_edit.clone();
+        let card = popover_frame(&colors)
+            .id("composer-link-card")
+            .debug_selector(|| "composer-link-card".into())
+            .track_focus(focus)
+            // A press on the URL or a gap keeps the caret in the message input.
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.prevent_default()
+            })
+            .role(gpui::Role::Group)
+            .aria_label(c.label.clone())
+            // The popover's frame as a row: as wide as its content, up to the large width.
+            .flex_row()
+            .items_center()
+            .gap(metrics::SPACE_2)
+            .w_auto()
+            .max_w(metrics::LAYOUT_POPOVER_LG)
+            .px(metrics::SPACE_4)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text_muted)
+                    .child(c.url.clone()),
+            )
+            .child(
+                action(
+                    "composer-link-edit",
+                    crate::icon::IconName::Pencil,
+                    c.edit.clone(),
+                    |this, w, cx| this.edit_link_card(w, cx),
+                )
+                .track_focus(&edit_focus),
+            )
+            .child(action(
+                "composer-link-copy",
+                crate::icon::IconName::Copy,
+                c.copy.clone(),
+                |this, _, cx| this.copy_link_card(cx),
+            ))
+            .child(action(
+                "composer-link-remove",
+                crate::icon::IconName::Trash,
+                c.remove.clone(),
+                |this, _, cx| this.remove_link_card(cx),
+            ))
+            .child(action(
+                "composer-link-open",
+                crate::icon::IconName::External,
+                c.open.clone(),
+                |this, _, cx| this.open_link_card(cx),
+            ))
+            .into_any_element();
+        let bounds = self
+            .input
+            .read(cx)
+            .range_bounds(c.at.range.clone())
+            .or(self.link_card_anchor.get());
+        self.link_card_anchor.set(bounds);
+        Some(float_at(
+            bounds,
+            metrics::LAYOUT_ICON_BUTTON_SM + metrics::SPACE_2 * 2.0,
+            card,
+        ))
+    }
+
     /// The row of formatting buttons above the input: icons of one size, so the row is
     /// narrow enough for the thread panel and wraps rather than clipping.
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
@@ -5413,11 +6029,28 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
+        let link_active = self.link_card.is_some();
+        let link_label = t!(cx, "format-link").into_owned();
         row = row.child(separator()).child(
             button("fmt-link", icon_glyph(IconName::Link), |cx| {
                 t!(cx, "format-link").into_owned()
             })
-            .on_click(cx.listener(|this, _, w, cx| this.begin_link(w, cx))),
+            .role(gpui::Role::Button)
+            .aria_label(link_label)
+            // The caret is in a link: selected ground and pressed state, not colour alone.
+            .aria_toggled(if link_active {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
+            .when(link_active, |d| d.bg(hover).text_color(text))
+            .on_click(cx.listener(|this, _, w, cx| {
+                // A press outside closed the editor: this press must not reopen it.
+                if this.link_just_closed.take(&()) {
+                    return;
+                }
+                this.begin_link(w, cx)
+            })),
         );
         for (f, id, icon, tip) in [
             (
@@ -5597,11 +6230,6 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             let h = self.input.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&h, cx));
         }
-        if let Some(l) = &self.link {
-            l.input.update(cx, |i, cx| {
-                i.set_placeholder_str(&t!(cx, "composer-link-placeholder"))
-            });
-        }
         let popup = self.popup.as_ref().map(|p| {
             let card = self.render_popup(p, cx).into_any_element();
             float_above(card)
@@ -5621,7 +6249,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let send_later_menu = self.render_send_later(cx).map(float_above);
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
-        let link_prompt = self.link.as_ref().map(|l| (l.input.clone(), l.invalid));
+        let link_editor = self.render_link_editor(window, cx);
+        let link_card = self.render_link_card(window, cx);
         self.take_restored_text(cx);
         let staged = self.staged_files(cx);
         let staged_row = self.render_staged(&staged, cx);
@@ -5658,6 +6287,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             // Runs before the pickers' press-outside (crate::menu_toggle).
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {
                 this.picker_just_closed.clear();
+                this.link_just_closed.clear();
             }))
             .on_action(cx.listener(Self::send))
             .on_action(cx.listener(Self::plain_enter))
@@ -5730,28 +6360,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .when(focused, |d| d.shadow(crate::controls::ring(colors)))
                     .when(!focused, |d| d.shadow_sm())
                     .child(toolbar)
-                    .when_some(link_prompt, |d, (input, invalid)| {
-                        d.child(
-                            div()
-                                .debug_selector(|| "composer-link".into())
-                                .mx_2()
-                                .mt_1()
-                                .px_3()
-                                .py_1()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(colors.border_focused)
-                                .child(input)
-                                .when(invalid, |d| {
-                                    d.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(error)
-                                            .child(t!(cx, "composer-link-invalid").into_owned()),
-                                    )
-                                }),
-                        )
-                    })
+                    .children(link_editor)
+                    .children(link_card)
                     .children(edit_strip)
                     .children(external_banner)
                     .children(snippet_offer)
@@ -6222,6 +6832,45 @@ fn float_above(card: gpui::AnyElement) -> gpui::AnyElement {
             .child(div().occlude().child(card)),
     )
     .into_any_element()
+}
+
+/// Floats `card` at `bounds` (window coordinates; a link or a selection): above its top
+/// edge, or below its bottom edge when less than `height` is free above it. With no bounds
+/// (not painted yet) it floats above the composer like the other menus.
+fn float_at(
+    bounds: Option<gpui::Bounds<Pixels>>,
+    height: Pixels,
+    card: gpui::AnyElement,
+) -> gpui::AnyElement {
+    let Some(b) = bounds else {
+        return float_above(card);
+    };
+    let above = b.origin.y >= height;
+    let (anchor, at, dy) = if above {
+        (gpui::Anchor::BottomLeft, b.origin, -metrics::SPACE_2)
+    } else {
+        (gpui::Anchor::TopLeft, b.bottom_left(), metrics::SPACE_2)
+    };
+    gpui::deferred(
+        gpui::anchored()
+            .position(at)
+            .anchor(anchor)
+            .offset(gpui::point(gpui::px(0.0), dy))
+            .snap_to_window_with_margin(metrics::SPACE_2)
+            .child(div().occlude().child(card)),
+    )
+    .into_any_element()
+}
+
+/// About how tall the link editor is, to choose above or below its target: the title, two
+/// labelled fields, a message line and the buttons, with the card's padding.
+fn link_editor_height() -> Pixels {
+    let field = metrics::LAYOUT_ROW_COMPACT + metrics::SPACE_2 + metrics::LAYOUT_INPUT_MIN;
+    metrics::SPACE_2 * 2.0
+        + metrics::SPACE_6 * 2.0
+        + metrics::SPACE_5 * 4.0
+        + metrics::LAYOUT_ROW_COMPACT * 3.0
+        + field * 2.0
 }
 
 /// The raised card the composer's floating menus sit in (board `.popover`).

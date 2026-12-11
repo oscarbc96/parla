@@ -243,18 +243,6 @@ fn shift_tab_walks_back_and_wraps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn shift_tab_in_the_editor_goes_to_the_last_stop(cx: &mut TestAppContext) {
-    let (w, vcx) = setup(cx, 0);
-    let forward = lap(&w, vcx, "tab");
-    assert!(forward.len() >= 2, "the editor has a button after it");
-    let last = forward.last().cloned().unwrap();
-    focus_editor(&w, vcx);
-    vcx.simulate_keystrokes("shift-tab");
-    assert!(!outside(&w, vcx), "stayed in the composer");
-    assert_eq!(focused(vcx), Some(last), "wrapped to the last stop");
-}
-
-#[gpui::test]
 fn the_ends_of_the_composer_are_joined(cx: &mut TestAppContext) {
     let (w, vcx) = setup(cx, 2);
     // The chips sit before the message box: two steps back is the first stop.
@@ -302,16 +290,17 @@ fn tab_after_a_word_with_no_match_moves_on_inside_the_composer(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn tab_with_the_link_field_open_does_not_move_the_focus(cx: &mut TestAppContext) {
+fn tab_with_the_link_editor_open_moves_inside_it(cx: &mut TestAppContext) {
     let (w, vcx) = setup(cx, 0);
     vcx.simulate_input("some words");
     vcx.simulate_keystrokes(&format!("{MOD}-a {MOD}-shift-u"));
     assert!(w.composer.read_with(vcx, |c, _| c.link_prompt_open()));
     let at = focused(vcx);
     vcx.simulate_keystrokes("tab");
-    assert_eq!(focused(vcx), at);
+    assert_ne!(focused(vcx), at, "Tab goes on to Save");
+    assert!(!outside(&w, vcx));
     vcx.simulate_keystrokes("shift-tab");
-    assert_eq!(focused(vcx), at);
+    assert_eq!(focused(vcx), at, "Shift-Tab comes back to the URL");
     assert!(w.composer.read_with(vcx, |c, _| c.link_prompt_open()));
 }
 
