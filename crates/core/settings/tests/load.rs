@@ -297,11 +297,13 @@ fn sidebar_sections_parse_from_a_workspace_layer() {
                 id: 2,
                 name: "Focus".into(),
                 conversations: vec!["C1".into(), "D1".into()],
+                remote: None,
             },
             CustomSection {
                 id: 5,
                 name: "Clients".into(),
                 conversations: vec![],
+                remote: None,
             },
         ]
     );
@@ -468,5 +470,24 @@ fn update_channel_parses_lowercase_and_round_trips() {
             user(r#"{"updates":{"channel":"nightly"}}"#)
         ])
         .is_err()
+    );
+}
+
+#[test]
+fn a_section_link_round_trips_and_old_files_load_without_it() {
+    let old: CustomSection =
+        serde_json::from_str(r#"{ "id": 1, "name": "Focus", "conversations": ["C1"] }"#).unwrap();
+    assert_eq!(old.remote, None);
+    // Unlinked: the key is not written.
+    assert!(!serde_json::to_string(&old).unwrap().contains("remote"));
+    let linked = CustomSection {
+        remote: Some("Ls1".into()),
+        ..old
+    };
+    let json = serde_json::to_string(&linked).unwrap();
+    assert!(json.contains(r#""remote":"Ls1""#), "{json}");
+    assert_eq!(
+        serde_json::from_str::<CustomSection>(&json).unwrap(),
+        linked
     );
 }

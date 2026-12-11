@@ -312,7 +312,7 @@
           "default": "alphabetical"
         },
         "sections": {
-          "description": "The user's own sidebar sections, in order. Local to Parla (never sent to\nthe provider); the app keeps them in the workspace's file\n(`workspaces/<provider>/<id>.json`), as conversation ids are per workspace.",
+          "description": "The user's own sidebar sections, in order. The app keeps them in the\nworkspace's file (`workspaces/<provider>/<id>.json`), as conversation\nids are per workspace. Local to Parla, except for a provider that keeps\nits own sections: those sync both ways (`CustomSection::remote`).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/CustomSection"
@@ -346,6 +346,13 @@
             "type": "string"
           },
           "default": []
+        },
+        "remote": {
+          "description": "The provider's id of the section this one is linked to, set by the app\nwhen the provider keeps sections too (`sidebar_sections`); absent for a\nsection that exists only here.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

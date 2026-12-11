@@ -2729,6 +2729,10 @@ impl WorkspaceSession {
         match &input {
             Input::Provider(ProviderEvent::Connected { reconnect }) => {
                 crate::log::info(&format!("realtime connected (reconnect: {reconnect})"));
+                self.sync_sections(cx);
+            }
+            Input::Provider(ProviderEvent::SectionChanged(change)) => {
+                self.apply_remote_section_change(change, cx);
             }
             Input::Provider(ProviderEvent::Disconnected) => {
                 crate::log::info("realtime disconnected");

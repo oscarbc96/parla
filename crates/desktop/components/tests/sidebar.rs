@@ -1329,6 +1329,7 @@ fn custom(id: u32, name: &str, convs: &[&str]) -> settings::CustomSection {
         id,
         name: name.into(),
         conversations: convs.iter().map(|c| c.to_string()).collect(),
+        remote: None,
     }
 }
 

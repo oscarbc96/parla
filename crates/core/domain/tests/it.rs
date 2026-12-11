@@ -40,6 +40,7 @@ mod reminders_local;
 mod rich;
 mod scheduling;
 mod search_query;
+mod sidebar_sections;
 mod slash;
 mod starred;
 mod sync;

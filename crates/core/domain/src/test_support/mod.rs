@@ -172,6 +172,8 @@ pub enum Op {
     /// Every channel admin write (`create_channel` ... `invite`).
     Admin,
     BrowseChannels,
+    /// Every sidebar section read or write.
+    Sections,
 }
 
 /// An outgoing call the fake accepted (failed calls are not recorded).
@@ -257,6 +259,24 @@ pub enum Call {
     SetConversationStarred {
         conversation: ConversationId,
         starred: bool,
+    },
+    CreateSection {
+        name: String,
+        before: Option<crate::RemoteSectionId>,
+    },
+    RenameSection {
+        id: crate::RemoteSectionId,
+        name: String,
+    },
+    MoveSection {
+        id: crate::RemoteSectionId,
+        before: Option<crate::RemoteSectionId>,
+    },
+    DeleteSection(crate::RemoteSectionId),
+    MoveSectionConversation {
+        conversation: ConversationId,
+        from: Option<crate::RemoteSectionId>,
+        to: Option<crate::RemoteSectionId>,
     },
     Snooze(u32),
     EndSnooze,
@@ -396,6 +416,10 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 
 #[derive(Default)]
 struct Inner {
+    /// The user's own sections (`sidebar_sections`), in order.
+    sections: Vec<crate::RemoteSection>,
+    /// Counter for the ids `create_section` hands out (`S1`, `S2`, ...).
+    next_section: u32,
     /// Cameras or screens a call has no room for (`set_call_media` says Full).
     call_media_full: std::collections::HashSet<crate::CallMedia>,
     /// Channel members for `conversation_members` and `invite`.
@@ -673,6 +697,16 @@ impl FakeProvider {
     /// open reply lacks the membership flag does.
     pub fn open_direct_without_membership(&self) {
         self.lock().direct_not_member = true;
+    }
+
+    /// Script the provider's own sections (what `sidebar_sections` answers).
+    pub fn set_sections(&self, sections: Vec<crate::RemoteSection>) {
+        self.lock().sections = sections;
+    }
+
+    /// The provider's sections as the calls so far left them.
+    pub fn sections(&self) -> Vec<crate::RemoteSection> {
+        self.lock().sections.clone()
     }
 
     /// Deliver `ev` to every live event stream; if none was ever created,
@@ -1728,6 +1762,106 @@ impl ChatProvider for FakeProvider {
             g.calls.push(Call::SetConversationStarred {
                 conversation,
                 starred,
+            });
+        })
+    }
+
+    fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteSection>, ProviderError>> {
+        self.m3(self.caps.sidebar_sections, Op::Sections, |g| {
+            g.sections.clone()
+        })
+    }
+
+    fn create_section(
+        &self,
+        name: &str,
+        before: Option<&crate::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<crate::RemoteSectionId, ProviderError>> {
+        let (name, before) = (name.to_string(), before.cloned());
+        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            g.next_section += 1;
+            let id = crate::RemoteSectionId(format!("S{}", g.next_section));
+            let at = before
+                .as_ref()
+                .and_then(|b| g.sections.iter().position(|s| s.id == *b))
+                .unwrap_or(g.sections.len());
+            g.sections.insert(
+                at,
+                crate::RemoteSection {
+                    id: id.clone(),
+                    name: name.clone(),
+                    conversations: Vec::new(),
+                },
+            );
+            g.calls.push(Call::CreateSection { name, before });
+            id
+        })
+    }
+
+    fn rename_section(
+        &self,
+        id: &crate::RemoteSectionId,
+        name: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (id, name) = (id.clone(), name.to_string());
+        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            if let Some(s) = g.sections.iter_mut().find(|s| s.id == id) {
+                s.name = name.clone();
+            }
+            g.calls.push(Call::RenameSection { id, name });
+        })
+    }
+
+    fn move_section(
+        &self,
+        id: &crate::RemoteSectionId,
+        before: Option<&crate::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (id, before) = (id.clone(), before.cloned());
+        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            if let Some(from) = g.sections.iter().position(|s| s.id == id) {
+                let s = g.sections.remove(from);
+                let at = before
+                    .as_ref()
+                    .and_then(|b| g.sections.iter().position(|s| s.id == *b))
+                    .unwrap_or(g.sections.len());
+                g.sections.insert(at, s);
+            }
+            g.calls.push(Call::MoveSection { id, before });
+        })
+    }
+
+    fn delete_section(
+        &self,
+        id: &crate::RemoteSectionId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let id = id.clone();
+        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            g.sections.retain(|s| s.id != id);
+            g.calls.push(Call::DeleteSection(id));
+        })
+    }
+
+    fn move_section_conversation(
+        &self,
+        c: &ConversationId,
+        from: Option<&crate::RemoteSectionId>,
+        to: Option<&crate::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (conversation, from, to) = (c.clone(), from.cloned(), to.cloned());
+        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            if let Some(s) = g.sections.iter_mut().find(|s| Some(&s.id) == from.as_ref()) {
+                s.conversations.retain(|x| *x != conversation);
+            }
+            if let Some(s) = g.sections.iter_mut().find(|s| Some(&s.id) == to.as_ref())
+                && !s.conversations.contains(&conversation)
+            {
+                s.conversations.push(conversation.clone());
+            }
+            g.calls.push(Call::MoveSectionConversation {
+                conversation,
+                from,
+                to,
             });
         })
     }

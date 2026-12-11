@@ -179,9 +179,10 @@ pub enum SidebarSort {
 pub struct SidebarSettings {
     pub show_unreads_section: bool,
     pub sort: SidebarSort,
-    /// The user's own sidebar sections, in order. Local to Parla (never sent to
-    /// the provider); the app keeps them in the workspace's file
-    /// (`workspaces/<provider>/<id>.json`), as conversation ids are per workspace.
+    /// The user's own sidebar sections, in order. The app keeps them in the
+    /// workspace's file (`workspaces/<provider>/<id>.json`), as conversation
+    /// ids are per workspace. Local to Parla, except for a provider that keeps
+    /// its own sections: those sync both ways (`CustomSection::remote`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<CustomSection>,
 }
@@ -205,6 +206,11 @@ pub struct CustomSection {
     pub name: String,
     #[serde(default)]
     pub conversations: Vec<String>,
+    /// The provider's id of the section this one is linked to, set by the app
+    /// when the provider keeps sections too (`sidebar_sections`); absent for a
+    /// section that exists only here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

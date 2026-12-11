@@ -10,6 +10,7 @@ fn focus() -> CustomSection {
         id: 1,
         name: "Focus".into(),
         conversations: vec!["C1".into()],
+        remote: None,
     }
 }
 
@@ -100,6 +101,7 @@ mod app {
                 id: 1,
                 name: "Focus".into(),
                 conversations: Vec::new(),
+                remote: None,
             }],
         )
         .unwrap();
@@ -408,6 +410,7 @@ mod app {
                 id: 1,
                 name: "Mine".into(),
                 conversations: vec![],
+                remote: None,
             }]
         );
     }
@@ -461,5 +464,273 @@ mod app {
             Some(serde_json::json!("recent"))
         );
         assert_eq!(rows(cx), ["#Channels", "random", "general"]);
+    }
+
+    // ---- sync with a provider that keeps sections ------------------------
+
+    use domain::test_support::Call;
+    use domain::{
+        Capabilities, ConversationId, ProviderEvent, RemoteSection, RemoteSectionId, SectionChange,
+    };
+
+    fn rid(s: &str) -> RemoteSectionId {
+        RemoteSectionId(s.into())
+    }
+
+    fn remote(id: &str, name: &str, convs: &[&str]) -> RemoteSection {
+        RemoteSection {
+            id: rid(id),
+            name: name.into(),
+            conversations: convs.iter().map(|c| cid(c)).collect(),
+        }
+    }
+
+    fn local(id: u32, name: &str, convs: &[&str], link: Option<&str>) -> settings::CustomSection {
+        settings::CustomSection {
+            id,
+            name: name.into(),
+            conversations: convs.iter().map(|c| c.to_string()).collect(),
+            remote: link.map(String::from),
+        }
+    }
+
+    /// A provider that keeps sections.
+    fn syncing() -> Arc<FakeProvider> {
+        let p = FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
+            sidebar_sections: true,
+            ..Default::default()
+        });
+        p.add_conversation(conv("C1", "general"));
+        p.add_conversation(conv("C2", "random"));
+        p.add_member(member("u1", "Me"));
+        Arc::new(p)
+    }
+
+    fn file(paths: &ConfigPaths, p: &FakeProvider) -> Vec<settings::CustomSection> {
+        parla::sidebar_sections::workspace_sections(paths, domain::ChatProvider::workspace(p))
+    }
+
+    #[gpui::test]
+    async fn connecting_merges_the_provider_sections_and_pushes_the_local_ones(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(
+            &paths,
+            &ws,
+            &[
+                local(1, "focus", &["C1"], None),
+                local(2, "Mine", &["C2"], None),
+            ],
+        )
+        .unwrap();
+        p.set_sections(vec![
+            remote("R1", "Focus", &["C2"]),
+            remote("R2", "Other", &[]),
+        ]);
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        // The provider wins: Focus (adopted, local id kept) holds C2 as it
+        // says; Mine is kept after the provider's and pushed. C2 is in Focus
+        // remotely, so Mine ends up empty.
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(1, "Focus", &["C2"], Some("R1")),
+                local(3, "Other", &[], Some("R2")),
+                local(2, "Mine", &[], Some("S1")),
+            ]
+        );
+        assert_eq!(
+            p.calls(),
+            vec![Call::CreateSection {
+                name: "Mine".into(),
+                before: None
+            }]
+        );
+        assert_eq!(p.sections().last().unwrap().name, "Mine");
+        // A reconnect finds everything linked and sends nothing more.
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+        cx.run_until_parked();
+        assert_eq!(p.calls().len(), 1);
+        assert_eq!(file(&paths, &p).len(), 3);
+    }
+
+    #[gpui::test]
+    async fn edits_are_sent_to_the_provider_and_the_new_id_is_kept(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        let op = |o: components::SectionOp, cx: &mut gpui::VisualTestContext| {
+            session.update(cx, |s, cx| s.section_op_now(o, cx));
+            cx.run_until_parked();
+        };
+        let create = |n: &str| components::SectionOp::Create { name: n.into() };
+        op(create("Focus"), cx);
+        op(create("Clients"), cx);
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(1, "Focus", &[], Some("S1")),
+                local(2, "Clients", &[], Some("S2")),
+            ]
+        );
+        op(
+            components::SectionOp::MoveConversation {
+                conversation: "C1".into(),
+                to: Some(1),
+            },
+            cx,
+        );
+        op(
+            components::SectionOp::Rename {
+                id: 2,
+                name: "Customers".into(),
+            },
+            cx,
+        );
+        op(components::SectionOp::Reorder { id: 2, to: 0 }, cx);
+        op(components::SectionOp::Delete { id: 1 }, cx);
+        assert_eq!(
+            p.calls(),
+            vec![
+                Call::CreateSection {
+                    name: "Focus".into(),
+                    before: None
+                },
+                Call::CreateSection {
+                    name: "Clients".into(),
+                    before: None
+                },
+                Call::MoveSectionConversation {
+                    conversation: cid("C1"),
+                    from: None,
+                    to: Some(rid("S1"))
+                },
+                Call::RenameSection {
+                    id: rid("S2"),
+                    name: "Customers".into()
+                },
+                Call::MoveSection {
+                    id: rid("S2"),
+                    before: Some(rid("S1"))
+                },
+                Call::DeleteSection(rid("S1")),
+            ]
+        );
+        assert_eq!(
+            p.sections()
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Customers"]
+        );
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(2, "Customers", &[], Some("S2"))]
+        );
+    }
+
+    #[gpui::test]
+    async fn a_refused_call_leaves_the_local_edit(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.fail_next(
+            domain::test_support::Op::Sections,
+            domain::ProviderError::Network("down".into()),
+        );
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::Create {
+                    name: "Focus".into(),
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(file(&paths, &p), vec![local(1, "Focus", &[], None)]);
+        assert!(p.calls().is_empty());
+    }
+
+    #[gpui::test]
+    async fn live_changes_from_the_provider_reach_the_file(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        let change = |c: SectionChange, cx: &mut gpui::VisualTestContext| {
+            p.push_event(ProviderEvent::SectionChanged(c));
+            cx.run_until_parked();
+        };
+        change(
+            SectionChange::Upserted {
+                id: rid("R2"),
+                name: "Clients".into(),
+                before: Some(rid("R1")),
+            },
+            cx,
+        );
+        change(
+            SectionChange::ConversationsAdded {
+                id: rid("R1"),
+                conversations: vec![ConversationId("C1".into())],
+            },
+            cx,
+        );
+        change(
+            SectionChange::Upserted {
+                id: rid("R1"),
+                name: "Deep work".into(),
+                before: None,
+            },
+            cx,
+        );
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(2, "Clients", &[], Some("R2")),
+                local(1, "Deep work", &["C1"], Some("R1")),
+            ]
+        );
+        change(SectionChange::Deleted { id: rid("R2") }, cx);
+        assert_eq!(file(&paths, &p).len(), 1);
+        // Nothing of this went back to the provider.
+        assert!(p.calls().is_empty());
+    }
+
+    #[gpui::test]
+    async fn without_the_capability_sections_stay_local(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = provider();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::Create {
+                    name: "Focus".into(),
+                },
+                cx,
+            )
+        });
+        p.push_event(ProviderEvent::SectionChanged(SectionChange::Deleted {
+            id: rid("S1"),
+        }));
+        cx.run_until_parked();
+        assert_eq!(file(&paths, &p), vec![local(1, "Focus", &[], None)]);
+        assert!(p.calls().is_empty());
     }
 }

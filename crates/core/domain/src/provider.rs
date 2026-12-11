@@ -498,6 +498,51 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The user's own sections on the provider, in display order
+    /// (`Capabilities::sidebar_sections`).
+    fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteSection>, ProviderError>> {
+        unsupported()
+    }
+    /// Creates a section above the custom section `before` (last for `None`);
+    /// answers its id.
+    fn create_section(
+        &self,
+        _name: &str,
+        _before: Option<&crate::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<crate::RemoteSectionId, ProviderError>> {
+        unsupported()
+    }
+    fn rename_section(
+        &self,
+        _id: &crate::RemoteSectionId,
+        _name: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Moves a section above the custom section `before` (last for `None`).
+    fn move_section(
+        &self,
+        _id: &crate::RemoteSectionId,
+        _before: Option<&crate::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    fn delete_section(
+        &self,
+        _id: &crate::RemoteSectionId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Takes a conversation out of the section `from` and puts it in `to`
+    /// (`None` is its own section, Channels or Direct messages).
+    fn move_section_conversation(
+        &self,
+        _c: &ConversationId,
+        _from: Option<&crate::RemoteSectionId>,
+        _to: Option<&crate::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     /// Where the provider's live call for `c` can be joined in a browser.
     fn live_call_url(&self, _c: &ConversationId) -> Option<String> {
         None

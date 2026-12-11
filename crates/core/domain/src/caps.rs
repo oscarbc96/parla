@@ -58,6 +58,10 @@ pub struct Capabilities {
     /// Stars are kept by the provider too (`ChatProvider::set_conversation_starred`);
     /// Parla's own starred list is sent there as it changes.
     pub conversation_stars: bool,
+    /// The provider keeps the user's own sidebar sections
+    /// (`ChatProvider::sidebar_sections` and the methods after it); Parla's
+    /// custom sections sync with them both ways.
+    pub sidebar_sections: bool,
     /// Files can be uploaded and their metadata and bytes read
     /// (`ChatProvider::upload`, file downloads).
     pub files: bool,
