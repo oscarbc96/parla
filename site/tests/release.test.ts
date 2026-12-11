@@ -7,6 +7,7 @@ import {
   dmgFileName,
   isDesktopTag,
   latestBetaRelease,
+  latestComponentBetas,
   latestRelease,
   releaseChecksum,
   releaseHistory,
@@ -241,6 +242,51 @@ describe("latestBetaRelease", () => {
     const bad = join(dir, "beta-bad.json");
     await writeFile(bad, "{not json");
     expect(await latestBetaRelease(bad)).toBeNull();
+  });
+});
+
+describe("latestComponentBetas", () => {
+  test("picks the newest beta of server, web and each plugin by version, skipping desktop, drafts and stable", async () => {
+    const file = join(dir, "component-betas.json");
+    const at = (tag: string, extra = {}) => ({
+      tag_name: tag,
+      prerelease: true,
+      published_at: "2031-01-01T00:00:00Z",
+      html_url: `https://example.test/${tag}`,
+      ...extra,
+    });
+    await writeFile(
+      file,
+      JSON.stringify([
+        [
+          at("server-v0.3.0-beta.2"),
+          at("server-v0.3.0-beta.10"),
+          at("server-v0.3.0-beta.11", { draft: true }),
+          at("web-v0.1.1-beta.1"),
+          at("client-plugin-giphy-v1.0.1-beta.3"),
+          at("client-plugin-giphy-v1.0.1-beta.4"),
+          at("client-plugin-my-new-plugin-v0.4.0-beta.1"),
+          at("desktop-v0.2.0-beta.1"),
+          { tag_name: "server-v0.2.0", prerelease: false },
+          at("nightly"),
+        ],
+      ]),
+    );
+    const betas = await latestComponentBetas(file);
+    expect(betas.map((b) => [b.component, b.version])).toEqual([
+      ["server", "v0.3.0-beta.10"],
+      ["web", "v0.1.1-beta.1"],
+      ["giphy", "v1.0.1-beta.4"],
+      ["my-new-plugin", "v0.4.0-beta.1"],
+    ]);
+    expect(betas[0].url).toBe("https://example.test/server-v0.3.0-beta.10");
+  });
+
+  test("is empty without the file or on a bad file", async () => {
+    expect(await latestComponentBetas(join(dir, "missing.json"))).toEqual([]);
+    const bad = join(dir, "cb-bad.json");
+    await writeFile(bad, "{nope");
+    expect(await latestComponentBetas(bad)).toEqual([]);
   });
 });
 
@@ -490,6 +536,19 @@ describe("downloads and home pages", () => {
     for (const locale of ["es", "ca"]) {
       const localized = await read(betaOut, `${locale}/downloads/index.html`);
       expect(localized).toContain("v0.2.0-beta.3");
+    }
+  });
+
+  test("list the latest beta of every other component with its prerelease link", async () => {
+    const html = await read(betaOut, "downloads/index.html");
+    expect(html).toContain('id="beta-components"');
+    expect(html).toContain("server-v0.3.0-beta.2");
+    expect(html).toContain("client-plugin-giphy-v1.0.0-beta.1");
+    expect(html).toContain("v1.0.0-beta.1");
+    for (const locale of ["es", "ca"]) {
+      const localized = await read(betaOut, `${locale}/downloads/index.html`);
+      expect(localized).toContain('id="beta-components"');
+      expect(localized).toContain("server-v0.3.0-beta.2");
     }
   });
 

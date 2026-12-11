@@ -13,6 +13,7 @@ import {
   type Package,
   emptyIndex,
   hasEntry,
+  isPrerelease,
   mergePackage,
   parseIndex,
   parseTag,
@@ -118,6 +119,31 @@ describe("merge rules", () => {
       "client-plugin-github-v0.1.0",
     );
     expect(tags.sort()).toEqual(["client-plugin-giphy-v0.2.1", "client-plugin-klipy-v0.1.0"]);
+  });
+
+  test("reconcile never picks a prerelease (a beta must not reach the stable index)", () => {
+    const tags = reconcileTags(
+      emptyIndex(),
+      [
+        { tagName: "client-plugin-giphy-v0.3.0-beta.1", isDraft: false },
+        { tagName: "client-plugin-giphy-v0.2.0", isDraft: false },
+      ],
+      "client-plugin-klipy-v0.1.0",
+    );
+    expect(tags).toEqual(["client-plugin-giphy-v0.2.0"]);
+  });
+
+  test("isPrerelease sees a semver pre-release part only", () => {
+    expect(isPrerelease("0.3.0-beta.1")).toBe(true);
+    expect(isPrerelease("1.0.0-rc.1")).toBe(true);
+    expect(isPrerelease("0.3.0")).toBe(false);
+    expect(isPrerelease("0.3.0+build-5")).toBe(false);
+  });
+
+  test("updateIndex refuses a prerelease tag and uploads nothing", async () => {
+    const m = memoryIo({ index: indexWith(2), packages: [pkg("giphy", "0.3.0-beta.1")] });
+    await expect(updateIndex(m.io, "client-plugin-giphy-v0.3.0-beta.1", { now: NOW })).rejects.toThrow(/prerelease/);
+    expect(m.uploads).toHaveLength(0);
   });
 
   test("parseIndex rejects a malformed index", () => {

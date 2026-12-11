@@ -8,6 +8,8 @@
 # build provenance and SBOM attestations; the draft release is published,
 # never as latest (only the client's releases are latest: the in-app updater
 # asks for it).
+# A beta tag `web-vX.Y.Z-beta.N` (beta.yml) builds the same way and is
+# published as a prerelease, never latest; nothing is deployed from it.
 # On pull requests that touch its release files and on branch dispatches it
 # only builds: no environment, no secrets, no release upload. The shared
 # crates the app compiles are built on every pull request by ci.yml
@@ -34,8 +36,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-web-${{ github.ref }}
-  # A superseded pull request run is cancelled; a tag or dispatch run never is.
+  # Beta tags (beta.yml) share one group: one beta builds at a time, then the
+  # newest pending; the next beta.yml prune deletes the drafts that never built.
+  group: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-beta.') && 'release-web-beta' || format('release-web-{0}', github.ref) }}
+  # A superseded pull request run is cancelled; a tag or dispatch run, a beta
+  # included, never is.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -127,8 +132,13 @@ jobs:
           sbom-path: target/release-assets/parla-web-${{ env.VERSION }}.cdx.json
       - name: Upload release assets
         run: gh release upload "$TAG" target/release-assets/parla-web-* target/release-assets/SHA256SUMS --clobber
+      # A beta tag (beta.yml) is a prerelease; no release is ever latest.
       - name: Publish release
-        run: gh release edit "$TAG" --draft=false --latest=false
+        run: |
+          case "$TAG" in
+            *-beta.*) gh release edit "$TAG" --draft=false --prerelease --latest=false ;;
+            *) gh release edit "$TAG" --draft=false --latest=false ;;
+          esac
 
   # Dispatches Pages on main (a `release` event would run it on the tag, which
   # the github-pages environment does not admit). Its own job so that

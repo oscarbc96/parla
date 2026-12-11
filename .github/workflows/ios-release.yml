@@ -18,7 +18,8 @@ on:
         type: boolean
         default: false
   push:
-    tags: ["ios-v*"]
+    # A beta tag (a future ios-vX.Y.Z-beta.N) must never start a stable build.
+    tags: ["ios-v*", "!ios-v*-beta.*"]
 
 env:
   # Only the tools installed above are needed; do not let `mise ls` install

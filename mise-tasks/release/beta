@@ -1,6 +1,24 @@
 #!/bin/sh
-#MISE description="Cut a desktop beta of GITHUB_SHA: signed version-bump commit, tag, draft prerelease, prune old betas (beta.yml; needs GH_TOKEN of the CI app, GITHUB_SHA, GITHUB_REPOSITORY)"
+#MISE description="Cut a beta of one component (release:beta -- <component>) at GITHUB_SHA: signed version-bump commit, tag, draft prerelease, prune that component's old betas (beta.yml; needs GH_TOKEN of the CI app, GITHUB_SHA, GITHUB_REPOSITORY)"
 set -eu
+
+# Strip -- separator (mise forwards it).
+for arg do
+  shift
+  [ "$arg" = "--" ] && continue
+  set -- "$@" "$arg"
+done
+component="${1:-}"
+[ -n "$component" ] || { echo "usage: mise run release:beta -- <component>" >&2; exit 2; }
+# The workflow that builds and publishes this component's stable release; it
+# also builds its betas, and its runs tell a dead draft from a pending one.
+case "$component" in
+  desktop) workflow=release-build.yml ;;
+  server) workflow=release-server.yml ;;
+  web) workflow=release-web.yml ;;
+  client-plugin-*) workflow=release-client-plugin.yml ;;
+  *) echo "no beta for component $component" >&2; exit 2 ;;
+esac
 
 : "${GH_TOKEN:?GH_TOKEN (the CI app token) is required}"
 : "${GITHUB_SHA:?GITHUB_SHA is required}"
@@ -10,18 +28,25 @@ keep=${PARLA_BETA_KEEP:-10}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# 1. The next version: the open release-please desktop PR, else manifest + patch.
+# 0. Concurrent runs of this component are serialized, so an earlier one may
+# already have cut a beta that covers this sha: re-check what changed.
+if [ -z "$(mise run -q release:beta-changed -- --sha "$GITHUB_SHA" --before "${BEFORE:-}" --component "$component")" ]; then
+  echo "::notice::No $component change left to release at $GITHUB_SHA (a concurrent run already cut a beta); nothing to do."
+  exit 0
+fi
+
+# 1. The next version: the open release-please PR of this component, else manifest + patch.
 title=$(gh pr list --repo "$repo" --state open \
-  --head release-please--branches--main--components--desktop \
+  --head "release-please--branches--main--components--$component" \
   --json title --jq '.[0].title // ""')
-plan=$(mise run -q release:beta-plan -- --pr-title "$title")
+plan=$(mise run -q release:beta-plan -- --component "$component" --pr-title "$title")
 version=$(printf '%s\n' "$plan" | sed -n 's/^version=//p')
 tag=$(printf '%s\n' "$plan" | sed -n 's/^tag=//p')
 [ -n "$version" ] && [ -n "$tag" ] || { echo "could not plan the next beta" >&2; exit 1; }
 echo "Next beta: $tag"
 
 # 2. The notes, before the new tag exists (they start at the previous beta).
-mise run -q release:beta-notes -- --sha "$GITHUB_SHA" > "$work/notes.md"
+mise run -q release:beta-notes -- --component "$component" --sha "$GITHUB_SHA" > "$work/notes.md"
 
 # 3. The tagged commit: GITHUB_SHA plus only the version bump, on a temporary
 # branch (createCommitOnBranch needs one; GitHub signs the commit).
@@ -29,20 +54,24 @@ branch="beta/$tag"
 gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" > /dev/null
 trap 'gh api -X DELETE "repos/$repo/git/refs/heads/$branch" > /dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-mise run -q release:beta-version -- "$version"
+# The files the version command rewrote (it prints their repo-relative paths).
+mise run -q release:beta-version -- --component "$component" "$version" > "$work/files.txt"
+[ -s "$work/files.txt" ] || { echo "the version command changed no file" >&2; exit 1; }
+: > "$work/additions.jsonl"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  jq -Rs --arg path "$f" '{path: $path, contents: (. | @base64)}' "$f" >> "$work/additions.jsonl"
+done < "$work/files.txt"
 jq -n \
   --arg repo "$repo" --arg branch "$branch" --arg oid "$GITHUB_SHA" \
   --arg headline "chore(beta): version $version" \
-  --rawfile toml Cargo.toml --rawfile lock Cargo.lock \
+  --slurpfile additions "$work/additions.jsonl" \
   '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
     variables: {input: {
       branch: {repositoryNameWithOwner: $repo, branchName: $branch},
       message: {headline: $headline},
       expectedHeadOid: $oid,
-      fileChanges: {additions: [
-        {path: "Cargo.toml", contents: ($toml | @base64)},
-        {path: "Cargo.lock", contents: ($lock | @base64)}
-      ]}}}}' > "$work/commit.json"
+      fileChanges: {additions: $additions}}}}' > "$work/commit.json"
 oid=$(gh api graphql --input "$work/commit.json" --jq '.data.createCommitOnBranch.commit.oid')
 [ -n "$oid" ] || { echo "the version commit was not created" >&2; exit 1; }
 
@@ -50,24 +79,26 @@ oid=$(gh api graphql --input "$work/commit.json" --jq '.data.createCommitOnBranc
 # an untagged draft, never a tag without a release. release-build.yml uploads
 # the assets and publishes it.
 gh release create "$tag" --repo "$repo" --draft --prerelease --target "$oid" \
-  --title "desktop: v$version" --notes-file "$work/notes.md"
+  --title "$component: v$version" --notes-file "$work/notes.md"
 
 # 5. The tag, pushed with the app token so release-build.yml starts on it.
 gh api -X POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$oid" > /dev/null
 gh api -X DELETE "repos/$repo/git/refs/heads/$branch" > /dev/null 2>&1 || true
 
-# 6. Prune: keep the newest $keep betas; delete older releases with their tag,
-# orphan beta tags a cancelled run left without a release, and draft betas
-# whose build was superseded (every release-build run of the tag finished
-# without success). The tag just created is never pruned. Stale temporary
-# branches beta/* are removed too.
+# 6. Prune this component's betas only (other components' tags, releases and
+# temporary branches are never listed): keep the newest $keep; delete older
+# releases with their tag, orphan beta tags a cancelled run left without a
+# release, and draft betas whose build was superseded (every run of the
+# component's workflow for the tag finished without success). The tag just
+# created is never pruned. Stale temporary branches beta/<component>-v* are
+# removed too.
 gh api --paginate "repos/$repo/releases" \
   --jq '.[] | {tag_name, created_at, draft, prerelease}' | jq -s . > "$work/releases.json"
-gh api --paginate "repos/$repo/git/matching-refs/tags/desktop-v" \
+gh api --paginate "repos/$repo/git/matching-refs/tags/$component-v" \
   --jq '.[].ref | sub("^refs/tags/"; "")' > "$work/tags.txt"
-gh api "repos/$repo/actions/workflows/release-build.yml/runs?event=push&per_page=100" \
+gh api "repos/$repo/actions/workflows/$workflow/runs?event=push&per_page=100" \
   --jq '[.workflow_runs[] | {head_branch, status, conclusion}]' > "$work/runs.json"
-mise run -q release:beta-prune -- --releases "$work/releases.json" --tags "$work/tags.txt" --keep "$keep" --current "$tag" --runs "$work/runs.json" > "$work/prune.txt"
+mise run -q release:beta-prune -- --component "$component" --releases "$work/releases.json" --tags "$work/tags.txt" --keep "$keep" --current "$tag" --runs "$work/runs.json" > "$work/prune.txt"
 while IFS= read -r old; do
   [ -n "$old" ] || continue
   echo "Pruning $old"
@@ -75,7 +106,7 @@ while IFS= read -r old; do
     || gh api -X DELETE "repos/$repo/git/refs/tags/$old" > /dev/null
 done < "$work/prune.txt"
 
-gh api --paginate "repos/$repo/git/matching-refs/heads/beta/" --jq '.[].ref' |
+gh api --paginate "repos/$repo/git/matching-refs/heads/beta/$component-v" --jq '.[].ref' |
   while IFS= read -r ref; do
     [ -n "$ref" ] && [ "$ref" != "refs/heads/$branch" ] || continue
     echo "Deleting stale $ref"

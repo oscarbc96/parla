@@ -98,6 +98,9 @@ export function parseTag(tag: string): { id: string; version: string } | null {
   return { id: m[1], version: m[2] };
 }
 
+/** A semver with a pre-release part (`0.3.0-beta.1`): the beta channel's, never the stable index's. */
+export const isPrerelease = (version: string) => /^\d+\.\d+\.\d+-/.test(version);
+
 const order = (a: string, b: string) => Bun.semver.order(a, b);
 
 function toEntry(p: Package): Entry {
@@ -147,7 +150,7 @@ export function reconcileTags(index: Index, releases: Release[], skip: string): 
   for (const r of releases) {
     if (r.isDraft || r.tagName === skip) continue;
     const t = parseTag(r.tagName);
-    if (!t) continue;
+    if (!t || isPrerelease(t.version)) continue;
     const entries = index.plugins[t.id] ?? [];
     if (entries.some((e) => e.tag === r.tagName)) continue;
     if (entries.every((e) => order(t.version, e.version) > 0)) out.push(r.tagName);
@@ -193,7 +196,9 @@ export async function updateIndex(io: IndexIo, tag: string, opts: UpdateOptions 
   const now = opts.now ?? (() => new Date().toISOString());
   const attempts = opts.attempts ?? ATTEMPTS;
   const backoff = opts.backoffMs ?? 2000;
-  if (!parseTag(tag)) throw new Error(`not a client plugin release tag: ${tag}`);
+  const parsed = parseTag(tag);
+  if (!parsed) throw new Error(`not a client plugin release tag: ${tag}`);
+  if (isPrerelease(parsed.version)) throw new Error(`${tag} is a prerelease; the stable plugin index never lists one`);
 
   const loaded = new Map<string, Package>();
   const released = await io.loadPackage(tag);

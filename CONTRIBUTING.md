@@ -486,6 +486,32 @@ running one plus the newest.
   uploads under the next patch of `apps/ios/version.txt` as its short version,
   since TestFlight rejects a build under an already approved one.
 
+#### Betas of the other components
+
+The server, the web app and the client plugins (github, giphy, klipy) cut betas
+the same way, tagged `<component>-vX.Y.Z-beta.N` (plugins:
+`client-plugin-<id>-vX.Y.Z-beta.N`) and published as prereleases, never latest.
+Android and iOS keep the store tracks above.
+
+- Change detection: a component's beta is cut only when its own files changed
+  since its last beta; unchanged components are skipped, so a merge that
+  touches one component builds one.
+- Concurrency: a running beta build is never cancelled. Plugin betas build
+  side by side; desktop, server and web betas build one at a time and only the
+  newest pending build waits. Pruning is per component: each keeps its newest
+  10 betas and drops dead drafts.
+- Assets: the server ships `parla-server-<v>-<target>.tar.gz` (Linux x86_64 and
+  aarch64) and `SHA256SUMS`, with no container image; the web app
+  `parla-web-<v>.tar.gz`; each plugin `<id>-<v>.parlaclientplugin` and its
+  `.minisig`.
+- Plugin betas stay out of the signed plugin index, so the in-app plugin
+  install and the desktop Beta update channel never offer them; install one by
+  hand from its prerelease. The desktop Beta channel is unchanged.
+- A component whose secrets are missing ends its job with a notice and
+  succeeds.
+- release-please ignores all betas, and the site's Downloads page lists the
+  latest beta of each component.
+
 `v0.0.7` is the last release tagged `vX.Y.Z`. release-please finds each
 component's previous release by its tag (`<component>-v<manifest version>`),
 so the v0.0.7 commit also carries `desktop-v0.0.7` and

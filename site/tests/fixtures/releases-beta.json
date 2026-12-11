@@ -84,6 +84,14 @@
     ]
   },
   {
+    "tag_name": "server-v0.3.0-beta.2",
+    "prerelease": true,
+    "draft": false,
+    "published_at": "2031-05-02T00:00:00Z",
+    "html_url": "https://github.com/oscarbc96/parla/releases/tag/server-v0.3.0-beta.2",
+    "assets": []
+  },
+  {
     "tag_name": "desktop-v0.1.0",
     "prerelease": false,
     "draft": false,

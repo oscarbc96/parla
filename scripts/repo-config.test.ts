@@ -1107,6 +1107,7 @@ describe("app token scoping", () => {
     "ios-release.yml": "ios-v*",
     "android-release.yml": "android-v*",
   };
+  const NEGATED = ["ios-release.yml", "android-release.yml"];
   const glob = (g: string) => new RegExp("^" + g.replace(/[.+]/g, "\\$&").replace(/\*/g, "[^/]*") + "$");
 
   test("only release.yml, stamps.yml, beta.yml and docs-freeze.yml hold the app key or mint a token; none inherit secrets", () => {
@@ -1163,6 +1164,13 @@ describe("app token scoping", () => {
       expect(JSON.stringify({ ...w, jobs: undefined }), f).not.toContain("PARLA_CI_APP_PRIVATE_KEY");
       for (const { job, st } of steps(w)) {
         if ((st.uses ?? "").startsWith(MINT)) continue;
+        // The one other reader: beta.yml's presence check, which only tests it for emptiness
+        // (a step `if` cannot see the secrets context) and must never print it.
+        if (f === "beta.yml" && st.id === "secrets") {
+          expect(Object.keys(st.env), `${f} ${job}`).toEqual(["PARLA_CI_APP_PRIVATE_KEY"]);
+          expect(st.run, `${f} ${job}`).not.toMatch(/echo[^\n]*\$\{?PARLA_CI_APP_PRIVATE_KEY/);
+          continue;
+        }
         expect(JSON.stringify(st), `${f} ${job}`).not.toContain("PARLA_CI_APP_PRIVATE_KEY");
       }
       for (const [job, j] of Object.entries<any>(w.jobs)) {
@@ -1183,7 +1191,10 @@ describe("app token scoping", () => {
         }
         expect(JSON.stringify({ ...j, steps: undefined }), `${f} ${job}`).not.toMatch(/outputs\.token/);
         const users = (j.steps ?? []).filter((st: any) => /outputs\.token/.test(JSON.stringify(st)));
-        expect(users.length, `${f} ${job}`).toBe(1);
+        // A job that mints no token (beta.yml's detect) has none to use.
+        const mints = (j.steps ?? []).some((st: any) => (st.uses ?? "").startsWith(MINT));
+        expect(users.length, `${f} ${job}`).toBe(mints ? 1 : 0);
+        if (!mints) continue;
         const st = users[0];
         expect(st.run ?? "", `${f} ${job}`).not.toMatch(/outputs\.token/);
         expect(JSON.stringify({ with: st.with, env: st.env }).match(/outputs\.token/g)!.length, `${f} ${job}`).toBe(1);
@@ -1209,7 +1220,8 @@ describe("app token scoping", () => {
       const push = pushes(f);
       if (!push) continue;
       if (TAGS[f]) {
-        expect(push.tags, f).toEqual([TAGS[f]]);
+        // The mobile releases also refuse their own beta tags (a beta is not a stable build).
+        expect(push.tags, f).toEqual(NEGATED.includes(f) ? [TAGS[f], `!${TAGS[f].replace("*", "*-beta.*")}`] : [TAGS[f]]);
         expect(push.branches, f).toBeUndefined();
       } else {
         expect(push.tags, f).toBeUndefined();
@@ -1237,6 +1249,22 @@ describe("app token scoping", () => {
       const tag = `${pkg.component}-v1.2.3`;
       const hits = patterns.filter(({ t }: any) => glob(t).test(tag));
       expect(hits.length, `${tag}: ${JSON.stringify(hits)}`).toBe(1);
+    }
+  });
+
+  test("a beta tag starts its component's release workflow, except ios and android, whose stable builds refuse it", () => {
+    const config = JSON.parse(read("release-please-config.json"));
+    const starts = (tag: string) =>
+      files.filter((f) => {
+        const tags: string[] = (pushes(f) as any)?.tags ?? [];
+        const yes = tags.filter((t) => !t.startsWith("!")).some((t) => glob(t).test(tag));
+        const no = tags.filter((t) => t.startsWith("!")).some((t) => glob(t.slice(1)).test(tag));
+        return yes && !no;
+      });
+    for (const pkg of Object.values<any>(config.packages)) {
+      const hits = starts(`${pkg.component}-v1.2.3-beta.4`);
+      const chained = pkg.component === "ios" || pkg.component === "android";
+      expect(hits.length, `${pkg.component}: ${JSON.stringify(hits)}`).toBe(chained ? 0 : 1);
     }
   });
 
