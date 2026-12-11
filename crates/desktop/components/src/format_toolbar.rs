@@ -88,7 +88,7 @@ pub fn format_edit(f: Format, text: &str, sel: Range<usize>) -> FormatEdit {
         return prefix_lines(text, sel, f);
     }
     if f == Format::Underline {
-        // Slack text has no underline marker: the style lives in the live input only.
+        // The message markup has no underline marker: the style lives in the live input only.
         return FormatEdit {
             edits: Vec::new(),
             select: sel,

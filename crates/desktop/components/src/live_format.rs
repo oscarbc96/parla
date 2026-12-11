@@ -1,6 +1,6 @@
 //! Live composer formatting, GPUI-free: style spans over the composer text instead of
-//! visible markers. Everything outside the text input still sees marker text (Slack-like
-//! mrkdwn), so [`serialize`] and [`parse`] convert between the two.
+//! visible markers. Everything outside the text input still sees marker text (the message
+//! markup), so [`serialize`] and [`parse`] convert between the two.
 
 use std::ops::Range;
 
@@ -451,7 +451,7 @@ pub fn pending_at(styles: &Styles, text: &str, caret: usize) -> StyleSet {
         .fold(StyleSet::EMPTY, StyleSet::with)
 }
 
-/// The marker text of each style. Underline has none in mrkdwn: it is a display style that
+/// The marker text of each style. Underline has none in the message markup: it is a display style that
 /// serialises to nothing, until a provider supplies one.
 pub struct Markers {
     pub bold: &'static str,
@@ -461,7 +461,7 @@ pub struct Markers {
     pub underline: Option<&'static str>,
 }
 
-pub const MRKDWN: Markers = Markers {
+pub const MARKUP: Markers = Markers {
     bold: "*",
     italic: "_",
     strike: "~",
@@ -496,7 +496,7 @@ pub fn serialize(
     styles: &Styles,
     spans: &[ComposedSpan],
 ) -> (String, Vec<ComposedSpan>) {
-    serialize_with(&MRKDWN, text, styles, spans)
+    serialize_with(&MARKUP, text, styles, spans)
 }
 
 pub fn serialize_with(
@@ -761,7 +761,7 @@ impl Parser<'_> {
 }
 
 /// The inverse of [`serialize`]: loads marker text as plain text plus style ranges
-/// (mrkdwn rules; what does not match stays literal). Loading then serialising never
+/// (message markup rules; what does not match stays literal). Loading then serialising never
 /// changes the text: a line that would not come back identical stays literal (the other
 /// lines keep their styles), and the whole text when even that does not help.
 pub fn parse(text: &str, spans: &[ComposedSpan]) -> (String, Styles, Vec<ComposedSpan>) {

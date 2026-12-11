@@ -262,7 +262,7 @@ fn serialize_inline_markers() {
 #[test]
 fn serialize_underline_has_no_marker() {
     assert_eq!(ser("abc", &st(&[(Underline, 0..3)])), "abc");
-    assert_eq!(MRKDWN.underline, None);
+    assert_eq!(MARKUP.underline, None);
 }
 
 #[test]
