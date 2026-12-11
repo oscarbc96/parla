@@ -169,7 +169,7 @@ describe("built site", () => {
     const html = await Bun.file("dist/docs/install/index.html").text();
     expect(html).toContain("/parla/docs/install.md");
     expect(html).toContain(
-      "github.com/oscarbc96/parla/blob/main/site/content/docs/install",
+      "github.com/oscarbc96/parla/blob/main/site/content/docs/(desktop)/install",
     );
   });
 

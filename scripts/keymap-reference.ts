@@ -31,9 +31,9 @@ export const START = "{/* keymap-actions:start */}";
 export const END = "{/* keymap-actions:end */}";
 
 export const PAGES: Record<Locale, string> = {
-  en: "site/content/docs/keymap.mdx",
-  es: "site/content/docs/keymap.es.mdx",
-  ca: "site/content/docs/keymap.ca.mdx",
+  en: "site/content/docs/(desktop)/keymap.mdx",
+  es: "site/content/docs/(desktop)/keymap.es.mdx",
+  ca: "site/content/docs/(desktop)/keymap.ca.mdx",
 };
 
 interface Copy {

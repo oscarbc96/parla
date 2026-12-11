@@ -1,0 +1,27 @@
+{
+  "title": "Escriptori",
+  "description": "L'app d'escriptori de Parla.",
+  "icon": "Monitor",
+  "root": true,
+  "pages": [
+    "index",
+    "install",
+    "sign-in",
+    "messaging",
+    "calls",
+    "files",
+    "gifs",
+    "github-previews",
+    "ai",
+    "notifications",
+    "offline",
+    "settings",
+    "keymap",
+    "updates",
+    "uninstall",
+    "troubleshooting",
+    "privacy",
+    "terms",
+    "web"
+  ]
+}
