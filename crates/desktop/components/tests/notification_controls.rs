@@ -827,6 +827,54 @@ fn sound_submenu_flips_left_without_room(cx: &mut TestAppContext) {
     );
 }
 
+/// The row menu's levels open as a submenu beside the Notifications row,
+/// top aligned with it, and the menu keeps its size.
+#[gpui::test]
+fn levels_open_as_a_submenu_beside_the_notifications_row(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::default();
+    let (_m, vcx) = setup(cx, src(&calls), MenuKind::Row(cid("C1")), row_extras(&ran));
+    let before = vcx.debug_bounds("notify-menu").expect("menu");
+    assert!(vcx.debug_bounds("notify-submenu").is_none());
+    let row = vcx.debug_bounds("notify-levels").expect("row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("notify-menu").expect("menu");
+    let sub = vcx.debug_bounds("notify-submenu").expect("submenu");
+    assert_eq!(menu.size, before.size, "the menu changed size");
+    assert_eq!(menu.origin, before.origin, "the menu moved");
+    assert!(sub.left() >= menu.right(), "{sub:?} not right of {menu:?}");
+    assert!(
+        (sub.top() - row.top()).abs() <= gpui::px(1.0),
+        "top aligned with the Notifications row: {sub:?} {row:?}"
+    );
+}
+
+/// With no room to the right the levels flip to the left of the menu.
+#[gpui::test]
+fn levels_submenu_flips_left_without_room(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::default();
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        components::set_now(cx, Arc::new(FixedNow(Timestamp::from_second(NOW).unwrap())));
+    });
+    let src = cx.new(|_| src(&calls));
+    let (_host, vcx) = cx.add_window_view(move |w, cx| {
+        let m =
+            cx.new(|cx| NotifyMenu::new(src, MenuKind::Row(cid("C1")), row_extras(&ran), w, cx));
+        RightEdge(m)
+    });
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("notify-levels").expect("row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let menu = vcx.debug_bounds("notify-menu").expect("menu");
+    let sub = vcx.debug_bounds("notify-submenu").expect("submenu");
+    assert!(sub.right() <= menu.left(), "{sub:?} not left of {menu:?}");
+}
+
 /// Arrows reach the Sound row, Right opens the submenu, Down moves, Enter
 /// picks; Left and Escape close only the submenu.
 #[gpui::test]

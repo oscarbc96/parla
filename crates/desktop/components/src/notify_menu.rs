@@ -2,13 +2,12 @@
 //! per-conversation level. One small view, opened by the host at a point
 //! (rail context menu, sidebar row context menu, conversation header).
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use domain::{ConversationId, ConversationPrefs, DndDay, DndEnds, NotifyExtras, NotifyLevel};
 use gpui::{
-    AnyElement, App, Bounds, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    IntoElement, Pixels, Render, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
+    IntoElement, Render, SharedString, Window, div, prelude::*, px,
 };
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
@@ -21,6 +20,7 @@ use crate::emoji_picker::{
 };
 use crate::icon::{Icon, IconName};
 use crate::send_later::SendLaterConfig;
+use crate::submenu::{SubmenuAnchor, menu_panel, submenu};
 use crate::text_input::TextInput;
 
 /// What the menus read from and write to a workspace session.
@@ -237,7 +237,9 @@ pub struct NotifyMenu<S: NotifyControls + 'static> {
     sound_open: bool,
     /// The Sound row's window bounds, recorded while it paints: the
     /// submenu attaches to them.
-    sound_row: Rc<Cell<Option<Bounds<Pixels>>>>,
+    sound_row: SubmenuAnchor,
+    /// The Notifications row, for the levels submenu.
+    levels_row: SubmenuAnchor,
     focus: FocusHandle,
     _sub: Option<gpui::Subscription>,
     /// Redraws the switches when the session applies a change.
@@ -273,7 +275,8 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             levels_open: false,
             highlight: None,
             sound_open: false,
-            sound_row: Rc::default(),
+            sound_row: SubmenuAnchor::default(),
+            levels_row: SubmenuAnchor::default(),
             focus: cx.focus_handle(),
             _sub: None,
             _observe: observe,
@@ -934,7 +937,7 @@ fn sound_item(
     value: String,
     label: String,
     open: bool,
-    row: Rc<Cell<Option<Bounds<Pixels>>>>,
+    row: &SubmenuAnchor,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let colors = cx.theme().colors();
@@ -954,13 +957,7 @@ fn sound_item(
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         // Records the row's window bounds for the submenu to attach to.
-        .child(
-            gpui::canvas(move |b, _, _| row.set(Some(b)), |_, _, _, _| {})
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-        )
+        .child(row.probe())
         .child(Icon::new(IconName::Volume).color(colors.text_muted))
         .child(div().flex_1().min_w_0().child(label))
         .child(
@@ -1093,6 +1090,8 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                             cx,
                         )
                         .aria_expanded(self.levels_open)
+                        .relative()
+                        .child(self.levels_row.probe())
                         .when(self.levels_open || marked == Some(Nav::Levels), |d| {
                             d.bg(colors.element_active)
                         })
@@ -1169,7 +1168,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                         },
                         t!(l, "notify-sound").into_owned(),
                         self.sound_open,
-                        self.sound_row.clone(),
+                        &self.sound_row,
                         cx,
                     )
                     .when(self.sound_open || marked == Some(Nav::Sound), |d| {
@@ -1236,27 +1235,6 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 self.extra_rows(ix, e, &mut out, cx);
             }
         }
-        // A row menu's levels open as a second popover beside it (the
-        // ChannelMenus board), not in place.
-        let panel = |id: &'static str, children: Vec<AnyElement>| {
-            div()
-                .id(id)
-                .debug_selector(move || id.into())
-                .role(gpui::Role::Menu)
-                .occlude()
-                .w(themes::metrics::LAYOUT_POPOVER_SM)
-                .p(themes::metrics::SPACE_3)
-                .flex()
-                .flex_col()
-                .rounded(themes::metrics::RADIUS_LG)
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.elevated_surface_background)
-                .text_color(colors.text)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .shadow_md()
-                .children(children)
-        };
         div()
             .id("notify-menu-root")
             .key_context(KEY_CONTEXT)
@@ -1264,12 +1242,19 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
-                if this.highlighted(cx) == Some(Nav::Sound) {
-                    this.set_sound_open(true, cx);
+            .on_action(
+                cx.listener(|this, _: &SelectRight, _, cx| match this.highlighted(cx) {
+                    Some(Nav::Sound) => this.set_sound_open(true, cx),
+                    Some(Nav::Levels) => this.show_levels(true, cx),
+                    _ => {}
+                }),
+            )
+            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+                this.set_sound_open(false, cx);
+                if this.levels_open {
+                    this.show_levels(false, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| this.set_sound_open(false, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
                 // Escape steps back out of the Sound choices or the levels
                 // first, then closes.
@@ -1281,40 +1266,23 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     cx.emit(DismissEvent);
                 }
             }))
-            .flex()
-            .items_start()
-            .gap(themes::metrics::SPACE_2)
-            .child(panel("notify-menu", out))
-            .children(sub.map(|levels| panel("notify-submenu", levels)))
+            .child(menu_panel("notify-menu", out, cx))
+            .children(sub.map(|levels| {
+                submenu(
+                    "notify-submenu",
+                    &self.levels_row,
+                    levels,
+                    cx.listener(|this, _, _, cx| this.show_levels(false, cx)),
+                    cx,
+                )
+            }))
             .children(sound_sub.map(|choices| {
-                // Beside the Sound row, top aligned; flips left without room.
-                let row = self.sound_row.clone();
-                let mut at = gpui::anchored()
-                    .anchor(gpui::Anchor::TopLeft)
-                    .snap_to_window_with_margin(themes::metrics::SPACE_4);
-                if let Some(b) = row.get() {
-                    // The row's width plus the panel's padding and border: the
-                    // submenu sits beside the menu's edge, not over its padding.
-                    let inset = themes::metrics::SPACE_3 + px(1.0);
-                    let edge = Bounds {
-                        origin: gpui::point(b.origin.x - inset, b.origin.y),
-                        size: gpui::size(b.size.width + inset * 2.0, b.size.height),
-                    };
-                    at = at
-                        .attach(edge, gpui::Anchor::TopRight)
-                        .offset(gpui::point(themes::metrics::SPACE_2, px(0.0)));
-                }
-                gpui::deferred(
-                    at.child(
-                        panel("notify-sound-menu", choices).on_mouse_down_out(cx.listener(
-                            move |this, e: &gpui::MouseDownEvent, _, cx| {
-                                // The Sound row's own press toggles it.
-                                if !row.get().is_some_and(|b| b.contains(&e.position)) {
-                                    this.set_sound_open(false, cx);
-                                }
-                            },
-                        )),
-                    ),
+                submenu(
+                    "notify-sound-menu",
+                    &self.sound_row,
+                    choices,
+                    cx.listener(|this, _, _, cx| this.set_sound_open(false, cx)),
+                    cx,
                 )
             }))
     }
