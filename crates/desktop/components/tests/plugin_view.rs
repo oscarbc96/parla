@@ -6,8 +6,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use client_plugin_view::{
-    ButtonBlock, ButtonLook, FieldValue, HeaderAction, HeaderSpec, MenuItem, Node, NodeKind, Span,
-    SplitBlock, TextInput, ToggleInput, TreeBlock, TreeEntry, ViewEvent, ViewTree,
+    ButtonBlock, ButtonLook, DiffBlock, DiffHunk, DiffLine, DiffLineKind, FieldValue, HeaderAction,
+    HeaderSpec, MenuItem, Node, NodeKind, Span, SplitBlock, TextInput, ToggleInput, TreeBlock,
+    TreeEntry, ViewEvent, ViewTree,
 };
 use components::message_actions::{MessageAction, PluginMenuAction};
 use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
@@ -1630,4 +1631,90 @@ fn resize_handle_keyboard_steps(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("left left");
     vcx.run_until_parked();
     assert_eq!(x(vcx), before - themes::metrics::SPACE_6);
+}
+
+fn diff_node(id: &str, split: bool, title: Option<&str>, viewed: Option<bool>) -> Node {
+    let line = |kind, text: &str| DiffLine {
+        kind,
+        text: text.into(),
+    };
+    node(
+        Some(id),
+        None,
+        NodeKind::Diff(DiffBlock {
+            split,
+            title: title.map(str::to_string),
+            viewed,
+            hunks: vec![DiffHunk {
+                header: "@@ -1,2 +1,2 @@".into(),
+                lines: vec![
+                    line(DiffLineKind::Context, "keep"),
+                    line(DiffLineKind::Removed, "old"),
+                    line(DiffLineKind::Added, "new"),
+                ],
+                notes: Vec::new(),
+                hidden_before: 0,
+            }],
+        }),
+    )
+}
+
+#[gpui::test]
+fn split_flag_draws_two_columns(cx: &mut TestAppContext) {
+    let (_view, _events, vcx) = host(cx, tree(vec![diff_node("d", true, None, None)]));
+    let split = vcx.debug_bounds("pv-d-split").expect("the split frame");
+    let old = vcx.debug_bounds("pv-d-split-old").expect("old column");
+    let new = vcx.debug_bounds("pv-d-split-new").expect("new column");
+    assert!((old.size.width - new.size.width).abs() < gpui::px(2.0));
+    assert!(new.left() >= old.right());
+    assert!(old.size.width < split.size.width);
+    let (_view, _events, vcx) = host(cx, tree(vec![diff_node("d", false, None, None)]));
+    assert!(vcx.debug_bounds("pv-d-split").is_none());
+}
+
+#[gpui::test]
+fn viewed_box_sends_change(cx: &mut TestAppContext) {
+    let (_view, events, vcx) = host(
+        cx,
+        tree(vec![diff_node("d", false, Some("src/a.rs"), Some(false))]),
+    );
+    assert!(vcx.debug_bounds("pv-d-hunks").is_some());
+    click(vcx, "pv-d-viewed");
+    assert_eq!(
+        *events.borrow(),
+        [ViewEvent::Change {
+            node: "d".into(),
+            value: FieldValue::Toggle(true)
+        }]
+    );
+    // Checked collapses the hunks, and the head stays.
+    assert!(vcx.debug_bounds("pv-d-hunks").is_none());
+    assert!(vcx.debug_bounds("pv-d-head").is_some());
+}
+
+#[gpui::test]
+fn trailing_tab_child_is_in_tab_row(cx: &mut TestAppContext) {
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(
+                Some("tabs"),
+                None,
+                NodeKind::Tabs(vec!["One".into(), "Two".into()]),
+            ),
+            node(Some("one"), Some(0), plain("First body")),
+            node(Some("two"), Some(0), plain("Second body")),
+            node(Some("ctl"), Some(0), button("Unified", false)),
+        ]),
+    );
+    let tab0 = vcx.debug_bounds("pv-tabs-tab-0").expect("first tab");
+    let tab1 = vcx.debug_bounds("pv-tabs-tab-1").expect("second tab");
+    let ctl = vcx.debug_bounds("pv-ctl").expect("the trailing control");
+    let body = vcx.debug_bounds("pv-one").expect("the selected body");
+    assert!(ctl.left() >= tab1.right());
+    assert!(ctl.center().y >= tab0.top() && ctl.center().y <= tab0.bottom());
+    assert!(body.top() >= tab0.bottom());
+    click(vcx, "pv-tabs-tab-1");
+    assert!(vcx.debug_bounds("pv-ctl").is_some());
+    assert!(vcx.debug_bounds("pv-two").is_some());
 }

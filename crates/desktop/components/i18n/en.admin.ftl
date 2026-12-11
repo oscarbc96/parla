@@ -174,3 +174,5 @@ clip-recorder-error-unsupported = Recording clips isn't available on this system
 clip-review-title = Clip recorded
 clip-review-caption = Add a caption…
 clip-review-retake = Retake
+plugin-diff-viewed = Viewed
+plugin-diff-hidden-lines = { $count } hidden lines

@@ -29,6 +29,7 @@ pub mod conversation_menu;
 pub mod datetime_picker;
 pub mod density;
 pub mod dialog;
+pub mod diff_rows;
 pub mod dnd_menu;
 pub mod drafts_view;
 pub mod emoji_picker;

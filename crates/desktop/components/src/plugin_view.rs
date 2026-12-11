@@ -19,9 +19,9 @@ use std::sync::Arc;
 
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffLineKind,
-    EmptyBlock, FieldValue, IconBlock, ImageBlock, ListBlock, Node, NodeId, NodeKind, Picker,
-    ProgressBlock, SelectInput, Span, SplitBlock, StatBlock, TableBlock, TextInput as TextField,
-    ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
+    DiffNote, EmptyBlock, FieldValue, IconBlock, ImageBlock, ListBlock, Node, NodeId, NodeKind,
+    Picker, ProgressBlock, SelectInput, Span, SplitBlock, StatBlock, TableBlock,
+    TextInput as TextField, ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
@@ -31,6 +31,7 @@ use gpui::{
 use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
 
 use crate::controls::{self, ButtonKind, on_activate_app};
+use crate::diff_rows::{DiffCell, DiffRow, split_rows, unified_rows};
 use crate::icon::{Icon, IconName};
 use crate::resize_handle::ResizeHandle;
 use crate::rich_text::OpenUrl;
@@ -621,7 +622,7 @@ impl Renderer<'_> {
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
             NodeKind::Code(code) => block(self.code(ix, code)).into_any_element(),
-            NodeKind::Diff(diff) => block(self.diff(diff)).into_any_element(),
+            NodeKind::Diff(diff) => block(self.diff(ix, id, diff)).into_any_element(),
             NodeKind::Table(table) => block(self.table(ix, id, table)).into_any_element(),
             NodeKind::List(list) => {
                 let rows = self.children_of(ix, depth, Place::Column, form, window, cx);
@@ -752,10 +753,10 @@ impl Renderer<'_> {
             .id(("pv-tabs", ix))
             .role(Role::TabList)
             .flex()
+            .flex_1()
+            .min_w_0()
             .flex_wrap()
-            .gap(metrics::SPACE_6)
-            .border_b_1()
-            .border_color(self.tokens.border_subtle);
+            .gap(metrics::SPACE_6);
         for (i, label) in labels.iter().enumerate() {
             let on = i == selected;
             let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
@@ -804,15 +805,28 @@ impl Renderer<'_> {
                 );
             }));
         }
-        // Only the selected body is built: child i is the body of tab i.
+        // Only the selected body is built: child i is the body of tab i. A
+        // child past the labels is a control drawn at the right end of the
+        // tab row; it is not a body.
         let body = self.kids[ix]
             .get(selected)
             .and_then(|&k| self.node(k, depth + 1, Place::Column, form, window, cx));
+        let trailing = self.kids[ix]
+            .get(labels.len())
+            .and_then(|&k| self.node(k, depth + 1, Place::Row, form, window, cx));
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .border_b_1()
+            .border_color(self.tokens.border_subtle)
+            .child(strip)
+            .children(trailing.map(|t| div().flex_none().child(t)));
         div()
             .flex()
             .flex_col()
             .gap(metrics::SPACE_5)
-            .child(strip)
+            .child(row)
             .children(body)
     }
 
@@ -950,9 +964,17 @@ impl Renderer<'_> {
             )
     }
 
-    /// A unified diff; a `split` one is drawn the same way in this version.
-    fn diff(&self, diff: &DiffBlock) -> Div {
-        let status = self.theme.status();
+    /// A diff: an optional file head (path and Viewed box), then the hunks
+    /// as unified rows or, with `split`, as an old and a new column.
+    fn diff(&self, ix: usize, id: Option<&NodeId>, diff: &DiffBlock) -> Div {
+        let name = id.map_or_else(|| format!("pv-diff{ix}"), |id| format!("pv-{id}"));
+        let viewed = match (id, diff.viewed) {
+            (Some(id), Some(v)) => matches!(
+                self.ui.value(id, &FieldValue::Toggle(v)),
+                FieldValue::Toggle(true)
+            ),
+            _ => false,
+        };
         let mut frame = div()
             .debug_selector(|| "pv-diff".into())
             .flex()
@@ -962,92 +984,266 @@ impl Renderer<'_> {
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.surface_background)
-            .font_family(self.code_font.clone())
             .text_size(metrics::FONT_SIZE_2XS)
             .text_color(self.colors.text);
-        let number = |n: Option<u32>| {
-            div()
-                .flex_none()
-                .w(metrics::SPACE_9)
-                .pr(metrics::SPACE_3)
-                .text_right()
-                .text_color(self.tokens.text_subtle)
-                .children(n.map(|n| n.to_string()))
-        };
+        if let Some(title) = &diff.title {
+            frame = frame.child(self.diff_head(ix, id, title, diff.viewed.map(|_| viewed), &name));
+        }
+        if viewed {
+            return frame;
+        }
+        let hunks_sel = format!("{name}-hunks");
+        let mut body = div()
+            .debug_selector(move || hunks_sel.clone())
+            .flex()
+            .flex_col();
+        let mut first_line = true;
         for hunk in &diff.hunks {
-            let (soft, text) = self.tone_soft(Tone::Info);
-            frame = frame.child(
-                div()
-                    .flex()
-                    .bg(soft)
-                    .text_color(text)
-                    .py(metrics::SPACE_1)
-                    .child(number(None))
-                    .child(div().flex_none().w(metrics::SPACE_6))
-                    .child(
-                        div()
-                            .flex_none()
-                            .whitespace_nowrap()
-                            .child(SharedString::from(hunk.header.clone())),
-                    ),
-            );
-            let (mut old, mut new) = match hunk_start(&hunk.header) {
-                Some((o, n)) => (Some(o), Some(n)),
-                None => (None, None),
+            let rows = if diff.split {
+                split_rows(hunk)
+            } else {
+                unified_rows(hunk)
             };
-            for line in &hunk.lines {
-                let (shown, mark, ground, mark_color) = match line.kind {
-                    DiffLineKind::Context => {
-                        let shown = new;
-                        old = old.map(|n| n + 1);
-                        new = new.map(|n| n + 1);
-                        (shown, " ", None, self.tokens.text_subtle)
+            for row in rows {
+                body = body.child(match row {
+                    DiffRow::Hunk(header) => self.diff_hunk_row(&header),
+                    DiffRow::Hidden(count) => self.diff_hidden_row(count),
+                    DiffRow::Note(note) => self.diff_note(note),
+                    DiffRow::Line { old, new } if diff.split => {
+                        let marks = first_line.then(|| name.clone());
+                        first_line = false;
+                        self.diff_split_row(old, new, marks)
                     }
-                    DiffLineKind::Added => {
-                        let shown = new;
-                        new = new.map(|n| n + 1);
-                        (shown, "+", Some(self.tokens.success_soft), status.success)
-                    }
-                    DiffLineKind::Removed => {
-                        let shown = old;
-                        old = old.map(|n| n + 1);
-                        (
-                            shown,
-                            "\u{2212}",
-                            Some(self.tokens.danger_soft),
-                            status.error,
-                        )
-                    }
-                };
-                let text = if line.text.is_empty() {
-                    " "
-                } else {
-                    &line.text
-                };
-                frame = frame.child(
-                    div()
-                        .flex()
-                        .when_some(ground, |d, g| d.bg(g))
-                        .child(number(shown))
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(metrics::SPACE_6)
-                                .text_center()
-                                .text_color(mark_color)
-                                .child(mark),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .whitespace_nowrap()
-                                .pr(metrics::SPACE_4)
-                                .child(SharedString::from(text.to_string())),
-                        ),
-                );
+                    DiffRow::Line { old, new } => self.diff_unified_row(old.or(new)),
+                });
             }
         }
-        frame
+        if diff.split {
+            let sel = format!("{name}-split");
+            body = body.debug_selector(move || sel.clone());
+        }
+        frame.child(body)
+    }
+
+    /// The per-file head: the path in the code font, a Viewed box on the right.
+    fn diff_head(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        title: &str,
+        viewed: Option<bool>,
+        name: &str,
+    ) -> Div {
+        let head_sel = format!("{name}-head");
+        let mut head = div()
+            .debug_selector(move || head_sel.clone())
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(metrics::SPACE_4)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_3)
+            .bg(self.tokens.bg_sunken)
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .font_family(self.code_font.clone())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .child(SharedString::from(title.to_string())),
+            );
+        if let (Some(on), Some(id)) = (viewed, id) {
+            let label = SharedString::from(t!(self.l, "plugin-diff-viewed").into_owned());
+            let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
+            let tree = FieldValue::Toggle(on);
+            let flip = move |window: &mut Window, cx: &mut App| {
+                ui.set_value(&node, tree.clone(), FieldValue::Toggle(!on));
+                ui.changed(window, cx);
+                on_event(
+                    ViewEvent::Change {
+                        node: node.clone(),
+                        value: FieldValue::Toggle(!on),
+                    },
+                    window,
+                    cx,
+                );
+            };
+            let sel = format!("{name}-viewed");
+            let toggled = if on {
+                gpui::accesskit::Toggled::True
+            } else {
+                gpui::accesskit::Toggled::False
+            };
+            let control = div()
+                .id(("pv-diff-viewed", ix))
+                .debug_selector(move || sel.clone())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(self.colors.text_muted)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(controls::focus_style(&self.colors))
+                .role(Role::CheckBox)
+                .aria_label(label.clone())
+                .aria_toggled(toggled)
+                .child(controls::check_box_small(
+                    on,
+                    &self.colors,
+                    self.tokens.border_control,
+                ))
+                .child(label);
+            head = head.child(on_activate_app(control, flip));
+        }
+        head
+    }
+
+    fn diff_number(&self, n: Option<u32>) -> Div {
+        div()
+            .flex_none()
+            .w(metrics::SPACE_9)
+            .pr(metrics::SPACE_3)
+            .text_right()
+            .text_color(self.tokens.text_subtle)
+            .children(n.map(|n| n.to_string()))
+    }
+
+    fn diff_hunk_row(&self, header: &str) -> Div {
+        let (soft, text) = self.tone_soft(Tone::Info);
+        div()
+            .flex()
+            .font_family(self.code_font.clone())
+            .bg(soft)
+            .text_color(text)
+            .py(metrics::SPACE_1)
+            .child(self.diff_number(None))
+            .child(div().flex_none().w(metrics::SPACE_6))
+            .child(
+                div()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .child(SharedString::from(header.to_string())),
+            )
+    }
+
+    fn diff_hidden_row(&self, count: u32) -> Div {
+        div()
+            .flex()
+            .bg(self.tokens.bg_sunken)
+            .text_color(self.colors.text_muted)
+            .py(metrics::SPACE_1)
+            .child(self.diff_number(None))
+            .child(div().flex_none().w(metrics::SPACE_6))
+            .child(SharedString::from(
+                t!(self.l, "plugin-diff-hidden-lines", count = count).into_owned(),
+            ))
+    }
+
+    /// One side of a line: number, mark and text on the kind's soft ground.
+    fn diff_cell(&self, cell: Option<DiffCell<'_>>) -> Div {
+        let status = self.theme.status();
+        let Some(cell) = cell else {
+            return div().flex().flex_1().min_w_0();
+        };
+        let (mark, ground, mark_color) = match cell.kind {
+            DiffLineKind::Context => (" ", None, self.tokens.text_subtle),
+            DiffLineKind::Added => ("+", Some(self.tokens.success_soft), status.success),
+            DiffLineKind::Removed => ("\u{2212}", Some(self.tokens.danger_soft), status.error),
+        };
+        let text = if cell.text.is_empty() { " " } else { cell.text };
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .font_family(self.code_font.clone())
+            .when_some(ground, |d, g| d.bg(g))
+            .child(self.diff_number(cell.number))
+            .child(
+                div()
+                    .flex_none()
+                    .w(metrics::SPACE_6)
+                    .text_center()
+                    .text_color(mark_color)
+                    .child(mark),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .pr(metrics::SPACE_4)
+                    .child(SharedString::from(text.to_string())),
+            )
+    }
+
+    fn diff_unified_row(&self, cell: Option<DiffCell<'_>>) -> Div {
+        div().flex().child(self.diff_cell(cell))
+    }
+
+    /// An old and a new column. `marks` names the column selectors (the
+    /// first line row carries them, so a test can measure the columns).
+    fn diff_split_row(
+        &self,
+        old: Option<DiffCell<'_>>,
+        new: Option<DiffCell<'_>>,
+        marks: Option<String>,
+    ) -> Div {
+        let (mut left, mut right) = (self.diff_cell(old), self.diff_cell(new));
+        if let Some(name) = marks {
+            let (a, b) = (format!("{name}-split-old"), format!("{name}-split-new"));
+            left = left.debug_selector(move || a.clone());
+            right = right.debug_selector(move || b.clone());
+        }
+        div().flex().child(left).child(right)
+    }
+
+    /// A review note: a card on the sunken ground, in the UI font.
+    fn diff_note(&self, note: &DiffNote) -> Div {
+        div()
+            .flex()
+            .items_start()
+            .gap(metrics::SPACE_4)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
+            .bg(self.tokens.bg_sunken)
+            .text_size(metrics::FONT_SIZE_SM)
+            .child(crate::message_row::avatar_sized(
+                &note.author,
+                &self.theme,
+                metrics::LAYOUT_AVATAR_2XS,
+                None,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(metrics::SPACE_3)
+                            .child(
+                                div()
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(SharedString::from(note.author.clone())),
+                            )
+                            .child(
+                                div()
+                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_color(self.colors.text_muted)
+                                    .child(SharedString::from(note.when.clone())),
+                            ),
+                    )
+                    .child(SharedString::from(note.body.clone())),
+            )
     }
 
     /// A "load more" row for a table or list that asked for one.
@@ -2317,19 +2513,6 @@ pub(crate) fn skeleton(colors: &ThemeColors) -> Div {
         .child(bar(0.4))
 }
 
-/// The first old and new line numbers of a hunk header
-/// (`@@ -3,8 +3,8 @@ ...`), when it has the usual shape.
-fn hunk_start(header: &str) -> Option<(u32, u32)> {
-    let rest = header.strip_prefix("@@")?.trim_start();
-    let mut parts = rest.split_whitespace();
-    let first = |part: &str, sign: char| -> Option<u32> {
-        part.strip_prefix(sign)?.split(',').next()?.parse().ok()
-    };
-    let old = first(parts.next()?, '-')?;
-    let new = first(parts.next()?, '+')?;
-    Some((old, new))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2381,14 +2564,6 @@ mod tests {
             nodes: vec![node(None, NodeKind::Column), node(Some(7), NodeKind::Row)],
             header: None,
         }));
-    }
-
-    #[test]
-    fn hunk_headers_give_the_first_line_numbers() {
-        assert_eq!(hunk_start("@@ -3,8 +3,8 @@ \"themes\": ["), Some((3, 3)));
-        assert_eq!(hunk_start("@@ -76 +80,2 @@"), Some((76, 80)));
-        assert_eq!(hunk_start("not a header"), None);
-        assert_eq!(hunk_start("@@ +3 -3 @@"), None);
     }
 
     #[test]
