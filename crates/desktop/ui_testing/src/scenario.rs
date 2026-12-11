@@ -3599,6 +3599,27 @@ fn profile_panel() -> Scenario {
     s
 }
 
+/// The profile with a picture: it fills the whole cover, from a wide source.
+fn profile_panel_photo_wide() -> Scenario {
+    profile_panel_photo("profile_panel_photo_wide", "edge-wide-ana")
+}
+
+/// The profile with a picture: it fills the whole cover, from a tall source.
+fn profile_panel_photo_tall() -> Scenario {
+    profile_panel_photo("profile_panel_photo_tall", "tall-ana")
+}
+
+fn profile_panel_photo(name: &'static str, picture: &str) -> Scenario {
+    let mut s = profile_panel();
+    s.name = name;
+    if let Some(p) = s.profile.as_mut() {
+        p.profile.image = Some(ImageRef::Web(
+            format!("https://avatars.example.test/{picture}.png").into(),
+        ));
+    }
+    s
+}
+
 /// The profile failed to load and nothing is cached: the error and Retry.
 fn profile_load_error() -> Scenario {
     let mut s = profile_panel();
@@ -5137,6 +5158,8 @@ pub fn all() -> Vec<Scenario> {
         reminders_stage("reminder_snooze_menu", false, None, Some("R0")),
         thread_followed(),
         profile_panel(),
+        profile_panel_photo_wide(),
+        profile_panel_photo_tall(),
         profile_load_error(),
         people_directory("people_directory", ""),
         people_directory("people_directory_empty_search", "zebra"),

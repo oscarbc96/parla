@@ -5,12 +5,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use components::media::{ImageCache, MediaError, MediaFetcher};
 use components::{
     ExpiryChoice, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, StatusDialog,
     StatusDialogEvent, expiry_at, expiry_rows, next_presence, profile_model,
 };
 use domain::test_support::uid;
 use domain::{DndStatus, EmojiRef, FixedNow, PresenceSetting, Profile, Status, UserId};
+use futures::future::{BoxFuture, ready};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -1027,4 +1029,66 @@ fn a_profile_still_loading_shows_loading_without_retry(cx: &mut TestAppContext) 
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("profile-loading").is_some());
     assert!(vcx.debug_bounds("profile-retry").is_none());
+}
+
+/// Serves one generated PNG of a given size for every picture.
+struct Photo(Vec<u8>);
+
+impl MediaFetcher for Photo {
+    fn fetch(
+        &self,
+        _: &domain::ImageRef,
+        _: u64,
+    ) -> BoxFuture<'static, Result<Vec<u8>, MediaError>> {
+        Box::pin(ready(Ok(self.0.clone())))
+    }
+}
+
+fn photo(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(w, h, image::Rgba([20, 120, 200, 255]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn draw_all(vcx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+}
+
+/// The picture fills the whole cover, wide or tall: no centred square and no
+/// inner frame; the initials stay while there is no picture.
+#[gpui::test]
+fn cover_photo_fills_the_cover(cx: &mut TestAppContext) {
+    for (w, h) in [(300, 100), (100, 300)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        let mut p = profile("u2", "Bob");
+        p.image = Some(domain::ImageRef::Web(
+            "https://example.invalid/bob.png".into(),
+        ));
+        let mut s = with(p);
+        s.shown = Some(uid("u2"));
+        init(cx);
+        cx.update(|cx| cx.set_global(ImageCache::new(Arc::new(Photo(photo(w, h))), path, 8 << 20)));
+        let src = cx.new(|_| s);
+        let (_panel, vcx) = cx.add_window_view(move |_, cx| ProfilePanel::new(src, cx));
+        draw_all(vcx);
+        let cover = vcx.debug_bounds("profile-cover").expect("cover");
+        let img = vcx
+            .debug_bounds("profile-cover-image")
+            .unwrap_or_else(|| panic!("cover image for {w}x{h}"));
+        assert_eq!(img.size.width, cover.size.width, "{w}x{h} width");
+        assert_eq!(img.size.height, cover.size.height, "{w}x{h} height");
+        assert!(vcx.debug_bounds("avatar-image").is_none());
+        assert!(vcx.debug_bounds("avatar-initials").is_none());
+    }
+    let mut s = with(profile("u3", "Cai"));
+    s.shown = Some(uid("u3"));
+    let (_src, _panel, vcx) = setup(cx, s);
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("avatar-initials").is_some());
+    assert!(vcx.debug_bounds("profile-cover-image").is_none());
 }
