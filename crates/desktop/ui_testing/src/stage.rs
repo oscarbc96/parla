@@ -649,7 +649,14 @@ impl Stage {
             });
             let input = composer.read(cx).input().clone();
             if let Some(r) = d.select.clone() {
-                input.update(cx, |t, cx| t.select(r, cx));
+                if d.focus_input {
+                    // After the composer has seen the text: a caret moved in the same
+                    // cycle as the text counts as part of the edit and hides the link card.
+                    let input = input.clone();
+                    window.defer(cx, move |_, cx| input.update(cx, |t, cx| t.select(r, cx)));
+                } else {
+                    input.update(cx, |t, cx| t.select(r, cx));
+                }
             }
             if let Some(m) = &d.composing {
                 use gpui::EntityInputHandler as _;

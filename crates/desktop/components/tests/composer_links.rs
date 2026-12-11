@@ -720,3 +720,47 @@ fn the_editor_fields_have_accessible_names(cx: &mut TestAppContext) {
     assert_eq!(names.0.as_deref(), Some("Text"));
     assert_eq!(names.1.as_deref(), Some("URL"));
 }
+
+#[gpui::test]
+fn the_card_shows_again_when_the_caret_moves_within_the_same_link(cx: &mut TestAppContext) {
+    let (v, vcx) = setup(cx);
+    let t = domain::ComposedText {
+        text: "see docs".into(),
+        spans: vec![ComposedSpan {
+            range: 4..8,
+            inline: link("https://old.test", Some("docs")),
+        }],
+    };
+    vcx.update(|_, cx| v.update(cx, |c, cx| c.set_composed(&t, cx)));
+    vcx.run_until_parked();
+    // Set by code, caret at the link end: the card stays hidden until the caret moves.
+    assert!(!drawn(vcx, "composer-link-card"));
+    select(&v, vcx, 4..4);
+    assert!(drawn(vcx, "composer-link-card"), "caret moved to the link start");
+    select(&v, vcx, 0..0);
+    assert!(!drawn(vcx, "composer-link-card"));
+    select(&v, vcx, 8..8);
+    assert!(drawn(vcx, "composer-link-card"), "caret back on the link end");
+}
+
+#[gpui::test]
+fn a_caret_moved_with_the_text_in_one_step_still_shows_the_card_on_the_next_move(
+    cx: &mut TestAppContext,
+) {
+    let (v, vcx) = setup(cx);
+    let t = domain::ComposedText {
+        text: "see docs".into(),
+        spans: vec![ComposedSpan {
+            range: 4..8,
+            inline: link("https://old.test", Some("docs")),
+        }],
+    };
+    let input = v.read_with(vcx, |c, _| c.input().clone());
+    vcx.update(|_, cx| {
+        v.update(cx, |c, cx| c.set_composed(&t, cx));
+        input.update(cx, |i, cx| i.select(4..4, cx));
+    });
+    vcx.run_until_parked();
+    select(&v, vcx, 6..6);
+    assert!(drawn(vcx, "composer-link-card"), "caret moved inside the link");
+}

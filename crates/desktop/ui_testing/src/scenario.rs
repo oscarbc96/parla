@@ -5117,7 +5117,7 @@ pub fn all() -> Vec<Scenario> {
             "composer_link_editor",
             Some(Draft {
                 text: "Notes are in the release docs".into(),
-                select: Some(21..29),
+                select: Some(17..29),
                 link_prompt: true,
                 link_url: Some("https://example.com/release".into()),
                 ..Default::default()
@@ -5128,14 +5128,14 @@ pub fn all() -> Vec<Scenario> {
             Some(Draft {
                 text: "Notes are in the release docs".into(),
                 spans: vec![domain::ComposedSpan {
-                    range: 21..29,
+                    range: 17..29,
                     inline: domain::Inline::Link {
                         url: "https://example.com/release".into(),
                         label: Some("release docs".into()),
                         style: Default::default(),
                     },
                 }],
-                select: Some(24..24),
+                select: Some(17..17),
                 focus_input: true,
                 ..Default::default()
             }),
