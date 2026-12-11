@@ -549,3 +549,22 @@ fn a_very_long_label_ends_inside_its_row(cx: &mut TestAppContext) {
         row.size.height
     );
 }
+
+/// A label with query matches is one text run with styled ranges (not one
+/// element per run), so a long label can end in an ellipsis.
+#[gpui::test]
+fn highlighted_matches_are_styled_ranges_of_one_text(cx: &mut TestAppContext) {
+    use themes::ActiveTheme as _;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        let tokens = themes::parla_tokens(cx.theme());
+        let styled = components::label_highlights(&[0..2, 5..7], &tokens);
+        let ranges: Vec<_> = styled.iter().map(|(r, _)| r.clone()).collect();
+        assert_eq!(ranges, vec![0..2, 5..7]);
+        for (_, style) in &styled {
+            assert_eq!(style.font_weight, Some(themes::metrics::FONT_WEIGHT_BOLD));
+            assert_eq!(style.color, Some(tokens.signal_text));
+            assert_eq!(style.background_color, Some(tokens.signal_soft));
+        }
+    });
+}

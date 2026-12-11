@@ -845,6 +845,40 @@ fn quick_switcher_open() {
             },
         ]
     };
+    switcher_test("quick_switcher_open", items, "e");
+}
+
+/// A matched label longer than the switcher ends in an ellipsis with its
+/// matches still marked, instead of clipping at the edge.
+#[test]
+fn quick_switcher_long_match() {
+    use components::{SwitchItem, SwitchTarget};
+    use domain::test_support::cid;
+    let items = || {
+        vec![SwitchItem {
+            workspace: settings::WorkspaceKey::new("fake", "w1"),
+            target: SwitchTarget::Conversation(cid("C1")),
+            label: "design-reviews-for-the-quarterly-planning-of-the-accessibility-and-localisation-working-group"
+                .into(),
+            workspace_name: "Example Workspace".into(),
+            unread: false,
+            mentions: 0,
+            joined: true,
+            kind: components::SwitchKind::Channel,
+            initials: Default::default(),
+            avatar: None,
+            presence: None,
+            context: None,
+            group: components::SwitchGroup::default(),
+            meta: Default::default(),
+            highlights: Vec::new(),
+        }]
+    };
+    switcher_test("quick_switcher_long_match", items, "re");
+}
+
+/// The quick switcher open over `rail_multi` with `items` and `query`.
+fn switcher_test(name: &str, items: impl Fn() -> Vec<components::SwitchItem>, query: &str) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name("rail_multi").unwrap();
@@ -852,12 +886,12 @@ fn quick_switcher_open() {
             &mut h,
             s,
             StageOptions {
-                switcher: Some((items(), "e".into())),
+                switcher: Some((items(), query.into())),
                 ..Default::default()
             },
         )
         .unwrap();
-        assert_matches(SUITE, "quick_switcher_open", &v, &img, Tolerance::default());
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
 }
 
