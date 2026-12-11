@@ -51,7 +51,7 @@ impl BlinkRate {
         for line in ini.lines() {
             let line = line.trim();
             if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                in_settings = name.trim() == "Settings";
+                in_settings = name.trim().eq_ignore_ascii_case("settings");
                 continue;
             }
             if !in_settings {

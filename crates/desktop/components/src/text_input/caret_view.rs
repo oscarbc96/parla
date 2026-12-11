@@ -91,9 +91,10 @@ impl Caret {
         cx.notify();
     }
 
-    /// Drops the pending timer; the caret is not drawn.
+    /// Drops the pending timer; the text paints the caret solid meanwhile.
     pub(crate) fn stop(&mut self) {
         self.timer = None;
+        self.opacity = 1.0;
     }
 
     pub(crate) fn opacity(&self) -> f32 {

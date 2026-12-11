@@ -19,6 +19,7 @@ use gpui::{
 use themes::ActiveTheme;
 
 use crate::keys::binding;
+use crate::{Motion, motion};
 
 use buffer::utf16_to_utf8_offset;
 pub use buffer::{Buffer, Selection};
@@ -280,6 +281,23 @@ impl TextInput {
 
     fn restart_caret(&self, cx: &mut App) {
         self.caret.update(cx, |c, cx| c.restart(cx));
+    }
+
+    /// Draws the input again once this draw is done, restarting the caret or
+    /// stopping its timer.
+    fn redraw_after_draw(&self, restart: bool, cx: &mut Context<Self>) {
+        if !restart {
+            self.caret.update(cx, |c, _| c.stop());
+        }
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |t, cx| {
+                cx.notify();
+                if restart {
+                    t.restart_caret(cx);
+                }
+            })
+        })
+        .detach();
     }
 
     /// [`Self::restart_caret`] from inside a draw (render, focus events),
@@ -1045,25 +1063,37 @@ impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         if self.caret_subs.is_empty() {
+            // Focus and activation decide whether the caret blinks, so the
+            // input draws again; they are reported while drawing.
             self.caret_subs
                 .push(cx.on_focus_in(&self.focus, window, |t, _, cx| {
-                    t.restart_caret_after_draw(cx)
+                    t.redraw_after_draw(true, cx)
                 }));
             self.caret_subs
                 .push(cx.on_blur(&self.focus, window, |t, _, cx| {
-                    t.caret.update(cx, |c, _| c.stop())
+                    t.redraw_after_draw(false, cx)
                 }));
             self.caret_subs
                 .push(cx.observe_window_activation(window, |t, window, cx| {
-                    if window.is_window_active() {
-                        t.restart_caret_after_draw(cx);
-                    } else {
-                        let caret = t.caret.clone();
-                        cx.spawn(async move |_, cx| caret.update(cx, |_, cx| cx.notify()))
-                            .detach();
+                    t.redraw_after_draw(window.is_window_active(), cx)
+                }));
+            // Any key shows the caret solid, also one an action consumes.
+            let focus = self.focus.clone();
+            let caret = self.caret.downgrade();
+            self.caret_subs
+                .push(cx.intercept_keystrokes(move |_, window, cx| {
+                    if focus.is_focused(window) {
+                        caret.update(cx, |c, cx| c.restart(cx)).ok();
                     }
                 }));
         }
+        // The caret view exists only while it can blink; otherwise the text
+        // element paints a solid caret and an idle redraw costs nothing more.
+        let blinking = self.focus.is_focused(window)
+            && window.is_window_active()
+            && motion(cx) != Motion::Frozen
+            && !cx.reduce_motion()
+            && crate::caret::caret_blink(cx).is_some();
         let acted = (self.buf.selection(), self.buf.marked(), self.rev);
         if self.seen.as_ref() != Some(&acted) {
             self.seen = Some(acted);
@@ -1081,7 +1111,6 @@ impl Render for TextInput {
             .relative()
             .w_full()
             .text_color(colors.text)
-            .capture_key_down(cx.listener(|t, _, _, cx| t.restart_caret(cx)))
             .debug_selector(|| "text-input".into());
         // Only a field given a name is a node of its own in the accessibility tree.
         if let Some(label) = &self.aria_label {
@@ -1089,11 +1118,7 @@ impl Render for TextInput {
         }
         macro_rules! on {
             ($($action:ident => |$t:ident, $cx:ident| $body:expr),* $(,)?) => {
-                // An action consumes its key before key listeners see it.
-                $(root = root.on_action(cx.listener(|$t, _: &$action, _, $cx| {
-                    $t.restart_caret($cx);
-                    $body
-                }));)*
+                $(root = root.on_action(cx.listener(|$t, _: &$action, _, $cx| $body));)*
             };
         }
         on!(
@@ -1139,8 +1164,12 @@ impl Render for TextInput {
             Undo => |t, cx| t.undo(cx),
             Redo => |t, cx| t.redo(cx),
         );
-        root.child(TextElement::new(me, MAX_ROWS))
-            .child(self.caret.clone())
+        let root = root.child(TextElement::new(me, MAX_ROWS, blinking));
+        if blinking {
+            root.child(self.caret.clone())
+        } else {
+            root
+        }
     }
 }
 
