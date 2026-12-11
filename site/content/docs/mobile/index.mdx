@@ -1,0 +1,53 @@
+---
+title: Parla on mobile
+description: The native iOS and Android apps for Parla, what exists today and what does not ship yet.
+---
+
+Parla has two native mobile apps: one for iOS (Swift and SwiftUI) and one for
+Android (Kotlin and Jetpack Compose). Both are thin shells over the same
+provider-neutral Rust core as the desktop app. A small bridge crate,
+`crates/mobile/ffi`, generates the Swift and Kotlin bindings with
+[UniFFI](https://mozilla.github.io/uniffi-rs/), so there is no hand-written
+glue and no second implementation of the model.
+
+## Status
+
+**The mobile apps are an early foundation, not a usable chat client yet.** Be
+clear about what that means:
+
+- **No store listing.** Neither app is on the App Store or Google Play. The
+  release workflows can upload to TestFlight and to a Google Play track only
+  when a maintainer dispatches them with the store option, and the stores still
+  need their listings before anyone can install from them.
+- **Build from source.** The way to run either app today is to build it from the
+  repository.
+- **No sign-in and no messaging screens.** After the animated Parla splash, each
+  app shows a single placeholder screen with the core's name and version. You
+  cannot add a workspace, read messages or send them on mobile yet.
+- **What is wired:** the cross-compiled Rust core, the generated bindings, the
+  two app projects, the app icons and the splash animation. The bridge exposes
+  app metadata, the effective settings, workspace settings layering and comment-preserving settings writes.
+  The store, provider transport and session loop come next.
+
+For a chat client today, use the [desktop app](/parla/docs/) or the
+[browser app](/parla/docs/web/).
+
+## Versions
+
+Each app is released on its own, with its own version, changelog and tag. These
+pages describe:
+
+| App     | Version | Changelog                   | Tag              |
+| ------- | ------- | --------------------------- | ---------------- |
+| iOS     | 0.0.1   | `apps/ios/CHANGELOG.md`     | `ios-vX.Y.Z`     |
+| Android | 0.0.1   | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
+
+The iOS release on GitHub attaches the Rust core as an XCFramework
+(`ParlaFFI.xcframework.zip`) and the generated Swift bindings (`ParlaKit.swift`),
+not an installable app. The Android release attaches nothing: an unsigned package
+is never published.
+
+## Pages
+
+- [iOS](/parla/docs/mobile/ios/): requirements, how to build and run it, and its limits.
+- [Android](/parla/docs/mobile/android/): requirements, how to build and run it, and its limits.

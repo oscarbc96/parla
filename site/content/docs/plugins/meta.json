@@ -1,0 +1,7 @@
+{
+  "title": "Plugins",
+  "description": "Extend Parla with plugins.",
+  "icon": "Puzzle",
+  "root": true,
+  "pages": ["index", "install-and-manage", "github-previews", "writing-plugins"]
+}

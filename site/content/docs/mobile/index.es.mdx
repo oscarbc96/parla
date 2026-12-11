@@ -1,0 +1,57 @@
+---
+title: Parla en el móvil
+description: Las apps nativas de Parla para iOS y Android, qué existe hoy y qué todavía no se publica.
+---
+
+Parla tiene dos apps móviles nativas: una para iOS (Swift y SwiftUI) y otra para
+Android (Kotlin y Jetpack Compose). Ambas son capas finas sobre el mismo núcleo
+Rust, neutral respecto al proveedor, que usa la app de escritorio. Un pequeño
+crate puente, `crates/mobile/ffi`, genera los enlaces de Swift y Kotlin con
+[UniFFI](https://mozilla.github.io/uniffi-rs/), así que no hay código de
+conexión escrito a mano ni una segunda implementación del modelo.
+
+## Estado
+
+**Las apps móviles son una base inicial, todavía no un cliente de chat
+utilizable.** Esto es lo que significa:
+
+- **Sin ficha en las tiendas.** Ninguna de las dos está en la App Store ni en
+  Google Play. Los flujos de lanzamiento solo pueden subir a TestFlight y a una
+  pista de Google Play cuando un mantenedor los lanza con la opción de tienda, y
+  las tiendas aún necesitan sus fichas antes de que alguien pueda instalar desde
+  ellas.
+- **Compilar desde el código fuente.** Hoy la única forma de ejecutar cualquiera
+  de las dos apps es compilarla desde el repositorio.
+- **Sin inicio de sesión ni pantallas de mensajes.** Tras la animación de
+  presentación de Parla, cada app muestra una única pantalla provisional con el
+  nombre y la versión del núcleo. Todavía no puedes añadir un espacio de trabajo,
+  leer mensajes ni enviarlos desde el móvil.
+- **Lo que está conectado:** el núcleo Rust compilado de forma cruzada, los
+  enlaces generados, los dos proyectos de app, los iconos y la animación de
+  presentación. El puente expone los metadatos de la app, los ajustes efectivos, la superposición de ajustes por espacio de trabajo y la escritura de ajustes que conserva los comentarios. El almacén, el transporte
+  del proveedor y el bucle de sesión vienen después.
+
+Para un cliente de chat hoy, usa la [app de escritorio](/parla/es/docs/) o la
+[app del navegador](/parla/es/docs/web/).
+
+## Versiones
+
+Cada app se publica por separado, con su propia versión, su registro de cambios y
+su etiqueta. Estas páginas describen:
+
+| App     | Versión | Registro de cambios         | Etiqueta         |
+| ------- | ------- | --------------------------- | ---------------- |
+| iOS     | 0.0.1   | `apps/ios/CHANGELOG.md`     | `ios-vX.Y.Z`     |
+| Android | 0.0.1   | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
+
+El lanzamiento de iOS en GitHub adjunta el núcleo Rust como XCFramework
+(`ParlaFFI.xcframework.zip`) y los enlaces de Swift generados (`ParlaKit.swift`),
+no una app instalable. El lanzamiento de Android no adjunta nada: un paquete sin
+firmar nunca se publica.
+
+## Páginas
+
+- [iOS](/parla/es/docs/mobile/ios/): requisitos, cómo compilarla y ejecutarla, y
+  sus límites.
+- [Android](/parla/es/docs/mobile/android/): requisitos, cómo compilarla y
+  ejecutarla, y sus límites.

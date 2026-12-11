@@ -205,7 +205,8 @@ controls apply at once.
 **Open plugins folder** at the top of Settings, Plugins shows the folder where
 plugins are installed, beside `settings.json`. Plugins run as sandboxed
 WebAssembly with a memory and time limit, and each gets only the permissions
-listed on its card.
+listed on its card. The [Plugins](/parla/docs/plugins/) section covers
+installing, managing and writing plugins.
 
 **Browse plugins**, beside it, opens the plugin store in place of the page (the
 back arrow beside its **Plugins** heading, or **Plugins** in the Settings list,
@@ -268,8 +269,8 @@ credentials file), never in `settings.json`. The page lists the hosts a provider
 talks to and links to where you get a key. **Uninstall** removes the plugin, its
 key and its saved settings.
 
-Each installed plugin's card shows its version and, when this version of Parla
-carries a newer package, an **Update to x.y.z** chip that opens the install
+Each installed plugin's card shows its version and, when the signed plugin index
+has a newer version that works with this version of Parla, an **Update to x.y.z** chip that opens the install
 dialog. A GIF provider's card also lists what the plugin may use, as the plugin
 browser does.
 

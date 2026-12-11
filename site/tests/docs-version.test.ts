@@ -80,6 +80,27 @@ describe("createSnapshot", () => {
     expect(existsSync(join(dir, "gone.mdx"))).toBe(false);
   });
 
+  test("keeps section folders and the (desktop) group", () => {
+    const root = site({ "meta.json": "{}", "index.mdx": "root" });
+    const docs = join(root, "content/docs");
+    for (const dir of ["(desktop)", "server", "protocol/v1"]) {
+      mkdirSync(join(docs, dir), { recursive: true });
+      writeFileSync(join(docs, dir, "meta.json"), "{}");
+      writeFileSync(join(docs, dir, "index.mdx"), dir);
+      writeFileSync(join(docs, dir, "index.ca.mdx"), dir);
+      writeFileSync(join(docs, dir, "notes.txt"), "skip");
+    }
+    createSnapshot(root, "0.1");
+    const dir = join(root, "content/versions/0.1");
+    for (const sub of ["(desktop)", "server", "protocol/v1"]) {
+      expect(readdirSync(join(dir, sub)).sort()).toEqual([
+        "index.ca.mdx",
+        "index.mdx",
+        "meta.json",
+      ]);
+    }
+  });
+
   test("a new line goes first", () => {
     const root = site({ "index.mdx": "a" });
     createSnapshot(root, "0.1");

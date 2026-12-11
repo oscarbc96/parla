@@ -1,0 +1,104 @@
+---
+title: Instalar y gestionar complementos
+description: Busca, instala, actualiza, desactiva y elimina complementos en Ajustes, y qué protege el índice firmado de complementos.
+---
+
+Todo ocurre en **Ajustes, Complementos**.
+
+## Buscar un complemento
+
+**Abrir carpeta de complementos** muestra dónde se instalan los complementos, junto
+a `settings.json`. **Explorar complementos** abre la tienda de complementos en
+lugar de la página. Su columna izquierda tiene:
+
+- **Descubrir**: todos los complementos oficiales que esta versión de Parla puede
+  instalar.
+- **Instalados**: los que ya tienes.
+- **Actualizaciones**: los complementos instalados con una versión más nueva que
+  funciona con esta versión de Parla.
+
+Las categorías (Búsqueda de GIF, Vistas previas de enlaces) muestran cuántos
+complementos tiene cada una, y el campo de búsqueda filtra por nombre y
+descripción. Cada tarjeta muestra qué puede usar el complemento (servidores de
+red, programas que ejecuta, un panel), quién lo hizo, su categoría y
+**Instalar**, **Instalado** o **Actualizar**. La flecha junto al título
+**Complementos** vuelve a la página.
+
+## Instalar
+
+**Instalar** abre el diálogo de instalación. Indica la versión y los autores del
+complemento, su repositorio y si su suma de verificación se comprobó, y lista
+todos los permisos que pide el complemento. **Ver código fuente** abre el
+repositorio en tu navegador. No se instala nada hasta que pulsas **Instalar**.
+
+Los complementos oficiales no forman parte de la aplicación, ni tampoco las
+claves o cuentas que necesitan. Para los complementos oficiales, Parla:
+
+1. busca el complemento en el índice firmado de complementos, una lista de
+   lanzamientos de complementos oficiales firmada con una clave incluida en Parla;
+2. elige la versión más nueva que funciona con el Parla que estás usando;
+3. descarga ese paquete del lanzamiento propio del complemento en GitHub;
+4. comprueba su suma de verificación SHA-256 y solo entonces lo instala.
+
+Una descarga que no coincide no instala nada. Si no se puede acceder al índice y
+Parla no tiene una copia guardada, el complemento aparece como no disponible; los
+complementos que ya instalaste siguen funcionando.
+
+[GIPHY y KLIPY](/parla/es/docs/gifs/) y el
+[complemento de GitHub](/parla/es/docs/plugins/github-previews/) se instalan así.
+Nada se ejecuta y nada sale de tu equipo hasta que el complemento está instalado
+y activado. Las claves, como la clave de API de un proveedor de GIF, se guardan en el llavero del sistema (en una compilación de depuración, en el archivo de credenciales de desarrollo), nunca en `settings.json`.
+
+### Instalar desde un archivo
+
+**Instalar desde archivo…** instala un paquete (`.parlaclientplugin`) desde tu
+equipo. Un archivo no tiene suma de verificación que comprobar, así que el
+diálogo lo marca como **Archivo sin verificar** y lista todos los permisos que
+pide su `plugin.toml`. El complemento recibe exactamente esos. Un archivo que no
+es un paquete válido, supera el límite de tamaño, pide ejecutar programas en tu
+equipo o usa el id de un complemento oficial se rechaza con el motivo y no se
+escribe nada.
+
+Los complementos instalados así aparecen en **Instalados desde archivos** con su
+versión, una etiqueta **Archivo local** y **Desinstalar**. Nunca se actualizan
+solos.
+
+## Actualizar
+
+La tarjeta de un complemento instalado muestra su versión y, cuando el índice firmado de complementos tiene una versión más nueva que funciona con esta versión de Parla, un botón **Actualizar a x.y.z** que abre el
+diálogo de instalación. **Actualizaciones** en la tienda de complementos los lista
+todos.
+
+## Desactivar un complemento
+
+Cada complemento tiene sus propios ajustes y un interruptor en su tarjeta. Un
+complemento desactivado no hace nada. El
+[complemento de GitHub](/parla/es/docs/plugins/github-previews/#ajustes) y los
+[proveedores de GIF](/parla/es/docs/gifs/) documentan los suyos.
+
+## Cuando un complemento falla
+
+Si un complemento supera su límite de memoria, tarda demasiado o se bloquea, Parla
+sigue funcionando y su tarjeta indica que se detuvo y por qué:
+
+- **Ver registro** muestra la carpeta de registros.
+- **Desactivar** apaga el complemento.
+- **Reiniciar** lo carga de nuevo la próxima vez que se use.
+
+Cuando un complemento intenta algo que sus permisos no permiten, un aviso nombra
+el complemento y lo que intentó. **Revisar** abre Ajustes, Complementos. Se
+muestra un aviso por complemento y permiso hasta que lo descartas.
+
+Un complemento que comprueba los mensajes antes de enviarlos nunca te bloquea: el
+que no responde rápido se omite para ese mensaje.
+
+## Eliminar
+
+**Desinstalar** en la tarjeta del complemento elimina sus archivos, sus ajustes,
+sus claves guardadas y su concesión de permisos. Volver a instalarlo empieza de
+cero.
+
+## Privacidad
+
+Un complemento solo puede llegar a los servidores que declaró. Consulta
+[Privacidad](/parla/es/docs/privacy/) para ver qué envía la propia Parla.

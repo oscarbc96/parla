@@ -1,0 +1,7 @@
+{
+  "title": "Móvil",
+  "description": "Las apps de Parla para iOS y Android.",
+  "icon": "Smartphone",
+  "root": true,
+  "pages": ["index", "ios", "android"]
+}

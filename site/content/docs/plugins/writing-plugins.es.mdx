@@ -1,0 +1,188 @@
+---
+title: Escribir complementos
+description: La API de complementos, el SDK de Rust, el manifiesto y cómo compilar y probar un complemento para Parla.
+---
+
+Un complemento de Parla es un componente WebAssembly compilado para el destino
+`wasm32-wasip2` contra el paquete WIT `parla:client-plugin@0.1.0`. El crate de la
+API y el SDK de Rust tienen licencia `Apache-2.0 OR MIT`, así que tú eliges la
+licencia de tu propio complemento. Las demás licencias de Parla están indicadas
+en el repositorio.
+
+Todas las rutas de abajo están en el [repositorio de Parla](https://github.com/oscarbc96/parla).
+
+## Las piezas
+
+- **La API**, `crates/plugins/parla_client_plugin_api`: los archivos WIT. El mundo
+  `plugin` importa todas las interfaces del anfitrión (host, workspace, http,
+  storage, secrets, settings, ui, composer, exec) y exporta `lifecycle`
+  (`activate`). Cada punto de extensión opcional es su propia interfaz, y un
+  complemento añade los que declara su manifiesto. El comentario de documentación
+  de cada función del anfitrión nombra el permiso que necesita.
+- **El SDK de Rust**, `plugins/client/sdk-rust` (`parla_client_plugin_sdk`): un
+  trait `Plugin` con un método estático por punto de extensión, la macro
+  `export!`, llamadas `host` tipadas, constructores para el árbol de vistas del
+  panel lateral y un anfitrión falso para pruebas. Otros lenguajes pueden usar
+  los archivos WIT directamente.
+- **Ejemplos**, `plugins/client/examples`: `todo-check` (una comprobación previa
+  al envío) y `hello-command` (un comando; más abajo se explica por qué todavía no
+  se ejecuta). Los complementos oficiales (`giphy`, `klipy`, `github`) son
+  ejemplos completos.
+
+## Qué se ejecuta hoy
+
+Los archivos WIT definen más puntos de extensión de los que llama la app de
+escritorio. Hoy la app llama a:
+
+- **`lifecycle`**: `activate`, cuando se carga el complemento.
+- **`composer_transforms`**, solo las entradas con `kind = "check"`: una
+  comprobación que se ejecuta cuando el usuario pulsa Enviar.
+- **`message_actions`**: entradas en el menú de un mensaje.
+- **`renderer`**: vistas previas de enlaces.
+- **`views`**: los paneles laterales del complemento.
+- **`media_provider`**: un proveedor de GIF en el selector.
+
+Estos están declarados en los archivos WIT y en el manifiesto, pero **todavía no
+están conectados**; la app nunca los llama, así que un complemento que solo
+implemente uno de ellos no hace nada: `commands`, `slash_commands`,
+`event_hooks`, `notification_filter`, `mcp_tools`, `deactivation`, `migration`,
+`settings_listener` y el tipo `expand` de `composer_transforms`.
+
+## Versiones de la API
+
+Un manifiesto indica la API para la que se construyó (`api = "0.1"`). A partir de
+la 1.0, las versiones menores solo añaden. Mientras la versión mayor es 0, una
+menor puede romper, así que Parla solo carga un complemento construido para su
+versión menor exacta.
+
+## Un complemento mínimo: una comprobación previa al envío
+
+`plugins/client/examples/todo-check` marca un `TODO` olvidado en un mensaje antes
+de enviarlo. Su manifiesto:
+
+```toml
+id = "todo-check"
+name = "TODO check"
+namespace = "todo_check"
+version = "0.1.0"
+api = "0.1"
+description = "Example plugin: a pre-send check that flags a TODO left in a message."
+license = "Apache-2.0 OR MIT"
+activation = ["transform:todo"]
+
+[[composer_transforms]]
+id = "todo"
+kind = "check"
+title = "Unfinished TODO"
+```
+
+Y la parte de su código que responde a la comprobación (`issues` encuentra cada
+`TODO` del borrador; míralo en el ejemplo):
+
+```rust
+use parla_client_plugin_sdk::transforms::{Issue, TransformResult};
+use parla_client_plugin_sdk::{Error, Plugin, export};
+
+pub struct TodoCheck;
+
+impl Plugin for TodoCheck {
+    fn composer_transform(id: String, draft: String) -> Result<TransformResult, Error> {
+        match id.as_str() {
+            "todo" => Ok(TransformResult::Issues(issues(&draft))),
+            _ => Err(Error::NotFound),
+        }
+    }
+}
+
+export!(TodoCheck with [composer_transforms]);
+```
+
+`export!` lista los puntos de extensión que implementa el complemento, y deberían
+coincidir con las contribuciones de `plugin.toml`. Los métodos que no implementas
+devuelven `Error::Unsupported`. El diálogo de instalación lista una comprobación
+como "Leer tu borrador antes de enviarlo".
+
+El otro ejemplo, `hello-command`, declara una entrada `[[commands]]` que muestra
+un aviso, pero la app todavía no llama a `commands`, así que nunca se ejecuta
+desde Parla.
+
+## El manifiesto
+
+`plugin.toml` exige `id`, `name`, `version` y `api`. Contiene:
+
+- **Identidad**: esas cuatro claves y, opcionalmente, `namespace`,
+  `description`, `authors`, `repository`, `license`, `categories` y `min_app`.
+- **`activation`**: qué carga el complemento, como `transform:todo`,
+  `render:github` o `media:giphy`.
+- **`[capabilities]`**: los permisos que muestra el diálogo de instalación. Las
+  claves son `network` (servidores exactos, solo HTTPS), `workspace_read` y
+  `workspace_write` (áreas como `messages:read` o `reactions:write`), `storage`,
+  `windows`, `panel`, `notifications`, `clipboard_write` y `exec`.
+- **`[limits]`**: `memory_mb`, de 1 a 64 (16 por defecto).
+- **Contribuciones que se ejecutan hoy**: `[[message_actions]]`,
+  `[[composer_transforms]]` con `kind = "check"`, `[[renderers]]` (patrones de
+  enlaces que el complemento previsualiza), `[[media_providers]]` (un proveedor
+  de GIF), `[[panels]]` y `[[settings]]` (las claves de la tarjeta del
+  complemento; un ajuste `secret` va al llavero).
+- **Aceptadas pero todavía no conectadas**: `[[commands]]`, `[[slash]]`,
+  `[hooks]` y `[[mcp_tools]]`. El manifiesto también acepta `[themes]`,
+  `[[icon_packs]]` y `[dev]` (solo se lee para un complemento cargado desde una
+  carpeta en modo de desarrollo); esta página no los documenta.
+
+Parla lee el manifiesto antes de cargar ningún código. Rechaza las claves
+desconocidas e informa de cada error con su línea y su clave. Antes de cargar un
+componente, comprueba además que solo importa la API de complementos y las
+interfaces WASI permitidas.
+
+## Los puntos de extensión con más detalle
+
+- **Comprobaciones previas al envío.** Una entrada `[[composer_transforms]]` con
+  `kind = "check"` se ejecuta cuando el usuario pulsa Enviar. El complemento
+  recibe el borrador (como máximo 40 KB) y responde con incidencias: un rango de
+  bytes, un mensaje en texto plano y una corrección opcional. Como máximo 50
+  incidencias. La llamada tiene 100 ms y todas las comprobaciones juntas esperan
+  como máximo 400 ms; una comprobación que llega tarde o falla se omite y el
+  mensaje se puede enviar igualmente.
+- **Acciones de mensaje.** Cada entrada `[[message_actions]]` aparece en
+  **Complementos** en el menú de un mensaje con el nombre del complemento. El
+  texto y los enlaces del mensaje solo llegan al complemento con
+  `workspace_read = ["messages:read"]`.
+
+## Compilar y probar
+
+Los complementos invitados viven en su propio workspace, `plugins/client`, que el
+workspace principal nunca compila. Desde la raíz del repositorio:
+
+```sh
+mise run client-plugins:build     # todos los complementos a wasm32-wasip2, en target/plugins/
+mise run client-plugins:test      # pruebas de los invitados, en nativo, con el anfitrión falso
+mise run client-plugins:package   # empaqueta los complementos oficiales y escribe el índice de paquetes
+```
+
+La lógica de un complemento se ejecuta con un simple `cargo test` usando el
+`FakeHost` del SDK (la característica `testing`, destinos nativos). Toma sus
+permisos de tu `plugin.toml`, responde con `denied` a las llamadas sin permiso y
+te deja simular lecturas e inyectar fallos:
+
+```rust
+let _fake = FakeHost::from_manifest(include_str!("../plugin.toml"));
+let result = TodoCheck::composer_transform("todo".into(), "TODO: later".into());
+assert!(result.is_ok());
+```
+
+Para compilar un solo complemento a mano, usa
+`cargo build --release --target wasm32-wasip2`. El `.wasm` en
+`target/wasm32-wasip2/release/` es el componente.
+
+## Probarlo
+
+El empaquetador del repositorio, el binario `parla-client-plugin-pack` del crate
+`client_plugin_host`, convierte un `.wasm` compilado y el directorio de su
+complemento en un paquete `.parlaclientplugin`. Instálalo con **Instalar desde
+archivo…** en
+[Ajustes, Complementos](/parla/es/docs/plugins/install-and-manage/#instalar-desde-un-archivo).
+El diálogo de instalación muestra tus permisos como los verá un usuario. Un
+complemento instalado desde un archivo no puede ejecutar programas en el equipo.
+
+Todavía no hay un registro de complementos de terceros, así que no hay dónde
+publicar.

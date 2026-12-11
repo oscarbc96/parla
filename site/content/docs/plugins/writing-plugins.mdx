@@ -1,0 +1,178 @@
+---
+title: Writing plugins
+description: The plugin API, the Rust SDK, the manifest, and how to build and test a plugin for Parla.
+---
+
+A Parla plugin is a WebAssembly component built for the `wasm32-wasip2` target
+against the WIT package `parla:client-plugin@0.1.0`. The API crate and the Rust
+SDK are licensed `Apache-2.0 OR MIT`, so you choose the licence of your own
+plugin. Parla's other licences are listed in the repository.
+
+All paths below are in the [Parla repository](https://github.com/oscarbc96/parla).
+
+## The pieces
+
+- **The API**, `crates/plugins/parla_client_plugin_api`: the WIT files. The
+  `plugin` world imports every host interface (host, workspace, http, storage,
+  secrets, settings, ui, composer, exec) and exports `lifecycle` (`activate`).
+  Each optional extension point is its own interface, and a plugin adds the ones
+  its manifest declares. Every host function's doc comment names the permission
+  it needs.
+- **The Rust SDK**, `plugins/client/sdk-rust` (`parla_client_plugin_sdk`): a
+  `Plugin` trait with one static method per extension point, the `export!`
+  macro, typed `host` calls, builders for the side panel's view tree, and a
+  fake host for tests. Other languages can target the WIT files directly.
+- **Examples**, `plugins/client/examples`: `todo-check` (a pre-send check) and
+  `hello-command` (one command; see below for why it does not run yet). The
+  official plugins (`giphy`, `klipy`, `github`) are full examples.
+
+## What runs today
+
+The WIT files define more extension points than the desktop app calls. Today
+the app calls:
+
+- **`lifecycle`**: `activate`, when the plugin loads.
+- **`composer_transforms`**, only entries with `kind = "check"`: a check that
+  runs when the user presses Send.
+- **`message_actions`**: entries in a message's menu.
+- **`renderer`**: link previews.
+- **`views`**: the plugin's side panels.
+- **`media_provider`**: a GIF provider in the picker.
+
+These are declared in the WIT files and the manifest but **not wired yet**; the
+app never calls them, so a plugin that only implements one of them does
+nothing: `commands`, `slash_commands`, `event_hooks`, `notification_filter`,
+`mcp_tools`, `deactivation`, `migration`, `settings_listener`, and the `expand`
+kind of `composer_transforms`.
+
+## API versions
+
+A manifest names the API it was built for (`api = "0.1"`). From 1.0, minor
+versions only add. While the major version is 0, a minor may break, so Parla
+loads only a plugin built for its exact minor.
+
+## A minimal plugin: a pre-send check
+
+`plugins/client/examples/todo-check` flags a `TODO` left in a message before it
+is sent. Its manifest:
+
+```toml
+id = "todo-check"
+name = "TODO check"
+namespace = "todo_check"
+version = "0.1.0"
+api = "0.1"
+description = "Example plugin: a pre-send check that flags a TODO left in a message."
+license = "Apache-2.0 OR MIT"
+activation = ["transform:todo"]
+
+[[composer_transforms]]
+id = "todo"
+kind = "check"
+title = "Unfinished TODO"
+```
+
+And the part of its code that answers the check (`issues` finds each `TODO` in
+the draft; see the example for it):
+
+```rust
+use parla_client_plugin_sdk::transforms::{Issue, TransformResult};
+use parla_client_plugin_sdk::{Error, Plugin, export};
+
+pub struct TodoCheck;
+
+impl Plugin for TodoCheck {
+    fn composer_transform(id: String, draft: String) -> Result<TransformResult, Error> {
+        match id.as_str() {
+            "todo" => Ok(TransformResult::Issues(issues(&draft))),
+            _ => Err(Error::NotFound),
+        }
+    }
+}
+
+export!(TodoCheck with [composer_transforms]);
+```
+
+`export!` lists the extension points the plugin implements, and they should
+match the contributions in `plugin.toml`. Methods you do not implement return
+`Error::Unsupported`. The install dialog lists a check as "Read your draft before
+it is sent".
+
+The other example, `hello-command`, declares a `[[commands]]` entry that shows a
+toast, but the app does not call `commands` yet, so it never runs from Parla.
+
+## The manifest
+
+`plugin.toml` requires `id`, `name`, `version` and `api`. It holds:
+
+- **Identity**: those four keys and, optionally, `namespace`, `description`,
+  `authors`, `repository`, `license`, `categories` and `min_app`.
+- **`activation`**: what loads the plugin, such as `transform:todo`,
+  `render:github` or `media:giphy`.
+- **`[capabilities]`**: the permissions the install dialog shows. The keys are
+  `network` (exact hosts, HTTPS only), `workspace_read` and `workspace_write`
+  (areas such as `messages:read` or `reactions:write`), `storage`, `windows`,
+  `panel`, `notifications`, `clipboard_write` and `exec`.
+- **`[limits]`**: `memory_mb`, from 1 to 64 (16 by default).
+- **Contributions that run today**: `[[message_actions]]`,
+  `[[composer_transforms]]` with `kind = "check"`, `[[renderers]]` (link
+  patterns a plugin previews), `[[media_providers]]` (a GIF provider),
+  `[[panels]]` and `[[settings]]` (the keys on the plugin's card; a `secret`
+  setting goes to the keychain).
+- **Accepted but not wired yet**: `[[commands]]`, `[[slash]]`, `[hooks]` and
+  `[[mcp_tools]]`. The manifest also accepts `[themes]`, `[[icon_packs]]` and
+  `[dev]` (read only for a plugin loaded from a folder in development mode); this
+  page does not document them.
+
+Parla reads the manifest before it loads any code. It rejects unknown keys and
+reports every error with its line and key. Before it loads a component it also
+checks that the component imports only the plugin API and the allowed WASI
+interfaces.
+
+## Extension points in more detail
+
+- **Pre-send checks.** A `[[composer_transforms]]` entry with `kind = "check"`
+  runs when the user presses Send. The plugin receives the draft (at most 40 KB)
+  and answers with issues: a byte range, a plain-text message and an optional
+  fix. At most 50 issues. The call has 100 ms and every check together waits at
+  most 400 ms; a check that is late or fails is skipped, and the message can
+  still be sent.
+- **Message actions.** Each `[[message_actions]]` entry appears under
+  **Plugins** in a message's menu with the plugin's name. The message's text and
+  links reach the plugin only with `workspace_read = ["messages:read"]`.
+
+## Build and test
+
+The guest plugins live in their own workspace, `plugins/client`, which the main
+workspace never builds. From the repository root:
+
+```sh
+mise run client-plugins:build     # every plugin to wasm32-wasip2, into target/plugins/
+mise run client-plugins:test      # guest tests, natively, with the fake host
+mise run client-plugins:package   # pack the official plugins and write the package index
+```
+
+A plugin's logic runs under plain `cargo test` with the SDK's `FakeHost` (the
+`testing` feature, native targets). It takes its grants from your `plugin.toml`,
+answers calls without a grant with `denied`, and lets you stub reads and inject
+failures:
+
+```rust
+let _fake = FakeHost::from_manifest(include_str!("../plugin.toml"));
+let result = TodoCheck::composer_transform("todo".into(), "TODO: later".into());
+assert!(result.is_ok());
+```
+
+To build one plugin by hand, use
+`cargo build --release --target wasm32-wasip2`. The `.wasm` in
+`target/wasm32-wasip2/release/` is the component.
+
+## Try it
+
+The repository's packer, the `parla-client-plugin-pack` binary of the
+`client_plugin_host` crate, turns a built `.wasm` and its plugin directory into
+a `.parlaclientplugin` package. Install it with **Install from file…** in [Settings, Plugins](/parla/docs/plugins/install-and-manage/#install-from-a-file).
+The install dialog shows your permissions as a user will see them. A plugin
+installed from a file cannot run programs on the computer.
+
+There is no third-party plugin registry yet, so there is nothing to publish to.

@@ -1,0 +1,103 @@
+---
+title: Instal·lar i gestionar connectors
+description: Cerca, instal·la, actualitza, desactiva i elimina connectors a Paràmetres, i què protegeix l'índex signat de connectors.
+---
+
+Tot passa a **Paràmetres, Connectors**.
+
+## Cercar un connector
+
+**Obre la carpeta de connectors** mostra on s'instal·len els connectors, al costat
+de `settings.json`. **Explora connectors** obre la botiga de connectors en lloc de
+la pàgina. La seva columna esquerra té:
+
+- **Descobreix**: tots els connectors oficials que aquesta versió de Parla pot
+  instal·lar.
+- **Instal·lats**: els que ja tens.
+- **Actualitzacions**: els connectors instal·lats amb una versió més nova que
+  funciona amb aquesta versió de Parla.
+
+Les categories (Cerca de GIF, Vistes prèvies d'enllaços) mostren quants connectors
+té cadascuna, i el camp de cerca filtra per nom i descripció. Cada targeta mostra
+què pot fer servir el connector (servidors de xarxa, programes que executa, un
+panell), qui l'ha fet, la seva categoria i **Instal·la**, **Instal·lat** o
+**Actualitza**. La fletxa al costat del títol **Connectors** torna a la pàgina.
+
+## Instal·lar
+
+**Instal·la** obre el diàleg d'instal·lació. Indica la versió i els autors del
+connector, el seu repositori i si la seva suma de verificació s'ha comprovat, i
+llista tots els permisos que demana el connector. **Mostra el codi font** obre el
+repositori al navegador. No s'instal·la res fins que prems **Instal·la**.
+
+Els connectors oficials no formen part de l'aplicació, ni tampoc les claus o
+comptes que necessiten. Per als connectors oficials, Parla:
+
+1. busca el connector a l'índex signat de connectors, una llista de versions de
+   connectors oficials signada amb una clau inclosa a Parla;
+2. tria la versió més nova que funciona amb el Parla que fas servir;
+3. baixa aquell paquet de la versió pròpia del connector a GitHub;
+4. en comprova la suma de verificació SHA-256 i només llavors l'instal·la.
+
+Una baixada que no coincideix no instal·la res. Si no es pot accedir a l'índex i
+Parla no en té cap còpia desada, el connector apareix com a no disponible; els
+connectors que ja has instal·lat continuen funcionant.
+
+[GIPHY i KLIPY](/parla/ca/docs/gifs/) i el
+[connector de GitHub](/parla/ca/docs/plugins/github-previews/) s'instal·len així.
+Res s'executa i res surt del teu equip fins que el connector està instal·lat i
+activat. Les claus, com la clau d'API d'un proveïdor de GIF, es desen a la clau del sistema (en una compilació de depuració, al fitxer de credencials de desenvolupament), mai a `settings.json`.
+
+### Instal·lar des d'un fitxer
+
+**Instal·la des d'un fitxer…** instal·la un paquet (`.parlaclientplugin`) des del
+teu equip. Un fitxer no té cap suma de verificació per comprovar, de manera que el
+diàleg el marca com a **Fitxer sense verificar** i llista tots els permisos que
+demana el seu `plugin.toml`. El connector rep exactament aquests. Un fitxer que no
+és un paquet vàlid, supera el límit de mida, demana executar programes al teu
+equip o fa servir l'id d'un connector oficial es rebutja amb el motiu i no
+s'escriu res.
+
+Els connectors instal·lats així apareixen a **Instal·lats des de fitxers** amb la
+seva versió, una etiqueta **Fitxer local** i **Desinstal·la**. Mai s'actualitzen
+sols.
+
+## Actualitzar
+
+La targeta d'un connector instal·lat mostra la seva versió i, quan l'índex signat de connectors té una versió més nova que funciona amb aquesta versió de Parla, un botó **Actualitza a x.y.z** que obre el
+diàleg d'instal·lació. **Actualitzacions** a la botiga de connectors els llista
+tots.
+
+## Desactivar un connector
+
+Cada connector té els seus propis paràmetres i un interruptor a la targeta. Un
+connector desactivat no fa res. El
+[connector de GitHub](/parla/ca/docs/plugins/github-previews/#configuració) i els
+[proveïdors de GIF](/parla/ca/docs/gifs/) documenten els seus.
+
+## Quan un connector falla
+
+Si un connector supera el seu límit de memòria, triga massa o es bloqueja, Parla
+continua funcionant i la seva targeta indica que s'ha aturat i per què:
+
+- **Mostra el registre** mostra la carpeta de registres.
+- **Desactiva** apaga el connector.
+- **Reinicia** el carrega de nou la propera vegada que es faci servir.
+
+Quan un connector intenta alguna cosa que els seus permisos no permeten, un avís
+nomena el connector i el que ha intentat. **Revisa** obre Paràmetres, Connectors.
+Es mostra un avís per connector i permís fins que el descartes.
+
+Un connector que comprova els missatges abans d'enviar-los mai et bloqueja: el
+que no respon ràpid s'omet per a aquell missatge.
+
+## Eliminar
+
+**Desinstal·la** a la targeta del connector n'elimina els fitxers, els paràmetres,
+les claus desades i la concessió de permisos. Tornar-lo a instal·lar comença de
+zero.
+
+## Privadesa
+
+Un connector només pot arribar als servidors que ha declarat. Consulta
+[Privadesa](/parla/ca/docs/privacy/) per veure què envia la pròpia Parla.

@@ -1,0 +1,56 @@
+---
+title: iOS
+description: La app de Parla para iOS en la versión 0.0.1, cómo compilarla, qué hace hoy y qué falta.
+---
+
+Esta página describe la app de iOS en la **versión 0.0.1**
+(`apps/ios/version.txt`; consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
+Lee primero el [estado en la vista general](/parla/es/docs/mobile/): la app es una
+base inicial.
+
+## Conseguirla
+
+No hay ficha en la App Store ni en TestFlight. Para ejecutarla, la compilas desde
+el [repositorio de Parla](https://github.com/oscarbc96/parla), en un Mac.
+
+- Xcode 27.2 o posterior, con un entorno de ejecución del simulador de iOS, y
+  Swift 6.4. La app y su paquete usan el modo de lenguaje Swift 6.
+- [`mise`](https://mise.jdx.dev/) proporciona XcodeGen y la cadena de
+  herramientas de Rust.
+
+Desde la raíz del repositorio:
+
+```sh
+mise run mobile:ios           # XCFramework y enlaces de Swift
+mise run mobile:ios-project   # regenera el proyecto de Xcode
+mise run mobile:ios-app       # compilación sin firmar para el simulador
+```
+
+La app es compatible con iOS 16.0 y posteriores, en iPhone y iPad, con el
+identificador de paquete `com.justparla.parla`. El proyecto de Xcode se genera a
+partir de `apps/ios/project.yml`, así que no está incluido en el repositorio.
+
+## Iniciar sesión
+
+Todavía no está disponible. La app no tiene pantalla de inicio de sesión y no
+puede conectarse a un espacio de trabajo.
+
+## Qué funciona
+
+- La animación de presentación de Parla se reproduce una vez, en claro y oscuro,
+  mientras arranca el núcleo Rust. La app espera al menos 2,2 segundos antes de
+  continuar.
+- El núcleo arranca con sus datos en la carpeta Application Support de la app, y
+  la pantalla provisional muestra el nombre y la versión del núcleo y una
+  comprobación de que responde, o el error si no pudo arrancar.
+
+## Límites
+
+- Sin inicio de sesión, espacios de trabajo, mensajes, llamadas ni
+  notificaciones.
+- Sin complementos; consulta [Complementos](/parla/es/docs/plugins/) para la app
+  de escritorio.
+- Sin ficha en la App Store. Un mantenedor puede subir una compilación a
+  TestFlight lanzando el flujo **iOS release** con la opción de tienda sobre una
+  etiqueta `ios-v*`; la primera compilación también necesita su ficha en la App
+  Store antes de poder enviarse a revisión.

@@ -1,0 +1,63 @@
+---
+title: Connectors
+description: Què són els connectors de Parla, com s'executen en un entorn aïllat i els permisos que demana cadascun.
+---
+
+Els connectors afegeixen funcions a Parla sense formar part de l'aplicació. Els connectors oficials cobreixen la cerca de GIF i les vistes prèvies d'enllaços; l'API també admet comprovacions que s'executen abans d'enviar un missatge i entrades al menú d'un missatge. Parla es manté petita:
+un connector només es baixa quan l'instal·les.
+
+## Com funcionen
+
+- **Un connector és un component WebAssembly.** S'executa en un entorn aïllat
+  amb un límit de memòria (16 MiB, tret que el seu manifest en demani més, fins
+  a 64 MiB) i un límit de temps. Si supera un límit o es bloqueja, Parla continua
+  funcionant i la targeta del connector indica que s'ha aturat i per què.
+- **Un manifest ho declara tot.** Cada connector inclou un `plugin.toml` amb el
+  seu nom, la seva versió, l'API de connectors de Parla per a la qual es va
+  construir, els permisos que necessita i les funcions que afegeix (accions de missatge, comprovacions prèvies a l'enviament, vistes prèvies d'enllaços, proveïdors de GIF i panells laterals). Les claus desconegudes d'un manifest són errors, de manera que
+  una errada tipogràfica mai descarta un permís en silenci.
+- **Els permisos són explícits.** El diàleg d'instal·lació llista cada permís
+  abans d'instal·lar res, i el connector rep exactament aquests. Res fora de la
+  llista funciona: una crida a un servidor que no s'ha declarat, o a una àrea del
+  teu espai de treball que no s'ha concedit, es rebutja i un avís nomena el
+  connector i el que ha intentat.
+
+## Permisos
+
+Un manifest pot demanar aquests, i el diàleg d'instal·lació mostra cadascun en
+llenguatge planer:
+
+- **Servidors de xarxa.** Una llista exacta de servidors, només per HTTPS.
+- **Àrees de l'espai de treball per llegir o escriure.** Per exemple missatges,
+  converses, persones o reaccions. A un connector sense `messages:read` no se li
+  dona el text d'un missatge.
+- **Emmagatzematge.** Dades privades del connector.
+- **Un panell lateral o finestres pròpies.**
+- **Notificacions.**
+- **Escriure al porta-retalls**, quan prems un dels seus botons.
+- **Executar un programa al teu equip.** Només els connectors oficials ho poden
+  demanar; un paquet d'un fitxer que ho demana es rebutja.
+
+Els secrets, com les claus d'API, viuen a la clau del sistema (en una compilació de depuració, al fitxer de credencials de desenvolupament), mai a `settings.json`.
+
+## Connectors oficials
+
+Els connectors oficials es publiquen des del repositori de Parla i no vénen
+inclosos a l'aplicació, que només porta les seves fitxes de catàleg:
+
+- **GIPHY** i **KLIPY**: [cerca de GIF](/parla/ca/docs/gifs/) al compositor.
+- **GitHub**: [vistes prèvies d'enllaços](/parla/ca/docs/plugins/github-previews/)
+  de pull requests, issues, commits, fitxers, execucions de workflows i gists.
+
+Encara no hi ha cap registre de tercers. Tot i així, qualsevol pot escriure un
+connector i instal·lar-lo des d'un fitxer.
+
+## Pàgines
+
+- [Instal·lar i gestionar](/parla/ca/docs/plugins/install-and-manage/): la
+  botiga de connectors, l'índex signat, instal·lar des d'un fitxer,
+  actualitzacions, límits i desinstal·lació.
+- [Previsualitzacions de GitHub](/parla/ca/docs/plugins/github-previews/): el
+  connector de GitHub.
+- [Escriure connectors](/parla/ca/docs/plugins/writing-plugins/): l'API de
+  connectors, l'SDK de Rust, el manifest i com compilar i provar un connector.

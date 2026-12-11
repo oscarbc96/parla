@@ -14,6 +14,7 @@ import {
   type source,
 } from "@/lib/source";
 import { docsOgKey } from "@/lib/pages";
+import { versionTargetSlugs } from "@/lib/docs-version-target";
 import { absoluteUrl, ogImageUrl, repoUrl, siteName } from "@/lib/seo";
 import { getUi, localePath } from "@/i18n";
 
@@ -43,14 +44,16 @@ const pageTree = await versionSource.serializePageTree(
 const ogKey = isDefault ? docsOgKey(page.slugs) : "docs";
 
 // Version switcher and banner: only when snapshots exist. Each entry links to
-// the same page of that version, or to its index when the page is absent.
+// the same page of that version, where it moved, its section root or the
+// version index (versionTargetSlugs).
 const dv = ui.docsVersions;
 const versionHref = (target: DocsVersion) => {
-  const exists = getVersionSource(target).getPage(page.slugs, locale);
-  return localePath(
-    locale,
-    versionedDocsPath(target, exists ? page.slugs : []),
+  const targetSource = getVersionSource(target);
+  const slugs = versionTargetSlugs(
+    page.slugs,
+    (s) => targetSource.getPage(s, locale) !== undefined,
   );
+  return localePath(locale, versionedDocsPath(target, slugs));
 };
 const versionLinks = hasVersions
   ? docsVersions.map((target) => ({

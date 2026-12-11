@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,8 +78,12 @@ export function createSnapshot(
   mkdirSync(target, { recursive: true });
   cpSync(docsDir, target, {
     recursive: true,
+    // Section folders and groups such as `(desktop)` are kept; inside them,
+    // only docs files.
     filter: (src) =>
-      src === docsDir || !existsSync(src) || DOCS_FILE.test(basename(src)),
+      !existsSync(src) ||
+      statSync(src).isDirectory() ||
+      DOCS_FILE.test(basename(src)),
   });
   writeFileSync(
     join(root, VERSIONS_FILE),
