@@ -1489,20 +1489,22 @@ impl Render for Stage {
                         rail.filter(|_| !popout_conversation)
                             .map(|r| track(components::tour::TourPart::Rail, r.into_any_element())),
                     )
-                    .children((!popout_conversation && sidebar_w > themes::metrics::SPACE_0).then(|| {
-                        track(
-                            components::tour::TourPart::Sidebar,
-                            div()
-                                .w(sidebar_w)
-                                .h_full()
-                                .bg(tokens.sidebar_background)
-                                .text_color(tokens.sidebar_text)
-                                .border_r_1()
-                                .border_color(tokens.sidebar_border)
-                                .child(div().size_full().child(sidebar.clone()))
-                                .into_any_element(),
-                        )
-                    }))
+                    .children(
+                        (!popout_conversation && sidebar_w > themes::metrics::SPACE_0).then(|| {
+                            track(
+                                components::tour::TourPart::Sidebar,
+                                div()
+                                    .w(sidebar_w)
+                                    .h_full()
+                                    .bg(tokens.sidebar_background)
+                                    .text_color(tokens.sidebar_text)
+                                    .border_r_1()
+                                    .border_color(tokens.sidebar_border)
+                                    .child(div().size_full().child(sidebar.clone()))
+                                    .into_any_element(),
+                            )
+                        }),
+                    )
                     .child(
                         div()
                             .flex()
