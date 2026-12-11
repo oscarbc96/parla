@@ -93,7 +93,7 @@ fn expected(vcx: &mut gpui::VisualTestContext) -> String {
 
 #[gpui::test]
 fn clicking_copy_version_info_copies_the_text_and_says_copied(cx: &mut gpui::TestAppContext) {
-    let (view, vcx) = open_about(cx);
+    let (_view, vcx) = open_about(cx);
     assert!(vcx.debug_bounds("about-copy").is_some());
     assert!(vcx.read_from_clipboard().is_none());
     let b = vcx.debug_bounds("about-copy").unwrap();
