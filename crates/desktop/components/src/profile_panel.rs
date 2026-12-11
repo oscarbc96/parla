@@ -463,13 +463,66 @@ fn cover(
         .rounded(themes::metrics::RADIUS_XL)
         .overflow_hidden()
         .bg(themes::avatar_fill(crate::badge::hue(name), theme))
-        .child(crate::message_row::avatar_sized(
-            name,
-            theme,
-            themes::metrics::LAYOUT_PROFILE_COVER,
-            image,
-        ))
+        .child(CoverFace {
+            name: gpui::SharedString::from(name.to_owned()),
+            image: image.cloned(),
+        })
         .child(signature(theme).absolute().left_0().right_0().bottom_0())
+}
+
+/// What the cover shows: the picture filling the whole cover (cropped to
+/// cover, centred) once loaded, else the large initials in the middle (while
+/// it loads, when it fails and when there is none).
+#[derive(IntoElement)]
+struct CoverFace {
+    name: gpui::SharedString,
+    image: Option<domain::ImageRef>,
+}
+
+impl gpui::RenderOnce for CoverFace {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let loaded = self.image.as_ref().and_then(|src| {
+            // Decoded within a detail panel's width on both sides: enough to
+            // cover the cover without upscaling a usual photo.
+            let side = themes::metrics::LAYOUT_DETAIL_PANEL;
+            let scale = window.scale_factor();
+            let win = Some(window.window_handle().window_id());
+            match crate::media::with_image_cache(win, cx, |c, cx| {
+                c.get(src, gpui::size(side, side), scale, cx)
+            }) {
+                Some(crate::media::ImageState::Ready(image)) => Some(image),
+                _ => None,
+            }
+        });
+        match loaded {
+            Some(image) => div()
+                .id("profile-cover-photo")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .role(gpui::Role::Image)
+                .aria_label(self.name)
+                .child(
+                    // overflow_hidden clips to a rectangle: the picture takes
+                    // the cover's own radius so its corners stay inside it.
+                    gpui::img(image)
+                        .debug_selector(|| "profile-cover-image".into())
+                        .rounded(themes::metrics::RADIUS_XL)
+                        .object_fit(gpui::ObjectFit::Cover)
+                        .size_full(),
+                )
+                .into_any_element(),
+            // The initials only: the picture is loaded at the cover's size above.
+            None => crate::message_row::avatar_sized(
+                &self.name,
+                cx.theme(),
+                themes::metrics::LAYOUT_PROFILE_COVER,
+                None,
+            )
+            .into_any_element(),
+        }
+    }
 }
 
 impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
