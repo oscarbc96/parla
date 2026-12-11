@@ -194,6 +194,8 @@ pub struct TextInput {
     masked: bool,
     /// One line: newlines in pasted or committed text become spaces.
     single_line: bool,
+    /// Accessible name, for a field whose label sits beside it.
+    aria_label: Option<gpui::SharedString>,
     /// The last text change came from the user (typing, paste, delete, undo),
     /// not from a program setting the text.
     user_edit: bool,
@@ -248,6 +250,7 @@ impl TextInput {
             intercept_down: false,
             masked: false,
             single_line: false,
+            aria_label: None,
             user_edit: false,
             last_typed: None,
             span_images: None,
@@ -315,6 +318,16 @@ impl TextInput {
         self.single_line = on;
     }
 
+    /// The accessible name of the input (a field with a visible label beside it).
+    pub fn set_aria_label(&mut self, label: impl Into<gpui::SharedString>) {
+        self.aria_label = Some(label.into());
+    }
+
+    /// The accessible name set with [`Self::set_aria_label`].
+    pub fn aria_label(&self) -> Option<&gpui::SharedString> {
+        self.aria_label.as_ref()
+    }
+
     /// Whether Tab reaches the input (the Settings search field). Off by
     /// default, as a text input is usually entered by clicking or a shortcut.
     pub fn set_tab_stop(&mut self, on: bool) {
@@ -343,6 +356,18 @@ impl TextInput {
         cx: &mut Context<Self>,
     ) {
         self.apply(Edit::Other, cx, |b| b.insert_span(r, label, inline));
+    }
+
+    /// Removes the span over exactly `r` (a link, say), keeping its text. Undoable.
+    pub fn remove_span(&mut self, r: Range<usize>, cx: &mut Context<Self>) {
+        self.apply(Edit::Other, cx, |b| {
+            b.unlink(r);
+        });
+    }
+
+    /// Where `r` (bytes) is painted, to anchor a popover; `None` before the first paint.
+    pub fn range_bounds(&self, r: Range<usize>) -> Option<Bounds<Pixels>> {
+        self.fresh_layout()?.bounds_of(r)
     }
 
     /// Replaces `r` (bytes) with `s`; the caret goes after it.
@@ -964,11 +989,16 @@ impl Render for TextInput {
         let colors = cx.theme().colors();
         let me = cx.entity();
         let mut root = div()
+            .id("text-input")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .w_full()
             .text_color(colors.text)
             .debug_selector(|| "text-input".into());
+        // Only a field given a name is a node of its own in the accessibility tree.
+        if let Some(label) = &self.aria_label {
+            root = root.role(gpui::Role::TextInput).aria_label(label.clone());
+        }
         macro_rules! on {
             ($($action:ident => |$t:ident, $cx:ident| $body:expr),* $(,)?) => {
                 $(root = root.on_action(cx.listener(|$t, _: &$action, _, $cx| $body));)*

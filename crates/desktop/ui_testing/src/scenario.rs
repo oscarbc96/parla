@@ -42,8 +42,12 @@ pub struct Draft {
     pub composing: Option<String>,
     /// The text arrives as typing, so `@`, `#` and `:` pickers open on it.
     pub typed: bool,
-    /// The URL field of the link flow is open on the selection.
+    /// The link editor is open on the selection.
     pub link_prompt: bool,
+    /// The address typed in the open link editor's URL field.
+    pub link_url: Option<String>,
+    /// The message input has the focus (the link card shows only then).
+    pub focus_input: bool,
     /// The Send later menu is open over the text.
     pub send_later: Option<SendLaterStage>,
     /// The emoji picker of the composer's emoji button is open.
@@ -5110,11 +5114,29 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_slash_plugin(),
         composer(
-            "composer_link_prompt",
+            "composer_link_editor",
             Some(Draft {
                 text: "Notes are in the release docs".into(),
                 select: Some(21..29),
                 link_prompt: true,
+                link_url: Some("https://example.com/release".into()),
+                ..Default::default()
+            }),
+        ),
+        composer(
+            "composer_link_card",
+            Some(Draft {
+                text: "Notes are in the release docs".into(),
+                spans: vec![domain::ComposedSpan {
+                    range: 21..29,
+                    inline: domain::Inline::Link {
+                        url: "https://example.com/release".into(),
+                        label: Some("release docs".into()),
+                        style: Default::default(),
+                    },
+                }],
+                select: Some(24..24),
+                focus_input: true,
                 ..Default::default()
             }),
         ),

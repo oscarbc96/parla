@@ -286,6 +286,20 @@ marques.
 | `cmd-shift-7`     | Llista numerada | `1. ` abans d'una línia    |
 | `cmd-shift-u`     | Enllaç          | una adreça web o de correu |
 
+**Enllaç** (o `cmd-shift-u`) obre un petit editor al costat de la selecció amb un
+camp **Text** i un camp **URL**. El text comença amb les paraules seleccionades, i
+la URL comença amb la del porta-retalls quan conté una adreça web. Una adreça
+sense esquema, com `example.com`, rep `https://`; només s'accepten adreces web i
+de correu, i un missatge sota el camp diu què falla. Prem Retorn o **Desa** per
+afegir l'enllaç, Escape o **Cancel·la** per sortir. L'enllaç és una sola unitat al
+quadre del missatge: posa el cursor a sobre i una targeta mostra la seva adreça
+amb **Edita l'enllaç**, **Copia l'enllaç**, **Treu l'enllaç** (el text es queda)
+i **Obre l'enllaç**. El botó de la barra es ressalta mentre el cursor és en un
+enllaç. Tab passa del
+quadre del missatge als botons de la targeta. A l'aplicació d'escriptori, si
+enganxes una adreça web sobre un text seleccionat, aquest text s'enllaça a
+l'instant i desfer-ho el restaura; l'aplicació del navegador encara no ho fa.
+
 El botó de la cara somrient obre el selector d'emoji. Té cerca difusa, una graella
 navegable amb el teclat i una fila **Recents**. Les pestanyes d'icones mostren una
 categoria cada vegada: Recents (la vista inicial), Cares, Persones, Objectes (amb

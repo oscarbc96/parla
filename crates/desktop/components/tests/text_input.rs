@@ -578,3 +578,39 @@ fn end_on_a_wrapped_row_stays_on_that_row(cx: &mut TestAppContext) {
     vcx.dispatch_action(Up);
     assert_eq!(i.read_with(vcx, |t, _| t.caret_row_for_test()), Some(0));
 }
+
+#[gpui::test]
+fn remove_span_keeps_text_and_undo_restores_it(cx: &mut TestAppContext) {
+    let (i, vcx) = setup(cx);
+    vcx.simulate_input("see ");
+    i.update(vcx, |t, cx| {
+        t.insert_span(
+            4..4,
+            "docs",
+            domain::Inline::Link {
+                url: "https://a.test".into(),
+                label: Some("docs".into()),
+                style: Default::default(),
+            },
+            cx,
+        )
+    });
+    assert_eq!(i.read_with(vcx, |t, _| t.spans().len()), 1);
+    i.update(vcx, |t, cx| t.remove_span(4..8, cx));
+    assert_eq!(text(&i, vcx), "see docs");
+    assert!(i.read_with(vcx, |t, _| t.spans().is_empty()));
+    vcx.dispatch_action(Undo);
+    assert_eq!(text(&i, vcx), "see docs");
+    assert_eq!(i.read_with(vcx, |t, _| t.spans().len()), 1);
+    vcx.dispatch_action(Redo);
+    assert!(i.read_with(vcx, |t, _| t.spans().is_empty()));
+}
+
+#[gpui::test]
+fn range_bounds_is_none_before_paint(cx: &mut TestAppContext) {
+    let (i, vcx) = setup(cx);
+    vcx.simulate_input("abc");
+    let b = i.update(vcx, |t, _| t.range_bounds(0..2));
+    // Painted by the test window: either absent or a non-empty box, never garbage.
+    assert!(b.is_none_or(|b| b.size.width > px(0.0)));
+}

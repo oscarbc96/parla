@@ -657,8 +657,17 @@ impl Stage {
                     t.replace_and_mark_text_in_range(None, m, None, window, cx)
                 });
             }
+            if d.focus_input {
+                let handle = gpui::Focusable::focus_handle(input.read(cx), cx);
+                window.focus(&handle, cx);
+            }
             if d.link_prompt {
                 composer.update(cx, |c, cx| c.begin_link(window, cx));
+                if let Some(url) = &d.link_url
+                    && let Some(f) = composer.read(cx).link_editor_url()
+                {
+                    f.update(cx, |i, cx| i.set_text(url, cx));
+                }
             }
             if d.emoji_picker {
                 composer.update(cx, |c, cx| c.toggle_emoji_picker(window, cx));

@@ -273,3 +273,43 @@ fn link_label_spanning_lines_stays_one_link() {
     assert_eq!(all.len(), 1, "{all:?}");
     assert!(matches!(&all[0], Inline::Link { .. }));
 }
+
+#[test]
+fn composed_links_round_trip_through_markup() {
+    let text = "see the docs and https://b.test/x now";
+    let a = text.find("the docs").unwrap();
+    let b = text.find("https://b.test/x").unwrap();
+    let link = |range: std::ops::Range<usize>, url: &str, label: Option<&str>| {
+        span(
+            range,
+            Inline::Link {
+                url: url.into(),
+                label: label.map(Into::into),
+                style: Default::default(),
+            },
+        )
+    };
+    let t = ComposedText::new(
+        text,
+        vec![
+            link(a..a + 8, "https://a.test/d?x=1&y=2", Some("the docs")),
+            link(b..b + 16, "https://b.test/x", None),
+        ],
+    );
+    let markup = SlackEncoder.encode(&t);
+    assert_eq!(
+        markup,
+        "see <https://a.test/d?x=1&amp;y=2|the docs> and <https://b.test/x> now"
+    );
+    let back = SlackEncoder.decode(&markup);
+    assert_eq!(back.text, t.text);
+    assert_eq!(back.spans.len(), 2);
+    for (got, want) in back.spans.iter().zip(&t.spans) {
+        assert_eq!(got.range, want.range);
+        match (&got.inline, &want.inline) {
+            (Inline::Link { url: g, .. }, Inline::Link { url: w, .. }) => assert_eq!(g, w),
+            other => panic!("not links: {other:?}"),
+        }
+    }
+    assert_eq!(SlackEncoder.encode(&back), markup);
+}
