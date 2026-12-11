@@ -271,7 +271,7 @@ mise run build</code></pre>
         {
           beta ? (
             <>
-              <p class="text-sm font-semibold">{t.betaLatest.replace("{version}", beta.version)} <span class="font-normal text-parla-subtle">{formatDate(beta.date)}</span></p>
+              <p class="text-sm"><span class="font-semibold">{t.betaLatest.replace("{version}", beta.version)}</span> <span class="text-parla-subtle">{formatDate(beta.date)}</span></p>
               <div class="flex flex-wrap gap-2.5">
                 {
                   macVariants.flatMap((variant) => {
