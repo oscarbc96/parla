@@ -1,0 +1,57 @@
+---
+import ChevronDown from "@lucide/astro/icons/chevron-down";
+import Languages from "@lucide/astro/icons/languages";
+import { getUi, locales, localePath } from "@/i18n";
+
+/**
+ * The header's language picker (mirrors the Fumadocs one). Used in the bar and
+ * in the mobile menu, where it opens upwards (`up`). SiteHeader's script
+ * closes it on an outside click or Escape.
+ */
+interface Props {
+  locale: string;
+  /** Locale-free path of the current page. */
+  path: string;
+  up?: boolean;
+  class?: string;
+}
+
+const { locale, path, up = false, class: className } = Astro.props;
+const ui = getUi(locale);
+const chooseLanguage = ui.translations["Choose a language(language switcher)"] ?? "Choose a language";
+const currentLanguage = locales.find((item) => item.code === locale)?.name ?? locale;
+---
+
+<details class:list={["group relative", className]} data-lang-menu>
+  <summary
+    class="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg p-1.5 text-sm font-medium text-parla-muted transition-colors duration-100 hover:bg-parla-hover hover:text-parla-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-parla-focus group-open:bg-parla-hover [&::-webkit-details-marker]:hidden"
+    aria-label={ui.language}
+  >
+    <Languages size={16} aria-hidden="true" />
+    {currentLanguage}
+    <ChevronDown size={16} aria-hidden="true" />
+  </summary>
+  <div
+    class:list={[
+      "absolute z-50 flex min-w-40 flex-col gap-0.5 rounded-xl border border-parla-line bg-parla-raised p-1 text-parla-text shadow-parla-lg",
+      up ? "start-0 bottom-full mb-2" : "end-0 mt-2",
+    ]}
+  >
+    <p class="p-2 text-xs font-medium text-parla-muted">{chooseLanguage}</p>
+    {
+      locales.map((item) => (
+        <a
+          class={
+            item.code === locale
+              ? "rounded-lg bg-parla-accent-soft px-2 py-1.5 text-start text-sm font-medium text-parla-accent-soft-text no-underline"
+              : "rounded-lg px-2 py-1.5 text-start text-sm text-parla-muted no-underline transition-colors hover:bg-parla-hover hover:text-parla-text"
+          }
+          href={localePath(item.code, path)}
+          lang={item.code}
+          hreflang={item.code}
+          aria-current={item.code === locale ? "true" : undefined}>{item.name}</a
+        >
+      ))
+    }
+  </div>
+</details>

@@ -645,3 +645,208 @@ img[src*="/shots/"][src$="-dark.webp"],
 .dark img[src*="/shots/"][src$="-dark.webp"] {
     display: block !important;
 }
+
+/*
+ * Mobile navigation (SiteHeader.astro, design board "Site · Mobile
+ * navigation"). Under 900 px the bar keeps the logo, a small "Get Parla"
+ * button and a menu button; the links, language and theme move into a
+ * full-screen menu under the bar. Unlayered so it wins over the utilities on
+ * the same elements.
+ */
+.site-top-sentinel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+}
+
+.site-mobile-only,
+.site-menu {
+    display: none;
+}
+
+@media (max-width: 899.98px) {
+    .site-desktop-only {
+        display: none !important;
+    }
+    .site-mobile-only {
+        display: inline-flex;
+    }
+
+    .site-bar {
+        min-height: 60px;
+        padding: 0 16px;
+        flex-wrap: nowrap;
+    }
+    .site-logo {
+        width: 28px;
+        height: 28px;
+    }
+
+    .site-get {
+        gap: 6px;
+    }
+    .site-header[data-menu-open] .site-get {
+        display: none;
+    }
+
+    .site-menu-button {
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--parla-text);
+        cursor: pointer;
+    }
+    .site-menu-button[aria-expanded="true"] .site-menu-icon-open,
+    .site-menu-button[aria-expanded="false"] .site-menu-icon-close {
+        display: none;
+    }
+
+    /* Scrolled: translucent bar, soft shadow and the signature stripe. */
+    .site-header[data-scrolled]:not([data-menu-open]) {
+        background: color-mix(in srgb, var(--parla-app) 86%, transparent);
+        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(12px);
+        box-shadow: var(--parla-shadow-sm);
+    }
+    .site-header[data-scrolled]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 -1px;
+        height: 2px;
+        background: linear-gradient(
+            90deg,
+            var(--parla-mark-amber) 0 33%,
+            var(--parla-mark-orange) 33% 67%,
+            var(--parla-mark-coral) 67%
+        );
+    }
+
+    .site-menu:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+        /* Fixed under the 60 px bar and its hairline; the open bar drops
+           the backdrop filter, so fixed stays relative to the viewport. */
+        position: fixed;
+        inset: 61px 0 0;
+        overflow-y: auto;
+        background: var(--parla-app);
+        animation: site-menu-in 180ms ease-out;
+    }
+}
+
+html.site-menu-open {
+    overflow: hidden;
+}
+
+@keyframes site-menu-in {
+    from {
+        transform: translateY(-12px);
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .site-menu:not([hidden]) {
+        animation: none;
+    }
+}
+
+.site-menu-nav {
+    padding: 8px 16px;
+}
+.site-menu-nav ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 2px;
+}
+.site-menu-group {
+    margin: 16px 4px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--parla-subtle);
+}
+
+.site-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 0 12px 0 9px;
+    border-radius: 12px;
+    color: var(--parla-text);
+    font-size: 17px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.site-menu-row:hover {
+    background: var(--parla-hover);
+}
+.site-menu-tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--parla-sunken);
+    color: var(--parla-muted);
+}
+.site-menu-chevron {
+    flex: none;
+    margin-inline-start: auto;
+    color: var(--parla-subtle);
+}
+.site-menu-row[aria-current="page"] {
+    background: var(--parla-surface);
+    box-shadow: inset 3px 0 0 var(--parla-signal);
+}
+.site-menu-row[aria-current="page"] .site-menu-tile {
+    background: var(--parla-signal-soft);
+    color: var(--parla-signal-text);
+}
+.site-menu-row-sm {
+    font-size: 15px;
+}
+.site-menu-stars {
+    color: var(--parla-muted);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.site-menu-footer {
+    display: grid;
+    gap: 8px;
+    margin-top: auto;
+    padding: 12px 16px 16px;
+    border-top: 1px solid var(--parla-line-subtle);
+}
+.site-menu-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.site-menu-download {
+    height: 52px;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.site-menu-button:focus-visible,
+.site-menu-row:focus-visible,
+.site-menu-download:focus-visible,
+.site-get:focus-visible {
+    outline: 2px solid var(--parla-focus);
+    outline-offset: 2px;
+}
