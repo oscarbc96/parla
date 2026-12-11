@@ -1900,6 +1900,65 @@ fn many_labelled_header_actions_do_not_starve_the_title(cx: &mut TestAppContext)
     );
 }
 
+fn two_actions_header() -> Arc<ViewTree> {
+    let action = |id: &str, label: &str| HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        look: ButtonLook::Default,
+        disabled: false,
+        icon_only: false,
+    };
+    let icon = |id: &str, name: &str| HeaderAction {
+        id: id.into(),
+        label: id.into(),
+        icon: Some(name.into()),
+        look: ButtonLook::Ghost,
+        disabled: false,
+        icon_only: true,
+    };
+    Arc::new(ViewTree {
+        nodes: vec![node(None, None, NodeKind::Column)],
+        header: Some(HeaderSpec {
+            badge: None,
+            subtitle: Vec::new(),
+            actions: vec![
+                icon("copy", "link"),
+                icon("open", "external"),
+                icon("back", "panel-right"),
+                action("a", "Request changes"),
+                action("b", "Approve"),
+            ],
+            menu: vec![MenuItem {
+                id: "merge".into(),
+                label: "Merge".into(),
+                icon: None,
+                danger: false,
+                disabled: false,
+                note: None,
+                separator_before: false,
+            }],
+            pop_out: None,
+        }),
+    })
+}
+
+#[gpui::test]
+fn labelled_header_actions_keep_their_whole_label_when_there_is_room(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    let mut widths = Vec::new();
+    for w in [2400.0, 1200.0] {
+        vcx.simulate_resize(gpui::size(gpui::px(w), gpui::px(600.0)));
+        view.update(vcx, |p, cx| p.set_tree(two_actions_header(), cx));
+        vcx.run_until_parked();
+        widths.push((
+            vcx.debug_bounds("ph-action-a").expect("drawn").size.width,
+            vcx.debug_bounds("ph-action-b").expect("drawn").size.width,
+        ));
+    }
+    assert_eq!(widths[0], widths[1], "no truncation at 1200 px: {widths:?}");
+}
+
 #[gpui::test]
 fn an_icon_only_action_without_an_icon_shows_its_label(cx: &mut TestAppContext) {
     let (view, _events, vcx) = panel(cx);

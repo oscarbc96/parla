@@ -1,0 +1,17 @@
+{
+  "total_count": 3,
+  "jobs": [
+    { "id": 8800001, "name": "build", "conclusion": "success", "steps": [] },
+    {
+      "id": 8800002,
+      "name": "test",
+      "conclusion": "failure",
+      "steps": [
+        { "name": "Set up job", "conclusion": "success", "number": 1 },
+        { "name": "Run cargo test", "conclusion": "failure", "number": 2 },
+        { "name": "Post checkout", "conclusion": "skipped", "number": 3 }
+      ]
+    },
+    { "id": 8800003, "name": "lint", "conclusion": "failure", "steps": [] }
+  ]
+}

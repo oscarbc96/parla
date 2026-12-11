@@ -99,7 +99,7 @@ fn code_span(text: &str) -> Span {
 
 pub fn cannot_preview() -> Card {
     Card::new(
-        column().child(caption(strings::CANNOT_PREVIEW)),
+        column().child(caption(strings::t("cannot-preview"))),
         CACHE_SETTLED,
     )
 }
@@ -107,22 +107,27 @@ pub fn cannot_preview() -> Card {
 /// The one-line card shown while previews do not expand by themselves.
 pub fn collapsed(target: &Target) -> Card {
     let (kind, reference) = match target {
-        Target::Pull { repo, number } => (strings::KIND_PULL, format!("{}#{number}", repo.slug())),
-        Target::Issue { repo, number } => {
-            (strings::KIND_ISSUE, format!("{}#{number}", repo.slug()))
+        Target::Pull { repo, number } => {
+            (strings::t("kind-pull"), format!("{}#{number}", repo.slug()))
         }
+        Target::Issue { repo, number } => (
+            strings::t("kind-issue"),
+            format!("{}#{number}", repo.slug()),
+        ),
         Target::Commit { repo, sha } => (
-            strings::KIND_COMMIT,
+            strings::t("kind-commit"),
             format!("{}@{}", repo.slug(), short_sha(sha)),
         ),
-        Target::Run { repo, id } => (strings::KIND_RUN, format!("{}#{id}", repo.slug())),
-        Target::Blob { repo, path, .. } => (strings::KIND_FILE, format!("{}: {path}", repo.slug())),
-        Target::Gist { id, .. } => (strings::KIND_GIST, short_sha(id).to_string()),
+        Target::Run { repo, id } => (strings::t("kind-run"), format!("{}#{id}", repo.slug())),
+        Target::Blob { repo, path, .. } => {
+            (strings::t("kind-file"), format!("{}: {path}", repo.slug()))
+        }
+        Target::Gist { id, .. } => (strings::t("kind-gist"), short_sha(id).to_string()),
     };
     Card::new(
         row()
-            .child(text(strings::collapsed(kind, &reference)))
-            .child(button(ids::preview(&target.url()), strings::PREVIEW)),
+            .child(text(strings::collapsed(&kind, &reference)))
+            .child(button(ids::preview(&target.url()), strings::t("preview"))),
         CACHE_SETTLED,
     )
 }
@@ -130,45 +135,45 @@ pub fn collapsed(target: &Target) -> Card {
 /// What to show when GitHub gave nothing; `retry` is the id of the button
 /// that runs it again.
 pub fn failure(failure: &Failure, retry: String) -> Card {
-    let retry = button(retry, strings::RETRY);
+    let retry = button(retry, strings::t("retry"));
     let tree = match failure {
         Failure::NotSignedIn => column()
             .child(
-                callout(Tone::Warning, strings::NOT_SIGNED_IN_TEXT)
-                    .title(strings::NOT_SIGNED_IN_TITLE),
+                callout(Tone::Warning, strings::t("not-signed-in-text"))
+                    .title(strings::t("not-signed-in-title")),
             )
             .child(
                 row()
-                    .child(button(ids::SIGN_IN, strings::SIGN_IN).look(ButtonLook::Primary))
+                    .child(button(ids::SIGN_IN, strings::t("sign-in")).look(ButtonLook::Primary))
                     .child(retry),
             ),
         Failure::Offline => column()
-            .child(callout(Tone::Warning, strings::OFFLINE))
+            .child(callout(Tone::Warning, strings::t("offline")))
             .child(row().child(retry)),
         Failure::TooMany => column()
-            .child(callout(Tone::Warning, strings::TOO_MANY))
+            .child(callout(Tone::Warning, strings::t("too-many")))
             .child(row().child(retry)),
-        Failure::TooLarge => column().child(callout(Tone::Info, strings::TOO_LARGE)),
+        Failure::TooLarge => column().child(callout(Tone::Info, strings::t("too-large"))),
         Failure::NotFound => {
             let mut actions = row().child(retry);
             // A private org repo can be invisible until the org approves
             // the OAuth App or the user grants SAML access.
             if crate::login::app_access_url().is_some() {
                 actions = actions.child(
-                    button(ids::LOGIN_MANAGE, strings::MANAGE_ACCESS).look(ButtonLook::Ghost),
+                    button(ids::LOGIN_MANAGE, strings::t("manage-access")).look(ButtonLook::Ghost),
                 );
             }
             column()
-                .child(callout(Tone::Info, strings::NOT_FOUND))
+                .child(callout(Tone::Info, strings::t("not-found")))
                 .child(actions)
         }
         Failure::Refused(reason) => column()
-            .child(callout(Tone::Danger, reason.clone()).title(strings::FAILED))
+            .child(callout(Tone::Danger, reason.clone()).title(strings::t("failed")))
             .child(row().child(retry)),
         Failure::Status(code) => {
             let detail = strings::exit_code(i32::from(*code));
             column()
-                .child(callout(Tone::Danger, detail).title(strings::FAILED))
+                .child(callout(Tone::Danger, detail).title(strings::t("failed")))
                 .child(row().child(retry))
         }
     };
@@ -236,14 +241,14 @@ pub fn count_checks(checks: &[Check], state: CheckState) -> u64 {
     checks.iter().filter(|c| c.state == state).count() as u64
 }
 
-fn pr_state(pr: &Value) -> (&'static str, Tone) {
+fn pr_state(pr: &Value) -> (String, Tone) {
     match s(pr, "state") {
-        "MERGED" => (strings::STATE_MERGED, Tone::Info),
-        "CLOSED" => (strings::STATE_CLOSED, Tone::Danger),
+        "MERGED" => (strings::t("state-merged"), Tone::Info),
+        "CLOSED" => (strings::t("state-closed"), Tone::Danger),
         _ if pr.get("isDraft").and_then(Value::as_bool) == Some(true) => {
-            (strings::STATE_DRAFT, Tone::Muted)
+            (strings::t("state-draft"), Tone::Muted)
         }
-        _ => (strings::STATE_OPEN, Tone::Success),
+        _ => (strings::t("state-open"), Tone::Success),
     }
 }
 
@@ -295,9 +300,9 @@ pub fn pr_summary(pr: &Value) -> Vec<Builder> {
         any = true;
     }
     let review = match s(pr, "reviewDecision") {
-        "REVIEW_REQUIRED" => Some((strings::REVIEW_REQUIRED, Tone::Warning)),
-        "APPROVED" => Some((strings::REVIEW_APPROVED, Tone::Success)),
-        "CHANGES_REQUESTED" => Some((strings::REVIEW_CHANGES, Tone::Danger)),
+        "REVIEW_REQUIRED" => Some((strings::t("review-required"), Tone::Warning)),
+        "APPROVED" => Some((strings::t("review-approved"), Tone::Success)),
+        "CHANGES_REQUESTED" => Some((strings::t("review-changes"), Tone::Danger)),
         _ => None,
     };
     if let Some((label, tone)) = review {
@@ -330,19 +335,21 @@ fn labels(value: &Value) -> Option<Builder> {
 pub fn pull(pr: &Value, repo: &Repo, number: &str, url: &str) -> Card {
     let tree = column()
         .child(caption(strings::repo_number(&repo.slug(), number)))
-        .child(heading(or(s(pr, "title"), strings::NO_TITLE)))
+        .child(heading(or(s(pr, "title"), &strings::t("no-title"))))
         .children(pr_summary(pr))
         .child(
             row()
                 .child(
-                    button(ids::open_panel(repo, number), strings::OPEN_PANEL)
+                    button(ids::open_panel(repo, number), strings::t("open-panel"))
                         .look(ButtonLook::Primary),
                 )
                 .child(button(
                     ids::copy_checkout(number),
                     strings::checkout_command(number),
                 ))
-                .child(button(ids::open(url), strings::OPEN_IN_BROWSER).look(ButtonLook::Ghost)),
+                .child(
+                    button(ids::open(url), strings::t("open-in-browser")).look(ButtonLook::Ghost),
+                ),
         );
     let cache = if pr_settled(pr) {
         CACHE_SETTLED
@@ -357,9 +364,9 @@ pub fn pull(pr: &Value, repo: &Repo, number: &str, url: &str) -> Card {
 pub fn issue(issue: &Value, repo: &Repo, number: &str) -> Card {
     let closed = s(issue, "state") == "CLOSED";
     let (state, tone) = if closed {
-        (strings::STATE_CLOSED, Tone::Info)
+        (strings::t("state-closed"), Tone::Info)
     } else {
-        (strings::STATE_OPEN, Tone::Success)
+        (strings::t("state-open"), Tone::Success)
     };
     let when = time::relative(time::now(), s(issue, "createdAt"));
     let mut line = strings::opened_by(&when, login(issue, "author"));
@@ -376,7 +383,7 @@ pub fn issue(issue: &Value, repo: &Repo, number: &str) -> Card {
     } else {
         line.push_str(&format!(
             " · {} {}",
-            strings::ASSIGNED_TO,
+            strings::t("assigned-to"),
             assignees.join(", ")
         ));
         meta = meta
@@ -385,7 +392,7 @@ pub fn issue(issue: &Value, repo: &Repo, number: &str) -> Card {
     }
     let tree = column()
         .child(caption(strings::repo_issue(&repo.slug(), number)))
-        .child(heading(or(s(issue, "title"), strings::NO_TITLE)))
+        .child(heading(or(s(issue, "title"), &strings::t("no-title"))))
         .child(meta)
         .children(labels(issue));
     Card::new(tree, if closed { CACHE_SETTLED } else { CACHE_LIVE })
@@ -423,27 +430,27 @@ pub fn commit(commit: &Value, repo: &Repo, sha: &str) -> Card {
     let full = or(s(commit, "sha"), sha);
     let tree = column()
         .child(caption(strings::repo_commit(&repo.slug(), short_sha(full))))
-        .child(heading(or(title, strings::NO_TITLE)))
+        .child(heading(or(title, &strings::t("no-title"))))
         .child(text(line));
     Card::new(tree, CACHE_SETTLED)
 }
 
 // Workflow runs.
 
-fn run_state(status: &str, conclusion: &str) -> (&'static str, Tone) {
+fn run_state(status: &str, conclusion: &str) -> (String, Tone) {
     match status {
         "completed" => match conclusion {
-            "success" => (strings::RUN_SUCCESS, Tone::Success),
-            "failure" | "startup_failure" => (strings::RUN_FAILED, Tone::Danger),
-            "cancelled" => (strings::RUN_CANCELLED, Tone::Muted),
-            "skipped" => (strings::RUN_SKIPPED, Tone::Muted),
-            "timed_out" => (strings::RUN_TIMED_OUT, Tone::Danger),
-            "neutral" => (strings::RUN_NEUTRAL, Tone::Muted),
-            "action_required" => (strings::RUN_ACTION_REQUIRED, Tone::Warning),
-            _ => (strings::RUN_COMPLETED, Tone::Muted),
+            "success" => (strings::t("run-success"), Tone::Success),
+            "failure" | "startup_failure" => (strings::t("run-failed"), Tone::Danger),
+            "cancelled" => (strings::t("run-cancelled"), Tone::Muted),
+            "skipped" => (strings::t("run-skipped"), Tone::Muted),
+            "timed_out" => (strings::t("run-timed-out"), Tone::Danger),
+            "neutral" => (strings::t("run-neutral"), Tone::Muted),
+            "action_required" => (strings::t("run-action-required"), Tone::Warning),
+            _ => (strings::t("run-completed"), Tone::Muted),
         },
-        "in_progress" => (strings::RUN_IN_PROGRESS, Tone::Warning),
-        _ => (strings::RUN_QUEUED, Tone::Muted),
+        "in_progress" => (strings::t("run-in-progress"), Tone::Warning),
+        _ => (strings::t("run-queued"), Tone::Muted),
     }
 }
 
@@ -453,9 +460,10 @@ pub fn run(run: &Value, jobs: Option<&Value>, id: &str) -> Card {
     let status = s(run, "status");
     let live = status != "completed";
     let (state, tone) = run_state(status, s(run, "conclusion"));
+    let kind_run = strings::t("kind-run");
     let workflow = match s(run, "path").rsplit('/').next() {
         Some(file) if !file.is_empty() => file,
-        _ => or(s(run, "name"), strings::KIND_RUN),
+        _ => or(s(run, "name"), &kind_run),
     };
     let number = match n(run, "run_number") {
         0 => id.to_string(),
@@ -484,7 +492,7 @@ pub fn run(run: &Value, jobs: Option<&Value>, id: &str) -> Card {
         .child(caption(strings::run_title(workflow, &number)))
         .child(heading(or(
             s(run, "display_title"),
-            or(s(run, "name"), strings::KIND_RUN),
+            or(s(run, "name"), &strings::t("kind-run")),
         )))
         .child(head);
     let all = jobs.map_or(&[][..], |j| list(j, "jobs"));
@@ -495,11 +503,11 @@ pub fn run(run: &Value, jobs: Option<&Value>, id: &str) -> Card {
             "completed" => time::seconds_between(s(job, "started_at"), s(job, "completed_at"))
                 .map(strings::duration)
                 .unwrap_or_default(),
-            "in_progress" => strings::JOB_RUNNING.into(),
-            _ => strings::JOB_QUEUED.into(),
+            "in_progress" => strings::t("job-running"),
+            _ => strings::t("job-queued"),
         };
         let mut line = row()
-            .child(text(or(s(job, "name"), strings::KIND_RUN)))
+            .child(text(or(s(job, "name"), &strings::t("kind-run"))))
             .child(badge(label, tone));
         if !detail.is_empty() {
             line = line.child(caption(detail));
@@ -519,17 +527,17 @@ pub fn run(run: &Value, jobs: Option<&Value>, id: &str) -> Card {
 // Code.
 
 /// The display name and the `code` node language of a file name.
-pub fn language(file: &str) -> (&'static str, Option<&'static str>) {
+pub fn language(file: &str) -> (String, Option<&'static str>) {
     let name = file.rsplit('/').next().unwrap_or(file);
     let lower = name.to_ascii_lowercase();
     match lower.as_str() {
-        "dockerfile" => return ("Dockerfile", Some("dockerfile")),
-        "makefile" => return ("Makefile", Some("makefile")),
+        "dockerfile" => return ("Dockerfile".into(), Some("dockerfile")),
+        "makefile" => return ("Makefile".into(), Some("makefile")),
         _ => {}
     }
     let extension = match lower.rsplit_once('.') {
         Some((_, extension)) => extension,
-        None => return (strings::PLAIN_TEXT, None),
+        None => return (strings::t("plain-text"), None),
     };
     let (display, id) = match extension {
         "rs" => ("Rust", "rust"),
@@ -565,9 +573,9 @@ pub fn language(file: &str) -> (&'static str, Option<&'static str>) {
         "dart" => ("Dart", "dart"),
         "wit" => ("WIT", "wit"),
         "ftl" => ("Fluent", "fluent"),
-        _ => return (strings::PLAIN_TEXT, None),
+        _ => return (strings::t("plain-text"), None),
     };
-    (display, Some(id))
+    (display.to_string(), Some(id))
 }
 
 /// A code block of `content` with its footer.
@@ -588,12 +596,12 @@ fn code_nodes(
     let all: Vec<&str> = content.lines().collect();
     let total = all.len();
     if total == 0 {
-        return vec![caption(strings::EMPTY_FILE)];
+        return vec![caption(strings::t("empty-file"))];
     }
     let mut out = Vec::new();
     let selection = match lines {
         Some((first, _)) if first as usize > total => {
-            out.push(caption(strings::LINES_OUT_OF_RANGE));
+            out.push(caption(strings::t("lines-out-of-range")));
             None
         }
         other => other,
@@ -638,7 +646,7 @@ fn code_nodes(
         ));
     }
     out.push(footer.child(caption(strings::code_caption(
-        display,
+        &display,
         shown as u64,
         total as u64,
     ))));
@@ -659,14 +667,14 @@ pub fn blob(target: &Target, content: Option<&[u8]>, limit: usize, step: usize) 
     let mut tree = column().child(caption(strings::file_lines(path, *lines)));
     let url = target.url();
     tree = match content {
-        None => tree.child(caption(strings::CODE_OFF)),
+        None => tree.child(caption(strings::t("code-off"))),
         Some(bytes) => match std::str::from_utf8(bytes) {
             Ok(content) if !content.contains('\0') => {
                 tree.children(code_nodes(content, path, *lines, limit, step, |next| {
                     ids::more(next, &url)
                 }))
             }
-            _ => tree.child(caption(strings::BINARY_FILE)),
+            _ => tree.child(caption(strings::t("binary-file"))),
         },
     };
     let at_sha = git_ref.len() == 40 && git_ref.bytes().all(|b| b.is_ascii_hexdigit());
@@ -677,7 +685,10 @@ pub fn gist(gist: &Value, target: &Target, show_code: bool, limit: usize, step: 
     let owner = login(gist, "owner");
     let mut tree = column()
         .child(caption(strings::gist_by(owner)))
-        .child(heading(or(s(gist, "description"), strings::NO_DESCRIPTION)));
+        .child(heading(or(
+            s(gist, "description"),
+            &strings::t("no-description"),
+        )));
     let files: Vec<&Value> = gist
         .get("files")
         .and_then(Value::as_object)

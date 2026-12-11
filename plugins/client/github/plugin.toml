@@ -10,10 +10,12 @@ categories = ["renderers", "panels"]
 activation = ["render:github", "panel:pr", "panel:issue", "panel:login"]
 
 [capabilities]
-# The REST API, the device-flow endpoints, and raw file redirects.
+# The REST and GraphQL API (api.github.com), the device-flow endpoints, and raw file redirects.
 network = ["api.github.com", "github.com", "raw.githubusercontent.com"]
 panel = true
 clipboard_write = true
+windows = true
+storage = true
 
 [[renderers]]
 id = "github"

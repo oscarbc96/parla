@@ -1,0 +1,26 @@
+[
+  {
+    "path": "assets/themes/parla.json",
+    "line": 4,
+    "side": "RIGHT",
+    "user": { "login": "mvidal" },
+    "body": "Why rename the theme here?",
+    "created_at": "2026-11-28T08:50:00Z"
+  },
+  {
+    "path": "docs/gone.md",
+    "line": 3,
+    "side": "RIGHT",
+    "user": { "login": "atanaka" },
+    "body": "This file is not in the diff any more.",
+    "created_at": "2026-11-28T08:55:00Z"
+  },
+  {
+    "path": "assets/themes/parla.json",
+    "line": null,
+    "side": "RIGHT",
+    "user": { "login": "jroca" },
+    "body": "The line this was on has changed.",
+    "created_at": "2026-11-28T09:00:00Z"
+  }
+]

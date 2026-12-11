@@ -2461,6 +2461,368 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
     })
 }
 
+/// The header of the redesigned pull request window: state badge, copy and
+/// browser icons, back to the side panel, Request changes and Approve, and
+/// the More menu with the PR actions.
+fn github_pr_window_header() -> HeaderSpec {
+    let icon_action = |id: &str, label: &str, icon: &str| HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: Some(icon.into()),
+        look: ButtonLook::Ghost,
+        disabled: false,
+        icon_only: true,
+    };
+    let text_action = |id: &str, label: &str, look: ButtonLook| HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        look,
+        disabled: false,
+        icon_only: false,
+    };
+    let item = |id: &str, label: &str, danger: bool, sep: bool| MenuItem {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        danger,
+        disabled: false,
+        note: None,
+        separator_before: sep,
+    };
+    HeaderSpec {
+        badge: Some(BadgeBlock {
+            text: "Open".into(),
+            tone: Tone::Success,
+        }),
+        subtitle: vec![vspan("northwind/parla #385")],
+        actions: vec![
+            icon_action("copy-link", "Copy link", "link"),
+            icon_action("open-browser", "Open in browser", "external"),
+            icon_action("back", "Back to side panel", "panel-right"),
+            text_action("request-changes", "Request changes", ButtonLook::Default),
+            text_action("approve", "Approve", ButtonLook::Primary),
+        ],
+        menu: vec![
+            item("merge", "Merge", false, false),
+            item("draft", "Convert to draft", false, false),
+            item("rerun", "Re-run failed checks", false, false),
+            item("copy-branch", "Copy branch name", false, true),
+            item("close", "Close pull request", true, true),
+        ],
+        pop_out: None,
+    }
+}
+
+/// A labelled row of the Conversation side column.
+fn github_pr_value_row(t: &mut TreeBuilder, parent: u32, name: &str, value: &str) {
+    let row = t.add(parent, ViewNodeKind::Row);
+    t.add(row, vcaption(name));
+    t.add(row, vlabel(value));
+}
+
+/// The pull request window as the github plugin builds it: the four tabs
+/// Conversation, Commits, Checks and Files, each with its body, and the diff
+/// view control at the right end of the tab row.
+fn github_pr_window_tree(split_diff: bool) -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
+        "Conversation".into(),
+        "Commits".into(),
+        "Checks 1".into(),
+        "Files 2".into(),
+    ]));
+    t.nodes[0].id = Some("tabs".into());
+
+    // Conversation: description and comments beside the sidebar.
+    let conversation = t.id(0, "conversation", ViewNodeKind::Column);
+    let split = t.id(
+        conversation,
+        "conversation-split",
+        ViewNodeKind::Split(SplitBlock {
+            side_start: false,
+            resizable: true,
+        }),
+    );
+    let main = t.add(split, ViewNodeKind::Column);
+    let side = t.add(split, ViewNodeKind::Column);
+    t.add(
+        main,
+        vtext("Moves the defaults to Parla Light and Parla Dark."),
+    );
+    t.add(main, ViewNodeKind::Divider);
+    for (name, when, body) in [
+        (
+            "Aiko Tanaka",
+            "commented 1 hour ago",
+            "Darker than the brand orange, but it passes 3:1. Fine by me.",
+        ),
+        (
+            "Marc Vidal",
+            "requested changes 19 minutes ago",
+            "Please update the docs first.",
+        ),
+    ] {
+        let who = t.add(main, ViewNodeKind::Row);
+        t.add(
+            who,
+            ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
+                name: name.into(),
+                url: None,
+            }),
+        );
+        t.add(who, vlabel(name));
+        t.add(who, vcaption(when));
+        t.add(main, vtext(body));
+    }
+    t.add(main, ViewNodeKind::Divider);
+    t.add(
+        main,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("Merging is blocked".into()),
+            text: "Required reviews or checks are still pending.".into(),
+        }),
+    );
+    t.id(
+        main,
+        "banner-merge",
+        ViewNodeKind::Button(client_plugin_view::ButtonBlock {
+            label: "Merge".into(),
+            look: ButtonLook::Default,
+            disabled: true,
+        }),
+    );
+    t.add(main, ViewNodeKind::Divider);
+    let form = t.id(main, "compose-form", ViewNodeKind::Form);
+    t.id(
+        form,
+        "body",
+        ViewNodeKind::Input(client_plugin_view::TextInput {
+            label: "Reply".into(),
+            value: String::new(),
+            placeholder: Some("Write a reply".into()),
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
+    github_pr_value_row(&mut t, side, "Reviewers", "Marc Vidal");
+    github_pr_value_row(&mut t, side, "Labels", "design, themes");
+    github_pr_value_row(&mut t, side, "Milestone", "0.7");
+
+    // Commits: a heading per day, then a row per commit.
+    let commits = t.id(0, "commits", ViewNodeKind::Column);
+    t.add(commits, vlabel("Mar 3, 2026"));
+    for (status, tone, message, author, sha) in [
+        (
+            "Passed",
+            Tone::Success,
+            "Tune the dark theme contrast",
+            "atanaka",
+            "9f3c2a1",
+        ),
+        (
+            "Failed",
+            Tone::Danger,
+            "Raise the stacked pane width",
+            "mvidal",
+            "41be07d",
+        ),
+    ] {
+        let row = t.add(commits, ViewNodeKind::Row);
+        t.add(
+            row,
+            ViewNodeKind::Badge(BadgeBlock {
+                text: status.into(),
+                tone,
+            }),
+        );
+        t.add(row, vlabel(message));
+        t.add(row, vcaption(author));
+        t.add(
+            row,
+            ViewNodeKind::Text(vec![ViewSpan {
+                code: true,
+                ..vspan(sha)
+            }]),
+        );
+        t.add(row, vbutton("Copy", ButtonLook::Ghost));
+    }
+
+    // Checks: the picked check's steps and annotations beside the list.
+    let checks = t.id(0, "checks", ViewNodeKind::Column);
+    let csplit = t.id(
+        checks,
+        "checks-split",
+        ViewNodeKind::Split(SplitBlock {
+            side_start: true,
+            resizable: true,
+        }),
+    );
+    let cmain = t.add(csplit, ViewNodeKind::Column);
+    let cside = t.id(
+        csplit,
+        "checks-list",
+        ViewNodeKind::List(client_plugin_view::ListBlock {
+            selectable: true,
+            load_more: false,
+        }),
+    );
+    t.add(cmain, vlabel("test (ubuntu-latest)"));
+    t.add(cmain, vlabel("Steps"));
+    for (status, tone, name) in [
+        ("Passed", Tone::Success, "Set up job"),
+        ("Failed", Tone::Danger, "Run cargo nextest"),
+        ("Skipped", Tone::Muted, "Upload report"),
+    ] {
+        let row = t.add(cmain, ViewNodeKind::Row);
+        t.add(
+            row,
+            ViewNodeKind::Badge(BadgeBlock {
+                text: status.into(),
+                tone,
+            }),
+        );
+        t.add(row, vtext(name));
+    }
+    t.add(cmain, vlabel("Annotations"));
+    t.add(
+        cmain,
+        ViewNodeKind::Code(CodeBlock {
+            text: "failure crates/desktop/themes/src/metrics.rs:42\n\
+                   assertion failed: LAYOUT_PANE_STACK >= LAYOUT_PANE_MIN"
+                .into(),
+            language: None,
+            line_numbers: false,
+            highlight: None,
+        }),
+    );
+    t.add(cmain, vbutton("Re-run job", ButtonLook::Default));
+    for (status, tone, name) in [
+        ("Failed", Tone::Danger, "test (ubuntu-latest)"),
+        ("Passed", Tone::Success, "lint"),
+    ] {
+        let row = t.add(cside, ViewNodeKind::Row);
+        t.add(
+            row,
+            ViewNodeKind::Badge(BadgeBlock {
+                text: status.into(),
+                tone,
+            }),
+        );
+        t.add(row, vlabel(name));
+    }
+
+    // Files: the tree beside one diff per file.
+    let files = t.id(
+        0,
+        "files",
+        ViewNodeKind::Split(SplitBlock {
+            side_start: true,
+            resizable: true,
+        }),
+    );
+    let fmain = t.add(files, ViewNodeKind::Column);
+    let entry = |label: &str, selected: bool, viewed: bool| TreeEntry {
+        label: label.into(),
+        depth: 0,
+        expandable: false,
+        expanded: false,
+        selected,
+        checked: Some(viewed),
+        note: Some("+12 -3".to_owned()),
+    };
+    t.id(
+        files,
+        "tree",
+        ViewNodeKind::Tree(TreeBlock {
+            filter: Some("Filter files".into()),
+            entries: vec![
+                entry("crates/desktop/themes/src/metrics.rs", true, false),
+                entry("docs/design/parla.tokens.json", false, true),
+            ],
+        }),
+    );
+    for (ix, path) in [
+        "crates/desktop/themes/src/metrics.rs",
+        "docs/design/parla.tokens.json",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        t.id(
+            fmain,
+            &format!("diff-{ix}"),
+            ViewNodeKind::Diff(DiffBlock {
+                split: split_diff,
+                hunks: vec![DiffHunk {
+                    header: "@@ -10,4 +10,5 @@ pub const LAYOUT".into(),
+                    lines: vec![
+                        vdiff_line(
+                            DiffLineKind::Context,
+                            "pub const LAYOUT_PANE_MIN: Pixels = px(200.0);",
+                        ),
+                        vdiff_line(
+                            DiffLineKind::Removed,
+                            "pub const LAYOUT_PANE_STACK: Pixels = px(640.0);",
+                        ),
+                        vdiff_line(
+                            DiffLineKind::Added,
+                            "pub const LAYOUT_PANE_STACK: Pixels = px(720.0);",
+                        ),
+                        vdiff_line(DiffLineKind::Context, ""),
+                    ],
+                    notes: vec![],
+                    hidden_before: 0,
+                }],
+                title: Some(path.into()),
+                viewed: Some(ix == 1),
+            }),
+        );
+    }
+
+    // The diff view control, drawn at the right end of the tab row.
+    t.id(
+        0,
+        "diff-mode",
+        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
+            label: "Diff view".into(),
+            options: vec![
+                client_plugin_view::Choice {
+                    value: "unified".into(),
+                    label: "Unified".into(),
+                },
+                client_plugin_view::Choice {
+                    value: "split".into(),
+                    label: "Split".into(),
+                },
+            ],
+            value: Some(if split_diff { "split" } else { "unified" }.into()),
+        }),
+    );
+    t.arc_with_header(github_pr_window_header())
+}
+
+/// The window's Files tab (tab 3).
+pub fn github_pr_window_files_tree() -> Arc<ViewTree> {
+    github_pr_window_tree(false)
+}
+
+/// The window's Conversation tab with the More menu open (tab 0; the test
+/// opens the menu).
+pub fn github_pr_window_conversation_tree() -> Arc<ViewTree> {
+    github_pr_window_tree(false)
+}
+
+/// The window's Commits tab (tab 1).
+pub fn github_pr_window_commits_tree() -> Arc<ViewTree> {
+    github_pr_window_tree(false)
+}
+
+/// The window's Checks tab (tab 2).
+pub fn github_pr_window_checks_tree() -> Arc<ViewTree> {
+    github_pr_window_tree(false)
+}
+
 /// Opened with unread messages: a day divider per day and the "New" divider
 /// above the first message after the read marker.
 fn timeline_unread_divider() -> Scenario {

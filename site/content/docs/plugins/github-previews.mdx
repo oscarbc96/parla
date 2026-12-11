@@ -24,7 +24,7 @@ The card shows the same permission block before and after installing:
 - **Shows previews for** — pull requests, issues, commits, file links, workflow
   runs and gists, one pattern per line. Blob links of every depth are shown as
   `github.com/*/*/blob/*`.
-- **Opens a side panel** — for pull requests, with four tabs, the **New issue**
+- **Opens a side panel** — for pull requests, with the pull request view, the **New issue**
   form and the sign-in panel.
 - **Copies to the clipboard when you press a copy button** — the checkout
   command and the device code.
@@ -45,6 +45,12 @@ The code lasts 15 minutes. If it expires or you cancel, the panel offers
 **Try again**. **Sign out** removes the token from the keychain; a revoked or
 expired token brings the sign-in card back. A development build without Parla's
 client ID shows a configuration message instead.
+
+The token carries the `repo` and `gist` scopes. `repo` is needed to write to a
+private repository: merging, closing, re-running checks, approving and
+requesting changes. For a public repository, previews and replies work with
+less. If GitHub refuses an action because the token lacks a scope, the panel
+shows its reason and nothing changes.
 
 ## Links it previews
 
@@ -94,16 +100,23 @@ which opens the authorized-app page where you request org approval or grant SSO.
 
 ## The API it calls
 
-Reads are GETs, and may run whenever a preview or the panel is drawn:
+Reads are GETs, plus one GraphQL POST for the viewed state of files, and may run
+whenever a preview or the panel is drawn. Lists that GitHub pages (commits,
+comments, the timeline) are read from their last page, so the newest entries
+show:
 
 ```text
 GET /repos/<owner>/<repo>/pulls/<n>
 GET /repos/<owner>/<repo>/pulls/<n>/files
 GET /repos/<owner>/<repo>/pulls/<n>/reviews
+GET /repos/<owner>/<repo>/pulls/<n>/commits
+GET /repos/<owner>/<repo>/pulls/<n>/comments
 GET /repos/<owner>/<repo>/pulls/<n> (unified diff)
 GET /repos/<owner>/<repo>/issues/<n>
 GET /repos/<owner>/<repo>/issues/<n>/comments
+GET /repos/<owner>/<repo>/issues/<n>/timeline
 GET /repos/<owner>/<repo>/commits/<sha>/check-runs
+GET /repos/<owner>/<repo>/check-runs/<id>/annotations
 GET /repos/<owner>/<repo>/commits/<sha>/status
 GET /repos/<owner>/<repo>/commits/<sha>
 GET /repos/<owner>/<repo>/actions/runs/<id>
@@ -112,12 +125,17 @@ GET /repos/<owner>/<repo>/contents/<path>?ref=<ref>
 GET /gists/<id>
 ```
 
-The three writes run only after the confirmation step described below:
+The writes run only after the confirmation step described below:
 
 ```text
 POST /repos/<owner>/<repo>/issues/<n>/comments
 POST /repos/<owner>/<repo>/pulls/<n>/reviews
 POST /repos/<owner>/<repo>/issues
+PUT  /repos/<owner>/<repo>/pulls/<n>/merge
+PATCH /repos/<owner>/<repo>/pulls/<n>
+POST /repos/<owner>/<repo>/actions/runs/<id>/rerun-failed-jobs
+POST /repos/<owner>/<repo>/actions/jobs/<id>/rerun
+POST /graphql (convert to draft, mark or unmark a file as viewed)
 ```
 
 Owners, repositories, numbers, shas, refs, paths, fragments and gist ids are
@@ -126,13 +144,15 @@ The token travels in the `Authorization` header, never in a URL or a log line.
 
 ## The pull request panel
 
-**Open PR panel** opens a side panel with four tabs: **Overview** (summary and
-body), **Files** (file tree and diff), **Checks** (one row per check) and
-**Conversation** (comments and reviews, and the reply form below them). Nothing
-in the panel merges or closes a pull request. Large diffs are cut to fit the
-view, with a note when files or lines were left out. Changing tab calls nothing:
-the panel shows what it loaded, and **Refresh** or a post loads the pull request
-again.
+**Open PR panel** opens a side panel. Its header shows the pull request's state
+badge (Open, Draft, Merged or Closed), a **More** menu with the actions
+described below, and a button that opens it in the browser. Three tabs follow:
+**Conversation** (description, comments and reviews, and the reply form),
+**Checks** (one row per check) and **Files**. **Files** has a file picker,
+**Previous file** and **Next file** buttons, and a **Viewed** box for the shown
+file. Large diffs are cut to fit the view, with a note when files or lines were
+left out. Changing tab calls nothing: the panel shows what it loaded, and a post
+or an action loads the pull request again.
 
 The panel opens at once, with the number and the repository and a note beside
 the spinner saying what it is loading ("Loading pull request #385…", then
@@ -153,12 +173,21 @@ those two sites. A very long text is cut, with a **Show on GitHub** link.
 ### In its own window
 
 The panel's header has a **Pop out into a window** button, left of **Close**. It
-moves the pull request into a window of its own and frees the right-hand
-column. The window shows the same four tabs and works the same way: the reply
-form, **Refresh**, the links and the copy buttons. Its header names the plugin
-and the workspace. Closing the window closes the view, as **Close** does in the
-panel. **Permissions**, in the panel and the window, opens Settings, Plugins,
+moves the pull request into a window of its own and frees the right-hand column
+(**Open in window** does the same). The window has four tabs: **Conversation**
+(with a sidebar of reviewers, labels and milestone, and the timeline),
+**Commits** (grouped by day, each with its check state and a button that copies
+the sha), **Checks** and **Files**. In **Files**, a **Unified** or **Split**
+control picks how diffs are drawn, and Parla remembers the choice. At most two
+pull request windows are open at once. Its header has **Approve**, **Request
+changes**, copy link, open in browser and **Back to side panel**, and the same
+**More** menu, and names the plugin and the workspace. Closing the window closes
+the view. **Permissions**, in the panel and the window, opens Settings, Plugins,
 where the plugin's card lists what it may do.
+
+In **Checks**, picking a check shows its steps and its annotations, with a
+**Re-run job** button. The plugin shows annotations, not the full log: the log
+is served from a host the plugin may not reach.
 
 Turning the plugin off, uninstalling it, changing what it may reach or a crash
 closes its panels and windows at once. A post you already confirmed and that has
@@ -166,13 +195,44 @@ started still finishes. Changing the plugin's own settings closes its open
 panels and windows too.
 
 **Copies to the clipboard** puts the `gh pr checkout <n>` command from a pull
-request on the clipboard. The sign-in panel can also copy the device code.
+request on the clipboard, and the branch name, the pull request link or a commit
+sha when you press their copy buttons. The sign-in panel can also copy the
+device code.
+
+Known limits: commit day headings use UTC days; the viewed state is read for
+the first 100 files only; a file whose path is over 500 bytes cannot be marked
+viewed.
+
+## Merge, close and re-run
+
+The **More** menu of the panel and the window has **Merge**, **Convert to
+draft**, **Re-run failed checks**, **Copy branch name** and **Close pull
+request**. **Re-run job**, on a check in the window, and **Approve** and
+**Request changes** in the window's header act as you too. Each action that
+writes first draws a confirmation step:
+
+- **Merge** asks **Merge this pull request?** and merges into the base branch
+  at the commit you looked at, so a push since is refused. It is greyed, with a
+  note, for a draft, a pull request that is not ready to merge or one that is
+  not open.
+- **Close pull request** asks **Close this pull request?** and closes it without
+  merging.
+- **Convert to draft** asks **Convert to draft?**; reviewers are not asked to
+  review a draft.
+- **Re-run failed checks** asks **Re-run the failed checks?** and re-runs the
+  failed jobs of the run of the first failed check. When nothing failed, a toast
+  says so.
+- **Re-run job** asks **Re-run this job?** for the check shown.
+- **Approve** and **Request changes** post a review, as described below.
+
+Choose **Yes, continue** to run it or **Cancel** to send nothing. A toast says
+what happened, and the panel loads the pull request again. **Copy branch name**
+only copies.
 
 ## Reply and review
 
 The **Conversation** tab ends with a **Reply** field and, under it, the buttons
-**Reply**, **Approve**, **Request changes** and **Open on GitHub**. The first
-three act as you over the GitHub API: what they post appears on GitHub under
+**Reply**, **Approve** and **Request changes**. They act as you over the GitHub API: what they post appears on GitHub under
 your account.
 
 - **Reply** posts the text as a comment on the pull request. With an empty
@@ -199,8 +259,7 @@ emptied. The preview of that pull request under the message is fetched again
 too.
 
 Writes never run while a preview is drawn, when a card refreshes itself or in
-the background. **Open on GitHub** opens the pull request in your browser
-instead.
+the background.
 
 ## Create an issue from a message
 
@@ -261,5 +320,7 @@ it from the keychain.
 - The official plugin's client ID is Parla's own and cannot be replaced from
   the app. A development build without it shows a configuration message.
 - A revoked or expired token brings the sign-in card back.
+- Check logs are not shown in full, only their steps and annotations.
+- Writes to a private repository need the `repo` scope.
 
 See [Settings](/parla/docs/settings/) for every plugin key.
