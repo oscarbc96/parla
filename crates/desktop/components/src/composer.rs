@@ -2509,7 +2509,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// Copy link on the card: the URL goes to the clipboard.
     fn copy_link_card(&mut self, cx: &mut Context<Self>) {
         if let Some(c) = &self.link_card {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(c.at.url.to_string()));
+            crate::copy_feedback::copy(
+                "composer-link-copy",
+                gpui::ClipboardItem::new_string(c.at.url.to_string()),
+                cx,
+            );
         }
         self.refocus = true;
         cx.notify();
