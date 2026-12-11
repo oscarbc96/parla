@@ -2226,6 +2226,8 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             checked: (!expandable).then_some(selected),
             note: (!expandable).then(|| "+12 -3".to_owned()),
         };
+    // Main pane first, then the side pane (the tree, drawn at the start).
+    let main = t.add(files, ViewNodeKind::Column);
     let open = !tree_collapsed;
     t.id(
         files,
@@ -2249,7 +2251,6 @@ pub fn plugin_pr_files_tree(split_diff: bool, tree_collapsed: bool) -> Arc<ViewT
             },
         }),
     );
-    let main = t.add(files, ViewNodeKind::Column);
     let hunk = |header: &str, hidden: u32, notes: Vec<DiffNote>| DiffHunk {
         header: header.into(),
         lines: vec![

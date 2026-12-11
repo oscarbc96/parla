@@ -1759,6 +1759,34 @@ fn a_split_in_a_narrow_container_stacks_in_a_wide_window(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_stacked_split_puts_a_start_side_pane_on_top(cx: &mut TestAppContext) {
+    let split = |side_start: bool| {
+        tree(vec![
+            node(
+                Some("s"),
+                None,
+                NodeKind::Split(SplitBlock {
+                    side_start,
+                    resizable: true,
+                }),
+            ),
+            node(Some("main"), Some(0), plain("Main")),
+            node(Some("side"), Some(0), plain("Side")),
+        ])
+    };
+    for side_start in [true, false] {
+        let (_view, _events, vcx) = host_sized(cx, split(side_start), Some(gpui::px(500.0)));
+        let main = vcx.debug_bounds("pv-main").expect("main pane");
+        let side = vcx.debug_bounds("pv-side").expect("side pane");
+        assert_eq!(
+            side.top() < main.top(),
+            side_start,
+            "side_start {side_start}"
+        );
+    }
+}
+
+#[gpui::test]
 fn a_collapsed_folder_stays_collapsed_when_the_plugin_adds_entries_above(cx: &mut TestAppContext) {
     let (view, _events, vcx) = host(
         cx,

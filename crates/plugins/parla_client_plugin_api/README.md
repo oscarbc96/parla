@@ -44,7 +44,8 @@ load on 0.2 apps; rebuild with the SDK** and change `api = "0.1"` to
   `select`, a check box `check` (the new `check` event: node, index,
   checked) and an expandable entry `expand`.
 - `split`: main plus side pane, now with `side-start` and `resizable`. The
-  host stacks the side under the main pane in a window narrower than 720 px.
+  host stacks the panes when the split is narrower than 720 px, the side pane
+  first when `side-start` is set.
 - `diff`: per-hunk `notes` (an inline review note after a line), a `title`
   (a per-file head) and `viewed` (a Viewed box; its toggle sends `change`),
   `hidden-before` (an "N hidden lines" row) and `split` (side by side).

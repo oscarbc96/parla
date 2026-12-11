@@ -1399,8 +1399,9 @@ impl Renderer<'_> {
     }
 
     /// Main and side pane. The side pane sits at the end unless `side_start`,
-    /// holds the width the user dragged it to when `resizable`, and goes under
-    /// the main pane in a window narrower than `LAYOUT_PANE_STACK`.
+    /// holds the width the user dragged it to when `resizable`, and stacks
+    /// with the main pane (above it when `side_start`, under it otherwise)
+    /// when the split is narrower than `LAYOUT_PANE_STACK`.
     #[allow(clippy::too_many_arguments)]
     fn split(
         &self,
@@ -1475,7 +1476,12 @@ impl Renderer<'_> {
         .size_full();
         let frame = div().relative().flex().gap(metrics::SPACE_5).child(measure);
         if stacked {
-            return frame.flex_col().children(main).children(side);
+            let frame = frame.flex_col();
+            return if split.side_start {
+                frame.children(side).children(main)
+            } else {
+                frame.children(main).children(side)
+            };
         }
         let frame = if resize.is_some() {
             frame.items_stretch()
