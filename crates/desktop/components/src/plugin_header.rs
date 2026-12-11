@@ -16,7 +16,7 @@ use gpui::{
     AnyElement, App, Div, Hsla, IntoElement, Role, SharedString, Stateful, Window, div, prelude::*,
 };
 use gpui_base::Placement;
-use themes::{ActiveTheme as _, Theme, metrics, parla_tokens};
+use themes::{Theme, metrics, parla_tokens};
 
 use crate::controls::{self, ButtonKind, on_activate_app};
 use crate::icon::{Icon, IconName};
