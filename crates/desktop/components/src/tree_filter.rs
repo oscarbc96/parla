@@ -7,17 +7,50 @@ use client_plugin_view::TreeEntry;
 use gpui::Pixels;
 use themes::metrics::{LAYOUT_PANE_MAX, LAYOUT_PANE_MIN};
 
+/// The key a folder keeps its collapsed state under: the labels of its
+/// ancestors and its own, joined, so the state survives entries being added
+/// or removed above it (an index would shift).
+pub fn entry_path(entries: &[TreeEntry], index: usize) -> String {
+    let Some(entry) = entries.get(index) else {
+        return String::new();
+    };
+    let mut labels = vec![entry.label.as_str()];
+    let mut depth = entry.depth;
+    for e in entries[..index].iter().rev() {
+        if depth == 0 {
+            break;
+        }
+        if e.depth < depth {
+            labels.push(e.label.as_str());
+            depth = e.depth;
+        }
+    }
+    labels.reverse();
+    labels.join(PATH_SEPARATOR)
+}
+
+const PATH_SEPARATOR: &str = "\u{1f}";
+
 /// The indices of `entries` to draw, in order.
 ///
 /// A non-empty `filter` keeps the leaves whose label contains it (case
 /// insensitive) and every ancestor of those; collapse is ignored so a match
 /// is never hidden. An empty filter hides the descendants of every index in
-/// `collapsed`.
-pub fn visible_entries(entries: &[TreeEntry], filter: &str, collapsed: &HashSet<u32>) -> Vec<u32> {
+/// `collapsed` (folder paths, see [`entry_path`]).
+pub fn visible_entries(
+    entries: &[TreeEntry],
+    filter: &str,
+    collapsed: &HashSet<String>,
+) -> Vec<u32> {
     let needle = filter.trim().to_lowercase();
     if needle.is_empty() {
+        if collapsed.is_empty() {
+            return (0..entries.len() as u32).collect();
+        }
         let mut hidden_below: Option<u16> = None;
         let mut out = Vec::new();
+        // Labels of the open ancestors, to name a folder by its path.
+        let mut stack: Vec<(u16, &str)> = Vec::new();
         for (i, e) in entries.iter().enumerate() {
             if let Some(depth) = hidden_below {
                 if e.depth > depth {
@@ -26,8 +59,15 @@ pub fn visible_entries(entries: &[TreeEntry], filter: &str, collapsed: &HashSet<
                 hidden_below = None;
             }
             out.push(i as u32);
-            if collapsed.contains(&(i as u32)) {
-                hidden_below = Some(e.depth);
+            while stack.last().is_some_and(|(d, _)| *d >= e.depth) {
+                stack.pop();
+            }
+            stack.push((e.depth, e.label.as_str()));
+            if e.expandable {
+                let labels: Vec<&str> = stack.iter().map(|(_, l)| *l).collect();
+                if collapsed.contains(&labels.join(PATH_SEPARATOR)) {
+                    hidden_below = Some(e.depth);
+                }
             }
         }
         return out;

@@ -62,7 +62,7 @@ impl Counter {
     ) -> (Option<DiffCell<'a>>, Option<DiffCell<'a>>) {
         let bump = |n: &mut Option<u32>| {
             let shown = *n;
-            *n = n.map(|v| v + 1);
+            *n = n.map(|v| v.saturating_add(1));
             shown
         };
         match kind {
@@ -126,7 +126,7 @@ fn with_notes<'a>(
         .iter()
         .filter(|n| (n.line as usize) < row_of.len())
         .collect();
-    notes.sort_by_key(|n| n.line);
+    notes.sort_by_key(|n| (row_of[n.line as usize], n.line));
     let mut out = Vec::with_capacity(rows.len() + notes.len());
     let mut next = 0;
     for (ix, row) in rows.into_iter().enumerate() {

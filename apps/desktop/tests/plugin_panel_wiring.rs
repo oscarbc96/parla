@@ -784,6 +784,55 @@ async fn a_plugin_window_is_the_panel_alone_with_window_chrome(cx: &mut TestAppC
     assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
 }
 
+/// Every main window hears `ui.open-window`; only one opens the window.
+#[gpui::test]
+async fn two_main_windows_open_a_plugin_window_once(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (_first, _) = window(cx);
+    let (_second, cx) = window(cx);
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(
+        PLUGIN,
+        UiRequest::OpenWindow {
+            title: "Files".into(),
+            width: None,
+            height: None,
+            tree: heading("A pull request"),
+        },
+    );
+    cx.run_until_parked();
+    let id = match futures::executor::block_on(call) {
+        Ok(UiReply::View(id)) => id,
+        other => panic!("no window: {other:?}"),
+    };
+    assert!(popped(&id, cx).is_some());
+    assert_eq!(cx.update(|_, cx| parla::plugin_window::count(cx)), 1);
+    // Two main windows and one plugin window.
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 3);
+}
+
+/// A request that cannot open a window (no panel behind the view) closes
+/// the view and tells the plugin.
+#[gpui::test]
+async fn a_window_that_cannot_open_tells_the_plugin_closed(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let session = view.read_with(cx, |v, _| v.session().cloned());
+    cx.update(|_, cx| {
+        parla::plugin_window::open_plugin_window(
+            &"gone".to_string(),
+            None,
+            None,
+            session.as_ref(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 1);
+    assert_eq!(cx.update(|_, cx| parla::plugin_window::count(cx)), 0);
+}
+
 #[test]
 fn a_plugin_window_is_sized_between_the_popout_and_the_plugin_tokens() {
     use parla::plugin_window::plugin_window_size as size;

@@ -175,4 +175,7 @@ clip-review-title = Clip gravat
 clip-review-caption = Afegeix un text…
 clip-review-retake = Torna a gravar
 plugin-diff-viewed = Vist
-plugin-diff-hidden-lines = { $count } línies amagades
+plugin-diff-hidden-lines = { $count ->
+    [one] 1 línia amagada
+   *[other] { $count } línies amagades
+}

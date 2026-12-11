@@ -216,16 +216,16 @@ impl Render for PluginPanel {
                     .ok();
             })
         };
-        let spec = self.tree.as_ref().and_then(|t| t.header.as_ref()).cloned();
+        let tree = self.tree.clone();
+        let spec = tree.as_ref().and_then(|t| t.header.as_ref());
         let under = spec
-            .as_ref()
             .filter(|spec| plugin_header::has_under_title(spec))
             .map(|spec| plugin_header::under_title(spec, &theme));
-        let extras = spec
+        let extras = tree
             .as_ref()
-            .map(|spec| {
+            .map(|tree| {
                 plugin_header::actions(
-                    spec,
+                    tree,
                     &theme,
                     &l,
                     t!(l, "plugin-header-more").into_owned().into(),
@@ -235,7 +235,7 @@ impl Render for PluginPanel {
             })
             .unwrap_or_default();
         // A plugin's pop out override sends its click instead of moving the view.
-        let pop_out_click = spec.as_ref().and_then(|spec| spec.pop_out.clone());
+        let pop_out_click = spec.and_then(|spec| spec.pop_out.clone());
         let header = div()
             .debug_selector(|| "plugin-panel-header".into())
             .flex()
@@ -350,7 +350,11 @@ impl Render for PluginPanel {
                 d.child(
                     div()
                         .flex()
-                        .flex_none()
+                        // At most a third of the header, so the title keeps room;
+                        // labelled actions truncate inside this.
+                        .flex_shrink_1()
+                        .min_w_0()
+                        .max_w(gpui::relative(0.3))
                         .items_center()
                         .gap(metrics::SPACE_3)
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

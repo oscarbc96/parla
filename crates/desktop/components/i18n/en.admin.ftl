@@ -175,4 +175,7 @@ clip-review-title = Clip recorded
 clip-review-caption = Add a caption…
 clip-review-retake = Retake
 plugin-diff-viewed = Viewed
-plugin-diff-hidden-lines = { $count } hidden lines
+plugin-diff-hidden-lines = { $count ->
+    [one] 1 hidden line
+   *[other] { $count } hidden lines
+}

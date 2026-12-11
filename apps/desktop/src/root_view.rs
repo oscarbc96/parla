@@ -934,9 +934,14 @@ impl RootView {
                 width,
                 height,
             } => {
-                if let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) {
-                    crate::plugin_window::open_plugin_window(view, *width, *height, &session, cx);
-                }
+                let session = self.ready.as_ref().map(|r| r.session.clone());
+                crate::plugin_window::open_plugin_window(
+                    view,
+                    *width,
+                    *height,
+                    session.as_ref(),
+                    cx,
+                );
             }
             PluginUiEvent::Changed(_) => cx.notify(),
             PluginUiEvent::Refresh(view) => {

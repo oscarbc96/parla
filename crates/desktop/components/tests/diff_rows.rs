@@ -147,3 +147,30 @@ fn hunk_headers_give_the_first_line_numbers() {
     assert_eq!(header_start("not a header"), None);
     assert_eq!(header_start("@@ +3 -3 @@"), None);
 }
+
+#[test]
+fn split_keeps_notes_on_lines_paired_out_of_order() {
+    use DiffLineKind::{Added, Removed};
+    let mut h = hunk(
+        "@@ -1,2 +1,1 @@",
+        vec![line(Removed, "a"), line(Removed, "b"), line(Added, "x")],
+    );
+    h.notes = vec![note(1), note(2)];
+    let rows = split_rows(&h);
+    let notes = rows
+        .iter()
+        .filter(|r| matches!(r, DiffRow::Note(_)))
+        .count();
+    assert_eq!(notes, 2, "{rows:?}");
+}
+
+#[test]
+fn header_at_the_top_of_the_range_does_not_overflow() {
+    use DiffLineKind::{Added, Context};
+    let h = hunk(
+        "@@ -4294967295 +1 @@",
+        vec![line(Context, "a"), line(Context, "b"), line(Added, "c")],
+    );
+    let rows = unified_rows(&h);
+    assert!(!rows.is_empty());
+}

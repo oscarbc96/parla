@@ -22,7 +22,7 @@ use domain::{
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     Modifiers, ParentElement as _, Render, SharedString, Styled as _, TestAppContext,
-    VisualTestContext, Window, div,
+    VisualTestContext, Window, div, prelude::FluentBuilder as _,
 };
 use settings::{Clock, WorkspaceKey};
 
@@ -67,6 +67,8 @@ struct Host {
     ui: ViewUi,
     events: Events,
     focus: FocusHandle,
+    /// A container narrower than the window, when set.
+    width: Option<gpui::Pixels>,
 }
 
 impl Focusable for Host {
@@ -78,22 +80,31 @@ impl Focusable for Host {
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let events = self.events.clone();
-        div()
-            .size_full()
-            .track_focus(&self.focus)
-            .child(render_tree(
-                &self.tree,
-                &self.ui,
-                Rc::new(move |event, _, _| events.borrow_mut().push(event)),
-                window,
-                cx,
-            ))
+        div().size_full().track_focus(&self.focus).child(
+            div()
+                .when_some(self.width, |d, w| d.w(w))
+                .child(render_tree(
+                    &self.tree,
+                    &self.ui,
+                    Rc::new(move |event, _, _| events.borrow_mut().push(event)),
+                    window,
+                    cx,
+                )),
+        )
     }
 }
 
 fn host(
     cx: &mut TestAppContext,
     tree: Arc<ViewTree>,
+) -> (Entity<Host>, Events, &mut VisualTestContext) {
+    host_sized(cx, tree, None)
+}
+
+fn host_sized(
+    cx: &mut TestAppContext,
+    tree: Arc<ViewTree>,
+    width: Option<gpui::Pixels>,
 ) -> (Entity<Host>, Events, &mut VisualTestContext) {
     cx.update(|cx| {
         themes::init_default(cx);
@@ -112,6 +123,7 @@ fn host(
             ui,
             events: seen,
             focus: cx.focus_handle(),
+            width,
         }
     });
     vcx.run_until_parked();
@@ -1717,4 +1729,158 @@ fn trailing_tab_child_is_in_tab_row(cx: &mut TestAppContext) {
     click(vcx, "pv-tabs-tab-1");
     assert!(vcx.debug_bounds("pv-ctl").is_some());
     assert!(vcx.debug_bounds("pv-two").is_some());
+}
+
+fn split_tree() -> Arc<ViewTree> {
+    tree(vec![
+        node(
+            Some("s"),
+            None,
+            NodeKind::Split(SplitBlock {
+                side_start: false,
+                resizable: true,
+            }),
+        ),
+        node(None, Some(0), plain("Main")),
+        node(None, Some(0), plain("Side")),
+    ])
+}
+
+#[gpui::test]
+fn a_split_in_a_narrow_container_stacks_in_a_wide_window(cx: &mut TestAppContext) {
+    // The window is wider than the stack width; the panel is not.
+    let (_view, _events, vcx) = host_sized(cx, split_tree(), Some(gpui::px(500.0)));
+    assert!(
+        vcx.debug_bounds("pv-s-resize").is_none(),
+        "a split in a narrow container is stacked, with no handle"
+    );
+    let (_view, _events, vcx) = host_sized(cx, split_tree(), None);
+    assert!(vcx.debug_bounds("pv-s-resize").is_some());
+}
+
+#[gpui::test]
+fn a_collapsed_folder_stays_collapsed_when_the_plugin_adds_entries_above(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = host(
+        cx,
+        file_tree(vec![
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, None),
+        ]),
+    );
+    click(vcx, "pv-t-entry-0");
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_none());
+    view.update(vcx, |h, cx| {
+        h.tree = file_tree(vec![
+            entry("README.md", 0, false, None),
+            entry("src/", 0, true, None),
+            entry("a.rs", 1, false, None),
+        ]);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("pv-t-entry-1").is_some(), "src/ is drawn");
+    assert!(
+        vcx.debug_bounds("pv-t-entry-2").is_none(),
+        "the folder is still collapsed"
+    );
+}
+
+#[gpui::test]
+fn dragging_one_handle_leaves_other_splits_alone(cx: &mut TestAppContext) {
+    let split = |id: &str| {
+        node(
+            Some(id),
+            Some(0),
+            NodeKind::Split(SplitBlock {
+                side_start: false,
+                resizable: true,
+            }),
+        )
+    };
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            split("a"),
+            node(None, Some(1), plain("Main")),
+            node(None, Some(1), plain("Side")),
+            split("b"),
+            node(None, Some(4), plain("Main")),
+            node(None, Some(4), plain("Side")),
+        ]),
+    );
+    let x = |vcx: &mut VisualTestContext, sel: &'static str| {
+        vcx.debug_bounds(sel).expect("the handle is drawn").origin.x
+    };
+    let (a0, b0) = (x(vcx, "pv-a-resize"), x(vcx, "pv-b-resize"));
+    let from = vcx.debug_bounds("pv-a-resize").unwrap().center();
+    let to = gpui::point(from.x - gpui::px(40.0), from.y);
+    vcx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    for step in 1..=4 {
+        let at = gpui::point(from.x - gpui::px(10.0 * step as f32), from.y);
+        vcx.simulate_mouse_move(at, gpui::MouseButton::Left, Modifiers::none());
+    }
+    vcx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    // The side pane is at the end: dragging left widens it by 40px.
+    let moved = a0 - x(vcx, "pv-a-resize");
+    assert!(
+        moved >= gpui::px(30.0) && moved <= gpui::px(40.0),
+        "{moved:?}"
+    );
+    assert_eq!(x(vcx, "pv-b-resize"), b0, "the other split did not move");
+}
+
+fn crowded_header(icon_only_without_icon: bool) -> Arc<ViewTree> {
+    let action = |id: &str, label: &str| HeaderAction {
+        id: id.into(),
+        label: label.into(),
+        icon: None,
+        look: ButtonLook::Default,
+        disabled: false,
+        icon_only: icon_only_without_icon,
+    };
+    Arc::new(ViewTree {
+        nodes: vec![node(None, None, NodeKind::Column)],
+        header: Some(HeaderSpec {
+            badge: None,
+            subtitle: Vec::new(),
+            actions: vec![
+                action("a", "Request changes on this pull request"),
+                action("b", "Approve and merge when the checks pass"),
+                action("c", "Close without merging this one"),
+            ],
+            menu: Vec::new(),
+            pop_out: None,
+        }),
+    })
+}
+
+#[gpui::test]
+fn many_labelled_header_actions_do_not_starve_the_title(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    vcx.simulate_resize(gpui::size(gpui::px(520.0), gpui::px(600.0)));
+    view.update(vcx, |p, cx| p.set_tree(crowded_header(false), cx));
+    vcx.run_until_parked();
+    let header = vcx.debug_bounds("plugin-panel-header").expect("drawn");
+    let title = vcx.debug_bounds("plugin-panel-title").expect("drawn");
+    assert!(
+        title.size.width >= header.size.width * 0.2,
+        "the title keeps room: {:?} of {:?}",
+        title.size.width,
+        header.size.width
+    );
+}
+
+#[gpui::test]
+fn an_icon_only_action_without_an_icon_shows_its_label(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(crowded_header(true), cx));
+    vcx.run_until_parked();
+    let wide = vcx.debug_bounds("ph-action-a").expect("drawn");
+    assert!(
+        wide.size.width > themes::metrics::LAYOUT_TITLEBAR_BUTTON * 2.0,
+        "a text button, not a 28px icon button: {:?}",
+        wide.size.width
+    );
 }

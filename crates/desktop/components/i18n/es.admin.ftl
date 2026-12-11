@@ -175,4 +175,7 @@ clip-review-title = Clip grabado
 clip-review-caption = Añade un texto…
 clip-review-retake = Repetir
 plugin-diff-viewed = Visto
-plugin-diff-hidden-lines = { $count } líneas ocultas
+plugin-diff-hidden-lines = { $count ->
+    [one] 1 línea oculta
+   *[other] { $count } líneas ocultas
+}

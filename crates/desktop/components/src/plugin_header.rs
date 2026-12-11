@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use client_plugin_view::{
-    BadgeBlock, ButtonLook, HeaderAction, HeaderSpec, MenuItem, Tone, ViewEvent,
+    BadgeBlock, ButtonLook, HeaderAction, HeaderSpec, MenuItem, Tone, ViewEvent, ViewTree,
 };
 use gpui::{
     AnyElement, App, Div, Hsla, IntoElement, Role, SharedString, Stateful, Window, div, prelude::*,
@@ -103,7 +103,9 @@ fn action(
     let selector = key.clone();
     let label = SharedString::from(a.label.clone());
     let enabled = !a.disabled;
-    if a.icon_only && enabled {
+    // An icon-only action with no icon has nothing to show but its label.
+    let icon_only = a.icon_only && a.icon.is_some();
+    if icon_only && enabled {
         let icon = a.icon.as_deref().map_or(IconName::Plug, icon_named);
         return controls::icon_button(key, icon, label, &colors, send(on_event, &a.id))
             .debug_selector(move || selector.to_string());
@@ -115,7 +117,10 @@ fn action(
     let mut frame = controls::compact(controls::button_frame(key, kind, enabled, &colors))
         .debug_selector(move || selector.to_string())
         .gap(metrics::SPACE_3)
-        .flex_none()
+        // A labelled action gives way (its label truncates) before the
+        // title does.
+        .flex_shrink_1()
+        .min_w_0()
         .aria_label(crate::a11y::disabled_label(label.clone(), !enabled, l));
     match a.look {
         ButtonLook::Danger => {
@@ -149,7 +154,9 @@ fn action(
     }
     let frame = frame
         .when_some(glyph(&a.icon, text), |d, i| d.child(i))
-        .when(!a.icon_only, |d| d.child(label));
+        .when(!icon_only, |d| {
+            d.child(div().min_w_0().truncate().child(label))
+        });
     if enabled {
         on_activate_app(frame, send(on_event, &a.id))
     } else {
@@ -257,7 +264,7 @@ fn menu_item(
 
 /// The More button and its menu.
 fn more(
-    spec: &HeaderSpec,
+    tree: &Arc<ViewTree>,
     theme: &Theme,
     l: &Arc<i18n::Localizer>,
     on_event: &OnViewEvent,
@@ -266,7 +273,7 @@ fn more(
 ) -> Popover {
     let l = l.clone();
     let colors = *theme.colors();
-    let items = spec.menu.clone();
+    let tree = tree.clone();
     let theme = theme.clone();
     let on_event = on_event.clone();
     Popover::new("ph-more-popover")
@@ -294,8 +301,9 @@ fn more(
                 .flex()
                 .flex_col()
                 .children(
-                    items
+                    tree.header
                         .iter()
+                        .flat_map(|h| h.menu.iter())
                         .map(|item| menu_item(item, &theme, &l, &on_event, close.clone())),
                 )
         })
@@ -304,20 +312,23 @@ fn more(
 /// The buttons of the header between the host's Refresh and Pop out: the
 /// plugin's actions in order, then the More menu when it has items.
 pub fn actions(
-    spec: &HeaderSpec,
+    tree: &Arc<ViewTree>,
     theme: &Theme,
     l: &Arc<i18n::Localizer>,
     more_label: SharedString,
     on_event: &OnViewEvent,
     menu_open: bool,
 ) -> Vec<AnyElement> {
+    let Some(spec) = tree.header.as_ref() else {
+        return Vec::new();
+    };
     let mut out: Vec<AnyElement> = spec
         .actions
         .iter()
         .map(|a| action(a, theme, l, on_event).into_any_element())
         .collect();
     if !spec.menu.is_empty() {
-        out.push(more(spec, theme, l, on_event, more_label, menu_open).into_any_element());
+        out.push(more(tree, theme, l, on_event, more_label, menu_open).into_any_element());
     }
     out
 }

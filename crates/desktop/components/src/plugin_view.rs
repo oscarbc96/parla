@@ -24,9 +24,9 @@ use client_plugin_view::{
     TextInput as TextField, ToggleInput, Tone, TreeBlock, ViewEvent, ViewTree,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
-    InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful, StyledText, Subscription,
-    UnderlineStyle, Window, div, prelude::*, px, relative,
+    AnyElement, App, AppContext as _, Div, ElementId, Entity, FontStyle, FontWeight,
+    HighlightStyle, Hsla, InteractiveText, IntoElement, Pixels, Role, SharedString, Stateful,
+    StyledText, Subscription, UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
 
@@ -37,7 +37,7 @@ use crate::resize_handle::ResizeHandle;
 use crate::rich_text::OpenUrl;
 use crate::settings_controls;
 use crate::text_input::{TextInput, TextInputEvent};
-use crate::tree_filter::{clamp_pane, visible_entries};
+use crate::tree_filter::{clamp_pane, entry_path, visible_entries};
 
 /// Receives what the user did in a drawn tree.
 pub type OnViewEvent = Rc<dyn Fn(ViewEvent, &mut Window, &mut App)>;
@@ -113,10 +113,14 @@ struct UiState {
     inputs: HashMap<NodeId, InputSlot>,
     /// The host-side filter field of each `tree` node.
     tree_filter: HashMap<NodeId, FilterSlot>,
-    /// Folders the user collapsed in each `tree` node, by entry index.
-    tree_collapsed: HashMap<NodeId, HashSet<u32>>,
+    /// Folders the user collapsed in each `tree` node, by label path (see
+    /// `tree_filter::entry_path`). Shared, so a frame borrows it for free.
+    tree_collapsed: HashMap<NodeId, Rc<HashSet<String>>>,
     /// The width the user gave the side pane of each `split` node.
     pane_width: HashMap<NodeId, Pixels>,
+    /// The width each `split` node was laid out in, by node index: a split
+    /// stacks when its own container is narrow, not only the window.
+    split_width: HashMap<usize, Pixels>,
     on_change: Option<OnUiChange>,
     on_event: Option<OnViewEvent>,
     open_url: Option<OpenUrl>,
@@ -169,6 +173,7 @@ impl ViewUi {
             + s.tree_filter.len()
             + s.tree_collapsed.len()
             + s.pane_width.len()
+            + s.split_width.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -188,6 +193,7 @@ impl ViewUi {
         s.tree_filter.retain(|k, _| ids.contains(k.as_str()));
         s.tree_collapsed.retain(|k, _| ids.contains(k.as_str()));
         s.pane_width.retain(|k, _| ids.contains(k.as_str()));
+        s.split_width.retain(|k, _| *k < tree.nodes.len());
         if s.open_select
             .as_ref()
             .is_some_and(|k| !ids.contains(k.as_str()))
@@ -325,7 +331,7 @@ impl ViewUi {
     }
 
     /// The folders of the tree `node` the user collapsed.
-    fn collapsed(&self, node: &str) -> HashSet<u32> {
+    fn collapsed(&self, node: &str) -> Rc<HashSet<String>> {
         self.0
             .borrow()
             .tree_collapsed
@@ -334,18 +340,28 @@ impl ViewUi {
             .unwrap_or_default()
     }
 
-    fn toggle_collapsed(&self, node: &str, index: u32) {
+    fn toggle_collapsed(&self, node: &str, path: String) {
         let mut s = self.0.borrow_mut();
-        let set = s.tree_collapsed.entry(node.to_string()).or_default();
-        if !set.remove(&index) {
-            set.insert(index);
+        let set = Rc::make_mut(s.tree_collapsed.entry(node.to_string()).or_default());
+        if !set.remove(&path) {
+            set.insert(path);
         }
     }
 
     /// The width of the side pane of the split `node`.
     fn pane_width(&self, node: &str) -> Pixels {
         let w = self.0.borrow().pane_width.get(node).copied();
-        clamp_pane(w.unwrap_or(metrics::LAYOUT_FIELD_MD))
+        clamp_pane(w.unwrap_or(metrics::LAYOUT_PANE_DEFAULT))
+    }
+
+    /// Notes the width the split at `ix` was laid out in; true when that
+    /// changes whether it stacks.
+    fn record_split_width(&self, ix: usize, width: Pixels) -> bool {
+        let mut s = self.0.borrow_mut();
+        let was = s.split_width.insert(ix, width);
+        was.is_some_and(|w| {
+            (w < metrics::LAYOUT_PANE_STACK) != (width < metrics::LAYOUT_PANE_STACK)
+        })
     }
 
     fn set_pane_width(&self, node: &str, width: Pixels) {
@@ -749,6 +765,7 @@ impl Renderer<'_> {
             .position(|n| n.id.as_ref() == Some(id))
             .unwrap_or(0);
         let selected = self.ui.selected_tab(id).min(labels.len().saturating_sub(1));
+        let tab_id = SharedString::from(format!("pv-tab-{ix}"));
         let mut strip = div()
             .id(("pv-tabs", ix))
             .role(Role::TabList)
@@ -762,7 +779,7 @@ impl Renderer<'_> {
             let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
             let sel = format!("pv-{id}-tab-{i}");
             let tab = div()
-                .id(("pv-tab", ix * 64 + i))
+                .id((tab_id.clone(), i))
                 .debug_selector(move || sel.clone())
                 .flex()
                 .items_center()
@@ -810,6 +827,7 @@ impl Renderer<'_> {
         // tab row; it is not a body.
         let body = self.kids[ix]
             .get(selected)
+            .filter(|_| selected < labels.len())
             .and_then(|&k| self.node(k, depth + 1, Place::Column, form, window, cx));
         let trailing = self.kids[ix]
             .get(labels.len())
@@ -998,6 +1016,8 @@ impl Renderer<'_> {
             .flex()
             .flex_col();
         let mut first_line = true;
+        // Unified rows show an old and a new number; each split column one.
+        let gutters = if diff.split { 1 } else { 2 };
         for hunk in &diff.hunks {
             let rows = if diff.split {
                 split_rows(hunk)
@@ -1006,15 +1026,15 @@ impl Renderer<'_> {
             };
             for row in rows {
                 body = body.child(match row {
-                    DiffRow::Hunk(header) => self.diff_hunk_row(&header),
-                    DiffRow::Hidden(count) => self.diff_hidden_row(count),
+                    DiffRow::Hunk(header) => self.diff_hunk_row(&header, gutters),
+                    DiffRow::Hidden(count) => self.diff_hidden_row(count, gutters),
                     DiffRow::Note(note) => self.diff_note(note),
                     DiffRow::Line { old, new } if diff.split => {
                         let marks = first_line.then(|| name.clone());
                         first_line = false;
                         self.diff_split_row(old, new, marks)
                     }
-                    DiffRow::Line { old, new } => self.diff_unified_row(old.or(new)),
+                    DiffRow::Line { old, new } => self.diff_unified_row(old, new),
                 });
             }
         }
@@ -1113,7 +1133,7 @@ impl Renderer<'_> {
             .children(n.map(|n| n.to_string()))
     }
 
-    fn diff_hunk_row(&self, header: &str) -> Div {
+    fn diff_hunk_row(&self, header: &str, gutters: usize) -> Div {
         let (soft, text) = self.tone_soft(Tone::Info);
         div()
             .flex()
@@ -1121,7 +1141,7 @@ impl Renderer<'_> {
             .bg(soft)
             .text_color(text)
             .py(metrics::SPACE_1)
-            .child(self.diff_number(None))
+            .children((0..gutters).map(|_| self.diff_number(None)))
             .child(div().flex_none().w(metrics::SPACE_6))
             .child(
                 div()
@@ -1131,13 +1151,13 @@ impl Renderer<'_> {
             )
     }
 
-    fn diff_hidden_row(&self, count: u32) -> Div {
+    fn diff_hidden_row(&self, count: u32, gutters: usize) -> Div {
         div()
             .flex()
             .bg(self.tokens.bg_sunken)
             .text_color(self.colors.text_muted)
             .py(metrics::SPACE_1)
-            .child(self.diff_number(None))
+            .children((0..gutters).map(|_| self.diff_number(None)))
             .child(div().flex_none().w(metrics::SPACE_6))
             .child(SharedString::from(
                 t!(self.l, "plugin-diff-hidden-lines", count = count).into_owned(),
@@ -1146,6 +1166,13 @@ impl Renderer<'_> {
 
     /// One side of a line: number, mark and text on the kind's soft ground.
     fn diff_cell(&self, cell: Option<DiffCell<'_>>) -> Div {
+        let numbers = [cell.and_then(|c| c.number)];
+        self.diff_cell_numbered(cell, &numbers)
+    }
+
+    /// [`Self::diff_cell`] with its own number gutters (unified rows: old
+    /// and new).
+    fn diff_cell_numbered(&self, cell: Option<DiffCell<'_>>, numbers: &[Option<u32>]) -> Div {
         let status = self.theme.status();
         let Some(cell) = cell else {
             return div().flex().flex_1().min_w_0();
@@ -1163,7 +1190,7 @@ impl Renderer<'_> {
             .overflow_hidden()
             .font_family(self.code_font.clone())
             .when_some(ground, |d, g| d.bg(g))
-            .child(self.diff_number(cell.number))
+            .children(numbers.iter().map(|n| self.diff_number(*n)))
             .child(
                 div()
                     .flex_none()
@@ -1181,8 +1208,11 @@ impl Renderer<'_> {
             )
     }
 
-    fn diff_unified_row(&self, cell: Option<DiffCell<'_>>) -> Div {
-        div().flex().child(self.diff_cell(cell))
+    fn diff_unified_row(&self, old: Option<DiffCell<'_>>, new: Option<DiffCell<'_>>) -> Div {
+        let numbers = [old.and_then(|c| c.number), new.and_then(|c| c.number)];
+        div()
+            .flex()
+            .child(self.diff_cell_numbered(old.or(new), &numbers))
     }
 
     /// An old and a new column. `marks` names the column selectors (the
@@ -1267,11 +1297,11 @@ impl Renderer<'_> {
     }
 
     /// A row of a selectable table or list: a tab stop that sends `Select`.
-    fn selectable(&self, key: usize, id: &NodeId, index: usize, row: Div) -> Stateful<Div> {
+    fn selectable(&self, key: ElementId, id: &NodeId, index: usize, row: Div) -> Stateful<Div> {
         let hover = self.colors.element_hover;
         let sel = format!("pv-{id}-row-{index}");
         on_activate_app(
-            row.id(("pv-row", key))
+            row.id(key)
                 .debug_selector(move || sel.clone())
                 .cursor_pointer()
                 .tab_stop(true)
@@ -1318,13 +1348,15 @@ impl Renderer<'_> {
                     .children(table.columns.iter().map(|c| cell(c))),
             );
         }
+        // One name per node and the row as its index: ids cannot collide.
+        let rows_id = SharedString::from(format!("pv-row-{ix}"));
         for (i, cells) in table.rows.iter().enumerate() {
             let row = line()
                 .border_t_1()
                 .border_color(self.tokens.border_subtle)
                 .children(cells.iter().map(|c| cell(c)));
             frame = match id.filter(|_| table.selectable) {
-                Some(id) => frame.child(self.selectable(ix * 4096 + i, id, i, row)),
+                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, row)),
                 None => frame.child(row),
             };
         }
@@ -1344,6 +1376,7 @@ impl Renderer<'_> {
 
     fn list(&self, ix: usize, id: Option<&NodeId>, list: &ListBlock, rows: Vec<AnyElement>) -> Div {
         let mut frame = div().flex().flex_col();
+        let rows_id = SharedString::from(format!("pv-row-{ix}"));
         for (i, row) in rows.into_iter().enumerate() {
             let line = div()
                 .py(metrics::SPACE_3)
@@ -1352,7 +1385,7 @@ impl Renderer<'_> {
                 })
                 .child(row);
             frame = match id.filter(|_| list.selectable) {
-                Some(id) => frame.child(self.selectable(ix * 4096 + i, id, i, line)),
+                Some(id) => frame.child(self.selectable((rows_id.clone(), i).into(), id, i, line)),
                 None => frame.child(line),
             };
         }
@@ -1383,17 +1416,19 @@ impl Renderer<'_> {
             .children_of(ix, depth, Place::Column, form, window, cx)
             .into_iter();
         let (main, side) = (kids.next(), kids.next());
-        let stacked = window.viewport_size().width < metrics::LAYOUT_PANE_STACK;
+        // The split's own width (measured last frame), the window's before.
+        let own = self.ui.0.borrow().split_width.get(&ix).copied();
+        let stacked = own.unwrap_or(window.viewport_size().width) < metrics::LAYOUT_PANE_STACK;
         let resize = id.filter(|_| split.resizable && !stacked);
         let main = main.map(|m| {
             div()
                 .when(stacked, |d| d.w_full())
                 .when(!stacked, |d| {
-                    d.flex_1().min_w(metrics::LAYOUT_CONTEXT_PANE_MIN)
+                    d.flex_1().min_w(metrics::LAYOUT_PANE_MAIN_MIN)
                 })
                 .child(m)
         });
-        let width = resize.map_or(metrics::LAYOUT_FIELD_MD, |id| self.ui.pane_width(id));
+        let width = resize.map_or(metrics::LAYOUT_PANE_DEFAULT, |id| self.ui.pane_width(id));
         let side = side.map(|s| {
             div()
                 .when(stacked, |d| d.w_full())
@@ -1414,12 +1449,31 @@ impl Renderer<'_> {
                         ui.changed(window, cx);
                     },
                 )
+                .value(width, metrics::LAYOUT_PANE_MIN, metrics::LAYOUT_PANE_MAX)
                 .on_reset(move |window, cx| {
-                    reset.0.set_pane_width(&reset.1, metrics::LAYOUT_FIELD_MD);
+                    reset
+                        .0
+                        .set_pane_width(&reset.1, metrics::LAYOUT_PANE_DEFAULT);
                     reset.0.changed(window, cx);
                 })
             });
-        let frame = div().flex().gap(metrics::SPACE_5);
+        // Measures the container: the stacked layout follows its width.
+        let ui = self.ui.clone();
+        let measure = gpui::canvas(
+            move |bounds, window, cx| {
+                if ui.record_split_width(ix, bounds.size.width) {
+                    let ui = ui.clone();
+                    window.on_next_frame(move |window, cx| ui.changed(window, cx));
+                }
+                let _ = cx;
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        let frame = div().relative().flex().gap(metrics::SPACE_5).child(measure);
         if stacked {
             return frame.flex_col().children(main).children(side);
         }
@@ -1456,6 +1510,7 @@ impl Renderer<'_> {
             .map(|(_, input)| input.read(cx).text().to_string())
             .unwrap_or_default();
         let collapsed = id.map(|id| self.ui.collapsed(id)).unwrap_or_default();
+        let placeholder = tree.filter.as_deref().unwrap_or_default();
         let filtering = !filter.trim().is_empty();
         let mut frame = div()
             .flex()
@@ -1467,15 +1522,30 @@ impl Renderer<'_> {
             .font_family(self.code_font.clone())
             .text_size(metrics::FONT_SIZE_XS);
         if let Some((id, input)) = field {
-            frame = frame.child(self.tree_filter_field(ix, id, &input, filtering, window, cx));
+            frame = frame.child(self.tree_filter_field(
+                ix,
+                id,
+                &input,
+                placeholder,
+                filtering,
+                window,
+                cx,
+            ));
         }
+        let entry_id = SharedString::from(format!("pv-entry-{ix}"));
+        let check_id = SharedString::from(format!("pv-tree-check-{ix}"));
         for i in visible_entries(entries, &filter, &collapsed) {
             let i = i as usize;
             let Some(entry) = entries.get(i) else {
                 continue;
             };
             let folder = entry.expandable;
-            let closed = folder && !filtering && collapsed.contains(&(i as u32));
+            let path = if folder {
+                entry_path(entries, i)
+            } else {
+                String::new()
+            };
+            let closed = folder && !filtering && collapsed.contains(&path);
             let indent = metrics::SPACE_6 * f32::from(entry.depth.min(16));
             let hover = self.colors.element_hover;
             let main = div()
@@ -1523,7 +1593,7 @@ impl Renderer<'_> {
                 Some(id) => {
                     let sel = format!("pv-{id}-entry-{i}");
                     let main = main
-                        .id(("pv-entry", ix * 4096 + i))
+                        .id((entry_id.clone(), i))
                         .debug_selector(move || sel.clone())
                         .cursor_pointer()
                         .tab_stop(true)
@@ -1548,7 +1618,7 @@ impl Renderer<'_> {
                                         cx,
                                     );
                                 } else {
-                                    ui.toggle_collapsed(&node, i as u32);
+                                    ui.toggle_collapsed(&node, path.clone());
                                     ui.changed(window, cx);
                                 }
                             },
@@ -1576,7 +1646,7 @@ impl Renderer<'_> {
                 };
                 on_activate_app(
                     controls::check_box(on, &self.colors, self.tokens.border_control)
-                        .id(("pv-tree-check", ix * 4096 + i))
+                        .id((check_id.clone(), i))
                         .debug_selector(move || sel.clone())
                         .cursor_pointer()
                         .tab_stop(true)
@@ -1610,11 +1680,13 @@ impl Renderer<'_> {
 
     /// The filter field of a tree, with a button that clears it while it
     /// holds text.
+    #[allow(clippy::too_many_arguments)]
     fn tree_filter_field(
         &self,
         ix: usize,
         id: &NodeId,
         input: &Entity<TextInput>,
+        placeholder: &str,
         filtering: bool,
         window: &mut Window,
         cx: &mut App,
@@ -1625,32 +1697,23 @@ impl Renderer<'_> {
         let clear = filtering.then(|| {
             let input = input.clone();
             let sel = format!("pv-{id}-filter-clear");
-            on_activate_app(
-                div()
-                    .id(("pv-tree-clear", ix))
-                    .debug_selector(move || sel.clone())
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
-                    .focus_visible(controls::focus_style(&self.colors))
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .child(
-                        Icon::new(IconName::X)
-                            .size(metrics::ICON_SIZE_SM)
-                            .color(self.colors.text_muted),
-                    ),
+            controls::icon_button_sized(
+                ("pv-tree-clear", ix),
+                IconName::X,
+                label,
+                controls::IconButtonSize::Small,
+                &self.colors,
                 move |_, cx| input.update(cx, |i, cx| i.set_text("", cx)),
             )
+            .debug_selector(move || sel.clone())
+            .rounded(metrics::RADIUS_SM)
         });
         div().pb(metrics::SPACE_2).child(
             div()
                 .id(("pv-tree-filter", ix))
                 .track_focus(&focus.clone().tab_stop(true))
                 .role(Role::TextInput)
+                .aria_label(SharedString::from(placeholder.to_string()))
                 .child(
                     controls::field_frame(focused, &self.colors, self.tokens.border_control)
                         .child(input.clone())
