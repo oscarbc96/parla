@@ -138,7 +138,15 @@ fn editing_a_message_shows_styles_and_sends_the_same_text_and_spans(cx: &mut Tes
     vcx.simulate_input("!");
     vcx.dispatch_action(components::Send);
     let ev = events.borrow();
-    let [ComposerEvent::SubmitEdit { body, .. }] = ev.as_slice() else {
+    // Edit mode also reports EditingChanged on entry and exit; one edit goes out.
+    let edits: Vec<_> = ev
+        .iter()
+        .filter_map(|e| match e {
+            ComposerEvent::SubmitEdit { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect();
+    let [body] = edits.as_slice() else {
         panic!("one edit, got {:?}", ev);
     };
     assert_eq!(&*body.text, "_a_ and @Ana!");
