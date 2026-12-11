@@ -95,14 +95,48 @@ const SITE_DEPS = new Set([
   "deny.toml",
 ]);
 
-export function classify(files: string[]): Changes {
+/**
+ * `[tools]` entries whose version bump cannot change the Rust build or tests:
+ * linters that only the lint job and the git hooks run. Left out on purpose
+ * (a Rust job, `mise run test`/`build`, packaging or the mobile builds may
+ * use them): rust, bun, hk and pkl (hooks run tasks), nextest, cargo-deny,
+ * cargo-binstall, cargo:*, cyclonedx, cargo-about, cmake (libopus), minisign,
+ * java, android-sdk, XcodeGen, gradle, ripgrep and jq (scripts call them).
+ */
+const NON_RUST_TOOLS = new Set([
+  "npm:renovate", // only lint:renovate validates renovate.json
+  "aqua:rhysd/actionlint", // workflow linter
+  "aqua:zizmorcore/zizmor", // workflow security linter
+  "aqua:koalaman/shellcheck", // shell linter
+  "aqua:tamasfe/taplo", // TOML formatter and linter
+  "aqua:gitleaks/gitleaks", // secret scan
+]);
+
+/**
+ * True when every added or removed line of a `git diff -U0 -- mise.toml` is
+ * a `[tools]` entry of NON_RUST_TOOLS. Anything else (other keys, tasks, env,
+ * a tool off the list, no lines at all) is false: fail safe.
+ */
+export function miseDiffIsNonRustTools(diff: string[]): boolean {
+  const changed = diff.filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
+  if (changed.length === 0) return false;
+  return changed.every((l) => {
+    const m = /^[+-]\s*(?:"([^"]+)"|([A-Za-z0-9_:./-]+))\s*=/.exec(l);
+    const tool = m?.[1] ?? m?.[2];
+    return tool !== undefined && NON_RUST_TOOLS.has(tool);
+  });
+}
+
+/** `miseDiff`: the changed lines of mise.toml, when known; it lets a bump of a non-Rust tool skip the Rust jobs. */
+export function classify(files: string[], miseDiff?: string[] | null): Changes {
   if (files.length === 0) return { ...ALL };
+  const miseSkipsRust = !!miseDiff && miseDiffIsNonRustTools(miseDiff);
   let rust = false;
   let site = false;
   let rustDeps = false;
   let siteDeps = false;
   for (const f of files) {
-    if (isRust(f)) rust = true;
+    if (isRust(f) && !(f === "mise.toml" && miseSkipsRust)) rust = true;
     if (isSite(f)) site = true;
     if (isRustDeps(f)) rustDeps = true;
     if (SITE_DEPS.has(f)) siteDeps = true;
@@ -137,14 +171,20 @@ function git(args: string[]): string | null {
 }
 
 /** What CI runs: `--all` or an unreadable diff runs everything; `allUnlessStamps` (a push to main) runs the lean main set (MAIN) unless the diff is only stamp files, which runs nothing; otherwise the diff decides. */
-export function decide(files: string[] | null, all: boolean, allUnlessStamps = false): Changes {
+export function decide(files: string[] | null, all: boolean, allUnlessStamps = false, miseDiff?: string[] | null): Changes {
   if (all) return { ...ALL };
   if (allUnlessStamps) {
     const stamps = new Set(STAMP_FILES);
     return files && files.length > 0 && files.every((f) => stamps.has(f)) ? { rust: false, site: false, deps: [] } : { ...MAIN };
   }
   if (!files) return { ...ALL };
-  return classify(files);
+  return classify(files, miseDiff);
+}
+
+/** The changed lines of mise.toml between base and head, or null when unreadable. */
+export function miseDiffLines(base: string, head: string): string[] | null {
+  const out = git(["diff", "-U0", `${base}...${head}`, "--", "mise.toml"]) ?? git(["diff", "-U0", base, head, "--", "mise.toml"]);
+  return out === null ? null : out.split("\n").filter(Boolean);
 }
 
 export function changedFiles(base: string, head: string): string[] | null {
@@ -161,7 +201,9 @@ function main() {
     process.exit(2);
   }
   const files = changedFiles(base, opt("--head") ?? "HEAD");
-  const c = decide(files, a.includes("--all"), a.includes("--all-unless-stamps"));
+  const head = opt("--head") ?? "HEAD";
+  const miseDiff = files?.includes("mise.toml") ? miseDiffLines(base, head) : null;
+  const c = decide(files, a.includes("--all"), a.includes("--all-unless-stamps"), miseDiff);
   if (a.includes("--github-output")) {
     const lines = githubOutput(c);
     console.log(lines.join("\n"));
