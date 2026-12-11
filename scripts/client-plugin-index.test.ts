@@ -25,7 +25,7 @@ setDefaultTimeout(60_000);
 
 const root = join(import.meta.dir, "..");
 
-function pkg(id: string, version: string, api = "0.1", extra: Partial<Package> = {}): Package {
+function pkg(id: string, version: string, api = "0.2", extra: Partial<Package> = {}): Package {
   const file = `${id}-${version}.parlaclientplugin`;
   return {
     id,
@@ -60,15 +60,15 @@ describe("merge rules", () => {
     const { index, changed } = mergePackage(emptyIndex(), pkg("giphy", "0.2.0"));
     expect(changed).toBe(true);
     expect(index.plugins.giphy).toHaveLength(1);
-    expect(index.plugins.giphy[0]).toMatchObject({ version: "0.2.0", tag: "client-plugin-giphy-v0.2.0", api: "0.1" });
+    expect(index.plugins.giphy[0]).toMatchObject({ version: "0.2.0", tag: "client-plugin-giphy-v0.2.0", api: "0.2" });
     expect("id" in index.plugins.giphy[0]).toBe(false);
   });
 
   test("keeps only the newest entry per api line, newest first", () => {
-    let i = indexWith(3, pkg("giphy", "0.2.0", "0.1"));
-    i = mergePackage(i, pkg("giphy", "0.3.0", "0.1")).index;
-    i = mergePackage(i, pkg("giphy", "1.0.0", "0.2")).index;
-    expect(i.plugins.giphy.map((e) => `${e.api}@${e.version}`)).toEqual(["0.2@1.0.0", "0.1@0.3.0"]);
+    let i = indexWith(3, pkg("giphy", "0.2.0", "0.2"));
+    i = mergePackage(i, pkg("giphy", "0.3.0", "0.2")).index;
+    i = mergePackage(i, pkg("giphy", "1.0.0", "0.3")).index;
+    expect(i.plugins.giphy.map((e) => `${e.api}@${e.version}`)).toEqual(["0.3@1.0.0", "0.2@0.3.0"]);
   });
 
   test("never lowers a newer version already in the index", () => {
@@ -82,7 +82,7 @@ describe("merge rules", () => {
     const i = indexWith(3, pkg("giphy", "0.3.0"));
     expect(mergePackage(i, pkg("giphy", "0.3.0")).changed).toBe(false);
     expect(hasEntry(i, pkg("giphy", "0.3.0"))).toBe(true);
-    expect(hasEntry(i, pkg("giphy", "0.3.0", "0.1", { sha256: "f".repeat(64) }))).toBe(false);
+    expect(hasEntry(i, pkg("giphy", "0.3.0", "0.2", { sha256: "f".repeat(64) }))).toBe(false);
   });
 
   test("does not mutate its input", () => {
@@ -330,7 +330,7 @@ describe("release:client-plugin-index CLI", () => {
   const other = keyPair("other");
 
   /** Publishes a signed plugin release into a fresh fake store. */
-  function publish(store: string, id: string, version: string, api = "0.1", signWith = key.secPath) {
+  function publish(store: string, id: string, version: string, api = "0.2", signWith = key.secPath) {
     const tag = `client-plugin-${id}-v${version}`;
     const out = join(store, "releases", tag);
     mkdirSync(out, { recursive: true });
@@ -383,7 +383,7 @@ describe("release:client-plugin-index CLI", () => {
     expect(index.sequence).toBe(1);
     const bytes = readFileSync(join(store, "releases", tag, "giphy-0.2.0.parlaclientplugin"));
     const entry = index.plugins.giphy[0];
-    expect(entry).toMatchObject({ version: "0.2.0", tag, file: "giphy-0.2.0.parlaclientplugin", api: "0.1", min_app: "0.0.8", size: bytes.length });
+    expect(entry).toMatchObject({ version: "0.2.0", tag, file: "giphy-0.2.0.parlaclientplugin", api: "0.2", min_app: "0.0.8", size: bytes.length });
     expect(entry.sha256).toBe(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"));
     expect(entry.manifest).toContain('id = "giphy"');
     const v = verify(store);
@@ -415,7 +415,7 @@ describe("release:client-plugin-index CLI", () => {
 
   test("refuses a released package whose signature does not verify", () => {
     const store = newStore();
-    const r = cli(store, publish(store, "giphy", "0.2.0", "0.1", other.secPath));
+    const r = cli(store, publish(store, "giphy", "0.2.0", "0.2", other.secPath));
     expect(r.code).not.toBe(0);
     expect(existsSync(indexDir(store))).toBe(false);
   });

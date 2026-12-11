@@ -11,7 +11,10 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::{MAX_BYTES, MAX_NODES, Node, NodeKind, SelectInput, TextInput, ViewTree};
+use crate::{
+    HeaderSpec, MAX_BYTES, MAX_HEADER_ACTIONS, MAX_HEADER_MENU, MAX_NODES, Node, NodeKind,
+    SelectInput, TextInput, ViewTree,
+};
 
 /// Bytes every node counts (rule 8).
 const NODE_BYTES: usize = 16;
@@ -68,7 +71,7 @@ pub fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Divider => "divider",
         NodeKind::Spacer => "spacer",
         NodeKind::Tabs(_) => "tabs",
-        NodeKind::Split => "split",
+        NodeKind::Split(_) => "split",
         NodeKind::Heading(_) => "heading",
         NodeKind::Text(_) => "text",
         NodeKind::Label(_) => "label",
@@ -111,7 +114,7 @@ fn is_container(kind: &NodeKind) -> bool {
             | NodeKind::Grid(_)
             | NodeKind::Card
             | NodeKind::Tabs(_)
-            | NodeKind::Split
+            | NodeKind::Split(_)
             | NodeKind::Form
             | NodeKind::List(_)
     )
@@ -134,6 +137,8 @@ fn needs_id(kind: &NodeKind) -> bool {
         | NodeKind::Tree(_) => true,
         NodeKind::Table(t) => t.selectable || t.load_more,
         NodeKind::List(l) => l.selectable || l.load_more,
+        NodeKind::Diff(d) => d.viewed.is_some(),
+        NodeKind::Split(s) => s.resizable,
         _ => false,
     }
 }
@@ -199,7 +204,7 @@ fn node_size(n: &Node) -> usize {
         | NodeKind::Card
         | NodeKind::Divider
         | NodeKind::Spacer
-        | NodeKind::Split
+        | NodeKind::Split(_)
         | NodeKind::Form
         | NodeKind::List(_)
         | NodeKind::Spinner
@@ -210,11 +215,20 @@ fn node_size(n: &Node) -> usize {
         }
         NodeKind::Text(spans) => spans.iter().map(|s| el(s.text.len() + opt(&s.link))).sum(),
         NodeKind::Code(c) => c.text.len() + opt(&c.language),
-        NodeKind::Diff(d) => d
-            .hunks
-            .iter()
-            .map(|h| el(h.header.len() + h.lines.iter().map(|l| el(l.text.len())).sum::<usize>()))
-            .sum(),
+        NodeKind::Diff(d) => {
+            opt(&d.title)
+                + d.hunks
+                    .iter()
+                    .map(|h| {
+                        el(h.header.len()
+                            + h.lines.iter().map(|l| el(l.text.len())).sum::<usize>()
+                            + h.notes
+                                .iter()
+                                .map(|n| el(n.author.len() + n.body.len() + n.when.len()))
+                                .sum::<usize>())
+                    })
+                    .sum::<usize>()
+        }
         NodeKind::Table(t) => {
             t.columns.iter().map(|c| el(c.len())).sum::<usize>()
                 + t.rows
@@ -222,7 +236,13 @@ fn node_size(n: &Node) -> usize {
                     .map(|r| el(r.iter().map(|c| el(c.len())).sum()))
                     .sum::<usize>()
         }
-        NodeKind::Tree(entries) => entries.iter().map(|e| el(e.label.len())).sum(),
+        NodeKind::Tree(t) => {
+            opt(&t.filter)
+                + t.entries
+                    .iter()
+                    .map(|e| el(e.label.len() + opt(&e.note)))
+                    .sum::<usize>()
+        }
         NodeKind::Stat(s) => s.label.len() + s.value.len() + opt(&s.note),
         NodeKind::Progress(p) => opt(&p.label),
         NodeKind::Badge(b) => b.text.len(),
@@ -240,9 +260,27 @@ fn node_size(n: &Node) -> usize {
     NODE_BYTES + opt(&n.id) + kind
 }
 
+/// The header's size by rule 8: every string, 4 per list element.
+fn header_size(h: &HeaderSpec) -> usize {
+    h.badge.as_ref().map_or(0, |b| b.text.len())
+        + h.subtitle
+            .iter()
+            .map(|s| el(s.text.len() + opt(&s.link)))
+            .sum::<usize>()
+        + h.actions
+            .iter()
+            .map(|a| el(a.id.len() + a.label.len() + opt(&a.icon)))
+            .sum::<usize>()
+        + h.menu
+            .iter()
+            .map(|m| el(m.id.len() + m.label.len() + opt(&m.icon) + opt(&m.note)))
+            .sum::<usize>()
+        + opt(&h.pop_out)
+}
+
 /// A tree's size in bytes by the measure of rule 8: measured, not encoded.
 pub fn measure(tree: &ViewTree) -> usize {
-    tree.nodes.iter().map(node_size).sum()
+    tree.nodes.iter().map(node_size).sum::<usize>() + tree.header.as_ref().map_or(0, header_size)
 }
 
 /// Checks `tree` against the rules of `view.wit` in their order and reports
@@ -283,6 +321,18 @@ pub fn validate(tree: &ViewTree) -> Result<(), ViewError> {
             return fail(3, format!("node ids must be unique: `{id}` repeats"));
         }
     }
+    if let Some(h) = &tree.header {
+        for id in h
+            .actions
+            .iter()
+            .map(|a| &a.id)
+            .chain(h.menu.iter().map(|m| &m.id))
+        {
+            if !ids.insert(id.as_str()) {
+                return fail(3, format!("node ids must be unique: `{id}` repeats"));
+            }
+        }
+    }
     // 4. Interactive.
     for (i, n) in nodes.iter().enumerate() {
         if n.id.is_none() && needs_id(&n.kind) {
@@ -308,11 +358,12 @@ pub fn validate(tree: &ViewTree) -> Result<(), ViewError> {
     for (i, n) in nodes.iter().enumerate() {
         if let NodeKind::Tabs(labels) = &n.kind
             && children[i] != labels.len()
+            && children[i] != labels.len() + 1
         {
             return fail(
                 6,
                 format!(
-                    "tabs node {i} has {} children for {} labels",
+                    "tabs node {i} has {} children for {} labels (one more is allowed)",
                     children[i],
                     labels.len()
                 ),
@@ -321,7 +372,7 @@ pub fn validate(tree: &ViewTree) -> Result<(), ViewError> {
     }
     // 7. Split.
     for (i, n) in nodes.iter().enumerate() {
-        if matches!(n.kind, NodeKind::Split) && children[i] != 2 {
+        if matches!(n.kind, NodeKind::Split(_)) && children[i] != 2 {
             return fail(
                 7,
                 format!("split node {i} has {} children, needs 2", children[i]),
@@ -335,6 +386,26 @@ pub fn validate(tree: &ViewTree) -> Result<(), ViewError> {
             format!("view tree has {} nodes, over {MAX_NODES}", nodes.len()),
         );
     }
+    if let Some(h) = &tree.header {
+        if h.actions.len() > MAX_HEADER_ACTIONS {
+            return fail(
+                8,
+                format!(
+                    "header has {} actions, over {MAX_HEADER_ACTIONS}",
+                    h.actions.len()
+                ),
+            );
+        }
+        if h.menu.len() > MAX_HEADER_MENU {
+            return fail(
+                8,
+                format!(
+                    "header has {} menu items, over {MAX_HEADER_MENU}",
+                    h.menu.len()
+                ),
+            );
+        }
+    }
     let bytes = measure(tree);
     if bytes > MAX_BYTES {
         return fail(8, format!("view tree is {bytes} bytes, over {MAX_BYTES}"));
@@ -346,6 +417,13 @@ pub fn validate(tree: &ViewTree) -> Result<(), ViewError> {
                 9,
                 format!("node {i} ({}) needs a label", kind_name(&n.kind)),
             );
+        }
+    }
+    if let Some(h) = &tree.header {
+        let blank = h.actions.iter().any(|a| a.label.trim().is_empty())
+            || h.menu.iter().any(|m| m.label.trim().is_empty());
+        if blank {
+            return fail(9, "a header action or menu item needs a label".into());
         }
     }
     // 10. Images, as far as the tree alone can tell.
@@ -377,7 +455,8 @@ pub fn apply_patch(view: &mut ViewTree, node: &str, patch: ViewTree) -> Result<(
             "the view has no node with id `{node}`"
         )));
     };
-    let patched = replace_subtree(view, target, patch);
+    let mut patched = replace_subtree(view, target, patch);
+    patched.header = view.header.clone();
     validate(&patched)?;
     *view = patched;
     Ok(())
@@ -436,7 +515,10 @@ fn emit(
 fn replace_subtree(view: &ViewTree, target: usize, patch: ViewTree) -> ViewTree {
     let mut nodes = Vec::with_capacity(view.nodes.len() + patch.nodes.len());
     emit(view.clone(), None, Some((target, patch)), &mut nodes);
-    ViewTree { nodes }
+    ViewTree {
+        nodes,
+        header: None,
+    }
 }
 
 #[cfg(test)]
@@ -474,6 +556,7 @@ mod tests {
                 button("go", 1),
                 node(None, Some(0), NodeKind::Caption("after".into())),
             ],
+            header: None,
         }
     }
 
@@ -485,6 +568,7 @@ mod tests {
                 node(Some("a"), None, NodeKind::Row),
                 node(None, Some(0), NodeKind::Heading("New".into())),
             ],
+            header: None,
         };
         apply_patch(&mut view, "a", patch).unwrap();
         assert_eq!(
@@ -503,6 +587,7 @@ mod tests {
         let mut view = base();
         let patch = ViewTree {
             nodes: vec![node(None, None, NodeKind::Spinner)],
+            header: None,
         };
         // The root has no id here; give it one.
         view.nodes[0].id = Some("root".into());
@@ -515,6 +600,7 @@ mod tests {
         let mut view = base();
         let patch = ViewTree {
             nodes: vec![node(None, None, NodeKind::Spinner)],
+            header: None,
         };
         let err = apply_patch(&mut view, "nope", patch).unwrap_err();
         assert!(matches!(err, ViewError::Invalid(_)), "{err:?}");
@@ -528,6 +614,7 @@ mod tests {
         // Replacing `a` (which holds `go`) with a tree that reuses `other`.
         let patch = ViewTree {
             nodes: vec![node(None, None, NodeKind::Row), button("other", 0)],
+            header: None,
         };
         let before = view.clone();
         let err = apply_patch(&mut view, "a", patch).unwrap_err();
@@ -539,6 +626,7 @@ mod tests {
         // Reusing an id that lived only in the replaced subtree is fine.
         let patch = ViewTree {
             nodes: vec![node(None, None, NodeKind::Row), button("go", 0)],
+            header: None,
         };
         apply_patch(&mut view, "a", patch).unwrap();
     }
@@ -561,10 +649,15 @@ mod tests {
                 node(None, None, NodeKind::Column),
                 node(Some("h"), Some(0), NodeKind::Heading("x".into())),
             ],
+            header: None,
         };
         let mut big = vec![node(None, None, NodeKind::Column)];
         big.extend((0..MAX_NODES).map(|_| node(None, Some(0), NodeKind::Divider)));
-        let err = apply_patch(&mut view, "h", ViewTree { nodes: big }).unwrap_err();
+        let patch = ViewTree {
+            nodes: big,
+            header: None,
+        };
+        let err = apply_patch(&mut view, "h", patch).unwrap_err();
         assert!(matches!(err, ViewError::Limit(_)), "{err:?}");
     }
 
@@ -578,9 +671,11 @@ mod tests {
                 node(Some("c"), Some(0), NodeKind::Caption("c".into())),
                 node(None, Some(1), NodeKind::Heading("in row".into())),
             ],
+            header: None,
         };
         let patch = ViewTree {
             nodes: vec![node(Some("c"), None, NodeKind::Caption("new".into()))],
+            header: None,
         };
         apply_patch(&mut view, "c", patch).unwrap();
         assert_eq!(
@@ -592,5 +687,102 @@ mod tests {
                 node(Some("c"), Some(0), NodeKind::Caption("new".into())),
             ]
         );
+    }
+
+    fn tabs_with(children: usize) -> ViewTree {
+        let mut nodes = vec![node(
+            Some("t"),
+            None,
+            NodeKind::Tabs(vec!["One".into(), "Two".into()]),
+        )];
+        nodes.extend((0..children).map(|_| node(None, Some(0), NodeKind::Card)));
+        ViewTree {
+            nodes,
+            header: None,
+        }
+    }
+
+    fn rule(tree: &ViewTree) -> String {
+        validate(tree).unwrap_err().message().to_owned()
+    }
+
+    #[test]
+    fn tabs_allows_trailing_child() {
+        validate(&tabs_with(2)).unwrap();
+        validate(&tabs_with(3)).unwrap();
+        assert!(rule(&tabs_with(4)).starts_with("rule 6:"));
+        assert!(rule(&tabs_with(1)).starts_with("rule 6:"));
+    }
+
+    fn with_header(header: crate::HeaderSpec) -> ViewTree {
+        let mut tree = base();
+        tree.header = Some(header);
+        tree
+    }
+
+    fn action(id: &str) -> crate::HeaderAction {
+        crate::HeaderAction {
+            id: id.into(),
+            label: id.into(),
+            icon: None,
+            look: ButtonLook::Default,
+            disabled: false,
+            icon_only: false,
+        }
+    }
+
+    fn menu_item(id: &str) -> crate::MenuItem {
+        crate::MenuItem {
+            id: id.into(),
+            label: id.into(),
+            icon: None,
+            danger: false,
+            disabled: false,
+            note: None,
+            separator_before: false,
+        }
+    }
+
+    #[test]
+    fn header_ids_must_be_unique() {
+        // `go` is a node id of `base()`.
+        let tree = with_header(crate::HeaderSpec {
+            actions: vec![action("go")],
+            ..Default::default()
+        });
+        assert!(rule(&tree).starts_with("rule 3:"));
+        let tree = with_header(crate::HeaderSpec {
+            actions: vec![action("x")],
+            menu: vec![menu_item("x")],
+            ..Default::default()
+        });
+        assert!(rule(&tree).starts_with("rule 3:"));
+        let tree = with_header(crate::HeaderSpec {
+            actions: vec![action("x")],
+            menu: vec![menu_item("y")],
+            ..Default::default()
+        });
+        validate(&tree).unwrap();
+    }
+
+    #[test]
+    fn header_limits() {
+        let actions = |n: usize| crate::HeaderSpec {
+            actions: (0..n).map(|i| action(&format!("a{i}"))).collect(),
+            ..Default::default()
+        };
+        let menu = |n: usize| crate::HeaderSpec {
+            menu: (0..n).map(|i| menu_item(&format!("m{i}"))).collect(),
+            ..Default::default()
+        };
+        validate(&with_header(actions(6))).unwrap();
+        validate(&with_header(menu(12))).unwrap();
+        for header in [actions(7), menu(13)] {
+            let err = validate(&with_header(header)).unwrap_err();
+            assert!(
+                matches!(&err, ViewError::Limit(why) if why.starts_with("rule 8:")),
+                "{err:?}"
+            );
+        }
     }
 }

@@ -1,0 +1,34 @@
+{
+  "verdict": "ok",
+  "size": 73,
+  "nodes": [
+    {
+      "parent": null,
+      "kind": "column"
+    },
+    {
+      "parent": 0,
+      "id": "files",
+      "kind": {
+        "tree": {
+          "filter": "Filter files",
+          "entries": [
+            {
+              "label": "src",
+              "depth": 0,
+              "expandable": true,
+              "expanded": true
+            },
+            {
+              "label": "main.rs",
+              "depth": 1,
+              "selected": true,
+              "checked": true,
+              "note": "+12 -3"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

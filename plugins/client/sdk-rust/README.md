@@ -2,7 +2,7 @@
 
 Rust guest SDK for Parla plugins. A plugin is a
 WebAssembly component built for `wasm32-wasip2` against the WIT package
-`parla:client-plugin@0.1.0` (`crates/plugins/parla_client_plugin_api/wit`).
+`parla:client-plugin@0.2.0` (`crates/plugins/parla_client_plugin_api/wit`).
 
 ```rust
 use parla_client_plugin_sdk::host::ui::{self, ToastKind};

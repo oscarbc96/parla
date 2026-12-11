@@ -86,7 +86,7 @@ fn kind(v: &Value) -> NodeKind {
             "card" => NodeKind::Card,
             "divider" => NodeKind::Divider,
             "spacer" => NodeKind::Spacer,
-            "split" => NodeKind::Split,
+            "split" => NodeKind::Split(SplitBlock::default()),
             "form" => NodeKind::Form,
             "spinner" => NodeKind::Spinner,
             "skeleton" => NodeKind::Skeleton,
@@ -118,11 +118,26 @@ fn kind(v: &Value) -> NodeKind {
             line_numbers: b(p, "line-numbers"),
             highlight: None,
         }),
+        "split" => NodeKind::Split(SplitBlock {
+            side_start: b(p, "side-start"),
+            resizable: b(p, "resizable"),
+        }),
         "diff" => NodeKind::Diff(DiffBlock {
             split: b(p, "split"),
+            title: os(p, "title"),
+            viewed: p.get("viewed").and_then(Value::as_bool),
             hunks: list(&p["hunks"])
                 .map(|h| DiffHunk {
                     header: s(h, "header"),
+                    hidden_before: ou32(h, "hidden-before").unwrap_or(0),
+                    notes: list(&h["notes"])
+                        .map(|n| DiffNote {
+                            line: ou32(n, "line").unwrap_or(0),
+                            author: s(n, "author"),
+                            body: s(n, "body"),
+                            when: s(n, "when"),
+                        })
+                        .collect(),
                     lines: list(&h["lines"])
                         .map(|l| DiffLine {
                             kind: match l.get("kind").and_then(Value::as_str) {
@@ -146,16 +161,20 @@ fn kind(v: &Value) -> NodeKind {
             selectable: b(p, "selectable"),
             load_more: b(p, "load-more"),
         }),
-        "tree" => NodeKind::Tree(
-            list(p)
+        "tree" => NodeKind::Tree(TreeBlock {
+            filter: os(p, "filter"),
+            entries: list(&p["entries"])
                 .map(|e| TreeEntry {
                     label: s(e, "label"),
                     depth: e.get("depth").and_then(Value::as_u64).unwrap_or(0) as u16,
                     expandable: b(e, "expandable"),
                     expanded: b(e, "expanded"),
+                    selected: b(e, "selected"),
+                    checked: e.get("checked").and_then(Value::as_bool),
+                    note: os(e, "note"),
                 })
                 .collect(),
-        ),
+        }),
         "stat" => NodeKind::Stat(StatBlock {
             label: s(p, "label"),
             value: s(p, "value"),
@@ -215,6 +234,55 @@ fn kind(v: &Value) -> NodeKind {
     }
 }
 
+fn look(v: &Value) -> ButtonLook {
+    match v.get("look").and_then(Value::as_str).unwrap_or("default") {
+        "primary" => ButtonLook::Primary,
+        "ghost" => ButtonLook::Ghost,
+        "danger" => ButtonLook::Danger,
+        _ => ButtonLook::Default,
+    }
+}
+
+fn header(v: &Value) -> HeaderSpec {
+    HeaderSpec {
+        badge: v.get("badge").map(|p| BadgeBlock {
+            text: s(p, "text"),
+            tone: tone(&p["tone"]),
+        }),
+        subtitle: list(&v["subtitle"])
+            .map(|sp| Span {
+                text: s(sp, "text"),
+                bold: b(sp, "bold"),
+                italic: b(sp, "italic"),
+                code: b(sp, "code"),
+                link: os(sp, "link"),
+            })
+            .collect(),
+        actions: list(&v["actions"])
+            .map(|a| HeaderAction {
+                id: s(a, "id"),
+                label: s(a, "label"),
+                icon: os(a, "icon"),
+                look: look(a),
+                disabled: b(a, "disabled"),
+                icon_only: b(a, "icon-only"),
+            })
+            .collect(),
+        menu: list(&v["menu"])
+            .map(|m| MenuItem {
+                id: s(m, "id"),
+                label: s(m, "label"),
+                icon: os(m, "icon"),
+                danger: b(m, "danger"),
+                disabled: b(m, "disabled"),
+                note: os(m, "note"),
+                separator_before: b(m, "separator-before"),
+            })
+            .collect(),
+        pop_out: os(v, "pop-out"),
+    }
+}
+
 fn tree(v: &Value) -> ViewTree {
     let nodes = list(&v["nodes"])
         .map(|n| Node {
@@ -223,7 +291,10 @@ fn tree(v: &Value) -> ViewTree {
             kind: kind(&n["kind"]),
         })
         .collect();
-    ViewTree { nodes }
+    ViewTree {
+        nodes,
+        header: v.get("header").map(header),
+    }
 }
 
 #[test]
@@ -268,6 +339,7 @@ fn a_tree_over_256_kb_is_limit() {
             parent: None,
             kind: NodeKind::Heading("x".repeat(MAX_BYTES)),
         }],
+        header: None,
     };
     assert_eq!(measure(&t), MAX_BYTES + 16);
     let err = validate(&t).unwrap_err();
@@ -275,4 +347,77 @@ fn a_tree_over_256_kb_is_limit() {
         matches!(&err, ViewError::Limit(why) if why.starts_with("rule 8:")),
         "{err:?}"
     );
+}
+
+fn diff_with_note(body: String) -> ViewTree {
+    ViewTree {
+        nodes: vec![Node {
+            id: None,
+            parent: None,
+            kind: NodeKind::Diff(DiffBlock {
+                split: false,
+                title: None,
+                viewed: None,
+                hunks: vec![DiffHunk {
+                    header: "@@".into(),
+                    hidden_before: 0,
+                    lines: vec![],
+                    notes: vec![DiffNote {
+                        line: 0,
+                        author: "a".into(),
+                        body,
+                        when: "now".into(),
+                    }],
+                }],
+            }),
+        }],
+        header: None,
+    }
+}
+
+#[test]
+fn diff_notes_count_toward_size() {
+    // 16 node + el(2 header + el(1 + 5 + 3 + 300_000)) hunk, notes included.
+    let t = diff_with_note("x".repeat(300_000));
+    let err = validate(&t).unwrap_err();
+    assert!(
+        matches!(&err, ViewError::Limit(why) if why.starts_with("rule 8:")),
+        "{err:?}"
+    );
+    assert_eq!(
+        measure(&diff_with_note("x".into())),
+        16 + 4 + 2 + 4 + 1 + 1 + 3
+    );
+}
+
+#[test]
+fn a_patch_keeps_the_header() {
+    let mut view = ViewTree {
+        nodes: vec![
+            Node {
+                id: Some("r".into()),
+                parent: None,
+                kind: NodeKind::Column,
+            },
+            Node {
+                id: Some("c".into()),
+                parent: Some(0),
+                kind: NodeKind::Caption("a".into()),
+            },
+        ],
+        header: Some(HeaderSpec {
+            pop_out: Some("pop".into()),
+            ..HeaderSpec::default()
+        }),
+    };
+    let patch = ViewTree {
+        nodes: vec![Node {
+            id: Some("c".into()),
+            parent: None,
+            kind: NodeKind::Caption("b".into()),
+        }],
+        header: None,
+    };
+    apply_patch(&mut view, "c", patch).unwrap();
+    assert_eq!(view.header.unwrap().pop_out.as_deref(), Some("pop"));
 }

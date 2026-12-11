@@ -1,7 +1,7 @@
 [package]
 name = "parla_client_plugin_api"
 # The crate follows the workspace version (release:version-check); the API
-# version is the WIT package version, `parla:client-plugin@0.1.0`.
+# version is the WIT package version, `parla:client-plugin@0.2.0`.
 version.workspace = true
 edition.workspace = true
 # The plugin API is permissive so plugin authors pick their own licence;

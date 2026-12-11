@@ -418,7 +418,7 @@ pub struct PluginInstance {
 
 impl PluginInstance {
     /// The function `name` of the exported interface `interface`
-    /// (`parla:client-plugin/lifecycle@0.1.0`, `activate`).
+    /// (`parla:client-plugin/lifecycle@0.2.0`, `activate`).
     pub fn export_func(&mut self, interface: &str, name: &str) -> Option<Func> {
         let iface = self
             .instance

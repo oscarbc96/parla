@@ -52,7 +52,7 @@ const MANIFEST: &str = r#"
 id = "demo-plugin"
 name = "Demo"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 
 [capabilities]
 workspace_read = ["messages:read", "people:read"]

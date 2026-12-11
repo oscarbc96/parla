@@ -22,8 +22,8 @@ fn hello_command_builds_for_wasip2() {
     assert_eq!(
         exports_of(&bytes),
         [
-            "parla:client-plugin/commands@0.1.0",
-            "parla:client-plugin/lifecycle@0.1.0"
+            "parla:client-plugin/commands@0.2.0",
+            "parla:client-plugin/lifecycle@0.2.0"
         ]
     );
 }
@@ -68,7 +68,7 @@ fn every_extension_point_exports_together() {
         "views",
     ]
     .iter()
-    .map(|i| format!("parla:client-plugin/{i}@0.1.0"))
+    .map(|i| format!("parla:client-plugin/{i}@0.2.0"))
     .collect();
     assert_eq!(exports, want);
 }

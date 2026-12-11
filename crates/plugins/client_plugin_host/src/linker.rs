@@ -387,7 +387,7 @@ mod tests {
     fn allow_list() {
         assert!(import_allowed("wasi:io/poll@0.2.12"));
         assert!(import_allowed("wasi:cli/terminal-stderr@0.2.0"));
-        assert!(import_allowed("parla:client-plugin/host@0.1.0"));
+        assert!(import_allowed("parla:client-plugin/host@0.2.0"));
         assert!(!import_allowed("wasi:filesystem/types@0.2.12"));
         assert!(!import_allowed("wasi:filesystem/preopens@0.2.12"));
         assert!(!import_allowed("wasi:sockets/tcp@0.2.12"));

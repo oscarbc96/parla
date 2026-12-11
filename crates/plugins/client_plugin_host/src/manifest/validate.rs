@@ -1,4 +1,4 @@
-//! The serde shape of `plugin.toml` for API 0.1 (unknown keys denied) and
+//! The serde shape of `plugin.toml` for API 0.2 (unknown keys denied) and
 //! the rules that turn it into a [`Manifest`]. Every rule reports into the
 //! [`Sink`] and carries on, so one pass finds every problem.
 

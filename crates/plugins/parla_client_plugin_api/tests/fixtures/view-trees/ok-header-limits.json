@@ -1,0 +1,88 @@
+{
+  "verdict": "ok",
+  "size": 164,
+  "header": {
+    "actions": [
+      {
+        "id": "a0",
+        "label": "A0"
+      },
+      {
+        "id": "a1",
+        "label": "A1"
+      },
+      {
+        "id": "a2",
+        "label": "A2"
+      },
+      {
+        "id": "a3",
+        "label": "A3"
+      },
+      {
+        "id": "a4",
+        "label": "A4"
+      },
+      {
+        "id": "a5",
+        "label": "A5"
+      }
+    ],
+    "menu": [
+      {
+        "id": "m0",
+        "label": "M0"
+      },
+      {
+        "id": "m1",
+        "label": "M1"
+      },
+      {
+        "id": "m2",
+        "label": "M2"
+      },
+      {
+        "id": "m3",
+        "label": "M3"
+      },
+      {
+        "id": "m4",
+        "label": "M4"
+      },
+      {
+        "id": "m5",
+        "label": "M5"
+      },
+      {
+        "id": "m6",
+        "label": "M6"
+      },
+      {
+        "id": "m7",
+        "label": "M7"
+      },
+      {
+        "id": "m8",
+        "label": "M8"
+      },
+      {
+        "id": "m9",
+        "label": "M9"
+      },
+      {
+        "id": "m10",
+        "label": "M10"
+      },
+      {
+        "id": "m11",
+        "label": "M11"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "parent": null,
+      "kind": "column"
+    }
+  ]
+}

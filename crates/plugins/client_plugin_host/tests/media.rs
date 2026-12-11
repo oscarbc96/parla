@@ -23,7 +23,7 @@ fn manifest(id: &str, network: &[&str]) -> Arc<Manifest> {
         r#"id = "{id}"
 name = "Test GIF"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 
 [capabilities]
 network = [{network}]

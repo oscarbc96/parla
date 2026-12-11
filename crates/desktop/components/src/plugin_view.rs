@@ -506,7 +506,7 @@ impl Renderer<'_> {
             NodeKind::Tabs(labels) => {
                 block(self.tabs(depth, id?, labels, form, window, cx)).into_any_element()
             }
-            NodeKind::Split => {
+            NodeKind::Split(_) => {
                 let mut kids = self
                     .children_of(ix, depth, Place::Column, form, window, cx)
                     .into_iter();
@@ -555,7 +555,7 @@ impl Renderer<'_> {
                 let rows = self.children_of(ix, depth, Place::Column, form, window, cx);
                 block(self.list(ix, id, list, rows)).into_any_element()
             }
-            NodeKind::Tree(entries) => block(self.file_tree(ix, id, entries)).into_any_element(),
+            NodeKind::Tree(tree) => block(self.file_tree(ix, id, &tree.entries)).into_any_element(),
             NodeKind::Stat(stat) => self.stat(stat).into_any_element(),
             NodeKind::Progress(p) => block(self.progress(ix, p)).into_any_element(),
             NodeKind::Badge(b) => self.badge(b).into_any_element(),
@@ -1967,7 +1967,7 @@ fn is_block(kind: &NodeKind) -> bool {
             | NodeKind::Card
             | NodeKind::Divider
             | NodeKind::Tabs(_)
-            | NodeKind::Split
+            | NodeKind::Split(_)
             | NodeKind::Code(_)
             | NodeKind::Diff(_)
             | NodeKind::Table(_)
@@ -2047,6 +2047,7 @@ mod tests {
                 node(Some(1), NodeKind::Spinner),
                 node(Some(0), NodeKind::Divider),
             ],
+            header: None,
         };
         assert_eq!(
             children(&tree),
@@ -2060,17 +2061,21 @@ mod tests {
         // The root names a parent.
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(Some(0), NodeKind::Column)],
+            header: None,
         }));
         // A second node without a parent.
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(None, NodeKind::Column), node(None, NodeKind::Row)],
+            header: None,
         }));
         // A parent that comes after its child, or is the node itself.
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(None, NodeKind::Column), node(Some(1), NodeKind::Row)],
+            header: None,
         }));
         assert!(!is_drawable(&ViewTree {
             nodes: vec![node(None, NodeKind::Column), node(Some(7), NodeKind::Row)],
+            header: None,
         }));
     }
 

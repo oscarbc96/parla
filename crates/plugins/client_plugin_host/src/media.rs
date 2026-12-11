@@ -36,7 +36,7 @@ const MAX_MIME_BYTES: usize = 128;
 const MAX_CURSOR_BYTES: usize = 1024;
 /// Longest guest error text; longer is cut on a char boundary.
 const MAX_ERROR_BYTES: usize = 256;
-const INTERFACE: &str = "parla:client-plugin/media-provider@0.1.0";
+const INTERFACE: &str = "parla:client-plugin/media-provider@0.2.0";
 
 /// A picker item: what it shows, where the bytes come from and how it is
 /// rated.

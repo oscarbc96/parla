@@ -2199,7 +2199,7 @@ impl PluginManager {
                 .await?;
                 if let Some((view, event)) = handoff
                     && instance
-                        .export_func("parla:client-plugin/views@0.1.0", "view-event")
+                        .export_func("parla:client-plugin/views@0.2.0", "view-event")
                         .is_some()
                 {
                     client_plugin_host::views::view_event(engine, instance, &view, &event).await?;
@@ -2354,7 +2354,7 @@ async fn activate(
     instance: &mut PluginInstance,
     id: &str,
 ) -> Result<(), GifError> {
-    let Some(func) = instance.export_func("parla:client-plugin/lifecycle@0.1.0", "activate") else {
+    let Some(func) = instance.export_func("parla:client-plugin/lifecycle@0.2.0", "activate") else {
         return Err(GifError::Failed("the provider has no lifecycle".to_owned()));
     };
     let mut results = [Val::Result(Err(None))];

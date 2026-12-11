@@ -34,7 +34,10 @@ fn node(id: Option<&str>, parent: Option<u32>, kind: NodeKind) -> Node {
 }
 
 fn tree(nodes: Vec<Node>) -> Arc<ViewTree> {
-    Arc::new(ViewTree { nodes })
+    Arc::new(ViewTree {
+        nodes,
+        header: None,
+    })
 }
 
 fn button(label: &str, disabled: bool) -> NodeKind {
@@ -520,7 +523,7 @@ fn a_malformed_tree_draws_nothing_and_does_not_panic(cx: &mut TestAppContext) {
             node(Some("leaf"), Some(0), NodeKind::Divider),
             node(Some("under-leaf"), Some(4), plain("Hidden")),
             node(None, Some(0), button("No id", false)),
-            node(None, Some(0), NodeKind::Split),
+            node(None, Some(0), NodeKind::Split(Default::default())),
         ]);
         h.ui.select_tab("tabs", 7);
         cx.notify();

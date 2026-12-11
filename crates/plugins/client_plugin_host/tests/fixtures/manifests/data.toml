@@ -2,7 +2,7 @@
 id = "solarised-themes"
 name = { key = "plugin-name" }
 version = "1.2.0"
-api = "0.1"
+api = "0.2"
 description = { key = "plugin-description" }
 categories = ["themes", "icon-packs"]
 

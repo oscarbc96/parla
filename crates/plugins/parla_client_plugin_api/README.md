@@ -1,6 +1,6 @@
 # parla_client_plugin_api
 
-The WIT package `parla:client-plugin@0.1.0`: the interface between Parla and its
+The WIT package `parla:client-plugin@0.2.0`: the interface between Parla and its
 WebAssembly component plugins.
 
 - `wit/world.wit`: the `plugin` world. It imports every host interface and
@@ -26,7 +26,7 @@ break, so a host loads only its exact minor.
 
 The crate version stays `0.0.0`, the workspace version every member shares
 (`release:version-check`). The API version is the WIT package version,
-`parla:client-plugin@0.1.0`, and `API_VERSION`.
+`parla:client-plugin@0.2.0`, and `API_VERSION`.
 
 Rust plugins use the guest SDK `parla_client_plugin_sdk` instead of these files
 directly.

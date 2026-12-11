@@ -1,0 +1,27 @@
+{
+  "verdict": "invalid",
+  "rule": 3,
+  "header": {
+    "actions": [
+      {
+        "id": "go",
+        "label": "GO"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "parent": null,
+      "kind": "column"
+    },
+    {
+      "parent": 0,
+      "id": "go",
+      "kind": {
+        "button": {
+          "label": "Go"
+        }
+      }
+    }
+  ]
+}

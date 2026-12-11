@@ -12,7 +12,7 @@ use crate::view::{self, InvokeContext, MessageRef};
 pub const MESSAGE_ACTION_DEADLINE: Duration = Duration::from_secs(10);
 
 const INTERFACE: (&str, &str) = (
-    "parla:client-plugin/message-actions@0.1.0",
+    "parla:client-plugin/message-actions@0.2.0",
     "message-actions",
 );
 

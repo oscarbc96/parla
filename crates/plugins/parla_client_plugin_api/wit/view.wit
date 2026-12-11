@@ -9,30 +9,39 @@
 /// 1. Root: a tree has at least one node (an empty tree is `invalid`), and
 ///    node 0 is the only node without a parent.
 /// 2. Order: every other node's `parent` is less than its own index.
-/// 3. Ids: node ids are unique within the tree. After `ui.patch` they are
-///    unique within the whole patched view.
+/// 3. Ids: node ids are unique within the tree, and the ids of the header
+///    actions and menu items are unique against them and each other. After
+///    `ui.patch` they are unique within the whole patched view (the patch
+///    never changes the header).
 /// 4. Interactive: input nodes (`input`, `textarea`, `select`, `checkbox`,
 ///    `switch`, `segmented`, `button`, `form`, both pickers), `tabs`,
-///    `tree`, and `table` or `list` with `selectable` or `load-more`, need
-///    an id.
+///    `tree`, a `diff` with `viewed`, and `table` or `list` with
+///    `selectable` or `load-more`, need an id.
 /// 5. Leaves: only `column`, `row`, `grid`, `card`, `tabs`, `split`,
 ///    `form` and `list` have children.
-/// 6. Tabs: a `tabs` node has exactly one child per label.
+/// 6. Tabs: a `tabs` node has one child per label, or one more. The extra
+///    last child is drawn at the right end of the tab row.
 /// 7. Split: a `split` node has exactly 2 children, main then side.
-/// 8. Size: at most 2,000 nodes and 256 KB (262,144 bytes) per tree,
-///    reported as `limit`. The size is measured, not encoded: each node
+/// 8. Size: at most 2,000 nodes and 256 KB (262,144 bytes) per tree, and
+///    at most 6 header actions and 12 header menu items, reported as
+///    `limit`. The size is measured, not encoded: each node
 ///    counts 16 bytes; each string counts its UTF-8 length (the node id and
 ///    every string in the node kind: texts, labels, titles, notes, values,
-///    placeholders, links, languages, URLs, alt texts, names, hunk headers,
-///    diff lines, column headers and table cells; an absent optional string
-///    counts 0); each element of a list inside a node kind (a span, tab
-///    label, column header, table row, table cell, choice, tree entry, diff
-///    hunk or diff line) counts 4 bytes more. Numbers, booleans and enums
+///    placeholders, filters, links, languages, URLs, alt texts, names, hunk
+///    headers, diff lines, diff note authors, bodies and times, column
+///    headers and table cells; an absent optional string counts 0); each
+///    element of a list inside a node kind (a span, tab label, column header,
+///    table row, table cell, choice, tree entry, diff hunk, diff line or diff
+///    note) counts 4 bytes more. The header counts its strings the same way
+///    (badge text, subtitle spans, the id, label, icon and note of every
+///    action and menu item, and the pop-out id), 4 bytes more per span,
+///    action and menu item, and no node bytes. Numbers, booleans and enums
 ///    count 0.
 /// 9. Labels: every input node (`input`, `textarea`, `select`, `checkbox`,
 ///    `switch`, `segmented`, both pickers) has a non-blank label, every
 ///    `button` a non-blank label and every `icon` a non-blank label, so
-///    each has an accessible name.
+///    each has an accessible name. Every header action (icon-only ones
+///    too) and menu item has a non-blank label.
 /// 10. Images: an `image` `src` is a bundled `assets/` path (relative, no
 ///    `..` segment) or an `https://` URL; the host also requires the URL's
 ///    host to be in the plugin's `network` grant, with no port, user
@@ -53,15 +62,32 @@ interface view {
   }
   record code-block { text: string, language: option<string>, line-numbers: bool, highlight: option<tuple<u32, u32>> }
   record diff-line { kind: diff-line-kind, text: string }
-  record diff-hunk { header: string, lines: list<diff-line> }
-  record diff-block { split: bool, hunks: list<diff-hunk> }
+  /// A review note drawn after a hunk line. `line` is an index into the
+  /// hunk's `lines`.
+  record diff-note { line: u32, author: string, body: string, when: string }
+  /// `hidden-before` above 0 draws an "N hidden lines" row before the hunk
+  /// (not expandable in 0.2).
+  record diff-hunk { header: string, lines: list<diff-line>, notes: list<diff-note>, hidden-before: u32 }
+  /// `title` draws a per-file head with the path. `viewed` adds a Viewed
+  /// box to it; its toggle sends `change` with `toggle` for the node.
+  record diff-block { split: bool, hunks: list<diff-hunk>, title: option<string>, viewed: option<bool> }
   /// `load-more` shows a load-more row that sends the `load-more` event.
   record table-block { columns: list<string>, rows: list<list<string>>, selectable: bool, load-more: bool }
   /// A virtual list; its children are the rows.
   record list-block { selectable: bool, load-more: bool }
   /// `expandable` entries send `expand` when opened; the plugin then adds
   /// the children with `ui.update` or `ui.patch`.
-  record tree-entry { label: string, depth: u16, expandable: bool, expanded: bool }
+  /// A row click sends `select`. `checked` of `some` draws a check box
+  /// whose toggle sends `check`. `note` is a short trailing text.
+  record tree-entry {
+    label: string, depth: u16, expandable: bool, expanded: bool,
+    selected: bool, checked: option<bool>, note: option<string>,
+  }
+  /// `filter` is the placeholder of a host-side filter field; `some` shows it.
+  record tree-block { entries: list<tree-entry>, filter: option<string> }
+  /// `side-start` puts the side pane at the start instead of the end;
+  /// `resizable` lets the user drag the divider.
+  record split-block { side-start: bool, resizable: bool }
   record stat-block { label: string, value: string, note: option<string> }
   /// `value` in 0.0 to 1.0; `none` is indeterminate.
   record progress-block { value: option<f32>, label: option<string> }
@@ -86,12 +112,12 @@ interface view {
     /// Tab labels; child i is the body of tab i.
     tabs(list<string>),
     /// Main plus side: exactly two children.
-    split,
+    split(split-block),
     // Text.
     heading(string), text(list<span>), label(string), caption(string),
     code(code-block), diff(diff-block),
     // Data.
-    table(table-block), %list(list-block), tree(list<tree-entry>),
+    table(table-block), %list(list-block), tree(tree-block),
     stat(stat-block), progress(progress-block), badge(badge-block),
     chip(string), avatar(avatar-block), image(image-block), icon(icon-block),
     // Input.
@@ -104,7 +130,30 @@ interface view {
 
   /// `parent` is the index of the parent node; `none` only for node 0.
   record node { id: option<node-id>, parent: option<u32>, kind: node-kind }
-  record view-tree { nodes: list<node> }
+
+  /// A header action drawn right of the host Refresh button; a click sends
+  /// `click` with its id. An `icon-only` action still carries a label.
+  record header-action {
+    id: node-id, label: string, icon: option<string>, look: button-look,
+    disabled: bool, icon-only: bool,
+  }
+  /// An item in the header's More menu. A disabled item shows `note` under
+  /// its label and sends nothing.
+  record menu-item {
+    id: node-id, label: string, icon: option<string>, danger: bool,
+    disabled: bool, note: option<string>, separator-before: bool,
+  }
+  /// Chrome the host draws in the panel or window header. At most 6
+  /// `actions` and 12 `menu` items. `pop-out`, if set, makes the host Pop
+  /// out button send `click` with that id instead of popping out.
+  record header-spec {
+    badge: option<badge-block>,
+    subtitle: list<span>,
+    actions: list<header-action>,
+    menu: list<menu-item>,
+    pop-out: option<node-id>,
+  }
+  record view-tree { nodes: list<node>, header: option<header-spec> }
 
   variant field-value {
     text(string), toggle(bool), choice(string),
@@ -114,17 +163,21 @@ interface view {
   record submit-event { form: node-id, values: list<tuple<node-id, field-value>> }
   /// A row, list item, tab or tree entry by index.
   record index-event { node: node-id, index: u32 }
+  /// A tree entry's check box was toggled.
+  record check-event { node: node-id, index: u32, checked: bool }
 
   /// Events delivered to the `views` export.
   variant event {
     click(node-id),
     change(change-event),
     submit(submit-event),
-    /// A table row or list item was selected.
+    /// A table row, list item or tree entry was selected.
     select(index-event),
     tab(index-event),
     /// An `expandable` tree entry was opened.
     expand(index-event),
+    /// A tree entry's check box was toggled.
+    check(check-event),
     /// A `table` or `list` with `load-more` reached its end.
     load-more(node-id),
     /// A `ui.refresh-after` request came due.

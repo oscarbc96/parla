@@ -8,7 +8,7 @@ use crate::source::RichExt;
 use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
     DiffLineKind, IconBlock, Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, Tone,
-    TreeEntry, ViewTree,
+    TreeBlock, TreeEntry, ViewTree,
 };
 use domain::test_support::{FakeProvider, cid, cmid, conv, member, mid, ts, uid};
 use domain::{
@@ -1415,7 +1415,10 @@ impl TreeBuilder {
     }
 
     fn arc(self) -> Arc<ViewTree> {
-        Arc::new(ViewTree { nodes: self.nodes })
+        Arc::new(ViewTree {
+            nodes: self.nodes,
+            header: None,
+        })
     }
 }
 
@@ -1658,39 +1661,58 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
     t.id(
         files,
         "tree",
-        ViewNodeKind::Tree(vec![
-            TreeEntry {
-                label: "assets/themes".into(),
-                depth: 0,
-                expandable: true,
-                expanded: true,
-            },
-            TreeEntry {
-                label: "parla.json".into(),
-                depth: 1,
-                expandable: false,
-                expanded: false,
-            },
-            TreeEntry {
-                label: "crates/settings/src".into(),
-                depth: 0,
-                expandable: true,
-                expanded: false,
-            },
-            TreeEntry {
-                label: "docs/design".into(),
-                depth: 0,
-                expandable: true,
-                expanded: false,
-            },
-        ]),
+        ViewNodeKind::Tree(TreeBlock {
+            filter: None,
+            entries: vec![
+                TreeEntry {
+                    label: "assets/themes".into(),
+                    depth: 0,
+                    expandable: true,
+                    expanded: true,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+                TreeEntry {
+                    label: "parla.json".into(),
+                    depth: 1,
+                    expandable: false,
+                    expanded: false,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+                TreeEntry {
+                    label: "crates/settings/src".into(),
+                    depth: 0,
+                    expandable: true,
+                    expanded: false,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+                TreeEntry {
+                    label: "docs/design".into(),
+                    depth: 0,
+                    expandable: true,
+                    expanded: false,
+                    selected: false,
+                    checked: None,
+                    note: None,
+                },
+            ],
+        }),
     );
     t.add(
         files,
         ViewNodeKind::Diff(DiffBlock {
             split: false,
+            title: None,
+            viewed: None,
             hunks: vec![DiffHunk {
                 header: "@@ -3,8 +3,8 @@ \"themes\": [".into(),
+                notes: vec![],
+                hidden_before: 0,
                 lines: vec![
                     vdiff_line(DiffLineKind::Context, "    {"),
                     vdiff_line(DiffLineKind::Removed, "      \"name\": \"Paper\","),
@@ -1738,8 +1760,12 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
         files,
         ViewNodeKind::Diff(DiffBlock {
             split: false,
+            title: None,
+            viewed: None,
             hunks: vec![DiffHunk {
                 header: "@@ -76,1 +76,1 @@ crates/settings/src/model.rs".into(),
+                notes: vec![],
+                hidden_before: 0,
                 lines: vec![
                     vdiff_line(
                         DiffLineKind::Removed,

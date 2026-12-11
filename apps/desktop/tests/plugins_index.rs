@@ -38,7 +38,7 @@ fn manifest(version: &str) -> String {
         r#"id = "giphy"
 name = "GIPHY"
 version = "{version}"
-api = "0.1"
+api = "0.2"
 license = "MIT"
 authors = ["Parla"]
 activation = ["command:giphy::open"]
@@ -102,7 +102,7 @@ fn index(sequence: u64, package: &[u8], version: &str) -> Vec<u8> {
                 "file": format!("giphy-{version}.parlaclientplugin"),
                 "sha256": hex(&sha),
                 "size": package.len(),
-                "api": "0.1",
+                "api": "0.2",
                 "min_app": null,
                 "manifest": manifest(version),
             }],

@@ -79,6 +79,7 @@ fn tree() -> ViewTree {
             parent: None,
             kind: NodeKind::Heading("A pull request".into()),
         }],
+header: None,
     }
 }
 
@@ -261,7 +262,7 @@ async fn a_link_in_the_panel_opens_only_on_the_plugins_hosts(cx: &mut TestAppCon
     for (id, url) in refused {
         nodes.push(link(id, url));
     }
-    open_panel_with(ViewTree { nodes }, cx);
+    open_panel_with(ViewTree { nodes, header: None, }, cx);
     cx.run_until_parked();
 
     let click = |id: &str, cx: &mut VisualTestContext| {
@@ -335,6 +336,7 @@ fn heading(text: &str) -> ViewTree {
             parent: None,
             kind: NodeKind::Heading(text.into()),
         }],
+header: None,
     }
 }
 
@@ -550,7 +552,7 @@ async fn a_link_in_the_plugin_window_opens_only_on_the_plugins_hosts(cx: &mut Te
         link("good", GOOD),
         link("other", "https://example.org/northwind/parla"),
     ];
-    let id = open_panel_with(ViewTree { nodes }, cx);
+    let id = open_panel_with(ViewTree { nodes, header: None, }, cx);
     let button = cx.debug_bounds("plugin-panel-pop-out").unwrap();
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     cx.run_until_parked();

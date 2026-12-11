@@ -170,7 +170,7 @@ fn the_precompile_subcommand_compiles_a_component() {
     }
     assert!(
         exports.iter().any(|(name, kind)| {
-            *name == "parla:client-plugin/media-provider@0.1.0"
+            *name == "parla:client-plugin/media-provider@0.2.0"
                 && *kind == ComponentExternalKind::Instance
         }),
         "giphy: exports {exports:?}"
@@ -283,7 +283,7 @@ fn the_install_dialog_names_the_official_plugin_source() {
 
     let file = parla::plugins::consent::file_consent(
         "id = \"standup-notes\"\nname = \"Standup notes\"\nversion = \"0.3.1\"\n\
-         api = \"0.1\"\nlicense = \"MIT\"\nactivation = [\"command:standup_notes::open\"]\n\n\
+         api = \"0.2\"\nlicense = \"MIT\"\nactivation = [\"command:standup_notes::open\"]\n\n\
          [[commands]]\nid = \"open\"\ntitle = \"Open standup notes\"\n",
     )
     .expect("parses");

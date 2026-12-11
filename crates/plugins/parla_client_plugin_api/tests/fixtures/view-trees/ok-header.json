@@ -1,0 +1,42 @@
+{
+  "verdict": "ok",
+  "size": 85,
+  "header": {
+    "badge": {
+      "text": "Open",
+      "tone": "success"
+    },
+    "subtitle": [
+      {
+        "text": "#1 · "
+      },
+      {
+        "text": "main",
+        "code": true
+      }
+    ],
+    "actions": [
+      {
+        "id": "approve",
+        "label": "Approve",
+        "icon": "check",
+        "look": "primary"
+      }
+    ],
+    "menu": [
+      {
+        "id": "close",
+        "label": "Close",
+        "danger": true,
+        "note": "Not now"
+      }
+    ],
+    "pop-out": "pop"
+  },
+  "nodes": [
+    {
+      "parent": null,
+      "kind": "column"
+    }
+  ]
+}

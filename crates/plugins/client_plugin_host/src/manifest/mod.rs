@@ -1,6 +1,6 @@
 //! `plugin.toml`: parser and validator.
 //!
-//! [`parse`] reads the TOML, reports every unknown key (API 0.1 denies
+//! [`parse`] reads the TOML, reports every unknown key (API 0.2 denies
 //! them, so a typo never drops a capability silently), deserialises the
 //! rest and checks every rule, collecting all errors with their line and
 //! dotted key instead of stopping at the first.

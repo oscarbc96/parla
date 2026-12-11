@@ -101,7 +101,7 @@ fn default_manifest() -> Arc<Manifest> {
     static MANIFEST: OnceLock<Manifest> = OnceLock::new();
     let manifest = MANIFEST.get_or_init(|| {
         parse(
-            "id = \"plugin-host\"\nname = \"Plugin host\"\nversion = \"0.0.0\"\napi = \"0.1\"\n",
+            "id = \"plugin-host\"\nname = \"Plugin host\"\nversion = \"0.0.0\"\napi = \"0.2\"\n",
             ManifestSource::Package,
         )
         .expect("the host's own manifest is valid")

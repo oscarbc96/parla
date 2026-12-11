@@ -113,6 +113,61 @@ fn toggle(t: wit::ToggleInput) -> pv::ToggleInput {
     }
 }
 
+fn look(l: wit::ButtonLook) -> pv::ButtonLook {
+    match l {
+        wit::ButtonLook::Primary => pv::ButtonLook::Primary,
+        wit::ButtonLook::Default => pv::ButtonLook::Default,
+        wit::ButtonLook::Ghost => pv::ButtonLook::Ghost,
+        wit::ButtonLook::Danger => pv::ButtonLook::Danger,
+    }
+}
+
+fn span(s: wit::Span) -> pv::Span {
+    pv::Span {
+        text: s.text,
+        bold: s.bold,
+        italic: s.italic,
+        code: s.code,
+        link: s.link,
+    }
+}
+
+fn header_from_wit(h: wit::HeaderSpec) -> pv::HeaderSpec {
+    pv::HeaderSpec {
+        badge: h.badge.map(|b| pv::BadgeBlock {
+            text: b.text,
+            tone: tone(b.tone),
+        }),
+        subtitle: h.subtitle.into_iter().map(span).collect(),
+        actions: h
+            .actions
+            .into_iter()
+            .map(|a| pv::HeaderAction {
+                id: a.id,
+                label: a.label,
+                icon: a.icon,
+                look: look(a.look),
+                disabled: a.disabled,
+                icon_only: a.icon_only,
+            })
+            .collect(),
+        menu: h
+            .menu
+            .into_iter()
+            .map(|m| pv::MenuItem {
+                id: m.id,
+                label: m.label,
+                icon: m.icon,
+                danger: m.danger,
+                disabled: m.disabled,
+                note: m.note,
+                separator_before: m.separator_before,
+            })
+            .collect(),
+        pop_out: h.pop_out,
+    }
+}
+
 fn kind_from_wit(kind: wit::NodeKind) -> pv::NodeKind {
     use pv::NodeKind as K;
     use wit::NodeKind as W;
@@ -124,20 +179,12 @@ fn kind_from_wit(kind: wit::NodeKind) -> pv::NodeKind {
         W::Divider => K::Divider,
         W::Spacer => K::Spacer,
         W::Tabs(labels) => K::Tabs(labels),
-        W::Split => K::Split,
+        W::Split(s) => K::Split(pv::SplitBlock {
+            side_start: s.side_start,
+            resizable: s.resizable,
+        }),
         W::Heading(s) => K::Heading(s),
-        W::Text(spans) => K::Text(
-            spans
-                .into_iter()
-                .map(|s| pv::Span {
-                    text: s.text,
-                    bold: s.bold,
-                    italic: s.italic,
-                    code: s.code,
-                    link: s.link,
-                })
-                .collect(),
-        ),
+        W::Text(spans) => K::Text(spans.into_iter().map(span).collect()),
         W::Label(s) => K::Label(s),
         W::Caption(s) => K::Caption(s),
         W::Code(c) => K::Code(pv::CodeBlock {
@@ -148,11 +195,24 @@ fn kind_from_wit(kind: wit::NodeKind) -> pv::NodeKind {
         }),
         W::Diff(d) => K::Diff(pv::DiffBlock {
             split: d.split,
+            title: d.title,
+            viewed: d.viewed,
             hunks: d
                 .hunks
                 .into_iter()
                 .map(|h| pv::DiffHunk {
                     header: h.header,
+                    hidden_before: h.hidden_before,
+                    notes: h
+                        .notes
+                        .into_iter()
+                        .map(|n| pv::DiffNote {
+                            line: n.line,
+                            author: n.author,
+                            body: n.body,
+                            when: n.when,
+                        })
+                        .collect(),
                     lines: h
                         .lines
                         .into_iter()
@@ -178,17 +238,22 @@ fn kind_from_wit(kind: wit::NodeKind) -> pv::NodeKind {
             selectable: l.selectable,
             load_more: l.load_more,
         }),
-        W::Tree(entries) => K::Tree(
-            entries
+        W::Tree(t) => K::Tree(pv::TreeBlock {
+            filter: t.filter,
+            entries: t
+                .entries
                 .into_iter()
                 .map(|e| pv::TreeEntry {
                     label: e.label,
                     depth: e.depth,
                     expandable: e.expandable,
                     expanded: e.expanded,
+                    selected: e.selected,
+                    checked: e.checked,
+                    note: e.note,
                 })
                 .collect(),
-        ),
+        }),
         W::Stat(s) => K::Stat(pv::StatBlock {
             label: s.label,
             value: s.value,
@@ -226,12 +291,7 @@ fn kind_from_wit(kind: wit::NodeKind) -> pv::NodeKind {
         W::Segmented(s) => K::Segmented(select_input(s)),
         W::Button(b) => K::Button(pv::ButtonBlock {
             label: b.label,
-            look: match b.look {
-                wit::ButtonLook::Primary => pv::ButtonLook::Primary,
-                wit::ButtonLook::Default => pv::ButtonLook::Default,
-                wit::ButtonLook::Ghost => pv::ButtonLook::Ghost,
-                wit::ButtonLook::Danger => pv::ButtonLook::Danger,
-            },
+            look: look(b.look),
             disabled: b.disabled,
         }),
         W::Form => K::Form,
@@ -263,6 +323,7 @@ pub(crate) fn tree_from_wit(tree: wit::ViewTree) -> ViewTree {
                 kind: kind_from_wit(n.kind),
             })
             .collect(),
+        header: tree.header.map(header_from_wit),
     }
 }
 
@@ -309,6 +370,15 @@ pub(crate) fn event_to_wit(event: &ViewEvent) -> wit::Event {
         ViewEvent::Select { node, index } => wit::Event::Select(index_event(node, *index)),
         ViewEvent::Tab { node, index } => wit::Event::Tab(index_event(node, *index)),
         ViewEvent::Expand { node, index } => wit::Event::Expand(index_event(node, *index)),
+        ViewEvent::Check {
+            node,
+            index,
+            checked,
+        } => wit::Event::Check(wit::CheckEvent {
+            node: node.clone(),
+            index: *index,
+            checked: *checked,
+        }),
         ViewEvent::LoadMore(node) => wit::Event::LoadMore(node.clone()),
         ViewEvent::Refresh => wit::Event::Refresh,
         ViewEvent::Closed => wit::Event::Closed,
@@ -349,6 +419,7 @@ mod tests {
                     height: None,
                 }),
             }],
+            header: None,
         }
     }
 
@@ -395,6 +466,7 @@ mod tests {
                     url: url.map(str::to_owned),
                 }),
             }],
+            header: None,
         }
     }
 
@@ -461,5 +533,163 @@ mod tests {
             &submit.values[1],
             (_, wit::FieldValue::User(t)) if t.workspace == "w" && t.user == "u"
         ));
+    }
+
+    fn wit_node(id: Option<&str>, parent: Option<u32>, kind: wit::NodeKind) -> wit::Node {
+        wit::Node {
+            id: id.map(str::to_owned),
+            parent,
+            kind,
+        }
+    }
+
+    #[test]
+    fn tree_block_roundtrip() {
+        let tree = wit::ViewTree {
+            nodes: vec![wit_node(
+                Some("files"),
+                None,
+                wit::NodeKind::Tree(wit::TreeBlock {
+                    entries: vec![wit::TreeEntry {
+                        label: "main.rs".into(),
+                        depth: 1,
+                        expandable: false,
+                        expanded: false,
+                        selected: true,
+                        checked: Some(true),
+                        note: Some("+12 -3".into()),
+                    }],
+                    filter: Some("Filter".into()),
+                }),
+            )],
+            header: None,
+        };
+        let tree = tree_from_wit(tree);
+        let pv::NodeKind::Tree(block) = &tree.nodes[0].kind else {
+            panic!("not a tree");
+        };
+        assert_eq!(block.filter.as_deref(), Some("Filter"));
+        let e = &block.entries[0];
+        assert!(e.selected);
+        assert_eq!(e.checked, Some(true));
+        assert_eq!(e.note.as_deref(), Some("+12 -3"));
+        check_tree(&tree, &Grant::default()).unwrap();
+    }
+
+    #[test]
+    fn split_block_roundtrip() {
+        let tree = wit::ViewTree {
+            nodes: vec![
+                wit_node(
+                    Some("pane"),
+                    None,
+                    wit::NodeKind::Split(wit::SplitBlock {
+                        side_start: true,
+                        resizable: true,
+                    }),
+                ),
+                wit_node(None, Some(0), wit::NodeKind::Card),
+                wit_node(None, Some(0), wit::NodeKind::Card),
+            ],
+            header: None,
+        };
+        let tree = tree_from_wit(tree);
+        assert_eq!(
+            tree.nodes[0].kind,
+            pv::NodeKind::Split(pv::SplitBlock {
+                side_start: true,
+                resizable: true
+            })
+        );
+        check_tree(&tree, &Grant::default()).unwrap();
+    }
+
+    #[test]
+    fn diff_and_header_roundtrip() {
+        let tree = wit::ViewTree {
+            nodes: vec![wit_node(
+                Some("d"),
+                None,
+                wit::NodeKind::Diff(wit::DiffBlock {
+                    split: true,
+                    title: Some("a.rs".into()),
+                    viewed: Some(false),
+                    hunks: vec![wit::DiffHunk {
+                        header: "@@".into(),
+                        lines: vec![wit::DiffLine {
+                            kind: wit::DiffLineKind::Added,
+                            text: "x".into(),
+                        }],
+                        notes: vec![wit::DiffNote {
+                            line: 0,
+                            author: "ada".into(),
+                            body: "nit".into(),
+                            when: "1h".into(),
+                        }],
+                        hidden_before: 4,
+                    }],
+                }),
+            )],
+            header: Some(wit::HeaderSpec {
+                badge: Some(wit::BadgeBlock {
+                    text: "Open".into(),
+                    tone: wit::Tone::Success,
+                }),
+                subtitle: vec![wit::Span {
+                    text: "main".into(),
+                    bold: false,
+                    italic: false,
+                    code: true,
+                    link: None,
+                }],
+                actions: vec![wit::HeaderAction {
+                    id: "approve".into(),
+                    label: "Approve".into(),
+                    icon: Some("check".into()),
+                    look: wit::ButtonLook::Primary,
+                    disabled: false,
+                    icon_only: true,
+                }],
+                menu: vec![wit::MenuItem {
+                    id: "close".into(),
+                    label: "Close".into(),
+                    icon: None,
+                    danger: true,
+                    disabled: true,
+                    note: Some("Not now".into()),
+                    separator_before: true,
+                }],
+                pop_out: Some("pop".into()),
+            }),
+        };
+        let tree = tree_from_wit(tree);
+        let pv::NodeKind::Diff(d) = &tree.nodes[0].kind else {
+            panic!("not a diff");
+        };
+        assert_eq!(d.title.as_deref(), Some("a.rs"));
+        assert_eq!(d.viewed, Some(false));
+        assert_eq!(d.hunks[0].hidden_before, 4);
+        assert_eq!(d.hunks[0].notes[0].body, "nit");
+        let h = tree.header.as_ref().unwrap();
+        assert_eq!(h.badge.as_ref().unwrap().tone, pv::Tone::Success);
+        assert!(h.subtitle[0].code);
+        assert!(h.actions[0].icon_only);
+        assert_eq!(h.actions[0].look, pv::ButtonLook::Primary);
+        assert!(h.menu[0].danger && h.menu[0].disabled && h.menu[0].separator_before);
+        assert_eq!(h.pop_out.as_deref(), Some("pop"));
+        check_tree(&tree, &Grant::default()).unwrap();
+    }
+
+    #[test]
+    fn a_check_event_keeps_its_payload() {
+        let event = ViewEvent::Check {
+            node: "files".into(),
+            index: 3,
+            checked: true,
+        };
+        let wit::Event::Check(c) = event_to_wit(&event) else {
+            panic!("not a check");
+        };
+        assert_eq!((c.node.as_str(), c.index, c.checked), ("files", 3, true));
     }
 }

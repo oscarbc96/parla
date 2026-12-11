@@ -1,0 +1,42 @@
+{
+  "verdict": "limit",
+  "rule": 8,
+  "header": {
+    "actions": [
+      {
+        "id": "a0",
+        "label": "A0"
+      },
+      {
+        "id": "a1",
+        "label": "A1"
+      },
+      {
+        "id": "a2",
+        "label": "A2"
+      },
+      {
+        "id": "a3",
+        "label": "A3"
+      },
+      {
+        "id": "a4",
+        "label": "A4"
+      },
+      {
+        "id": "a5",
+        "label": "A5"
+      },
+      {
+        "id": "a6",
+        "label": "A6"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "parent": null,
+      "kind": "column"
+    }
+  ]
+}

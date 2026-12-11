@@ -5,8 +5,8 @@
 
 use parla_client_plugin_sdk::view::{
     self, Builder, ButtonLook, DiffBlock, DiffHunk, DiffLine, DiffLineKind, NodeKind, Tone,
-    TreeEntry, ViewTree, avatar, badge, button, callout, caption, column, divider, form, heading,
-    input, label, node, row, tabs, text,
+    TreeBlock, TreeEntry, ViewTree, avatar, badge, button, callout, caption, column, divider, form,
+    heading, input, label, node, row, tabs, text,
 };
 use serde_json::Value;
 
@@ -70,6 +70,8 @@ pub fn parse_diff(diff: &str) -> Vec<DiffFile> {
             file.hunks.push(DiffHunk {
                 header: line.to_string(),
                 lines: Vec::new(),
+                notes: Vec::new(),
+                hidden_before: 0,
             });
             in_hunk = true;
         } else if in_hunk {
@@ -145,6 +147,8 @@ fn diff_nodes(files: &[DiffFile], mut budget: Budget) -> Vec<Builder> {
                     hunks.push(DiffHunk {
                         header: hunk.header.clone(),
                         lines,
+                        notes: Vec::new(),
+                        hidden_before: 0,
                     });
                     break 'hunks;
                 }
@@ -154,11 +158,15 @@ fn diff_nodes(files: &[DiffFile], mut budget: Budget) -> Vec<Builder> {
             hunks.push(DiffHunk {
                 header: hunk.header.clone(),
                 lines,
+                notes: Vec::new(),
+                hidden_before: 0,
             });
         }
         out.push(node(NodeKind::Diff(DiffBlock {
             split: false,
             hunks,
+            title: None,
+            viewed: None,
         })));
         if cut {
             break;
@@ -226,6 +234,9 @@ fn file_tree(pr: &Value) -> Option<Builder> {
                 depth: 0,
                 expandable: false,
                 expanded: true,
+                selected: false,
+                checked: None,
+                note: None,
             });
             1
         };
@@ -234,10 +245,19 @@ fn file_tree(pr: &Value) -> Option<Builder> {
             depth,
             expandable: false,
             expanded: false,
+            selected: false,
+            checked: None,
+            note: None,
         }));
     }
     entries.truncate(MAX_TREE_ENTRIES);
-    (!entries.is_empty()).then(|| node(NodeKind::Tree(entries)).id("files"))
+    (!entries.is_empty()).then(|| {
+        node(NodeKind::Tree(TreeBlock {
+            entries,
+            filter: None,
+        }))
+        .id("files")
+    })
 }
 
 fn clip(text: &str, max: usize) -> String {

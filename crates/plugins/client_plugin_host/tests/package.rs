@@ -10,7 +10,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use sha2::{Digest, Sha256};
 
-const MANIFEST: &str = "id = \"hello-plugin\"\nname = \"Hello\"\nversion = \"0.1.0\"\napi = \"0.1\"\nlicense = \"MIT\"\n";
+const MANIFEST: &str = "id = \"hello-plugin\"\nname = \"Hello\"\nversion = \"0.1.0\"\napi = \"0.2\"\nlicense = \"MIT\"\n";
 const WASM: &[u8] = b"\0asm\x0d\0\x01\0";
 
 /// One archive entry: name bytes as written, type flag, data.
@@ -394,7 +394,7 @@ fn wasm_without_magic_is_rejected() {
 
 #[test]
 fn data_plugin_with_wasm_is_rejected() {
-    let toml = "id = \"some-themes\"\nname = \"T\"\nversion = \"1.0.0\"\napi = \"0.1\"\n[themes]\nfiles = [\"themes/t.json\"]\n";
+    let toml = "id = \"some-themes\"\nname = \"T\"\nversion = \"1.0.0\"\napi = \"0.2\"\n[themes]\nfiles = [\"themes/t.json\"]\n";
     let mut v = valid_entries();
     v[0] = file("plugin.toml", toml.as_bytes());
     v.push(file("themes/t.json", b"{}"));
@@ -407,7 +407,7 @@ fn data_plugin_with_wasm_is_rejected() {
 
 #[test]
 fn declared_theme_file_must_exist() {
-    let toml = "id = \"some-themes\"\nname = \"T\"\nversion = \"1.0.0\"\napi = \"0.1\"\n[themes]\nfiles = [\"themes/t.json\"]\n";
+    let toml = "id = \"some-themes\"\nname = \"T\"\nversion = \"1.0.0\"\napi = \"0.2\"\n[themes]\nfiles = [\"themes/t.json\"]\n";
     let v = vec![
         file("plugin.toml", toml.as_bytes()),
         file("icon.svg", b"<svg/>"),
@@ -695,7 +695,7 @@ fn pack_rejects_other_hidden_files() {
 
 #[test]
 fn theme_outside_themes_folder_is_rejected() {
-    let toml = "id = \"some-themes\"\nname = \"T\"\nversion = \"1.0.0\"\napi = \"0.1\"\n[themes]\nfiles = [\"assets/t.json\"]\n";
+    let toml = "id = \"some-themes\"\nname = \"T\"\nversion = \"1.0.0\"\napi = \"0.2\"\n[themes]\nfiles = [\"assets/t.json\"]\n";
     let v = vec![
         file("plugin.toml", toml.as_bytes()),
         file("icon.svg", b"<svg/>"),

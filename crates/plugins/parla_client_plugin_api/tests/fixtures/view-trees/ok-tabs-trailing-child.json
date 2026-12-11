@@ -1,0 +1,33 @@
+{
+  "verdict": "ok",
+  "size": 82,
+  "nodes": [
+    {
+      "parent": null,
+      "id": "t",
+      "kind": {
+        "tabs": [
+          "One",
+          "Two"
+        ]
+      }
+    },
+    {
+      "parent": 0,
+      "kind": "card"
+    },
+    {
+      "parent": 0,
+      "kind": "card"
+    },
+    {
+      "parent": 0,
+      "id": "x",
+      "kind": {
+        "button": {
+          "label": "Go"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "verdict": "invalid",
+  "rule": 3,
+  "header": {
+    "actions": [
+      {
+        "id": "a",
+        "label": "A"
+      }
+    ],
+    "menu": [
+      {
+        "id": "a",
+        "label": "A"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "parent": null,
+      "kind": "column"
+    }
+  ]
+}

@@ -42,7 +42,7 @@ fn assert_has(errs: &[ManifestError], kind: ErrorKind, key: &str) {
 
 /// A minimal valid code-plugin manifest with `extra` appended.
 fn minimal(id: &str, extra: &str) -> String {
-    format!("id = \"{id}\"\nname = \"X\"\nversion = \"0.1.0\"\napi = \"0.1\"\n{extra}")
+    format!("id = \"{id}\"\nname = \"X\"\nversion = \"0.1.0\"\napi = \"0.2\"\n{extra}")
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn full_example_parses() {
     assert_eq!(m.namespace, "reminders");
     assert_eq!(m.name, LocalisedText::Literal("Reminders panel".into()));
     assert_eq!(m.version.to_string(), "0.1.0");
-    assert_eq!(m.api, (0, 1));
+    assert_eq!(m.api, (0, 2));
     assert_eq!(
         m.description,
         Some(LocalisedText::Literal(
@@ -378,7 +378,7 @@ fn newer_minor_api_is_rejected() {
         let src = format!("id = \"api-bad\"\nname = \"X\"\nversion = \"0.1.0\"\napi = \"{bad}\"\n");
         assert_has(&errors(&src), ErrorKind::InvalidApi, "api");
     }
-    let src = "id = \"ver-bad\"\nname = \"X\"\nversion = \"one\"\napi = \"0.1\"\n";
+    let src = "id = \"ver-bad\"\nname = \"X\"\nversion = \"one\"\napi = \"0.2\"\n";
     assert_has(&errors(src), ErrorKind::InvalidVersion, "version");
 }
 
@@ -506,7 +506,7 @@ fn errors_are_collected_with_lines() {
     let errs = errors(&minimal("type-bad", "authors = \"Ada\"\n"));
     assert_eq!(errs[0].kind, ErrorKind::Type);
     assert_eq!(errs[0].line, Some(5));
-    let errs = errors("id = \"no-name\"\nversion = \"0.1.0\"\napi = \"0.1\"\n");
+    let errs = errors("id = \"no-name\"\nversion = \"0.1.0\"\napi = \"0.2\"\n");
     assert_eq!(errs[0].kind, ErrorKind::Type);
 }
 
@@ -627,7 +627,7 @@ fn numeric_and_local_hosts_are_rejected() {
 fn counts_and_lengths_are_capped() {
     let long = "x".repeat(limits::MAX_NAME_CHARS + 1);
     let errs = errors(&format!(
-        "id = \"long-name\"\nname = {long:?}\nversion = \"0.1.0\"\napi = \"0.1\"\n"
+        "id = \"long-name\"\nname = {long:?}\nversion = \"0.1.0\"\napi = \"0.2\"\n"
     ));
     assert_has(&errs, ErrorKind::TooLong, "name");
 

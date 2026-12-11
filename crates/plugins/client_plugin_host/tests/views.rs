@@ -48,7 +48,7 @@ fn manifest(caps: Caps) -> Arc<Manifest> {
         r#"id = "views-test"
 name = "Views"
 version = "0.1.0"
-api = "0.1"
+api = "0.2"
 
 [capabilities]
 network = ["img.example.test"]
@@ -169,6 +169,7 @@ fn small_tree(title: &str) -> ViewTree {
             node(None, Some(0), plain(title)),
             go_button(Some(0), "Go"),
         ],
+        header: None,
     }
 }
 
@@ -196,6 +197,7 @@ fn render_returns_the_validated_tree() {
                     node(None, Some(0), NodeKind::Caption("view-1 in C1".to_owned())),
                     go_button(Some(0), "Go"),
                 ],
+                header: None,
             }
         );
         // The guest asked for 5 s.
@@ -741,6 +743,7 @@ fn update_patch_and_refresh_work_on_an_owned_view() {
                     node: "go".to_owned(),
                     tree: ViewTree {
                         nodes: vec![go_button(None, "Gone")],
+                        header: None,
                     },
                 },
                 // The guest asked for 1 s.
