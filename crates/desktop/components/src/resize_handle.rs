@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Context, Div, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
+    App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, prelude::FluentBuilder as _,
 };
