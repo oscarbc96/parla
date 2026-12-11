@@ -1350,8 +1350,9 @@ impl PluginManager {
     }
 
     /// Whether this build has an index key but holds no index (offline with
-    /// nothing cached, or every copy refused).
-    fn index_expected_but_missing(&self) -> bool {
+    /// nothing cached, or every copy refused): the plugin browser then
+    /// fetches it once when it opens.
+    pub fn index_expected_but_missing(&self) -> bool {
         let config = &self.state.config;
         config.local_packages.is_none()
             && !config.index_keys.is_empty()

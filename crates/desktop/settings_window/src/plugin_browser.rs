@@ -18,7 +18,9 @@ use gpui::{Context, Entity, Focusable as _, Subscription, Window, div, prelude::
 use themes::{ActiveTheme as _, metrics};
 
 use super::SettingsView;
-use super::gif_page::{GithubExecState, InstallCard, PinnedCatalogPackaged};
+use super::gif_page::{
+    GithubExecState, InstallCard, InstallState, PinnedCatalogPackaged, install_button,
+};
 use crate::plugins::PluginManager;
 use crate::plugins::browser::{
     self, Action, Chip, Listing, Tab, category_counts, shown, tab_count,
@@ -38,6 +40,9 @@ pub(super) struct BrowserUi {
     search: Option<Entity<TextInput>>,
     /// Why the last Install or Update failed, in the active language.
     pub(super) error: Option<String>,
+    /// The plugin index is being fetched (it was missing when the browser
+    /// opened): the cards wait behind a spinner.
+    index_loading: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -194,9 +199,54 @@ impl SettingsView {
         self
     }
 
+    /// Marks official plugin `id` as installing, so its Install button spins
+    /// and the others wait (the visual tests draw this frame).
+    pub fn with_installing_plugin(mut self, id: &str) -> Self {
+        self.install_busy = Some(super::gif_page::InstallBusy::Plugin(id.to_owned()));
+        self
+    }
+
     pub(super) fn open_plugin_browser(&mut self, cx: &mut Context<Self>) {
         self.plugin_browser = Some(BrowserUi::default());
+        self.fetch_missing_index(cx);
         cx.notify();
+    }
+
+    /// Fetches the plugin index once when the browser opens without one
+    /// (offline at launch with nothing cached), so the cards list what the
+    /// catalog offers. One task, no retry: it ends the spinner whether or not
+    /// an index came.
+    fn fetch_missing_index(&mut self, cx: &mut Context<Self>) {
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            return;
+        };
+        if !manager.index_expected_but_missing() {
+            return;
+        }
+        if let Some(ui) = self.plugin_browser.as_mut() {
+            ui.index_loading = true;
+        }
+        let handle = crate::runtime::handle(cx);
+        cx.spawn(async move |this, cx| {
+            let future = {
+                let manager = manager.clone();
+                async move { manager.refresh_index().await }
+            };
+            match handle {
+                Some(handle) => {
+                    handle.spawn(future).await.ok();
+                }
+                None => future.await,
+            }
+            this.update(cx, |v, cx| {
+                if let Some(ui) = v.plugin_browser.as_mut() {
+                    ui.index_loading = false;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn close_plugin_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -257,10 +307,10 @@ impl SettingsView {
         let danger = cx.theme().status().error;
         let subtle = tokens.text_subtle;
         let search = self.browser_search(l, cx);
-        let (tab, category, error) = self
+        let (tab, category, error, index_loading) = self
             .plugin_browser
             .as_ref()
-            .map(|b| (b.tab, b.category, b.error.clone()))
+            .map(|b| (b.tab, b.category, b.error.clone(), b.index_loading))
             .unwrap_or_default();
         let error = error.or_else(|| self.plugin_file_error());
         let query = search.read(cx).text().to_string();
@@ -438,30 +488,62 @@ impl SettingsView {
             )
             .child(div().flex_1().min_w_0().child(search));
         // The Plugins page's own Install from file flow (an unverified file).
-        let from_file = self.wire(
-            button_frame(
-                "plugin-browser-install-file",
-                ButtonKind::Secondary,
-                true,
-                &colors,
+        let file_state = self.file_install_state();
+        // Same size as before: only the folder glyph turns into the spinner.
+        let file_glyph: gpui::AnyElement = if file_state == InstallState::Busy {
+            components::Spinner::new(
+                "plugin-browser-install-file-spinner",
+                t!(l, "plugin-install-working").into_owned(),
+                metrics::ICON_SIZE_BASE,
             )
-            .debug_selector(|| "plugin-browser-install-file".into())
-            .flex_none()
-            .gap(metrics::SPACE_3)
-            .text_size(metrics::FONT_SIZE_SM)
-            .child(
-                Icon::new(IconName::Folder)
-                    .size(metrics::ICON_SIZE_BASE)
-                    .color(colors.text),
-            )
-            .child(t!(l, "settings-plugins-install-file").into_owned()),
-            cx,
-            |v, window, cx| v.pick_plugin_file(window, cx),
-        );
+            .color(colors.text)
+            .into_any_element()
+        } else {
+            Icon::new(IconName::Folder)
+                .size(metrics::ICON_SIZE_BASE)
+                .color(colors.text)
+                .into_any_element()
+        };
+        let from_file = button_frame(
+            "plugin-browser-install-file",
+            ButtonKind::Secondary,
+            file_state == InstallState::Idle,
+            &colors,
+        )
+        .debug_selector(|| "plugin-browser-install-file".into())
+        .flex_none()
+        .gap(metrics::SPACE_3)
+        .text_size(metrics::FONT_SIZE_SM)
+        .child(file_glyph)
+        .child(t!(l, "settings-plugins-install-file").into_owned());
+        let from_file = if file_state == InstallState::Idle {
+            self.wire(from_file, cx, |v, window, cx| {
+                v.pick_plugin_file(window, cx)
+            })
+        } else {
+            from_file
+        };
 
         // The cards: two to a row at the default size, three when wide.
         let list = shown(&all, tab, category, &query);
-        let body: gpui::AnyElement = if list.is_empty() {
+        let body: gpui::AnyElement = if index_loading {
+            div()
+                .debug_selector(|| "plugin-browser-index-loading".into())
+                .flex()
+                .items_center()
+                .justify_center()
+                .size_full()
+                .py(metrics::SPACE_9)
+                .child(
+                    components::Spinner::new(
+                        "plugin-browser-index-spinner",
+                        t!(l, "plugin-browser-loading").into_owned(),
+                        metrics::ICON_SIZE_XL,
+                    )
+                    .color(colors.text_muted),
+                )
+                .into_any_element()
+        } else if list.is_empty() {
             let (title, hint) = if !query.trim().is_empty() || category.is_some() {
                 (
                     t!(l, "plugin-browser-empty-title"),
@@ -562,19 +644,25 @@ impl SettingsView {
                     }
                     None => t!(l, "plugin-browser-install").into_owned(),
                 };
-                self.wire(
-                    compact(button(
-                        format!("plugin-browser-{id}-install"),
-                        label,
-                        ButtonKind::Primary,
-                        true,
-                        &colors,
-                    ))
-                    .debug_selector(move || format!("plugin-browser-{id}-install")),
-                    cx,
-                    move |v, window, cx| v.browser_install(id, window, cx),
-                )
-                .into_any_element()
+                let state = self.install_state(id);
+                let button = install_button(
+                    format!("plugin-browser-{id}-install"),
+                    label,
+                    ButtonKind::Primary,
+                    true,
+                    state,
+                    "",
+                    l,
+                    &colors,
+                );
+                if state == InstallState::Idle {
+                    self.wire(button, cx, move |v, window, cx| {
+                        v.browser_install(id, window, cx)
+                    })
+                    .into_any_element()
+                } else {
+                    button.into_any_element()
+                }
             }
             Action::MissingProgram => {
                 let label = match listing.update_to() {

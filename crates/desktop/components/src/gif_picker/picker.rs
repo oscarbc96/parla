@@ -12,6 +12,7 @@ use settings::GifAutoplay;
 use themes::{ActiveTheme, metrics};
 
 use crate::media::MediaImage;
+use crate::spinner::Spinner;
 use crate::text_input::{TextInput, TextInputEvent};
 
 use super::{GifError, GifItem, GifPage, GifSources, GifTab, GifTabState};
@@ -713,9 +714,12 @@ impl GifPicker {
     }
 
     fn render_loading(&self, cx: &App) -> impl IntoElement + use<> {
-        let fill = cx.theme().colors().element_selected;
+        let colors = *cx.theme().colors();
+        let fill = colors.element_selected;
+        let l = i18n::gpui::localizer(cx);
         let mut grid = div()
             .debug_selector(|| "gif-loading".into())
+            .relative()
             .flex()
             .flex_wrap()
             .content_start()
@@ -726,7 +730,23 @@ impl GifPicker {
             let (w, h) = tile_box(&placeholder_item(i));
             grid = grid.child(div().w(w).h(h).rounded(metrics::RADIUS_SM).bg(fill));
         }
-        grid
+        // The spinner sits over the placeholder tiles, centred.
+        grid.child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Spinner::new(
+                        "gif-spinner",
+                        t!(l, "plugin-view-loading").into_owned(),
+                        metrics::ICON_SIZE_XL,
+                    )
+                    .color(colors.text_muted),
+                ),
+        )
     }
 
     fn render_error(&self, error: &GifError, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -1128,6 +1148,25 @@ impl Render for GifPicker {
                                 this.selected = i;
                                 this.pick(GifPickMode::Send, cx);
                             })),
+                    );
+                }
+                // The next page is in flight: a small spinner row ends the grid.
+                if self.request.is_some() {
+                    grid = grid.child(
+                        div()
+                            .debug_selector(|| "gif-loading-more".into())
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .py(metrics::SPACE_3)
+                            .child(
+                                Spinner::new(
+                                    "gif-more-spinner",
+                                    t!(l, "plugin-view-loading").into_owned(),
+                                    metrics::ICON_SIZE_MD,
+                                )
+                                .color(colors.text_muted),
+                            ),
                     );
                 }
                 grid.into_any_element()

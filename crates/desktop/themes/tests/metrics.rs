@@ -471,6 +471,8 @@ fn durations_match_tokens() {
         ("base", DURATION_BASE),
         ("slow", DURATION_SLOW),
         ("feedback", DURATION_FEEDBACK),
+        ("spinner-delay", DURATION_SPINNER_DELAY),
+        ("spinner-turn", DURATION_SPINNER_TURN),
     ];
     let path = ["motion", "duration"];
     let have: BTreeSet<String> = table.iter().map(|(k, _)| k.to_string()).collect();

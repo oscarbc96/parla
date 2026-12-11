@@ -6,7 +6,8 @@
 
 use gpui::{
     App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement,
-    LayoutId, Pixels, RenderOnce, SharedString, Style, TransformationMatrix, Window, size,
+    LayoutId, Pixels, Radians, RenderOnce, ScaledPixels, SharedString, Style, TransformationMatrix,
+    Window, size,
 };
 use themes::{ActiveTheme, metrics};
 
@@ -99,6 +100,7 @@ icons! {
     Link => "link",
     List => "list",
     ListOrdered => "list-ordered",
+    Loader => "loader",
     Lock => "lock",
     Logout => "logout",
     Maximize => "maximize",
@@ -158,6 +160,7 @@ pub struct Icon {
     name: IconName,
     size: Pixels,
     color: Option<Hsla>,
+    turn: Radians,
 }
 
 impl Icon {
@@ -167,12 +170,20 @@ impl Icon {
             name,
             size: metrics::ICON_SIZE_MD,
             color: None,
+            turn: Radians(0.0),
         }
     }
 
     /// Draws the icon at `size`; pass one of `themes::metrics::ICON_SIZE_*`.
     pub fn size(mut self, size: Pixels) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Draws the icon turned clockwise by `angle` about its centre (the
+    /// layout box does not move); the loading spinner's glyph.
+    pub fn rotate(mut self, angle: Radians) -> Self {
+        self.turn = angle;
         self
     }
 
@@ -189,6 +200,7 @@ impl RenderOnce for Icon {
             name: self.name,
             size: self.size,
             color: self.color.unwrap_or(cx.theme().colors().text_muted),
+            turn: self.turn,
         }
     }
 }
@@ -200,6 +212,7 @@ struct IconElement {
     name: IconName,
     size: Pixels,
     color: Hsla,
+    turn: Radians,
 }
 
 impl Element for IconElement {
@@ -251,12 +264,25 @@ impl Element for IconElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let transformation = if self.turn.0 == 0.0 {
+            TransformationMatrix::unit()
+        } else {
+            // About the centre: move it to the origin, turn, move it back.
+            let centre = bounds.center().scale(window.scale_factor());
+            TransformationMatrix::unit()
+                .translate(centre)
+                .rotate(self.turn)
+                .translate(gpui::point(
+                    ScaledPixels(-centre.x.0),
+                    ScaledPixels(-centre.y.0),
+                ))
+        };
         window
             .paint_svg(
                 bounds,
                 SharedString::new_static(self.name.atlas_key()),
                 Some(self.name.svg()),
-                TransformationMatrix::unit(),
+                transformation,
                 self.color,
                 cx,
             )

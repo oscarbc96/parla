@@ -12,6 +12,12 @@ quan hi ha almenys un proveïdor de GIF activat.
 - Escriu `/gif` i una cerca, per exemple `/gif gats`. L'ordre no surt mai del
   teu equip: obre el selector amb el quadre de cerca ja omplert.
 
+Mentre es carreguen els resultats, en obrir-lo per primera vegada, després d'una
+cerca i quan arribes al final de la quadrícula per demanar la pàgina següent,
+s'hi mostra un petit indicador de càrrega. Apareix al cap d'un instant, així que
+uns resultats ràpids mai no el mostren, i es queda quiet si el teu sistema
+demana reduir el moviment.
+
 ## Instal·lar un proveïdor
 
 GIPHY i KLIPY són complements oficials, però no formen part de Parla:
@@ -29,6 +35,13 @@ Des de **Paràmetres, Connectors**, **Instal·la** obre primer el diàleg
 d'instal·lació amb tots els permisos que demana el complement i el seu
 `plugin.toml`; no s'instal·la res fins que hi prems **Instal·la**, i
 **Cancel·la** esborra la baixada.
+
+Mentre Parla busca i baixa el complement, abans que s'obri el diàleg, i mentre
+l'instal·la després d'acceptar, el botó **Instal·la** o **Actualitza** del
+complement mostra un petit indicador de càrrega i tots els botons d'instal·lar
+esperen. L'explorador de complements també en mostra un mentre carrega l'índex
+de complements. Cadascun apareix passat un moment, de manera que un de ràpid mai
+no parpella, i es queda quiet si el teu sistema demana reduir el moviment.
 
 Per treure un proveïdor, tria **Desinstal·la** a **Paràmetres, Connectors**. Això
 esborra els fitxers del complement, els seus ajustos desats i la seva clau

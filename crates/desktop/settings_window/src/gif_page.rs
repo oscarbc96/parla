@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use client_plugin_host::manifest::{ArgPattern, Manifest, SettingKind, SettingSpec, SettingValue};
-use components::controls::{ButtonKind, button, compact};
+use components::controls::{ButtonKind, button, button_frame, compact};
 use components::settings_controls::{
     segment, segmented, settings_row, stepper, stepper_button, switch, tag,
 };
@@ -51,6 +51,117 @@ pub enum InstallCard {
     Browser,
     /// "Install from file…" in the page header (an unverified package).
     File,
+}
+
+/// What an install in flight is working on (the card's Install or Update
+/// button shows a spinner and every install button waits).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum InstallBusy {
+    /// Fetching, staging or committing official plugin `id`.
+    Plugin(String),
+    /// Staging or committing a package picked from a file.
+    File,
+}
+
+/// How an install control stands while an install may be in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InstallState {
+    /// Nothing is installing: the control works.
+    Idle,
+    /// This control's own install is in flight: it spins.
+    Busy,
+    /// Another install is in flight: the control waits.
+    Blocked,
+}
+
+/// An Install or Update button: `key` is its element id and debug selector,
+/// which becomes `<key>-busy` while its install runs and `<key>-disabled`
+/// while another one does (`idle_suffix` otherwise). Busy keeps the label
+/// and its accessible name and adds the spinner before it; busy and blocked
+/// buttons are disabled (no click, no tab stop). The caller wires the click
+/// only when the state is [`InstallState::Idle`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn install_button(
+    key: String,
+    label: String,
+    kind: ButtonKind,
+    enabled: bool,
+    state: InstallState,
+    idle_suffix: &str,
+    l: &i18n::Localizer,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
+    let selector = match state {
+        InstallState::Idle => format!("{key}{idle_suffix}"),
+        InstallState::Busy => format!("{key}-busy"),
+        InstallState::Blocked => format!("{key}-disabled"),
+    };
+    let ink = match kind {
+        ButtonKind::Primary => colors.text_on_accent,
+        ButtonKind::Secondary => colors.text,
+    };
+    let spinner = (state == InstallState::Busy).then(|| {
+        components::Spinner::new(
+            format!("{key}-spinner"),
+            t!(l, "plugin-install-working").into_owned(),
+            metrics::ICON_SIZE_SM,
+        )
+        .color(ink)
+    });
+    compact(button_frame(
+        key,
+        kind,
+        enabled && state == InstallState::Idle,
+        colors,
+    ))
+    .aria_label(label.clone())
+    .debug_selector(move || selector.clone())
+    .gap(metrics::SPACE_3)
+    .children(spinner)
+    .child(label)
+}
+
+/// An Install from file button: `small_button_with_icon`, with the spinner in
+/// the icon's place while the file installs, disabled while any install runs.
+pub(super) fn file_install_button(
+    key: &'static str,
+    icon: components::icon::IconName,
+    kind: ButtonKind,
+    state: InstallState,
+    l: &i18n::Localizer,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
+    let label = t!(l, "settings-plugins-install-file").into_owned();
+    let ink = match kind {
+        ButtonKind::Primary => colors.text_on_accent,
+        ButtonKind::Secondary => colors.text,
+    };
+    let glyph: gpui::AnyElement = if state == InstallState::Busy {
+        components::Spinner::new(
+            format!("{key}-spinner"),
+            t!(l, "plugin-install-working").into_owned(),
+            metrics::ICON_SIZE_SM,
+        )
+        .color(ink)
+        .into_any_element()
+    } else {
+        components::icon::Icon::new(icon)
+            .size(metrics::ICON_SIZE_SM)
+            .color(ink)
+            .into_any_element()
+    };
+    button_frame(key, kind, state == InstallState::Idle, colors)
+        .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+        .px(metrics::SPACE_5)
+        .py_0()
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::FONT_SIZE_XS)
+        .gap(metrics::SPACE_4)
+        .aria_label(label.clone())
+        .child(glyph)
+        .child(label)
+        .flex_none()
+        .debug_selector(move || key.into())
 }
 
 /// The open install consent dialog and the plugin it answers for.
@@ -760,19 +871,25 @@ impl SettingsView {
             } else {
                 let id = install_id.clone();
                 let selector = id.clone();
-                self.wire(
-                    compact(button(
-                        format!("settings-gif-{install_id}-install"),
-                        t!(l, "settings-gif-install").into_owned(),
-                        ButtonKind::Primary,
-                        true,
-                        &colors,
-                    ))
-                    .debug_selector(move || format!("settings-gif-{selector}-install")),
-                    cx,
-                    move |v, window, cx| v.install_gif(&id, window, cx),
-                )
-                .into_any_element()
+                let state = self.install_state(&id);
+                let button = install_button(
+                    format!("settings-gif-{selector}-install"),
+                    t!(l, "settings-gif-install").into_owned(),
+                    ButtonKind::Primary,
+                    true,
+                    state,
+                    "",
+                    l,
+                    &colors,
+                );
+                if state == InstallState::Idle {
+                    self.wire(button, cx, move |v, window, cx| {
+                        v.install_gif(&id, window, cx)
+                    })
+                    .into_any_element()
+                } else {
+                    button.into_any_element()
+                }
             };
 
             let stopped = plugin_stop(&id, cx)
@@ -1083,34 +1200,44 @@ impl SettingsView {
             .map(|latest| {
                 let selector = format!("{prefix}-{id}-update");
                 let target = id.to_owned();
-                self.wire(
-                    div()
-                        .id(gpui::SharedString::from(selector.clone()))
-                        .debug_selector(move || selector.clone())
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .h(metrics::SPACE_7)
-                        .px(metrics::SPACE_3)
-                        .rounded(metrics::RADIUS_FULL)
-                        .bg(colors.accent_soft)
-                        .text_color(tokens.accent_soft_text)
-                        .text_size(metrics::FONT_SIZE_2XS)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                        .cursor_pointer()
-                        .tab_stop(true)
-                        .focusable()
-                        .role(gpui::Role::Button)
-                        .child(
-                            t!(l, "settings-gif-update", version = latest.to_string()).into_owned(),
-                        ),
-                    cx,
-                    move |v, window, cx| {
+                let state = self.install_state(id);
+                let spinner = (state == InstallState::Busy).then(|| {
+                    components::Spinner::new(
+                        format!("{selector}-spinner"),
+                        t!(l, "plugin-install-working").into_owned(),
+                        metrics::ICON_SIZE_SM,
+                    )
+                    .color(tokens.accent_soft_text)
+                });
+                let chip = div()
+                    .id(gpui::SharedString::from(selector.clone()))
+                    .debug_selector(move || selector.clone())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .h(metrics::SPACE_7)
+                    .px(metrics::SPACE_3)
+                    .rounded(metrics::RADIUS_FULL)
+                    .bg(colors.accent_soft)
+                    .text_color(tokens.accent_soft_text)
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .gap(metrics::SPACE_3)
+                    .role(gpui::Role::Button)
+                    .when(state == InstallState::Idle, |d| {
+                        d.cursor_pointer().tab_stop(true).focusable()
+                    })
+                    .children(spinner)
+                    .child(t!(l, "settings-gif-update", version = latest.to_string()).into_owned());
+                if state == InstallState::Idle {
+                    self.wire(chip, cx, move |v, window, cx| {
                         if cx.try_global::<PluginManager>().is_some() {
                             v.ask_install(target.clone(), card, window, cx);
                         }
-                    },
-                )
+                    })
+                } else {
+                    chip
+                }
             });
         (version, update)
     }
@@ -1372,19 +1499,20 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let colors = *cx.theme().colors();
-        self.wire(
-            components::controls::small_button_with_icon(
-                "settings-plugins-install-file",
-                components::icon::IconName::Upload,
-                t!(l, "settings-plugins-install-file").into_owned(),
-                components::controls::ButtonKind::Primary,
-                &colors,
-            )
-            .flex_none()
-            .debug_selector(|| "settings-plugins-install-file".into()),
-            cx,
-            |v, window, cx| v.pick_plugin_file(window, cx),
-        )
+        let state = self.file_install_state();
+        let button = file_install_button(
+            "settings-plugins-install-file",
+            components::icon::IconName::Upload,
+            ButtonKind::Primary,
+            state,
+            l,
+            &colors,
+        );
+        if state == InstallState::Idle {
+            self.wire(button, cx, |v, window, cx| v.pick_plugin_file(window, cx))
+        } else {
+            button
+        }
     }
 
     /// The "Installed from files" section: one card per local plugin with
@@ -1471,6 +1599,24 @@ impl SettingsView {
         self.gifs.as_ref().and_then(|u| u.file_error.clone())
     }
 
+    /// How the install controls of official plugin `id` stand now.
+    pub(super) fn install_state(&self, id: &str) -> InstallState {
+        match &self.install_busy {
+            None => InstallState::Idle,
+            Some(InstallBusy::Plugin(busy)) if busy == id => InstallState::Busy,
+            Some(_) => InstallState::Blocked,
+        }
+    }
+
+    /// How the Install from file controls stand now.
+    pub(super) fn file_install_state(&self) -> InstallState {
+        match &self.install_busy {
+            None => InstallState::Idle,
+            Some(InstallBusy::File) => InstallState::Busy,
+            Some(_) => InstallState::Blocked,
+        }
+    }
+
     /// Opens the file picker; the chosen package is staged (no checksum) and
     /// its install dialog shown. Nothing is installed until Install.
     pub(super) fn pick_plugin_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1481,7 +1627,7 @@ impl SettingsView {
             cx.notify();
             return;
         };
-        if self.plugin_install.is_some() {
+        if self.plugin_install.is_some() || self.install_busy.is_some() {
             return;
         }
         let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
@@ -1499,6 +1645,17 @@ impl SettingsView {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
+            let started = this.update(cx, |v, cx| {
+                if v.install_busy.is_some() {
+                    return false;
+                }
+                v.install_busy = Some(InstallBusy::File);
+                cx.notify();
+                true
+            });
+            if !matches!(started, Ok(true)) {
+                return;
+            }
             let future = {
                 let manager = manager.clone();
                 async move { manager.prepare_file_install(&path).await }
@@ -1511,17 +1668,20 @@ impl SettingsView {
                 None => future.await,
             };
             cx.update_window(window_handle, |_, window, cx| {
-                this.update(cx, |v, cx| match result {
-                    Ok(consent) => {
-                        v.gifs.get_or_insert_with(GifUi::new).file_error = None;
-                        let id = consent.summary.id.as_str().to_owned();
-                        v.show_install(id, InstallCard::File, &consent, window, cx);
-                    }
-                    Err(e) => {
-                        let l = i18n::gpui::localizer(cx);
-                        v.gifs.get_or_insert_with(GifUi::new).file_error =
-                            Some(file_error_text(&l, e));
-                        cx.notify();
+                this.update(cx, |v, cx| {
+                    v.install_busy = None;
+                    match result {
+                        Ok(consent) => {
+                            v.gifs.get_or_insert_with(GifUi::new).file_error = None;
+                            let id = consent.summary.id.as_str().to_owned();
+                            v.show_install(id, InstallCard::File, &consent, window, cx);
+                        }
+                        Err(e) => {
+                            let l = i18n::gpui::localizer(cx);
+                            v.gifs.get_or_insert_with(GifUi::new).file_error =
+                                Some(file_error_text(&l, e));
+                            cx.notify();
+                        }
                     }
                 })
                 .ok();
@@ -1844,20 +2004,27 @@ impl SettingsView {
             // The selector names the state as well as the control: a test can
             // check that Install is disabled before gh exists and enabled
             // after it does, without inspecting a rendered colour.
-            let state = if install_ready { "enabled" } else { "disabled" };
-            self.wire(
-                compact(button(
-                    "settings-plugin-github-install",
-                    t!(l, "settings-plugin-install").into_owned(),
-                    ButtonKind::Primary,
-                    install_ready,
-                    &colors,
-                ))
-                .debug_selector(move || format!("settings-plugin-github-install-{state}")),
-                cx,
-                |v, window, cx| v.install_github(window, cx),
-            )
-            .into_any_element()
+            let install_state = self.install_state(GH_PLUGIN);
+            let button = install_button(
+                "settings-plugin-github-install".to_owned(),
+                t!(l, "settings-plugin-install").into_owned(),
+                ButtonKind::Primary,
+                install_ready,
+                install_state,
+                if install_ready {
+                    "-enabled"
+                } else {
+                    "-disabled"
+                },
+                l,
+                &colors,
+            );
+            if install_state == InstallState::Idle && install_ready {
+                self.wire(button, cx, |v, window, cx| v.install_github(window, cx))
+                    .into_any_element()
+            } else {
+                button.into_any_element()
+            }
         };
 
         // The exec path is an ordinary setting. Show what is in the file (or
@@ -2605,9 +2772,11 @@ impl SettingsView {
         let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
             return;
         };
-        if self.plugin_install.is_some() {
+        if self.plugin_install.is_some() || self.install_busy.is_some() {
             return;
         }
+        self.install_busy = Some(InstallBusy::Plugin(id.clone()));
+        cx.notify();
         let handle = crate::runtime::handle(cx);
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -2624,11 +2793,14 @@ impl SettingsView {
                 None => future.await,
             };
             cx.update_window(window_handle, |_, window, cx| {
-                this.update(cx, |v, cx| match result {
-                    Ok(consent) => v.show_install(id, card, &consent, window, cx),
-                    Err(failure) => {
-                        v.install_failed(card, Some(&failure), cx);
-                        cx.notify();
+                this.update(cx, |v, cx| {
+                    v.install_busy = None;
+                    match result {
+                        Ok(consent) => v.show_install(id, card, &consent, window, cx),
+                        Err(failure) => {
+                            v.install_failed(card, Some(&failure), cx);
+                            cx.notify();
+                        }
                     }
                 })
                 .ok();
@@ -2691,6 +2863,13 @@ impl SettingsView {
             return;
         };
         let InstallPane { id, card, .. } = pane;
+        if accepted {
+            self.install_busy = Some(if card == InstallCard::File {
+                InstallBusy::File
+            } else {
+                InstallBusy::Plugin(id.clone())
+            });
+        }
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             // `Err(None)`: the card's generic message.
@@ -2709,6 +2888,7 @@ impl SettingsView {
                 None => future.await,
             };
             this.update(cx, |v, cx| {
+                v.install_busy = None;
                 if let (true, Err(failure)) = (accepted, &result) {
                     v.install_failed(card, failure.as_ref(), cx);
                 } else {

@@ -5,6 +5,7 @@
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
 };
 
 use gpui::{App, SharedString, Task};
@@ -27,6 +28,10 @@ pub struct FakeState {
     pub requests: Vec<FakeRequest>,
     /// Answers to `load`, in order; an empty queue answers an empty page.
     pub answers: VecDeque<Result<GifPage, GifError>>,
+    /// How long each queued answer waits on the executor clock before it
+    /// arrives, in step with `answers`; `None` (or an empty queue) answers at
+    /// once.
+    pub delays: VecDeque<Option<Duration>>,
     /// Calls to `set_up`: `(tab, key)`.
     pub setups: Vec<(String, String)>,
     /// The answer to the next `set_up`; `Ok` when unset.
@@ -57,7 +62,21 @@ impl FakeGifSource {
 
     /// Queues the answer to the next `load`.
     pub fn with_answer(self, answer: Result<GifPage, GifError>) -> Self {
-        self.state().answers.push_back(answer);
+        let mut state = self.state();
+        state.answers.push_back(answer);
+        state.delays.push_back(None);
+        drop(state);
+        self
+    }
+
+    /// Queues the answer to the next `load`, arriving `delay` later on the
+    /// executor clock: the load stays in flight until a test advances it (a
+    /// loading frame for a scenario).
+    pub fn with_delayed_answer(self, answer: Result<GifPage, GifError>, delay: Duration) -> Self {
+        let mut state = self.state();
+        state.answers.push_back(answer);
+        state.delays.push_back(Some(delay));
+        drop(state);
         self
     }
 
@@ -95,7 +114,7 @@ impl GifSource for FakeGifSource {
         tab: &str,
         query: Option<String>,
         cursor: Option<SharedString>,
-        _: &mut App,
+        cx: &mut App,
     ) -> Task<Result<GifPage, GifError>> {
         let mut state = self.state();
         state.requests.push(FakeRequest {
@@ -104,7 +123,16 @@ impl GifSource for FakeGifSource {
             cursor,
         });
         let answer = state.answers.pop_front().unwrap_or(Ok(GifPage::default()));
-        Task::ready(answer)
+        match state.delays.pop_front().flatten() {
+            None => Task::ready(answer),
+            Some(delay) => {
+                let executor = cx.background_executor().clone();
+                cx.background_executor().spawn(async move {
+                    executor.timer(delay).await;
+                    answer
+                })
+            }
+        }
     }
 
     fn set_up(&self, tab: &str, api_key: String, _: &mut App) -> Task<Result<(), GifError>> {

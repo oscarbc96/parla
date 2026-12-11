@@ -43,6 +43,10 @@ glob = "crates/desktop/components/src/{format_toolbar,slash_menu,send_later,date
 scenarios = ["composer_*", "emoji_picker_open", "emoji_picker_custom"]
 
 [[map]]
+glob = "crates/desktop/components/src/{spinner,icon}.rs"
+scenarios = ["plugin_link_preview_loading", "plugin_panel_loading", "gif_picker_loading"]
+
+[[map]]
 glob = "crates/desktop/components/src/{gif_picker,gif_picker/**.rs}"
 scenarios = ["gif_picker_*"]
 
@@ -52,7 +56,7 @@ scenarios = ["timeline_*", "plugin_link_previews", "reactions", "message_actions
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
-scenarios = ["plugin_link_previews", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error", "plugin_window"]
+scenarios = ["plugin_link_previews", "plugin_link_preview_loading", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error", "plugin_window"]
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
@@ -192,11 +196,11 @@ scenarios = ["settings_notifications*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/gif_page.rs"
-scenarios = ["settings_github_previewer*", "settings_plugin_browser"]
+scenarios = ["settings_github_previewer*", "settings_plugin_browser", "settings_plugin_installing"]
 
 [[map]]
 glob = "{crates/desktop/settings_window/src/plugin_browser,crates/desktop/plugin_runtime/src/browser}.rs"
-scenarios = ["settings_plugin_browser"]
+scenarios = ["settings_plugin_browser", "settings_plugin_installing"]
 
 [[map]]
 glob = "{crates/desktop/settings_window/src/keymap_page,crates/desktop/app_core/src/shortcuts}.rs"

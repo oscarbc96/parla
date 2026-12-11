@@ -1912,3 +1912,66 @@ fn an_icon_only_action_without_an_icon_shows_its_label(cx: &mut TestAppContext) 
         wide.size.width
     );
 }
+
+fn past_spinner_delay(vcx: &mut VisualTestContext) {
+    vcx.executor().advance_clock(
+        themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
+    );
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_panel_whose_first_view_is_fast_never_draws_the_spinner(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(40));
+    view.update(vcx, |p, cx| p.set_tree(card_tree(), cx));
+    vcx.run_until_parked();
+    past_spinner_delay(vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_none());
+}
+
+#[gpui::test]
+fn a_loading_preview_has_a_spinner_beside_the_skeleton_until_it_is_ready(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = timeline(
+        cx,
+        vec![("2000.000001", preview("view-1", LinkPreviewState::Loading))],
+    );
+    assert!(vcx.debug_bounds("link-preview-loading").is_some());
+    assert!(vcx.debug_bounds("pv-skeleton").is_some(), "the bars stay");
+    assert!(vcx.debug_bounds("spinner-glyph").is_none(), "not yet");
+    past_spinner_delay(vcx);
+    let glyph = vcx.debug_bounds("spinner-glyph").expect("spinner");
+    assert_eq!(glyph.size.width, themes::metrics::ICON_SIZE_SM);
+    src.update(vcx, |s, cx| {
+        s.previews[0].1.state = LinkPreviewState::Ready(card_tree());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("spinner-glyph").is_none());
+}
+
+#[gpui::test]
+fn a_preview_that_fails_fast_never_draws_the_spinner(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = timeline(
+        cx,
+        vec![("2000.000001", preview("view-1", LinkPreviewState::Loading))],
+    );
+    src.update(vcx, |s, cx| {
+        s.previews[0].1.state = LinkPreviewState::Failed("nope".into());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    past_spinner_delay(vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_none());
+    assert!(vcx.debug_bounds("link-preview-failed").is_some());
+}
+
+#[gpui::test]
+fn a_spinner_node_is_the_animated_spinner(cx: &mut TestAppContext) {
+    let (_h, _events, vcx) = host(cx, tree(vec![node(Some("busy"), None, NodeKind::Spinner)]));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("spinner").is_some());
+    past_spinner_delay(vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_some());
+}
