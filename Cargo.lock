@@ -10510,7 +10510,6 @@ name = "slack"
 version = "0.0.8"
 dependencies = [
  "chime_signal",
- "components",
  "domain",
  "futures",
  "i18n",
