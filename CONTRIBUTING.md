@@ -365,6 +365,26 @@ under `plugins/client/` are not released: a change there releases nothing. A plu
 has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
 version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
+### Docs freeze
+
+A release that starts a new line freezes its docs by itself: the `Docs freeze`
+workflow (`.github/workflows/docs-freeze.yml`, `scripts/docs-freeze.ts`) runs on
+a push to `main` that changes `.release-please-manifest.json` or
+`PROTOCOL_VERSION`, and opens one pull request per line with the snapshot under
+`site/content/versions/<section>/<id>/` and the `versions.json` entry. It never
+merges: review the snapshot and squash merge. A component starts a line when its
+version becomes a plain `X.Y.0`; patch releases and pre-releases freeze nothing.
+Sections: `.` is `desktop`, `apps/server` is `server`, `apps/ios` and
+`apps/android` are `mobile` (the line is the higher `X.Y` of the two apps),
+`plugins/client/*` are `plugins` (the line is the highest `X.Y` across all
+client plugins), and a `PROTOCOL_VERSION` bump freezes `protocol` at the new
+number. `apps/web` has no section of its own: its page belongs to Desktop, which
+follows the desktop line. The snapshot is taken from the Release PR merge
+commit, the one release-please tags. A line already listed is skipped; to redo
+one (a patch release changed its docs, or a run failed) start the workflow by
+hand with `workflow_dispatch` and the `section`, `id` and `ref` inputs, and
+`refresh` ticked to replace an existing snapshot.
+
 When a Release PR merges, `release.yml` tags the commit, creates a draft
 release. release-please runs with the private CI GitHub App's token, not
 `GITHUB_TOKEN` (which starts no workflow from a tag or release it creates), so

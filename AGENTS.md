@@ -23,7 +23,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Docs snapshots are frozen: edit `site/content/docs`, never
   the release snapshots written by `mise run site:docs-version -- <section>
   <id>` (under `site/content/versions/<section>/<id>/`, one version line per
-  docs section) or `versions.json`, except through that task.
+  docs section) or `versions.json`, except through that task. The `Docs
+  freeze` workflow runs it for every new release line (CONTRIBUTING.md
+  "Docs freeze"); a refresh is a manual `workflow_dispatch` of it.
 - Test first: write the failing test, see it fail, then make it pass.
 - Everything you run is a `mise` task; do not invent ad hoc commands.
 - Every change is documented in the same commit or PR. User-visible behaviour

@@ -8,10 +8,11 @@
  * wire version for `protocol`. Copies the section's folder from
  * `content/docs` (or, with `--ref`, from the docs of that git ref) into
  * `content/versions/<section>/<id>/`, replacing an existing snapshot of the
- * same line (how a patch release refreshes it), and inserts the id into that
- * section's list in `content/versions.json`, newest first. Run it after a
- * Release PR for a new or patched line of that component merges, for stable
- * releases only.
+ * same line, and inserts the id into that section's list in
+ * `content/versions.json`, newest first. The Docs freeze workflow
+ * (`scripts/docs-freeze.ts`) runs it for every new release line; a refresh
+ * of an existing line is a manual dispatch of that workflow (or this task
+ * by hand), for stable releases only.
  */
 import {
   cpSync,
