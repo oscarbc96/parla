@@ -3155,6 +3155,61 @@ fn thread_open() -> Scenario {
     s
 }
 
+/// A channel with two thread replies also sent to it: one whose root is in the
+/// window ("Replied to a thread: ...") and one whose root is not loaded.
+fn thread_broadcast_channel() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "Which database should the cache use?");
+    root.reply_count = 1;
+    root.latest_reply = Some(ts(&at(T0 + 60, 1)));
+    root.reply_users = Arc::from([uid("u3")]);
+    let mut loaded = from(
+        "C1",
+        &at(T0 + 60, 1),
+        "u3",
+        "SQLite, it is already a dependency.",
+    );
+    loaded.thread_root = Some(ts(&root_ts));
+    loaded.broadcast = true;
+    let mut unloaded = from(
+        "C1",
+        &at(T0 + 120, 1),
+        "u4",
+        "Release notes are drafted, please review.",
+    );
+    unloaded.thread_root = Some(ts(&at(T0 - 86_400, 1)));
+    unloaded.broadcast = true;
+    general("thread_broadcast_channel", vec![root, loaded, unloaded])
+}
+
+/// The thread panel with a reply that was also sent to the channel.
+fn thread_broadcast_panel() -> Scenario {
+    let root_ts = at(T0, 1);
+    let mut root = from("C1", &root_ts, "u2", "Which database should the cache use?");
+    root.reply_count = 2;
+    root.latest_reply = Some(ts(&at(T0 + 120, 1)));
+    root.reply_users = Arc::from([uid("u3"), uid("u4")]);
+    let mut r1 = from(
+        "C1",
+        &at(T0 + 60, 1),
+        "u3",
+        "SQLite, it is already a dependency.",
+    );
+    r1.thread_root = Some(ts(&root_ts));
+    r1.broadcast = true;
+    let mut r2 = from(
+        "C1",
+        &at(T0 + 120, 1),
+        "u4",
+        "Agreed, one file and no server.",
+    );
+    r2.thread_root = Some(ts(&root_ts));
+    let mut s = general("thread_broadcast_panel", vec![root, r1, r2]);
+    s.thread = Some(ts(&root_ts));
+    s.followed = Some(false);
+    s
+}
+
 /// The thread of `thread_open` as the pop-out window shows it.
 fn popout_thread() -> Scenario {
     let mut s = thread_open();
@@ -5647,6 +5702,8 @@ pub fn all() -> Vec<Scenario> {
         plugin_panel_error(),
         reactions(),
         thread_open(),
+        thread_broadcast_channel(),
+        thread_broadcast_panel(),
         popout_thread(),
         composer_join(),
         composer_typing(),

@@ -257,6 +257,18 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         &self.root
     }
 
+    /// "Also sent to #<conversation>" for the reply `id` when it was also sent
+    /// to the channel; `None` for the root and ordinary replies.
+    pub fn broadcast_label(&self, id: &MessageId, cx: &App) -> Option<String> {
+        let s = self.session.read(cx);
+        let t = s.thread(&self.root)?;
+        let m = t.replies.messages().iter().find(|m| &m.id == id)?;
+        if !m.broadcast {
+            return None;
+        }
+        broadcast_text(s, &self.root, cx.localizer())
+    }
+
     /// Brings `id` into view in the thread, when it is present.
     pub fn reveal(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.reveal = Some(id);
@@ -560,7 +572,26 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         }
         .render(&theme, l);
         let divider = divider_count.map(|n| replies_divider(n, &theme, l, !self.show_header));
-        let mut el = div().w_full().child(row);
+        // A reply also sent to the channel says so, on a tinted row.
+        let broadcast = (!is_root && m.broadcast)
+            .then(|| broadcast_text(s, &self.root, l))
+            .flatten();
+        let mut el = div()
+            .w_full()
+            .when(m.broadcast && !is_root, |d| {
+                d.bg(parla_tokens(&theme).bg_broadcast)
+            })
+            .children(broadcast.map(|text| {
+                div()
+                    .debug_selector(|| "thread-broadcast-label".into())
+                    .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
+                    .pr(inset)
+                    .pt(themes::metrics::SPACE_2)
+                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_color(theme.colors().text_muted)
+                    .child(text)
+            }))
+            .child(row);
         if !pills.is_empty() {
             // Under the body, at the rows' own inset.
             el = el.child(
@@ -620,6 +651,22 @@ fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: boo
         .child(t!(l, "thread-replies", count = count as i64).into_owned())
         .child(div().flex_1().h(gpui::px(1.0)).bg(theme.colors().border))
         .into_any_element()
+}
+
+/// "Also sent to #design-system": the label of a reply sent to the channel too.
+fn broadcast_text<S: TimelineSource>(
+    source: &S,
+    root: &MessageId,
+    l: &i18n::Localizer,
+) -> Option<String> {
+    let c = TimelineSource::conversation(source, &root.conversation)?;
+    let name = match c.kind {
+        domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+            format!("#{}", c.name)
+        }
+        _ => c.name.to_string(),
+    };
+    Some(t!(l, "thread-broadcast-label", name = name).into_owned())
 }
 
 /// The conversation a thread belongs to, as the header's subtitle:

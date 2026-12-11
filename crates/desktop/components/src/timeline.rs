@@ -1804,6 +1804,31 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         summary_for(m, authors, crate::now_secs(cx), l)
     }
 
+    /// The muted line above a thread reply that was also sent to the channel
+    /// ("Replied to a thread: <root snippet>"); `None` for any other message.
+    pub fn broadcast_context(&self, id: &MessageId, cx: &App) -> Option<String> {
+        let s = self.session.read(cx);
+        let m = s
+            .window(&self.conversation)?
+            .messages()
+            .iter()
+            .find(|m| &m.id == id)?;
+        broadcast_context_of(s, &self.conversation, m, cx.localizer()).map(|(_, label)| label)
+    }
+
+    /// Opens the thread of the broadcast reply `id` on its root.
+    pub fn open_broadcast_context(&mut self, id: &MessageId, cx: &mut Context<Self>) {
+        let root = {
+            let s = self.session.read(cx);
+            s.window(&self.conversation)
+                .and_then(|w| w.messages().iter().find(|m| &m.id == id))
+                .and_then(|m| broadcast_root(&self.conversation, m))
+        };
+        if let Some(root) = root {
+            self.open_thread(root, cx);
+        }
+    }
+
     /// Asks the host to open the thread panel for `root`.
     pub fn open_thread(&mut self, root: MessageId, cx: &mut Context<Self>) {
         if self.session.read(cx).capabilities().threads {
@@ -3143,6 +3168,35 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let editing = self.editing.as_ref() == Some(&m.id);
         let hover_ground =
             (!selected && !mention && !editing && hovered).then_some(colors.element_hover);
+        let broadcast_line = if session.capabilities().threads {
+            broadcast_context_of(session, &self.conversation, m, &l)
+        } else {
+            None
+        }
+        .map(|(root, label)| {
+            let label: SharedString = label.into();
+            let line = div()
+                .id(("timeline-broadcast", ix))
+                .debug_selector(|| "thread-broadcast-context".into())
+                .role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .min_w_0()
+                .truncate()
+                .cursor_pointer()
+                .pl(crate::message_row::body_indent())
+                .pr(themes::metrics::SPACE_7)
+                .pt(themes::metrics::SPACE_2)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(colors.text_muted)
+                .hover(|h| h.text_color(colors.text_accent))
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .child(label);
+            crate::controls::on_activate(line, cx, move |this, _, cx| {
+                this.open_thread(root.clone(), cx)
+            })
+        });
         let mut el = div()
             .id(("timeline-row", ix))
             // A message is an article in the list, named by its author and
@@ -3183,6 +3237,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .when_some(hover_ground, |d, c| d.bg(c))
             // The message being edited sits on the accent-soft ground.
             .when(editing, |d| d.bg(colors.accent_soft))
+            .children(broadcast_line)
             .child(row)
             .children(hover_bar)
             .children(enter_hint)
@@ -3602,6 +3657,42 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         col.child(el).into_any_element()
     }
+}
+
+/// The root of the thread a broadcast reply belongs to.
+fn broadcast_root(conversation: &ConversationId, m: &Message) -> Option<MessageId> {
+    if !m.broadcast {
+        return None;
+    }
+    Some(MessageId {
+        conversation: conversation.clone(),
+        ts: m.thread_root.clone()?,
+    })
+}
+
+/// The root a broadcast reply answers and its context line: "Replied to a
+/// thread: <root text>" (one line, cut), or without the text when the root is
+/// not in the loaded window.
+fn broadcast_context_of<S: TimelineSource>(
+    s: &S,
+    conversation: &ConversationId,
+    m: &Message,
+    l: &i18n::Localizer,
+) -> Option<(MessageId, String)> {
+    let root = broadcast_root(conversation, m)?;
+    let loaded = s
+        .window(conversation)
+        .and_then(|w| w.messages().iter().find(|r| r.id == root));
+    let snippet = loaded.map(|r| {
+        let none = domain::UserGroups::default();
+        let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
+        crate::message_row::preview_text(s.content().as_ref(), r, groups)
+    });
+    let label = match snippet.filter(|t| !t.is_empty()) {
+        Some(snippet) => t!(l, "timeline-broadcast-context", snippet = snippet).into_owned(),
+        None => t!(l, "timeline-broadcast-context-bare").into_owned(),
+    };
+    Some((root, label))
 }
 
 /// One icon button of the message hover bar: a tab stop with the focus ring,

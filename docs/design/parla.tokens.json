@@ -382,7 +382,7 @@
         "$type": "color",
         "app": { "$value": "{color.sand.50}" }, "surface": { "$value": "{color.sand.0}" }, "raised": { "$value": "{color.sand.0}" },
         "sunken": { "$value": "{color.sand.100}" }, "hover": { "$value": "{color.sand.100}" }, "active": { "$value": "{color.sand.200}" },
-        "selected": { "$value": "{color.ink.100}" }, "overlay": { "$value": "#1210276B" }
+        "selected": { "$value": "{color.ink.100}" }, "overlay": { "$value": "#1210276B" }, "broadcast": { "$value": "#211E4C0D", "$description": "Row of a thread reply also sent to the channel (the thread panel)." }
       },
       "border": { "$type": "color", "default": { "$value": "{color.sand.200}" }, "subtle": { "$value": "{color.sand.150}" }, "strong": { "$value": "{color.sand.300}" }, "control": { "$value": "#8A857C", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "{color.orange.600}" } },
       "text": {
@@ -426,7 +426,7 @@
         "$type": "color",
         "app": { "$value": "{color.slate.900}" }, "surface": { "$value": "{color.slate.850}" }, "raised": { "$value": "{color.slate.800}" },
         "sunken": { "$value": "{color.slate.950}" }, "hover": { "$value": "{color.slate.750}" }, "active": { "$value": "{color.slate.700}" },
-        "selected": { "$value": "#252447" }, "overlay": { "$value": "#00000099" }
+        "selected": { "$value": "#252447" }, "overlay": { "$value": "#00000099" }, "broadcast": { "$value": "#8F8CC414", "$description": "Row of a thread reply also sent to the channel (the thread panel)." }
       },
       "border": { "$type": "color", "default": { "$value": "{color.slate.700}" }, "subtle": { "$value": "#212128" }, "strong": { "$value": "{color.slate.600}" }, "control": { "$value": "#6B6B7B", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "{color.sand.0}" } },
       "text": {
@@ -466,7 +466,7 @@
     },
     "high-contrast-light": {
       "$description": "Parla High Contrast Light: black on white with a light sidebar and a near-black fill. Every text pair at least 7:1 (WCAG AAA), focus and cursor rings 4.5:1 and every border, badge and indicator 3:1 on every ground, sidebar and rail included. Replaces Parla Light when the OS asks for more contrast and the user has not chosen a theme. Shadows are the Parla Light ones: they are decoration only, borders carry every edge.",
-      "bg": { "$type": "color", "app": { "$value": "#FFFFFF" }, "surface": { "$value": "#FFFFFF" }, "raised": { "$value": "#FFFFFF" }, "sunken": { "$value": "#F2F2F2" }, "hover": { "$value": "#EBEBEB" }, "active": { "$value": "#E3E3E3" }, "selected": { "$value": "#E8E7F5" }, "overlay": { "$value": "#00000033" } },
+      "bg": { "$type": "color", "app": { "$value": "#FFFFFF" }, "surface": { "$value": "#FFFFFF" }, "raised": { "$value": "#FFFFFF" }, "sunken": { "$value": "#F2F2F2" }, "hover": { "$value": "#EBEBEB" }, "active": { "$value": "#E3E3E3" }, "selected": { "$value": "#E8E7F5" }, "overlay": { "$value": "#00000033" }, "broadcast": { "$value": "#F2F2F2", "$description": "Row of a thread reply also sent to the channel (the thread panel)." } },
       "border": { "$type": "color", "default": { "$value": "#595959" }, "subtle": { "$value": "#767676" }, "strong": { "$value": "#000000" }, "control": { "$value": "#000000", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "#B03B0D" } },
       "text": { "$type": "color", "default": { "$value": "#000000" }, "muted": { "$value": "#2B2926" }, "subtle": { "$value": "#3D3A36" }, "link": { "$value": "#2E2A66" }, "on-accent": { "$value": "#FFFFFF" }, "inverse": { "$value": "#FFFFFF" } },
       "accent": { "$type": "color", "default": { "$value": "#121027" }, "hover": { "$value": "#000000" }, "text": { "$value": "#FFFFFF" }, "soft": { "$value": "#E8E7F5" }, "soft-text": { "$value": "#211E4C" } },
@@ -489,7 +489,7 @@
     },
     "high-contrast-dark": {
       "$description": "Parla High Contrast Dark: white on black with a deep orange fill. Every text pair at least 7:1 (WCAG AAA), focus and cursor rings 4.5:1 and every border, badge and indicator 3:1 on every ground, sidebar and rail included. Replaces Parla Dark when the OS asks for more contrast and the user has not chosen a theme. Shadows are the Parla Dark ones: they are decoration only, borders carry every edge.",
-      "bg": { "$type": "color", "app": { "$value": "#000000" }, "surface": { "$value": "#000000" }, "raised": { "$value": "#0E0E11" }, "sunken": { "$value": "#0E0E11" }, "hover": { "$value": "#1E1E24" }, "active": { "$value": "#2A2A33" }, "selected": { "$value": "#2E2D5E" }, "overlay": { "$value": "#000000B3" } },
+      "bg": { "$type": "color", "app": { "$value": "#000000" }, "surface": { "$value": "#000000" }, "raised": { "$value": "#0E0E11" }, "sunken": { "$value": "#0E0E11" }, "hover": { "$value": "#1E1E24" }, "active": { "$value": "#2A2A33" }, "selected": { "$value": "#2E2D5E" }, "overlay": { "$value": "#000000B3" }, "broadcast": { "$value": "#14141A", "$description": "Row of a thread reply also sent to the channel (the thread panel)." } },
       "border": { "$type": "color", "default": { "$value": "#FFFFFF" }, "subtle": { "$value": "#A8A8B6" }, "strong": { "$value": "#D0D0DA" }, "control": { "$value": "#B4B4C2", "$description": "Text field and unticked check box border: 3:1 on app, surface and raised (WCAG 1.4.11)." }, "focus": { "$value": "#FFB800" } },
       "text": { "$type": "color", "default": { "$value": "#FFFFFF" }, "muted": { "$value": "#D0D0D0" }, "subtle": { "$value": "#C8C8D2" }, "link": { "$value": "#FFB08F" }, "on-accent": { "$value": "#FFFFFF" }, "inverse": { "$value": "#000000" } },
       "accent": { "$type": "color", "default": { "$value": "#9E3209" }, "hover": { "$value": "#8A2B07" }, "text": { "$value": "#FFFFFF" }, "soft": { "$value": "#3A1A0C" }, "soft-text": { "$value": "#FFB08F" } },

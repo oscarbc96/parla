@@ -136,6 +136,17 @@ fn new_src_with(caps: Capabilities, failed_reply: bool) -> Src {
 }
 
 fn new_src_full(caps: Capabilities, failed_reply: bool, notice_reply: bool) -> Src {
+    new_src_bc(caps, failed_reply, notice_reply, None)
+}
+
+/// `broadcast`: the first reply is also sent to the channel; `Some(true)` keeps
+/// the root in the channel window, `Some(false)` leaves it out (not loaded).
+fn new_src_bc(
+    caps: Capabilities,
+    failed_reply: bool,
+    notice_reply: bool,
+    broadcast: Option<bool>,
+) -> Src {
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.members.insert(uid("u2"), member("u2", "Bob"));
     state.members.insert(uid("u3"), member("u3", "Cy"));
@@ -143,12 +154,25 @@ fn new_src_full(caps: Capabilities, failed_reply: bool, notice_reply: bool) -> S
     root.reply_count = 2;
     root.reply_users = Arc::from(vec![uid("u2"), uid("u3")]);
     root.latest_reply = Some(domain::test_support::ts("1200.000001"));
+    let channel_msgs = match broadcast {
+        None => vec![root.clone()],
+        Some(root_loaded) => {
+            let mut b = msg("C1", "1100.000001", "first reply");
+            b.thread_root = Some(root.id.ts.clone());
+            b.broadcast = true;
+            if root_loaded {
+                vec![root.clone(), b]
+            } else {
+                vec![b]
+            }
+        }
+    };
     reduce(
         &mut state,
         Input::HistoryLoaded {
             conversation: cid("C1"),
             page: HistoryPage {
-                messages: vec![root.clone()],
+                messages: channel_msgs,
                 has_more: false,
                 thread_read: None,
             },
@@ -157,6 +181,7 @@ fn new_src_full(caps: Capabilities, failed_reply: bool, notice_reply: bool) -> S
     reduce(&mut state, Input::OpenThread(root_id()));
     let mut r1 = msg("C1", "1100.000001", "first reply");
     r1.thread_root = Some(root.id.ts.clone());
+    r1.broadcast = broadcast.is_some();
     if notice_reply {
         r1.author = None;
         r1.notice = true;
@@ -745,4 +770,91 @@ fn up_in_the_thread_composer_edits_the_last_own_reply(cx: &mut TestAppContext) {
     );
     assert!(src.read_with(vcx, |s, _| s.replies.is_empty()));
     assert!(vcx.debug_bounds("message-editing-chip").is_none());
+}
+
+fn broadcast_timeline(
+    cx: &mut TestAppContext,
+    root_loaded: bool,
+) -> (Entity<Src>, Entity<Timeline<Src>>, &mut VisualTestContext) {
+    init(cx);
+    let src = cx.new(|_| new_src_bc(threads_caps(), false, false, Some(root_loaded)));
+    let s2 = src.clone();
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| Timeline::new(s2, cid("C1"), Clock::H24, cx));
+    vcx.run_until_parked();
+    (src, view, vcx)
+}
+
+#[gpui::test]
+fn broadcast_reply_in_channel_names_the_root(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = broadcast_timeline(cx, true);
+    assert!(vcx.debug_bounds("thread-broadcast-context").is_some());
+    let label = view.read_with(vcx, |v, cx| {
+        v.broadcast_context(&mid("C1", "1100.000001"), cx)
+    });
+    assert_eq!(label.as_deref(), Some("Replied to a thread: the root"));
+    // The root itself is no broadcast reply.
+    assert_eq!(
+        view.read_with(vcx, |v, cx| v.broadcast_context(&root_id(), cx)),
+        None
+    );
+}
+
+#[gpui::test]
+fn broadcast_reply_without_loaded_root_has_no_snippet(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = broadcast_timeline(cx, false);
+    assert!(vcx.debug_bounds("thread-broadcast-context").is_some());
+    let label = view.read_with(vcx, |v, cx| {
+        v.broadcast_context(&mid("C1", "1100.000001"), cx)
+    });
+    assert_eq!(label.as_deref(), Some("Replied to a thread"));
+}
+
+#[gpui::test]
+fn broadcast_context_opens_the_thread_on_its_root(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = broadcast_timeline(cx, false);
+    let events = Rc::new(RefCell::new(vec![]));
+    let e2 = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &TimelineEvent, _| {
+            e2.borrow_mut().push(ev.clone())
+        })
+        .detach()
+    });
+    view.update(vcx, |v, cx| {
+        v.open_broadcast_context(&mid("C1", "1100.000001"), cx)
+    });
+    assert_eq!(*events.borrow(), vec![TimelineEvent::OpenThread(root_id())]);
+}
+
+#[gpui::test]
+fn plain_message_has_no_broadcast_context(cx: &mut TestAppContext) {
+    let (_view, vcx) = timeline(cx, threads_caps());
+    assert!(vcx.debug_bounds("thread-broadcast-context").is_none());
+}
+
+#[gpui::test]
+fn broadcast_reply_in_thread_says_also_sent_to_channel(cx: &mut TestAppContext) {
+    init(cx);
+    let src = cx.new(|_| new_src_bc(threads_caps(), false, false, Some(true)));
+    let (view, vcx) =
+        cx.add_window_view(move |_w, cx| ThreadPanel::new(src, root_id(), Clock::H24, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("thread-broadcast-label").is_some());
+    assert_eq!(
+        view.read_with(vcx, |p, cx| p
+            .broadcast_label(&mid("C1", "1100.000001"), cx)),
+        Some("Also sent to #design-system".to_string())
+    );
+    assert_eq!(
+        view.read_with(vcx, |p, cx| p
+            .broadcast_label(&mid("C1", "1200.000001"), cx)),
+        None
+    );
+}
+
+#[gpui::test]
+fn ordinary_replies_carry_no_broadcast_label(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = panel(cx);
+    assert!(vcx.debug_bounds("thread-broadcast-label").is_none());
 }

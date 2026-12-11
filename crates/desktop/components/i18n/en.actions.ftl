@@ -190,6 +190,11 @@ thread-replies =
     }
 thread-summary-last-reply = Last reply { $time }
 thread-summary-open = Open in panel
+# Muted line above a thread reply that was also sent to the channel; it opens the thread.
+timeline-broadcast-context = Replied to a thread: { $snippet }
+timeline-broadcast-context-bare = Replied to a thread
+# Muted label on that reply inside the thread panel; $name is the conversation, e.g. "#general".
+thread-broadcast-label = Also sent to { $name }
 
 # The confirmation a copy button shows for a moment after it copies.
 copy-feedback-copied = Copied

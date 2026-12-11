@@ -534,6 +534,8 @@ plain_tests!(
     dm_section_expanded,
     reactions,
     thread_open,
+    thread_broadcast_channel,
+    thread_broadcast_panel,
     thread_followed,
     composer_empty,
     composer_typing,
