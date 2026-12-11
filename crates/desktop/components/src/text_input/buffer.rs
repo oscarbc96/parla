@@ -7,6 +7,8 @@ use std::ops::Range;
 use domain::{ComposedSpan, Inline};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::live_format::{self, Conversion, StyleKind, StyleSet, Styles, Toggled};
+
 /// UTF-16 code units to a UTF-8 byte offset, snapping inside a character to its end.
 pub(crate) fn utf16_to_utf8_offset(text: &str, utf16: usize) -> usize {
     let mut consumed = 0;
@@ -52,6 +54,13 @@ impl Selection {
     }
 }
 
+/// Which way a position snaps out of an atomic span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    Left,
+    Right,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Buffer {
     text: String,
@@ -60,9 +69,91 @@ pub struct Buffer {
     marked: Option<Range<usize>>,
     /// Picked mentions and custom emoji: atomic ranges of `text`, sorted, never overlapping.
     spans: Vec<ComposedSpan>,
+    /// Live formatting: style ranges over `text`, kept in step with every edit.
+    styles: Styles,
+    /// The inline styles the next typed text gets (a caret move recomputes it).
+    pending: StyleSet,
+    /// Bumped by every change to the text, the spans or the styles (not the selection),
+    /// so what is derived from them can be reused while it is unchanged.
+    rev: u64,
 }
 
 impl Buffer {
+    pub fn revision(&self) -> u64 {
+        self.rev
+    }
+
+    fn touch(&mut self) {
+        self.rev = self.rev.wrapping_add(1);
+    }
+
+    pub fn styles(&self) -> &Styles {
+        &self.styles
+    }
+
+    pub fn pending(&self) -> StyleSet {
+        self.pending
+    }
+
+    /// Tracks the edit "`range` replaced by `new_len` bytes" in the styles.
+    fn track(&mut self, range: &Range<usize>, new_len: usize) {
+        if !self.styles.is_empty() || !self.pending.is_empty() {
+            self.styles.on_replace(range.clone(), new_len, self.pending);
+        }
+    }
+
+    /// Re-establishes the style invariants after an edit and recomputes the pending
+    /// styles for the caret (the head of the selection).
+    fn settle(&mut self) {
+        if self.styles.is_empty() {
+            self.pending = StyleSet::EMPTY;
+            return;
+        }
+        self.styles.normalize(&self.text);
+        self.pending = live_format::pending_at(&self.styles, &self.text, self.sel.head);
+    }
+
+    /// Toggles `kind` on the selection (or the pending set at a caret). Returns the
+    /// range that changed, `None` when only the pending set did.
+    pub fn toggle_style(&mut self, kind: StyleKind) -> Option<Range<usize>> {
+        match live_format::toggle(
+            &mut self.styles,
+            &self.text,
+            &self.spans,
+            self.sel.range(),
+            self.pending,
+            kind,
+        ) {
+            Toggled::Pending(p) => {
+                self.pending = p;
+                None
+            }
+            Toggled::Applied(r) => {
+                self.touch();
+                self.pending = live_format::pending_at(&self.styles, &self.text, self.sel.head);
+                Some(r)
+            }
+        }
+    }
+
+    /// Applies a typed-marker conversion; typing goes on unstyled after it.
+    pub fn apply_conversion(&mut self, c: &Conversion) {
+        c.apply(&mut self.text, &mut self.styles, &mut self.spans);
+        self.touch();
+        self.sel = Selection::caret(self.snap(c.caret));
+        self.marked = None;
+        self.pending = StyleSet::EMPTY;
+    }
+
+    /// Replaces everything with styled text (a loaded draft): caret at the end.
+    pub fn set_styled(&mut self, s: &str, styles: Styles, spans: &[ComposedSpan]) {
+        self.touch();
+        self.set_text_with_spans(s, spans);
+        self.styles = styles;
+        self.styles.normalize(&self.text);
+        self.pending = StyleSet::EMPTY;
+    }
+
     pub fn spans(&self) -> &[ComposedSpan] {
         &self.spans
     }
@@ -80,6 +171,7 @@ impl Buffer {
                 inline,
             },
         );
+        self.touch();
     }
 
     /// Removes the span whose range is exactly `range`; the text stays. False if none.
@@ -130,10 +222,13 @@ impl Buffer {
 
     /// Replaces everything and puts the caret at the end.
     pub fn set_text(&mut self, s: &str) {
+        self.touch();
         self.text = s.to_string();
         self.sel = Selection::caret(self.text.len());
         self.marked = None;
         self.spans.clear();
+        self.styles = Styles::default();
+        self.pending = StyleSet::EMPTY;
     }
 
     /// Like [`set_text`](Self::set_text), keeping the spans that fit `s` (sorted, no overlap).
@@ -154,13 +249,18 @@ impl Buffer {
         }
     }
 
-    pub fn restore(&mut self, text: String, sel: Selection, spans: Vec<ComposedSpan>) {
+    pub fn restore(
+        &mut self,
+        text: String,
+        sel: Selection,
+        spans: Vec<ComposedSpan>,
+        styles: Styles,
+    ) {
+        self.touch();
         self.text = text;
         self.spans = spans;
-        self.sel = Selection {
-            anchor: self.snap(sel.anchor),
-            head: self.snap(sel.head),
-        };
+        self.styles = styles;
+        self.set_selection(sel.anchor, sel.head);
         self.marked = None;
     }
 
@@ -173,10 +273,52 @@ impl Buffer {
         i
     }
 
+    /// Moves `i` out of the atomic span it is strictly inside, to the edge `toward`.
+    pub fn snap_out(&self, i: usize, toward: Dir) -> usize {
+        match self
+            .spans
+            .iter()
+            .find(|s| s.range.start < i && i < s.range.end)
+        {
+            Some(s) if toward == Dir::Left => s.range.start,
+            Some(s) => s.range.end,
+            None => i,
+        }
+    }
+
+    /// Like [`snap_out`](Self::snap_out), to the nearer edge (the end on a tie).
+    fn snap_nearest(&self, i: usize) -> usize {
+        match self
+            .spans
+            .iter()
+            .find(|s| s.range.start < i && i < s.range.end)
+        {
+            Some(s) if i - s.range.start < s.range.end - i => s.range.start,
+            Some(s) => s.range.end,
+            None => i,
+        }
+    }
+
+    /// Sets the selection without ever leaving an end strictly inside a mention or emoji:
+    /// the head snaps to the edge in the drag direction, the anchor to the edge that
+    /// widens the selection, a caret to the nearer edge.
     pub fn set_selection(&mut self, anchor: usize, head: usize) {
-        self.sel = Selection {
-            anchor: self.snap(anchor),
-            head: self.snap(head),
+        let (a, h) = (self.snap(anchor), self.snap(head));
+        self.sel = match a.cmp(&h) {
+            std::cmp::Ordering::Less => Selection {
+                anchor: self.snap_out(a, Dir::Left),
+                head: self.snap_out(h, Dir::Right),
+            },
+            std::cmp::Ordering::Greater => Selection {
+                anchor: self.snap_out(a, Dir::Right),
+                head: self.snap_out(h, Dir::Left),
+            },
+            std::cmp::Ordering::Equal => Selection::caret(self.snap_nearest(a)),
+        };
+        self.pending = if self.styles.is_empty() {
+            StyleSet::EMPTY
+        } else {
+            live_format::pending_at(&self.styles, &self.text, self.sel.head)
         };
     }
 
@@ -200,10 +342,13 @@ impl Buffer {
     /// Replaces `range` and puts the caret after the new text. Ends any composition.
     pub fn replace(&mut self, range: Range<usize>, new: &str) {
         let range = self.snap(range.start)..self.snap(range.end);
+        self.touch();
         let range = self.absorb(range, new.len());
         self.text.replace_range(range.clone(), new);
+        self.track(&range, new.len());
         self.sel = Selection::caret(range.start + new.len());
         self.marked = None;
+        self.settle();
     }
 
     /// Replaces `range` with composition text. `select` is relative to the new text.
@@ -214,8 +359,10 @@ impl Buffer {
         select: Option<Range<usize>>,
     ) {
         let range = self.snap(range.start)..self.snap(range.end);
+        self.touch();
         let range = self.absorb(range, new.len());
         self.text.replace_range(range.clone(), new);
+        self.track(&range, new.len());
         let start = range.start;
         self.marked = (!new.is_empty()).then(|| start..start + new.len());
         self.sel = match select {
@@ -228,45 +375,63 @@ impl Buffer {
             }
             None => Selection::caret(start + new.len()),
         };
+        self.settle();
     }
 
     pub fn unmark(&mut self) {
         self.marked = None;
     }
 
+    /// The previous caret stop; a whole mention or emoji counts as one stop.
     pub fn prev_boundary(&self, i: usize) -> usize {
-        self.text[..self.snap(i)]
+        let i = self.snap(i);
+        let out = self.snap_out(i, Dir::Left);
+        if out != i {
+            return out;
+        }
+        let b = self.text[..i]
             .grapheme_indices(true)
             .next_back()
-            .map_or(0, |(b, _)| b)
+            .map_or(0, |(b, _)| b);
+        self.snap_out(b, Dir::Left)
     }
 
+    /// The next caret stop; a whole mention or emoji counts as one stop.
     pub fn next_boundary(&self, i: usize) -> usize {
         let i = self.snap(i);
-        self.text[i..]
+        let out = self.snap_out(i, Dir::Right);
+        if out != i {
+            return out;
+        }
+        let n = self.text[i..]
             .graphemes(true)
             .next()
-            .map_or(self.text.len(), |g| i + g.len())
+            .map_or(self.text.len(), |g| i + g.len());
+        self.snap_out(n, Dir::Right)
     }
 
     /// Start of the word before `i` (skipping spaces and punctuation).
     pub fn word_left(&self, i: usize) -> usize {
-        let i = self.snap(i);
-        self.text
+        let i = self.snap_out(self.snap(i), Dir::Left);
+        let w = self
+            .text
             .split_word_bound_indices()
             .take_while(|(b, _)| *b < i)
             .filter(|(_, w)| is_wordy(w))
             .last()
-            .map_or(0, |(b, _)| b)
+            .map_or(0, |(b, _)| b);
+        self.snap_out(w, Dir::Left)
     }
 
     /// End of the word after `i` (skipping spaces and punctuation).
     pub fn word_right(&self, i: usize) -> usize {
-        let i = self.snap(i);
-        self.text
+        let i = self.snap_out(self.snap(i), Dir::Right);
+        let w = self
+            .text
             .split_word_bound_indices()
             .find(|(b, w)| is_wordy(w) && b + w.len() > i)
-            .map_or(self.text.len(), |(b, w)| b + w.len())
+            .map_or(self.text.len(), |(b, w)| b + w.len());
+        self.snap_out(w, Dir::Right)
     }
 
     /// Start of the hard line (after the previous `\n`) holding `i`.
@@ -418,5 +583,134 @@ mod tests {
         b.replace(0..0, "y ");
         assert_eq!(b.spans().len(), 1);
         assert_eq!(b.spans()[0].range, 2..6);
+    }
+
+    fn with_mention() -> Buffer {
+        let mut b = Buffer::default();
+        b.set_text("hi  ok");
+        b.insert_span(3..3, "@Ana Lopez", user("U1"));
+        assert_eq!(b.text(), "hi @Ana Lopez ok");
+        assert_eq!(b.spans()[0].range, 3..13);
+        b
+    }
+
+    #[test]
+    fn arrows_and_words_jump_over_a_whole_mention() {
+        let b = with_mention();
+        assert_eq!(b.next_boundary(2), 3);
+        assert_eq!(b.next_boundary(3), 13);
+        assert_eq!(b.prev_boundary(13), 3);
+        assert_eq!(b.prev_boundary(14), 13);
+        assert_eq!(b.word_right(3), 13);
+        assert_eq!(b.word_left(13), 3);
+        assert_eq!(b.word_right(0), 2);
+        assert_eq!(b.word_left(16), 14);
+        // a position already inside moves out in the direction of travel
+        assert_eq!(b.next_boundary(6), 13);
+        assert_eq!(b.prev_boundary(6), 3);
+    }
+
+    #[test]
+    fn selection_never_ends_inside_a_mention() {
+        let mut b = with_mention();
+        b.set_selection(5, 10);
+        assert_eq!(
+            b.selection(),
+            Selection {
+                anchor: 3,
+                head: 13
+            }
+        );
+        b.set_selection(10, 5);
+        assert_eq!(
+            b.selection(),
+            Selection {
+                anchor: 13,
+                head: 3
+            }
+        );
+        b.set_selection(0, 5);
+        assert_eq!(
+            b.selection(),
+            Selection {
+                anchor: 0,
+                head: 13
+            }
+        );
+        b.set_selection(5, 0);
+        assert_eq!(
+            b.selection(),
+            Selection {
+                anchor: 13,
+                head: 0
+            }
+        );
+        b.set_selection(16, 8);
+        assert_eq!(
+            b.selection(),
+            Selection {
+                anchor: 16,
+                head: 3
+            }
+        );
+        b.set_selection(5, 5);
+        assert_eq!(
+            b.selection(),
+            Selection::caret(3),
+            "a click snaps to the nearer edge"
+        );
+        b.set_selection(11, 11);
+        assert_eq!(b.selection(), Selection::caret(13));
+        b.set_selection(3, 13);
+        assert_eq!(
+            b.selection(),
+            Selection {
+                anchor: 3,
+                head: 13
+            }
+        );
+    }
+
+    #[test]
+    fn restore_snaps_the_selection_out_of_a_mention() {
+        let b = with_mention();
+        let (t, sp) = (b.text().to_string(), b.spans().to_vec());
+        let mut c = Buffer::default();
+        c.restore(t, Selection { anchor: 4, head: 9 }, sp, Styles::default());
+        assert_eq!(
+            c.selection(),
+            Selection {
+                anchor: 3,
+                head: 13
+            }
+        );
+    }
+
+    #[test]
+    fn backspace_at_either_edge_removes_the_whole_mention() {
+        // from the end: one caret stop back, and a single byte cut
+        let mut b = with_mention();
+        let at = 13;
+        b.replace(b.prev_boundary(at)..at, "");
+        assert_eq!(b.text(), "hi  ok");
+        assert!(b.spans().is_empty());
+        assert_eq!(b.selection(), Selection::caret(3));
+        let mut b = with_mention();
+        b.replace(12..13, "");
+        assert_eq!(b.text(), "hi  ok");
+        assert!(b.spans().is_empty());
+    }
+
+    #[test]
+    fn delete_at_either_edge_removes_the_whole_mention() {
+        let mut b = with_mention();
+        b.replace(3..b.next_boundary(3), "");
+        assert_eq!(b.text(), "hi  ok");
+        assert!(b.spans().is_empty());
+        assert_eq!(b.selection(), Selection::caret(3));
+        let mut b = with_mention();
+        b.replace(3..4, "");
+        assert_eq!(b.text(), "hi  ok");
+        assert!(b.spans().is_empty());
     }
 }

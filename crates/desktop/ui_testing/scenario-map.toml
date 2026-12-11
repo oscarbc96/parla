@@ -32,7 +32,11 @@ scenarios = ["composer_open_in_editor", "code_viewer", "code_viewer_en_xa", "cod
 
 [[map]]
 glob = "crates/desktop/components/src/text_input/**"
-scenarios = ["composer_custom_emoji"]
+scenarios = ["composer_custom_emoji", "composer_live_formatting"]
+
+[[map]]
+glob = "crates/desktop/components/src/{live_format.rs,live_format/**}"
+scenarios = ["composer_live_formatting"]
 
 [[map]]
 glob = "crates/core/domain/src/typing.rs"

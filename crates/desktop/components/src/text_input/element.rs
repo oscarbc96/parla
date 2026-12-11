@@ -2,6 +2,7 @@
 //! marked text, placeholder, and the mouse handlers.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, Element, ElementId,
@@ -14,7 +15,9 @@ use themes::ActiveTheme;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::TextInput;
+use crate::live_format::StyleKind;
 use crate::media::MediaImage;
+use crate::rich_text::RichColors;
 
 /// The shaped hard lines and their shared geometry. Byte offsets stay relative to `text`.
 struct Shaped {
@@ -396,6 +399,11 @@ impl Display {
         }
     }
 
+    /// Whether the span at `real` is painted as an image.
+    fn is_replaced(&self, real: &Range<usize>) -> bool {
+        self.replaced.iter().any(|r| r.real == *real)
+    }
+
     /// The painted ranges painted transparently, under their images.
     fn hidden(&self) -> impl Iterator<Item = Range<usize>> + '_ {
         self.replaced.iter().map(|r| r.disp.clone())
@@ -541,6 +549,257 @@ impl Laid {
     }
 }
 
+/// What a painted range looks like under live formatting.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Style(StyleKind),
+    /// A mention or group: painted as a pill.
+    Mention,
+}
+
+/// A look over a range of the painted text.
+struct LookRange {
+    range: Range<usize>,
+    look: Look,
+}
+
+/// The live-format painting of one frame: the looks (painted offsets) and what they
+/// are drawn with. Empty looks when live formatting is off or nothing is styled.
+struct Format {
+    looks: Vec<LookRange>,
+    colors: RichColors,
+    code_font: SharedString,
+}
+
+/// The looks and text runs of the last frame. The looks are rebuilt only when the text,
+/// spans or styles (the buffer revision), the painted spans or the theme change, and the
+/// runs only when those or their own inputs change, so an unchanged frame builds neither.
+#[derive(Default)]
+pub(super) struct FormatCache {
+    looks: Option<LooksKey>,
+    format: Option<Rc<Format>>,
+    runs: Option<(RunsKey, Rc<Vec<TextRun>>)>,
+    pub(super) builds: usize,
+}
+
+struct LooksKey {
+    rev: u64,
+    replaced: Vec<Range<usize>>,
+    colors: RichColors,
+    code_font: SharedString,
+}
+
+#[derive(PartialEq)]
+struct RunsKey {
+    format: Option<*const Format>,
+    len: usize,
+    color: gpui::Hsla,
+    font: gpui::Font,
+    hidden: Vec<Range<usize>>,
+}
+
+impl Format {
+    /// The looks of this frame, from the cache when nothing they depend on changed.
+    fn cached(i: &TextInput, display: &Display, cx: &App) -> Option<Rc<Format>> {
+        if !i.live_format || i.masked {
+            return None;
+        }
+        let colors = RichColors::from_theme(cx.theme());
+        let code_font = crate::live_settings::code_font(cx);
+        let mut cache = i.format_cache.borrow_mut();
+        let fresh = cache.looks.as_ref().is_some_and(|k| {
+            k.rev == i.buf.revision()
+                && k.colors == colors
+                && k.code_font == code_font
+                && display.replaced.iter().map(|r| &r.real).eq(k.replaced.iter())
+        });
+        if !fresh {
+            cache.builds += 1;
+            cache.format = Format::new(i, display, colors, code_font.clone()).map(Rc::new);
+            cache.looks = Some(LooksKey {
+                rev: i.buf.revision(),
+                replaced: display.replaced.iter().map(|r| r.real.clone()).collect(),
+                colors,
+                code_font,
+            });
+            cache.runs = None;
+        }
+        cache.format.clone()
+    }
+
+    fn new(
+        i: &TextInput,
+        display: &Display,
+        colors: RichColors,
+        code_font: SharedString,
+    ) -> Option<Self> {
+        let mut looks = Vec::new();
+        for sp in i.styles().iter() {
+            let r = display.disp(sp.range.start)..display.disp(sp.range.end);
+            if !r.is_empty() || sp.kind.is_block() {
+                looks.push(LookRange {
+                    range: r,
+                    look: Look::Style(sp.kind),
+                });
+            }
+        }
+        for sp in i.spans() {
+            let mention = matches!(
+                sp.inline,
+                domain::Inline::User { .. }
+                    | domain::Inline::Conversation { .. }
+                    | domain::Inline::Group { .. }
+                    | domain::Inline::Broadcast(_)
+            );
+            if mention && !display.is_replaced(&sp.range) {
+                looks.push(LookRange {
+                    range: display.disp(sp.range.start)..display.disp(sp.range.end),
+                    look: Look::Mention,
+                });
+            }
+        }
+        if looks.is_empty() {
+            return None;
+        }
+        Some(Self {
+            looks,
+            colors,
+            code_font,
+        })
+    }
+
+    /// Where the looks change the text runs (their edges).
+    fn cuts(&self, len: usize, cuts: &mut Vec<usize>) {
+        for l in &self.looks {
+            if !l.range.is_empty() {
+                cuts.extend([l.range.start.min(len), l.range.end.min(len)]);
+            }
+        }
+    }
+
+    /// Dresses the run over `a..b`: weight, slant, lines, the code font, colours.
+    fn dress(&self, run: &mut TextRun, a: usize, b: usize) {
+        let c = &self.colors;
+        let (mut code, mut mention) = (false, false);
+        for l in self
+            .looks
+            .iter()
+            .filter(|l| l.range.start <= a && b <= l.range.end)
+        {
+            match l.look {
+                Look::Style(StyleKind::Bold) => run.font.weight = themes::metrics::FONT_WEIGHT_BOLD,
+                Look::Style(StyleKind::Italic) => run.font.style = gpui::FontStyle::Italic,
+                Look::Style(StyleKind::Underline) => {
+                    run.underline = Some(UnderlineStyle {
+                        thickness: px(1.0),
+                        color: None,
+                        wavy: false,
+                    });
+                }
+                Look::Style(StyleKind::Strike) => {
+                    run.strikethrough = Some(gpui::StrikethroughStyle {
+                        thickness: px(1.0),
+                        color: None,
+                    });
+                }
+                Look::Style(StyleKind::Code) => {
+                    code = true;
+                    run.color = c.code_text;
+                }
+                Look::Style(StyleKind::CodeBlock) => code = true,
+                Look::Style(StyleKind::Quote) => run.color = c.muted,
+                Look::Mention => mention = true,
+            }
+        }
+        if code {
+            run.font.family = self.code_font.clone();
+        }
+        if mention {
+            run.color = c.mention_text;
+            if run.font.weight < themes::metrics::FONT_WEIGHT_SEMIBOLD {
+                run.font.weight = themes::metrics::FONT_WEIGHT_SEMIBOLD;
+            }
+        }
+    }
+}
+
+/// A filled (and maybe outlined) rounded rect painted under the text.
+struct Deco {
+    rect: Bounds<Pixels>,
+    bg: gpui::Hsla,
+    border: Option<gpui::Hsla>,
+    radius: Pixels,
+}
+
+impl Format {
+    /// The rects under the text: code and mention chips per row, code blocks over the
+    /// full width, and the quote bars (a bar sits in the margin left of its lines).
+    fn decos(&self, laid: &Laid, width: Pixels) -> (Vec<Deco>, Vec<(Bounds<Pixels>, gpui::Hsla)>) {
+        let c = &self.colors;
+        let (mut decos, mut bars) = (Vec::new(), Vec::new());
+        let pad = themes::metrics::SPACE_1;
+        for l in &self.looks {
+            match l.look {
+                Look::Style(StyleKind::Code) | Look::Mention => {
+                    let (bg, border) = if l.look == Look::Mention {
+                        (c.mention_bg, None)
+                    } else {
+                        (c.code_bg, Some(c.code_border))
+                    };
+                    for b in laid.shaped.selection_bounds(l.range.clone()) {
+                        decos.push(Deco {
+                            rect: Bounds::new(
+                                laid.origin + b.origin - point(pad, px(0.0)),
+                                size(b.size.width + pad * 2.0, b.size.height),
+                            ),
+                            bg,
+                            border,
+                            radius: themes::metrics::RADIUS_XS,
+                        });
+                    }
+                }
+                Look::Style(StyleKind::CodeBlock) => {
+                    if let Some(r) = laid.block_rect(l.range.clone(), width) {
+                        decos.push(Deco {
+                            rect: r,
+                            bg: c.code_bg,
+                            border: Some(c.code_border),
+                            radius: themes::metrics::RADIUS_MD,
+                        });
+                    }
+                }
+                Look::Style(StyleKind::Quote) => {
+                    if let Some(r) = laid.block_rect(l.range.clone(), width) {
+                        let bar = themes::metrics::SPACE_1;
+                        bars.push((
+                            Bounds::new(
+                                point(r.origin.x - themes::metrics::SPACE_3, r.origin.y),
+                                size(bar, r.size.height),
+                            ),
+                            c.border,
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+        (decos, bars)
+    }
+}
+
+impl Laid {
+    /// The window rect of the rows holding `r` (painted offsets of the lines), across
+    /// `width`; an empty range is its one row.
+    fn block_rect(&self, r: Range<usize>, width: Pixels) -> Option<Bounds<Pixels>> {
+        let first = self.shaped.visual_position_for_byte_index(r.start, false)?;
+        let last = self.shaped.visual_position_for_byte_index(r.end, true)?;
+        Some(Bounds::new(
+            self.origin + point(px(0.0), first.y),
+            size(width, last.y - first.y + self.line_height),
+        ))
+    }
+}
+
 pub struct TextElement {
     input: Entity<TextInput>,
     max_rows: f32,
@@ -558,6 +817,40 @@ impl TextElement {
         (t.range.start < end).then(|| (display.disp(t.range.start)..display.disp(end), t.clone()))
     }
 
+    /// [`Self::runs`] from the cache when the frame has no composition or token and the
+    /// looks, text length, colour, font and hidden ranges are the last frame's.
+    #[allow(clippy::too_many_arguments)]
+    fn runs_cached(
+        cache: &std::cell::RefCell<FormatCache>,
+        window: &Window,
+        len: usize,
+        marked: Option<Range<usize>>,
+        color: gpui::Hsla,
+        hidden: &[Range<usize>],
+        token: Option<&(Range<usize>, super::InputToken)>,
+        format: Option<&Format>,
+    ) -> Rc<Vec<TextRun>> {
+        if marked.is_some() || token.is_some() {
+            return Rc::new(Self::runs(window, len, marked, color, hidden, token, format));
+        }
+        let key = RunsKey {
+            format: format.map(|f| f as *const Format),
+            len,
+            color,
+            font: window.text_style().font(),
+            hidden: hidden.to_vec(),
+        };
+        let mut c = cache.borrow_mut();
+        if let Some((k, runs)) = &c.runs
+            && *k == key
+        {
+            return runs.clone();
+        }
+        let runs = Rc::new(Self::runs(window, len, None, color, hidden, None, format));
+        c.runs = Some((key, runs.clone()));
+        runs
+    }
+
     fn runs(
         window: &Window,
         len: usize,
@@ -565,15 +858,22 @@ impl TextElement {
         color: gpui::Hsla,
         hidden: &[Range<usize>],
         token: Option<&(Range<usize>, super::InputToken)>,
+        format: Option<&Format>,
     ) -> Vec<TextRun> {
         let font = window.text_style().font();
-        let plain = |len| TextRun {
-            len,
-            font: font.clone(),
-            color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
+        let plain = |a: usize, b: usize| {
+            let mut run = TextRun {
+                len: b - a,
+                font: font.clone(),
+                color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            if let Some(f) = format {
+                f.dress(&mut run, a, b);
+            }
+            run
         };
         // Every boundary where a run's look changes: the composition's edges
         // and the placeholders painted under an image.
@@ -586,6 +886,9 @@ impl TextElement {
         }
         if let Some((r, _)) = token {
             cuts.extend([r.start.min(len), r.end.min(len)]);
+        }
+        if let Some(f) = format {
+            f.cuts(len, &mut cuts);
         }
         cuts.sort_unstable();
         cuts.dedup();
@@ -609,12 +912,12 @@ impl TextElement {
                         ..font.clone()
                     },
                     color: t.color,
-                    ..plain(b - a)
+                    ..plain(a, b)
                 });
             } else if transparent {
                 v.push(TextRun {
                     color: color.opacity(0.0),
-                    ..plain(b - a)
+                    ..plain(a, b)
                 });
             } else if underlined {
                 v.push(TextRun {
@@ -623,10 +926,10 @@ impl TextElement {
                         color: Some(color),
                         wavy: false,
                     }),
-                    ..plain(b - a)
+                    ..plain(a, b)
                 });
             } else {
-                v.push(plain(b - a));
+                v.push(plain(a, b));
             }
         }
         v
@@ -679,6 +982,9 @@ pub struct Prepaint {
     images: Vec<AnyElement>,
     /// The token's rounded fill, per row.
     token: Vec<(Bounds<Pixels>, gpui::Hsla)>,
+    /// Live formatting: chips and code blocks under the text, quote bars in the margin.
+    decos: Vec<Deco>,
+    bars: Vec<(Bounds<Pixels>, gpui::Hsla)>,
 }
 
 impl Element for TextElement {
@@ -700,12 +1006,13 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        let (text, placeholder, hidden, token) = {
+        let (text, placeholder, hidden, token, format) = {
             let i = self.input.read(cx);
             let display = Display::new(i, cx);
             let hidden: Vec<_> = display.hidden().collect();
             let token = Self::token_disp(i, &display);
-            (display.text, i.placeholder.clone(), hidden, token)
+            let format = Format::cached(i, &display, cx);
+            (display.text, i.placeholder.clone(), hidden, token, format)
         };
         let empty = text.is_empty();
         let shown = if empty { placeholder } else { text };
@@ -714,7 +1021,16 @@ impl Element for TextElement {
         let max_h = line_height * self.max_rows;
         let color = window.text_style().color;
         let token = token.filter(|_| !empty);
-        let runs = Self::runs(window, shown.len(), None, color, &hidden, token.as_ref());
+        let runs = Self::runs_cached(
+            &self.input.read(cx).format_cache,
+            window,
+            shown.len(),
+            None,
+            color,
+            &hidden,
+            token.as_ref(),
+            format.as_deref().filter(|_| !empty),
+        );
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
         let id = window.request_measured_layout(style, move |known, available, window, _| {
@@ -747,10 +1063,11 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Prepaint {
         let colors = cx.theme().colors();
-        let (display, placeholder, placeholder_color, marked, sel, scroll, upstream, token) = {
+        let (display, placeholder, placeholder_color, marked, sel, scroll, upstream, token, format) = {
             let i = self.input.read(cx);
             let display = Display::new(i, cx);
             let token = Self::token_disp(i, &display);
+            let format = Format::cached(i, &display, cx);
             (
                 display,
                 i.placeholder.clone(),
@@ -760,6 +1077,7 @@ impl Element for TextElement {
                 i.scroll_y,
                 i.caret_upstream(),
                 token,
+                format,
             )
         };
         let hidden: Vec<_> = display.hidden().collect();
@@ -774,7 +1092,16 @@ impl Element for TextElement {
         };
         let marked = marked.map(|m| display.disp(m.start)..display.disp(m.end));
         let token = token.filter(|_| !empty);
-        let runs = Self::runs(window, shown.len(), marked, color, &hidden, token.as_ref());
+        let runs = Self::runs_cached(
+            &self.input.read(cx).format_cache,
+            window,
+            shown.len(),
+            marked,
+            color,
+            &hidden,
+            token.as_ref(),
+            format.as_deref().filter(|_| !empty),
+        );
         // A shaping failure (for example a font load error) paints nothing
         // rather than panicking the app.
         let Ok(shaped) = Shaped::shape(
@@ -793,6 +1120,8 @@ impl Element for TextElement {
                 caret: None,
                 images: Vec::new(),
                 token: Vec::new(),
+                decos: Vec::new(),
+                bars: Vec::new(),
             };
         };
         // Keep the caret in view when the text is taller than the box.
@@ -843,6 +1172,10 @@ impl Element for TextElement {
                     .flatten(),
             )
         };
+        let (decos, bars) = format
+            .as_ref()
+            .map(|f| f.decos(&laid, bounds.size.width))
+            .unwrap_or_default();
         let images = Self::images(&laid, font_size, window, cx);
         // The token's fill, one rect per row it covers.
         let token_rects = token
@@ -869,6 +1202,8 @@ impl Element for TextElement {
             caret,
             images,
             token: token_rects,
+            decos,
+            bars,
         }
     }
 
@@ -897,7 +1232,27 @@ impl Element for TextElement {
         };
         let origin = laid.origin;
         let images = &mut pre.images;
+        if !pre.bars.is_empty() {
+            // The bars sit in the margin left of the text: the mask reaches into it.
+            let margin = themes::metrics::SPACE_5;
+            let wide = Bounds::new(
+                bounds.origin - point(margin, px(0.0)),
+                size(bounds.size.width + margin, bounds.size.height),
+            );
+            window.with_content_mask(Some(ContentMask { bounds: wide }), |window| {
+                for (r, color) in &pre.bars {
+                    window.paint_quad(fill(*r, *color));
+                }
+            });
+        }
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for d in &pre.decos {
+                let mut q = fill(d.rect, d.bg).corner_radii(d.radius);
+                if let Some(border) = d.border {
+                    q = q.border_widths(px(1.0)).border_color(border);
+                }
+                window.paint_quad(q);
+            }
             for (r, bg) in &pre.token {
                 window.paint_quad(fill(*r, *bg).corner_radii(themes::metrics::RADIUS_XS));
             }

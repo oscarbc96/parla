@@ -262,13 +262,15 @@ sent as a real mention. A name you only type, such as `@ana` without picking it,
 is sent as plain text. Mentions are drawn as tinted chips, whether or not they
 name you.
 
-The row above the composer formats the selection, or inserts an empty pair when
-nothing is selected. Press the same shortcut again to remove the markers.
+The row above the composer formats the selection. With nothing selected, it
+turns the style on for what you type next. Press the same shortcut again to turn
+it off.
 
 | Shortcut          | Format        | Writes                |
 | ----------------- | ------------- | --------------------- |
 | `cmd-b`           | Bold          | `*text*`              |
 | `cmd-i`           | Italic        | `_text_`              |
+| `cmd-u`           | Underline     | no markup             |
 | `cmd-shift-x`     | Strikethrough | `~text~`              |
 | `cmd-e`           | Code          | `` `text` ``          |
 | `cmd-alt-shift-c` | Code block    | three backticks       |
@@ -289,6 +291,31 @@ button is highlighted while the caret is in a link. Tab moves from the message b
 onto the card's buttons. In the desktop app, pasting a web address over selected
 text links that text at once and undo restores it; the browser app does not do
 this yet.
+
+### Live formatting
+
+The composer shows formatting as you type and hides the markers, the way emoji
+turn into pictures. Type the closing marker and the text between becomes styled:
+
+- `*text*` is bold, `_text_` italic and `~text~` strikethrough.
+- `` `text` `` is inline code.
+- `> ` at the start of a line starts a quote.
+- Three backticks and Enter start a code block.
+
+The toolbar buttons and the shortcuts above toggle the same styles on the
+selection, or on what you type next, without writing any markers.
+
+Undo right after a conversion brings the markers back, so you can type a literal
+`*` or `_`. Nothing converts inside inline code or a code block. Pasting keeps
+the text as it is, with no conversion, and copying styled text copies its
+markup.
+
+Underline shows in the composer, but the current provider has no underline
+markup, so the text is sent as plain text.
+
+A mention is drawn as a highlighted pill and acts as one block: Backspace or
+Delete removes all of it, the caret and the arrow keys skip over it, and a
+selection snaps to its edges.
 
 The smiley button opens the emoji picker. It has fuzzy search, a keyboard grid
 and a **Recent** row. Icon tabs list one category at a time: Recent (the

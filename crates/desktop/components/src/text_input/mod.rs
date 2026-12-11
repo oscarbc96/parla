@@ -18,6 +18,7 @@ use gpui::{
 use themes::ActiveTheme;
 
 use crate::keys::binding;
+use crate::live_format::{self, StyleKind, StyleSet, Styles};
 
 use buffer::utf16_to_utf8_offset;
 pub use buffer::{Buffer, Selection};
@@ -207,6 +208,10 @@ pub struct TextInput {
     span_images: Option<SpanImages>,
     /// A span drawn as a token (a typed slash command), when the host marks one.
     token: Option<InputToken>,
+    /// Live formatting (composer): typed markers become styles, painted in place.
+    live_format: bool,
+    /// The live-format looks and text runs of the last frame, reused while unchanged.
+    format_cache: std::cell::RefCell<element::FormatCache>,
 }
 
 /// A span of the text drawn as a token: its own font and colour over a
@@ -255,7 +260,73 @@ impl TextInput {
             last_typed: None,
             span_images: None,
             token: None,
+            live_format: false,
+            format_cache: Default::default(),
         }
+    }
+
+    /// Turns live formatting on: typed markers (`*bold*`, `> `, a code fence) become styles,
+    /// painted in place, and copy puts the markers on the clipboard. Off by default.
+    pub fn set_live_format(&mut self, on: bool) {
+        self.live_format = on;
+    }
+
+    /// How many times the live-format looks were rebuilt (for tests: a frame with no
+    /// change reuses them).
+    #[doc(hidden)]
+    pub fn format_builds(&self) -> usize {
+        self.format_cache.borrow().builds
+    }
+
+    pub fn is_live_format(&self) -> bool {
+        self.live_format
+    }
+
+    /// The style ranges over the text.
+    pub fn styles(&self) -> &Styles {
+        self.buf.styles()
+    }
+
+    /// The inline styles the next typed text gets.
+    pub fn pending_styles(&self) -> StyleSet {
+        self.buf.pending()
+    }
+
+    /// Toggles `kind` on the selection (one undo step), or for the next typed text at a
+    /// caret (block kinds toggle the caret's line).
+    pub fn toggle_style(&mut self, kind: StyleKind, cx: &mut Context<Self>) {
+        let before = self.snapshot();
+        if self.buf.toggle_style(kind).is_some() {
+            self.history.record(before, false);
+            self.user_edit = true;
+            self.last_typed = None;
+            cx.emit(TextInputEvent::Changed);
+        }
+        cx.notify();
+    }
+
+    /// Loads marker text (a draft, an edit): the markers become styles, caret at the end,
+    /// history cleared.
+    pub fn set_composed_markup(
+        &mut self,
+        text: &str,
+        spans: &[domain::ComposedSpan],
+        cx: &mut Context<Self>,
+    ) {
+        let (plain, styles, spans) = live_format::parse(text, spans);
+        self.buf.set_styled(&plain, styles, &spans);
+        self.history.clear();
+        self.vertical_x = None;
+        self.upstream_at = None;
+        self.user_edit = false;
+        self.last_typed = None;
+        cx.emit(TextInputEvent::Changed);
+        cx.notify();
+    }
+
+    /// The text with its styles written back as markers, and the spans moved to match.
+    pub fn composed_markup(&self) -> (String, Vec<domain::ComposedSpan>) {
+        live_format::serialize(self.buf.text(), self.buf.styles(), self.buf.spans())
     }
 
     /// Whether the last text change was the user's own edit (typing, paste,
@@ -499,7 +570,7 @@ impl TextInput {
 
     /// Runs one edit: history, change event, repaint.
     fn apply(&mut self, kind: Edit, cx: &mut Context<Self>, f: impl FnOnce(&mut Buffer)) {
-        self.apply_typed(kind, None, cx, f);
+        self.apply_typed(kind, None, false, cx, f);
     }
 
     /// [`Self::apply`] for a change the platform typed, recording its range so
@@ -508,6 +579,7 @@ impl TextInput {
         &mut self,
         kind: Edit,
         typed: Option<Range<usize>>,
+        convert: bool,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut Buffer),
     ) {
@@ -520,6 +592,9 @@ impl TextInput {
         self.upstream_at = None;
         self.user_edit = true;
         self.last_typed = typed;
+        if convert && self.live_format && !self.is_composing() {
+            self.convert_typed();
+        }
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -529,7 +604,27 @@ impl TextInput {
             text: self.buf.text().to_string(),
             sel: self.buf.selection(),
             spans: self.buf.spans().to_vec(),
+            styles: self.buf.styles().clone(),
         }
+    }
+
+    /// After a typed character: turns a completed marker into style. The raw markers
+    /// are recorded as their own undo step first, so one undo brings them back.
+    fn convert_typed(&mut self) {
+        let Some(caret) = self.caret() else { return };
+        let Some(c) = live_format::detect_conversion(
+            self.buf.text(),
+            caret,
+            self.buf.styles(),
+            self.buf.spans(),
+        ) else {
+            return;
+        };
+        self.history.break_run();
+        let raw = self.snapshot();
+        self.history.record(raw, false);
+        self.buf.apply_conversion(&c);
+        self.last_typed = None;
     }
 
     fn move_head(&mut self, head: usize, extend: bool, cx: &mut Context<Self>) {
@@ -755,9 +850,24 @@ impl TextInput {
         self.delete_range(r, cx);
     }
 
+    /// The selection as copied: with its markers when live formatting is on.
     fn selected_text(&self) -> Option<String> {
         let r = self.buf.selection().range();
-        (!r.is_empty()).then(|| self.buf.text()[r].to_string())
+        if r.is_empty() {
+            return None;
+        }
+        if self.live_format {
+            return Some(
+                live_format::serialize_range(
+                    self.buf.text(),
+                    self.buf.styles(),
+                    self.buf.spans(),
+                    r,
+                )
+                .0,
+            );
+        }
+        Some(self.buf.text()[r].to_string())
     }
 
     fn copy(&mut self, cx: &mut Context<Self>) {
@@ -798,7 +908,7 @@ impl TextInput {
     }
 
     fn restore(&mut self, s: Snapshot, cx: &mut Context<Self>) {
-        self.buf.restore(s.text, s.sel, s.spans);
+        self.buf.restore(s.text, s.sel, s.spans, s.styles);
         self.user_edit = true;
         self.vertical_x = None;
         self.upstream_at = None;
@@ -933,12 +1043,15 @@ impl EntityInputHandler for TextInput {
             .unwrap_or_else(|| self.buf.selection().range());
         let typing = r.is_empty() && !text.contains('\n') && !self.is_composing();
         let kind = if typing { Edit::Typing } else { Edit::Other };
+        // One typed character (a newline too) may complete a marker; a composition
+        // commit, a paste and a replaced selection never do.
+        let single = r.is_empty() && !self.is_composing() && text.chars().count() == 1;
         let text = self.one_line(text);
         if typing {
             let typed = r.start..r.start + text.len();
-            self.apply_typed(kind, Some(typed), cx, |b| b.replace(r, &text));
+            self.apply_typed(kind, Some(typed), single, cx, |b| b.replace(r, &text));
         } else {
-            self.apply(kind, cx, |b| b.replace(r, &text));
+            self.apply_typed(kind, None, single, cx, |b| b.replace(r, &text));
         }
     }
 

@@ -658,6 +658,10 @@ impl Stage {
                     .input()
                     .clone()
                     .update(cx, |i, cx| i.replace_selection(&d.text, cx)),
+                _ if d.markup => c
+                    .input()
+                    .clone()
+                    .update(cx, |i, cx| i.set_composed_markup(&d.text, &d.spans, cx)),
                 _ if !d.spans.is_empty() => {
                     let t = domain::ComposedText::new(&d.text, d.spans.clone());
                     c.set_composed(&t, cx);
@@ -665,6 +669,14 @@ impl Stage {
                 _ => c.set_text(d.text.clone(), cx),
             });
             let input = composer.read(cx).input().clone();
+            if let Some(r) = d.underline.clone() {
+                input.update(cx, |t, cx| {
+                    t.select(r, cx);
+                    t.toggle_style(components::live_format::StyleKind::Underline, cx);
+                    let end = t.text().len();
+                    t.select(end..end, cx);
+                });
+            }
             if let Some(r) = d.select.clone() {
                 if d.focus_input {
                     // After the composer has seen the text: a caret moved in the same

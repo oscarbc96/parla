@@ -70,6 +70,7 @@
       "cmd-v": "composer::Paste",
       "cmd-b": "composer::Bold",
       "cmd-i": "composer::Italic",
+      "cmd-u": "composer::Underline",
       "cmd-shift-x": "composer::Strike",
       "cmd-e": "composer::Code",
       "cmd-alt-shift-c": "composer::CodeBlock",

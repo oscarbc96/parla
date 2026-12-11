@@ -161,6 +161,7 @@ pub const KNOWN: &[&str] = &[
     "composer::FocusPrevious",
     "composer::Bold",
     "composer::Italic",
+    "composer::Underline",
     "composer::Strike",
     "composer::Code",
     "composer::CodeBlock",

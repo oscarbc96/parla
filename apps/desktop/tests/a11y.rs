@@ -76,6 +76,7 @@ async fn every_registered_action_is_bound_or_in_palette(cx: &mut TestAppContext)
                 name,
                 "composer::Bold"
                     | "composer::Italic"
+                    | "composer::Underline"
                     | "composer::Strike"
                     | "composer::Code"
                     | "composer::CodeBlock"

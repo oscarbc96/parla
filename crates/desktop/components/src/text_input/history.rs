@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use domain::ComposedSpan;
 
 use super::buffer::Selection;
+use crate::live_format::Styles;
 
 /// The most undo steps kept.
 pub const CAP: usize = 100;
@@ -15,6 +16,7 @@ pub struct Snapshot {
     pub text: String,
     pub sel: Selection,
     pub spans: Vec<ComposedSpan>,
+    pub styles: Styles,
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +81,7 @@ mod tests {
             text: t.into(),
             sel: Selection::caret(t.len()),
             spans: Vec::new(),
+            styles: Styles::default(),
         }
     }
 

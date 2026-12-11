@@ -15,6 +15,7 @@ use themes::{ActiveTheme, metrics};
 use crate::completion::{Completion, CompletionKind, detect};
 use crate::files::{StagedFile, StagedState};
 use crate::format_toolbar::{Format, format_edit};
+use crate::live_format::StyleKind;
 use crate::gif_picker::{
     GifItem, GifPickMode, GifPicked, GifPicker as GifPickerView, GifPickerDismissed,
 };
@@ -48,6 +49,7 @@ actions!(
         FocusPrevious,
         Bold,
         Italic,
+        Underline,
         Strike,
         Code,
         CodeBlock,
@@ -346,6 +348,7 @@ pub fn init(cx: &mut App) {
     let format_keys = [
         binding(&format!("{m}-b"), Bold, Some(KEY_CONTEXT), cx),
         binding(&format!("{m}-i"), Italic, Some(KEY_CONTEXT), cx),
+        binding(&format!("{m}-u"), Underline, Some(KEY_CONTEXT), cx),
         binding(&format!("{m}-shift-x"), Strike, Some(KEY_CONTEXT), cx),
         binding(&format!("{m}-e"), Code, Some(KEY_CONTEXT), cx),
         binding(
@@ -851,6 +854,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         input.update(cx, |i, _| {
             // Shift-Tab from the next control comes back to the message box.
             i.set_tab_stop(true);
+            // Bold, quotes and the rest show as styles; the markers appear on send.
+            i.set_live_format(true);
             i.set_span_images(Rc::new(move |inline, cx| match inline {
                 Inline::Emoji(e) if e.unicode.is_none() => {
                     images.read(cx).custom_emoji_image(&e.shortcode)
@@ -1784,8 +1789,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// The text with the picked mentions and emoji, as typed (untrimmed).
     pub fn composed(&self, cx: &App) -> ComposedText {
-        let i = self.input.read(cx);
-        ComposedText::new(i.text(), i.spans().to_vec())
+        let (text, spans) = self.input.read(cx).composed_markup();
+        ComposedText::new(&text, spans)
+    }
+
+    /// [`Self::composed`], trimmed; `None` when no visible text is left (an empty quote
+    /// line has markup but nothing to send).
+    fn body(&self, cx: &App) -> Option<ComposedText> {
+        if self.input.read(cx).text().trim().is_empty() {
+            return None;
+        }
+        trimmed_body(&self.composed(cx))
     }
 
     /// The rows of the open `@`, `#` or `:` picker, if one is open.
@@ -2206,11 +2220,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Applies a formatting command to the selection (or the caret).
     pub fn apply_format(&mut self, f: Format, cx: &mut Context<Self>) {
+        let kind = style_kind(f);
+        if self.input.read(cx).is_composing() {
+            return;
+        }
+        if let Some(kind) = kind {
+            self.input.update(cx, |i, cx| i.toggle_style(kind, cx));
+            cx.notify();
+            return;
+        }
         let edit = {
             let i = self.input.read(cx);
-            if i.is_composing() {
-                return;
-            }
             format_edit(f, i.text(), i.selection().range())
         };
         self.input
@@ -2865,7 +2885,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(ext) = &self.external else { return };
         let Ok(edited) = ext.file.read() else { return };
         let text = crate::external_editor::returned_text(edited, &ext.original.text);
-        if text != self.input.read(cx).text() {
+        if text != self.input.read(cx).composed_markup().0 {
             if let Some(ext) = &mut self.external {
                 ext.shown = SharedString::from(text.clone());
             }
@@ -2958,7 +2978,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
         self.quiet = true;
         self.quiet_slash = true;
-        self.input.update(cx, |i, cx| i.set_text(&text, cx));
+        self.input
+            .update(cx, |i, cx| i.set_composed_markup(&text, &[], cx));
         cx.notify();
     }
 
@@ -2967,7 +2988,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.quiet = true;
         self.quiet_slash = true;
         self.input
-            .update(cx, |i, cx| i.set_composed(&t.text, &t.spans, cx));
+            .update(cx, |i, cx| i.set_composed_markup(&t.text, &t.spans, cx));
         cx.notify();
     }
 
@@ -3443,7 +3464,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         else {
             return;
         };
-        let now = self.input.read(cx).text().to_string();
+        let now = self.composed(cx).text.to_string();
         let merged = if now.trim().is_empty() {
             text
         } else {
@@ -3455,7 +3476,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
         self.late = None;
-        self.input.update(cx, |i, cx| i.set_text("", cx));
+        self.input
+            .update(cx, |i, cx| i.set_composed_markup("", &[], cx));
         self.edit_original = None;
         // Leaving an edit gives the draft it displaced back.
         if self.editing.take().is_some() {
@@ -3618,7 +3640,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.newline(&Newline, window, cx);
             return;
         }
-        let body = trimmed_body(&self.composed(cx));
+        let body = self.body(cx);
         // `/shrug [text]` is the text with a shrug after it: an ordinary message from here on.
         let shrug = body
             .as_ref()
@@ -3703,6 +3725,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if matches!(self.presend, Some(Presend::Checking { .. })) {
             return true;
         }
+        // Checked as shown: the finding ranges are replaced in the shown text.
         let text = self.input.read(cx).text().to_owned();
         let Some(task) = self.session.update(cx, |s, cx| s.presend_check(&text, cx)) else {
             return false;
@@ -3743,7 +3766,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn send_unchecked(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
         self.late = None;
-        let Some(body) = trimmed_body(&self.composed(cx)) else {
+        let Some(body) = self.body(cx) else {
             cx.notify();
             return;
         };
@@ -3808,7 +3831,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if self.editing.is_some() || self.reply_root.is_some() {
             return;
         }
-        let Some(body) = trimmed_body(&self.composed(cx)) else {
+        let Some(body) = self.body(cx) else {
             return;
         };
         if body.text.starts_with('/') {
@@ -4011,7 +4034,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     fn emit_schedule(&mut self, post_at: i64, cx: &mut Context<Self>) {
-        let Some(body) = trimmed_body(&self.composed(cx)) else {
+        let Some(body) = self.body(cx) else {
             return;
         };
         self.send_later = None;
@@ -4160,6 +4183,20 @@ pub fn last_own_reply(
 }
 
 /// `t` without leading and trailing whitespace (spans shifted), `None` when nothing is left.
+/// The live style a formatting command toggles; lists are text prefixes.
+fn style_kind(f: Format) -> Option<StyleKind> {
+    match f {
+        Format::Bold => Some(StyleKind::Bold),
+        Format::Italic => Some(StyleKind::Italic),
+        Format::Underline => Some(StyleKind::Underline),
+        Format::Strike => Some(StyleKind::Strike),
+        Format::Code => Some(StyleKind::Code),
+        Format::CodeBlock => Some(StyleKind::CodeBlock),
+        Format::Quote => Some(StyleKind::Quote),
+        Format::BulletList | Format::NumberedList => None,
+    }
+}
+
 pub(crate) fn trimmed_body(t: &ComposedText) -> Option<ComposedText> {
     let text: &str = &t.text;
     let trimmed = text.trim();
@@ -5963,6 +6000,23 @@ impl<S: ComposerSource + 'static> Composer<S> {
         ))
     }
 
+    /// The styles the selection has throughout, or the next typed text gets at a caret.
+    fn active_styles(&self, cx: &App) -> crate::live_format::StyleSet {
+        let i = self.input.read(cx);
+        let r = i.selection().range();
+        let (styles, pending) = (i.styles(), i.pending_styles());
+        StyleKind::ALL
+            .into_iter()
+            .filter(|k| {
+                if r.is_empty() && !k.is_block() {
+                    pending.contains(*k)
+                } else {
+                    styles.covers(&r, *k)
+                }
+            })
+            .fold(Default::default(), |s, k| s.with(k))
+    }
+
     /// The row of formatting buttons above the input: icons of one size, so the row is
     /// narrow enough for the thread panel and wraps rather than clipping.
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
@@ -5971,6 +6025,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let hover = colors.element_selected;
         let text = colors.text;
         let muted = colors.text_muted;
+        // The styles of the selection, or of the next typed text at a caret.
+        let on = self.active_styles(cx);
+        let active = move |f: Format| style_kind(f).is_some_and(|k| on.contains(k));
         // Tooltips are built when they open: a redraw formats no label.
         let button = |id: &'static str, glyph: gpui::AnyElement, tip: fn(&App) -> String| {
             div()
@@ -6017,6 +6074,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             (Format::Italic, "fmt-italic", Some(IconName::Italic), |cx| {
                 t!(cx, "format-italic").into_owned()
             }),
+            (
+                Format::Underline,
+                "fmt-underline",
+                Some(IconName::Underline),
+                |cx| t!(cx, "format-underline").into_owned(),
+            ),
             (Format::Strike, "fmt-strike", Some(IconName::Strike), |cx| {
                 t!(cx, "format-strike").into_owned()
             }),
@@ -6030,6 +6093,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             };
             row = row.child(
                 button(id, glyph, tip)
+                    .when(active(f), |d| {
+                        d.bg(hover)
+                            .text_color(text)
+                            .role(gpui::Role::Button)
+                            .aria_toggled(gpui::Toggled::True)
+                    })
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
@@ -6082,6 +6151,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             };
             row = row.child(
                 button(id, glyph, tip)
+                    .when(active(f), |d| {
+                        d.bg(hover)
+                            .text_color(text)
+                            .role(gpui::Role::Button)
+                            .aria_toggled(gpui::Toggled::True)
+                    })
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
@@ -6107,6 +6182,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             };
             row = row.child(
                 button(id, glyph, tip)
+                    .when(active(f), |d| {
+                        d.bg(hover)
+                            .text_color(text)
+                            .role(gpui::Role::Button)
+                            .aria_toggled(gpui::Toggled::True)
+                    })
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
@@ -6314,6 +6395,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .on_action(
                 cx.listener(|this, _: &Italic, w, cx| this.format_action(Format::Italic, w, cx)),
             )
+            .on_action(cx.listener(|this, _: &Underline, w, cx| {
+                this.format_action(Format::Underline, w, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &Strike, w, cx| this.format_action(Format::Strike, w, cx)),
             )

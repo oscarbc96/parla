@@ -11,6 +11,7 @@ use std::ops::Range;
 pub enum Format {
     Bold,
     Italic,
+    Underline,
     Strike,
     Code,
     CodeBlock,
@@ -20,9 +21,10 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 8] = [
+    pub const ALL: [Format; 9] = [
         Format::Bold,
         Format::Italic,
+        Format::Underline,
         Format::Strike,
         Format::Code,
         Format::CodeBlock,
@@ -84,6 +86,13 @@ pub fn format_edit(f: Format, text: &str, sel: Range<usize>) -> FormatEdit {
     }
     if f.prefix().is_some() {
         return prefix_lines(text, sel, f);
+    }
+    if f == Format::Underline {
+        // Slack text has no underline marker: the style lives in the live input only.
+        return FormatEdit {
+            edits: Vec::new(),
+            select: sel,
+        };
     }
     wrap(text, sel, "```\n", "\n```", false)
 }
