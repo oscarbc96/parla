@@ -740,6 +740,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     link_card_anchor: std::cell::Cell<Option<gpui::Bounds<Pixels>>>,
     /// A press outside closed the editor: its toolbar button must leave it closed.
     link_just_closed: crate::menu_toggle::JustClosed,
+    /// The toolbar buttons' accessible names, built once and again when the language changes.
+    toolbar_labels: ToolbarLabels,
     /// The long paste waiting for a choice: snippet or plain text.
     snippet_offer: Option<SnippetOffer>,
     /// A paste too large for a snippet, held until it is attached as a file or dropped.
@@ -916,6 +918,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             }
         })
         .detach();
+        cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
+            this.toolbar_labels = ToolbarLabels::new(cx);
+            cx.notify();
+        })
+        .detach();
         Self {
             session,
             conversation,
@@ -946,6 +953,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             link_anchor: Default::default(),
             link_card_anchor: Default::default(),
             link_just_closed: Default::default(),
+            toolbar_labels: ToolbarLabels::new(cx),
             snippet_offer: None,
             oversized: None,
             code_font: crate::live_settings::code_font(cx),
@@ -6036,28 +6044,31 @@ impl<S: ComposerSource + 'static> Composer<S> {
         // The styles of the selection, or of the next typed text at a caret.
         let on = self.active_styles(cx);
         let active = move |f: Format| style_kind(f).is_some_and(|k| on.contains(k));
+        let labels = self.toolbar_labels.clone();
         // Tooltips are built when they open: a redraw formats no label.
-        let button =
-            |id: &'static str, glyph: gpui::AnyElement, tip: fn(&App) -> String, label: String| {
-                div()
-                    .id(id)
-                    .role(gpui::Role::Button)
-                    .aria_label(label)
-                    .debug_selector(|| id.into())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                    .h(themes::metrics::LAYOUT_ROW_COMPACT)
-                    .flex_none()
-                    .rounded_sm()
-                    .cursor_pointer()
-                    .text_size(themes::metrics::FONT_SIZE_SM)
-                    .text_color(muted)
-                    .hover(move |d| d.bg(hover).text_color(text))
-                    .tooltip(crate::reactions::tooltip_lazy(tip))
-                    .child(glyph)
-            };
+        let button = |id: &'static str,
+                      glyph: gpui::AnyElement,
+                      tip: fn(&App) -> String,
+                      label: SharedString| {
+            div()
+                .id(id)
+                .role(gpui::Role::Button)
+                .aria_label(label)
+                .debug_selector(|| id.into())
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
+                .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                .flex_none()
+                .rounded_sm()
+                .cursor_pointer()
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(muted)
+                .hover(move |d| d.bg(hover).text_color(text))
+                .tooltip(crate::reactions::tooltip_lazy(tip))
+                .child(glyph)
+        };
         let mut row = div()
             .flex()
             .flex_wrap()
@@ -6103,7 +6114,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip, tip(cx))
+                button(id, glyph, tip, labels.get(id))
                     .aria_toggled(if active(f) {
                         gpui::Toggled::True
                     } else {
@@ -6114,13 +6125,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             );
         }
         let link_active = self.link_card.is_some();
-        let link_label = t!(cx, "format-link").into_owned();
         row = row.child(separator()).child(
             button(
                 "fmt-link",
                 icon_glyph(IconName::Link),
                 |cx| t!(cx, "format-link").into_owned(),
-                link_label,
+                labels.get("fmt-link"),
             )
             // The caret is in a link: the pressed look and state, as for a style that is on.
             .aria_toggled(if link_active {
@@ -6162,7 +6172,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip, tip(cx))
+                button(id, glyph, tip, labels.get(id))
                     .aria_toggled(if active(f) {
                         gpui::Toggled::True
                     } else {
@@ -6193,7 +6203,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip, tip(cx))
+                button(id, glyph, tip, labels.get(id))
                     .aria_toggled(if active(f) {
                         gpui::Toggled::True
                     } else {
@@ -6212,11 +6222,47 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     "composer-open-in-editor",
                     icon_glyph(IconName::External),
                     |cx| t!(cx, "composer-open-in-editor").into_owned(),
-                    t!(cx, "composer-open-in-editor").into_owned(),
+                    labels.get("composer-open-in-editor"),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.open_in_editor(cx))),
             )
         })
+    }
+}
+
+/// The accessible names of the toolbar buttons, by button id. Built when the
+/// language changes, so a redraw formats none (cloning one shares its text).
+#[derive(Clone)]
+struct ToolbarLabels(std::rc::Rc<[(&'static str, SharedString); 11]>);
+
+impl ToolbarLabels {
+    fn new(cx: &App) -> Self {
+        let l = i18n::gpui::localizer(cx);
+        let s = |t: std::borrow::Cow<'_, str>| SharedString::from(t.into_owned());
+        Self(std::rc::Rc::new([
+            ("fmt-bold", s(t!(l, "format-bold"))),
+            ("fmt-italic", s(t!(l, "format-italic"))),
+            ("fmt-underline", s(t!(l, "format-underline"))),
+            ("fmt-strike", s(t!(l, "format-strike"))),
+            ("fmt-link", s(t!(l, "format-link"))),
+            ("fmt-bullets", s(t!(l, "format-bullet-list"))),
+            ("fmt-numbered", s(t!(l, "format-numbered-list"))),
+            ("fmt-quote", s(t!(l, "format-quote"))),
+            ("fmt-code", s(t!(l, "format-code"))),
+            ("fmt-code-block", s(t!(l, "format-code-block"))),
+            (
+                "composer-open-in-editor",
+                s(t!(l, "composer-open-in-editor")),
+            ),
+        ]))
+    }
+
+    fn get(&self, id: &str) -> SharedString {
+        self.0
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default()
     }
 }
 
