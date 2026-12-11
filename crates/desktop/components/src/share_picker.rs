@@ -543,13 +543,20 @@ pub fn share_picker(
         &colors,
     )
     .debug_selector(|| "share-start".to_string())
+    // A long source name truncates here instead of squeezing the
+    // permission note beside it to one letter per line (PAR-050): Share
+    // takes at most half the footer (a fraction, not a size), the note
+    // keeps the rest and wraps readably.
+    .min_w_0()
+    .max_w(gpui::relative(0.5))
+    .aria_label(share_label.clone())
     .gap(metrics::SPACE_3)
     .child(
         Icon::new(IconName::Screen)
             .size(metrics::ICON_SIZE_BASE)
             .color(colors.text_on_accent),
     )
-    .child(share_label);
+    .child(div().min_w_0().truncate().child(share_label));
     let share = if choice.is_some() {
         on_activate_app(share, fire(SharePickerEvent::Share))
     } else {
@@ -575,6 +582,7 @@ pub fn share_picker(
                 )
                 .child(
                     div()
+                        .debug_selector(|| "share-permission".to_string())
                         .min_w_0()
                         .child(t!(l, "share-permission").into_owned()),
                 ),

@@ -205,3 +205,54 @@ fn the_picker_draws_the_sources_and_reports_what_is_pressed(cx: &mut TestAppCont
     vcx.run_until_parked();
     assert_eq!(*stops.borrow(), 1, "Stop stops the share");
 }
+
+/// PAR-050: a long source name widens Share; the permission note keeps a
+/// readable width (not one letter per line) and the sources stay visible.
+#[gpui::test]
+fn a_long_source_name_does_not_squeeze_the_permission_note(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut m = SharePickerModel::loading();
+    m.set_sources(
+        vec![display(1, true)],
+        vec![window(
+            7,
+            "Visual Studio Code",
+            "share_picker.rs — parla — a very long window title that keeps going and going",
+        )],
+    );
+    m.apply(P::Tab(ShareTab::Window));
+    let (_v, vcx) = cx.add_window_view(move |_, cx| Host {
+        model: Some(m),
+        focus: cx.focus_handle(),
+        events: Rc::new(RefCell::new(Vec::new())),
+        sharing: false,
+        stops: Rc::new(RefCell::new(0)),
+    });
+    vcx.run_until_parked();
+    let picker = vcx.debug_bounds("share-picker").expect("the picker");
+    let note = vcx.debug_bounds("share-permission").expect("the note");
+    let start = vcx.debug_bounds("share-start").expect("Share");
+    let source = vcx.debug_bounds("share-window-0").expect("the window card");
+    assert!(
+        note.size.width >= themes::metrics::SPACE_12 * 2.0,
+        "the note keeps a readable width: {:?}",
+        note.size
+    );
+    assert!(
+        note.size.height <= themes::metrics::SPACE_12 * 2.0,
+        "the note is a few lines, not a column of letters: {:?}",
+        note.size
+    );
+    assert!(
+        start.right() <= picker.right(),
+        "Share stays inside the panel"
+    );
+    assert!(
+        source.size.height > themes::metrics::SPACE_8,
+        "the window list stays visible: {:?}",
+        source.size
+    );
+}

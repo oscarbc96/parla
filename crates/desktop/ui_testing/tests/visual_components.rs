@@ -697,6 +697,14 @@ fn call_share_picker() {
 }
 
 #[test]
+fn call_share_picker_window() {
+    run("call_share_picker_window", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_share_presenting() {
     run("call_share_presenting", || StageOptions {
         call_window: true,
