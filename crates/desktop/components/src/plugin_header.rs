@@ -98,17 +98,20 @@ fn action(
 ) -> Stateful<Div> {
     let colors = *theme.colors();
     let key = SharedString::from(format!("ph-action-{}", a.id));
+    let selector = key.clone();
     let label = SharedString::from(a.label.clone());
     let enabled = !a.disabled;
     if a.icon_only && enabled {
         let icon = a.icon.as_deref().map_or(IconName::Plug, icon_named);
-        return controls::icon_button(key, icon, label, &colors, send(on_event, &a.id));
+        return controls::icon_button(key, icon, label, &colors, send(on_event, &a.id))
+            .debug_selector(move || selector.to_string());
     }
     let (kind, text) = match a.look {
         ButtonLook::Primary => (ButtonKind::Primary, colors.text_on_accent),
         _ => (ButtonKind::Secondary, colors.text),
     };
     let mut frame = controls::compact(controls::button_frame(key, kind, enabled, &colors))
+        .debug_selector(move || selector.to_string())
         .gap(metrics::SPACE_3)
         .flex_none()
         .aria_label(crate::a11y::disabled_label(label.clone(), !enabled, l));
