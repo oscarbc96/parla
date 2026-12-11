@@ -909,15 +909,24 @@ impl Render for SignInScreen {
                         col = col.child(on_activate(
                             button(
                                 "copy",
-                                t!(cx, "sign-in-copy").into_owned(),
+                                crate::copy_feedback::label(
+                                    "sign-in-copy",
+                                    t!(cx, "sign-in-copy").into_owned(),
+                                    cx,
+                                ),
                                 secondary,
                                 true,
                                 &colors,
                             )
-                            .track_focus(&self.copy_focus),
+                            .track_focus(&self.copy_focus)
+                            .children(crate::copy_feedback::live_region("sign-in-copy", cx)),
                             cx,
                             move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                                crate::copy_feedback::copy(
+                                    "sign-in-copy",
+                                    ClipboardItem::new_string(copy.clone()),
+                                    cx,
+                                )
                             },
                         ));
                     }

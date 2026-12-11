@@ -3046,6 +3046,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 m,
                 move |id, cx| retry.update(cx, |s, cx| s.retry_send(id, cx)),
                 move |id, cx| discard.update(cx, |s, cx| s.discard_send(id, cx)),
+                cx,
             )
         };
         let for_author = session_entity.clone();
@@ -3257,6 +3258,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         &theme,
                         &l,
                         card_id,
+                        gpui::SharedString::from(f.id.0.clone()),
                         self.code_font.clone(),
                         snippet::SnippetActions {
                             toggle: Box::new(move |_, cx| {
@@ -3274,6 +3276,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                                 })
                             }),
                         },
+                        cx,
                     ));
                     continue;
                 }

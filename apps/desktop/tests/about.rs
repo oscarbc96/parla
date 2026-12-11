@@ -102,7 +102,10 @@ fn clicking_copy_version_info_copies_the_text_and_says_copied(cx: &mut gpui::Tes
     let want = expected(vcx);
     assert!(want.contains("Parla 1.2.3"), "{want}");
     assert_eq!(vcx.read_from_clipboard().and_then(|c| c.text()), Some(want));
-    assert!(view.read_with(vcx, |v, _| v.copied()), "label says Copied");
+    assert!(
+        vcx.update(|_, cx| components::copy_feedback::is_copied("about-copy", cx)),
+        "label says Copied"
+    );
 }
 
 #[gpui::test]
@@ -113,7 +116,10 @@ fn enter_on_the_focused_copy_button_copies_and_says_copied(cx: &mut gpui::TestAp
     vcx.run_until_parked();
     let want = expected(vcx);
     assert_eq!(vcx.read_from_clipboard().and_then(|c| c.text()), Some(want));
-    assert!(view.read_with(vcx, |v, _| v.copied()), "label says Copied");
+    assert!(
+        vcx.update(|_, cx| components::copy_feedback::is_copied("about-copy", cx)),
+        "label says Copied"
+    );
 }
 
 #[gpui::test]

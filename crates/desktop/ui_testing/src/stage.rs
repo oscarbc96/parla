@@ -710,6 +710,9 @@ impl Stage {
         if let Some(c) = &s.clip {
             stage_clip(&timeline, &session, &open, c, window, cx);
         }
+        for key in &s.copied {
+            components::copy_feedback::mark_copied(*key, cx);
+        }
         for id in &s.expanded_snippets {
             let id = domain::FileId(std::sync::Arc::from(*id));
             timeline.update(cx, |t, cx| t.toggle_snippet(id, cx));

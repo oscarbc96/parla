@@ -186,3 +186,6 @@ thread-replies =
     }
 thread-summary-last-reply = Última resposta { $time }
 thread-summary-open = Obre al tauler
+
+# The confirmation a copy button shows for a moment after it copies.
+copy-feedback-copied = Copiat

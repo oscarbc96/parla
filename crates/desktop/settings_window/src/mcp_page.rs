@@ -6,13 +6,16 @@
 
 use std::path::Path;
 
-use components::controls::{ButtonKind, button, compact, on_activate_app, small_button_with_icon};
+use components::controls::{ButtonKind, button, compact, on_activate_app};
 use components::settings_controls::{settings_row, switch, tag};
 use gpui::{Context, div, prelude::*};
 use settings::Settings;
 use themes::{ActiveTheme as _, metrics};
 
 use super::{SettingChange, SettingsView, json_text, owned};
+
+/// The copy button's key in `components::copy_feedback`.
+const MCP_COPY_KEY: &str = "settings-mcp-copy-config";
 
 /// One of a workspace's MCP policy switches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,26 +188,24 @@ impl SettingsView {
                     .child(status_label),
             );
 
-        let copy_label = if self.copied {
-            t!(l, "settings-mcp-copied").into_owned()
-        } else {
-            t!(l, "settings-mcp-copy-config").into_owned()
-        };
         let copy = self.wire(
-            small_button_with_icon(
+            components::copy_feedback::small_button(
                 "settings-mcp-copy-config",
-                components::icon::IconName::Copy,
-                copy_label,
+                MCP_COPY_KEY,
+                t!(l, "settings-mcp-copy-config").into_owned(),
                 ButtonKind::Secondary,
-                &colors,
+                cx.theme(),
+                cx,
             )
             .debug_selector(|| "settings-mcp-copy-config".into()),
             cx,
-            |v, _, cx| {
+            |_, _, cx| {
                 let exe = std::env::current_exe().unwrap_or_else(|_| "parla".into());
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(mcp_client_config(&exe)));
-                v.copied = true;
-                cx.notify();
+                components::copy_feedback::copy(
+                    MCP_COPY_KEY,
+                    gpui::ClipboardItem::new_string(mcp_client_config(&exe)),
+                    cx,
+                );
             },
         );
         let transport_card = card(

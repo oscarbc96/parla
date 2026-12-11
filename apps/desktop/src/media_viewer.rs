@@ -121,7 +121,8 @@ pub struct MediaViewer {
     focus: FocusHandle,
     /// Last mouse position of a drag that pans the image.
     drag: Option<Point<Pixels>>,
-    copied: bool,
+    /// This viewer's key in `components::copy_feedback`.
+    copy_key: gpui::SharedString,
     watch: Option<Subscription>,
 }
 
@@ -161,7 +162,10 @@ impl MediaViewer {
             host,
             focus: cx.focus_handle(),
             drag: None,
-            copied: false,
+            copy_key: gpui::SharedString::from(format!(
+                "media-viewer-copy-{}",
+                cx.entity_id().as_u64()
+            )),
             watch: None,
         };
         v.load(cx);
@@ -260,7 +264,6 @@ impl MediaViewer {
 
     fn shown_changed(&mut self, cx: &mut Context<Self>) {
         self.view = ViewState::default();
-        self.copied = false;
         self.drag = None;
         self.load(cx);
         cx.notify();
@@ -479,16 +482,14 @@ impl MediaViewer {
                 return;
             };
             let _ = this.update(cx, |v, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
-                v.copied = true;
-                cx.notify();
+                components::copy_feedback::copy(
+                    v.copy_key.clone(),
+                    gpui::ClipboardItem::new_image(&image),
+                    cx,
+                );
             });
         })
         .detach();
-    }
-
-    pub fn copied(&self) -> bool {
-        self.copied
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -824,19 +825,21 @@ impl Render for MediaViewer {
         )
         .when(is_image, |d| d.child(zoom_group))
         .when(is_image && ready, |d| {
-            let label = if self.copied {
-                t!(l, "media-viewer-copied")
-            } else {
-                t!(l, "media-viewer-copy")
-            };
-            d.child(action(
-                "media-viewer-copy",
-                IconName::Copy,
-                label.into_owned(),
-                &colors,
-                &this,
-                |v, _, cx| v.copy(cx),
-            ))
+            let this = this.clone();
+            d.child(
+                components::copy_feedback::copy_icon_button_with(
+                    "media-viewer-copy",
+                    self.copy_key.clone(),
+                    t!(l, "media-viewer-copy").into_owned(),
+                    components::controls::IconButtonSize::Large,
+                    &colors,
+                    cx.theme().status().success,
+                    cx,
+                    move |_, cx| this.update(cx, |v, cx| v.copy(cx)),
+                )
+                .debug_selector(|| "media-viewer-copy".into())
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+            )
         })
         .child(action(
             "media-viewer-download",

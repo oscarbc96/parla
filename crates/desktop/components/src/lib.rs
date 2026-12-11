@@ -26,6 +26,7 @@ pub mod composer;
 pub mod confirm_write;
 pub mod controls;
 pub mod conversation_menu;
+pub mod copy_feedback;
 pub mod datetime_picker;
 pub mod density;
 pub mod dialog;

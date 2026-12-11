@@ -532,6 +532,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                     move |id, cx| {
                         discard.update(cx, |s, cx| TimelineSource::discard_send(s, id, cx))
                     },
+                    cx,
                 )
             },
             grouped,

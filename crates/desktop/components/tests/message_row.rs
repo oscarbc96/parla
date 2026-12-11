@@ -104,6 +104,7 @@ impl Render for FailedHost {
                     retry: handler(&self.log, "retry"),
                     delete: handler(&self.log, "delete"),
                     copy: handler(&self.log, "copy"),
+                    copied: false,
                 }),
                 grouped: false,
                 selected: false,

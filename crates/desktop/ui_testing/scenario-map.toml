@@ -107,6 +107,10 @@ glob = "crates/desktop/components/src/{files,upload}.rs"
 scenarios = ["files*", "composer_attachments", "snippet_card*"]
 
 [[map]]
+glob = "crates/desktop/components/src/copy_feedback.rs"
+scenarios = ["snippet_card_copied", "about_window_copied"]
+
+[[map]]
 glob = "crates/desktop/components/src/snippet.rs"
 scenarios = ["snippet_card*", "snippet_diff", "code_file_card", "composer_snippet_offer", "composer_snippet_languages", "composer_attachments"]
 

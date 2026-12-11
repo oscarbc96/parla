@@ -697,8 +697,6 @@ pub struct SettingsView {
     gifs_primed: bool,
     /// The Keymap page's search, recording and filter, made on first use.
     keymap: Option<keymap_page::KeymapUi>,
-    /// Copy client config was pressed on this visit of the MCP page.
-    copied: bool,
     /// The Workspaces page's status pills: the manager's events (accounts
     /// and sessions added or removed, a failed start) and each session's
     /// sign-in state. Conversation-list and message changes are not watched.
@@ -816,7 +814,6 @@ impl SettingsView {
             gifs: None,
             gifs_primed: false,
             keymap: None,
-            copied: false,
             workspaces_watch: None,
             lock_sub: None,
             lock_on: None,
@@ -960,7 +957,6 @@ impl SettingsView {
         self.ui_font_open = false;
         self.code_font_open = false;
         self.error = None;
-        self.copied = false;
         self.theme_editor = None;
         self.plugin_browser = None;
         cx.notify();
