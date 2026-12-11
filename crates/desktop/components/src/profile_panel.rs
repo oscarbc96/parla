@@ -500,17 +500,21 @@ impl gpui::RenderOnce for CoverFace {
                 .absolute()
                 .top_0()
                 .left_0()
-                .size_full()
+                .w_full()
+                .h(themes::metrics::LAYOUT_PROFILE_COVER)
                 .role(gpui::Role::Image)
                 .aria_label(self.name)
                 .child(
                     // overflow_hidden clips to a rectangle: the picture takes
                     // the cover's own radius so its corners stay inside it.
+                    // The height is given, not 100%: an image's own aspect
+                    // ratio would otherwise set it.
                     gpui::img(image)
                         .debug_selector(|| "profile-cover-image".into())
                         .rounded(themes::metrics::RADIUS_XL)
                         .object_fit(gpui::ObjectFit::Cover)
-                        .size_full(),
+                        .w_full()
+                        .h(themes::metrics::LAYOUT_PROFILE_COVER),
                 )
                 .into_any_element(),
             // The initials only: the picture is loaded at the cover's size above.
