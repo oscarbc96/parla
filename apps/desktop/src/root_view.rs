@@ -1735,7 +1735,7 @@ impl RootView {
             shortcuts: keys_for("app::OpenKeyboardShortcuts"),
         };
         // The tour points at the sidebar: open it first.
-        if self.sidebar(cx).collapsed() {
+        if self.committed_sidebar(cx).collapsed() {
             self.toggle_sidebar(cx);
         }
         let layout = TourLayout {
@@ -1746,7 +1746,7 @@ impl RootView {
             },
             rail: themes::metrics::LAYOUT_RAIL,
             sidebar: self
-                .sidebar(cx)
+                .committed_sidebar(cx)
                 .shown(window.viewport_size().width, self.sidebar_reserved()),
         };
         let targets = self.tour_targets.clone();
@@ -4025,7 +4025,7 @@ impl RootView {
     }
 
     /// The sidebar as the user set it, shared by every main window.
-    fn sidebar(&self, cx: &App) -> SidebarWidth {
+    fn committed_sidebar(&self, cx: &App) -> SidebarWidth {
         self.sidebar_model.read(cx).width
     }
 
@@ -4039,7 +4039,7 @@ impl RootView {
 
     /// The sidebar model with the drag in progress applied: what is on screen.
     fn sidebar_now(&self, cx: &App) -> SidebarWidth {
-        let mut now = self.sidebar(cx);
+        let mut now = self.committed_sidebar(cx);
         if let Some(p) = self.sidebar_drag {
             now.end_drag(p);
         }
@@ -4064,7 +4064,7 @@ impl RootView {
 
     /// The sidebar as the user set it (width chosen, closed or not).
     pub fn sidebar_width(&self, cx: &App) -> SidebarWidth {
-        self.sidebar(cx)
+        self.committed_sidebar(cx)
     }
 
     /// What the live region last announced: `Some(true)` opened, `Some(false)` closed.
@@ -4087,8 +4087,8 @@ impl RootView {
     fn save_sidebar(&self, cx: &mut Context<Self>) {
         crate::window_state::set_sidebar(
             crate::window_state::SavedSidebar {
-                width: f32::from(self.sidebar(cx).chosen()),
-                collapsed: self.sidebar(cx).collapsed(),
+                width: f32::from(self.committed_sidebar(cx).chosen()),
+                collapsed: self.committed_sidebar(cx).collapsed(),
             },
             cx,
         );
@@ -4097,7 +4097,7 @@ impl RootView {
     /// A sidebar change ended: tell screen readers if it closed or opened,
     /// save it once, repaint.
     fn sidebar_changed(&mut self, was_collapsed: bool, cx: &mut Context<Self>) {
-        let collapsed = self.sidebar(cx).collapsed();
+        let collapsed = self.committed_sidebar(cx).collapsed();
         if collapsed != was_collapsed {
             self.sidebar_announce = Some(!collapsed);
         }
@@ -4109,7 +4109,7 @@ impl RootView {
     fn drag_sidebar_to(&mut self, x: gpui::Pixels, cx: &mut Context<Self>) {
         let edge = x - self.sidebar_grab;
         let preview = self
-            .sidebar(cx)
+            .committed_sidebar(cx)
             .drag_to(edge - themes::metrics::LAYOUT_RAIL);
         if self.sidebar_drag != Some(preview) {
             self.sidebar_drag = Some(preview);
@@ -4123,7 +4123,7 @@ impl RootView {
             return;
         };
         self.sidebar_grab = themes::metrics::SPACE_0;
-        let was = self.sidebar(cx).collapsed();
+        let was = self.committed_sidebar(cx).collapsed();
         self.edit_sidebar(cx, |s| s.end_drag(preview));
         self.sidebar_changed(was, cx);
     }
@@ -4151,7 +4151,7 @@ impl RootView {
             self.sidebar_grab = g;
             return;
         }
-        let was = self.sidebar(cx).collapsed();
+        let was = self.committed_sidebar(cx).collapsed();
         let reserved = self.sidebar_reserved();
         let reopens = matches!(action, HandleAction::Reset | HandleAction::Max)
             || matches!(action, HandleAction::Step(n) if n > 0);
@@ -4180,7 +4180,7 @@ impl RootView {
     /// `workspace::ToggleSidebar`: closes the sidebar, or reopens it at the
     /// width the user last chose.
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
-        let was = self.sidebar(cx).collapsed();
+        let was = self.committed_sidebar(cx).collapsed();
         self.edit_sidebar(cx, |s| s.toggle());
         self.sidebar_changed(was, cx);
     }
@@ -6283,7 +6283,7 @@ impl Render for RootView {
             let me = cx.entity();
             window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
         }
-        let sidebar_collapsed = self.sidebar(cx).collapsed();
+        let sidebar_collapsed = self.committed_sidebar(cx).collapsed();
         let rail = div()
             .debug_selector(|| "workspace-rail".into())
             .key_context("Rail")
