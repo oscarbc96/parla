@@ -1024,6 +1024,42 @@ fn call_share_picker() -> Scenario {
     s
 }
 
+/// The share picker on the Window tab with a long window title chosen: Share
+/// truncates its name and the permission note stays one line (PAR-050).
+fn call_share_picker_window() -> Scenario {
+    use components::{ShareDisplay, SharePickerEvent, SharePickerModel, ShareTab, ShareWindow};
+    let mut s = call_window_screen();
+    s.name = "call_share_picker_window";
+    let mut picker = SharePickerModel::loading();
+    picker.set_sources(
+        vec![ShareDisplay {
+            id: 1,
+            width: 3024,
+            height: 1964,
+            main: true,
+        }],
+        vec![
+            ShareWindow {
+                id: 7,
+                app: "Editor".into(),
+                title: "release-notes-draft.md: the long window title of a busy editor".into(),
+            },
+            ShareWindow {
+                id: 8,
+                app: "Terminal".into(),
+                title: "".into(),
+            },
+        ],
+    );
+    picker.apply(SharePickerEvent::Tab(ShareTab::Window));
+    s.share = Some(ShareStage {
+        picker: Some(picker),
+        sharing: None,
+        viewer: false,
+    });
+    s
+}
+
 /// The call window at its minimum size while you share Display 1 (the pill
 /// with Stop) and Cleo shares hers (the viewer's Fit / Actual size and Full
 /// screen over it).
@@ -5778,6 +5814,7 @@ pub fn all() -> Vec<Scenario> {
         call_window_on_top(),
         call_mini_window(),
         call_share_picker(),
+        call_share_picker_window(),
         call_share_presenting(),
         live_call_start(),
         channel_admin(
