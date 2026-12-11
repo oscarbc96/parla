@@ -241,6 +241,30 @@ pub struct HeaderActions {
     /// Main board keeps them in the tab row, past a divider). Built lazily so
     /// the header owns no bookmarks state.
     pub bookmarks: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
+    /// Set when the header is a window's titlebar (a pop-out).
+    pub titlebar: Option<HeaderTitlebar>,
+}
+
+/// A press on a titlebar header's ground (starts the window drag).
+pub type TitlebarDrag = std::rc::Rc<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut App)>;
+
+/// The header is a window's titlebar (a pop-out): `inset` clears the traffic
+/// lights, a press on the header's ground runs `drag`, and its controls keep
+/// their presses (a press on one never drags the window).
+#[derive(Clone)]
+pub struct HeaderTitlebar {
+    pub inset: gpui::Pixels,
+    pub drag: TitlebarDrag,
+}
+
+/// Keeps a press on a header control from reaching the row's drag handler.
+/// A no-op when the header is not a titlebar.
+fn guard<E: gpui::InteractiveElement>(el: E, on: bool) -> E {
+    if on {
+        el.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    } else {
+        el
+    }
 }
 
 /// A header action a host adds, with its words (already in the user's
@@ -531,6 +555,7 @@ pub fn conversation_header(
             &l,
         )
     });
+    let in_titlebar = actions.titlebar.is_some();
     let mut title = div()
         .flex()
         .items_center()
@@ -553,13 +578,16 @@ pub fn conversation_header(
             t!(&l, "header-star")
         }
         .into_owned();
-        title = title.child(button(
-            "header-star",
-            IconName::Star,
-            label,
-            false,
-            actions.starred.then_some(tokens.logo.accent_1),
-            Box::new(move |window, cx| toggle(&id, window, cx)),
+        title = title.child(guard(
+            button(
+                "header-star",
+                IconName::Star,
+                label,
+                false,
+                actions.starred.then_some(tokens.logo.accent_1),
+                Box::new(move |window, cx| toggle(&id, window, cx)),
+            ),
+            in_titlebar,
         ));
     }
     let mut left = div()
@@ -587,11 +615,12 @@ pub fn conversation_header(
         .when(!info.topic.is_empty(), |d| {
             // A row of its own: the one-line ellipsis layout is cheap there and
             // allocates ten times more as a bare child of the column.
-            d.child(
+            d.child(guard(
                 div()
                     .flex()
                     .child(topic_element(source, &info.topic, theme, actions, cx)),
-            )
+                in_titlebar,
+            ))
         });
     left = left.debug_selector(|| "conversation-title".into());
     let mut row = div()
@@ -606,10 +635,19 @@ pub fn conversation_header(
         } else {
             themes::metrics::LAYOUT_HEADER_DM
         })
-        .px(themes::metrics::SPACE_7)
+        .pr(themes::metrics::SPACE_7)
+        .pl(actions
+            .titlebar
+            .as_ref()
+            .map_or(themes::metrics::SPACE_7, |t| t.inset))
         .bg(colors.surface_background)
         .border_b_1()
         .border_color(tokens.border_subtle)
+        .when_some(actions.titlebar.clone(), |d, t| {
+            d.on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
+                (t.drag)(e, window, cx)
+            })
+        })
         .when(peer.is_some(), |d| {
             d.child(
                 div().debug_selector(|| "header-dm-avatar".into()).child(
@@ -684,7 +722,7 @@ pub fn conversation_header(
         row = match actions.members.clone() {
             Some(open) => {
                 let id = c.id.clone();
-                row.child(
+                row.child(guard(
                     text_button(
                         "header-members",
                         n_text,
@@ -695,7 +733,8 @@ pub fn conversation_header(
                     )
                     .text_size(themes::metrics::FONT_SIZE_XS)
                     .tooltip(crate::reactions::tooltip_view(tip)),
-                )
+                    in_titlebar,
+                ))
             }
             None => row.child(
                 div()
@@ -737,86 +776,95 @@ pub fn conversation_header(
         // A live call draws the success-filled "Join" (board
         // CallInChannel); otherwise a direct message draws the board's small
         // bordered button and a channel the header's outlined action button.
-        row = row.child(if has_live_call {
-            let success = theme.status().success;
-            let on = colors.text_on_accent;
-            // A colour change, not element opacity: GPUI Fast multiplies
-            // opacity into each paint.
-            let hover = themes::color::faded(success, colors.surface_background, 0.9);
-            let join_label = t!(&l, "header-join-live-call").into_owned();
-            text_button_hover(
-                "header-live-call",
-                join_label.clone(),
-                join_label.into(),
-                Icon::new(IconName::Headphones)
-                    .size(themes::metrics::ICON_SIZE_SM)
-                    .color(on)
-                    .into_any_element(),
-                colors,
-                hover,
-                move |window, cx| join(&id, window, cx),
-            )
-            .bg(success)
-            .text_color(on)
-            .text_size(themes::metrics::FONT_SIZE_XS)
-        } else if peer.is_some() {
-            let hover = colors.element_hover;
-            crate::controls::on_activate_app(
-                crate::controls::button_frame(
+        row = row.child(guard(
+            if has_live_call {
+                let success = theme.status().success;
+                let on = colors.text_on_accent;
+                // A colour change, not element opacity: GPUI Fast multiplies
+                // opacity into each paint.
+                let hover = themes::color::faded(success, colors.surface_background, 0.9);
+                let join_label = t!(&l, "header-join-live-call").into_owned();
+                text_button_hover(
                     "header-live-call",
-                    crate::controls::ButtonKind::Secondary,
-                    true,
+                    join_label.clone(),
+                    join_label.into(),
+                    Icon::new(IconName::Headphones)
+                        .size(themes::metrics::ICON_SIZE_SM)
+                        .color(on)
+                        .into_any_element(),
                     colors,
+                    hover,
+                    move |window, cx| join(&id, window, cx),
                 )
-                .debug_selector(|| "header-live-call".into())
-                .flex_none()
-                .items_center()
-                .gap(themes::metrics::SPACE_3)
-                .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-                .px(themes::metrics::SPACE_4)
-                .py(themes::metrics::SPACE_0)
-                .rounded(themes::metrics::RADIUS_SM)
+                .bg(success)
+                .text_color(on)
                 .text_size(themes::metrics::FONT_SIZE_XS)
-                .hover(move |d| d.bg(hover)),
-                move |window, cx| join(&id, window, cx),
-            )
-            .child(lead)
-            .child(label)
-        } else {
+            } else if peer.is_some() {
+                let hover = colors.element_hover;
+                crate::controls::on_activate_app(
+                    crate::controls::button_frame(
+                        "header-live-call",
+                        crate::controls::ButtonKind::Secondary,
+                        true,
+                        colors,
+                    )
+                    .debug_selector(|| "header-live-call".into())
+                    .flex_none()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_3)
+                    .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .px(themes::metrics::SPACE_4)
+                    .py(themes::metrics::SPACE_0)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .hover(move |d| d.bg(hover)),
+                    move |window, cx| join(&id, window, cx),
+                )
+                .child(lead)
+                .child(label)
+            } else {
+                outlined_button(
+                    "header-live-call",
+                    label,
+                    Icon::new(IconName::Headphones)
+                        .size(themes::metrics::ICON_SIZE_MD)
+                        .color(colors.text_muted)
+                        .into_any_element(),
+                    colors,
+                    move |window, cx| join(&id, window, cx),
+                )
+            },
+            in_titlebar,
+        ));
+    }
+    if let Some(w) = actions.webinar.clone() {
+        let (id, run) = (c.id.clone(), w.run);
+        row = row.child(guard(
             outlined_button(
-                "header-live-call",
-                label,
-                Icon::new(IconName::Headphones)
+                "header-webinar",
+                w.label.to_string(),
+                Icon::new(IconName::Video)
                     .size(themes::metrics::ICON_SIZE_MD)
                     .color(colors.text_muted)
                     .into_any_element(),
                 colors,
-                move |window, cx| join(&id, window, cx),
-            )
-        });
-    }
-    if let Some(w) = actions.webinar.clone() {
-        let (id, run) = (c.id.clone(), w.run);
-        row = row.child(outlined_button(
-            "header-webinar",
-            w.label.to_string(),
-            Icon::new(IconName::Video)
-                .size(themes::metrics::ICON_SIZE_MD)
-                .color(colors.text_muted)
-                .into_any_element(),
-            colors,
-            move |window, cx| run(&id, window, cx),
+                move |window, cx| run(&id, window, cx),
+            ),
+            in_titlebar,
         ));
     }
     if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone()) {
-        row = row.child(button(
-            "header-profile",
-            IconName::User,
-            t!(&l, "header-profile").into_owned(),
-            false,
-            None,
-            Box::new(move |window, cx| open(user.clone(), window, cx)),
+        row = row.child(guard(
+            button(
+                "header-profile",
+                IconName::User,
+                t!(&l, "header-profile").into_owned(),
+                false,
+                None,
+                Box::new(move |window, cx| open(user.clone(), window, cx)),
+            ),
+            in_titlebar,
         ));
     }
     if let Some(toggle) = actions.pins.clone() {
@@ -827,30 +875,33 @@ pub fn conversation_header(
         } else {
             t!(&l, "header-pins").into_owned()
         };
-        row = row.child(if pinned > 0 {
-            text_button(
-                "header-pins",
-                pinned.to_string(),
-                label.clone().into(),
-                Icon::new(IconName::Pin)
-                    .size(themes::metrics::ICON_SIZE_LG)
-                    .color(colors.text_muted)
-                    .into_any_element(),
-                colors,
-                move |window, cx| toggle(&id, window, cx),
-            )
-            .text_color(colors.text_muted)
-            .tooltip(crate::reactions::tooltip_view(label))
-        } else {
-            button(
-                "header-pins",
-                IconName::Pin,
-                label,
-                false,
-                None,
-                Box::new(move |window, cx| toggle(&id, window, cx)),
-            )
-        });
+        row = row.child(guard(
+            if pinned > 0 {
+                text_button(
+                    "header-pins",
+                    pinned.to_string(),
+                    label.clone().into(),
+                    Icon::new(IconName::Pin)
+                        .size(themes::metrics::ICON_SIZE_LG)
+                        .color(colors.text_muted)
+                        .into_any_element(),
+                    colors,
+                    move |window, cx| toggle(&id, window, cx),
+                )
+                .text_color(colors.text_muted)
+                .tooltip(crate::reactions::tooltip_view(label))
+            } else {
+                button(
+                    "header-pins",
+                    IconName::Pin,
+                    label,
+                    false,
+                    None,
+                    Box::new(move |window, cx| toggle(&id, window, cx)),
+                )
+            },
+            in_titlebar,
+        ));
     }
     if let Some(open) = actions.notify_menu.clone() {
         let level = state.prefs_for(&c.id).map(|p| p.level).unwrap_or_default();
@@ -866,47 +917,56 @@ pub fn conversation_header(
         };
         let anchor: Anchor = Anchor::default();
         let at = anchor.clone();
-        row = row.child(track_bounds(
-            button(
-                "header-notify",
-                if quiet {
-                    IconName::BellOff
-                } else {
-                    IconName::Bell
-                },
-                label,
-                false,
-                None,
-                Box::new(move |window, cx| open(&id, menu_anchor(at.get()), window, cx)),
+        row = row.child(guard(
+            track_bounds(
+                button(
+                    "header-notify",
+                    if quiet {
+                        IconName::BellOff
+                    } else {
+                        IconName::Bell
+                    },
+                    label,
+                    false,
+                    None,
+                    Box::new(move |window, cx| open(&id, menu_anchor(at.get()), window, cx)),
+                ),
+                anchor,
             ),
-            anchor,
+            in_titlebar,
         ));
     }
     if let Some(toggle) = actions.details.clone() {
         let id = c.id.clone();
-        row = row.child(button(
-            "header-details",
-            IconName::Info,
-            t!(&l, "header-details").into_owned(),
-            actions.details_open,
-            None,
-            Box::new(move |window, cx| toggle(&id, window, cx)),
+        row = row.child(guard(
+            button(
+                "header-details",
+                IconName::Info,
+                t!(&l, "header-details").into_owned(),
+                actions.details_open,
+                None,
+                Box::new(move |window, cx| toggle(&id, window, cx)),
+            ),
+            in_titlebar,
         ));
     }
     if let Some(open) = actions.more_menu.clone() {
         let id = c.id.clone();
         let anchor: Anchor = Anchor::default();
         let at = anchor.clone();
-        row = row.child(track_bounds(
-            button(
-                "header-more",
-                IconName::MoreV,
-                t!(&l, "header-more").into_owned(),
-                false,
-                None,
-                Box::new(move |window, cx| open(&id, menu_anchor(at.get()), window, cx)),
+        row = row.child(guard(
+            track_bounds(
+                button(
+                    "header-more",
+                    IconName::MoreV,
+                    t!(&l, "header-more").into_owned(),
+                    false,
+                    None,
+                    Box::new(move |window, cx| open(&id, menu_anchor(at.get()), window, cx)),
+                ),
+                anchor,
             ),
-            anchor,
+            in_titlebar,
         ));
     }
     let tab = |which: ConversationTab, id: &'static str, icon: IconName, label: String| {

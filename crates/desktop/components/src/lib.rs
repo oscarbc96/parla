@@ -163,15 +163,12 @@ pub use emoji_picker::{
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
 pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};
 pub use header::{
-    ConversationTab, HeaderAction, HeaderActions, HeaderInfo, NotifyMenuFn, PinsFn, TabFn,
-    ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
+    ConversationTab, HeaderAction, HeaderActions, HeaderInfo, HeaderTitlebar, NotifyMenuFn, PinsFn,
+    TabFn, ToggleFn, conversation_header, dm_presence, header_info, menu_anchor,
 };
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
-pub use live_call_bar::{
-    BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action,
-    start_button as live_call_start_button,
-};
+pub use live_call_bar::{BarView, LiveCallAction, LiveCallBar, LiveCallSource, live_call_action};
 pub use message_actions::{MessageAction, actions_for};
 pub use message_row::{
     AuthorLink, GROUP_WINDOW_SECS, MessageRow, PREVIEW_CHARS, PreviewLine, author_name,

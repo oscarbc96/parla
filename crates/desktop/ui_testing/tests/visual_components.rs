@@ -3433,6 +3433,27 @@ fn popout_thread() {
     }
 }
 
+/// A direct message's pop-out window at its own size: the conversation header
+/// is the titlebar (inset for the traffic lights) over timeline and composer.
+#[test]
+fn popout_dm() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("popout_dm").unwrap();
+        let opts = StageOptions {
+            popout_conversation: true,
+            ..Default::default()
+        };
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
+            move |window, app| app.new(|cx| stage::Stage::new(&s, opts, window, cx)),
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "popout_dm", &v, &img, Tolerance::default());
+    }
+}
+
 /// Serves the media viewer's images: the original of each file is a mock
 /// screenshot (dark sidebar beside a light page), a rendition is a flat swatch.
 struct ViewerFetcher;

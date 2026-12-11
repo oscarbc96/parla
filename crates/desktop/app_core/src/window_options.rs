@@ -112,7 +112,9 @@ pub fn ask(bounds: Bounds<Pixels>) -> WindowOptions {
     )
 }
 
-/// A pop-out window; `thread` windows have the taller header strip.
+/// A pop-out window. `thread` windows have the taller header strip; a
+/// conversation's titlebar is its conversation header (`LAYOUT_HEADER` tall),
+/// so the traffic lights centre in that.
 pub fn popout(bounds: Bounds<Pixels>, thread: bool) -> WindowOptions {
     base(
         bounds,
@@ -123,7 +125,7 @@ pub fn popout(bounds: Bounds<Pixels>, thread: bool) -> WindowOptions {
         if thread {
             m::LAYOUT_POPOUT_HEADER
         } else {
-            crate::titlebar::MAC_TOP_INSET
+            m::LAYOUT_HEADER
         },
     )
 }

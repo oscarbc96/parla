@@ -834,6 +834,55 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("header-more").is_none());
 }
 
+/// A header that is a window's titlebar clears the traffic lights, drags the
+/// window from its ground and leaves its controls their presses.
+#[gpui::test]
+fn titlebar_header_drags_from_its_ground_and_keeps_its_controls(cx: &mut TestAppContext) {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let drags: Rc<Cell<u32>> = Rc::default();
+    let log: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+    let inset = themes::metrics::LAYOUT_TITLEBAR_LIGHTS;
+    let star: components::ToggleFn = {
+        let l = log.clone();
+        Rc::new(move |_, _, _| l.borrow_mut().push("star"))
+    };
+    let actions = components::HeaderActions {
+        star: Some(star),
+        titlebar: Some(components::HeaderTitlebar {
+            inset,
+            drag: {
+                let d = drags.clone();
+                Rc::new(move |_, _, _| d.set(d.get() + 1))
+            },
+        }),
+        ..Default::default()
+    };
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: src(),
+        conversation: domain::test_support::conv("C1", "general"),
+        actions,
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let header = cx.debug_bounds("conversation-header").expect("header");
+    let title = cx.debug_bounds("conversation-title").expect("title");
+    assert!(title.left() >= header.left() + inset, "clears the lights");
+    // Past the controls, on the empty ground.
+    let ground = gpui::point(header.left() + gpui::px(4.0), header.center().y);
+    cx.simulate_mouse_down(ground, gpui::MouseButton::Left, gpui::Modifiers::none());
+    assert_eq!(drags.get(), 1, "the ground drags");
+    let b = cx.debug_bounds("header-star").expect("star");
+    cx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(*log.borrow(), ["star"]);
+    assert_eq!(drags.get(), 1, "a control press does not drag");
+}
+
 /// A live call in the conversation shows the "LIVE CALL" pill, and its
 /// Join is the success filled "Join call"; without a live call neither shows.
 #[gpui::test]
