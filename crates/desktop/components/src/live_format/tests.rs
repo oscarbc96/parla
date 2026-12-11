@@ -766,6 +766,10 @@ fn parse_many_failing_lines_is_not_cubic() {
     let text = vec!["x *a**b* y"; 2000].join("\n");
     let t = std::time::Instant::now();
     let (out, _, _) = parse(&text, &[]);
-    assert!(t.elapsed() < std::time::Duration::from_millis(1500), "{:?}", t.elapsed());
+    assert!(
+        t.elapsed() < std::time::Duration::from_millis(1500),
+        "{:?}",
+        t.elapsed()
+    );
     assert_eq!(serialize(&out, &parse(&text, &[]).1, &[]).0, text);
 }

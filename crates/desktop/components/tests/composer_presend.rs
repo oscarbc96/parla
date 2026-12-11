@@ -296,5 +296,8 @@ fn fix_gives_the_replacement_the_styles_of_the_replaced_text(cx: &mut TestAppCon
     vcx.dispatch_action(Send);
     click(vcx, "composer-presend-fix");
     assert_eq!(text(&v, vcx), "my [x] ok");
-    assert_eq!(&*v.read_with(vcx, |c, cx| c.composed(cx)).text, "*my [x]* ok");
+    assert_eq!(
+        &*v.read_with(vcx, |c, cx| c.composed(cx)).text,
+        "*my [x]* ok"
+    );
 }

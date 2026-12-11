@@ -15,11 +15,11 @@ use themes::{ActiveTheme, metrics};
 use crate::completion::{Completion, CompletionKind, detect};
 use crate::files::{StagedFile, StagedState};
 use crate::format_toolbar::{Format, format_edit};
-use crate::live_format::StyleKind;
 use crate::gif_picker::{
     GifItem, GifPickMode, GifPicked, GifPicker as GifPickerView, GifPickerDismissed,
 };
 use crate::keys::binding;
+use crate::live_format::StyleKind;
 use crate::send_later::SendLaterRow;
 use crate::slash_menu::{self, SlashEntry};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -6035,29 +6035,27 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let on = self.active_styles(cx);
         let active = move |f: Format| style_kind(f).is_some_and(|k| on.contains(k));
         // Tooltips are built when they open: a redraw formats no label.
-        let button = |id: &'static str,
-                      glyph: gpui::AnyElement,
-                      tip: fn(&App) -> String,
-                      label: String| {
-            div()
-                .id(id)
-                .role(gpui::Role::Button)
-                .aria_label(label)
-                .debug_selector(|| id.into())
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
-                .h(themes::metrics::LAYOUT_ROW_COMPACT)
-                .flex_none()
-                .rounded_sm()
-                .cursor_pointer()
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .text_color(muted)
-                .hover(move |d| d.bg(hover).text_color(text))
-                .tooltip(crate::reactions::tooltip_lazy(tip))
-                .child(glyph)
-        };
+        let button =
+            |id: &'static str, glyph: gpui::AnyElement, tip: fn(&App) -> String, label: String| {
+                div()
+                    .id(id)
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .debug_selector(|| id.into())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(themes::metrics::LAYOUT_ICON_BUTTON_SM)
+                    .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                    .flex_none()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_color(muted)
+                    .hover(move |d| d.bg(hover).text_color(text))
+                    .tooltip(crate::reactions::tooltip_lazy(tip))
+                    .child(glyph)
+            };
         let mut row = div()
             .flex()
             .flex_wrap()

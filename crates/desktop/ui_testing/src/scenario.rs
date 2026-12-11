@@ -4509,7 +4509,7 @@ fn composer_custom_emoji() -> Scenario {
 fn composer_live_formatting() -> Scenario {
     let text = "*bold* _italic_ underline ~strike~ `code` @Aiko Tanaka\n> a quote\n```\nlet shipped = true;\n```";
     let at_mention = text.find("@Aiko Tanaka").unwrap();
-    let s = composer(
+    composer(
         "composer_live_formatting",
         Some(Draft {
             text: text.into(),
@@ -4525,8 +4525,7 @@ fn composer_live_formatting() -> Scenario {
             underline: Some(12..21),
             ..Default::default()
         }),
-    );
-    s
+    )
 }
 
 /// The composer's emoji button picker on the Custom tab, over many custom emoji.

@@ -621,18 +621,18 @@ impl Format {
             k.rev == i.buf.revision()
                 && std::sync::Arc::ptr_eq(&k.theme, theme)
                 && k.code_font.as_ref() == font_now
-                && display.replaced.iter().map(|r| &r.real).eq(k.replaced.iter())
+                && display
+                    .replaced
+                    .iter()
+                    .map(|r| &r.real)
+                    .eq(k.replaced.iter())
         });
         if !fresh {
             let code_font = SharedString::from(font_now.to_string());
             cache.builds += 1;
-            cache.format = Format::new(
-                i,
-                display,
-                RichColors::from_theme(theme),
-                code_font.clone(),
-            )
-            .map(Rc::new);
+            cache.format =
+                Format::new(i, display, RichColors::from_theme(theme), code_font.clone())
+                    .map(Rc::new);
             cache.looks = Some(LooksKey {
                 rev: i.buf.revision(),
                 replaced: display.replaced.iter().map(|r| r.real.clone()).collect(),
@@ -864,7 +864,9 @@ impl TextElement {
         format: Option<&Format>,
     ) -> Rc<Vec<TextRun>> {
         if marked.is_some() || token.is_some() {
-            return Rc::new(Self::runs(window, len, marked, color, hidden, token, format));
+            return Rc::new(Self::runs(
+                window, len, marked, color, hidden, token, format,
+            ));
         }
         let format_ptr = format.map(|f| f as *const Format);
         let font = window.text_style().font();

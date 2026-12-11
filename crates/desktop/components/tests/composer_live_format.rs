@@ -187,7 +187,11 @@ fn underline_has_a_shortcut(cx: &mut TestAppContext) {
     let (v, _e, vcx) = setup(cx);
     vcx.simulate_input("u");
     vcx.dispatch_action(SelectAll);
-    let m = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    let m = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
     vcx.simulate_keystrokes(&format!("{m}-u"));
     assert_eq!(ranges(&v, vcx, StyleKind::Underline), vec![0..1]);
 }
