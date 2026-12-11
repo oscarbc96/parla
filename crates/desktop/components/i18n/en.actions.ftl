@@ -7,7 +7,7 @@
 # unused-ok: action-mcp-approve-write action-mcp-approve-write-for-session action-mcp-decline-write action-mcp-clear-audit-log
 # unused-ok: action-picker-confirm action-picker-select-next action-picker-select-prev action-picker-select-left action-picker-select-right action-picker-dismiss
 # unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up action-workspace-catch-up-all
-# unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
+# unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward action-workspace-toggle-sidebar
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
 # unused-ok: gif-my-gifs
 
@@ -20,7 +20,7 @@
 # unused-ok: action-mcp-approve-write action-mcp-approve-write-for-session action-mcp-decline-write action-mcp-clear-audit-log
 # unused-ok: action-picker-confirm action-picker-select-next action-picker-select-prev action-picker-select-left action-picker-select-right action-picker-dismiss
 # unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up action-workspace-catch-up-all
-# unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
+# unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward action-workspace-toggle-sidebar
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
 # unused-ok: gif-my-gifs
 
@@ -119,6 +119,7 @@ action-workspace-all-scheduled = Show all scheduled messages
 action-workspace-catch-up = Catch up on this workspace
 action-workspace-catch-up-all = Catch up on all workspaces
 action-workspace-go-forward = Go forward
+action-workspace-toggle-sidebar = Show or hide the sidebar
 action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
 

@@ -7,7 +7,7 @@ use std::ops::Range;
 use domain::{ConversationId, ConversationKind, LocalScheduleState, MessageId, ScheduleId};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, Hsla, IntoElement,
-    KeyDownEvent, Render, SharedString, StyledText, Subscription, Window, div, prelude::*,
+    KeyDownEvent, Pixels, Render, SharedString, StyledText, Subscription, Window, div, prelude::*,
 };
 use i18n::Translate as _;
 use settings::WorkspaceKey;
@@ -278,6 +278,9 @@ pub struct AggregateView<S: AggregateSource + 'static> {
     later: Vec<LaterGroup>,
     /// The aside's Done chip is on (else In progress).
     later_done: bool,
+    /// The sidebar's width on screen now (0 when closed), which the Later
+    /// aside's room depends on; the host sets it.
+    sidebar_width: Pixels,
     focus: FocusHandle,
     _observe: Subscription,
 }
@@ -305,6 +308,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             expanded: HashSet::new(),
             later: Vec::new(),
             later_done: false,
+            sidebar_width: themes::metrics::LAYOUT_SIDEBAR,
             focus: cx.focus_handle(),
             _observe: observe,
         };
@@ -318,6 +322,14 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
         this.counts = counts;
         this.later = this.read_later(cx);
         this
+    }
+
+    /// The sidebar's width on screen now; redraws when it changes.
+    pub fn set_sidebar_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        if self.sidebar_width != width {
+            self.sidebar_width = width;
+            cx.notify();
+        }
     }
 
     /// The rows as filtered, the workspaces before filtering and the tab counts.
@@ -1464,7 +1476,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         });
         let tabs = activity.then(|| self.tabs(&theme, cx));
         // The Later aside beside All unreads, when the window has room for it.
-        let aside = (unreads && later_aside_fits(window.viewport_size().width))
+        let aside = (unreads && later_aside_fits(window.viewport_size().width, self.sidebar_width))
             .then(|| self.later_aside(&theme, cx));
         div()
             .key_context(KEY_CONTEXT)

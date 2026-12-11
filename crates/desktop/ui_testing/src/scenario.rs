@@ -1358,6 +1358,36 @@ fn sidebar_busy() -> Scenario {
     s
 }
 
+/// The busy sidebar with the rail, named for the sidebar-width baselines;
+/// the width itself is a stage option (`sidebar_width`, `sidebar_collapsed`).
+fn sidebar_width_scenario(name: &'static str) -> Scenario {
+    let mut s = sidebar_busy();
+    s.name = name;
+    s.draft = None;
+    s.chrome = Some(Chrome {
+        me: true,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+fn sidebar_width_default() -> Scenario {
+    sidebar_width_scenario("sidebar_width_default")
+}
+
+fn sidebar_width_min() -> Scenario {
+    sidebar_width_scenario("sidebar_width_min")
+}
+
+fn sidebar_width_max() -> Scenario {
+    sidebar_width_scenario("sidebar_width_max")
+}
+
+fn sidebar_collapsed() -> Scenario {
+    sidebar_width_scenario("sidebar_collapsed")
+}
+
 fn timeline_rich() -> Scenario {
     let day1 = T0;
     let day2 = T0 + DAY;
@@ -5106,6 +5136,10 @@ pub fn all() -> Vec<Scenario> {
         sign_in_form_long(),
         workspace_picker(),
         sidebar_busy(),
+        sidebar_width_default(),
+        sidebar_width_min(),
+        sidebar_width_max(),
+        sidebar_collapsed(),
         timeline_rich(),
         timeline_unread_divider(),
         timeline_markup(),

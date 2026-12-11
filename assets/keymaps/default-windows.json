@@ -25,6 +25,7 @@
       "ctrl-shift-f": "workspace::Search",
       "ctrl-shift-d": "workspace::PauseNotifications",
       "ctrl-k": "workspace::QuickSwitch",
+      "ctrl-shift-s": "workspace::ToggleSidebar",
       "ctrl-shift-p": "app::CommandPalette",
       "ctrl-shift-a": "workspace::AllUnreads",
       "ctrl-shift-y": "workspace::CatchUp",

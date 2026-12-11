@@ -4,6 +4,13 @@ rail-settings = Settings
 rail-live-call = Call in progress in { $place }
 rail-self = Your profile: { $name }
 
+## Sidebar handle and toggle
+sidebar-resize-label = Resize sidebar
+sidebar-show = Show sidebar
+sidebar-hide = Hide sidebar
+sidebar-announce-hidden = Sidebar hidden
+sidebar-announce-shown = Sidebar shown
+
 ## Quick switcher
 switcher-not-joined = Not joined
 switcher-placeholder = Jump to a conversation

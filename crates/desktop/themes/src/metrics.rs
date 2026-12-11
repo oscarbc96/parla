@@ -167,6 +167,16 @@ pub const LAYOUT_RAIL: Pixels = px(68.0);
 /// Token `layout.sidebar`.
 pub const LAYOUT_SIDEBAR: Pixels = px(264.0);
 
+/// Token `layout.sidebar-min`: narrowest width of the open sidebar.
+pub const LAYOUT_SIDEBAR_MIN: Pixels = px(200.0);
+
+/// Token `layout.sidebar-max`: widest width of the sidebar.
+pub const LAYOUT_SIDEBAR_MAX: Pixels = px(480.0);
+
+/// Token `layout.sidebar-collapse`: dragging narrower than this closes the
+/// sidebar on release.
+pub const LAYOUT_SIDEBAR_COLLAPSE: Pixels = px(120.0);
+
 /// Token `layout.detail-panel`.
 pub const LAYOUT_DETAIL_PANEL: Pixels = px(400.0);
 

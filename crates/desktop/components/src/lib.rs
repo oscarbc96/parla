@@ -87,6 +87,8 @@ pub mod settings_controls;
 pub mod share_picker;
 pub mod shortcuts_sheet;
 pub mod sidebar;
+pub mod sidebar_handle;
+pub mod sidebar_resize;
 pub mod sidebar_sections;
 pub mod sign_in;
 pub mod slash_menu;

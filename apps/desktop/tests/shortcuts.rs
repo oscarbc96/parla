@@ -51,6 +51,10 @@ fn rows_list_every_action_with_its_live_binding_and_source() {
 fn actions_fall_into_areas() {
     assert_eq!(shortcuts::area("workspace::QuickSwitch"), Area::Navigation);
     assert_eq!(shortcuts::area("sidebar::NextUnread"), Area::Navigation);
+    assert_eq!(
+        shortcuts::area("workspace::ToggleSidebar"),
+        Area::Navigation
+    );
     assert_eq!(shortcuts::area("timeline::EditMessage"), Area::Messages);
     assert_eq!(shortcuts::area("composer::Bold"), Area::Composer);
     assert_eq!(shortcuts::area("text_input::Copy"), Area::Text);

@@ -498,6 +498,7 @@ plain_tests!(
     sign_in_form_long,
     workspace_picker,
     sidebar_busy,
+    sidebar_width_default,
     sidebar_starred,
     sidebar_timed_mute,
     long_names,
@@ -5248,4 +5249,28 @@ fn ask_write_waiting() {
     });
     s.running = true;
     ask_capture("ask_write_waiting", s);
+}
+
+#[test]
+fn sidebar_width_min() {
+    run("sidebar_width_min", || StageOptions {
+        sidebar_width: Some(f32::from(themes::metrics::LAYOUT_SIDEBAR_MIN)),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn sidebar_width_max() {
+    run("sidebar_width_max", || StageOptions {
+        sidebar_width: Some(f32::from(themes::metrics::LAYOUT_SIDEBAR_MAX)),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn sidebar_collapsed() {
+    run("sidebar_collapsed", || StageOptions {
+        sidebar_collapsed: true,
+        ..Default::default()
+    });
 }

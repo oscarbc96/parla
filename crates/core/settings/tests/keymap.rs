@@ -149,6 +149,7 @@ fn shipped_defaults_are_valid() {
                 + 1 // the keyboard shortcuts sheet
                 + 2 // the Cmd-Enter send key's enter and cmd-enter
                 + 1 // a new main window
+                + 1 // show or hide the sidebar
                 + window_keys
                 + text_input
         );

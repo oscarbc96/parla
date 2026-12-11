@@ -2749,5 +2749,28 @@
       "macos": [],
       "windows": []
     }
+  },
+  {
+    "action": "workspace::ToggleSidebar",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-shift-s"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-shift-s"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-shift-s"
+        }
+      ]
+    }
   }
 ]

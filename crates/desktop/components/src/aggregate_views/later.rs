@@ -65,12 +65,12 @@ pub fn later_groups(items: Vec<LaterItem>) -> Vec<(WorkspaceTag, Vec<LaterItem>)
 }
 
 /// The window is wide enough for the aside beside the unreads: the rail,
-/// the sidebar, the narrowest timeline and the aside itself. Below that
-/// (1032 px) the aside is not drawn.
-pub fn later_aside_fits(window_width: Pixels) -> bool {
+/// the sidebar as shown now (0 when closed), the narrowest timeline and the
+/// aside itself. With the default sidebar, below 1032 px the aside is not
+/// drawn.
+pub fn later_aside_fits(window_width: Pixels, sidebar_width: Pixels) -> bool {
     use themes::metrics as m;
-    window_width
-        >= m::LAYOUT_RAIL + m::LAYOUT_SIDEBAR + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
+    window_width >= m::LAYOUT_RAIL + sidebar_width + m::LAYOUT_TIMELINE_MIN + m::LAYOUT_LATER_ASIDE
 }
 
 impl<S: AggregateSource + 'static> AggregateView<S> {

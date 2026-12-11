@@ -28,6 +28,7 @@
       "cmd-shift-f": "workspace::Search",
       "cmd-shift-d": "workspace::PauseNotifications",
       "cmd-k": "workspace::QuickSwitch",
+      "cmd-shift-s": "workspace::ToggleSidebar",
       "cmd-shift-p": "app::CommandPalette",
       "cmd-shift-a": "workspace::AllUnreads",
       "cmd-shift-y": "workspace::CatchUp",

@@ -55,7 +55,8 @@ actions!(
         FocusPreviousPane,
         PopOutConversation,
         PopOutThread,
-        NewWindow
+        NewWindow,
+        ToggleSidebar
     ]
 );
 
@@ -131,6 +132,7 @@ pub const KNOWN: &[&str] = &[
     "workspace::QuickSwitch",
     "workspace::GoBack",
     "workspace::GoForward",
+    "workspace::ToggleSidebar",
     "workspace::AllUnreads",
     "workspace::AllMentions",
     "workspace::AllScheduled",

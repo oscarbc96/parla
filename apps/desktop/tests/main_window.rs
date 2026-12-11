@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use gpui::{Bounds, TestAppContext, VisualTestContext, point, px, size};
 use parla::window_state::{
-    DisplayInfo, MainWindow, clamp_to_display, load_main, main_path_in, restore_display, save_main,
-    track_main,
+    DisplayInfo, MainWindow, SavedMain, SavedSidebar, clamp_to_display, load_main, load_mains,
+    load_sidebar, main_path_in, restore_display, save_main, save_mains, set_sidebar, track_main,
 };
 
 fn b(x: f32, y: f32, w: f32, h: f32) -> Bounds<gpui::Pixels> {
@@ -345,5 +345,116 @@ mod restore_all {
             parla::window_state::load_main(&path).map(|m| m.bounds),
             Some(b(20.0, 20.0, 1000.0, 700.0))
         );
+    }
+}
+
+mod sidebar_file {
+    use super::*;
+
+    fn main_at(x: f32) -> SavedMain {
+        SavedMain {
+            workspace: None,
+            window: MainWindow {
+                bounds: b(x, 10.0, 900.0, 600.0),
+                display: None,
+            },
+        }
+    }
+
+    fn sb(width: f32, collapsed: bool) -> SavedSidebar {
+        SavedSidebar { width, collapsed }
+    }
+
+    #[gpui::test]
+    async fn sidebar_width_and_collapsed_round_trip(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = main_path_in(dir.path());
+        let p = path.clone();
+        let w = cx.add_window(move |window, cx| {
+            track_main::<Probe>(p, window, cx);
+            Probe
+        });
+        let mut vcx = VisualTestContext::from_window(w.into(), cx);
+        vcx.simulate_resize(size(px(900.0), px(650.0)));
+        vcx.update(|_, cx| set_sidebar(sb(312.0, true), cx));
+        let got = load_sidebar(&path).expect("written at once");
+        assert_eq!((got.width, got.collapsed), (312.0, true));
+        assert_eq!(load_mains(&path).len(), 1, "the windows list stays");
+    }
+
+    #[test]
+    fn a_file_without_sidebar_loads_none_and_keeps_its_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = main_path_in(dir.path());
+        std::fs::write(
+            &path,
+            r#"{"bounds":{"x":1,"y":2,"width":900,"height":600},"display":null}"#,
+        )
+        .unwrap();
+        assert!(load_sidebar(&path).is_none());
+        assert_eq!(load_mains(&path).len(), 1);
+    }
+
+    #[test]
+    fn a_malformed_sidebar_keeps_the_windows_and_a_partial_one_gets_the_default_width() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = main_path_in(dir.path());
+        let file = |sidebar: &str| {
+            format!(
+                r#"{{"bounds":{{"x":1,"y":2,"width":900,"height":600}},"display":null,"sidebar":{sidebar}}}"#
+            )
+        };
+        for bad in [
+            r#"{"width":"wide"}"#,
+            "42",
+            r#"[1,2]"#,
+            r#"{"width":1,"collapsed":"yes"}"#,
+        ] {
+            std::fs::write(&path, file(bad)).unwrap();
+            assert!(load_sidebar(&path).is_none(), "{bad}");
+            assert_eq!(load_mains(&path).len(), 1, "{bad}: the window list stays");
+        }
+        std::fs::write(&path, file(r#"{"collapsed":true}"#)).unwrap();
+        let got = load_sidebar(&path).expect("a missing width is the default");
+        assert_eq!((got.width, got.collapsed), (264.0, true));
+        assert_eq!(load_mains(&path).len(), 1);
+    }
+
+    #[gpui::test]
+    async fn save_mains_after_a_sidebar_was_set_keeps_it(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = main_path_in(dir.path());
+        let p = path.clone();
+        let w = cx.add_window(move |window, cx| {
+            track_main::<Probe>(p, window, cx);
+            Probe
+        });
+        let mut vcx = VisualTestContext::from_window(w.into(), cx);
+        vcx.simulate_resize(size(px(900.0), px(650.0)));
+        vcx.update(|_, cx| set_sidebar(sb(280.0, false), cx));
+        save_mains(&path, &[main_at(5.0), main_at(50.0)]).unwrap();
+        let got = load_sidebar(&path).expect("kept");
+        assert_eq!((got.width, got.collapsed), (280.0, false));
+        assert_eq!(load_mains(&path).len(), 2);
+    }
+
+    #[gpui::test]
+    async fn a_later_window_write_keeps_the_sidebar_and_a_new_tracker_loads_it(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = main_path_in(dir.path());
+        save_mains(&path, &[main_at(5.0)]).unwrap();
+        let p = path.clone();
+        let w = cx.add_window(move |window, cx| {
+            track_main::<Probe>(p, window, cx);
+            Probe
+        });
+        let mut vcx = VisualTestContext::from_window(w.into(), cx);
+        vcx.update(|_, cx| set_sidebar(sb(400.0, true), cx));
+        vcx.simulate_resize(size(px(1000.0), px(700.0)));
+        vcx.executor().advance_clock(Duration::from_millis(700));
+        vcx.run_until_parked();
+        assert_eq!(load_sidebar(&path).map(|s| s.width), Some(400.0));
     }
 }

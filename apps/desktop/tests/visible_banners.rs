@@ -241,11 +241,17 @@ async fn expired_button_activates_on(cx: &mut TestAppContext, key: &str) {
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     // The rail comes first in Tab order: its workspace tile (one account),
-    // then whichever of add, Settings and the own avatar are drawn.
-    let rail_stops = 1 + ["rail-add", "rail-settings", "rail-self"]
-        .into_iter()
-        .filter(|s| cx.debug_bounds(s).is_some())
-        .count();
+    // then whichever of add, the sidebar toggle, Settings and the own avatar
+    // are drawn.
+    let rail_stops = 1 + [
+        "rail-add",
+        components::sidebar_handle::TOGGLE_SELECTOR,
+        "rail-settings",
+        "rail-self",
+    ]
+    .into_iter()
+    .filter(|s| cx.debug_bounds(s).is_some())
+    .count();
     for _ in 0..=rail_stops {
         cx.update(|window, cx| window.focus_next(cx));
     }

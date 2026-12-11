@@ -102,6 +102,9 @@
   "layout": {
     "$type": "dimension",
     "titlebar": { "$value": "44px" }, "rail": { "$value": "68px" }, "sidebar": { "$value": "264px" },
+    "sidebar-min": { "$value": "200px", "$description": "Narrowest width of the open sidebar." },
+    "sidebar-max": { "$value": "480px", "$description": "Widest width of the sidebar." },
+    "sidebar-collapse": { "$value": "120px", "$description": "Dragging the sidebar narrower than this closes it on release." },
     "detail-panel": { "$value": "400px" }, "composer-min": { "$value": "96px" },
     "lock-text": { "$value": "400px", "$description": "Maximum width of the lock screen's explanation, so it wraps to a short paragraph." },
     "row-compact": { "$value": "28px" }, "row-cozy": { "$value": "34px" },
