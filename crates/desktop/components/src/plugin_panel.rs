@@ -19,8 +19,9 @@ use themes::{ActiveTheme as _, metrics, parla_tokens};
 use crate::controls::{self, ButtonKind};
 use crate::icon::{Icon, IconName};
 use crate::plugin_header;
-use crate::plugin_view::{OnViewEvent, ViewUi, plugin_tag, render_tree, skeleton, spinner};
+use crate::plugin_view::{OnViewEvent, ViewUi, plugin_tag, render_tree, skeleton};
 use crate::rich_text::OpenUrl;
+use crate::spinner::Spinner;
 use crate::thread_panel::{ClosePanel, KEY_CONTEXT};
 
 /// How long a step may last before the row says the plugin is slow and
@@ -675,7 +676,14 @@ impl Render for PluginPanel {
                 .border_color(tokens.border_subtle)
                 .text_size(metrics::FONT_SIZE_SM)
                 .text_color(colors.text_muted)
-                .child(spinner(colors.text_muted))
+                .child(
+                    Spinner::new(
+                        "plugin-panel-progress-spinner",
+                        t!(l, "plugin-view-loading").into_owned(),
+                        metrics::ICON_SIZE_MD,
+                    )
+                    .color(colors.text_muted),
+                )
                 .child(div().flex_1().min_w_0().truncate().child(text))
                 .when(self.slow, |d| {
                     let this = this.clone();

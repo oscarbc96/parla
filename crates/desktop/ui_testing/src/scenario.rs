@@ -2045,6 +2045,8 @@ fn plugin_panel_phase(name: &'static str, phase: PanelPhase) -> Scenario {
     if let Some(panel) = s.plugin_panel.as_mut() {
         panel.phase = phase;
     }
+    // The progress row's spinner shows only after its delay.
+    s.spinner_shown = matches!(phase, PanelPhase::Loading(_) | PanelPhase::Slow(_));
     s
 }
 

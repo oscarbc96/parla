@@ -362,3 +362,46 @@ fn the_failure_text_names_the_error_and_falls_back_without_one(cx: &mut TestAppC
         .expect("failed");
     assert!(text.chars().count() < 260, "{}", text.chars().count());
 }
+
+fn past_spinner_delay(vcx: &mut VisualTestContext) {
+    vcx.executor()
+        .advance_clock(themes::metrics::DURATION_SPINNER_DELAY + Duration::from_millis(1));
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_progress_row_spins_only_after_the_delay(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_progress(Some("Loading…".into()), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("plugin-panel-progress").is_some());
+    assert!(vcx.debug_bounds("spinner").is_some(), "the box is reserved");
+    assert!(
+        vcx.debug_bounds("spinner-glyph").is_none(),
+        "not before the delay"
+    );
+    past_spinner_delay(vcx);
+    assert!(
+        vcx.debug_bounds("spinner-glyph").is_some(),
+        "after the delay"
+    );
+}
+
+#[gpui::test]
+fn a_busy_button_spins_after_the_delay_and_keeps_its_bounds(cx: &mut TestAppContext) {
+    let (view, _events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(tree(), cx));
+    vcx.run_until_parked();
+    let before = vcx.debug_bounds("pv-approve").expect("drawn");
+    click(vcx, "pv-approve");
+    assert!(
+        vcx.debug_bounds("spinner-glyph").is_none(),
+        "not before the delay"
+    );
+    past_spinner_delay(vcx);
+    assert!(
+        vcx.debug_bounds("spinner-glyph").is_some(),
+        "after the delay"
+    );
+    assert_eq!(vcx.debug_bounds("pv-approve").expect("drawn"), before);
+}
