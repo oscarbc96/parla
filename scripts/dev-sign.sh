@@ -18,7 +18,7 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 0
 fi
 
-if security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "\"$NAME\""; then
+if grep -q "\"$NAME\"" < <(security find-identity -v -p codesigning "$KEYCHAIN"); then
   codesign --force --deep --keychain "$KEYCHAIN" -s "$NAME" "$target"
 else
   echo "hint: no '$NAME' signing identity; the keychain will prompt after every rebuild." >&2
