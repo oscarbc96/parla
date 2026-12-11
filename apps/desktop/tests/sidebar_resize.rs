@@ -17,8 +17,8 @@ use parla::window_state::{SavedSidebar, load_sidebar, main_path_in, track_main};
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 use themes::metrics::{
-    LAYOUT_RAIL, LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN,
-    SPACE_6,
+    LAYOUT_CENTER_MIN, LAYOUT_DETAIL_PANEL, LAYOUT_RAIL, LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE,
+    LAYOUT_SIDEBAR_MAX, LAYOUT_SIDEBAR_MIN, SPACE_6,
 };
 
 fn init(cx: &mut TestAppContext, data: &Path) -> tempfile::TempDir {
@@ -98,7 +98,7 @@ async fn dragging_the_handle_changes_the_width(cx: &mut TestAppContext) {
     let w = width_after_drag_to(cx, 68.0 + 320.0);
     assert!(near(w, px(320.0)), "{w:?}");
     assert!(near(
-        view.read_with(cx, |v, _| v.sidebar_width().chosen()),
+        view.read_with(cx, |v, cx| v.sidebar_width(cx).chosen()),
         px(320.0)
     ));
 }
@@ -188,12 +188,12 @@ async fn dragging_under_the_threshold_previews_then_closes_and_toggle_reopens(
     cx.simulate_mouse_move(low, MouseButton::Left, Modifiers::none());
     assert!(sidebar_width(cx).is_none(), "the drag previews the close");
     assert!(
-        !view.read_with(cx, |v, _| v.sidebar_width().collapsed()),
+        !view.read_with(cx, |v, cx| v.sidebar_width(cx).collapsed()),
         "not yet"
     );
     cx.simulate_mouse_up(low, MouseButton::Left, Modifiers::none());
     assert!(sidebar_width(cx).is_none());
-    assert!(view.read_with(cx, |v, _| v.sidebar_width().collapsed()));
+    assert!(view.read_with(cx, |v, cx| v.sidebar_width(cx).collapsed()));
     // Back above the threshold during the preview shows it again.
     cx.dispatch_action(parla::actions::ToggleSidebar);
     assert!(
@@ -283,7 +283,7 @@ async fn a_new_window_starts_from_the_saved_sidebar(cx: &mut TestAppContext) {
     }
     let (view, vcx) = open(cx, data.path());
     assert!(near(
-        view.read_with(vcx, |v, _| v.sidebar_width().chosen()),
+        view.read_with(vcx, |v, cx| v.sidebar_width(cx).chosen()),
         px(410.0)
     ));
     assert!(near(sidebar_width(vcx).unwrap(), px(410.0)));
@@ -319,4 +319,217 @@ async fn closing_and_opening_are_announced_not_dragging(cx: &mut TestAppContext)
         view.read_with(cx, |v, _| v.sidebar_announcement()),
         Some(true)
     );
+}
+
+/// Presses the handle and moves to window x `x` (held), without releasing.
+fn hold_at(cx: &mut VisualTestContext, x: f32) -> gpui::Point<Pixels> {
+    let from = handle_center(cx);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    let to = point(px(x), from.y);
+    for p in [point(from.x + px(6.0), from.y), to] {
+        cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    }
+    to
+}
+
+#[gpui::test]
+async fn a_release_outside_the_window_ends_the_drag_and_commits_once(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    hold_at(cx, 68.0 + 320.0);
+    assert!(view.read_with(cx, |v, _| v.sidebar_drag().is_some()));
+    cx.simulate_mouse_up(
+        point(px(-40.0), px(10.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert!(
+        view.read_with(cx, |v, _| v.sidebar_drag().is_none()),
+        "the drag ended"
+    );
+    assert!(near(
+        view.read_with(cx, |v, cx| v.sidebar_width(cx).chosen()),
+        px(320.0)
+    ));
+    assert!(
+        !cx.update(|_, cx| cx.has_active_drag()),
+        "no drag left in gpui"
+    );
+    // Moving on does not resize: the drag is over.
+    cx.simulate_mouse_move(point(px(500.0), px(300.0)), None, Modifiers::none());
+    assert!(near(sidebar_width(cx).unwrap(), px(320.0)));
+}
+
+#[gpui::test]
+async fn a_release_over_an_overlay_ends_the_drag(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    hold_at(cx, 68.0 + 300.0);
+    // A modal opens under the pointer while the button is held.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_quick_switcher(window, cx)));
+    let at = point(px(600.0), px(200.0));
+    cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    assert!(view.read_with(cx, |v, _| v.sidebar_drag().is_none()));
+    assert!(!cx.update(|_, cx| cx.has_active_drag()));
+}
+
+#[gpui::test]
+async fn a_move_with_no_button_clears_the_drag_so_a_later_press_does_not_resize(
+    cx: &mut TestAppContext,
+) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    hold_at(cx, 68.0 + 320.0);
+    // The release was lost (outside the window); the pointer comes back.
+    cx.simulate_mouse_move(point(px(700.0), px(300.0)), None, Modifiers::none());
+    assert!(view.read_with(cx, |v, _| v.sidebar_drag().is_none()));
+    assert!(
+        !cx.update(|_, cx| cx.has_active_drag()),
+        "gpui's drag is gone too"
+    );
+    // A press and move anywhere else leaves the width alone.
+    let before = sidebar_width(cx).unwrap();
+    cx.simulate_mouse_down(
+        point(px(900.0), px(300.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(
+        point(px(950.0), px(300.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(
+        point(px(950.0), px(300.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert!(near(sidebar_width(cx).unwrap(), before));
+}
+
+#[gpui::test]
+async fn the_edge_keeps_the_grab_offset_inside_the_handle(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (_view, cx) = open(cx, data.path());
+    let start = sidebar_width(cx).unwrap();
+    let grab = handle_center(cx);
+    // Grab 3 px right of the edge, move 40 px: the edge moves 40 px.
+    let down = point(grab.x + px(3.0), grab.y);
+    cx.simulate_mouse_down(down, MouseButton::Left, Modifiers::none());
+    for dx in [6.0, 40.0] {
+        cx.simulate_mouse_move(
+            point(down.x + px(dx), down.y),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+    }
+    let live = sidebar_width(cx).unwrap();
+    cx.simulate_mouse_up(
+        point(down.x + px(40.0), down.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert!(near(live, start + px(40.0)), "{live:?} from {start:?}");
+}
+
+#[gpui::test]
+async fn a_double_click_on_a_closed_sidebar_reopens_it_at_the_default(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    width_after_drag_to(cx, 68.0 + 400.0);
+    cx.dispatch_action(parla::actions::ToggleSidebar);
+    assert!(sidebar_width(cx).is_none());
+    let at = handle_center(cx);
+    for count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Left,
+            click_count: count,
+        });
+    }
+    assert!(!view.read_with(cx, |v, cx| v.sidebar_width(cx).collapsed()));
+    assert!(near(sidebar_width(cx).unwrap(), LAYOUT_SIDEBAR));
+}
+
+#[gpui::test]
+async fn an_open_panel_takes_room_from_the_sidebar_before_the_timeline(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    view.update(cx, |v, cx| {
+        v.set_sidebar_for_test(
+            components::sidebar_resize::SidebarWidth::restore(480.0, false),
+            cx,
+        );
+    });
+    cx.simulate_resize(size(px(1000.0), px(700.0)));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_details(window, cx)));
+    cx.run_until_parked();
+    let side = cx
+        .debug_bounds("side-panel")
+        .expect("the details panel is open");
+    let sidebar = sidebar_width(cx).expect("open");
+    let timeline = px(1000.0) - LAYOUT_RAIL - sidebar - side.size.width;
+    assert!(
+        timeline >= LAYOUT_CENTER_MIN - px(1.0) || near(sidebar, LAYOUT_SIDEBAR_MIN),
+        "sidebar {sidebar:?}, timeline {timeline:?}, panel {:?}",
+        side.size.width
+    );
+    assert!(near(side.size.width, LAYOUT_DETAIL_PANEL));
+    assert!(near(sidebar, LAYOUT_SIDEBAR_MIN), "{sidebar:?}");
+}
+
+#[gpui::test]
+async fn stepping_starts_from_the_shown_width_when_the_window_limits_it(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (view, cx) = open(cx, data.path());
+    view.update(cx, |v, cx| {
+        v.set_sidebar_for_test(
+            components::sidebar_resize::SidebarWidth::restore(480.0, false),
+            cx,
+        );
+    });
+    cx.simulate_resize(size(px(900.0), px(700.0)));
+    cx.run_until_parked();
+    // 900 - 68 - 400 = 432 shown of the 480 chosen.
+    let shown = sidebar_width(cx).unwrap();
+    assert!(near(shown, px(432.0)), "{shown:?}");
+    let at = handle_center(cx);
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_keystrokes("left");
+    assert!(near(sidebar_width(cx).unwrap(), shown - SPACE_6));
+}
+
+#[gpui::test]
+async fn windows_share_one_sidebar(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let _d = init(cx, data.path());
+    let (first, _) = open(cx, data.path());
+    let (second, cx) = open(cx, data.path());
+    assert!(sidebar_width(cx).is_some());
+    first.update(cx, |v, cx| v.toggle_sidebar(cx));
+    cx.run_until_parked();
+    assert!(second.read_with(cx, |v, cx| v.sidebar_width(cx).collapsed()));
+    assert!(
+        sidebar_width(cx).is_none(),
+        "the other window repaints closed"
+    );
+    second.update(cx, |v, cx| v.toggle_sidebar(cx));
+    cx.run_until_parked();
+    assert!(!first.read_with(cx, |v, cx| v.sidebar_width(cx).collapsed()));
 }

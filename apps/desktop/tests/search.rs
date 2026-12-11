@@ -873,11 +873,10 @@ async fn in_narrow_windows_the_context_pane_gives_way_to_the_timeline(cx: &mut T
     for sidebar in [LAYOUT_SIDEBAR, gpui::px(360.0)] {
         if sidebar != LAYOUT_SIDEBAR {
             view.update(cx, |v, cx| {
-                v.set_sidebar_for_test(components::sidebar_resize::SidebarWidth::restore(
-                    f32::from(sidebar),
-                    false,
-                ));
-                cx.notify();
+                v.set_sidebar_for_test(
+                    components::sidebar_resize::SidebarWidth::restore(f32::from(sidebar), false),
+                    cx,
+                );
             });
         }
         for w in [800.0, 1134.0] {
@@ -900,8 +899,7 @@ async fn in_narrow_windows_the_context_pane_gives_way_to_the_timeline(cx: &mut T
         }
     }
     view.update(cx, |v, cx| {
-        v.set_sidebar_for_test(Default::default());
-        cx.notify();
+        v.set_sidebar_for_test(Default::default(), cx);
     });
     cx.simulate_resize(gpui::size(gpui::px(1600.0), gpui::px(700.0)));
     cx.run_until_parked();

@@ -1314,6 +1314,7 @@ impl Render for Stage {
                 } else {
                     (banner, None)
                 };
+                let labels = components::sidebar_handle::SidebarLabels::new(cx);
                 let rail = chrome.as_ref().map(|c| {
                     let items = c.rail.clone().unwrap_or_else(|| {
                         std::sync::Arc::from([components::rail::RailItem::Workspace(
@@ -1382,12 +1383,22 @@ impl Render for Stage {
                         .children(components::rail::render_rail(&items, &actions, cx))
                         .child(components::sidebar_handle::sidebar_toggle(
                             !self.sidebar.collapsed(),
+                            &labels,
                             cx,
                             |_, _| {},
                         ))
                 });
-                let sidebar_w = self.sidebar.shown(window.viewport_size().width);
                 let rail_shown = rail.is_some();
+                // Only the rail is reserved here (not the open panels), so the
+                // baselines keep the sidebar width they were taken at.
+                let sidebar_w = self.sidebar.shown(
+                    window.viewport_size().width,
+                    if rail_shown {
+                        themes::metrics::LAYOUT_RAIL
+                    } else {
+                        themes::metrics::SPACE_0
+                    },
+                );
                 if self.rail_scroll.pending() {
                     let me = cx.entity();
                     window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
@@ -1571,8 +1582,10 @@ impl Render for Stage {
                         .child(components::sidebar_handle::sidebar_handle(
                             &components::sidebar_handle::SidebarHandle {
                                 width: sidebar_w,
+                                collapsed: self.sidebar.collapsed(),
                                 dragging: false,
                             },
+                            &labels,
                             components::sidebar_handle::handle_left(
                                 themes::metrics::LAYOUT_RAIL + sidebar_w,
                             ),

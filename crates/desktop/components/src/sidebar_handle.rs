@@ -5,7 +5,7 @@
 
 use gpui::{
     App, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::*, px,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::*, px,
 };
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
@@ -21,7 +21,7 @@ pub const TOGGLE_SELECTOR: &str = "sidebar-toggle";
 pub struct SidebarEdgeDrag;
 
 /// What the handle asks the host for besides dragging.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HandleAction {
     /// Back to the default width (double click).
     Reset,
@@ -31,14 +31,51 @@ pub enum HandleAction {
     Min,
     /// End: the widest width.
     Max,
+    /// The pointer went down this far right of the sidebar's edge (negative:
+    /// left of it), so a drag keeps the edge under the grip.
+    Grab(Pixels),
 }
 
 /// What the handle shows and reports.
 pub struct SidebarHandle {
     /// The width on screen now, for the accessible value.
     pub width: Pixels,
+    /// The sidebar is closed: the handle reports no width, only that it is
+    /// collapsed.
+    pub collapsed: bool,
     /// A drag is in progress: the line stays drawn.
     pub dragging: bool,
+}
+
+impl SidebarHandle {
+    /// The width the accessibility tree reports; none while closed.
+    pub fn accessible_value(&self) -> Option<Pixels> {
+        (!self.collapsed).then_some(self.width)
+    }
+}
+
+/// The localized strings of the handle, the rail control and the live region.
+/// Built once and again when the language changes, so a frame allocates none.
+#[derive(Clone)]
+pub struct SidebarLabels {
+    resize: SharedString,
+    show: SharedString,
+    hide: SharedString,
+    announce_shown: SharedString,
+    announce_hidden: SharedString,
+}
+
+impl SidebarLabels {
+    pub fn new(cx: &App) -> Self {
+        let l = i18n::gpui::localizer(cx);
+        Self {
+            resize: t!(l, "sidebar-resize-label").into_owned().into(),
+            show: t!(l, "sidebar-show").into_owned().into(),
+            hide: t!(l, "sidebar-hide").into_owned().into(),
+            announce_shown: t!(l, "sidebar-announce-shown").into_owned().into(),
+            announce_hidden: t!(l, "sidebar-announce-hidden").into_owned().into(),
+        }
+    }
 }
 
 /// Width of the strip that takes the pointer, centred on the border.
@@ -65,6 +102,7 @@ impl Render for NoGhost {
 /// a double click resets it.
 pub fn sidebar_handle(
     state: &SidebarHandle,
+    labels: &SidebarLabels,
     left: Pixels,
     cx: &App,
     on_action: impl Fn(HandleAction, &mut Window, &mut App) + 'static,
@@ -72,12 +110,10 @@ pub fn sidebar_handle(
     let theme = cx.theme();
     let colors = theme.colors();
     let line = colors.border_focused;
-    let label = {
-        let l = i18n::gpui::localizer(cx);
-        t!(l, "sidebar-resize-label").into_owned()
-    };
+    let label = labels.resize.clone();
     let on_action = std::rc::Rc::new(on_action);
     let on_click = on_action.clone();
+    let on_down = on_action.clone();
     let dragging = state.dragging;
     div()
         .id("sidebar-resize-handle")
@@ -86,9 +122,13 @@ pub fn sidebar_handle(
         .role(gpui::Role::Splitter)
         .aria_label(label)
         .aria_orientation(gpui::accesskit::Orientation::Vertical)
-        .aria_numeric_value(f64::from(state.width))
-        .aria_min_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MIN))
-        .aria_max_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MAX))
+        .aria_expanded(!state.collapsed)
+        // Closed, there is no width to report (a value under the minimum).
+        .when_some(state.accessible_value(), |d, width| {
+            d.aria_numeric_value(f64::from(width))
+                .aria_min_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MIN))
+                .aria_max_numeric_value(f64::from(metrics::LAYOUT_SIDEBAR_MAX))
+        })
         .absolute()
         .top_0()
         .bottom_0()
@@ -107,6 +147,10 @@ pub fn sidebar_handle(
                 .when(dragging, |d| d.bg(line))
                 .group_hover("sidebar-resize-handle", move |s| s.bg(line)),
         )
+        .on_mouse_down(gpui::MouseButton::Left, move |ev, window, cx| {
+            let edge = left + HIT_WIDTH / 2.0;
+            on_down(HandleAction::Grab(ev.position.x - edge), window, cx);
+        })
         .on_drag(SidebarEdgeDrag, |_, _, _, cx| cx.new(|_| NoGhost))
         .on_click(move |ev, window, cx| {
             if ev.click_count() >= 2 {
@@ -134,22 +178,13 @@ pub fn sidebar_handle(
 /// sidebar's state now; the label names what activating does.
 pub fn sidebar_toggle(
     shown: bool,
+    labels: &SidebarLabels,
     cx: &App,
     on_toggle: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let theme = cx.theme();
     let tokens = parla_tokens(theme);
-    let label: gpui::SharedString = {
-        let l = i18n::gpui::localizer(cx);
-        if shown {
-            t!(l, "sidebar-hide")
-        } else {
-            t!(l, "sidebar-show")
-        }
-        .into_owned()
-        .into()
-    };
-    let tip = label.to_string();
+    let label = (if shown { &labels.hide } else { &labels.show }).clone();
     crate::controls::on_activate_app(
         div()
             .id("sidebar-toggle")
@@ -163,9 +198,9 @@ pub fn sidebar_toggle(
             .cursor_pointer()
             .hover(|h| h.bg(tokens.sidebar_hover))
             .role(gpui::Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
             .aria_expanded(shown)
-            .tooltip(crate::reactions::tooltip_lazy(move |_| tip.clone()))
+            .tooltip(crate::reactions::tooltip_shared(label.clone()))
             .child(
                 Icon::new(IconName::Sidebar)
                     .size(metrics::ICON_SIZE_XL)
@@ -180,19 +215,11 @@ pub fn sidebar_toggle(
 
 /// The polite live region for the sidebar: empty until the sidebar closes or
 /// opens, then it says which. Zero-looking, but in the accessibility tree.
-pub fn sidebar_announcement(shown_now: Option<bool>, cx: &App) -> Stateful<Div> {
-    let text: gpui::SharedString = match shown_now {
+pub fn sidebar_announcement(shown_now: Option<bool>, labels: &SidebarLabels) -> Stateful<Div> {
+    let text: SharedString = match shown_now {
         None => "".into(),
-        Some(shown) => {
-            let l = i18n::gpui::localizer(cx);
-            if shown {
-                t!(l, "sidebar-announce-shown")
-            } else {
-                t!(l, "sidebar-announce-hidden")
-            }
-            .into_owned()
-            .into()
-        }
+        Some(true) => labels.announce_shown.clone(),
+        Some(false) => labels.announce_hidden.clone(),
     };
     div()
         .id("sidebar-announcement")

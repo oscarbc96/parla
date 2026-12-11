@@ -4,7 +4,7 @@
 
 use gpui::{Pixels, px};
 use themes::metrics::{
-    LAYOUT_CENTER_MIN, LAYOUT_RAIL, LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX,
+    LAYOUT_CENTER_MIN, LAYOUT_SIDEBAR, LAYOUT_SIDEBAR_COLLAPSE, LAYOUT_SIDEBAR_MAX,
     LAYOUT_SIDEBAR_MIN, SPACE_6,
 };
 
@@ -62,13 +62,23 @@ impl SidebarWidth {
 
     /// The width to lay out in a window `viewport` wide: 0 when closed, else
     /// the chosen width, reduced so the conversation keeps its minimum, but
-    /// never under the sidebar minimum.
-    pub fn shown(&self, viewport: Pixels) -> Pixels {
+    /// never under the sidebar minimum. `reserved` is the width outside the
+    /// sidebar and the conversation: the rail (when drawn) and a fixed-width
+    /// panel on the right (when open).
+    pub fn shown(&self, viewport: Pixels, reserved: Pixels) -> Pixels {
         if self.collapsed {
             return px(0.0);
         }
-        let room = (viewport - LAYOUT_RAIL - LAYOUT_CENTER_MIN).max(LAYOUT_SIDEBAR_MIN);
+        let room = (viewport - reserved - LAYOUT_CENTER_MIN).max(LAYOUT_SIDEBAR_MIN);
         clamp(self.chosen).min(room)
+    }
+
+    /// The width on screen becomes the chosen one, so a step starts from what
+    /// the user sees when the window limits it. Nothing changes while closed.
+    pub fn commit_shown(&mut self, shown: Pixels) {
+        if !self.collapsed {
+            self.chosen = clamp(shown);
+        }
     }
 
     /// The pointer is `x` from the sidebar's left edge.

@@ -852,6 +852,29 @@ fn later_aside_hides_in_a_narrow_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn later_aside_follows_the_live_sidebar_width(cx: &mut TestAppContext) {
+    let (_s, v, _e, vcx) = setup(cx, AggregateKind::Unreads, later_src());
+    vcx.simulate_resize(gpui::size(gpui::px(1100.0), gpui::px(800.0)));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("later-aside").is_some(),
+        "the default sidebar leaves room"
+    );
+    v.update(vcx, |v, cx| v.set_sidebar_width(gpui::px(480.0), cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("later-aside").is_none(),
+        "a 480 px sidebar takes the room"
+    );
+    v.update(vcx, |v, cx| v.set_sidebar_width(gpui::px(0.0), cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("later-aside").is_some(),
+        "a closed sidebar leaves it"
+    );
+}
+
+#[gpui::test]
 fn later_aside_only_beside_unreads(cx: &mut TestAppContext) {
     let (src, _v, _e, vcx) = setup(cx, AggregateKind::Mentions, later_src());
     vcx.run_until_parked();

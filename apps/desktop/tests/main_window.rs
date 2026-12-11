@@ -395,6 +395,31 @@ mod sidebar_file {
         assert_eq!(load_mains(&path).len(), 1);
     }
 
+    #[test]
+    fn a_malformed_sidebar_keeps_the_windows_and_a_partial_one_gets_the_default_width() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = main_path_in(dir.path());
+        let file = |sidebar: &str| {
+            format!(
+                r#"{{"bounds":{{"x":1,"y":2,"width":900,"height":600}},"display":null,"sidebar":{sidebar}}}"#
+            )
+        };
+        for bad in [
+            r#"{"width":"wide"}"#,
+            "42",
+            r#"[1,2]"#,
+            r#"{"width":1,"collapsed":"yes"}"#,
+        ] {
+            std::fs::write(&path, file(bad)).unwrap();
+            assert!(load_sidebar(&path).is_none(), "{bad}");
+            assert_eq!(load_mains(&path).len(), 1, "{bad}: the window list stays");
+        }
+        std::fs::write(&path, file(r#"{"collapsed":true}"#)).unwrap();
+        let got = load_sidebar(&path).expect("a missing width is the default");
+        assert_eq!((got.width, got.collapsed), (264.0, true));
+        assert_eq!(load_mains(&path).len(), 1);
+    }
+
     #[gpui::test]
     async fn save_mains_after_a_sidebar_was_set_keeps_it(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();

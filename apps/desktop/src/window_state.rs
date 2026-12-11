@@ -191,12 +191,29 @@ struct MainFile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     windows: Vec<MainEntry>,
     /// App-wide sidebar width, shared by every main window.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_sidebar"
+    )]
     sidebar: Option<SidebarFile>,
+}
+
+/// A sidebar entry that does not parse reads as none: the windows still load.
+fn lenient_sidebar<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<SidebarFile>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+fn default_sidebar_width() -> f32 {
+    f32::from(themes::metrics::LAYOUT_SIDEBAR)
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct SidebarFile {
+    #[serde(default = "default_sidebar_width")]
     width: f32,
     #[serde(default)]
     collapsed: bool,

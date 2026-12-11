@@ -39,10 +39,10 @@ fn drag_below_collapse_closes_and_reopen_restores_chosen() {
     s.end_drag(p);
     assert!(s.collapsed());
     assert_eq!(s.chosen(), w(320.0));
-    assert_eq!(s.shown(w(1600.0)), w(0.0));
+    assert_eq!(s.shown(w(1600.0), LAYOUT_RAIL), w(0.0));
     s.reopen();
     assert!(!s.collapsed());
-    assert_eq!(s.shown(w(1600.0)), w(320.0));
+    assert_eq!(s.shown(w(1600.0), LAYOUT_RAIL), w(320.0));
 }
 
 #[test]
@@ -92,9 +92,48 @@ fn shown_caps_for_a_narrow_viewport_but_not_under_min() {
     let mut s = SidebarWidth::default();
     s.end_drag(s.drag_to(w(480.0)));
     let vp = w(800.0);
-    assert_eq!(s.shown(vp), vp - LAYOUT_RAIL - LAYOUT_CENTER_MIN);
-    assert_eq!(s.shown(w(300.0)), LAYOUT_SIDEBAR_MIN);
-    assert_eq!(s.shown(w(2000.0)), LAYOUT_SIDEBAR_MAX);
+    assert_eq!(
+        s.shown(vp, LAYOUT_RAIL),
+        vp - LAYOUT_RAIL - LAYOUT_CENTER_MIN
+    );
+    assert_eq!(s.shown(w(300.0), LAYOUT_RAIL), LAYOUT_SIDEBAR_MIN);
+    assert_eq!(s.shown(w(2000.0), LAYOUT_RAIL), LAYOUT_SIDEBAR_MAX);
+}
+
+#[test]
+fn shown_gives_way_for_an_open_panel_down_to_the_minimum() {
+    let mut s = SidebarWidth::default();
+    s.end_drag(s.drag_to(w(480.0)));
+    let reserved = LAYOUT_RAIL + LAYOUT_DETAIL_PANEL;
+    // 1000 - 68 - 400 - 400 = 132: under the minimum, so the minimum.
+    assert_eq!(s.shown(w(1000.0), reserved), LAYOUT_SIDEBAR_MIN);
+    // 1200: 1200 - 68 - 400 - 400 = 332.
+    assert_eq!(s.shown(w(1200.0), reserved), w(332.0));
+    // No panel open: the full 480 fits.
+    assert_eq!(s.shown(w(1200.0), LAYOUT_RAIL), w(480.0));
+}
+
+#[test]
+fn shown_without_a_rail_reserves_no_rail() {
+    let mut s = SidebarWidth::default();
+    s.end_drag(s.drag_to(w(480.0)));
+    // 880 - 400 = 480 fits when nothing else is reserved.
+    assert_eq!(s.shown(w(880.0), w(0.0)), w(480.0));
+}
+
+#[test]
+fn commit_shown_makes_the_shown_width_the_chosen_one() {
+    let mut s = SidebarWidth::default();
+    s.end_drag(s.drag_to(w(480.0)));
+    s.commit_shown(w(332.0));
+    assert_eq!(s.chosen(), w(332.0));
+    s.step(1);
+    assert_eq!(s.chosen(), w(332.0) + STEP);
+    // Closed: nothing to commit, the chosen width stays.
+    let mut c = SidebarWidth::default();
+    c.collapse();
+    c.commit_shown(w(0.0));
+    assert_eq!(c.chosen(), LAYOUT_SIDEBAR);
 }
 
 #[test]
@@ -116,4 +155,21 @@ fn restore_clamps_garbage() {
         SidebarWidth::restore(f32::INFINITY, false).chosen(),
         LAYOUT_SIDEBAR
     );
+}
+
+#[test]
+fn a_closed_handle_reports_no_width() {
+    use components::sidebar_handle::SidebarHandle;
+    let open = SidebarHandle {
+        width: w(300.0),
+        collapsed: false,
+        dragging: false,
+    };
+    assert_eq!(open.accessible_value(), Some(w(300.0)));
+    let closed = SidebarHandle {
+        width: w(0.0),
+        collapsed: true,
+        dragging: false,
+    };
+    assert_eq!(closed.accessible_value(), None);
 }

@@ -55,6 +55,30 @@ use components::rail::{
 use components::sidebar_handle::{HandleAction, SidebarEdgeDrag, SidebarHandle};
 use components::sidebar_resize::{DragPreview, SidebarWidth};
 
+/// The committed sidebar (chosen width, closed or not), one for the whole
+/// app: every main window reads and observes it, and the saved file is
+/// app-wide too. A drag in progress stays in its own view.
+pub struct SidebarModel {
+    width: SidebarWidth,
+}
+
+struct SharedSidebar(Entity<SidebarModel>);
+
+impl gpui::Global for SharedSidebar {}
+
+/// The app's sidebar model, created from the saved state on first use.
+fn shared_sidebar(cx: &mut App) -> Entity<SidebarModel> {
+    if let Some(g) = cx.try_global::<SharedSidebar>() {
+        return g.0.clone();
+    }
+    let width = crate::window_state::saved_sidebar(cx)
+        .map(|s| SidebarWidth::restore(s.width, s.collapsed))
+        .unwrap_or_default();
+    let model = cx.new(|_| SidebarModel { width });
+    cx.set_global(SharedSidebar(model.clone()));
+    model
+}
+
 /// Puts the saved draft for conversation `c` into `composer`.
 fn restore_draft(
     session: &Entity<WorkspaceSession>,
@@ -579,11 +603,17 @@ pub struct RootView {
     /// The press that is starting closed the menu of a toggling button from
     /// outside: that button leaves it closed (`components::menu_toggle`).
     menu_just_closed: components::menu_toggle::JustClosed<MenuButton>,
-    /// The sidebar's width as the user set it, and whether it is closed.
-    sidebar: SidebarWidth,
+    /// The sidebar's width as the user set it, and whether it is closed
+    /// (shared by every main window).
+    sidebar_model: Entity<SidebarModel>,
+    _sidebar_sub: Subscription,
+    _sidebar_locale_sub: Subscription,
+    /// Where the edge drag in progress was grabbed, from the edge.
+    sidebar_grab: gpui::Pixels,
     /// What the edge drag in progress would do when released; `None` when
     /// no drag runs. The view repaints per move only while this is set.
     sidebar_drag: Option<DragPreview>,
+    sidebar_labels: components::sidebar_handle::SidebarLabels,
     /// Closed (`false`) or opened (`true`) by the last change, for the live
     /// region; `None` until the sidebar first changes state.
     sidebar_announce: Option<bool>,
@@ -708,6 +738,12 @@ impl RootView {
                 }
             }));
         }
+        let sidebar_model = shared_sidebar(cx);
+        let sidebar_sub = cx.observe(&sidebar_model, |_, _, cx| cx.notify());
+        let sidebar_locale_sub = cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
+            this.sidebar_labels = components::sidebar_handle::SidebarLabels::new(cx);
+            cx.notify();
+        });
         let mut this = Self {
             phase: Phase::NoAccounts,
             ready: None,
@@ -724,10 +760,12 @@ impl RootView {
             aggregate: None,
             menu: None,
             menu_just_closed: Default::default(),
-            sidebar: crate::window_state::saved_sidebar(cx)
-                .map(|s| SidebarWidth::restore(s.width, s.collapsed))
-                .unwrap_or_default(),
+            sidebar_model,
+            _sidebar_sub: sidebar_sub,
+            _sidebar_locale_sub: sidebar_locale_sub,
+            sidebar_grab: themes::metrics::SPACE_0,
             sidebar_drag: None,
+            sidebar_labels: components::sidebar_handle::SidebarLabels::new(cx),
             sidebar_announce: None,
             command_palette: None,
             shortcuts_sheet: None,
@@ -1697,7 +1735,7 @@ impl RootView {
             shortcuts: keys_for("app::OpenKeyboardShortcuts"),
         };
         // The tour points at the sidebar: open it first.
-        if self.sidebar.collapsed() {
+        if self.sidebar(cx).collapsed() {
             self.toggle_sidebar(cx);
         }
         let layout = TourLayout {
@@ -1707,7 +1745,9 @@ impl RootView {
                 themes::metrics::SPACE_0
             },
             rail: themes::metrics::LAYOUT_RAIL,
-            sidebar: self.sidebar.shown(window.viewport_size().width),
+            sidebar: self
+                .sidebar(cx)
+                .shown(window.viewport_size().width, self.sidebar_reserved()),
         };
         let targets = self.tour_targets.clone();
         let tour = cx.new(|cx| {
@@ -3984,18 +4024,47 @@ impl RootView {
         self.step_history(true, window, cx);
     }
 
+    /// The sidebar as the user set it, shared by every main window.
+    fn sidebar(&self, cx: &App) -> SidebarWidth {
+        self.sidebar_model.read(cx).width
+    }
+
+    /// Changes the shared sidebar; every window repaints.
+    fn edit_sidebar(&self, cx: &mut Context<Self>, f: impl FnOnce(&mut SidebarWidth)) {
+        self.sidebar_model.update(cx, |m, cx| {
+            f(&mut m.width);
+            cx.notify();
+        });
+    }
+
     /// The sidebar model with the drag in progress applied: what is on screen.
-    fn sidebar_now(&self) -> SidebarWidth {
-        let mut now = self.sidebar;
+    fn sidebar_now(&self, cx: &App) -> SidebarWidth {
+        let mut now = self.sidebar(cx);
         if let Some(p) = self.sidebar_drag {
             now.end_drag(p);
         }
         now
     }
 
+    /// Width outside the sidebar and the timeline: the rail and a fixed-width
+    /// panel on the right (the search panel sizes itself around the sidebar).
+    fn sidebar_reserved(&self) -> gpui::Pixels {
+        use themes::metrics as m;
+        let panel = if self.aggregate.is_some() {
+            m::SPACE_0
+        } else {
+            match self.ready.as_ref().and_then(|r| r.right.as_ref()) {
+                None | Some(RightPanel::Search(_)) => m::SPACE_0,
+                Some(RightPanel::People(_)) => m::LAYOUT_PEOPLE_PANEL,
+                Some(_) => m::LAYOUT_DETAIL_PANEL,
+            }
+        };
+        m::LAYOUT_RAIL + panel
+    }
+
     /// The sidebar as the user set it (width chosen, closed or not).
-    pub fn sidebar_width(&self) -> SidebarWidth {
-        self.sidebar
+    pub fn sidebar_width(&self, cx: &App) -> SidebarWidth {
+        self.sidebar(cx)
     }
 
     /// What the live region last announced: `Some(true)` opened, `Some(false)` closed.
@@ -4005,8 +4074,8 @@ impl RootView {
 
     /// Sets the sidebar without saving it (tests).
     #[doc(hidden)]
-    pub fn set_sidebar_for_test(&mut self, s: SidebarWidth) {
-        self.sidebar = s;
+    pub fn set_sidebar_for_test(&mut self, s: SidebarWidth, cx: &mut Context<Self>) {
+        self.edit_sidebar(cx, |w| *w = s);
     }
 
     /// The preview of the edge drag in progress, if any.
@@ -4018,8 +4087,8 @@ impl RootView {
     fn save_sidebar(&self, cx: &mut Context<Self>) {
         crate::window_state::set_sidebar(
             crate::window_state::SavedSidebar {
-                width: f32::from(self.sidebar.chosen()),
-                collapsed: self.sidebar.collapsed(),
+                width: f32::from(self.sidebar(cx).chosen()),
+                collapsed: self.sidebar(cx).collapsed(),
             },
             cx,
         );
@@ -4028,8 +4097,9 @@ impl RootView {
     /// A sidebar change ended: tell screen readers if it closed or opened,
     /// save it once, repaint.
     fn sidebar_changed(&mut self, was_collapsed: bool, cx: &mut Context<Self>) {
-        if self.sidebar.collapsed() != was_collapsed {
-            self.sidebar_announce = Some(!self.sidebar.collapsed());
+        let collapsed = self.sidebar(cx).collapsed();
+        if collapsed != was_collapsed {
+            self.sidebar_announce = Some(!collapsed);
         }
         self.save_sidebar(cx);
         cx.notify();
@@ -4037,7 +4107,10 @@ impl RootView {
 
     /// The pointer is at window x `x` during an edge drag.
     fn drag_sidebar_to(&mut self, x: gpui::Pixels, cx: &mut Context<Self>) {
-        let preview = self.sidebar.drag_to(x - themes::metrics::LAYOUT_RAIL);
+        let edge = x - self.sidebar_grab;
+        let preview = self
+            .sidebar(cx)
+            .drag_to(edge - themes::metrics::LAYOUT_RAIL);
         if self.sidebar_drag != Some(preview) {
             self.sidebar_drag = Some(preview);
             cx.notify();
@@ -4049,31 +4122,66 @@ impl RootView {
         let Some(preview) = self.sidebar_drag.take() else {
             return;
         };
-        let was = self.sidebar.collapsed();
-        self.sidebar.end_drag(preview);
+        self.sidebar_grab = themes::metrics::SPACE_0;
+        let was = self.sidebar(cx).collapsed();
+        self.edit_sidebar(cx, |s| s.end_drag(preview));
         self.sidebar_changed(was, cx);
     }
 
-    /// A key or double click on the resize handle.
-    fn sidebar_handle_action(&mut self, action: HandleAction, cx: &mut Context<Self>) {
-        let was = self.sidebar.collapsed();
-        match action {
-            HandleAction::Reset => self.sidebar.reset(),
-            HandleAction::Step(n) if n > 0 && was => self.sidebar.reopen(),
-            HandleAction::Max if was => self.sidebar.reopen(),
-            _ if was => return,
-            HandleAction::Step(n) => self.sidebar.step(n),
-            HandleAction::Min => self.sidebar.step(-i32::MAX / 64),
-            HandleAction::Max => self.sidebar.step(i32::MAX / 64),
+    /// The left button went up (anywhere, over an overlay or outside the
+    /// window) or the pointer moved with no button held: the drag is over,
+    /// in the view and in GPUI, so nothing else follows the pointer.
+    fn finish_sidebar_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sidebar_drag.is_none() {
+            return;
         }
+        self.end_sidebar_drag(cx);
+        cx.stop_active_drag(window);
+    }
+
+    /// A key, double click or grab on the resize handle. `viewport` is the
+    /// window's width, to start a step from the width on screen.
+    fn sidebar_handle_action(
+        &mut self,
+        action: HandleAction,
+        viewport: gpui::Pixels,
+        cx: &mut Context<Self>,
+    ) {
+        if let HandleAction::Grab(g) = action {
+            self.sidebar_grab = g;
+            return;
+        }
+        let was = self.sidebar(cx).collapsed();
+        let reserved = self.sidebar_reserved();
+        let reopens = matches!(action, HandleAction::Reset | HandleAction::Max)
+            || matches!(action, HandleAction::Step(n) if n > 0);
+        if was && !reopens {
+            return;
+        }
+        self.edit_sidebar(cx, |s| match action {
+            // Closed: back at the default width.
+            HandleAction::Reset => {
+                s.reset();
+                s.reopen();
+            }
+            _ if was => s.reopen(),
+            // A window that limits the width: the step starts from what shows.
+            HandleAction::Step(n) => {
+                s.commit_shown(s.shown(viewport, reserved));
+                s.step(n);
+            }
+            HandleAction::Min => s.step(-i32::MAX / 64),
+            HandleAction::Max => s.step(i32::MAX / 64),
+            HandleAction::Grab(_) => {}
+        });
         self.sidebar_changed(was, cx);
     }
 
     /// `workspace::ToggleSidebar`: closes the sidebar, or reopens it at the
     /// width the user last chose.
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
-        let was = self.sidebar.collapsed();
-        self.sidebar.toggle();
+        let was = self.sidebar(cx).collapsed();
+        self.edit_sidebar(cx, |s| s.toggle());
         self.sidebar_changed(was, cx);
     }
 
@@ -6175,6 +6283,7 @@ impl Render for RootView {
             let me = cx.entity();
             window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
         }
+        let sidebar_collapsed = self.sidebar(cx).collapsed();
         let rail = div()
             .debug_selector(|| "workspace-rail".into())
             .key_context("Rail")
@@ -6194,7 +6303,8 @@ impl Render for RootView {
             .child({
                 let me = cx.entity();
                 components::sidebar_handle::sidebar_toggle(
-                    !self.sidebar.collapsed(),
+                    !sidebar_collapsed,
+                    &self.sidebar_labels,
                     cx,
                     move |_, cx| me.update(cx, |this, cx| this.toggle_sidebar(cx)),
                 )
@@ -6208,7 +6318,13 @@ impl Render for RootView {
             rail
         };
         // The live width: the drag in progress counts, a closed sidebar is 0.
-        let sidebar_w = self.sidebar_now().shown(window.viewport_size().width);
+        let sidebar_now = self.sidebar_now(cx);
+        let sidebar_w = sidebar_now.shown(window.viewport_size().width, self.sidebar_reserved());
+        if let Some(a) = &self.aggregate {
+            // The Later aside's room depends on the sidebar as drawn.
+            a.view
+                .update(cx, |v, cx| v.set_sidebar_width(sidebar_w, cx));
+        }
         let sidebar = div()
             .debug_selector(|| "workspace-sidebar".into())
             .w(sidebar_w)
@@ -6235,12 +6351,15 @@ impl Render for RootView {
             components::sidebar_handle::sidebar_handle(
                 &SidebarHandle {
                     width: sidebar_w,
+                    collapsed: sidebar_now.collapsed(),
                     dragging: self.sidebar_drag.is_some(),
                 },
+                &self.sidebar_labels,
                 components::sidebar_handle::handle_left(themes::metrics::LAYOUT_RAIL + sidebar_w),
                 cx,
-                move |action, _, cx| {
-                    me.update(cx, |this, cx| this.sidebar_handle_action(action, cx))
+                move |action, window, cx| {
+                    let width = window.viewport_size().width;
+                    me.update(cx, |this, cx| this.sidebar_handle_action(action, width, cx))
                 },
             )
         };
@@ -6425,14 +6544,28 @@ impl Render for RootView {
             }))
             .on_action(cx.listener(|this, _: &RebuildCache, _, cx| this.rebuild_cache(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
-            .on_drag_move(
-                cx.listener(|this, ev: &gpui::DragMoveEvent<SidebarEdgeDrag>, _, cx| {
+            .on_drag_move(cx.listener(
+                |this, ev: &gpui::DragMoveEvent<SidebarEdgeDrag>, window, cx| {
                     if ev.event.pressed_button == Some(gpui::MouseButton::Left) {
                         this.drag_sidebar_to(ev.event.position.x, cx);
                     } else {
-                        // Released outside the window: no drop reaches us.
-                        this.end_sidebar_drag(cx);
+                        // Released outside the window: no drop reaches us, and
+                        // GPUI keeps its drag until told to stop.
+                        this.finish_sidebar_drag(window, cx);
                     }
+                },
+            ))
+            // A release over an overlay or outside the window never reaches
+            // the drop: the root hears every left release, hovered or not.
+            .capture_any_mouse_up(cx.listener(|this, ev: &gpui::MouseUpEvent, window, cx| {
+                if ev.button == gpui::MouseButton::Left {
+                    this.finish_sidebar_drag(window, cx);
+                }
+            }))
+            .on_mouse_up_out(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _: &gpui::MouseUpEvent, window, cx| {
+                    this.finish_sidebar_drag(window, cx)
                 }),
             )
             .on_drop(cx.listener(|this, _: &SidebarEdgeDrag, _, cx| this.end_sidebar_drag(cx)))
@@ -6579,7 +6712,7 @@ impl Render for RootView {
                     .child(resize_handle)
                     .child(components::sidebar_handle::sidebar_announcement(
                         self.sidebar_announce,
-                        cx,
+                        &self.sidebar_labels,
                     )),
             )
             // Below the columns so it never sits under the traffic lights.
