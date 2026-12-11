@@ -93,6 +93,7 @@ composer-staged-hint-failed =
     }
 format-bold = Negrita
 format-italic = Cursiva
+format-underline = Subrayado
 format-strike = Tachado
 format-code = Código
 format-code-block = Bloque de código

@@ -207,9 +207,11 @@ pub fn paste_link(
     let sel = clamp(text, sel);
     let url = clipboard_url(clip)?;
     let selected = text.get(sel.clone())?;
-    if selected.trim().is_empty() || clipboard_url(selected).is_some() {
+    if selected.trim().is_empty() {
         return None;
     }
+    // Checked before the URL test: a selection inside a link snaps to the whole link,
+    // and a bare link's text is its URL.
     if let Some(l) = link_at(spans, sel.clone()) {
         let shown = text.get(l.range.clone())?;
         if is_bare(&l, shown) {
@@ -217,6 +219,9 @@ pub fn paste_link(
             return Some(link_edit(l.range, &shown, url, false));
         }
         return Some(link_edit(l.range, shown, url, true));
+    }
+    if clipboard_url(selected).is_some() {
+        return None;
     }
     if !target_ok(text, spans, sel.clone()) {
         return None;

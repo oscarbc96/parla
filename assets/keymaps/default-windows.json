@@ -67,6 +67,7 @@
       "ctrl-v": "composer::Paste",
       "ctrl-b": "composer::Bold",
       "ctrl-i": "composer::Italic",
+      "ctrl-u": "composer::Underline",
       "ctrl-shift-x": "composer::Strike",
       "ctrl-e": "composer::Code",
       "ctrl-alt-shift-c": "composer::CodeBlock",

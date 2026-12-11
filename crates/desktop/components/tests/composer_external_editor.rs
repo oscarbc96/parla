@@ -250,7 +250,12 @@ fn the_toolbar_button_round_trips_the_draft_through_the_editor(cx: &mut TestAppC
     vcx.simulate_input("first draft");
     click(vcx, "composer-open-in-editor");
     settle(vcx, |vcx| !editing(&v, vcx));
-    assert_eq!(text(&v, vcx), "edited *text*");
+    // The markers come back as a style: shown plain, sent as typed.
+    assert_eq!(text(&v, vcx), "edited text");
+    assert_eq!(
+        &*v.read_with(vcx, |c, cx| c.composed(cx)).text,
+        "edited *text*"
+    );
     let seen = seen.lock().unwrap();
     let (argv, file) = &seen.spawns[0];
     assert_eq!(

@@ -19,6 +19,7 @@ use crate::gif_picker::{
     GifItem, GifPickMode, GifPicked, GifPicker as GifPickerView, GifPickerDismissed,
 };
 use crate::keys::binding;
+use crate::live_format::StyleKind;
 use crate::send_later::SendLaterRow;
 use crate::slash_menu::{self, SlashEntry};
 use crate::text_input::{TextInput, TextInputEvent};
@@ -48,6 +49,7 @@ actions!(
         FocusPrevious,
         Bold,
         Italic,
+        Underline,
         Strike,
         Code,
         CodeBlock,
@@ -346,6 +348,7 @@ pub fn init(cx: &mut App) {
     let format_keys = [
         binding(&format!("{m}-b"), Bold, Some(KEY_CONTEXT), cx),
         binding(&format!("{m}-i"), Italic, Some(KEY_CONTEXT), cx),
+        binding(&format!("{m}-u"), Underline, Some(KEY_CONTEXT), cx),
         binding(&format!("{m}-shift-x"), Strike, Some(KEY_CONTEXT), cx),
         binding(&format!("{m}-e"), Code, Some(KEY_CONTEXT), cx),
         binding(
@@ -726,7 +729,7 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The input's text changed since the card last looked.
     text_edited: bool,
     /// The input's selection when the card last looked: a move of it shows the card again.
-    link_card_sel: std::ops::Range<usize>,
+    link_card_sel: (std::ops::Range<usize>, u64),
     /// Keeps the card's keys and focus together while a button of it has the focus.
     link_card_focus: FocusHandle,
     /// The card's first button (Edit): where Tab from the message input lands.
@@ -737,6 +740,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     link_card_anchor: std::cell::Cell<Option<gpui::Bounds<Pixels>>>,
     /// A press outside closed the editor: its toolbar button must leave it closed.
     link_just_closed: crate::menu_toggle::JustClosed,
+    /// The toolbar buttons' accessible names, built once and again when the language changes.
+    toolbar_labels: ToolbarLabels,
     /// The long paste waiting for a choice: snippet or plain text.
     snippet_offer: Option<SnippetOffer>,
     /// A paste too large for a snippet, held until it is attached as a file or dropped.
@@ -851,6 +856,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
         input.update(cx, |i, _| {
             // Shift-Tab from the next control comes back to the message box.
             i.set_tab_stop(true);
+            // Bold, quotes and the rest show as styles; the markers appear on send.
+            i.set_live_format(true);
             i.set_span_images(Rc::new(move |inline, cx| match inline {
                 Inline::Emoji(e) if e.unicode.is_none() => {
                     images.read(cx).custom_emoji_image(&e.shortcode)
@@ -911,6 +918,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             }
         })
         .detach();
+        cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
+            this.toolbar_labels = ToolbarLabels::new(cx);
+            cx.notify();
+        })
+        .detach();
         Self {
             session,
             conversation,
@@ -935,12 +947,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
             link_card: None,
             link_card_shown: false,
             text_edited: false,
-            link_card_sel: 0..0,
+            link_card_sel: (0..0, 0),
             link_card_focus: cx.focus_handle(),
             link_card_edit: cx.focus_handle().tab_stop(true),
             link_anchor: Default::default(),
             link_card_anchor: Default::default(),
             link_just_closed: Default::default(),
+            toolbar_labels: ToolbarLabels::new(cx),
             snippet_offer: None,
             oversized: None,
             code_font: crate::live_settings::code_font(cx),
@@ -1784,8 +1797,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// The text with the picked mentions and emoji, as typed (untrimmed).
     pub fn composed(&self, cx: &App) -> ComposedText {
-        let i = self.input.read(cx);
-        ComposedText::new(i.text(), i.spans().to_vec())
+        let (text, spans) = self.input.read(cx).composed_markup();
+        ComposedText::new(&text, spans)
+    }
+
+    /// [`Self::composed`], trimmed; `None` when no visible text is left (an empty quote
+    /// line has markup but nothing to send).
+    fn body(&self, cx: &App) -> Option<ComposedText> {
+        if self.input.read(cx).text().trim().is_empty() {
+            return None;
+        }
+        trimmed_body(&self.composed(cx))
     }
 
     /// The rows of the open `@`, `#` or `:` picker, if one is open.
@@ -1899,7 +1921,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// Marks a leading `/command` as a token: mono on the soft accent (board
     /// ComposerExtras). Not while editing a sent message.
     fn refresh_command_token(&mut self, cx: &mut Context<Self>) {
-        let span = (self.editing.is_none())
+        let span = (self.editing.is_none() && sends_slash(self.input.read(cx)))
             .then(|| slash_menu::command_span(self.input.read(cx).text()))
             .flatten();
         let token = span.map(|range| {
@@ -1919,7 +1941,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let (query, stale_notice) = {
             let i = self.input.read(cx);
             let text = i.text();
-            let query = (self.editing.is_none() && !i.is_composing())
+            // A styled first line (`*/x*`, a quote) sends text that does not start with
+            // `/`: the serialized body decides, not the plain text.
+            let query = (self.editing.is_none() && !i.is_composing() && sends_slash(i))
                 .then(|| slash_menu::query(text))
                 .flatten()
                 .map(str::to_string);
@@ -2206,11 +2230,17 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Applies a formatting command to the selection (or the caret).
     pub fn apply_format(&mut self, f: Format, cx: &mut Context<Self>) {
+        let kind = style_kind(f);
+        if self.input.read(cx).is_composing() {
+            return;
+        }
+        if let Some(kind) = kind {
+            self.input.update(cx, |i, cx| i.toggle_style(kind, cx));
+            cx.notify();
+            return;
+        }
         let edit = {
             let i = self.input.read(cx);
-            if i.is_composing() {
-                return;
-            }
             format_edit(f, i.text(), i.selection().range())
         };
         self.input
@@ -2455,7 +2485,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let i = self.input.read(cx);
             (
                 link_at(i.spans(), i.selection().range()),
-                i.selection().range(),
+                // A click inside a link snaps the caret to the edge it may already be on:
+                // the generation still tells that the caret was put down again.
+                (i.selection().range(), i.selection_generation()),
             )
         };
         let moved = sel != self.link_card_sel;
@@ -2865,7 +2897,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let Some(ext) = &self.external else { return };
         let Ok(edited) = ext.file.read() else { return };
         let text = crate::external_editor::returned_text(edited, &ext.original.text);
-        if text != self.input.read(cx).text() {
+        if text != self.input.read(cx).composed_markup().0 {
             if let Some(ext) = &mut self.external {
                 ext.shown = SharedString::from(text.clone());
             }
@@ -2958,7 +2990,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
     pub fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
         self.quiet = true;
         self.quiet_slash = true;
-        self.input.update(cx, |i, cx| i.set_text(&text, cx));
+        self.input
+            .update(cx, |i, cx| i.set_composed_markup(&text, &[], cx));
         cx.notify();
     }
 
@@ -2967,7 +3000,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.quiet = true;
         self.quiet_slash = true;
         self.input
-            .update(cx, |i, cx| i.set_composed(&t.text, &t.spans, cx));
+            .update(cx, |i, cx| i.set_composed_markup(&t.text, &t.spans, cx));
         cx.notify();
     }
 
@@ -3443,7 +3476,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         else {
             return;
         };
-        let now = self.input.read(cx).text().to_string();
+        let now = self.composed(cx).text.to_string();
         let merged = if now.trim().is_empty() {
             text
         } else {
@@ -3455,7 +3488,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
         self.late = None;
-        self.input.update(cx, |i, cx| i.set_text("", cx));
+        self.input
+            .update(cx, |i, cx| i.set_composed_markup("", &[], cx));
         self.edit_original = None;
         // Leaving an edit gives the draft it displaced back.
         if self.editing.take().is_some() {
@@ -3618,7 +3652,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.newline(&Newline, window, cx);
             return;
         }
-        let body = trimmed_body(&self.composed(cx));
+        let body = self.body(cx);
         // `/shrug [text]` is the text with a shrug after it: an ordinary message from here on.
         let shrug = body
             .as_ref()
@@ -3703,6 +3737,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if matches!(self.presend, Some(Presend::Checking { .. })) {
             return true;
         }
+        // Checked as shown: the finding ranges are replaced in the shown text.
         let text = self.input.read(cx).text().to_owned();
         let Some(task) = self.session.update(cx, |s, cx| s.presend_check(&text, cx)) else {
             return false;
@@ -3743,7 +3778,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn send_unchecked(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
         self.late = None;
-        let Some(body) = trimmed_body(&self.composed(cx)) else {
+        let Some(body) = self.body(cx) else {
             cx.notify();
             return;
         };
@@ -3808,7 +3843,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if self.editing.is_some() || self.reply_root.is_some() {
             return;
         }
-        let Some(body) = trimmed_body(&self.composed(cx)) else {
+        let Some(body) = self.body(cx) else {
             return;
         };
         if body.text.starts_with('/') {
@@ -4011,7 +4046,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     fn emit_schedule(&mut self, post_at: i64, cx: &mut Context<Self>) {
-        let Some(body) = trimmed_body(&self.composed(cx)) else {
+        let Some(body) = self.body(cx) else {
             return;
         };
         self.send_later = None;
@@ -4062,7 +4097,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if !self.input.read(cx).focus_handle(cx).is_focused(window) {
             return;
         }
-        self.input.update(cx, |i, cx| i.replace_selection("\n", cx));
+        self.input.update(cx, |i, cx| i.insert_newline(cx));
     }
 
     fn edit_last(&mut self, _: &EditLast, window: &mut Window, cx: &mut Context<Self>) {
@@ -4160,6 +4195,20 @@ pub fn last_own_reply(
 }
 
 /// `t` without leading and trailing whitespace (spans shifted), `None` when nothing is left.
+/// The live style a formatting command toggles; lists are text prefixes.
+fn style_kind(f: Format) -> Option<StyleKind> {
+    match f {
+        Format::Bold => Some(StyleKind::Bold),
+        Format::Italic => Some(StyleKind::Italic),
+        Format::Underline => Some(StyleKind::Underline),
+        Format::Strike => Some(StyleKind::Strike),
+        Format::Code => Some(StyleKind::Code),
+        Format::CodeBlock => Some(StyleKind::CodeBlock),
+        Format::Quote => Some(StyleKind::Quote),
+        Format::BulletList | Format::NumberedList => None,
+    }
+}
+
 pub(crate) fn trimmed_body(t: &ComposedText) -> Option<ComposedText> {
     let text: &str = &t.text;
     let trimmed = text.trim();
@@ -5963,18 +6012,58 @@ impl<S: ComposerSource + 'static> Composer<S> {
         ))
     }
 
+    /// The styles the selection has throughout, or the next typed text gets at a caret.
+    fn active_styles(&self, cx: &App) -> crate::live_format::StyleSet {
+        let i = self.input.read(cx);
+        let r = i.selection().range();
+        let (styles, pending) = (i.styles(), i.pending_styles());
+        StyleKind::ALL
+            .into_iter()
+            .filter(|k| {
+                if r.is_empty() && !k.is_block() {
+                    pending.contains(*k)
+                } else {
+                    styles.covers(&r, *k)
+                }
+            })
+            .fold(Default::default(), |s, k| s.with(k))
+    }
+
     /// The row of formatting buttons above the input: icons of one size, so the row is
     /// narrow enough for the thread panel and wraps rather than clipping.
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
+    fn render_toolbar(&self, a11y: bool, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
         use crate::icon::IconName;
         let colors = *cx.theme().colors();
         let hover = colors.element_selected;
         let text = colors.text;
         let muted = colors.text_muted;
+        // A style that is on reads differently from a hover: the soft accent ground and
+        // the accent glyph.
+        let on_ground = themes::parla_tokens(cx.theme()).signal_soft;
+        let on_text = colors.text_accent;
+        // The styles of the selection, or of the next typed text at a caret.
+        let on = self.active_styles(cx);
+        let active = move |f: Format| style_kind(f).is_some_and(|k| on.contains(k));
+        let labels = self.toolbar_labels.clone();
+        let toggled = |on: bool| {
+            if on {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            }
+        };
         // Tooltips are built when they open: a redraw formats no label.
-        let button = |id: &'static str, glyph: gpui::AnyElement, tip: fn(&App) -> String| {
+        let button = |id: &'static str,
+                      glyph: gpui::AnyElement,
+                      tip: fn(&App) -> String,
+                      label: SharedString| {
             div()
                 .id(id)
+                .role(gpui::Role::Button)
+                // Accessible names and states only while assistive technology
+                // listens: each boxes the element's properties every redraw, and
+                // gpui redraws when it connects.
+                .when(a11y, |d| d.aria_label(label))
                 .debug_selector(|| id.into())
                 .flex()
                 .items_center()
@@ -6017,6 +6106,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
             (Format::Italic, "fmt-italic", Some(IconName::Italic), |cx| {
                 t!(cx, "format-italic").into_owned()
             }),
+            (
+                Format::Underline,
+                "fmt-underline",
+                Some(IconName::Underline),
+                |cx| t!(cx, "format-underline").into_owned(),
+            ),
             (Format::Strike, "fmt-strike", Some(IconName::Strike), |cx| {
                 t!(cx, "format-strike").into_owned()
             }),
@@ -6029,25 +6124,23 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip)
+                button(id, glyph, tip, labels.get(id))
+                    .when(a11y, |d| d.aria_toggled(toggled(active(f))))
+                    .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
         let link_active = self.link_card.is_some();
-        let link_label = t!(cx, "format-link").into_owned();
         row = row.child(separator()).child(
-            button("fmt-link", icon_glyph(IconName::Link), |cx| {
-                t!(cx, "format-link").into_owned()
-            })
-            .role(gpui::Role::Button)
-            .aria_label(link_label)
-            // The caret is in a link: selected ground and pressed state, not colour alone.
-            .aria_toggled(if link_active {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
-            .when(link_active, |d| d.bg(hover).text_color(text))
+            button(
+                "fmt-link",
+                icon_glyph(IconName::Link),
+                |cx| t!(cx, "format-link").into_owned(),
+                labels.get("fmt-link"),
+            )
+            // The caret is in a link: the pressed look and state, as for a style that is on.
+            .when(a11y, |d| d.aria_toggled(toggled(link_active)))
+            .when(link_active, |d| d.bg(on_ground).text_color(on_text))
             .on_click(cx.listener(|this, _, w, cx| {
                 // A press outside closed the editor: this press must not reopen it.
                 if this.link_just_closed.take(&()) {
@@ -6081,7 +6174,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip)
+                button(id, glyph, tip, labels.get(id))
+                    .when(a11y, |d| d.aria_toggled(toggled(active(f))))
+                    .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
@@ -6106,7 +6201,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip)
+                button(id, glyph, tip, labels.get(id))
+                    .when(a11y, |d| d.aria_toggled(toggled(active(f))))
+                    .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
@@ -6119,11 +6216,54 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     "composer-open-in-editor",
                     icon_glyph(IconName::External),
                     |cx| t!(cx, "composer-open-in-editor").into_owned(),
+                    labels.get("composer-open-in-editor"),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.open_in_editor(cx))),
             )
         })
     }
+}
+
+/// The accessible names of the toolbar buttons, by button id. Built when the
+/// language changes, so a redraw formats none (cloning one shares its text).
+#[derive(Clone)]
+struct ToolbarLabels(std::rc::Rc<[(&'static str, SharedString); 11]>);
+
+impl ToolbarLabels {
+    fn new(cx: &App) -> Self {
+        let l = i18n::gpui::localizer(cx);
+        let s = |t: std::borrow::Cow<'_, str>| SharedString::from(t.into_owned());
+        Self(std::rc::Rc::new([
+            ("fmt-bold", s(t!(l, "format-bold"))),
+            ("fmt-italic", s(t!(l, "format-italic"))),
+            ("fmt-underline", s(t!(l, "format-underline"))),
+            ("fmt-strike", s(t!(l, "format-strike"))),
+            ("fmt-link", s(t!(l, "format-link"))),
+            ("fmt-bullets", s(t!(l, "format-bullet-list"))),
+            ("fmt-numbered", s(t!(l, "format-numbered-list"))),
+            ("fmt-quote", s(t!(l, "format-quote"))),
+            ("fmt-code", s(t!(l, "format-code"))),
+            ("fmt-code-block", s(t!(l, "format-code-block"))),
+            (
+                "composer-open-in-editor",
+                s(t!(l, "composer-open-in-editor")),
+            ),
+        ]))
+    }
+
+    fn get(&self, id: &str) -> SharedString {
+        self.0
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// Whether the draft sends text that starts with `/`: the plain text does, and so does
+/// the serialized body (a styled first line sends markers in front of it).
+fn sends_slash(i: &crate::text_input::TextInput) -> bool {
+    i.text().starts_with('/') && (i.styles().is_empty() || i.composed_markup().0.starts_with('/'))
 }
 
 /// Runs the editor's waiter on a thread of its own and signals `tx` when it
@@ -6245,7 +6385,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
         let slash_menu = self.slash.as_ref().map(|m| self.render_slash_menu(m, cx));
         use crate::icon::IconName;
-        let toolbar = self.render_toolbar(cx);
+        let toolbar = self.render_toolbar(window.is_a11y_active(), cx);
         let emoji_picker = self.emoji_picker.clone();
         let gif_picker = self.gif_picker.clone();
         let gif_button = self.gif_button_shown(cx);
@@ -6314,6 +6454,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .on_action(
                 cx.listener(|this, _: &Italic, w, cx| this.format_action(Format::Italic, w, cx)),
             )
+            .on_action(cx.listener(|this, _: &Underline, w, cx| {
+                this.format_action(Format::Underline, w, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &Strike, w, cx| this.format_action(Format::Strike, w, cx)),
             )

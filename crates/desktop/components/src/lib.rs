@@ -48,6 +48,7 @@ pub mod keycap;
 pub(crate) mod keys;
 pub mod links;
 pub mod live_call_bar;
+pub mod live_format;
 pub mod live_settings;
 pub mod load_state;
 pub mod logo;

@@ -71,6 +71,10 @@ fn select(v: &View, vcx: &mut VisualTestContext, r: std::ops::Range<usize>) {
     vcx.update(|_, cx| input.update(cx, |i, cx| i.select(r, cx)));
 }
 
+fn sel(v: &View, vcx: &mut VisualTestContext) -> std::ops::Range<usize> {
+    v.read_with(vcx, |c, cx| c.input().read(cx).selection().range())
+}
+
 fn spans(v: &View, vcx: &mut VisualTestContext) -> Vec<ComposedSpan> {
     v.read_with(vcx, |c, cx| c.composed(cx).spans)
 }
@@ -635,24 +639,29 @@ fn has_link(v: &View, vcx: &mut VisualTestContext) -> bool {
 }
 
 #[gpui::test]
-fn pasting_a_url_over_a_selection_cutting_a_mention_is_a_normal_paste(cx: &mut TestAppContext) {
+fn pasting_a_url_over_a_selection_starting_in_a_mention_takes_it_whole(cx: &mut TestAppContext) {
     let (v, vcx) = with_mention(cx);
+    // A mention is atomic: a selection that starts inside it snaps to take it whole, so
+    // the link covers the mention and the words after it, and no text is dropped.
     select(&v, vcx, 6..15);
+    assert_eq!(sel(&v, vcx), 3..15);
     vcx.write_to_clipboard(gpui::ClipboardItem::new_string("https://a.test".into()));
     vcx.dispatch_action(Paste);
-    assert!(!has_link(&v, vcx), "no link over a cut mention");
+    assert_eq!(text(&v, vcx), "hi @alice there");
+    assert!(has_link(&v, vcx));
 }
 
 #[gpui::test]
-fn saving_over_a_selection_cutting_a_mention_changes_nothing(cx: &mut TestAppContext) {
+fn saving_over_a_selection_starting_in_a_mention_drops_no_text(cx: &mut TestAppContext) {
     let (v, vcx) = with_mention(cx);
     let before = text(&v, vcx);
+    // The selection snaps to the whole mention (it is atomic), so it cuts nothing.
     select(&v, vcx, 6..15);
+    assert_eq!(sel(&v, vcx), 3..15);
     vcx.dispatch_action(Link);
     vcx.simulate_input("example.com");
     vcx.simulate_keystrokes("enter");
     assert_eq!(text(&v, vcx), before, "no text was dropped");
-    assert!(!has_link(&v, vcx));
     assert!(!v.read_with(vcx, |c, _| c.link_prompt_open()));
 }
 

@@ -42,7 +42,13 @@ fn setup(cx: &mut TestAppContext) -> (Entity<Composer<Src>>, &mut VisualTestCont
     (view, vcx)
 }
 
+/// The text as sent: styles written back as markers.
 fn text(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
+    v.read_with(vcx, |c, cx| c.composed(cx).text.to_string())
+}
+
+/// The text as shown in the input (styles have no visible markers).
+fn shown(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
     v.read_with(vcx, |c, cx| c.text(cx).to_string())
 }
 
@@ -62,8 +68,9 @@ fn bold_wraps_selection(cx: &mut TestAppContext) {
     select(&v, vcx, 6..11);
     vcx.dispatch_action(Bold);
     assert_eq!(text(&v, vcx), "hello *world*");
-    assert_eq!(sel(&v, vcx), 7..12);
-    // Again: the markers come off.
+    assert_eq!(shown(&v, vcx), "hello world");
+    assert_eq!(sel(&v, vcx), 6..11);
+    // Again: the style comes off.
     vcx.dispatch_action(Bold);
     assert_eq!(text(&v, vcx), "hello world");
     assert_eq!(sel(&v, vcx), 6..11);
@@ -74,9 +81,10 @@ fn bold_without_selection_places_caret_inside(cx: &mut TestAppContext) {
     let (v, vcx) = setup(cx);
     vcx.simulate_input("ab ");
     vcx.dispatch_action(Bold);
-    assert_eq!(text(&v, vcx), "ab **");
-    assert_eq!(sel(&v, vcx), 4..4);
+    assert_eq!(text(&v, vcx), "ab ");
+    assert_eq!(sel(&v, vcx), 3..3);
     vcx.simulate_input("x");
+    assert_eq!(shown(&v, vcx), "ab x");
     assert_eq!(text(&v, vcx), "ab *x*");
 }
 
@@ -102,12 +110,12 @@ fn code_block_fences_the_selection(cx: &mut TestAppContext) {
     vcx.dispatch_action(SelectAll);
     vcx.dispatch_action(CodeBlock);
     assert_eq!(text(&v, vcx), "```\nlet x = 1;\n```");
-    assert_eq!(sel(&v, vcx), 4..14);
+    assert_eq!(sel(&v, vcx), 0..10);
 
     let (v, vcx) = setup(cx);
     vcx.dispatch_action(CodeBlock);
     assert_eq!(text(&v, vcx), "```\n\n```");
-    assert_eq!(sel(&v, vcx), 4..4);
+    assert_eq!(sel(&v, vcx), 0..0);
 }
 
 #[gpui::test]
@@ -136,9 +144,9 @@ fn quote_on_the_caret_line_only(cx: &mut TestAppContext) {
     select(&v, vcx, 1..1);
     vcx.dispatch_action(Quote);
     assert_eq!(text(&v, vcx), "> one\ntwo");
-    assert_eq!(sel(&v, vcx), 3..3);
+    assert_eq!(sel(&v, vcx), 1..1);
     // A line break right after the selection is not part of it.
-    select(&v, vcx, 0..6);
+    select(&v, vcx, 0..4);
     vcx.dispatch_action(Quote);
     assert_eq!(text(&v, vcx), "one\ntwo");
 }

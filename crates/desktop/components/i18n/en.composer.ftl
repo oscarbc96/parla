@@ -96,6 +96,7 @@ composer-staged-hint-failed =
     }
 format-bold = Bold
 format-italic = Italic
+format-underline = Underline
 format-strike = Strike through
 format-code = Code
 format-code-block = Code block
