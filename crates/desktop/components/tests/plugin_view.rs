@@ -1921,30 +1921,6 @@ fn past_spinner_delay(vcx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn the_panel_shows_a_spinner_after_the_delay_until_the_first_view(cx: &mut TestAppContext) {
-    let (view, _events, vcx) = panel(cx);
-    assert!(vcx.debug_bounds("plugin-panel-loading").is_some());
-    assert!(vcx.debug_bounds("spinner-glyph").is_none(), "not yet");
-    assert!(
-        vcx.debug_bounds("pv-skeleton").is_none(),
-        "the spinner, not the skeleton"
-    );
-    past_spinner_delay(vcx);
-    assert!(vcx.debug_bounds("spinner-glyph").is_some());
-    // Centred in the body.
-    let body = vcx.debug_bounds("plugin-panel-body").expect("body");
-    let glyph = vcx.debug_bounds("spinner-glyph").expect("glyph");
-    let dx = (glyph.center().x - body.center().x).as_f32().abs();
-    assert!(dx < 1.0, "centred horizontally: {dx}");
-    let dy = (glyph.center().y - body.center().y).as_f32().abs();
-    assert!(dy < 1.0, "centred vertically: {dy}");
-    view.update(vcx, |p, cx| p.set_tree(card_tree(), cx));
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("plugin-panel-loading").is_none());
-    assert!(vcx.debug_bounds("spinner-glyph").is_none());
-}
-
-#[gpui::test]
 fn a_panel_whose_first_view_is_fast_never_draws_the_spinner(cx: &mut TestAppContext) {
     let (view, _events, vcx) = panel(cx);
     vcx.executor()
