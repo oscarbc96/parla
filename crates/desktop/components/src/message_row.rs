@@ -199,6 +199,9 @@ pub struct FailedActions {
     pub retry: FailedHandler,
     pub delete: FailedHandler,
     pub copy: FailedHandler,
+    /// The text was just copied: the Copy text action says "Copied"
+    /// (`copy_feedback`; the host reads it when it builds the actions).
+    pub copied: bool,
 }
 
 /// The Retry, Delete and Copy text actions of the failed message `m`: Retry
@@ -209,6 +212,7 @@ pub fn failed_actions_for(
     m: &Message,
     retry: impl Fn(domain::ClientMsgId, &mut gpui::App) + 'static,
     discard: impl Fn(domain::ClientMsgId, &mut gpui::App) + 'static,
+    cx: &gpui::App,
 ) -> Option<FailedActions> {
     if !matches!(m.state, DeliveryState::Failed(_)) {
         return None;
@@ -216,12 +220,18 @@ pub fn failed_actions_for(
     let id = m.client_msg_id.clone()?;
     let text = m.text.to_string();
     let retry_id = id.clone();
+    let copy_key = SharedString::from(format!("failed-copy-{}", m.id.ts.0));
     Some(FailedActions {
+        copied: crate::copy_feedback::is_copied(&copy_key, cx),
         key: SharedString::from(m.id.ts.0.clone()),
         retry: std::rc::Rc::new(move |_, cx| retry(retry_id.clone(), cx)),
         delete: std::rc::Rc::new(move |_, cx| discard(id.clone(), cx)),
         copy: std::rc::Rc::new(move |_, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()))
+            crate::copy_feedback::copy(
+                copy_key.clone(),
+                gpui::ClipboardItem::new_string(text.clone()),
+                cx,
+            )
         }),
     })
 }
@@ -792,6 +802,7 @@ fn failed_action(
     label: String,
     handler: FailedHandler,
     theme: &Theme,
+    live: Option<gpui::Stateful<gpui::Div>>,
 ) -> AnyElement {
     let colors = theme.colors();
     let selector = format!("message-failed-{name}-{key}");
@@ -809,7 +820,8 @@ fn failed_action(
         .tab_stop(true)
         .focusable()
         .focus_visible(crate::controls::focus_style(colors))
-        .child(label);
+        .child(label)
+        .children(live);
     crate::controls::on_activate_app(el, move |w, cx| {
         cx.stop_propagation();
         handler(w, cx)
@@ -877,6 +889,7 @@ fn failed_strip(
                 t!(l, "message-retry").into_owned(),
                 a.retry,
                 theme,
+                None,
             ))
             .child(dot())
             .child(failed_action(
@@ -885,14 +898,20 @@ fn failed_strip(
                 t!(l, "message-delete").into_owned(),
                 a.delete,
                 theme,
+                None,
             ))
             .child(dot())
             .child(failed_action(
                 "copy",
                 &a.key,
-                t!(l, "message-copy-text").into_owned(),
+                if a.copied {
+                    t!(l, "copy-feedback-copied").into_owned()
+                } else {
+                    t!(l, "message-copy-text").into_owned()
+                },
                 a.copy,
                 theme,
+                a.copied.then(|| crate::copy_feedback::live_region_for(l)),
             ));
     }
     strip.into_any_element()

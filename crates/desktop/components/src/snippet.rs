@@ -585,13 +585,16 @@ pub struct SnippetActions {
 /// Draws a snippet card: header (name, language, line count, Copy, Download, Open in
 /// viewer), the numbered
 /// lines, and Expand or Collapse when there are more than [`COLLAPSED_LINES`].
+#[allow(clippy::too_many_arguments)]
 pub fn render_snippet(
     c: &SnippetCard,
     theme: &Theme,
     l: &Localizer,
     id: impl Into<gpui::ElementId>,
+    copy_key: gpui::SharedString,
     code_font: gpui::SharedString,
     actions: SnippetActions,
+    cx: &gpui::App,
 ) -> Stateful<gpui::Div> {
     let SnippetActions {
         toggle: on_toggle,
@@ -677,14 +680,14 @@ pub fn render_snippet(
         }))
         .child(div().flex_1())
         .child(
-            crate::controls::icon_button(
+            crate::copy_feedback::copy_icon_button(
                 "snippet-copy",
-                IconName::Copy,
+                copy_key,
                 copy_label,
-                &colors,
-                move |_, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(lines.join("\n")))
-                },
+                crate::controls::IconButtonSize::Large,
+                theme,
+                cx,
+                move |_| Some(gpui::ClipboardItem::new_string(lines.join("\n"))),
             )
             .debug_selector(|| "snippet-copy".into()),
         )

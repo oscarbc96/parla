@@ -371,6 +371,7 @@ fn row(
     value: String,
     copy: Option<(String, String)>,
     theme: &themes::Theme,
+    cx: &gpui::App,
 ) -> gpui::Div {
     let colors = theme.colors();
     let tokens = themes::parla_tokens(theme);
@@ -386,16 +387,22 @@ fn row(
             .child(value),
     );
     if let Some((text, label)) = copy {
+        let key = SharedString::from(format!("{id}-copy"));
         line = line.child(
             div()
-                .id(SharedString::from(format!("{id}-copy")))
+                .id(key.clone())
                 .debug_selector(move || format!("{id}-copy"))
                 .cursor_pointer()
                 .text_xs()
                 .text_color(accent)
-                .child(label)
+                .child(crate::copy_feedback::label(&key, label, cx))
+                .children(crate::copy_feedback::live_region(&key, cx))
                 .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+                    crate::copy_feedback::copy(
+                        key.clone(),
+                        ClipboardItem::new_string(text.clone()),
+                        cx,
+                    )
                 }),
         );
     }
@@ -710,6 +717,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         v,
                         None,
                         &theme,
+                        cx,
                     ));
                 }
                 if let Some(v) = m.dnd.clone() {
@@ -720,6 +728,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         v,
                         None,
                         &theme,
+                        cx,
                     ));
                 }
                 if let Some(v) = m.live_call.clone() {
@@ -730,6 +739,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         v,
                         None,
                         &theme,
+                        cx,
                     ));
                 }
                 if let Some(v) = m.email.clone() {
@@ -740,6 +750,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         v.clone(),
                         Some((v, copy_label.clone())),
                         &theme,
+                        cx,
                     ));
                 }
                 if let Some(v) = m.phone.clone() {
@@ -750,10 +761,11 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         v.clone(),
                         Some((v, copy_label)),
                         &theme,
+                        cx,
                     ));
                 }
                 for (k, v) in m.fields.clone() {
-                    rows.push(row("profile-field", None, k, v, None, &theme));
+                    rows.push(row("profile-field", None, k, v, None, &theme, cx));
                 }
                 let mut actions = div()
                     .flex()

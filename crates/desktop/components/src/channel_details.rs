@@ -639,6 +639,26 @@ fn link_row<S: ChannelDetailsSource + 'static>(
     cx: &Context<ChannelDetailsPanel<S>>,
     f: impl Fn(&mut ChannelDetailsPanel<S>, &mut Window, &mut Context<ChannelDetailsPanel<S>>) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
+    let glyph = Icon::new(icon)
+        .size(themes::metrics::ICON_SIZE_MD)
+        .color(theme.colors().text_muted)
+        .into_any_element();
+    link_row_with(id, glyph, label, count, last, theme, cx, f)
+}
+
+/// [`link_row`] with the leading glyph supplied (the copy row swaps its icon
+/// for a check).
+#[allow(clippy::too_many_arguments)]
+fn link_row_with<S: ChannelDetailsSource + 'static>(
+    id: &'static str,
+    glyph: gpui::AnyElement,
+    label: String,
+    count: Option<String>,
+    last: bool,
+    theme: &themes::Theme,
+    cx: &Context<ChannelDetailsPanel<S>>,
+    f: impl Fn(&mut ChannelDetailsPanel<S>, &mut Window, &mut Context<ChannelDetailsPanel<S>>) + 'static,
+) -> gpui::Stateful<gpui::Div> {
     let tokens = parla_tokens(theme);
     let colors = *theme.colors();
     let hover = colors.element_hover;
@@ -657,11 +677,7 @@ fn link_row<S: ChannelDetailsSource + 'static>(
             .focus_visible(crate::controls::focus_style(&colors))
             .hover(move |d| d.bg(hover))
             .when(!last, |d| d.border_b_1().border_color(tokens.border_subtle))
-            .child(
-                Icon::new(icon)
-                    .size(themes::metrics::ICON_SIZE_MD)
-                    .color(colors.text_muted),
-            )
+            .child(glyph)
             .child(
                 div()
                     .flex_1()
@@ -679,6 +695,9 @@ fn link_row<S: ChannelDetailsSource + 'static>(
         f,
     )
 }
+
+/// The Copy link row's key in `copy_feedback`.
+const COPY_LINK_KEY: &str = "details-about-copy-link";
 
 /// The short name of a level on the quick action button.
 fn level_short(level: NotifyLevel, l: &Localizer) -> String {
@@ -885,21 +904,40 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             ),
         ];
         if let Some(url) = about.link.clone() {
-            links.push(link_row(
-                "details-about-copy-link",
-                IconName::Copy,
-                if channel {
-                    t!(l, "details-copy-channel-link")
-                } else {
-                    t!(l, "details-copy-link")
-                }
-                .into_owned(),
-                None,
-                true,
-                theme,
-                cx,
-                move |_, _, cx| crate::Toasts::copy_link(url.clone(), cx),
-            ));
+            // In-place feedback: the row says "Copied" instead of a toast.
+            let key = COPY_LINK_KEY;
+            let label = if channel {
+                t!(l, "details-copy-channel-link")
+            } else {
+                t!(l, "details-copy-link")
+            }
+            .into_owned();
+            links.push(
+                link_row_with(
+                    "details-about-copy-link",
+                    crate::copy_feedback::glyph(
+                        key,
+                        IconName::Copy,
+                        themes::metrics::ICON_SIZE_MD,
+                        theme.colors().text_muted,
+                        theme.status().success,
+                        cx,
+                    ),
+                    crate::copy_feedback::label(key, label, cx).to_string(),
+                    None,
+                    true,
+                    theme,
+                    cx,
+                    move |_, _, cx| {
+                        crate::copy_feedback::copy(
+                            key,
+                            gpui::ClipboardItem::new_string(url.to_string()),
+                            cx,
+                        )
+                    },
+                )
+                .children(crate::copy_feedback::live_region(key, cx)),
+            );
         }
         // A channel can be left (and archived) with channel admin; the About
         // tab carries the leave action, like the board's danger button.

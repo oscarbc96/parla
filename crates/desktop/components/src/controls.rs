@@ -172,10 +172,29 @@ pub fn small_button_with_icon(
     kind: ButtonKind,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
-    let glyph = match kind {
+    let glyph = crate::icon::Icon::new(icon)
+        .size(metrics::ICON_SIZE_SM)
+        .color(small_button_glyph_color(kind, colors));
+    small_button_with_glyph(id, glyph, label, kind, colors)
+}
+
+/// The colour of the glyph in a small button of `kind`.
+// design: allow the return type, not a colour literal
+pub fn small_button_glyph_color(kind: ButtonKind, colors: &ThemeColors) -> gpui::Hsla {
+    match kind {
         ButtonKind::Primary => colors.text_on_accent,
         ButtonKind::Secondary => colors.text,
-    };
+    }
+}
+
+/// [`small_button_with_icon`] with the glyph element supplied by the caller.
+pub fn small_button_with_glyph(
+    id: impl Into<gpui::ElementId>,
+    glyph: impl IntoElement,
+    label: impl Into<gpui::SharedString>,
+    kind: ButtonKind,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
     button_frame(id, kind, true, colors)
         .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
         .px(metrics::SPACE_5)
@@ -183,11 +202,7 @@ pub fn small_button_with_icon(
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::FONT_SIZE_XS)
         .gap(metrics::SPACE_4)
-        .child(
-            crate::icon::Icon::new(icon)
-                .size(metrics::ICON_SIZE_SM)
-                .color(glyph),
-        )
+        .child(glyph)
         .child(label.into())
 }
 
@@ -295,12 +310,40 @@ pub fn icon_button_styled_hover(
     colors: &ThemeColors,
     on_activate: impl Fn(&mut Window, &mut gpui::App) + 'static,
 ) -> Stateful<Div> {
-    let (target, glyph) = match size {
-        IconButtonSize::Large => (metrics::LAYOUT_TITLEBAR_BUTTON, metrics::ICON_SIZE_LG),
-        IconButtonSize::Small => (metrics::LAYOUT_ICON_BUTTON_SM, metrics::ICON_SIZE_SM),
+    let glyph = match size {
+        IconButtonSize::Large => metrics::ICON_SIZE_LG,
+        IconButtonSize::Small => metrics::ICON_SIZE_SM,
     };
-    let muted = colors.text_muted;
-    let color = glyph_color.unwrap_or(muted);
+    let color = glyph_color.unwrap_or(colors.text_muted);
+    icon_button_with_glyph(
+        id,
+        label,
+        size,
+        active,
+        hover,
+        colors,
+        crate::icon::Icon::new(icon).size(glyph).color(color),
+        on_activate,
+    )
+}
+
+/// [`icon_button_styled_hover`] with the glyph element supplied by the
+/// caller (a copy button swaps its icon for a check).
+#[allow(clippy::too_many_arguments)]
+pub fn icon_button_with_glyph(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    size: IconButtonSize,
+    active: bool,
+    hover: gpui::Hsla,
+    colors: &ThemeColors,
+    glyph: impl IntoElement,
+    on_activate: impl Fn(&mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    let target = match size {
+        IconButtonSize::Large => metrics::LAYOUT_TITLEBAR_BUTTON,
+        IconButtonSize::Small => metrics::LAYOUT_ICON_BUTTON_SM,
+    };
     let label: gpui::SharedString = label.into();
     on_activate_app(
         div()
@@ -325,7 +368,7 @@ pub fn icon_button_styled_hover(
                     .flex()
                     .flex_none()
                     .debug_selector(|| "icon-button-glyph".into())
-                    .child(crate::icon::Icon::new(icon).size(glyph).color(color)),
+                    .child(glyph),
             ),
         on_activate,
     )

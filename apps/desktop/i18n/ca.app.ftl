@@ -377,7 +377,6 @@ settings-mcp-connect-desc = Com parlen els clients amb Parla.
 settings-mcp-config = Configuració del client
 settings-mcp-config-help = Copia una configuració que llança aquesta còpia de Parla.
 settings-mcp-copy-config = Copia la configuració del client
-settings-mcp-copied = Copiat
 settings-mcp-workspaces-title = Espais de treball
 settings-mcp-workspaces-desc = Els clients només veuen els espais de treball que comparteixes.
 settings-mcp-no-workspaces = Encara no has iniciat sessió a cap espai de treball.

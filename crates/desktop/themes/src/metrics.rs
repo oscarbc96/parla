@@ -771,6 +771,9 @@ pub const DURATION_BASE: Duration = Duration::from_millis(180);
 /// Token `motion.duration.slow`.
 pub const DURATION_SLOW: Duration = Duration::from_millis(260);
 
+/// Token `motion.duration.feedback`.
+pub const DURATION_FEEDBACK: Duration = Duration::from_millis(1500);
+
 /// Token `layout.switcher-width`.
 pub const LAYOUT_SWITCHER_WIDTH: Pixels = px(640.0);
 

@@ -635,6 +635,7 @@ plain_tests!(
     composer_snippet_languages,
     snippet_card,
     snippet_card_expanded,
+    snippet_card_copied,
     snippet_diff,
     code_file_card,
     clip_controls,
@@ -2073,6 +2074,30 @@ fn about_window() {
         );
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, "about_window", &v, &img, Tolerance::default());
+    }
+}
+
+/// The About window with its Copy button confirming ("Copied", a check).
+#[test]
+fn about_window_copied() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_ABOUT_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_ABOUT_HEIGHT.into(),
+            |_, app| {
+                components::copy_feedback::mark_copied("about-copy", app);
+                app.new(|_| {
+                    parla::about::view_with_build(
+                        Vec::new(),
+                        "1.2.3",
+                        "a69825f \u{b7} 2026-11-20 \u{b7} aarch64-apple-darwin",
+                    )
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "about_window_copied", &v, &img, Tolerance::default());
     }
 }
 

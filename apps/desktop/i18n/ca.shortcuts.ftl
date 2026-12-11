@@ -68,7 +68,6 @@ code-viewer-jump = Ves al missatge
 code-viewer-wrap = Ajusta
 code-viewer-line-numbers = Números de línia
 code-viewer-copy = Copia
-code-viewer-copied = Copiat
 code-viewer-download = Baixa
 code-viewer-open-in-editor = Obre a l'editor
 code-viewer-open-in-editor-tip = Obre una còpia al teu editor. Els canvis que hi facis no tornen a la conversa.

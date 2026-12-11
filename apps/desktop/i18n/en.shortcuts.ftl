@@ -68,7 +68,6 @@ code-viewer-jump = Jump to message
 code-viewer-wrap = Wrap
 code-viewer-line-numbers = Line numbers
 code-viewer-copy = Copy
-code-viewer-copied = Copied
 code-viewer-download = Download
 code-viewer-open-in-editor = Open in editor
 code-viewer-open-in-editor-tip = Opens a copy in your editor. Changes there are not saved back to the conversation.

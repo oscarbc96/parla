@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{App, Div, SharedString, Window, div, prelude::*};
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
-use crate::controls::{ButtonKind, button, compact, icon_button_sized, on_activate_app};
+use crate::controls::{ButtonKind, button, compact, on_activate_app};
 use crate::icon::{Icon, IconName};
 
 /// What went wrong, with the names the card shows. `provider` is the server's
@@ -202,15 +202,15 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
             ..
         } => {
             let copied = command.clone();
-            let copy = icon_button_sized(
-                SharedString::from(format!("{id}-copy")),
-                IconName::Copy,
+            let copy_id = SharedString::from(format!("{id}-copy"));
+            let copy = crate::copy_feedback::copy_icon_button(
+                copy_id.clone(),
+                copy_id,
                 t!(l, "ai-problem-copy-command").into_owned(),
                 crate::controls::IconButtonSize::Large,
-                &colors,
-                move |_, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.to_string()))
-                },
+                theme,
+                cx,
+                move |_| Some(gpui::ClipboardItem::new_string(copied.to_string())),
             )
             .debug_selector({
                 let id = id.clone();

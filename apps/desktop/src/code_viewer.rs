@@ -232,7 +232,8 @@ pub struct CodeViewer {
     input: Entity<TextInput>,
     wrap: bool,
     numbers: bool,
-    copied: bool,
+    /// This viewer's key in `components::copy_feedback`.
+    copy_key: SharedString,
     scroll: UniformListScrollHandle,
     list: ListState,
     focus: FocusHandle,
@@ -304,7 +305,7 @@ impl CodeViewer {
             input,
             wrap: false,
             numbers: true,
-            copied: false,
+            copy_key: SharedString::from(format!("code-viewer-copy-{}", cx.entity_id().as_u64())),
             scroll: UniformListScrollHandle::new(),
             list: ListState::new(
                 0,
@@ -357,7 +358,6 @@ impl CodeViewer {
     fn load(&mut self, cx: &mut Context<Self>) {
         // Dropping the task drops the fetch, which aborts its download.
         self.task = None;
-        self.copied = false;
         // A launch failure belongs to the file it was for.
         self.editor_error = None;
         let Some(f) = self.item().map(|it| it.file.clone()) else {
@@ -526,10 +526,11 @@ impl CodeViewer {
     pub fn copy_all(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = &self.doc else { return };
         let text = doc.shared_text();
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
-        self.copied = true;
-        self.relabel(cx);
-        cx.notify();
+        components::copy_feedback::copy(
+            self.copy_key.clone(),
+            gpui::ClipboardItem::new_string(text.to_string()),
+            cx,
+        );
     }
 
     /// Whether the shown file has a download behind it.
@@ -849,11 +850,7 @@ impl CodeViewer {
             jump: s(t!(l, "code-viewer-jump")),
             wrap: s(t!(l, "code-viewer-wrap")),
             numbers: s(t!(l, "code-viewer-line-numbers")),
-            copy: s(if self.copied {
-                t!(l, "code-viewer-copied")
-            } else {
-                t!(l, "code-viewer-copy")
-            }),
+            copy: s(t!(l, "code-viewer-copy")),
             download: s(t!(l, "code-viewer-download")),
             open_editor: s(t!(l, "code-viewer-open-in-editor")),
             language: self
@@ -1022,6 +1019,10 @@ struct Tool<'a> {
     label: SharedString,
     /// `Some` for a toggle: whether it is on.
     on: Option<bool>,
+    /// Replaces `icon` (a copy button's icon/check swap).
+    glyph: Option<AnyElement>,
+    /// A live region child (the copy button's "Copied" announcement).
+    live: Option<Stateful<Div>>,
 }
 
 /// A toolbar button (board `.tbb`): label, optional icon, hover ground, focus
@@ -1064,14 +1065,16 @@ fn tool_button(
             gpui::Toggled::False
         });
     }
-    if let Some(icon) = t.icon {
+    if let Some(glyph) = t.glyph {
+        el = el.child(glyph);
+    } else if let Some(icon) = t.icon {
         el = el.child(
             Icon::new(icon)
                 .size(m::ICON_SIZE_SM)
                 .color(colors.text_muted),
         );
     }
-    on_activate_app(el.child(t.label), f)
+    on_activate_app(el.child(t.label).children(t.live), f)
 }
 
 impl Render for CodeViewer {
@@ -1135,6 +1138,8 @@ impl Render for CodeViewer {
                     Tool {
                         id: "code-viewer-jump",
                         focus: &self.controls.jump,
+                        glyph: None,
+                        live: None,
                         icon: Some(IconName::Message),
                         label: lb.jump.clone(),
                         on: None,
@@ -1184,6 +1189,8 @@ impl Render for CodeViewer {
                     Tool {
                         id: "code-viewer-wrap",
                         focus: &self.controls.wrap,
+                        glyph: None,
+                        live: None,
                         icon: None,
                         label: lb.wrap.clone(),
                         on: Some(self.wrap),
@@ -1199,6 +1206,8 @@ impl Render for CodeViewer {
                     Tool {
                         id: "code-viewer-numbers",
                         focus: &self.controls.numbers,
+                        glyph: None,
+                        live: None,
                         icon: None,
                         label: lb.numbers.clone(),
                         on: Some(self.numbers),
@@ -1215,8 +1224,21 @@ impl Render for CodeViewer {
                     Tool {
                         id: "code-viewer-copy",
                         focus: &self.controls.copy,
+                        glyph: Some(components::copy_feedback::glyph(
+                            &self.copy_key,
+                            IconName::Copy,
+                            m::ICON_SIZE_SM,
+                            colors.text_muted,
+                            cx.theme().status().success,
+                            cx,
+                        )),
+                        live: components::copy_feedback::live_region(&self.copy_key, cx),
                         icon: Some(IconName::Copy),
-                        label: lb.copy.clone(),
+                        label: components::copy_feedback::label(
+                            &self.copy_key,
+                            lb.copy.clone(),
+                            cx,
+                        ),
                         on: None,
                     },
                     &colors,
@@ -1232,6 +1254,8 @@ impl Render for CodeViewer {
                     Tool {
                         id: "code-viewer-download",
                         focus: &self.controls.download,
+                        glyph: None,
+                        live: None,
                         icon: Some(IconName::Download),
                         label: lb.download.clone(),
                         on: None,
@@ -1249,6 +1273,8 @@ impl Render for CodeViewer {
                         Tool {
                             id: "code-viewer-open-in-editor",
                             focus: &self.controls.editor,
+                            glyph: None,
+                            live: None,
                             icon: Some(IconName::External),
                             label: lb.open_editor.clone(),
                             on: None,

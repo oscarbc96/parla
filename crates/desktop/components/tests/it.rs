@@ -34,6 +34,7 @@ mod composer_tab;
 mod composer_typing;
 mod confirm_write;
 mod confirm_write_plugin;
+mod copy_feedback;
 mod diff_rows;
 mod drafts_view;
 mod external_editor;

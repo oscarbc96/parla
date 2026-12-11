@@ -126,12 +126,13 @@ pub fn about_text(
     lines.join("\n")
 }
 
+/// The copy button's key in `components::copy_feedback`.
+const ABOUT_COPY_KEY: &str = "about-copy";
+
 pub struct About {
     catalogs: Vec<&'static i18n::Catalog>,
     /// Version shown in the details card (the crate version, fixed in visual tests).
     version: &'static str,
-    /// The version info was just copied: the button says so until the window closes.
-    copied: bool,
     /// Focus of the copy button, made on first render.
     copy_focus: Option<gpui::FocusHandle>,
     /// The Build row's value (fixed in visual tests).
@@ -359,20 +360,23 @@ impl Render for About {
             .copy_focus
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
-        let copy_label = if self.copied {
-            t!(l, "about-copied")
-        } else {
-            t!(l, "about-copy-version")
-        }
-        .into_owned();
+        let copy_label = components::copy_feedback::label(
+            ABOUT_COPY_KEY,
+            t!(l, "about-copy-version").into_owned(),
+            cx,
+        );
         let copy = button_frame("about-copy", ButtonKind::Secondary, true, &colors)
             .gap(SPACE_3)
-            .child(
-                Icon::new(IconName::Copy)
-                    .size(ICON_SIZE_BASE)
-                    .color(colors.text),
-            )
+            .child(components::copy_feedback::glyph(
+                ABOUT_COPY_KEY,
+                IconName::Copy,
+                ICON_SIZE_BASE,
+                colors.text,
+                success,
+                cx,
+            ))
             .child(copy_label)
+            .children(components::copy_feedback::live_region(ABOUT_COPY_KEY, cx))
             .debug_selector(|| "about-copy".into())
             .hover(move |s| s.bg(colors.element_hover))
             .track_focus(&copy_focus)
@@ -507,9 +511,11 @@ impl Render for About {
 
 impl About {
     fn copy(&mut self, text: &str, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
-        self.copied = true;
-        cx.notify();
+        components::copy_feedback::copy(
+            ABOUT_COPY_KEY,
+            gpui::ClipboardItem::new_string(text.to_string()),
+            cx,
+        );
     }
 
     /// Focuses the copy button (a test hook).
@@ -517,11 +523,6 @@ impl About {
         if let Some(h) = &self.copy_focus {
             window.focus(h, cx);
         }
-    }
-
-    /// Whether the version info was copied (a test hook).
-    pub fn copied(&self) -> bool {
-        self.copied
     }
 }
 
@@ -539,7 +540,6 @@ pub fn view_with_build(
     About {
         catalogs,
         version,
-        copied: false,
         copy_focus: None,
         build: build.into(),
         _updates: None,

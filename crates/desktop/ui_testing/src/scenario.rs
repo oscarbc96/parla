@@ -354,6 +354,9 @@ pub struct Scenario {
     pub uploads: Vec<(String, UploadState)>,
     /// Snippet cards (by file id) shown expanded.
     pub expanded_snippets: Vec<&'static str>,
+    /// Copy buttons showing "Copied" (`components::copy_feedback` keys; a
+    /// snippet card's key is its file id).
+    pub copied: Vec<&'static str>,
     /// A clip card with its decoder open and paused, showing the controls.
     pub clip: Option<StagedClip>,
     /// The sidebar's "Direct messages" section is expanded.
@@ -558,6 +561,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         draft: None,
         uploads: Vec::new(),
         expanded_snippets: Vec::new(),
+        copied: Vec::new(),
         clip: None,
         dms_expanded: false,
         chrome: None,
@@ -4219,8 +4223,13 @@ fn rust_source(lines: usize) -> String {
     out.join("\n")
 }
 
-/// A snippet message in the timeline, collapsed or expanded.
+/// A snippet message in the timeline, collapsed or expanded; `copied` shows
+/// its Copy button confirming ("Copied", a check).
 fn snippet_card(name: &'static str, expanded: bool) -> Scenario {
+    snippet_card_with(name, expanded, false)
+}
+
+fn snippet_card_with(name: &'static str, expanded: bool, copied: bool) -> Scenario {
     let mut m = from("C1", &at(T0, 1), "u2", "shared a snippet");
     let mut f = file(
         "F1",
@@ -4236,6 +4245,9 @@ fn snippet_card(name: &'static str, expanded: bool) -> Scenario {
     let mut s = general(name, vec![m]);
     if expanded {
         s.expanded_snippets = vec!["F1"];
+    }
+    if copied {
+        s.copied = vec!["F1"];
     }
     s
 }
@@ -5368,6 +5380,7 @@ pub fn all() -> Vec<Scenario> {
         emoji_picker_custom(),
         snippet_card("snippet_card", false),
         snippet_card("snippet_card_expanded", true),
+        snippet_card_with("snippet_card_copied", false, true),
         snippet_diff(),
         code_file_card(),
         clip_controls(),

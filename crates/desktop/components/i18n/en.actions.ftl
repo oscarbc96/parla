@@ -188,3 +188,6 @@ thread-replies =
     }
 thread-summary-last-reply = Last reply { $time }
 thread-summary-open = Open in panel
+
+# The confirmation a copy button shows for a moment after it copies.
+copy-feedback-copied = Copied

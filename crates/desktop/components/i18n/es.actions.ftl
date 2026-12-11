@@ -186,3 +186,6 @@ thread-replies =
     }
 thread-summary-last-reply = Última respuesta { $time }
 thread-summary-open = Abrir en el panel
+
+# The confirmation a copy button shows for a moment after it copies.
+copy-feedback-copied = Copiado
