@@ -729,7 +729,7 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The input's text changed since the card last looked.
     text_edited: bool,
     /// The input's selection when the card last looked: a move of it shows the card again.
-    link_card_sel: std::ops::Range<usize>,
+    link_card_sel: (std::ops::Range<usize>, u64),
     /// Keeps the card's keys and focus together while a button of it has the focus.
     link_card_focus: FocusHandle,
     /// The card's first button (Edit): where Tab from the message input lands.
@@ -940,7 +940,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             link_card: None,
             link_card_shown: false,
             text_edited: false,
-            link_card_sel: 0..0,
+            link_card_sel: (0..0, 0),
             link_card_focus: cx.focus_handle(),
             link_card_edit: cx.focus_handle().tab_stop(true),
             link_anchor: Default::default(),
@@ -2477,7 +2477,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let i = self.input.read(cx);
             (
                 link_at(i.spans(), i.selection().range()),
-                i.selection().range(),
+                // A click inside a link snaps the caret to the edge it may already be on:
+                // the generation still tells that the caret was put down again.
+                (i.selection().range(), i.selection_generation()),
             )
         };
         let moved = sel != self.link_card_sel;

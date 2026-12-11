@@ -285,6 +285,11 @@ impl TextInput {
         self.format_cache.borrow().builds
     }
 
+    /// Changes on every selection set, also one that lands where the caret already was.
+    pub fn selection_generation(&self) -> u64 {
+        self.buf.selection_generation()
+    }
+
     pub fn is_live_format(&self) -> bool {
         self.live_format
     }

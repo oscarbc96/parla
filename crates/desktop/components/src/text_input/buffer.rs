@@ -76,9 +76,16 @@ pub struct Buffer {
     /// Bumped by every change to the text, the spans or the styles (not the selection),
     /// so what is derived from them can be reused while it is unchanged.
     rev: u64,
+    /// Bumped by every selection set, even one that snaps to where the caret already was
+    /// (a click inside an atomic span), so a host can tell the caret was put down again.
+    sel_gen: u64,
 }
 
 impl Buffer {
+    pub fn selection_generation(&self) -> u64 {
+        self.sel_gen
+    }
+
     pub fn revision(&self) -> u64 {
         self.rev
     }
@@ -335,6 +342,7 @@ impl Buffer {
             },
             std::cmp::Ordering::Equal => Selection::caret(self.snap_nearest(a)),
         };
+        self.sel_gen = self.sel_gen.wrapping_add(1);
         self.pending = if self.styles.is_empty() {
             StyleSet::EMPTY
         } else {
