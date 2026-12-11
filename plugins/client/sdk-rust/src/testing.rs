@@ -611,6 +611,8 @@ struct State {
     draft: Option<String>,
     http: Option<HttpHandler>,
     http_requests: Vec<Request>,
+    http_batches: Vec<Vec<String>>,
+    progress: Vec<(ViewId, Option<String>)>,
     exec: Option<ExecHandler>,
     /// What the user answers when the host asks about an `exec` write.
     exec_write_allowed: bool,
@@ -655,6 +657,8 @@ impl State {
             draft: None,
             http: None,
             http_requests: Vec::new(),
+            http_batches: Vec::new(),
+            progress: Vec::new(),
             exec: None,
             exec_write_allowed: true,
             exec_write_prompts: Vec::new(),
@@ -1055,6 +1059,16 @@ impl FakeHost {
     }
     pub fn http_requests(&self) -> Vec<Request> {
         self.get(|s| s.http_requests.clone())
+    }
+    /// The URLs of each `http::fetch_all` batch that ran, in call order, so
+    /// a test can assert what ran together.
+    pub fn http_batches(&self) -> Vec<Vec<String>> {
+        self.get(|s| s.http_batches.clone())
+    }
+    /// Every accepted `ui::progress` call, in order, as `(view, step)`; a
+    /// blank step is recorded as `None`.
+    pub fn progress(&self) -> Vec<(ViewId, Option<String>)> {
+        self.get(|s| s.progress.clone())
     }
     pub fn storage_value(&self, scope: &Scope, key: &str) -> Option<Vec<u8>> {
         self.get(|s| s.storage.get(&(scope_key(scope), key.to_string())).cloned())
@@ -1487,6 +1501,23 @@ pub mod imp {
             )?;
             Ok(response)
         }
+        /// At most 8 requests; each goes through [`fetch`] (grant, limits,
+        /// rate and the scripted handler), in order. The fake runs them one
+        /// after another; the batch is recorded as one.
+        pub fn fetch_all(requests: &[Request]) -> Result<Vec<Result<Response, Error>>, Error> {
+            gate("http.fetch_all")?;
+            if requests.len() > 8 {
+                return Err(Error::Invalid(format!(
+                    "{} requests, at most 8 at once",
+                    requests.len()
+                )));
+            }
+            with(|s| {
+                s.http_batches
+                    .push(requests.iter().map(|r| r.url.clone()).collect());
+            });
+            Ok(requests.iter().map(fetch).collect())
+        }
     }
 
     pub mod storage {
@@ -1750,6 +1781,22 @@ pub mod imp {
                 view: view.into(),
                 seconds,
             });
+            Ok(())
+        }
+        /// At most 120 bytes; a blank step is none.
+        pub fn progress(view: &str, step: Option<&str>) -> Result<(), Error> {
+            gate("ui.progress")?;
+            open(view)?;
+            if let Some(step) = step
+                && step.len() > 120
+            {
+                return Err(Error::Invalid(format!(
+                    "progress step: {} bytes, at most 120",
+                    step.len()
+                )));
+            }
+            let step = step.filter(|s| !s.trim().is_empty()).map(str::to_owned);
+            with(|s| s.progress.push((view.to_owned(), step)));
             Ok(())
         }
         /// At most 200 bytes and 6 per minute; while handling a user action

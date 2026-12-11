@@ -110,6 +110,9 @@ pub struct PluginState {
     /// The views of the windows this instance opened (at most
     /// [`MAX_WINDOWS`]); a window leaves the list when its view is gone.
     windows: Vec<String>,
+    /// The views whose progress step is set (`ui.progress`); the host clears
+    /// each when the guest call that set it returns.
+    progress: std::collections::BTreeSet<String>,
 }
 
 impl PluginState {
@@ -144,6 +147,7 @@ impl PluginState {
             clock: crate::clock::CallClock::default(),
             views: VecDeque::new(),
             windows: Vec::new(),
+            progress: std::collections::BTreeSet::new(),
         }
     }
 
@@ -225,6 +229,7 @@ impl PluginState {
     pub fn forget_view(&mut self, view: &str) {
         self.views.retain(|v| v != view);
         self.windows.retain(|v| v != view);
+        self.progress.remove(view);
     }
 
     /// How many windows the instance has open.
@@ -238,6 +243,20 @@ impl PluginState {
         if !self.windows.iter().any(|v| v == view) {
             self.windows.push(view.to_owned());
         }
+    }
+
+    /// Records whether `view` has a progress step set now.
+    pub(crate) fn note_progress(&mut self, view: &str, set: bool) {
+        if set {
+            self.progress.insert(view.to_owned());
+        } else {
+            self.progress.remove(view);
+        }
+    }
+
+    /// The views whose progress step is set, which are no longer tracked.
+    pub(crate) fn take_progress(&mut self) -> std::collections::BTreeSet<String> {
+        std::mem::take(&mut self.progress)
     }
 
     pub fn owns_view(&self, view: &str) -> bool {

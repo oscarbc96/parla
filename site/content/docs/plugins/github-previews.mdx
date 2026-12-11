@@ -130,6 +130,14 @@ view, with a note when files or lines were left out. Changing tab calls nothing:
 the panel shows what it loaded, and **Refresh** or a post loads the pull request
 again.
 
+The panel opens at once, with the number and the repository and a note beside
+the spinner saying what it is loading ("Loading pull request #385…", then
+"Loading 14 changed files…"). The header, the description and the conversation
+fill in first; the **Files** and **Checks** tabs show placeholders until their
+data arrives. **Refresh** and a post keep what is shown, say "Updating…" and
+swap in the new content in one step. The plugin asks GitHub whether anything changed since it last read it, so
+reopening an unchanged pull request is cheap.
+
 The description, the comments and the reviews are GitHub-flavoured markdown and
 are drawn as such: headings, bold and italic text, inline code, code blocks
 (long lines scroll sideways), lists and task lists, quotes, alerts, small tables

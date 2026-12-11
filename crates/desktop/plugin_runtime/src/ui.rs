@@ -378,6 +378,14 @@ impl PluginUi {
         }
     }
 
+    /// The step the plugin reports for `view`: its panel shows it (or clears
+    /// it for `None`).
+    fn set_progress(&self, view: &ViewId, step: Option<String>, cx: &mut Context<Self>) {
+        if let Some(panel) = self.panels.get(view) {
+            panel.update(cx, |p, cx| p.set_progress(step.map(SharedString::from), cx));
+        }
+    }
+
     fn patch_tree(&self, view: &ViewId, node: &str, tree: ViewTree, cx: &mut Context<Self>) {
         let Some(panel) = self.panels.get(view) else {
             return;
@@ -649,6 +657,14 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             handle
                 .0
                 .update(cx, |ui, cx| ui.patch_tree(&view, &node, tree, cx));
+            Ok(UiReply::Done)
+        }
+        UiRequest::Progress { view, step } => {
+            // The step shows in the panel of that view (docked or in its
+            // window); a view without a panel (a link preview) ignores it.
+            handle
+                .0
+                .update(cx, |ui, cx| ui.set_progress(&view, step, cx));
             Ok(UiReply::Done)
         }
         UiRequest::Close { view } => {

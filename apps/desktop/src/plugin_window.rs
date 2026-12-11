@@ -53,8 +53,18 @@ impl PluginWindow {
             |this, _, event: &PluginPanelEvent, window, cx| match event {
                 PluginPanelEvent::Close => window.remove_window(),
                 PluginPanelEvent::View(event) => {
-                    deliver(&this.view, event.clone(), &this.session, &this.notify, cx);
+                    let ticket = this.panel.read(cx).event_ticket();
+                    let done = panel_done(this.panel.downgrade(), ticket);
+                    deliver_then(
+                        &this.view,
+                        event.clone(),
+                        &this.session,
+                        &this.notify,
+                        Some(done),
+                        cx,
+                    );
                 }
+                PluginPanelEvent::Cancel => cancel_view(&this.view, cx),
                 // It is already in its window.
                 PluginPanelEvent::PopOut => {}
                 PluginPanelEvent::Permissions => {
@@ -197,8 +207,20 @@ fn deliver(
     notify: &crate::plugins::previews::Notify,
     cx: &mut App,
 ) {
+    deliver_then(view, event, session, notify, None, cx);
+}
+
+/// [`deliver`], then `done` runs once with how the call ended.
+fn deliver_then(
+    view: &ViewId,
+    event: ViewEvent,
+    session: &WeakEntity<WorkspaceSession>,
+    notify: &crate::plugins::previews::Notify,
+    done: Option<crate::plugins::previews::EventDone>,
+    cx: &mut App,
+) {
     if let Some(session) = session.upgrade() {
-        session.update(cx, |s, cx| s.plugin_view_event(view, event, cx));
+        session.update(cx, |s, cx| s.plugin_view_event_then(view, event, done, cx));
         return;
     }
     let (Some(manager), Some(previews)) = (
@@ -206,13 +228,46 @@ fn deliver(
         cx.try_global::<crate::plugins::previews::LinkPreviews>()
             .cloned(),
     ) else {
+        // Nothing can take the event: the panel must not stay busy.
+        if let Some(done) = done {
+            cx.defer(move |cx| done(Ok(()), cx));
+        }
         return;
     };
     let plugins = cx
         .try_global::<settings::SettingsStore>()
         .map(|s| s.current().plugins.clone())
         .unwrap_or_default();
-    previews.event(&manager, &plugins, view, event, notify.clone(), cx);
+    previews.event_then(&manager, &plugins, view, event, notify.clone(), done, cx);
+}
+
+/// What runs when a view event's call ended: the panel frees its busy button,
+/// or shows its error with Retry. `ticket` is the panel's
+/// [`PluginPanel::event_ticket`] taken when the event was emitted: a call that
+/// was not a tracked action, or that a later one superseded, changes nothing.
+pub(crate) fn panel_done(
+    panel: WeakEntity<PluginPanel>,
+    ticket: Option<u64>,
+) -> crate::plugins::previews::EventDone {
+    Box::new(move |result, cx| {
+        panel
+            .update(cx, |panel, cx| panel.finish_event_for(ticket, result, cx))
+            .ok();
+    })
+}
+
+/// The user pressed Cancel in the panel of `view`: the plugin's read requests
+/// (GET, HEAD) in flight end with `cancelled`; writes are never aborted.
+/// The signal is per plugin, not per view: a plugin's HTTP calls carry no
+/// view, so Cancel in one of its panels also ends the reads another of its
+/// panels has in flight.
+pub(crate) fn cancel_view(view: &ViewId, cx: &App) {
+    let Some((plugin, _)) = view.split_once(':') else {
+        return;
+    };
+    if let Some(manager) = cx.try_global::<crate::plugins::PluginManager>() {
+        manager.cancel(plugin);
+    }
 }
 
 /// Moves the panel of `view` into a window of its own and tells its plugin

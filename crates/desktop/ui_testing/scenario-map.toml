@@ -52,7 +52,7 @@ scenarios = ["timeline_*", "plugin_link_previews", "reactions", "message_actions
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
-scenarios = ["plugin_link_previews", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_window"]
+scenarios = ["plugin_link_previews", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_panel_loading", "plugin_panel_slow", "plugin_panel_error", "plugin_window"]
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"

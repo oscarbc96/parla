@@ -10,6 +10,8 @@
 //! - every tree is converted and validated (`invalid`, or `limit` for its
 //!   size) for the plugin's grant;
 //! - `refresh-after` is at least 5 s;
+//! - `progress` is at most 120 bytes of plain text (blank is none); the host
+//!   clears it when the guest call that set it returns;
 //! - `toast` is at most 200 bytes, and only while handling a user action or
 //!   with a view open;
 //! - `copy` needs `clipboard_write`, is at most 1 MB, and only works while
@@ -41,6 +43,8 @@ pub const MAX_TOAST_BYTES: usize = 200;
 pub const MAX_COPY_BYTES: usize = 1 << 20;
 /// Shortest `refresh-after`, in seconds; shorter requests are raised to it.
 pub const MIN_REFRESH_SECONDS: u32 = 5;
+/// Longest progress step, in bytes.
+pub const MAX_PROGRESS_BYTES: usize = 120;
 /// Longest URL `open-url` takes.
 pub const MAX_URL_BYTES: usize = 8 * 1024;
 
@@ -102,6 +106,24 @@ impl PluginState {
         let backend: Arc<dyn crate::backend::HostBackend> = self.context().backend.clone();
         let plugin = self.plugin_id().clone();
         async move { backend.ui(&plugin, request).await }
+    }
+
+    /// Ends the guest call in progress as far as `progress` is concerned:
+    /// each view whose step the call left set is cleared in the app. The
+    /// future owns what it needs, so it can run after the store is borrowed
+    /// again.
+    pub(crate) fn clear_progress(&mut self) -> impl Future<Output = ()> + Send + use<> {
+        let views = self.take_progress();
+        let calls: Vec<_> = views
+            .into_iter()
+            .map(|view| self.forward(UiRequest::Progress { view, step: None }))
+            .collect();
+        async move {
+            for call in calls {
+                // The view may be gone already; nothing to report.
+                let _ = call.await;
+            }
+        }
     }
 
     fn forward_done(
@@ -200,6 +222,21 @@ impl ui::Host for PluginState {
             .await
     }
 
+    async fn progress(&mut self, view: ViewId, step: Option<String>) -> Result<(), Error> {
+        self.check_owner(&view)?;
+        if step.as_ref().is_some_and(|s| s.len() > MAX_PROGRESS_BYTES) {
+            return Err(ApiError::Invalid("progress step is too long".to_owned()).into());
+        }
+        let step = step.filter(|s| !s.trim().is_empty());
+        self.forward_done(UiRequest::Progress {
+            view: view.clone(),
+            step: step.clone(),
+        })
+        .await?;
+        self.note_progress(&view, step.is_some());
+        Ok(())
+    }
+
     async fn toast(&mut self, text: String, kind: ui::ToastKind) -> Result<(), Error> {
         if text.len() > MAX_TOAST_BYTES {
             return Err(ApiError::Limit("toast text".to_owned()).into());
@@ -247,5 +284,110 @@ impl ui::Host for PluginState {
         _message: Option<MessageId>,
     ) -> Result<(), Error> {
         Err(Error::Unsupported)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::MemoryBackend;
+    use crate::context::PluginContext;
+    use ui::Host;
+
+    fn state(backend: &Arc<MemoryBackend>) -> PluginState {
+        let mut state = PluginState::with_context(PluginContext {
+            backend: backend.clone(),
+            ..PluginContext::default()
+        });
+        state.own_view("v1");
+        state.own_view("v2");
+        state
+    }
+
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+    }
+
+    fn progress(state: &mut PluginState, view: &str, step: Option<&str>) -> Result<(), Error> {
+        rt().block_on(state.progress(view.to_owned(), step.map(str::to_owned)))
+    }
+
+    fn progress_requests(backend: &MemoryBackend) -> Vec<(String, Option<String>)> {
+        backend
+            .ui_requests()
+            .into_iter()
+            .filter_map(|r| match r {
+                UiRequest::Progress { view, step } => Some((view, step)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn progress_is_forwarded_for_an_owned_view() {
+        let backend = Arc::new(MemoryBackend::new());
+        let mut s = state(&backend);
+        progress(&mut s, "v1", Some("Loading pull requests")).unwrap();
+        assert_eq!(
+            progress_requests(&backend),
+            [("v1".to_owned(), Some("Loading pull requests".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn progress_needs_the_owner() {
+        let backend = Arc::new(MemoryBackend::new());
+        let mut s = state(&backend);
+        let err = progress(&mut s, "other", Some("x")).unwrap_err();
+        assert!(matches!(err, Error::Denied(_)), "{err:?}");
+        assert!(progress_requests(&backend).is_empty());
+    }
+
+    #[test]
+    fn progress_step_is_at_most_120_bytes() {
+        let backend = Arc::new(MemoryBackend::new());
+        let mut s = state(&backend);
+        progress(&mut s, "v1", Some(&"x".repeat(120))).unwrap();
+        let err = progress(&mut s, "v1", Some(&"x".repeat(121))).unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+        assert_eq!(progress_requests(&backend).len(), 1);
+    }
+
+    #[test]
+    fn a_blank_step_counts_as_none() {
+        let backend = Arc::new(MemoryBackend::new());
+        let mut s = state(&backend);
+        progress(&mut s, "v1", Some("  \n")).unwrap();
+        assert_eq!(progress_requests(&backend), [("v1".to_owned(), None)]);
+    }
+
+    #[test]
+    fn a_step_a_call_left_set_is_cleared_when_it_returns() {
+        let backend = Arc::new(MemoryBackend::new());
+        let mut s = state(&backend);
+        progress(&mut s, "v1", Some("one")).unwrap();
+        progress(&mut s, "v2", Some("two")).unwrap();
+        // The guest cleared v2 itself: nothing is left to clear for it.
+        progress(&mut s, "v2", None).unwrap();
+        let before = progress_requests(&backend).len();
+        rt().block_on(s.clear_progress());
+        let all = progress_requests(&backend);
+        assert_eq!(&all[before..], [("v1".to_owned(), None)]);
+        // A second end of call has nothing to clear.
+        rt().block_on(s.clear_progress());
+        assert_eq!(progress_requests(&backend).len(), all.len());
+    }
+
+    #[test]
+    fn a_closed_view_is_not_cleared() {
+        let backend = Arc::new(MemoryBackend::new());
+        let mut s = state(&backend);
+        progress(&mut s, "v1", Some("one")).unwrap();
+        rt().block_on(s.close("v1".to_owned())).unwrap();
+        let before = progress_requests(&backend).len();
+        rt().block_on(s.clear_progress());
+        assert_eq!(progress_requests(&backend).len(), before);
     }
 }

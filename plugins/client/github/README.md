@@ -20,6 +20,14 @@ through the host's `secrets` API.
   "Show more lines" button.
 - Gists: description, owner, file names and the first file as code.
 
+The PR panel opens at once with a loading state and a progress step beside the
+host's spinner ("Loading pull request #N…", "Loading N changed files…"). The
+header, description and conversation arrive after the first wave of requests;
+the Files and Checks tabs show skeletons until the second wave lands. Refresh
+and posts keep the content on screen, say "Updating…" and swap it in once.
+GETs send `If-None-Match` and reuse the stored body on a 304 (an in-memory
+cache of at most 48 entries and 4 MB, emptied when the token changes).
+
 The PR panel has four tabs: Overview (summary and body), Files (file tree and
 diff), Checks (one row per check) and Conversation (comments and reviews).
 The Conversation tab ends with a reply field: **Reply** posts the text as a

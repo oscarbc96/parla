@@ -26,6 +26,12 @@ interface ui {
   /// plugin, 5 s minimum, fires only while visible, as the `refresh`
   /// view event.
   refresh-after: func(view: view-id, seconds: u32) -> result<_, error>;
+  /// Capability: owner of the view. `step` is plain text, at most 120 bytes
+  /// (longer is `invalid`; blank counts as none); `none` clears it. The host
+  /// draws it beside its own spinner in the view's chrome (plugins never
+  /// draw their own spinner), says when a step runs long and offers Cancel,
+  /// and clears it when the call that set it returns.
+  progress: func(view: view-id, step: option<string>) -> result<_, error>;
   /// Capability: none. Plain text, at most 200 bytes, labelled with the
   /// plugin name; only while handling a user action or with a view open;
   /// 6 per minute.

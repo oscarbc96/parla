@@ -152,6 +152,9 @@ pub const ISSUE_CREATED_TEXT: &str = "GitHub created the issue as you.";
 pub const DIFF_UNAVAILABLE: &str =
     "The diff is too large or could not be loaded. Open the pull request on GitHub to see it.";
 pub const DIFF_CUT: &str = "This diff was cut short. See the rest on GitHub.";
+pub const FILES_NOT_LOADED: &str = "Files did not load.";
+pub const CHECKS_NOT_LOADED: &str = "Checks did not load.";
+pub const REFRESH_FAILED: &str = "Could not update. Showing what was loaded before.";
 pub const BINARY_DIFF: &str = "Binary file";
 
 /// "1 commit", "3 commits".
@@ -346,6 +349,22 @@ pub fn exit_code(code: i32) -> String {
         format!("GitHub returned {code}")
     }
 }
+
+/// Progress steps the host shows beside its spinner while the panel loads.
+pub fn loading_pull_request(number: &str) -> String {
+    format!("Loading pull request #{number}…")
+}
+
+pub fn loading_files(n: u64) -> String {
+    match n {
+        0 => "Loading changed files…".to_string(),
+        1 => "Loading 1 changed file…".to_string(),
+        n => format!("Loading {n} changed files…"),
+    }
+}
+
+pub const UPDATING: &str = "Updating…";
+pub const POSTING: &str = "Posting…";
 
 /// "PR title" heading in the panel: "#385 Title".
 pub fn panel_heading(number: &str, title: &str) -> String {

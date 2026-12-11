@@ -141,6 +141,15 @@ cuando se dejan archivos o líneas fuera. Cambiar de pestaña no llama a nada: e
 panel muestra lo que cargó, y **Actualizar** o una publicación vuelven a cargar
 el pull request.
 
+El panel se abre al instante, con el número y el repositorio y, junto al
+indicador de carga, una nota que dice qué está cargando («Cargando pull request
+#385…» y después «Cargando 14 archivos modificados…»). Primero se rellenan la
+cabecera, la descripción y la conversación; las pestañas **Archivos** y
+**Comprobaciones** muestran marcadores hasta que llegan sus datos. **Actualizar**
+y una publicación conservan lo que se ve, dicen «Actualizando…» y sustituyen el
+contenido de una sola vez. El plugin pregunta a GitHub si algo cambió desde la
+última lectura, así que reabrir un pull request sin cambios cuesta poco.
+
 La descripción, los comentarios y las revisiones son markdown de GitHub y se
 dibujan como tal: encabezados, negrita y cursiva, código en línea, bloques de
 código (las líneas largas se desplazan en horizontal), listas y listas de tareas,

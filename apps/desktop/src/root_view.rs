@@ -886,6 +886,7 @@ impl RootView {
                     return;
                 };
                 let id = view.clone();
+                let panel_ref = panel.downgrade();
                 // The callback already runs inside an update of this view:
                 // use `this`, never a second update through a handle.
                 let sub = cx.subscribe(&panel, move |this, _, ev, cx| {
@@ -912,10 +913,21 @@ impl RootView {
                         }
                         PluginPanelEvent::View(ev) => {
                             let event = ev.clone();
+                            let ticket = panel_ref
+                                .read_with(cx, |p, _| p.event_ticket())
+                                .unwrap_or(None);
+                            let done = crate::plugin_window::panel_done(panel_ref.clone(), ticket);
                             if let Some(session) = session {
-                                session.update(cx, |s, cx| s.plugin_view_event(&id, event, cx));
+                                session.update(cx, |s, cx| {
+                                    s.plugin_view_event_then(&id, event, Some(done), cx)
+                                });
+                            } else {
+                                // No session can take the event: the panel
+                                // must not stay busy.
+                                cx.defer(move |cx| done(Ok(()), cx));
                             }
                         }
+                        PluginPanelEvent::Cancel => crate::plugin_window::cancel_view(&id, cx),
                         PluginPanelEvent::PopOut => this.pop_out_plugin(&id, cx),
                         PluginPanelEvent::Permissions => crate::app_state::open_settings_page(
                             cx,

@@ -315,6 +315,8 @@ impl PluginEngine {
         if let Err(e) = &result {
             plugin.failure = plugin.failure.or(e.failure_reason());
         }
+        // Whatever step the call left set is cleared in the app.
+        plugin.store.data_mut().clear_progress().await;
         result
     }
 
@@ -364,6 +366,8 @@ impl PluginEngine {
         if let Err(e) = &result {
             plugin.failure = plugin.failure.or(e.failure_reason());
         }
+        // Whatever step the call left set is cleared in the app.
+        plugin.store.data_mut().clear_progress().await;
         result
     }
 

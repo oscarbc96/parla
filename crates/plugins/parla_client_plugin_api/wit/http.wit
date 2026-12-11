@@ -31,4 +31,11 @@ interface http {
 
   /// Capability: `network` (the request's host).
   fetch: func(request: request) -> result<response, error>;
+  /// Capability: `network` for each request's host. At most 8 requests
+  /// (more is `invalid` for the whole call). Each request is checked,
+  /// counted against the rate limit and redirected exactly like `fetch`;
+  /// they run concurrently, at most 4 at once (the same cap as `fetch`), and
+  /// the answers come back in request order. One failed request does not
+  /// fail the others.
+  fetch-all: func(requests: list<request>) -> result<list<result<response, error>>, error>;
 }
