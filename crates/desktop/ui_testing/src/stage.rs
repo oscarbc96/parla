@@ -64,6 +64,10 @@ pub struct StageOptions {
     /// Show the scenario's thread as the pop-out window does: `banner` is the
     /// window header, the panel's own header is off.
     pub popout: bool,
+    /// Show the scenario's conversation as its pop-out window does: no rail
+    /// or sidebar, and the conversation header is the titlebar (an inset
+    /// clears the traffic lights, no-op drag).
+    pub popout_conversation: bool,
     /// Show the scenario as the call window does: the video fills the window
     /// above the call's controls, with no rail, sidebar or timeline.
     pub call_window: bool,
@@ -474,6 +478,8 @@ pub struct Stage {
     body: Body,
     banner: Option<BannerFn>,
     banner_above_composer: bool,
+    /// The conversation pop-out's composition ([`StageOptions::popout_conversation`]).
+    popout_conversation: bool,
     switcher: Option<Entity<components::QuickSwitcher>>,
     command_palette: Option<Entity<components::CommandPalette>>,
     menu: Option<StageMenu>,
@@ -533,6 +539,7 @@ impl Stage {
                 call_mini: None,
                 banner: None,
                 banner_above_composer: false,
+                popout_conversation: false,
                 switcher: None,
                 command_palette: None,
                 menu: None,
@@ -564,6 +571,7 @@ impl Stage {
                 call_mini: None,
                 banner: None,
                 banner_above_composer: false,
+                popout_conversation: false,
                 switcher: None,
                 command_palette: None,
                 menu: None,
@@ -927,6 +935,7 @@ impl Stage {
                 call_mini: None,
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
+                popout_conversation: false,
                 switcher: None,
                 command_palette: None,
                 menu: None,
@@ -1113,6 +1122,7 @@ impl Stage {
             },
             banner: opts.banner,
             banner_above_composer: opts.banner_above_composer,
+            popout_conversation: opts.popout_conversation,
         }
     }
 }
@@ -1332,6 +1342,7 @@ impl Render for Stage {
                     let me = cx.entity();
                     window.on_next_frame(move |_, cx| me.update(cx, |_, cx| cx.notify()));
                 }
+                let popout_conversation = self.popout_conversation;
                 let show_details = details.is_some();
                 let header = chrome.as_ref().and_then(|_| {
                     let s = session.read(cx);
@@ -1366,7 +1377,11 @@ impl Render for Stage {
                                 std::rc::Rc::new(|_, _, _, _| {})
                             }),
                             // The app always offers the title menu.
-                            title_menu: Some(std::rc::Rc::new(|_, _, _, _| {})),
+                            title_menu: (!popout_conversation).then(
+                                || -> components::NotifyMenuFn {
+                                    std::rc::Rc::new(|_, _, _, _| {})
+                                },
+                            ),
                             title_menu_open: self.title_menu && self.menu.is_some(),
                             tab: if files.is_some() {
                                 components::ConversationTab::Files
@@ -1383,6 +1398,10 @@ impl Render for Stage {
                                 let draw: Rc<dyn Fn() -> AnyElement> =
                                     Rc::new(move || bar.clone().into_any_element());
                                 draw
+                            }),
+                            titlebar: popout_conversation.then(|| components::HeaderTitlebar {
+                                inset: themes::metrics::LAYOUT_TITLEBAR_LIGHTS,
+                                drag: std::rc::Rc::new(|_, _, _| {}),
                             }),
                             ..Default::default()
                         },
@@ -1406,20 +1425,23 @@ impl Render for Stage {
                 };
                 let mut root = root
                     .children(
-                        rail.map(|r| track(components::tour::TourPart::Rail, r.into_any_element())),
+                        rail.filter(|_| !popout_conversation)
+                            .map(|r| track(components::tour::TourPart::Rail, r.into_any_element())),
                     )
-                    .child(track(
-                        components::tour::TourPart::Sidebar,
-                        div()
-                            .w(themes::metrics::LAYOUT_SIDEBAR)
-                            .h_full()
-                            .bg(tokens.sidebar_background)
-                            .text_color(tokens.sidebar_text)
-                            .border_r_1()
-                            .border_color(tokens.sidebar_border)
-                            .child(div().size_full().child(sidebar.clone()))
-                            .into_any_element(),
-                    ))
+                    .children((!popout_conversation).then(|| {
+                        track(
+                            components::tour::TourPart::Sidebar,
+                            div()
+                                .w(themes::metrics::LAYOUT_SIDEBAR)
+                                .h_full()
+                                .bg(tokens.sidebar_background)
+                                .text_color(tokens.sidebar_text)
+                                .border_r_1()
+                                .border_color(tokens.sidebar_border)
+                                .child(div().size_full().child(sidebar.clone()))
+                                .into_any_element(),
+                        )
+                    }))
                     .child(
                         div()
                             .flex()

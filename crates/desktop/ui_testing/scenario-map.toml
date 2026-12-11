@@ -7,6 +7,10 @@
 # time, never coverage. `--scenarios a,b` overrides all of this.
 
 [[map]]
+glob = "{crates/desktop/components/src/header.rs,apps/desktop/src/popout.rs,crates/desktop/ui_testing/src/stage.rs}"
+scenarios = ["popout_dm"]
+
+[[map]]
 glob = "crates/desktop/components/src/composer.rs"
 scenarios = ["composer_*", "empty_conversation"]
 
