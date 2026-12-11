@@ -200,13 +200,23 @@ impl PluginState {
     }
 
     /// Records that the instance owns `view`: it may `update`, `patch`,
-    /// `close` and `refresh-after` it. At most [`MAX_OWNED_VIEWS`] are kept.
+    /// `close` and `refresh-after` it. At most [`MAX_OWNED_VIEWS`] are kept;
+    /// past it the oldest view that is not a window is forgotten.
     pub fn own_view(&mut self, view: &str) {
         if self.owns_view(view) {
             return;
         }
         if self.views.len() == MAX_OWNED_VIEWS {
-            self.views.pop_front();
+            // The oldest view that is not a window: a window stays owned
+            // until it is closed (it holds one of the plugin's window slots).
+            let at = self
+                .views
+                .iter()
+                .position(|v| !self.windows.contains(v))
+                .unwrap_or(0);
+            if let Some(gone) = self.views.remove(at) {
+                self.windows.retain(|w| *w != gone);
+            }
         }
         self.views.push_back(view.to_owned());
     }
@@ -401,6 +411,19 @@ mod tests {
         assert!(state.owns_view("v0"));
         state.forget_view("v0");
         assert!(!state.owns_view("v0"));
+    }
+
+    #[test]
+    fn eviction_never_forgets_a_window() {
+        let mut state = PluginState::new(MemoryLimiter::new(None));
+        state.own_window("w");
+        for i in 0..MAX_OWNED_VIEWS + 4 {
+            state.own_view(&format!("v{i}"));
+        }
+        assert!(state.owns_view("w"), "the window is still owned");
+        assert_eq!(state.windows_open(), 1);
+        assert_eq!(state.owned_views().count(), MAX_OWNED_VIEWS);
+        assert!(!state.owns_view("v0"), "the oldest other view went");
     }
 
     #[test]

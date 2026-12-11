@@ -192,6 +192,8 @@ fn layout_matches_tokens() {
             ("selection-ring", LAYOUT_SELECTION_RING),
             ("timeline-min", LAYOUT_TIMELINE_MIN),
             ("context-pane-min", LAYOUT_CONTEXT_PANE_MIN),
+            ("pane-default", LAYOUT_PANE_DEFAULT),
+            ("pane-main-min", LAYOUT_PANE_MAIN_MIN),
             ("pane-min", LAYOUT_PANE_MIN),
             ("pane-max", LAYOUT_PANE_MAX),
             ("pane-stack", LAYOUT_PANE_STACK),

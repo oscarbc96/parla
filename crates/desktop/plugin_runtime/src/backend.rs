@@ -886,7 +886,10 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         let (backend, confirmer) = stoppable(&generation, ui.clone(), false);
         let open = || UiRequest::OpenPanel {
             panel_id: "p".into(),
-            tree: client_plugin_view::ViewTree { nodes: vec![], header: None, },
+            tree: client_plugin_view::ViewTree {
+                nodes: vec![],
+                header: None,
+            },
         };
         rt().block_on(async {
             assert!(backend.ui(&id(), open()).await.is_ok());

@@ -357,13 +357,13 @@ pub fn validate(tree: &ViewTree) -> Result<(), ViewError> {
     // 6. Tabs.
     for (i, n) in nodes.iter().enumerate() {
         if let NodeKind::Tabs(labels) = &n.kind
-            && children[i] != labels.len()
-            && children[i] != labels.len() + 1
+            && (labels.is_empty()
+                || (children[i] != labels.len() && children[i] != labels.len() + 1))
         {
             return fail(
                 6,
                 format!(
-                    "tabs node {i} has {} children for {} labels (one more is allowed)",
+                    "tabs node {i} has {} children for {} labels (at least one label; one more child is allowed)",
                     children[i],
                     labels.len()
                 ),

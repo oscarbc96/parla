@@ -134,6 +134,8 @@
     "selection-ring": { "$value": "3px", "$description": "Width of the soft ring around a selected search result and of the bar marking the hit in context." },
     "timeline-min": { "$value": "320px", "$description": "Narrowest the timeline gets for a second right-column pane (search in context)." },
     "context-pane-min": { "$value": "280px", "$description": "Narrowest search in-context pane; below it the pane hides." },
+    "pane-default": { "$value": "220px", "$description": "Width a resizable side pane of a plugin split starts at and returns to." },
+    "pane-main-min": { "$value": "280px", "$description": "Narrowest the main pane of a plugin split gets before the side pane wraps under it." },
     "pane-min": { "$value": "200px", "$description": "Narrowest a resizable side pane of a plugin split gets." },
     "pane-max": { "$value": "480px", "$description": "Widest a resizable side pane of a plugin split gets." },
     "pane-stack": { "$value": "720px", "$description": "Window width below which a plugin split stacks, side under main." },

@@ -15,12 +15,13 @@
 ///    never changes the header).
 /// 4. Interactive: input nodes (`input`, `textarea`, `select`, `checkbox`,
 ///    `switch`, `segmented`, `button`, `form`, both pickers), `tabs`,
-///    `tree`, a `diff` with `viewed`, and `table` or `list` with
-///    `selectable` or `load-more`, need an id.
+///    `tree`, a `diff` with `viewed`, a `split` that is `resizable`, and
+///    `table` or `list` with `selectable` or `load-more`, need an id.
 /// 5. Leaves: only `column`, `row`, `grid`, `card`, `tabs`, `split`,
 ///    `form` and `list` have children.
-/// 6. Tabs: a `tabs` node has one child per label, or one more. The extra
-///    last child is drawn at the right end of the tab row.
+/// 6. Tabs: a `tabs` node has at least one label, and one child per label
+///    or one more. The extra last child is drawn at the right end of the
+///    tab row.
 /// 7. Split: a `split` node has exactly 2 children, main then side.
 /// 8. Size: at most 2,000 nodes and 256 KB (262,144 bytes) per tree, and
 ///    at most 6 header actions and 12 header menu items, reported as

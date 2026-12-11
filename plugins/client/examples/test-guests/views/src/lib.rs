@@ -23,10 +23,10 @@ use parla_client_plugin_sdk::host::ui::{self, ToastKind, WindowSpec};
 use parla_client_plugin_sdk::renderer::Rendered;
 use parla_client_plugin_sdk::types::{Context, Error, MessageRef, ViewId};
 use parla_client_plugin_sdk::view::{
-    self, ButtonBlock, ButtonLook, Event, FieldValue, Node, NodeKind, ViewTree, button, caption,
-    column, heading, image, text,
+    self, button, caption, column, heading, image, text, ButtonBlock, ButtonLook, Event,
+    FieldValue, Node, NodeKind, ViewTree,
 };
-use parla_client_plugin_sdk::{Plugin, export};
+use parla_client_plugin_sdk::{export, Plugin};
 
 struct Views;
 
@@ -50,7 +50,7 @@ fn invalid_tree() -> ViewTree {
                 disabled: false,
             }),
         }],
-header: None,
+        header: None,
     }
 }
 

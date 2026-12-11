@@ -269,6 +269,12 @@ pub const LAYOUT_TIMELINE_MIN: Pixels = px(320.0);
 /// Token `layout.context-pane-min`.
 pub const LAYOUT_CONTEXT_PANE_MIN: Pixels = px(280.0);
 
+/// Token `layout.pane-default`.
+pub const LAYOUT_PANE_DEFAULT: Pixels = px(220.0);
+
+/// Token `layout.pane-main-min`.
+pub const LAYOUT_PANE_MAIN_MIN: Pixels = px(280.0);
+
 /// Token `layout.pane-min`.
 pub const LAYOUT_PANE_MIN: Pixels = px(200.0);
 

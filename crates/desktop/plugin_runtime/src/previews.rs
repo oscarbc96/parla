@@ -1112,7 +1112,10 @@ mod tests {
             url,
             Entry {
                 view,
-                state: State::Tree(Arc::new(ViewTree { nodes: Vec::new(), header: None, })),
+                state: State::Tree(Arc::new(ViewTree {
+                    nodes: Vec::new(),
+                    header: None,
+                })),
                 // Still fresh for an hour: only a drop fetches it again.
                 expires: Instant::now() + Duration::from_secs(3_600),
                 session: None,
