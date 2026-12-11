@@ -284,7 +284,7 @@ impl WorkspaceSession {
                     return Err(e.to_string());
                 }
                 std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
-                components::media::prune_disk_cache(&dir, components::media::DISK_CAP_BYTES);
+                ::media::prune_disk_cache(&dir, ::media::DISK_CAP_BYTES);
                 Ok::<(), String>(())
             },
             move |_, r, cx| done(r, cx),
@@ -933,7 +933,7 @@ mod tests {
         cx.update(|cx| {
             i18n::gpui::init(
                 cx,
-                &[components::catalog(), crate::catalog()],
+                &[components::catalog(), ::media::catalog(), crate::catalog()],
                 i18n::LocalePref::Code("en".parse().unwrap()),
             );
         });

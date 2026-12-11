@@ -15,8 +15,9 @@ use themes::ActiveTheme;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::TextInput;
+use media::MediaImage;
+
 use crate::live_format::StyleKind;
-use crate::media::MediaImage;
 use crate::rich_text::RichColors;
 
 /// The shaped hard lines and their shared geometry. Byte offsets stay relative to `text`.
@@ -355,7 +356,7 @@ impl Display {
             };
         }
         // Nothing to replace: the painted text is the real text.
-        if i.spans().is_empty() || !i.has_span_images() || !crate::media::has_image_cache(cx) {
+        if i.spans().is_empty() || !i.has_span_images() || !media::has_image_cache(cx) {
             return Self {
                 text: real.clone(),
                 real,

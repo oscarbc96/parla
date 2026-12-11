@@ -9,7 +9,7 @@ use i18n::Localizer;
 use settings::InlineImages;
 use themes::Theme;
 
-use crate::media::MediaImage;
+use media::MediaImage;
 
 /// Preview width asked of the provider and the box an inline image fits into.
 pub const PREVIEW_W: u32 = 360;
@@ -71,7 +71,7 @@ pub fn inline_source(f: &FileRef) -> Option<ImageRef> {
         return Some(ImageRef::Provider(r.url.clone()));
     }
     if &*f.mime == "image/gif"
-        && f.size <= crate::media::MAX_IMAGE_BYTES
+        && f.size <= media::MAX_IMAGE_BYTES
         && let Some(u) = &f.download
     {
         return Some(ImageRef::Provider(u.clone()));

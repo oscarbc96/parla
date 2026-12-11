@@ -496,7 +496,7 @@ fn avatar_box_with(
 
 /// What an avatar shows. Initials on the name's colour always draw first and
 /// stay while the picture loads, when it fails and when there is none; the
-/// picture comes from the shared [`crate::media::ImageCache`] (decoded at the
+/// picture comes from the shared [`media::ImageCache`] (decoded at the
 /// display size, fetched once, only when the avatar is rendered).
 #[derive(IntoElement)]
 struct AvatarFace {
@@ -532,9 +532,8 @@ impl RenderOnce for AvatarFace {
                 let scale = window.scale_factor();
                 let boxed = gpui::size(self.size, self.size);
                 let win = Some(window.window_handle().window_id());
-                match crate::media::with_image_cache(win, cx, |c, cx| c.get(src, boxed, scale, cx))
-                {
-                    Some(crate::media::ImageState::Ready(image)) => Some(image),
+                match media::with_image_cache(win, cx, |c, cx| c.get(src, boxed, scale, cx)) {
+                    Some(media::ImageState::Ready(image)) => Some(image),
                     _ => None,
                 }
             }

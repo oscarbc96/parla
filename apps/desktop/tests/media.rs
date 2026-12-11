@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use components::media::{MediaError, MediaFetcher};
+use ::media::{MediaError, MediaFetcher};
 use domain::test_support::{Call, FakeProvider, uid};
 use domain::{ChatProvider, ImageRef, RemoteUrl};
 use parla::media::Fetcher;

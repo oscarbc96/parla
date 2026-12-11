@@ -1,0 +1,37 @@
+[package]
+name = "media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lib]
+path = "src/lib.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[features]
+default = ["native"]
+# What needs the OS: the process id that tells cache temp files apart. The web
+# build turns it off.
+native = []
+
+[dependencies]
+domain.path = "../../core/domain"
+settings.path = "../../core/settings"
+themes.path = "../themes"
+i18n = { path = "../../core/i18n", features = ["gpui"] }
+gpui.workspace = true
+futures.workspace = true
+jiff.workspace = true
+web-time.workspace = true
+lru = "0.19.0"
+image = { workspace = true, features = ["jpeg", "gif", "webp"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+gpui = { workspace = true, features = ["test-support"] }

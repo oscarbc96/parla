@@ -202,7 +202,7 @@ fn an_image_shows_its_thumbnail(cx: &mut TestAppContext) {
     let (w, cx) = world(cx, true, vec![image("a")]);
     assert!(fetches(&w).contains(&url("a-thumb")));
     let held = cx.update(|_, cx| {
-        components::media::image_cache(None, cx)
+        ::media::image_cache(None, cx)
             .map(|c| c.used_bytes())
             .unwrap_or(0)
     });
@@ -392,7 +392,7 @@ fn without_the_files_capability_nothing_is_offered(cx: &mut TestAppContext) {
     let (w, cx) = world(cx, false, vec![image("a"), document("d", 10)]);
     // No thumbnail is fetched and no cache is installed.
     assert!(fetches(&w).is_empty());
-    assert!(!cx.update(|_, cx| components::media::has_image_cache(cx)));
+    assert!(!cx.update(|_, cx| ::media::has_image_cache(cx)));
     // Clicking a card does nothing: no viewer, no fetch, no download.
     click_id(cx, "file-card-a".to_string());
     // The cards are not interactive: no viewer, no download, even when asked.
@@ -708,7 +708,7 @@ fn the_image_cache_goes_with_the_session(cx: &mut TestAppContext) {
     cx.run_until_parked();
     p.push_event(ProviderEvent::Connected { reconnect: false });
     cx.run_until_parked();
-    assert!(cx.update(|cx| components::media::has_image_cache(cx)));
+    assert!(cx.update(|cx| ::media::has_image_cache(cx)));
     // Signing out drops the session, and the images of the account with it.
     let weak = session.downgrade();
     drop(session);
@@ -716,7 +716,7 @@ fn the_image_cache_goes_with_the_session(cx: &mut TestAppContext) {
     assert!(weak.upgrade().is_none(), "session still alive");
     // The release listeners run when the app flushes its effects.
     cx.update(|_| {});
-    assert!(!cx.update(|cx| components::media::has_image_cache(cx)));
+    assert!(!cx.update(|cx| ::media::has_image_cache(cx)));
 }
 
 #[gpui::test]

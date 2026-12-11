@@ -5620,10 +5620,10 @@ impl domain::notify::NotifyNames for WorkspaceSession {
     }
 }
 
-impl From<components::media::MediaError> for GifFetchError {
-    fn from(e: components::media::MediaError) -> Self {
+impl From<::media::MediaError> for GifFetchError {
+    fn from(e: ::media::MediaError) -> Self {
         match e {
-            components::media::MediaError::TooLarge => Self::TooLarge,
+            ::media::MediaError::TooLarge => Self::TooLarge,
             _ => Self::Network,
         }
     }

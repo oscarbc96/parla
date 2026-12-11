@@ -1,14 +1,14 @@
 //! The media viewer's model: the files it steps through (a [`Gallery`] of the
 //! images in a conversation's loaded window), and the zoom and pan of the one
 //! on screen ([`ViewState`]). Pure and provider-neutral; the app draws the
-//! window and [`crate::media::ViewerCache`] decodes the images.
+//! window and [`media::ViewerCache`] decodes the images.
 
 use domain::{FileId, FileKind, FileRef, ImageRef, MessageId, MessageWindow, UserId};
 use gpui::SharedString;
 use jiff::tz::TimeZone;
 use settings::Clock;
 
-use crate::media::MAX_IMAGE_BYTES;
+use media::MAX_IMAGE_BYTES;
 
 /// Zoom steps (`1.0` is actual size: one image pixel per logical pixel).
 pub const ZOOM_STEPS: [f32; 10] = [0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 8.0];

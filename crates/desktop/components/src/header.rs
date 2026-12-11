@@ -173,8 +173,8 @@ fn topic_element(
     );
     rcx.on_open_conversation = actions.conversation.clone();
     rcx.on_open_user = actions.user.clone();
-    if crate::media::has_image_cache(cx) {
-        rcx.emoji = Some(&crate::media::emoji_hook);
+    if media::has_image_cache(cx) {
+        rcx.emoji = Some(&media::emoji_hook);
     }
     div()
         .debug_selector(|| "conversation-topic".into())

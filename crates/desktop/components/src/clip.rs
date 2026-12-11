@@ -20,9 +20,9 @@ use themes::{Theme, metrics};
 use crate::controls::{IconButtonSize, focus_style, icon_button_styled_hover, on_activate_app};
 use crate::files::{Card, format_size, shell};
 use crate::icon::IconName;
-use crate::media::{MediaImage, key_hash};
 use crate::platform::{ClipError, Frame, VideoPlayer};
 use crate::vtt::{Captions, Cue};
+use media::{MediaImage, key_hash};
 
 /// Last millisecond window treated as the end of the clip.
 const END_MARGIN_MS: u64 = 100;

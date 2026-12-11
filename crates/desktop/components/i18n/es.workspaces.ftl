@@ -35,8 +35,6 @@ workspace-picker-nothing-added = No se pudo añadir ningún espacio de trabajo.
 close-label = Cerrar
 # The label of an icon-only remove button.
 remove-label = Quitar
-# Shown in place of an image that is not available.
-media-image-placeholder = [imagen: { $alt }]
 picker-hint-navigate = navegar
 picker-hint-select = abrir
 picker-hint-close = cerrar

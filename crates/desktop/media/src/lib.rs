@@ -2,9 +2,13 @@
 //! keep a bounded memory LRU plus a capped plain-file disk cache, and gate GIF
 //! playback on visibility and focus.
 
+// The catalog is embedded from `i18n/*.ftl`; `t!` is defined here for every module.
+i18n::namespace!("media");
+
 pub mod anim;
 pub mod cache;
 pub mod caches;
+pub mod clock;
 pub mod decode;
 mod element;
 pub mod viewer;
@@ -18,6 +22,7 @@ pub use cache::{
     prune_disk_cache,
 };
 pub use caches::{ImageCaches, has_image_cache, image_cache, image_cache_of, with_image_cache};
+pub use clock::{Motion, NowGlobal, motion, now, now_secs, set_motion, set_now};
 pub use decode::{Decoded, decode};
 pub use element::{
     MediaImage, animation_canvas, animation_for, autoplay_setting, emoji_hook, emoji_hook_dimmed,
@@ -61,4 +66,9 @@ impl MediaError {
             MediaError::Decode => "decode",
         }
     }
+}
+
+/// The media catalog, for the app's `i18n::gpui::init`.
+pub fn catalog() -> &'static i18n::Catalog {
+    &CATALOG
 }

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use components::media::{ImageCache, MediaError, MediaFetcher};
+use ::media::{ImageCache, MediaError, MediaFetcher};
 use components::{
     ExpiryChoice, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, StatusDialog,
     StatusDialogEvent, expiry_at, expiry_rows, next_presence, profile_model,

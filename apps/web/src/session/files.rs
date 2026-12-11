@@ -12,8 +12,8 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use ::media::{ImageCache, ImageCaches, MediaError, MediaFetcher};
 use components::FileNotice;
-use components::media::{ImageCache, ImageCaches, MediaError, MediaFetcher};
 use components::media_viewer::Gallery;
 use domain::{FileId, FileRef, ImageRef, ProviderError};
 use futures::future::BoxFuture;

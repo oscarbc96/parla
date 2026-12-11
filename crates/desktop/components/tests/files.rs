@@ -142,7 +142,7 @@ fn a_gif_without_an_animated_rendition_plays_from_the_original() {
 
     // Too large to fetch inline, or nothing to fetch: the still.
     let mut big = gif_file();
-    big.size = components::media::MAX_IMAGE_BYTES + 1;
+    big.size = ::media::MAX_IMAGE_BYTES + 1;
     assert_eq!(
         shown(&big),
         ImageRef::Provider(url("https://files.example/t360"))

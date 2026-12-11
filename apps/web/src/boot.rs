@@ -254,7 +254,12 @@ async fn run() -> Result<(), JsValue> {
         SettingsState::start(
             cx,
             Rc::new(LocalStorage),
-            &[components::catalog(), native::catalog(), crate::catalog()],
+            &[
+                components::catalog(),
+                ::media::catalog(),
+                native::catalog(),
+                crate::catalog(),
+            ],
             None,
         );
         components::init(cx);

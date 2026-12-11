@@ -495,10 +495,10 @@ impl gpui::RenderOnce for CoverFace {
             let side = themes::metrics::LAYOUT_DETAIL_PANEL;
             let scale = window.scale_factor();
             let win = Some(window.window_handle().window_id());
-            match crate::media::with_image_cache(win, cx, |c, cx| {
+            match media::with_image_cache(win, cx, |c, cx| {
                 c.get(src, gpui::size(side, side), scale, cx)
             }) {
-                Some(crate::media::ImageState::Ready(image)) => Some(image),
+                Some(media::ImageState::Ready(image)) => Some(image),
                 _ => None,
             }
         });

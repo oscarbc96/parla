@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ::media::{MediaError, MediaFetcher};
 use components::code_viewer::MAX_CODE_BYTES;
-use components::media::{MediaError, MediaFetcher};
 use components::media_viewer::{Gallery, ViewerItem};
 use domain::test_support::msg;
 use domain::{FileId, FileKind, FileRef, ImageRef, MessageId, ProviderExt, RemoteUrl};
@@ -298,7 +298,7 @@ fn cmd_f_finds_and_enter_steps_through_the_matches(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn open_reuses_one_window_and_close_shuts_it(cx: &mut TestAppContext) {
-    use components::media::ImageCache;
+    use ::media::ImageCache;
     init(cx);
     let dir = tempfile::tempdir().unwrap();
     let fetcher: Arc<dyn MediaFetcher> = Arc::new(Body {
@@ -332,7 +332,7 @@ fn open_reuses_one_window_and_close_shuts_it(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn two_opens_in_one_turn_make_one_window_and_close_cancels_a_pending_open(cx: &mut TestAppContext) {
-    use components::media::ImageCache;
+    use ::media::ImageCache;
     init(cx);
     let dir = tempfile::tempdir().unwrap();
     let fetcher: Arc<dyn MediaFetcher> = Arc::new(Body {
@@ -476,7 +476,7 @@ fn another_file_or_closing_drops_the_fetch_in_flight(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_whole_file_loads_through_the_owning_workspace(cx: &mut TestAppContext) {
-    use components::media::ImageCache;
+    use ::media::ImageCache;
     use std::sync::atomic::Ordering::SeqCst;
     init(cx);
     let (global_calls, own_calls) = (Arc::new(Default::default()), Arc::new(Default::default()));

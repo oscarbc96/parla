@@ -51,7 +51,6 @@ mod icon;
 mod keycap;
 mod live_calls_ui;
 mod logo;
-mod media;
 mod media_viewer;
 mod message_row;
 mod notification_controls;

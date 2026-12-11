@@ -48,7 +48,7 @@ const NA_REASON = /\bN\/A:\s*\S/;
 const BARE_NA = /^\s*N\/A\s*:?\s*$/;
 
 const UI_PATHS = [
-  /^crates\/desktop\/components\/src\//,
+  /^crates\/desktop\/(components|media)\/src\//,
   /^crates\/desktop\/themes\//,
   /^crates\/desktop\/app_core\/src\//,
   /^crates\/desktop\/plugin_runtime\/src\//,
@@ -60,7 +60,7 @@ const UI_PATHS = [
   /^site\/public\//,
 ];
 const HOT_PATHS = [
-  /^(crates\/(core\/(domain|store|store_sqlite|store_indexeddb|effects|i18n)|desktop\/(components|calls|app_core|plugin_runtime|settings_window))|apps\/desktop)\/src\//,
+  /^(crates\/(core\/(domain|store|store_sqlite|store_indexeddb|effects|i18n)|desktop\/(components|media|calls|app_core|plugin_runtime|settings_window))|apps\/desktop)\/src\//,
   /^crates\/providers\/[^/]+\/(realtime|markup|provider)\/src\//,
   /^apps\/desktop\/tests\/perf(\.rs|_budget\.toml)$/,
 ];
