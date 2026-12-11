@@ -141,7 +141,8 @@
       "$ref": "#/$defs/UpdateSettings",
       "default": {
         "check": true,
-        "skip": null
+        "skip": null,
+        "channel": "stable"
       }
     },
     "mcp": {
