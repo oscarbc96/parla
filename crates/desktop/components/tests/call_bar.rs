@@ -875,6 +875,7 @@ struct Src {
     start_ok: bool,
     in_call: bool,
     joined: Vec<ConversationId>,
+    started: Vec<ConversationId>,
 }
 
 impl LiveCallSource for Src {
@@ -889,6 +890,9 @@ impl LiveCallSource for Src {
     }
     fn join_live_call(&mut self, c: ConversationId, _: &mut App) {
         self.joined.push(c);
+    }
+    fn start_live_call(&mut self, c: ConversationId, _: &mut App) {
+        self.started.push(c);
     }
     fn can_start_live_call(&self) -> bool {
         self.start_ok
@@ -922,6 +926,7 @@ fn header(cx: &mut TestAppContext, live: bool, in_call: bool) -> Entity<Src> {
         start_ok: true,
         in_call,
         joined: vec![],
+        started: vec![],
     })
 }
 
@@ -934,7 +939,10 @@ fn header_says_start_without_live_call(cx: &mut TestAppContext) {
     assert_eq!(a, Some(LiveCallAction::Start));
     assert_eq!(a.map(|a| a.label(&common::en())), Some("Start call".into()));
     b.update(vcx, |b, cx| b.start(cx));
-    s.read_with(vcx, |s, _| assert_eq!(s.joined, [cid("C1")]));
+    s.read_with(vcx, |s, _| {
+        assert_eq!(s.started, [cid("C1")]);
+        assert!(s.joined.is_empty());
+    });
     // Without the capability nothing is offered.
     s.update(vcx, |s, _| s.start_ok = false);
     assert_eq!(vcx.update(|_, cx| b.read(cx).action(cx)), None);

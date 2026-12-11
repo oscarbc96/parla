@@ -309,6 +309,15 @@ pub(crate) fn join(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<E
     fx.push(Effect::OpenLiveCall { conversation: c });
 }
 
+/// Start a call: join where one runs or rings, else ask the shell to start one.
+pub(crate) fn start(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
+    if ringing_for(state, &c) || state.live_calls.contains_key(&c) {
+        join(state, c, fx);
+    } else {
+        fx.push(Effect::StartLiveCall { conversation: c });
+    }
+}
+
 /// Run after every input: a DND that starts ends a ring.
 pub(crate) fn dnd_check(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     if state.ring.is_none() {

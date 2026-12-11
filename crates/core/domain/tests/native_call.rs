@@ -85,3 +85,19 @@ fn media_capability_says_what_it_allows() {
     }
     assert_eq!(MediaCapability::default(), MediaCapability::SendReceive);
 }
+
+#[test]
+fn start_logs_a_start_not_a_join_and_needs_the_capability() {
+    let f = FakeProvider::new("w1", uid("me"));
+    assert!(matches!(
+        block_on(f.native_call_start(&cid("c1"))),
+        Err(ProviderError::Unsupported)
+    ));
+    let f = FakeProvider::new("w1", uid("me")).with_capabilities(Capabilities {
+        native_calls: true,
+        ..Capabilities::default()
+    });
+    let j = block_on(f.native_call_start(&cid("c1"))).unwrap();
+    assert_eq!(j.meeting_id.as_ref(), "meeting-c1");
+    assert_eq!(f.calls(), vec![Call::NativeCallStart(cid("c1"))]);
+}

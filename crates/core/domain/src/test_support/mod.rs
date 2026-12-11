@@ -151,6 +151,7 @@ pub enum Op {
     DeclineLiveCall,
     CallSurface,
     NativeCallJoin,
+    NativeCallStart,
     RelayCallJoin,
     SetCallMedia,
     /// Every webinar call (`start_webinar` ... `call_guest_link`).
@@ -269,6 +270,7 @@ pub enum Call {
     },
     CallSurface(ConversationId),
     NativeCallJoin(ConversationId),
+    NativeCallStart(ConversationId),
     RelayCallJoin(ConversationId),
     SetCallMedia {
         conversation: ConversationId,
@@ -850,6 +852,26 @@ impl FakeProvider {
             return None;
         }
         g.errors.get_mut(&op)?.pop_front()
+    }
+}
+
+/// The deterministic join a fake native call start or join returns.
+fn fake_native_join(g: &Inner, c: &ConversationId, me: Option<UserId>) -> NativeCallJoin {
+    let id = c.0.to_string();
+    let user = me.map(|u| u.0.to_string()).unwrap_or_default();
+    let (video, content) = g
+        .native_media
+        .unwrap_or((MediaCapability::SendReceive, MediaCapability::SendReceive));
+    NativeCallJoin {
+        meeting_id: format!("meeting-{id}").into(),
+        attendee_id: format!("attendee-{user}").into(),
+        external_user_id: user.into(),
+        join_token: SecretText::new(format!("join-token-{id}")),
+        signaling_url: format!("wss://signal.example.test/control/meeting-{id}").into(),
+        audio_host_url: "audio.example.test:443".into(),
+        video,
+        content,
+        turn_control_url: Some("https://turn.example.test/v2/turn_sessions".into()),
     }
 }
 
@@ -1807,22 +1829,20 @@ impl ChatProvider for FakeProvider {
         let me = self.lock().self_user.clone();
         let r = self.m3(self.caps.native_calls, Op::NativeCallJoin, move |g| {
             g.calls.push(Call::NativeCallJoin(c.clone()));
-            let id = c.0.to_string();
-            let user = me.map(|u| u.0.to_string()).unwrap_or_default();
-            let (video, content) = g
-                .native_media
-                .unwrap_or((MediaCapability::SendReceive, MediaCapability::SendReceive));
-            Ok(NativeCallJoin {
-                meeting_id: format!("meeting-{id}").into(),
-                attendee_id: format!("attendee-{user}").into(),
-                external_user_id: user.into(),
-                join_token: SecretText::new(format!("join-token-{id}")),
-                signaling_url: format!("wss://signal.example.test/control/meeting-{id}").into(),
-                audio_host_url: "audio.example.test:443".into(),
-                video,
-                content,
-                turn_control_url: Some("https://turn.example.test/v2/turn_sessions".into()),
-            })
+            Ok(fake_native_join(g, &c, me))
+        });
+        Box::pin(async move { r.await? })
+    }
+
+    fn native_call_start(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<NativeCallJoin, ProviderError>> {
+        let c = c.clone();
+        let me = self.lock().self_user.clone();
+        let r = self.m3(self.caps.native_calls, Op::NativeCallStart, move |g| {
+            g.calls.push(Call::NativeCallStart(c.clone()));
+            Ok(fake_native_join(g, &c, me))
         });
         Box::pin(async move { r.await? })
     }

@@ -1321,3 +1321,157 @@ async fn start_live_call_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) 
         "no Start button"
     );
 }
+
+/// A native engine that only counts joins: what the Start tests install.
+#[derive(Clone, Default)]
+struct CountingEngine(Arc<std::sync::atomic::AtomicUsize>);
+
+struct IdleHandle;
+
+impl parla::call_manager::NativeHandle for IdleHandle {
+    fn mute(&self, _: bool) {}
+    fn reopen(&self, _: &parla::call_manager::CallDevices, _: bool, _: bool) {}
+    fn leave(self: Box<Self>) {}
+}
+
+impl parla::call_manager::NativeEngine for CountingEngine {
+    fn join(
+        &self,
+        _: domain::NativeCallJoin,
+        _: &parla::call_manager::CallDevices,
+    ) -> (
+        Box<dyn parla::call_manager::NativeHandle>,
+        calls::native::CallEvents,
+    ) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (_tx, rx) = futures::channel::mpsc::channel(1);
+        (Box::new(IdleHandle), rx)
+    }
+}
+
+/// The main window on a conversation of a provider with live calls, none
+/// running: what the Start tests click. `$manager` installs a call manager
+/// with a counting native engine (the provider can then start natively).
+macro_rules! start_window {
+    ($cx:ident, $dir:ident, $e:ident, $cxv:ident, $engine:ident, $session:ident, $manager:expr) => {
+        let p = Arc::new(
+            domain::test_support::FakeProvider::new("w1", domain::test_support::uid("u1"))
+                .with_capabilities(domain::Capabilities {
+                    live_calls: true,
+                    native_calls: true,
+                    ..Default::default()
+                }),
+        );
+        p.add_conversation(domain::test_support::conv("C1", "general"));
+        p.add_member(domain::test_support::member("u1", "Me"));
+        let $e = env_with($cx, "{}", vec![p]);
+        let $dir = tempfile::tempdir().unwrap();
+        init($cx, &$dir);
+        let $engine = CountingEngine::default();
+        if $manager {
+            let en = $engine.clone();
+            $cx.update(|cx| {
+                parla::call_manager::CallManager::install(
+                    Box::new(crate::support::call_fake::Fake::default()),
+                    cx,
+                )
+                .update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
+            });
+        }
+        let w = workspaces($cx, &$e);
+        $cx.update(|cx| {
+            cx.set_global(parla::removal::AppDirs {
+                data: $dir.path().join("data"),
+                cache: $dir.path().join("cache"),
+            });
+            cx.set_global(WorkspacesHandle(w.clone()));
+        });
+        let (view, $cxv) = $cx.add_window_view(|window, cx| {
+            let w = cx.global::<WorkspacesHandle>().0.clone();
+            RootView::with_workspaces(&$e.registry, w, window, cx)
+        });
+        settle($cxv);
+        let $session = view.read_with($cxv, |v, _| v.session().unwrap().clone());
+        $e.providers[0].push_event(domain::ProviderEvent::Connected { reconnect: false });
+        $session.update($cxv, |s, cx| s.open(cid("C1"), cx));
+        settle($cxv);
+        $cxv.update(|window, _| window.refresh());
+        $cxv.run_until_parked();
+    };
+}
+
+fn native_starts(p: &domain::test_support::FakeProvider) -> usize {
+    p.calls()
+        .iter()
+        .filter(|c| matches!(c, domain::test_support::Call::NativeCallStart(x) if *x == cid("C1")))
+        .count()
+}
+
+fn native_joins(p: &domain::test_support::FakeProvider) -> usize {
+    p.calls()
+        .iter()
+        .filter(|c| matches!(c, domain::test_support::Call::NativeCallJoin(_)))
+        .count()
+}
+
+/// PAR-031: the main window's header LiveCall button, where no live call runs,
+/// starts one through the call manager: a native start, never a browser URL.
+#[gpui::test]
+async fn header_start_live_call_opens_the_call(cx: &mut TestAppContext) {
+    start_window!(cx, dir, e, cxv, engine, session, true);
+    assert_eq!(cxv.opened_url(), None);
+    let b = cxv
+        .debug_bounds("header-live-call")
+        .expect("header live call");
+    cxv.simulate_click(b.center(), gpui::Modifiers::none());
+    cxv.run_until_parked();
+    assert_eq!(native_starts(&e.providers[0]), 1);
+    assert_eq!(native_joins(&e.providers[0]), 0);
+    assert_eq!(engine.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(cxv.opened_url(), None);
+}
+
+/// PAR-031: the pop-out's LiveCall button starts one the same way.
+#[gpui::test]
+async fn popout_start_live_call_opens_the_call(cx: &mut TestAppContext) {
+    start_window!(cx, dir, e, cxv, engine, session, true);
+    let ws = e.providers[0].workspace().clone();
+    cxv.update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("C1")), cx));
+    let handle = last_popout(cxv);
+    settle(cxv);
+    let mut pop = gpui::VisualTestContext::from_window(handle.into(), cxv);
+    pop.update(|window, _| window.refresh());
+    pop.run_until_parked();
+    assert_eq!(pop.opened_url(), None);
+    let b = pop
+        .debug_bounds("popout-live-call")
+        .expect("pop-out live call");
+    pop.simulate_click(b.center(), gpui::Modifiers::none());
+    pop.run_until_parked();
+    assert_eq!(native_starts(&e.providers[0]), 1);
+    assert_eq!(native_joins(&e.providers[0]), 0);
+    assert_eq!(engine.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(pop.opened_url(), None);
+}
+
+/// PAR-031: with no way to start (no call manager here), Start is never a
+/// silent no-op: an error notice shows and no URL opens.
+#[gpui::test]
+async fn start_live_call_without_a_way_shows_the_error(cx: &mut TestAppContext) {
+    start_window!(cx, dir, e, cxv, engine, session, false);
+    let b = cxv
+        .debug_bounds("header-live-call")
+        .expect("header live call");
+    cxv.simulate_click(b.center(), gpui::Modifiers::none());
+    cxv.run_until_parked();
+    assert_eq!(cxv.opened_url(), None);
+    assert_eq!(native_starts(&e.providers[0]), 0);
+    assert_eq!(engine.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let notice = session.read_with(cxv, |s, _| s.file_notice());
+    match notice {
+        Some(components::FileNotice::Error(t)) => {
+            assert_eq!(t.id.as_ref(), "live-call-start-failed")
+        }
+        other => panic!("expected the start error, got {other:?}"),
+    }
+}

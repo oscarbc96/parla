@@ -257,12 +257,30 @@ impl WebClient {
         self.rooms_join_with(channel, false).await
     }
 
+    /// Starts a channel's huddle where none runs: `rooms.join` with the reason the web
+    /// client's Start huddle button sends (2026-12-11 capture). A write: only a 429 is
+    /// retried. The caller must keep the result secret.
+    pub async fn rooms_start(&self, channel: &str) -> Result<RoomsJoin, ApiError> {
+        self.rooms_join_for(channel, false, "calls-api/joinRoom")
+            .await
+    }
+
     /// `rooms.join` with the `multidevice` flag set explicitly (the web client sends `false`;
     /// `true` is for a second attendee of the same user, see the native calls spike note).
     pub async fn rooms_join_with(
         &self,
         channel: &str,
         multidevice: bool,
+    ) -> Result<RoomsJoin, ApiError> {
+        self.rooms_join_for(channel, multidevice, "rooms-join")
+            .await
+    }
+
+    async fn rooms_join_for(
+        &self,
+        channel: &str,
+        multidevice: bool,
+        reason: &str,
     ) -> Result<RoomsJoin, ApiError> {
         let r: Value = self
             .call_write(
@@ -271,7 +289,7 @@ impl WebClient {
                     ("channel_id", channel),
                     ("regions", JOIN_REGION),
                     ("multidevice", if multidevice { "true" } else { "false" }),
-                    ("_x_reason", "rooms-join"),
+                    ("_x_reason", reason),
                     ("_x_mode", "online"),
                     ("_x_app_name", "client"),
                     ("_x_sonic", "true"),

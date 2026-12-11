@@ -72,6 +72,27 @@ impl WorkspaceSession {
         out
     }
 
+    /// Starts a new live_call in `c` through the call manager and opens it like
+    /// a join. Without a call manager there is no way to start one: a notice
+    /// says so.
+    pub fn start_live_call(&mut self, c: &ConversationId, cx: &mut Context<Self>) -> LiveCallOpen {
+        let manager = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone());
+        match manager {
+            Some(m) => {
+                let calls = self.settings(cx).calls.clone();
+                let (ws, provider) = (self.provider.workspace().clone(), self.provider.clone());
+                m.update(cx, |m, cx| m.start(&ws, c.clone(), provider, &calls, cx))
+            }
+            None => {
+                self.call_notice(
+                    i18n::LocalizedText::new("parla", "live-call-start-failed"),
+                    cx,
+                );
+                LiveCallOpen::Toast
+            }
+        }
+    }
+
     /// Shows a call notice as the workspace's toast. "Open this live_call in
     /// {provider}" gets the provider's name.
     pub(crate) fn call_notice(&mut self, text: i18n::LocalizedText, cx: &mut Context<Self>) {
@@ -112,6 +133,12 @@ impl LiveCallSource for WorkspaceSession {
 
     fn join_live_call(&mut self, c: ConversationId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| s.apply(domain::Input::JoinLiveCall(c), cx));
+    }
+
+    fn start_live_call(&mut self, c: ConversationId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| {
+            s.apply(domain::Input::StartLiveCall(c), cx)
+        });
     }
 
     fn can_start_live_call(&self) -> bool {

@@ -33,6 +33,7 @@ action-workspace-new-window = Finestra nova
 message-edit-failed = No s'ha pogut editar el missatge. S'ha deixat tal com estava.
 message-delete-failed = No s'ha pogut eliminar el missatge. Encara hi és.
 live-call-open-in = Obre aquesta trucada a { $provider }
+live-call-start-failed = No s'ha pogut iniciar una trucada aquí.
 call-fallback-browser = No s'ha pogut obrir la finestra de la trucada; s'ha obert al navegador
 call-fallback-app = No s'ha pogut obrir la finestra de la trucada; s'ha obert a l'app del proveïdor
 call-native-fallback-browser = No s'ha pogut unir amb àudio natiu; s'ha obert al navegador

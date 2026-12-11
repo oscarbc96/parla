@@ -390,6 +390,9 @@ pub enum Input {
     SetRingEnabled(bool),
     /// Join the live call of a conversation (also ends its ring).
     JoinLiveCall(ConversationId),
+    /// Start a live call in a conversation. Where one already runs or rings
+    /// this is `JoinLiveCall`; otherwise it emits `Effect::StartLiveCall`.
+    StartLiveCall(ConversationId),
     /// Decline the active ring.
     DeclineRing,
     /// The ring timer fired.
@@ -547,6 +550,11 @@ pub enum Effect {
     },
     /// Open the live call per `calls.join_with`.
     OpenLiveCall {
+        conversation: ConversationId,
+    },
+    /// Start a new live call in a conversation where none runs and open it
+    /// like a join. The shell reports a failure to start; nothing is fed back.
+    StartLiveCall {
         conversation: ConversationId,
     },
     /// Tell the provider the user is typing (already throttled); nothing is
@@ -961,6 +969,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::Clock { unix, mono } => live_calls_logic::clock(state, unix, mono),
         Input::SetRingEnabled(on) => live_calls_logic::set_ring_enabled(state, on, &mut fx),
         Input::JoinLiveCall(c) => live_calls_logic::join(state, c, &mut fx),
+        Input::StartLiveCall(c) => live_calls_logic::start(state, c, &mut fx),
         Input::DeclineRing => live_calls_logic::decline(state, &mut fx),
         Input::RingTimeout { now } => live_calls_logic::timeout(state, now, &mut fx),
         Input::Typed {

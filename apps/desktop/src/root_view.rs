@@ -3547,7 +3547,7 @@ impl RootView {
                             session.update(cx, |s, cx| s.set_starred(c, !starred, cx));
                         }
                         ChannelDetailsEvent::LiveCall => session.update(cx, |s, cx| {
-                            components::LiveCallSource::join_live_call(s, c, cx)
+                            components::LiveCallSource::start_live_call(s, c, cx)
                         }),
                         ChannelDetailsEvent::Files => {
                             this.show_tab(components::ConversationTab::Files, window, cx)
@@ -6767,7 +6767,7 @@ fn header_actions(
             move |id: &ConversationId, _: &mut Window, cx: &mut App| {
                 let id = id.clone();
                 for_live_call.update(cx, |s, cx| {
-                    components::LiveCallSource::join_live_call(s, id, cx)
+                    components::LiveCallSource::start_live_call(s, id, cx)
                 });
             },
         ) as components::ToggleFn),

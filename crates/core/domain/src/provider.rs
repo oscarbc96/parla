@@ -520,6 +520,14 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<NativeCallJoin, ProviderError>> {
         unsupported()
     }
+    /// Starts a new call in `c` and returns what a native client needs to join
+    /// it (default: the same as `native_call_join`).
+    fn native_call_start(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<NativeCallJoin, ProviderError>> {
+        self.native_call_join(c)
+    }
     /// What a native client needs to join the call for `c` through a media
     /// relay; starts the call when none runs. Each answer carries fresh
     /// tickets, so a reconnect calls it again (default: unsupported).
