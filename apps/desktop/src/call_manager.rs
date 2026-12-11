@@ -1908,10 +1908,7 @@ impl CallManager {
         // The call window replaces the mini window (its Expand).
         self.close_mini_window(cx);
         if let Some(h) = self.video_window {
-            let raised = h
-                .update(cx, |_view, window, _| window.activate_window())
-                .is_ok();
-            if raised {
+            if raise_window(h.into(), cx) {
                 cx.activate(true);
                 return;
             }
@@ -1968,7 +1965,8 @@ impl CallManager {
         };
         if !current || !self.video_window_open {
             // Closed while it opened.
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            let _ = gpui::AnyWindowHandle::from(handle)
+                .update(cx, |_, window, _| window.remove_window());
             return;
         }
         self.video_window = Some(handle);
@@ -2012,7 +2010,9 @@ impl CallManager {
         let Some(h) = self.video_window.take() else {
             return;
         };
-        let removed = h.update(cx, |_, window, _| window.remove_window()).is_ok();
+        let removed = gpui::AnyWindowHandle::from(h)
+            .update(cx, |_, window, _| window.remove_window())
+            .is_ok();
         if !removed && cx.windows().iter().any(|w| w.window_id() == h.window_id()) {
             // Still there (the removal did not happen): keep it so a later
             // close can try again instead of orphaning it.
@@ -2030,9 +2030,7 @@ impl CallManager {
     /// open. Nothing without a native call.
     fn open_mini_window(&mut self, cx: &mut Context<Self>) {
         if let Some(h) = self.mini_window {
-            if h.update(cx, |_, window, _| window.activate_window())
-                .is_ok()
-            {
+            if raise_window(h.into(), cx) {
                 return;
             }
             self.mini_window = None;
@@ -2099,7 +2097,8 @@ impl CallManager {
         };
         if !current || !self.mini_window_open {
             // Closed while it opened.
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            let _ = gpui::AnyWindowHandle::from(handle)
+                .update(cx, |_, window, _| window.remove_window());
             return;
         }
         self.mini_window = Some(handle);
@@ -2130,7 +2129,8 @@ impl CallManager {
         self.mini_window_open = false;
         self.mini_epoch = self.mini_epoch.wrapping_add(1);
         cx.defer(move |cx| {
-            let _ = h.update(cx, |_, window, _| window.remove_window());
+            let _ =
+                gpui::AnyWindowHandle::from(h).update(cx, |_, window, _| window.remove_window());
         });
         cx.notify();
     }
@@ -2469,6 +2469,21 @@ fn notice(ws: &WorkspaceKey, text: LocalizedText, cx: &mut App) {
         return;
     };
     cx.defer(move |cx| s.update(cx, |s, cx| s.call_notice(text, cx)));
+}
+
+/// Raises an open window without leasing its root view: the request may come
+/// from that window's own update (a click in its bar reaches the manager
+/// through the window's subscriber), where updating the view again panics
+/// and, inside an AppKit callback, aborts the app (PAR-032). The raise is
+/// deferred until that update ends. `false`: the window is gone.
+fn raise_window(h: gpui::AnyWindowHandle, cx: &mut App) -> bool {
+    if !cx.windows().iter().any(|w| w.window_id() == h.window_id()) {
+        return false;
+    }
+    cx.defer(move |cx| {
+        let _ = h.update(cx, |_, window, _| window.activate_window());
+    });
+    true
 }
 
 #[cfg(test)]
