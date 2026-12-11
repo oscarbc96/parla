@@ -17,6 +17,7 @@ use themes::{ThemeColors, metrics};
 
 use crate::controls::focus_style;
 use crate::text_input::TextInput;
+use crate::truncate::Ellipsize as _;
 
 /// A bare control frame for a caller to style and wire: a tab stop with the
 /// focus ring and a `debug_selector` equal to its id.
@@ -971,7 +972,16 @@ pub fn nav_item(
                     .color(if selected { accent_text } else { subtle }),
             ),
         )
-        .child(label.into())
+        .child({
+            let selector = format!("{id}-label");
+            // A long translated name shrinks to an ellipsis instead of
+            // running past the fixed-width nav.
+            div()
+                .debug_selector(move || selector)
+                .flex_1()
+                .ellipsize()
+                .child(label.into())
+        })
 }
 
 /// Colours of the miniature window on a theme card, read from the theme the

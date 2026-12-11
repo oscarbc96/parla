@@ -18,6 +18,7 @@ use themes::ActiveTheme;
 
 use crate::controls::ButtonKind;
 use crate::send_later::SendLaterConfig;
+use crate::truncate::Ellipsize as _;
 
 /// Key context of the panel.
 pub const KEY_CONTEXT: &str = "ProfilePanel";
@@ -595,7 +596,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                         div()
                             .id("profile-name")
                             .debug_selector(|| "profile-name".into())
-                            .min_w_0()
+                            .ellipsize()
                             .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                             .text_size(themes::metrics::FONT_SIZE_2XL)
                             .child(m.name.clone()),

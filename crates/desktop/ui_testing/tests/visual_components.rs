@@ -873,6 +873,43 @@ fn menu_test_with(
     }
 }
 
+/// The notification menu in the `en-XA` pseudo-locale: a long label ends in an
+/// ellipsis inside its row. Golden: `notify_menu_open_en_xa`.
+#[test]
+fn notify_menu_open_en_xa() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            let xa: i18n::LanguageIdentifier = i18n::PSEUDO.parse().unwrap();
+            assert!(i18n::gpui::set_pref_with_os(
+                cx,
+                i18n::LocalePref::Code(xa),
+                &[]
+            ));
+        });
+        let s = scenario::by_name("notify_controls").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                menu: Some((
+                    components::MenuKind::Conversation(domain::test_support::cid("C1")),
+                    (700.0, 80.0),
+                )),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(
+            SUITE,
+            "notify_menu_open_en_xa",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 #[test]
 fn pause_menu_open() {
     menu_test(

@@ -16,6 +16,7 @@ use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{RichColors, RichTextCx, render_rich_text};
 use crate::timeline::TimelineSource;
+use crate::truncate::Ellipsize as _;
 
 actions!(workspace, [ClosePanel]);
 
@@ -713,6 +714,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                                 .child(
                                     div()
                                         .debug_selector(|| "thread-title".into())
+                                        .ellipsize()
                                         .child(t!(cx, "thread-title").into_owned()),
                                 )
                                 .when_some(subtitle, |d, line| {

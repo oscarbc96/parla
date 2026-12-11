@@ -124,3 +124,33 @@ fn the_input_row_shows_an_escape_cap(cx: &mut TestAppContext) {
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("picker-esc").is_some());
 }
+
+#[gpui::test]
+fn a_very_long_title_ends_inside_its_row(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let long = "A command whose translated title keeps going and going ".repeat(10);
+    let items = vec![item("app::Quit", &long, Some("cmd-q"))];
+    let (_view, vcx) =
+        cx.add_window_view(|_, cx| CommandPalette::new(CommandDelegate::new(items), cx));
+    vcx.run_until_parked();
+    let row = vcx.debug_bounds("command-row-0").expect("the row is drawn");
+    let title = vcx
+        .debug_bounds("command-title-0")
+        .expect("the title is drawn");
+    assert!(
+        title.right() <= row.right(),
+        "the title ends at {:?}, past its row at {:?}",
+        title.right(),
+        row.right()
+    );
+    // One line: wrapped text would grow taller than the row.
+    assert!(
+        title.size.height <= row.size.height,
+        "the title wraps to {:?} in a row {:?} tall",
+        title.size.height,
+        row.size.height
+    );
+}

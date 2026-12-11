@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::truncate::Ellipsize as _;
 use domain::{ConversationId, FileId, FileKind, FileRef, ImageRef, Member, MessageId, UserId};
 use gpui::{AnyElement, App, SharedString, Window, actions, div, prelude::*};
 use i18n::Localizer;
@@ -505,10 +506,11 @@ impl SwitchDelegate {
 
     /// The label with the query's matches marked (bold on the soft signal ground).
     fn label(&self, it: &SwitchItem, tokens: &themes::ParlaTokens) -> AnyElement {
-        let mut row = div().flex().items_center().min_w_0().overflow_hidden();
         if it.highlights.is_empty() {
-            return row.child(it.label.clone()).into_any_element();
+            return div().ellipsize().child(it.label.clone()).into_any_element();
         }
+        // Highlighted runs are separate children: the row clips at its edge.
+        let mut row = div().flex().items_center().min_w_0().overflow_hidden();
         let label: &str = it.label.as_ref();
         let mut at = 0usize;
         for range in &it.highlights {
@@ -631,7 +633,12 @@ impl PickerDelegate for SwitchDelegate {
             .text_size(FONT_SIZE_MD)
             .when(selected, |d| d.text_color(tokens.accent_soft_text))
             .child(self.leading(it, selected, i, &theme, &colors, &tokens))
-            .child(self.label(it, &tokens));
+            .child(
+                div()
+                    .debug_selector(move || format!("switcher-label-{i}"))
+                    .ellipsize()
+                    .child(self.label(it, &tokens)),
+            );
         let mut side = div()
             .flex_none()
             .text_size(FONT_SIZE_XS)
@@ -658,6 +665,7 @@ impl PickerDelegate for SwitchDelegate {
                 )
             });
         div()
+            .debug_selector(move || format!("switcher-row-{i}"))
             .flex()
             .items_center()
             .justify_between()
