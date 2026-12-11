@@ -43,7 +43,7 @@ fn every_action_in_snapshot_is_documented_on_keymap_page() {
     let entries: Vec<serde_json::Value> = serde_json::from_str(&snapshot).expect("parse snapshot");
     let root = repo_root();
     for locale in ["keymap.mdx", "keymap.es.mdx", "keymap.ca.mdx"] {
-        let page = fs::read_to_string(root.join("site/content/docs").join(locale))
+        let page = fs::read_to_string(root.join("site/content/docs/(desktop)").join(locale))
             .unwrap_or_else(|e| panic!("read {locale}: {e}"));
         for entry in &entries {
             let action = entry["action"].as_str().expect("action");
