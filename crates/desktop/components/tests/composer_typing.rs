@@ -33,7 +33,10 @@ impl ComposerSource for Src {
     fn typed(&mut self, c: ConversationId, thread: Option<MessageTs>, _: &mut gpui::App) {
         self.sent.borrow_mut().push((c, thread));
     }
-    fn typing(&self, _: &ConversationId, thread: Option<&MessageTs>) -> Vec<Option<&Member>> {
+    fn typing(&self, c: &ConversationId, thread: Option<&MessageTs>) -> Vec<Option<&Member>> {
+        if *c != cid("C1") {
+            return Vec::new();
+        }
         let who = if thread.is_some() {
             &self.thread
         } else {
@@ -295,4 +298,66 @@ fn a_repaint_of_the_composer_does_not_replay_the_fade(cx: &mut TestAppContext) {
     vcx.simulate_input("hi");
     vcx.run_until_parked();
     assert_eq!(height(vcx, "composer-typing"), Some(settled));
+}
+
+fn long_names(src: &Entity<Src>, vcx: &mut VisualTestContext) {
+    src.update(vcx, |s, _| {
+        s.members = vec![
+            member("u2", &"Alexandria Montgomery Featherstonehaugh ".repeat(4)),
+            member(
+                "u3",
+                &"Bartholomew Wolfeschlegelsteinhausenberger ".repeat(4),
+            ),
+        ];
+    });
+}
+
+#[gpui::test]
+fn a_wrapped_line_keeps_its_height_and_leaves_without_a_jump(cx: &mut TestAppContext) {
+    let (v, src, _, vcx) = setup_src(cx, &[], &[]);
+    long_names(&src, vcx);
+    let settle = themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1);
+    vcx.simulate_resize(gpui::size(gpui::px(1000.0), gpui::px(600.0)));
+    set_typers(&v, &src, &["u2"], vcx);
+    advance(vcx, settle);
+    let one_line = height(vcx, "composer-typing").expect("drawn");
+    vcx.simulate_resize(gpui::size(gpui::px(260.0), gpui::px(600.0)));
+    set_typers(&v, &src, &["u2", "u3"], vcx);
+    advance(vcx, settle);
+    advance(vcx, settle);
+    let settled = height(vcx, "composer-typing").expect("drawn");
+    assert!(settled > one_line, "{settled:?} wraps past {one_line:?}");
+    vcx.update(|_, cx| components::set_motion(cx, components::Motion::Frozen));
+    v.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert_eq!(height(vcx, "composer-typing"), Some(settled));
+    vcx.update(|_, cx| components::set_motion(cx, components::Motion::Live));
+    v.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    advance(vcx, settle);
+    // The fade-out starts at the height the line settled at.
+    set_typers(&v, &src, &[], vcx);
+    assert_eq!(height(vcx, "composer-typing-leaving"), Some(settled));
+}
+
+#[gpui::test]
+fn switching_conversation_drops_the_line_without_a_fade(cx: &mut TestAppContext) {
+    let (v, _, vcx) = setup(cx, &["u2"], &[]);
+    assert!(vcx.debug_bounds("composer-typing").is_some());
+    v.update(vcx, |c, cx| c.set_conversation(cid("C2"), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
+    assert!(vcx.debug_bounds("composer-typing").is_none());
+    assert!(vcx.debug_bounds("typing-dots").is_none());
+}
+
+#[gpui::test]
+fn opening_a_thread_drops_the_line_without_a_fade(cx: &mut TestAppContext) {
+    let (v, _, vcx) = setup(cx, &["u2"], &[]);
+    v.update(vcx, |c, cx| {
+        c.set_reply_root(Some(mid("C1", "5.000000")), cx)
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
+    assert!(vcx.debug_bounds("typing-dots").is_none());
 }

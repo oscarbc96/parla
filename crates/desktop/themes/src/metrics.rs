@@ -772,6 +772,33 @@ pub const LAYOUT_COACH_WIDTH: Pixels = px(340.0);
 /// Token `layout.coach-height`.
 pub const LAYOUT_COACH_HEIGHT: Pixels = px(200.0);
 
+/// Token `motion.easing.standard`: the control points of a cubic Bezier.
+pub const EASING_STANDARD: [f32; 4] = [0.2, 0.0, 0.0, 1.0];
+
+/// Token `motion.easing.exit`: the control points of a cubic Bezier.
+pub const EASING_EXIT: [f32; 4] = [0.4, 0.0, 1.0, 1.0];
+
+/// The CSS `cubic-bezier(x1, y1, x2, y2)` curve at progress `t` (0 to 1):
+/// pass an easing token, e.g. `with_easing(|t| cubic_bezier(EASING_STANDARD, t))`.
+pub fn cubic_bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let at = |s: f32, a: f32, b: f32| {
+        let u = 1.0 - s;
+        3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
+    };
+    // x grows with s (x1 and x2 are within 0..1): bisect for the s at x = t.
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if at(mid, x1, x2) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    at((lo + hi) / 2.0, y1, y2)
+}
+
 /// Token `motion.duration.fast`.
 pub const DURATION_FAST: Duration = Duration::from_millis(120);
 

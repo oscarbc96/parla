@@ -685,18 +685,21 @@ enum PickerKind {
     Gif,
 }
 
-/// The tallest the "is typing" line grows while it fades in or out: more
-/// than its settled height (a text line and its top padding), so the cap
-/// never clips it (a test checks).
-fn typing_line_max() -> gpui::Pixels {
+/// The height the "is typing" line grows to or fades from before it has
+/// been painted once: one text line and its top padding. Once painted, the
+/// line's own height is used (it wraps in a narrow pane).
+fn typing_line_estimate() -> gpui::Pixels {
     metrics::SPACE_4 + metrics::SPACE_8
 }
 
 /// The "is typing" line as drawn.
 struct TypingShown {
-    text: String,
-    names: Vec<std::ops::Range<usize>>,
+    text: SharedString,
+    names: std::sync::Arc<[std::ops::Range<usize>]>,
     dots: Entity<crate::typing_dots::TypingDots>,
+    /// The height of the line's content as last painted, which the grow-in
+    /// and the fade-out are measured against.
+    height: Rc<std::cell::Cell<Option<Pixels>>>,
     /// The fade-out timer; set while the line is leaving.
     leaving: Option<gpui::Task<()>>,
 }
@@ -1495,12 +1498,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// What the "is typing" line above the draft says, when anyone is typing.
     pub fn typing_text(&self, cx: &App) -> Option<String> {
-        self.typing_line(cx).map(|(t, _)| t)
+        self.typing_line(cx).map(|(t, _)| t.to_string())
     }
 
     /// The "is typing" line and the byte ranges of the names in it (one or
     /// two people are named; three or more are "several people").
-    fn typing_line(&self, cx: &App) -> Option<(String, Vec<std::ops::Range<usize>>)> {
+    fn typing_line(
+        &self,
+        cx: &App,
+    ) -> Option<(SharedString, std::sync::Arc<[std::ops::Range<usize>]>)> {
         let thread = self.thread_ts();
         let l = cx.localizer();
         let names: Vec<String> = {
@@ -1537,7 +1543,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 }
             }
         }
-        Some((text, ranges))
+        Some((text.into(), ranges.into()))
     }
 
     /// The pre-send strip (board PluginPanel): a warning chip with the
@@ -1766,8 +1772,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
         match self.typing_line(cx) {
             Some((text, names)) => match &mut self.typing {
                 Some(shown) => {
-                    shown.text = text;
-                    shown.names = names;
+                    if shown.text != text {
+                        shown.text = text;
+                        shown.names = names;
+                    }
                     shown.leaving = None;
                 }
                 None => {
@@ -1775,6 +1783,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         text,
                         names,
                         dots: cx.new(|_| crate::typing_dots::TypingDots::new()),
+                        height: Rc::default(),
                         leaving: None,
                     });
                 }
@@ -1814,9 +1823,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         } else {
             "composer-typing"
         };
-        let line = div()
-            .id(id)
-            .debug_selector(|| id.into())
+        let measured = shown.height.clone();
+        let content = div()
+            .relative()
             .flex()
             .items_center()
             .gap(metrics::SPACE_4)
@@ -1828,36 +1837,71 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .text_size(metrics::FONT_SIZE_XS)
             .text_color(subtle)
             .child(shown.dots.clone())
+            // `min_w_0`: a long line wraps in a narrow pane instead of
+            // running past it.
             .child(
-                gpui::StyledText::new(shown.text.clone())
-                    .with_highlights(shown.names.iter().cloned().map(|r| (r, name_style))),
+                div().min_w_0().child(
+                    gpui::StyledText::new(shown.text.clone())
+                        .with_highlights(shown.names.iter().cloned().map(|r| (r, name_style))),
+                ),
+            )
+            // The content's own height, past the cap that clips it while it
+            // animates.
+            .child(
+                gpui::canvas(
+                    {
+                        let measured = measured.clone();
+                        move |b, _, _| measured.set(Some(b.size.height))
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
             );
+        let line = div().id(id).debug_selector(|| id.into()).child(content);
         let still = crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion();
         if still {
             return Some(Self::typing_live(line, shown).into_any_element());
         }
+        // The painted height, or one line before the first paint.
+        let full = move || measured.get().unwrap_or_else(typing_line_estimate);
         if leaving {
             // A fading line is not announced again: no role, label or live region.
             return Some(
-                line.overflow_hidden()
-                    .with_animation(
-                        "composer-typing-out",
-                        gpui::Animation::new(metrics::DURATION_FAST),
-                        |el, t| el.opacity(1.0 - t).max_h(typing_line_max() * (1.0 - t)),
-                    )
-                    .into_any_element(),
+                line.with_animation(
+                    "composer-typing-out",
+                    gpui::Animation::new(metrics::DURATION_FAST)
+                        .with_easing(|t| themes::metrics::cubic_bezier(metrics::EASING_EXIT, t)),
+                    move |el, t| {
+                        if t >= 1.0 {
+                            return el;
+                        }
+                        el.overflow_hidden()
+                            .opacity(1.0 - t)
+                            .max_h(full() * (1.0 - t))
+                    },
+                )
+                .into_any_element(),
             );
         }
         Some(
             Self::typing_live(line, shown)
-                .overflow_hidden()
                 .with_animation(
                     "composer-typing-in",
-                    gpui::Animation::new(metrics::DURATION_BASE)
-                        .with_easing(gpui::ease_out_quint()),
-                    |el, t| {
-                        el.opacity(t)
-                            .max_h(typing_line_max() * t)
+                    gpui::Animation::new(metrics::DURATION_BASE).with_easing(|t| {
+                        themes::metrics::cubic_bezier(metrics::EASING_STANDARD, t)
+                    }),
+                    move |el, t| {
+                        // Once settled the line is left alone: it takes the
+                        // height its text needs.
+                        if t >= 1.0 {
+                            return el;
+                        }
+                        el.overflow_hidden()
+                            .opacity(t)
+                            .max_h(full() * t)
                             .relative()
                             .top(metrics::SPACE_2 * (1.0 - t))
                     },
@@ -3022,6 +3066,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Switches reply mode on (`Some(root)`) or off.
     pub fn set_reply_root(&mut self, root: Option<MessageId>, cx: &mut Context<Self>) {
+        if self.reply_root != root {
+            // The line was about the thread that was left.
+            self.typing = None;
+        }
         self.reply_root = root;
         self.broadcast = false;
         cx.notify();
@@ -3125,6 +3173,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 self.detach_external(left, cx);
             }
             self.conversation = c;
+            // The line was about the conversation that was left.
+            self.typing = None;
             // The draft stored for the conversation that was left is the
             // stash (see `draft_text`); it must not surface in the new one.
             self.stash = None;
