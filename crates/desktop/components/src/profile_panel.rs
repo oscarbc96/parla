@@ -507,10 +507,14 @@ impl gpui::RenderOnce for CoverFace {
                 .child(
                     // overflow_hidden clips to a rectangle: the picture takes
                     // the cover's own radius so its corners stay inside it.
-                    // The height is given, not 100%: an image's own aspect
-                    // ratio would otherwise set it.
+                    // Absolute, so both sizes hold: as a block child its
+                    // stretched width and the picture's own aspect ratio
+                    // would set the height instead.
                     gpui::img(image)
                         .debug_selector(|| "profile-cover-image".into())
+                        .absolute()
+                        .top_0()
+                        .left_0()
                         .rounded(themes::metrics::RADIUS_XL)
                         .object_fit(gpui::ObjectFit::Cover)
                         .w_full()
