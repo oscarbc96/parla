@@ -38,7 +38,7 @@ android-sdk = { version = "24.0", os = ["linux", "macos"] }
 "aqua:gradle/gradle" = { version = "9.9.3", os = ["linux", "macos"] }
 # Renovate's config validator (lint:renovate). An npm package installed with
 # Bun (settings below) and run with Bun: its launcher asks for Node.
-"npm:renovate" = "45.19.2"
+"npm:renovate" = "45.23.0"
 
 [settings]
 # `cargo:` tools install only as prebuilt binaries: cargo-binstall may use the
