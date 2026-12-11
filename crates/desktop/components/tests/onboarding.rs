@@ -504,6 +504,23 @@ async fn the_running_sign_in_keeps_the_stepper_and_the_side_panel(cx: &mut TestA
 }
 
 #[gpui::test]
+async fn the_sign_in_header_back_button_hugs_its_label(cx: &mut TestAppContext) {
+    let (view, _, cx) = setup_with(cx, Rc::new(Waiting), false);
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!(step(&view, cx), OnboardingStep::SignIn);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let header = cx.debug_bounds("onboarding-sign-in-header").unwrap();
+    let back = cx.debug_bounds("onboarding-back").unwrap();
+    // A compact button at the leading edge, not a bar across the left half.
+    assert!(
+        back.size.width < header.size.width / 4.0,
+        "back {:?} in header {:?}",
+        back.size,
+        header.size
+    );
+}
+
+#[gpui::test]
 async fn back_from_the_provider_page_returns_to_the_provider(cx: &mut TestAppContext) {
     let (view, _, cx) = setup_with(cx, Rc::new(Waiting), false);
     cx.simulate_keystrokes("enter enter");
