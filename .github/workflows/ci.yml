@@ -76,6 +76,19 @@ jobs:
             bun scripts/changes.ts --base "$BASE_SHA" --github-output
           fi
 
+  # On a push to main that changes a Cargo cache key input, deletes main's old
+  # Cargo entries before test and web-build save the new ones (the old and new
+  # sets together would pass the 10 GB cache quota). Always succeeds, no-op on
+  # a pull request. The `web-build-` prefix covers the call module's entry too.
+  cargo-cache-reset:
+    name: cargo-cache-reset
+    uses: ./.github/workflows/cargo-cache-reset.yml
+    permissions:
+      actions: write
+      contents: read
+    with:
+      prefixes: "v0-rust-rust- v0-rust-web-build-"
+
   # OS-independent checks run once. Clippy runs per OS (in `test`) so
   # platform-specific cfg code is linted too.
   lint:
@@ -162,7 +175,7 @@ jobs:
   # push to main (lean), which only saves caches.
   test:
     name: test-${{ matrix.os }}
-    needs: changes
+    needs: [changes, cargo-cache-reset]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -278,7 +291,7 @@ jobs:
   # assets that pass the server's name rules).
   web-build:
     name: web-build
-    needs: changes
+    needs: [changes, cargo-cache-reset]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45

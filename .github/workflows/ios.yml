@@ -54,8 +54,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Deletes main's old Cargo entries before this job saves the new one on a push
+  # that changes a cache key input. The release workflow's keys
+  # (mobile-ios-release-...) share this prefix but live on tag refs, not
+  # refs/heads/main, so the reset leaves them.
+  cargo-cache-reset:
+    name: cargo-cache-reset
+    uses: ./.github/workflows/cargo-cache-reset.yml
+    permissions:
+      actions: write
+      contents: read
+    with:
+      prefixes: "v0-rust-mobile-ios-"
+
   ios:
     name: ios
+    needs: cargo-cache-reset
     runs-on: xcode-27
     timeout-minutes: 45
     steps:

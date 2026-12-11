@@ -40,8 +40,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Deletes main's old Cargo entries before this job saves the new one on a push
+  # that changes a cache key input (workflow cargo-cache-reset.yml).
+  cargo-cache-reset:
+    name: cargo-cache-reset
+    uses: ./.github/workflows/cargo-cache-reset.yml
+    permissions:
+      actions: write
+      contents: read
+    with:
+      prefixes: "v0-rust-server-"
+
   server:
     name: server
+    needs: cargo-cache-reset
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
