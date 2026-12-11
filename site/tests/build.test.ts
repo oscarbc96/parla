@@ -245,3 +245,79 @@ describe("built site", () => {
     }
   });
 });
+
+describe("mobile menu", () => {
+  /** The menu panel's markup: from its opening tag to the end of the header. */
+  function menu(html: string): string {
+    const start = html.indexOf('id="site-menu"');
+    expect(start).toBeGreaterThan(-1);
+    return html.slice(start, html.indexOf("</header>", start));
+  }
+
+  test("the menu button controls a hidden menu with a Main nav", async () => {
+    const html = await Bun.file("dist/index.html").text();
+    expect(html).toMatch(
+      /<button[^>]*data-menu-toggle[^>]*aria-expanded="false"/,
+    );
+    expect(html).toMatch(/<button[^>]*aria-controls="site-menu"/);
+    expect(html).toMatch(/<button[^>]*aria-label="Open menu"/);
+    expect(html).toMatch(/data-label-close="Close menu"/);
+    expect(html).toMatch(/<div[^>]*id="site-menu"[^>]*hidden/);
+    const panel = menu(html);
+    expect(panel).toContain('<nav aria-label="Main"');
+  });
+
+  test("the menu lists the desktop nav routes in two groups", async () => {
+    const html = await Bun.file("dist/index.html").text();
+    const panel = menu(html);
+    expect(panel).toContain(">Product<");
+    expect(panel).toContain(">More<");
+    for (const href of [
+      "/parla/downloads/",
+      "/parla/docs/",
+      "/parla/changelog/",
+    ]) {
+      expect(panel).toContain(`href="${href}"`);
+    }
+    expect(panel).toContain("Star us on GitHub");
+    // The same language picker and theme switch as the desktop bar.
+    expect(panel).toMatch(/<details[^>]*data-lang-menu/);
+    expect(panel).not.toContain("<select");
+    for (const mode of ["light", "dark", "system"]) {
+      expect(panel).toContain(`data-theme-set="${mode}"`);
+    }
+  });
+
+  test("the current page row carries aria-current", async () => {
+    const html = await Bun.file("dist/downloads/index.html").text();
+    const panel = menu(html);
+    expect(panel).toMatch(
+      /<a[^>]*href="\/parla\/downloads\/"[^>]*aria-current="page"/,
+    );
+    expect(panel).not.toMatch(
+      /<a[^>]*href="\/parla\/docs\/"[^>]*aria-current="page"/,
+    );
+  });
+
+  test("the download button adapts to iPhone and Android", async () => {
+    const html = await Bun.file("dist/index.html").text();
+    const panel = menu(html);
+    expect(panel).toMatch(
+      /data-get-parla[^>]*data-href-ios="\/parla\/docs\/mobile\/ios\/"/,
+    );
+    expect(panel).toMatch(
+      /data-get-parla[^>]*data-href-android="\/parla\/docs\/mobile\/android\/"/,
+    );
+    expect(panel).toContain('data-label-ios="Get Parla for iPhone"');
+    expect(panel).toContain('data-label-android="Get Parla for Android"');
+  });
+
+  test("menu strings are translated", async () => {
+    const es = await Bun.file("dist/es/index.html").text();
+    expect(es).toMatch(/aria-label="Abrir menú"/);
+    expect(menu(es)).toContain(">Producto<");
+    const ca = await Bun.file("dist/ca/index.html").text();
+    expect(ca).toMatch(/aria-label="Obre el menú"/);
+    expect(menu(ca)).toContain(">Producte<");
+  });
+});

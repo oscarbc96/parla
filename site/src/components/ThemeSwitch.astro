@@ -1,0 +1,36 @@
+---
+import Airplay from "@lucide/astro/icons/airplay";
+import Moon from "@lucide/astro/icons/moon";
+import Sun from "@lucide/astro/icons/sun";
+import { getUi } from "@/i18n";
+
+/**
+ * The header's light / dark / system switch (same order and icons as the
+ * Fumadocs one). Used in the bar and in the mobile menu; SiteHeader's script
+ * wires every `data-theme-set` button.
+ */
+interface Props {
+  locale: string;
+  class?: string;
+}
+
+const { locale, class: className } = Astro.props;
+const tr = getUi(locale).translations;
+const modes = [
+  ["light", tr["Light(theme switcher)(aria-label)"] ?? "Light", Sun],
+  ["dark", tr["Dark(theme switcher)(aria-label)"] ?? "Dark", Moon],
+  ["system", tr["System(theme switcher)(aria-label)"] ?? "System", Airplay],
+] as const;
+---
+
+<div
+  class:list={["inline-flex items-center overflow-hidden rounded-full border border-parla-line p-1 *:rounded-full", className]}
+  role="group"
+  aria-label={tr["Toggle Theme(theme switcher)(aria-label)"] ?? "Toggle theme"}
+>
+  {
+    modes.map(([mode, label, Icon]) => (
+      <button type="button" class="size-6.5 p-1.5 text-parla-muted aria-pressed:bg-parla-accent-soft aria-pressed:text-parla-accent-soft-text" data-theme-set={mode} aria-label={label} aria-pressed="false"><Icon fill="currentColor" class="size-full" aria-hidden="true" /></button>
+    ))
+  }
+</div>

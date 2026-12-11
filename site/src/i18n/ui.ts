@@ -6,6 +6,16 @@ export interface Ui {
     changelog: string;
     download: string;
     github: string;
+    /** Mobile menu (under 900 px): the button's labels and the group headings. */
+    openMenu: string;
+    closeMenu: string;
+    product: string;
+    more: string;
+    /** Download button in the bar and the menu; the platform labels replace it on a phone. */
+    getParla: string;
+    getParlaIphone: string;
+    getParlaAndroid: string;
+    starGithub: string;
   };
   footer: {
     license: string;
