@@ -688,6 +688,45 @@ async fn the_picker_shares_the_display_and_the_pill_stops_it(cx: &mut TestAppCon
     assert!(vcx.debug_bounds("share-pill").is_none());
 }
 
+/// PAR-032: Share screen pressed in the call window's own bar reaches the
+/// manager from the window's subscriber, while the window view is leased; the
+/// raise must not lease it again (that panicked inside AppKit and aborted).
+#[gpui::test]
+async fn share_screen_from_the_call_windows_bar_opens_the_picker(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-screen-toggle");
+    assert_eq!(vcx.update(|_, cx| windows(cx)), 1, "the same call window");
+    assert!(
+        vcx.debug_bounds("share-picker").is_some(),
+        "the picker opens in it"
+    );
+    assert!(r.engine.0.video_asks.lock().unwrap().is_empty());
+}
+
+/// PAR-032: a raise asked from inside the call window's own update (its key
+/// dispatch or a subscriber) raises it without leasing its view again.
+#[gpui::test]
+async fn show_window_from_the_call_windows_own_update_raises_it(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let handle = cx
+        .update(|cx| cx.global::<CallManagerHandle>().0.read(cx).video_window())
+        .expect("the call window is open");
+    // The raise runs while the call window's view is being updated.
+    handle
+        .update(cx, |_, _, cx| CallManager::show_window(cx))
+        .expect("the call window updates");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "raised, not duplicated");
+    assert!(cx.update(|cx| window_open(cx)));
+}
+
 fn attendee(id: &str, user: &str, muted: bool) -> Participant {
     Participant {
         attendee_id: id.into(),
