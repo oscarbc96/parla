@@ -705,6 +705,15 @@ fn call_share_picker_window() {
 }
 
 #[test]
+fn call_share_picker_window_short() {
+    run("call_share_picker_window_short", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_share_presenting() {
     run("call_share_presenting", || StageOptions {
         call_window: true,

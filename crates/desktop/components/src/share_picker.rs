@@ -628,17 +628,25 @@ pub fn share_picker(
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
         .shadow_lg()
-        .child(header)
-        .child(tabs)
+        .child(header.flex_none())
+        .child(tabs.flex_none())
+        // The sources and the options scroll together between the fixed tabs
+        // and footer: in a short call window the area keeps room for a row of
+        // cards (the cards come first) instead of shrinking to nothing
+        // (PAR-051).
         .child(
             div()
                 .id("share-sources")
-                .min_h_0()
+                .debug_selector(|| "share-sources".to_string())
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_6)
+                .min_h(metrics::SPACE_12)
                 .overflow_y_scroll()
-                .child(sources),
+                .child(div().flex_none().child(sources))
+                .child(options.flex_none()),
         )
-        .child(options)
-        .child(footer);
+        .child(footer.flex_none());
 
     let dim = on.clone();
     div()

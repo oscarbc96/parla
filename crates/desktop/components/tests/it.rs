@@ -73,6 +73,7 @@ mod search_view;
 mod send_later;
 mod settings_controls;
 mod share_picker;
+mod share_picker_short;
 mod shortcuts_sheet;
 mod sidebar;
 mod sidebar_entry_points;

@@ -394,6 +394,34 @@ mod hardware {
         assert!(content.windows.iter().all(|w| w.pid != own));
     }
 
+    /// PAR-051: the picker's Window tab lists real windows, and sharing one
+    /// sends its frames.
+    #[test]
+    fn window_listed_then_captured() {
+        if !asked() {
+            return;
+        }
+        let content = futures::executor::block_on(shareable_content(false)).expect("content");
+        eprintln!(
+            "{} displays, {} windows",
+            content.displays.len(),
+            content.windows.len()
+        );
+        let window = content
+            .windows
+            .iter()
+            .max_by_key(|w| w.width * w.height)
+            .expect("at least one window to share");
+        assert!(window.id != 0 && !window.app_name.is_empty(), "{window:?}");
+        let (started, frames) = run(
+            VideoInput::screen(ScreenTarget::Window(window.id), true, false),
+            2,
+        );
+        let (w, h) = started.expect("window share started");
+        assert!(w >= 2 && h >= 2 && w % 2 == 0 && h % 2 == 0, "{w}x{h}");
+        assert!(!frames.is_empty(), "window produced no encoded frames");
+    }
+
     #[test]
     fn screen_open_capture_close() {
         if !asked() {
