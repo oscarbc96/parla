@@ -103,3 +103,83 @@ describe("prune-caches workflow", () => {
     expect(src).not.toMatch(/--all|cache.*delete.*--succeed-on-no-caches/);
   });
 });
+
+describe("cargo cache reset", () => {
+  const wfDir = join(root, ".github/workflows");
+  const reset = Bun.YAML.parse(readFileSync(join(wfDir, "cargo-cache-reset.yml"), "utf8")) as any;
+  const resetStep = reset.jobs.reset.steps[0];
+  const workflows = readdirSync(wfDir)
+    .filter((f) => f.endsWith(".yml"))
+    .map((f) => ({ file: f, wf: Bun.YAML.parse(readFileSync(join(wfDir, f), "utf8")) as any }));
+
+  // A job that saves a root Cargo entry on main: the setup step runs Rust, the
+  // key is set, and neither the save nor both caches are switched off.
+  function savers() {
+    const out: { file: string; job: string; key: string; needs: string[]; wf: any }[] = [];
+    for (const { file, wf } of workflows) {
+      const on = wf.on ?? {};
+      const branches = on.push?.branches;
+      if (!Array.isArray(branches) || !branches.includes("main")) continue;
+      for (const [job, def] of Object.entries<any>(wf.jobs ?? {})) {
+        for (const step of def.steps ?? []) {
+          if (!String(step.uses ?? "").includes("./.github/actions/setup")) continue;
+          const w = step.with ?? {};
+          const rust = w.rust === "true" || /\brust\b/.test(String(w.tools ?? ""));
+          const cached = String(w["rust-cache"]) !== "false" || String(w["rust-cache-server"]) === "true";
+          if (!rust || !w["rust-cache-key"] || !cached || String(w["rust-cache-save"]) === "false") continue;
+          out.push({ file, job, key: String(w["rust-cache-key"]), needs: [def.needs ?? []].flat(), wf });
+        }
+      }
+    }
+    return out;
+  }
+
+  test("the derivation finds the known savers", () => {
+    const names = savers().map((s) => `${s.file}:${s.job}`);
+    for (const n of ["ci.yml:test", "ci.yml:web-build", "server.yml:server", "android.yml:android", "ios.yml:ios"]) {
+      expect(names).toContain(n);
+    }
+    // visual-baselines is label-only and release-build never pushes a branch: no save on a push to main.
+    expect(names.filter((n) => n.startsWith("visual-baselines.yml"))).toEqual([]);
+  });
+
+  test("every job that saves a Cargo entry on main needs a reset job with its prefix", () => {
+    for (const s of savers()) {
+      const resets = s.needs
+        .map((n) => s.wf.jobs[n])
+        .filter((j) => j && String(j.uses ?? "") === "./.github/workflows/cargo-cache-reset.yml");
+      expect(resets.length, `${s.file}:${s.job} needs a cargo-cache-reset job`).toBeGreaterThan(0);
+      const staticKey = "v0-rust-" + s.key.split("${{")[0];
+      const prefixes = resets.flatMap((j) => String(j.with.prefixes).split(/\s+/));
+      expect(
+        prefixes.some((p) => p.startsWith(staticKey)),
+        `${s.file}:${s.job} prefix for ${staticKey}`,
+      ).toBe(true);
+      for (const j of resets) expect(j.permissions).toEqual({ actions: "write", contents: "read" });
+    }
+  });
+
+  test("the reset workflow runs no repo code and only on a push to main", () => {
+    expect(reset.permissions).toEqual({});
+    expect(reset.jobs.reset.permissions).toEqual({ actions: "write", contents: "read" });
+    expect(Object.keys(reset.jobs)).toEqual(["reset"]);
+    expect(reset.jobs.reset.steps.length).toBe(1);
+    expect(JSON.stringify(reset.jobs.reset.steps)).not.toContain("actions/checkout");
+    expect(resetStep.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+    expect(resetStep.run).not.toContain("${{");
+    expect(resetStep.run).toContain("--ref refs/heads/main");
+  });
+
+  test("the pattern covers every cache key input", () => {
+    const m = /^\s*pattern='(.*)'$/m.exec(resetStep.run);
+    expect(m).not.toBeNull();
+    const matches = (path: string) => Bun.spawnSync(["grep", "-Eq", m![1], "-"], { stdin: new TextEncoder().encode(path + "\n") }).exitCode === 0;
+    for (const yes of [
+      "Cargo.toml", "Cargo.lock", "apps/server/Cargo.lock", "crates/core/domain/Cargo.toml", "mise.toml",
+      "rust-toolchain.toml", "rust-toolchain", ".cargo/config.toml", ".github/actions/setup/action.yml",
+    ]) expect(matches(yes), yes).toBe(true);
+    for (const no of ["README.md", "crates/core/domain/src/lib.rs", "site/mise.toml", ".github/workflows/ci.yml", "my-Cargo.lock"]) {
+      expect(matches(no), no).toBe(false);
+    }
+  });
+});

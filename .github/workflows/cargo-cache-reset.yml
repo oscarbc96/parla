@@ -1,0 +1,73 @@
+# Deletes main's old Cargo cache entries BEFORE the jobs that save the new ones
+# run. Every Cargo cache key ends in a hash of Cargo.lock, Cargo.toml, the
+# toolchain pin and the CARGO_* environment, so any change to those re-keys
+# every entry (about 8.7 GB together). The new entries were saved while the old
+# ones still existed (prune-caches.yml only runs after a whole workflow ends),
+# the repo went over the 10 GB Actions cache quota, and GitHub evicted the
+# least recently used entries: the mobile and release ones. Called by the
+# workflows whose jobs save a Cargo entry on main (scripts/prune-caches.test.ts
+# checks every one calls it), as a `needs` of those jobs, with the key prefixes
+# that workflow saves. On a push to main whose diff touches a cache-key input it
+# deletes the entries of main under those prefixes; a pull request, a tag or a
+# push that changes no input deletes nothing. `--ref refs/heads/main` leaves
+# tag entries alone (the release keys share a prefix with the mobile ones).
+# The job always succeeds, so a caller's dependents are never skipped. No
+# checkout and no repo code: only `gh`, with `actions: write`.
+name: Cargo cache reset
+
+on:
+  workflow_call:
+    inputs:
+      prefixes:
+        description: Space-separated cache key prefixes whose main entries are deleted when a cache-key input changed.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  reset:
+    name: reset
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Delete the old main entries when a cache key input changed
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # An API error must not skip the builds that need this job; the
+        # end-of-workflow prune still cleans up.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          PREFIXES: ${{ inputs.prefixes }}
+        run: |
+          set -eu
+          pattern='(^|/)Cargo\.(toml|lock)$|(^|/)rust-toolchain(\.toml)?$|^mise\.toml$|^\.cargo/config\.toml$|^\.github/actions/setup/action\.yml$'
+          changed=0
+          case "$BEFORE" in
+            *[!0]*) ;;
+            *) changed=1 ;;
+          esac
+          if [ "$changed" = 0 ]; then
+            files="$(gh api "repos/$GH_REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename')"
+            if grep -Eq "$pattern" <<<"$files"; then
+              changed=1
+            fi
+          fi
+          if [ "$changed" = 0 ]; then
+            echo "No Cargo cache key input changed: keeping the cache entries"
+            exit 0
+          fi
+          for p in $PREFIXES; do
+            gh cache list --ref refs/heads/main --key "$p" --limit 100 --json id,key,sizeInBytes \
+              --jq '.[] | "\(.id) \(.key) \(.sizeInBytes / 1048576 | floor)"' |
+              while read -r id key mb; do
+                echo "delete $key ($mb MB)"
+                gh cache delete "$id"
+              done
+          done
