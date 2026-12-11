@@ -1,5 +1,7 @@
 //! The per-workspace Scheduled view: provider-side and local schedules,
-//! grouped by day (the Scheduled and InlineEditors boards).
+//! grouped by day (the Scheduled and InlineEditors boards). It fills the
+//! centre column like a page: a full-width header over a scrolling content
+//! column of at most `LAYOUT_COLLECTION_COLUMN`.
 
 use crate::controls::{
     ButtonKind, button as ui_button, button_frame, focus_style, no_focus_on_click, on_activate,
@@ -1131,13 +1133,16 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
         let (total, failed_count) = self.counts(cx);
         let this = cx.entity();
         let l = i18n::gpui::localizer(cx);
+        // The column of days; the full-width scroll area around it keeps the
+        // wheel working anywhere in the page.
         let mut body = div()
-            .id("scheduled-list")
+            .id("scheduled-column")
             .flex()
             .flex_col()
             .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
+            .w_full()
+            .max_w(themes::metrics::LAYOUT_COLLECTION_COLUMN)
+            .mx_auto()
             .px(SPACE_6)
             .pb(SPACE_6);
         if total == 0 {
@@ -1432,9 +1437,25 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                         .border_b_1()
                         .border_color(tokens.border_subtle)
                         .bg(colors.surface_background)
-                        .child(seg),
+                        .child(
+                            div()
+                                .flex()
+                                .w_full()
+                                .max_w(themes::metrics::LAYOUT_COLLECTION_COLUMN)
+                                .mx_auto()
+                                .child(seg),
+                        ),
                 )
             })
-            .child(body)
+            .child(
+                div()
+                    .id("scheduled-list")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
     }
 }

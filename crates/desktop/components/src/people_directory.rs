@@ -1,8 +1,9 @@
-//! The People directory (board DirectMessages, "People" panel): every member
+//! The People directory (board DirectMessages, "People" view, full size in the
+//! centre column): every member
 //! of the workspace's member index as a card with avatar, name, title,
 //! presence and local time, searchable by name or title and filtered by time
 //! zone and bots. A card's Message opens (or starts) the direct message; the
-//! name opens the profile panel.
+//! name opens the profile in the right panel next to the directory.
 //!
 //! Built for 10k members: the index (sorted, lower-cased search keys, one
 //! time zone per distinct zone) is built once and then patched one member at
@@ -28,8 +29,8 @@ use jiff::tz::TimeZone;
 use themes::ActiveTheme;
 use themes::metrics::{
     FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_SEMIBOLD,
-    ICON_SIZE_BASE, LAYOUT_AVATAR_CARD, LAYOUT_HEADER, RADIUS_LG, SPACE_1, SPACE_3, SPACE_4,
-    SPACE_5, SPACE_6,
+    ICON_SIZE_BASE, LAYOUT_AVATAR_CARD, LAYOUT_COLLECTION_COLUMN, LAYOUT_HEADER, RADIUS_LG,
+    SPACE_1, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
 };
 
 use crate::controls::ButtonKind;
@@ -685,7 +686,12 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
         let mut on_screen = Vec::with_capacity(range.len() * CARDS_PER_ROW);
         let mut out = Vec::with_capacity(range.len());
         for r in range {
-            let mut row = div().flex().w_full().gap(SPACE_4).pb(SPACE_4);
+            let mut row = div()
+                .flex()
+                .w_full()
+                .max_w(LAYOUT_COLLECTION_COLUMN)
+                .gap(SPACE_4)
+                .pb(SPACE_4);
             for n in r * CARDS_PER_ROW..((r + 1) * CARDS_PER_ROW).min(rows.len()) {
                 let e = index.entry(rows[n] as usize);
                 on_screen.push(e.id.clone());
@@ -798,7 +804,16 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
             for _ in filled..CARDS_PER_ROW {
                 row = row.child(div().flex_1().min_w_0());
             }
-            out.push(row.into_any_element());
+            // The cards sit in a centred column; the list itself spans the
+            // page so the wheel scrolls anywhere.
+            out.push(
+                div()
+                    .flex()
+                    .w_full()
+                    .justify_center()
+                    .child(row)
+                    .into_any_element(),
+            );
         }
         self.watch(on_screen, cx);
         out
@@ -978,34 +993,53 @@ impl<S: PeopleSource + 'static> Render for PeopleDirectory<S> {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .gap(SPACE_4)
                     .px(SPACE_6)
                     .py(SPACE_5)
                     .child(
-                        crate::controls::field_frame(focused, &colors, tokens.border_control)
-                            .id("people-search")
-                            .debug_selector(|| "people-search".to_string())
+                        div()
+                            .flex()
+                            .flex_col()
                             .gap(SPACE_4)
+                            .w_full()
+                            .max_w(LAYOUT_COLLECTION_COLUMN)
+                            .mx_auto()
                             .child(
-                                Icon::new(IconName::Search)
-                                    .size(ICON_SIZE_BASE)
-                                    .color(tokens.text_subtle),
+                                crate::controls::field_frame(
+                                    focused,
+                                    &colors,
+                                    tokens.border_control,
+                                )
+                                .id("people-search")
+                                .debug_selector(|| "people-search".to_string())
+                                .gap(SPACE_4)
+                                .child(
+                                    Icon::new(IconName::Search)
+                                        .size(ICON_SIZE_BASE)
+                                        .color(tokens.text_subtle),
+                                )
+                                .child(div().flex_1().min_w_0().child(self.input.clone())),
                             )
-                            .child(div().flex_1().min_w_0().child(self.input.clone())),
-                    )
-                    .child(chips),
+                            .child(chips),
+                    ),
             )
             .child(body)
             .when(partial, |d| {
                 d.child(
                     div()
                         .debug_selector(|| "people-partial".to_string())
+                        .flex()
                         .flex_none()
                         .px(SPACE_6)
                         .py(SPACE_4)
                         .text_size(FONT_SIZE_XS)
                         .text_color(tokens.text_subtle)
-                        .child(self.labels.partial.clone()),
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(LAYOUT_COLLECTION_COLUMN)
+                                .mx_auto()
+                                .child(self.labels.partial.clone()),
+                        ),
                 )
             })
     }

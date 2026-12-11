@@ -1,4 +1,6 @@
-//! The per-workspace Reminders view: upcoming, recurring and completed.
+//! The per-workspace Reminders view: upcoming, recurring and completed. It
+//! fills the centre column like a page: a full-width header over a scrolling
+//! content column of at most `LAYOUT_COLLECTION_COLUMN`.
 
 use crate::controls::{
     ButtonKind, button as ui_button, check_box, field_frame, focus_style, on_activate,
@@ -1236,13 +1238,16 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
         let open_count = groups
             .as_ref()
             .map(|g| g.upcoming.len() + g.recurring.len());
+        // The column of sections; the full-width scroll area around it keeps
+        // the wheel working anywhere in the page.
         let mut body = div()
-            .id("reminders-list")
+            .id("reminders-column")
             .flex()
             .flex_col()
             .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
+            .w_full()
+            .max_w(themes::metrics::LAYOUT_COLLECTION_COLUMN)
+            .mx_auto()
             .px(SPACE_6)
             .pb(SPACE_6);
         // Section caption: small caps, with the count; `tone` colours it.
@@ -1793,22 +1798,40 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                         },
                     )),
             )
-            .when(local, |d| {
-                d.child(
-                    div()
-                        .id("reminders-local-note")
-                        .mx(SPACE_6)
-                        .mt(SPACE_5)
-                        .px(SPACE_5)
-                        .py(SPACE_4)
-                        .rounded(themes::metrics::RADIUS_MD)
-                        .bg(colors.panel_background)
-                        .text_xs()
-                        .text_color(colors.text_muted)
-                        .child(t!(cx, "reminders-local-note").into_owned()),
-                )
-            })
-            .child(div().pt(SPACE_6).child(add).child(hint))
-            .child(body)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w_full()
+                    .max_w(themes::metrics::LAYOUT_COLLECTION_COLUMN)
+                    .mx_auto()
+                    .when(local, |d| {
+                        d.child(
+                            div()
+                                .id("reminders-local-note")
+                                .mx(SPACE_6)
+                                .mt(SPACE_5)
+                                .px(SPACE_5)
+                                .py(SPACE_4)
+                                .rounded(themes::metrics::RADIUS_MD)
+                                .bg(colors.panel_background)
+                                .text_xs()
+                                .text_color(colors.text_muted)
+                                .child(t!(cx, "reminders-local-note").into_owned()),
+                        )
+                    })
+                    .child(div().pt(SPACE_6).child(add).child(hint)),
+            )
+            .child(
+                div()
+                    .id("reminders-list")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
     }
 }

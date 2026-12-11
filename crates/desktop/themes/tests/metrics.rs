@@ -377,6 +377,7 @@ fn layout_matches_tokens() {
             ("window-ask-min-height", LAYOUT_WINDOW_ASK_MIN_HEIGHT),
             ("ask-history", LAYOUT_ASK_HISTORY),
             ("ask-column", LAYOUT_ASK_COLUMN),
+            ("collection-column", LAYOUT_COLLECTION_COLUMN),
             ("window-settings-width", LAYOUT_WINDOW_SETTINGS_WIDTH),
             ("window-settings-height", LAYOUT_WINDOW_SETTINGS_HEIGHT),
             (

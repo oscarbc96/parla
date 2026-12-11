@@ -207,13 +207,25 @@ async fn thread_panel_replaces_other_right_panels(cx: &mut TestAppContext) {
     let (view, _p, cx) = window(cx, all_caps());
     open_general(&view, cx);
     view.update_in(cx, |v, w, cx| v.open_scheduled(w, cx));
-    view.read_with(cx, |v, _| assert!(v.scheduled_view().is_some()));
+    view.read_with(cx, |v, _| {
+        assert!(v.scheduled_view().is_some());
+        assert!(!v.right_panel_open(), "Scheduled fills the centre");
+    });
     view.update_in(cx, |v, w, cx| {
         v.open_thread_panel(mid("1700000100.000000"), w, cx)
     });
     view.read_with(cx, |v, _| {
         assert!(v.thread_panel().is_some());
-        assert!(v.scheduled_view().is_none(), "one right panel at a time");
+        assert!(v.scheduled_view().is_some(), "the thread opens beside it");
+    });
+    // Opening Scheduled again closes the thread: a centre view owns the window.
+    view.update_in(cx, |v, w, cx| v.open_scheduled(w, cx));
+    view.read_with(cx, |v, _| {
+        assert!(v.thread_panel().is_none());
+        assert!(!v.right_panel_open());
+    });
+    view.update_in(cx, |v, w, cx| {
+        v.open_thread_panel(mid("1700000100.000000"), w, cx)
     });
     view.update_in(cx, |v, w, cx| v.open_search(w, cx));
     view.read_with(cx, |v, _| {

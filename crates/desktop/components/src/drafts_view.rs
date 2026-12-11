@@ -1,6 +1,7 @@
 //! The per-workspace Drafts view: every saved conversation and thread draft,
 //! newest first. A row opens its conversation (or thread) with the draft in
-//! the composer; the trash button deletes it.
+//! the composer; the trash button deletes it. It fills the centre column like
+//! a page: a full-width header over a scrolling content column.
 
 use domain::DraftKey;
 use gpui::{
@@ -10,8 +11,8 @@ use gpui::{
 use themes::ActiveTheme;
 use themes::metrics::{
     FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
-    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_LG, LAYOUT_AVATAR_SM, LAYOUT_HEADER,
-    RADIUS_FULL, SPACE_1, SPACE_4, SPACE_5, SPACE_6,
+    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_LG, LAYOUT_AVATAR_SM, LAYOUT_COLLECTION_COLUMN,
+    LAYOUT_HEADER, RADIUS_FULL, SPACE_1, SPACE_4, SPACE_5, SPACE_6,
 };
 
 use crate::icon::{Icon, IconName};
@@ -151,13 +152,15 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
             self.rows_focus.push(cx.focus_handle().tab_stop(true));
         }
         let delete_label = t!(cx, "drafts-delete").into_owned();
+        // The column of rows; the full-width scroll area around it keeps the
+        // wheel working anywhere in the page.
         let mut list = div()
-            .id("drafts-list")
             .flex()
             .flex_col()
             .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
+            .w_full()
+            .max_w(LAYOUT_COLLECTION_COLUMN)
+            .mx_auto();
         if rows.is_empty() {
             list = list.child(
                 crate::controls::empty_state(
@@ -335,6 +338,15 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                         )
                     }),
             )
-            .child(list)
+            .child(
+                div()
+                    .id("drafts-list")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(list),
+            )
     }
 }
