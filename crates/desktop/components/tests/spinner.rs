@@ -116,6 +116,18 @@ fn reduced_motion_draws_a_static_glyph(cx: &mut TestAppContext) {
     assert_eq!(renders.get(), drawn, "no animation frames");
 }
 
+#[gpui::test]
+fn frozen_motion_draws_a_static_glyph(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    let (_h, renders, vcx) = host(cx, true);
+    past_delay(vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_some());
+    let drawn = renders.get();
+    vcx.executor().advance_clock(Duration::from_secs(2));
+    vcx.run_until_parked();
+    assert_eq!(renders.get(), drawn, "no animation frames");
+}
+
 #[test]
 fn it_is_a_progress_indicator_with_one_fixed_label() {
     let spinner = Spinner::new("spin", "Loading", metrics::ICON_SIZE_SM);

@@ -100,16 +100,21 @@ impl RenderOnce for Spinner {
         if !shown {
             return root.into_any_element();
         }
-        let glyph = Icon::new(IconName::Loader)
-            .size(size)
-            .color(color)
-            .with_animation(
+        let icon = Icon::new(IconName::Loader).size(size).color(color);
+        // Parla's motion setting (the OS's reduce motion, or a frozen
+        // harness) draws a still glyph and schedules no frames.
+        let glyph = if crate::motion(cx) == crate::Motion::Frozen || cx.reduce_motion() {
+            icon.into_any_element()
+        } else {
+            icon.with_animation(
                 (self.id, "spinner-turn"),
                 Animation::new(metrics::DURATION_SPINNER_TURN)
                     .repeat()
                     .with_steps(STEPS),
                 |icon, turn| icon.rotate(Radians(turn * std::f32::consts::TAU)),
-            );
+            )
+            .into_any_element()
+        };
         root.role(Self::ROLE)
             .aria_label(self.label)
             .child(div().debug_selector(|| "spinner-glyph".into()).child(glyph))
