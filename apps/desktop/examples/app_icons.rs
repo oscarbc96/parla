@@ -155,8 +155,12 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (svg_path, out_dir) in VARIANTS {
         let svg = std::fs::read(root.join(svg_path)).expect("read the logo svg");
-        let tree = resvg::usvg::Tree::from_data(&svg, &resvg::usvg::Options::default())
-            .expect("parse the logo svg");
+        let tree = resvg::usvg::Tree::from_data(
+            &svg,
+            &resvg::usvg::Options::default(),
+            &resvg::usvg::Resolvers::default(),
+        )
+        .expect("parse the logo svg");
         let out_dir = root.join(out_dir);
         std::fs::create_dir_all(&out_dir).expect("create the icon directory");
         for px in SIZES {

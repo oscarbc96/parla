@@ -15,8 +15,12 @@ fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons/tray");
     for name in ["tray", "tray-dot"] {
         let svg = std::fs::read(dir.join(format!("{name}.svg"))).expect("read svg");
-        let tree = resvg::usvg::Tree::from_data(&svg, &resvg::usvg::Options::default())
-            .expect("parse svg");
+        let tree = resvg::usvg::Tree::from_data(
+            &svg,
+            &resvg::usvg::Options::default(),
+            &resvg::usvg::Resolvers::default(),
+        )
+        .expect("parse svg");
         let mut pixmap = resvg::tiny_skia::Pixmap::new(CANVAS, CANVAS).expect("pixmap");
         let scale = GLYPH / tree.size().width();
         let pad = (CANVAS as f32 - GLYPH) / 2.0;
