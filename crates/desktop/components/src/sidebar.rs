@@ -977,7 +977,11 @@ fn quick_link_tone(
             })
             .when(!outlined, |d| d.bg(tokens.sidebar_active))
     } else {
+        // High contrast reserves the outline so selecting does not shift.
         d.text_color(tokens.sidebar_text)
+            .when(outlined, |d| {
+                d.border_2().border_color(gpui::transparent_black())
+            })
             .hover(|h| h.bg(tokens.sidebar_hover))
     }
 }
