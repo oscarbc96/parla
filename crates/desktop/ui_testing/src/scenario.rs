@@ -4166,6 +4166,43 @@ fn video_upload() -> Scenario {
     general("video_upload", vec![m])
 }
 
+/// A voice clip (audio) at its poster: one compact row, no picture area.
+fn audio_clip() -> Scenario {
+    let mut m = from("C1", &at(T0, 1), "u3", "Voice note about the release.");
+    let mut f = file(
+        "F9",
+        "voice-note.m4a",
+        "audio/mp4",
+        412_000,
+        FileKind::Audio,
+    );
+    f.video = Some(domain::VideoInfo {
+        mp4: Some(domain::RemoteUrl(Arc::from(
+            "https://files.example/voice.m4a",
+        ))),
+        duration_ms: Some(42_000),
+        ..Default::default()
+    });
+    m.files = Arc::from([f]);
+    general("audio_clip", vec![m])
+}
+
+/// The same voice clip open and paused: seek bar and controls under its name.
+fn audio_clip_open() -> Scenario {
+    let mut s = audio_clip();
+    s.name = "audio_clip_open";
+    s.clip = Some(StagedClip {
+        file: "F9",
+        position_ms: 14_000,
+        speed_steps: 0,
+        speed_menu: false,
+        volume: 0.6,
+        captions: None,
+        focus_seek: false,
+    });
+    s
+}
+
 /// The same clip with its speed menu open (0.75x to 2x, 1.5x checked).
 fn clip_speed_menu() -> Scenario {
     let mut s = clip_controls();
@@ -5101,6 +5138,8 @@ pub fn all() -> Vec<Scenario> {
         code_file_card(),
         clip_controls(),
         clip_speed_menu(),
+        audio_clip(),
+        audio_clip_open(),
         video_upload(),
         composer_snippet_offer(),
         composer_snippet_languages(),

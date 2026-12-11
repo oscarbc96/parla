@@ -636,6 +636,8 @@ plain_tests!(
     code_file_card,
     clip_controls,
     clip_speed_menu,
+    audio_clip,
+    audio_clip_open,
     video_upload,
     files,
     files_tab,

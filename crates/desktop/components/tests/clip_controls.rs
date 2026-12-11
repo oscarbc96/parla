@@ -590,6 +590,52 @@ fn an_audio_clip_has_no_viewer_or_full_screen(cx: &mut TestAppContext) {
     assert!(s.vcx.debug_bounds("clip-fullscreen").is_none());
 }
 
+fn audio_file() -> FileRef {
+    let mut f = clip_file();
+    f.kind = FileKind::Audio;
+    f.mime = Arc::from("audio/mp4");
+    f.name = Arc::from("voice.m4a");
+    f
+}
+
+fn card_height(s: &mut Setup<'_>) -> gpui::Pixels {
+    s.vcx
+        .debug_bounds("file-card-V1")
+        .expect("card drawn")
+        .size
+        .height
+}
+
+#[gpui::test]
+fn an_audio_clip_is_a_compact_row_before_opening(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, Answer::Captions, false, audio_file());
+    assert!(s.vcx.debug_bounds("clip-poster-play").is_some());
+    assert!(
+        card_height(&mut s) < themes::metrics::LAYOUT_CLIP_HEIGHT / 3.0,
+        "an audio poster has no picture area: {:?}",
+        card_height(&mut s)
+    );
+}
+
+#[gpui::test]
+fn an_open_audio_clip_is_a_compact_player(cx: &mut TestAppContext) {
+    let mut s = setup_with(cx, Answer::Captions, true, audio_file());
+    assert!(s.vcx.debug_bounds("clip-seek").is_some());
+    assert!(
+        card_height(&mut s) < themes::metrics::LAYOUT_CLIP_HEIGHT / 2.0,
+        "an open audio clip has no picture area: {:?}",
+        card_height(&mut s)
+    );
+}
+
+#[gpui::test]
+fn a_video_clip_keeps_the_full_player_height(cx: &mut TestAppContext) {
+    let mut s = setup(cx, Answer::Captions, false);
+    assert_eq!(card_height(&mut s), themes::metrics::LAYOUT_CLIP_HEIGHT);
+    let mut s = setup(cx, Answer::Captions, true);
+    assert_eq!(card_height(&mut s), themes::metrics::LAYOUT_CLIP_HEIGHT);
+}
+
 #[gpui::test]
 fn open_in_viewer_hands_the_clip_over_at_its_position(cx: &mut TestAppContext) {
     let s = setup(cx, Answer::Captions, true);

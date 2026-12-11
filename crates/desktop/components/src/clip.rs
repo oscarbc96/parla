@@ -1078,6 +1078,28 @@ fn player_sized(
         .text_color(tokens.viewer_text)
 }
 
+/// The compact player of an audio clip: the same ground, border and radius
+/// as [`player`] with no picture area; its height comes from its content.
+/// Nothing clips, so the speed menu can open above the row.
+fn audio_player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui::Div> {
+    let tokens = themes::parla_tokens(theme);
+    div()
+        .id(id)
+        .debug_selector(|| "clip-audio".into())
+        .relative()
+        .flex()
+        .flex_none()
+        .w(metrics::LAYOUT_CLIP_WIDTH)
+        .max_w_full()
+        .rounded(metrics::RADIUS_LG)
+        .border_1()
+        .border_color(theme.colors().border)
+        .bg(tokens.viewer_bg)
+        .text_xs()
+        .text_color(tokens.viewer_text)
+        .my_1()
+}
+
 /// A picture centred on the player ground.
 fn stage(picture: Option<AnyElement>) -> gpui::Div {
     div()
@@ -1126,11 +1148,15 @@ pub fn render_clip(
         name,
         duration_ms,
         captions,
+        audio,
         ..
     } = card
     else {
         return shell(theme, id);
     };
+    if *audio {
+        return render_audio_clip(name, *duration_ms, state, theme, l, id);
+    }
     let picture = poster.as_ref().map(|t| {
         MediaImage::new(t.clone(), name.clone())
             .max_size(
@@ -1221,6 +1247,76 @@ pub fn render_clip(
                 )
                 .child(t!(l, "clip-captions-chip").into_owned())
         }))
+}
+
+/// An audio clip that has no open decoder: one compact row with the round
+/// play button, the name and, under it, the duration or the state (downloading,
+/// opening, or why it opens in the browser). No picture, no floating chips.
+fn render_audio_clip(
+    name: &str,
+    duration_ms: Option<u64>,
+    state: &ClipState,
+    theme: &Theme,
+    l: &Localizer,
+    id: impl Into<gpui::ElementId>,
+) -> Stateful<gpui::Div> {
+    let tokens = themes::parla_tokens(theme);
+    let label = control_label(state, l);
+    let fallback = matches!(state, ClipState::Fallback(_));
+    let button = div()
+        .debug_selector(|| "clip-poster-play".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(metrics::SPACE_10)
+        .rounded_full()
+        .bg(tokens.signal)
+        .child(
+            crate::icon::Icon::new(if fallback {
+                IconName::External
+            } else {
+                IconName::Play
+            })
+            .size(metrics::ICON_SIZE_LG)
+            .color(tokens.viewer_bg),
+        );
+    let detail = match state {
+        ClipState::Poster => duration_ms.map(|d| {
+            div()
+                .debug_selector(|| "clip-duration".into())
+                .text_color(tokens.viewer_muted)
+                .child(format_time(d))
+        }),
+        ClipState::Fallback(why) => Some(
+            div()
+                .text_color(tokens.viewer_muted)
+                .child(format!("{label}: {}", failure_text(why, l))),
+        ),
+        _ => Some(div().text_color(tokens.viewer_muted).child(label.clone())),
+    };
+    audio_player(theme, id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .cursor_pointer()
+        .items_center()
+        .gap(metrics::SPACE_4)
+        .p(metrics::SPACE_4)
+        .child(button)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .child(name.to_string()),
+                )
+                .children(detail.map(|d| d.truncate())),
+        )
 }
 
 /// Draws an open clip (playing or paused) with its controls over the bottom
@@ -1339,6 +1435,9 @@ pub fn render_open_clip_sized(
     let ctl = &*ctl;
     let labels = &ctl.labels.as_ref()?.1;
     let tokens = themes::parla_tokens(theme);
+    if ctl.place == Place::Plain {
+        return Some(audio_open(ctl, labels, &on, seek_focus, theme, id));
+    }
     let (max_w, max_h) = (size.width.as_f32(), size.height.as_f32());
     let picture: Option<AnyElement> = match ctl.last_frame() {
         #[cfg(target_os = "macos")]
@@ -1383,8 +1482,52 @@ pub fn render_open_clip_sized(
             .child(stage(picture))
             .children(caption)
             .children(error)
-            .child(controls(ctl, labels, &on, seek_focus, theme)),
+            .child(controls(ctl, labels, &on, seek_focus, theme, true)),
     )
+}
+
+/// An open audio clip: the seek bar and control row in normal flow, a caption
+/// line only while captions are on.
+fn audio_open(
+    ctl: &ClipController,
+    labels: &ClipLabels,
+    on: &OnClipControl,
+    seek_focus: &FocusHandle,
+    theme: &Theme,
+    id: impl Into<gpui::ElementId>,
+) -> Stateful<gpui::Div> {
+    let tokens = themes::parla_tokens(theme);
+    let caption = ctl.captions_on().then(|| {
+        div()
+            .debug_selector(|| "clip-caption".into())
+            .px(metrics::SPACE_4)
+            .py(metrics::SPACE_2)
+            .rounded(metrics::RADIUS_SM)
+            .bg(tokens.viewer_nav_bg)
+            .text_size(metrics::FONT_SIZE_SM)
+            .text_center()
+            .children(ctl.caption().cloned())
+    });
+    let error = ctl.captions_error().then(|| {
+        div()
+            .debug_selector(|| "clip-captions-error".into())
+            .text_color(tokens.viewer_muted)
+            .child(labels.captions_error.clone())
+    });
+    audio_player(theme, id)
+        .aria_label(ctl.name.clone())
+        .flex_col()
+        .gap(metrics::SPACE_1)
+        .p(metrics::SPACE_4)
+        .child(
+            div()
+                .truncate()
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .child(ctl.name.clone()),
+        )
+        .children(caption)
+        .children(error)
+        .child(controls(ctl, labels, on, seek_focus, theme, false))
 }
 
 /// The caption showing now, white on a dark box over the picture, above the
@@ -1422,6 +1565,7 @@ fn controls(
     on: &OnClipControl,
     seek_focus: &FocusHandle,
     theme: &Theme,
+    overlay: bool,
 ) -> gpui::Div {
     let tokens = themes::parla_tokens(theme);
     let fraction = match ctl.duration_ms {
@@ -1526,22 +1670,24 @@ fn controls(
             ))
         });
     div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom_0()
         .flex()
         .flex_col()
         .gap(metrics::SPACE_1)
-        .pt(metrics::SPACE_6)
-        .px(metrics::SPACE_4)
-        .pb(metrics::SPACE_4)
         .text_color(tokens.viewer_text)
-        .bg(gpui::linear_gradient(
-            180.0,
-            gpui::linear_color_stop(tokens.viewer_nav_bg.opacity(0.0), 0.0),
-            gpui::linear_color_stop(tokens.viewer_nav_bg, 1.0),
-        ))
+        .when(overlay, |d| {
+            d.absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .pt(metrics::SPACE_6)
+                .px(metrics::SPACE_4)
+                .pb(metrics::SPACE_4)
+                .bg(gpui::linear_gradient(
+                    180.0,
+                    gpui::linear_color_stop(tokens.viewer_nav_bg.opacity(0.0), 0.0),
+                    gpui::linear_color_stop(tokens.viewer_nav_bg, 1.0),
+                ))
+        })
         .child(seek)
         .child(row)
 }
