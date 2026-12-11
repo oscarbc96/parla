@@ -53,6 +53,7 @@ fn tree() -> Arc<ViewTree> {
                 }),
             },
         ],
+        header: None,
     })
 }
 
