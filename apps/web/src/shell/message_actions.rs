@@ -1,7 +1,6 @@
 //! What the timeline asks of the window for one's own messages: the delete
-//! confirmation over the window and the editor in the row.
+//! confirmation over the window and the edit, which goes to the composer.
 
-use components::inline_editor::{InlineEditEvent, InlineEditor};
 use components::{ConfirmDialog, ConfirmEvent, TimelineSource as _};
 use domain::MessageId;
 use gpui::Focusable as _;
@@ -28,8 +27,14 @@ impl Shell {
 
     fn answer(&mut self, ev: &TimelineEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            TimelineEvent::EditRequested { id, text } => {
-                self.start_edit(id.clone(), text, window, cx)
+            // The message goes into the composer, which marks it in the timeline.
+            TimelineEvent::EditRequested { .. } => {
+                let Some(composer) = self.pane.as_ref().map(|p| p.composer.clone()) else {
+                    return;
+                };
+                composer.update(cx, |c, cx| c.handle_timeline_event(ev, cx));
+                let h = composer.read(cx).focus_handle(cx);
+                window.focus(&h, cx);
             }
             TimelineEvent::DeleteRequested { id, text } => {
                 self.open_delete(id.clone(), text.clone(), window, cx)
@@ -123,56 +128,5 @@ impl Shell {
             let h = t.read(cx).focus_handle(cx);
             window.focus(&h, cx);
         }
-    }
-
-    /// Opens the editor in the row of `id`; Enter saves, Escape leaves it.
-    pub(super) fn start_edit(
-        &mut self,
-        id: MessageId,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((timeline, composer)) = self
-            .pane
-            .as_ref()
-            .map(|p| (p.timeline.clone(), p.composer.clone()))
-        else {
-            return;
-        };
-        let session = self.session.clone();
-        let composed = session.read(cx).decode(text);
-        let editor = cx.new(|cx| InlineEditor::new(id, &composed, cx));
-        // The timeline owns the editor: the subscription holds the views
-        // weakly, or the two would keep each other alive.
-        let (t, composer, session) = (
-            timeline.downgrade(),
-            composer.downgrade(),
-            session.downgrade(),
-        );
-        cx.subscribe_in(
-            &editor,
-            window,
-            move |_, _, ev: &InlineEditEvent, window, cx| {
-                if let InlineEditEvent::Save { id, body } = ev {
-                    session
-                        .update(cx, |s, cx| {
-                            let text = s.encode(body);
-                            s.edit(id.clone(), text, cx)
-                        })
-                        .ok();
-                }
-                if matches!(ev, InlineEditEvent::Save { .. } | InlineEditEvent::Cancel) {
-                    t.update(cx, |t, cx| t.set_inline_editor(None, cx)).ok();
-                    if let Ok(h) = composer.read_with(cx, |c, cx| c.focus_handle(cx)) {
-                        window.focus(&h, cx);
-                    }
-                }
-            },
-        )
-        .detach();
-        timeline.update(cx, |t, cx| t.set_inline_editor(Some(editor.clone()), cx));
-        let h = editor.read(cx).focus_handle(cx);
-        window.focus(&h, cx);
     }
 }

@@ -218,7 +218,12 @@ fn editing_keeps_mention_and_link_spans(cx: &mut TestAppContext) {
     // Sending the edit hands the surviving link span on.
     vcx.dispatch_action(Send);
     let got = ev.borrow().clone();
-    let [ComposerEvent::SubmitEdit { id: got_id, body }] = got.as_slice() else {
+    let [
+        ComposerEvent::EditingChanged(Some(_)),
+        ComposerEvent::EditingChanged(None),
+        ComposerEvent::SubmitEdit { id: got_id, body },
+    ] = got.as_slice()
+    else {
         panic!("one SubmitEdit, got {got:?}");
     };
     assert_eq!(got_id, &id);
@@ -245,7 +250,13 @@ fn an_unchanged_edit_sends_no_update(cx: &mut TestAppContext) {
     };
     begin(vcx);
     vcx.dispatch_action(Send);
-    assert_eq!(*ev.borrow(), [ComposerEvent::Cancel], "nothing to update");
+    assert!(
+        !ev.borrow()
+            .iter()
+            .any(|e| matches!(e, ComposerEvent::SubmitEdit { .. })),
+        "nothing to update"
+    );
+    assert_eq!(ev.borrow().last(), Some(&ComposerEvent::Cancel));
     assert!(v.read_with(vcx, |c, _| c.editing().is_none()));
     ev.borrow_mut().clear();
     // A real change still goes out.
@@ -253,8 +264,8 @@ fn an_unchanged_edit_sends_no_update(cx: &mut TestAppContext) {
     vcx.simulate_input("!");
     vcx.dispatch_action(Send);
     assert!(matches!(
-        ev.borrow().as_slice(),
-        [ComposerEvent::SubmitEdit { .. }]
+        ev.borrow().last(),
+        Some(ComposerEvent::SubmitEdit { .. })
     ));
 }
 

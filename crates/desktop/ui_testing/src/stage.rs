@@ -623,13 +623,11 @@ impl Stage {
                 ));
             }
             composer.update(cx, |c, cx| match (d.editing, last) {
-                // The main pane edits in the row (the chat pane's inline
-                // editor); the composer stays as it was.
+                // The composer edits the message, and the pane marks its row
+                // in the timeline (as the chat pane does on EditingChanged).
                 (true, Some(id)) => {
-                    let text = domain::ComposedText::plain(&d.text);
-                    let editor =
-                        cx.new(|cx| components::inline_editor::InlineEditor::new(id, &text, cx));
-                    timeline.update(cx, |t, cx| t.set_inline_editor(Some(editor), cx));
+                    c.begin_edit(id.clone(), d.text.clone(), cx);
+                    timeline.update(cx, |t, cx| t.set_editing(Some(id), cx));
                 }
                 _ if d.typed => c
                     .input()

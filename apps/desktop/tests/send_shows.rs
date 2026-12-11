@@ -161,11 +161,11 @@ async fn start_editable(
     (view, p, cx)
 }
 
-/// Up on an empty composer opens the user's last message for editing in its
-/// row (the board's inline editor, marked "Editing"); Enter saves the new
-/// text, and Escape leaves the message as it was.
+/// Up on an empty composer loads the user's last message into the composer
+/// (the strip says "Editing message") and marks its row in the timeline;
+/// Enter saves the new text, and Escape leaves the message as it was.
 #[gpui::test]
-async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
+async fn up_edits_the_last_message_in_the_composer(cx: &mut TestAppContext) {
     let (view, p, cx) = start_editable(cx).await;
     let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
     let timeline = view.read_with(cx, |v, _| v.timeline().cloned().expect("timeline"));
@@ -175,33 +175,25 @@ async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
     });
     cx.simulate_keystrokes("up");
     frames(cx);
-    let editor = timeline
-        .read_with(cx, |t, _| t.inline_editor().cloned())
-        .expect("the editor opens in the row");
-    assert!(cx.debug_bounds("inline-editor").is_some());
-    assert!(cx.debug_bounds("message-editing-chip").is_some());
-    assert_eq!(
-        editor.read_with(cx, |e, cx| e.text(cx).to_string()),
-        "hello there"
-    );
     assert!(
-        composer.read_with(cx, |c, _| c.editing().is_none()),
-        "not in the composer"
+        composer.read_with(cx, |c, _| c.editing().is_some()),
+        "the composer edits"
     );
-    // An "e" is typed, not taken as the timeline's Edit key, and Enter
-    // saves rather than opening the message's actions.
-    cx.simulate_input(" edited again");
-    assert_eq!(
-        editor.read_with(cx, |e, cx| e.text(cx).to_string()),
-        "hello there edited again",
-        "typing goes to the editor"
-    );
-    cx.simulate_keystrokes("enter");
-    frames(cx);
     assert!(
         timeline.read_with(cx, |t, _| t.inline_editor().is_none()),
-        "closed"
+        "not in the row"
     );
+    assert!(cx.debug_bounds("composer-edit-strip").is_some());
+    assert!(cx.debug_bounds("message-editing-chip").is_some());
+    assert_eq!(
+        composer.read_with(cx, |c, cx| c.composed(cx).text.to_string()),
+        "hello there"
+    );
+    cx.simulate_input(" edited again");
+    cx.simulate_keystrokes("enter");
+    frames(cx);
+    assert!(composer.read_with(cx, |c, _| c.editing().is_none()));
+    assert!(cx.debug_bounds("message-editing-chip").is_none());
     let edits: Vec<String> = p
         .calls()
         .into_iter()
@@ -217,17 +209,13 @@ async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
     );
 
     // Escape leaves it alone.
-    cx.update(|window, cx| {
-        let h = composer.read(cx).focus_handle(cx);
-        window.focus(&h, cx);
-    });
     cx.simulate_keystrokes("up");
     frames(cx);
-    assert!(timeline.read_with(cx, |t, _| t.inline_editor().is_some()));
+    assert!(composer.read_with(cx, |c, _| c.editing().is_some()));
     cx.simulate_input(" not kept");
     cx.simulate_keystrokes("escape");
     frames(cx);
-    assert!(timeline.read_with(cx, |t, _| t.inline_editor().is_none()));
+    assert!(composer.read_with(cx, |c, _| c.editing().is_none()));
     let edits = p
         .calls()
         .into_iter()

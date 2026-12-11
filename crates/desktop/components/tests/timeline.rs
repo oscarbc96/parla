@@ -1702,3 +1702,18 @@ fn moving_the_selection_does_not_remeasure_rows(cx: &mut TestAppContext) {
     let after = view.read_with(vcx, |t, _| t.remeasured_rows());
     assert!(after - before <= 2, "{} rows remeasured", after - before);
 }
+
+#[gpui::test]
+fn set_editing_marks_the_row_without_selecting_it(cx: &mut TestAppContext) {
+    let mut mine = m("2000000.000001", "u1");
+    mine.text = Arc::from("mine");
+    let (_src, view, vcx) = setup(cx, vec![mine.clone()], false, all_caps());
+    assert!(vcx.debug_bounds("message-editing-chip").is_none());
+    view.update(vcx, |v, cx| v.set_editing(Some(mine.id.clone()), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-editing-chip").is_some());
+    assert_eq!(view.read_with(vcx, |v, _| v.selected().cloned()), None);
+    view.update(vcx, |v, cx| v.set_editing(None, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-editing-chip").is_none());
+}

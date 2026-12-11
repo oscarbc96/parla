@@ -897,6 +897,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         cx.notify();
     }
 
+    /// Marks the message the composer is editing (`None` clears it): its row
+    /// shows the "Editing" chip and scrolls into view, without being
+    /// selected. Replaces any inline editor.
+    pub fn set_editing(&mut self, id: Option<MessageId>, cx: &mut Context<Self>) {
+        self.inline = None;
+        self.editing = id;
+        self.remeasure_all();
+        if let Some(ix) = self
+            .editing
+            .as_ref()
+            .and_then(|id| self.ids.iter().position(|i| i == id))
+        {
+            self.list.scroll_to_reveal_item(ix);
+        }
+        cx.notify();
+    }
+
     /// The open inline editor, if a message is being edited in place.
     pub fn inline_editor(&self) -> Option<&Entity<crate::inline_editor::InlineEditor>> {
         self.inline.as_ref().map(|(e, _)| e)

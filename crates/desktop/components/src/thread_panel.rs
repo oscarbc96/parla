@@ -70,6 +70,8 @@ pub struct ThreadPanel<S: ThreadSource + ComposerSource + TimelineSource + 'stat
     sig: u64,
     reveal: Option<MessageId>,
     last_revealed: Option<MessageId>,
+    /// The reply the composer is editing: its row is marked.
+    editing: Option<MessageId>,
     composer: Entity<Composer<S>>,
     focus: FocusHandle,
     /// The header bell's focus.
@@ -145,19 +147,35 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 cx.notify();
             }
         }));
-        subs.push(cx.subscribe(&composer, |this, _, ev: &ComposerEvent, cx| {
-            if let ComposerEvent::SubmitReply {
-                root,
-                body,
-                broadcast,
-            } = ev.clone()
-            {
-                this.session.update(cx, |s, cx| {
-                    let text = ComposerSource::encode(s, &body);
-                    s.reply(root, text, broadcast, cx)
-                });
-            }
-        }));
+        subs.push(cx.subscribe(
+            &composer,
+            |this, _, ev: &ComposerEvent, cx| match ev.clone() {
+                ComposerEvent::SubmitReply {
+                    root,
+                    body,
+                    broadcast,
+                } => {
+                    this.session.update(cx, |s, cx| {
+                        let text = ComposerSource::encode(s, &body);
+                        s.reply(root, text, broadcast, cx)
+                    });
+                }
+                ComposerEvent::SubmitEdit { id, body } => {
+                    this.session.update(cx, |s, cx| {
+                        let text = ComposerSource::encode(s, &body);
+                        TimelineSource::edit(s, id, text, cx)
+                    });
+                }
+                // The reply being edited is marked and brought into view.
+                ComposerEvent::EditingChanged(id) => {
+                    this.editing = id;
+                    this.list.remeasure();
+                    this.scroll_to_editing(cx);
+                    cx.notify();
+                }
+                _ => {}
+            },
+        ));
         let mut this = Self {
             session,
             root,
@@ -169,6 +187,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             sig: 0,
             reveal: None,
             last_revealed: None,
+            editing: None,
             composer,
             focus: cx.focus_handle(),
             follow_focus: cx.focus_handle().tab_stop(true),
@@ -327,6 +346,17 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             self.reveal = None;
             self.last_revealed = Some(id);
             self.list.scroll_to_reveal_item(ix);
+        }
+    }
+
+    /// Scrolls the reply being edited into view (no selection, no highlight).
+    fn scroll_to_editing(&self, cx: &App) {
+        let (Some(id), Some(t)) = (&self.editing, self.session.read(cx).thread(&self.root)) else {
+            return;
+        };
+        let offset = usize::from(t.root.is_some());
+        if let Some(i) = t.replies.messages().iter().position(|m| m.id == *id) {
+            self.list.scroll_to_reveal_item(i + offset);
         }
     }
 
@@ -505,7 +535,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             },
             grouped,
             selected: false,
-            editing: false,
+            editing: self.editing.as_ref() == Some(&m.id),
             ground: theme.colors().editor_background,
             density: self.density,
             show_avatar: self.show_avatars,

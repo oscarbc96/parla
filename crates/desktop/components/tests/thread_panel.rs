@@ -29,6 +29,8 @@ struct Src {
     reply_retries: Vec<MessageId>,
     follow: Option<bool>,
     follows: Vec<(MessageId, bool)>,
+    me: Option<UserId>,
+    edits: Vec<(MessageId, String)>,
 }
 
 impl TimelineSource for Src {
@@ -48,7 +50,9 @@ impl TimelineSource for Src {
         &self.caps
     }
     fn load_older(&mut self, _: ConversationId, _: &mut App) {}
-    fn edit(&mut self, _: MessageId, _: String, _: &mut App) {}
+    fn edit(&mut self, id: MessageId, text: String, _: &mut App) {
+        self.edits.push((id, text));
+    }
     fn delete(&mut self, _: MessageId, _: &mut App) {}
     fn react(&mut self, _: MessageId, _: EmojiRef, _: bool, _: &mut App) {}
     fn custom_emoji(&self) -> Vec<CustomEmoji> {
@@ -70,7 +74,10 @@ impl ComposerSource for Src {
         self.state.windows.get(c)
     }
     fn self_user(&self) -> Option<&UserId> {
-        None
+        self.me.as_ref()
+    }
+    fn last_own_reply(&self, root: &MessageId) -> Option<(MessageId, String)> {
+        components::composer::last_own_reply(self.state.threads.get(root)?, self.me.as_ref())
     }
     fn capabilities(&self) -> &Capabilities {
         &self.caps
@@ -185,6 +192,8 @@ fn new_src_full(caps: Capabilities, failed_reply: bool, notice_reply: bool) -> S
         reply_retries: vec![],
         follow: None,
         follows: vec![],
+        me: None,
+        edits: vec![],
     }
 }
 
@@ -704,4 +713,36 @@ fn thread_rows_follow_a_settings_reload(cx: &mut TestAppContext) {
         "Menlo"
     );
     assert_eq!(view.read_with(vcx, |p, _| p.clock()), Clock::H12);
+}
+
+#[gpui::test]
+fn up_in_the_thread_composer_edits_the_last_own_reply(cx: &mut TestAppContext) {
+    let (src, view, vcx) = panel(cx);
+    src.update(vcx, |s, _| {
+        s.me = Some(uid("u3"));
+        s.caps.edit = true;
+    });
+    let composer = view.read_with(vcx, |p, _| p.composer().clone());
+    vcx.focus(&composer);
+    vcx.dispatch_action(components::EditLast);
+    vcx.run_until_parked();
+    assert_eq!(
+        composer.read_with(vcx, |c, _| c.editing().cloned()),
+        Some(mid("C1", "1200.000001"))
+    );
+    assert_eq!(
+        composer.read_with(vcx, |c, cx| c.composed(cx).text.to_string()),
+        "second reply"
+    );
+    // The reply row is marked while it is edited.
+    assert!(vcx.debug_bounds("message-editing-chip").is_some());
+    composer.update(vcx, |c, cx| c.set_text("second reply!".into(), cx));
+    vcx.dispatch_action(components::Send);
+    vcx.run_until_parked();
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.edits.clone()),
+        vec![(mid("C1", "1200.000001"), "second reply!".to_string())]
+    );
+    assert!(src.read_with(vcx, |s, _| s.replies.is_empty()));
+    assert!(vcx.debug_bounds("message-editing-chip").is_none());
 }

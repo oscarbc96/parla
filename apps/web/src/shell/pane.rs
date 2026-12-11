@@ -36,8 +36,7 @@ impl Shell {
         // The dialog and the editor belong to the pane that is leaving.
         self.close_delete(false, window, cx);
         if let Some(old) = &self.pane {
-            old.timeline
-                .update(cx, |t, cx| t.set_inline_editor(None, cx));
+            old.timeline.update(cx, |t, cx| t.set_editing(None, cx));
         }
         // What was typed stays with the conversation that is being left. A
         // blank composer that never showed the saved draft (it had not
@@ -82,8 +81,6 @@ impl Shell {
         }
         let composer = cx.new(|cx| {
             let mut c = Composer::new(session.clone(), c.clone(), cx);
-            // Edits happen in the timeline row.
-            c.set_inline_edits(true);
             // The browser app has no filesystem to stage files in, whatever
             // features the build was unified with: files are staged as bytes
             // in memory through the session's own chooser (see `attach`).
@@ -104,7 +101,7 @@ impl Shell {
         subs.push(cx.subscribe_in(
             &composer,
             window,
-            move |this, composer, ev: &ComposerEvent, window, cx| match ev {
+            move |_, composer, ev: &ComposerEvent, _, cx| match ev {
                 ComposerEvent::Submit { body } => {
                     let c = composer.read(cx).conversation().clone();
                     s.update(cx, |s, cx| {
@@ -113,9 +110,15 @@ impl Shell {
                     });
                     followed.update(cx, |t, cx| t.follow_latest(cx));
                 }
-                // Up on an empty composer edits the last message in place.
-                ComposerEvent::EditRequested { id, text } => {
-                    this.start_edit(id.clone(), text, window, cx)
+                ComposerEvent::SubmitEdit { id, body } => {
+                    s.update(cx, |s, cx| {
+                        let text = s.encode(body);
+                        s.edit(id.clone(), text, cx)
+                    });
+                }
+                // The message being edited is marked and scrolled into view.
+                ComposerEvent::EditingChanged(id) => {
+                    followed.update(cx, |t, cx| t.set_editing(id.clone(), cx));
                 }
                 _ => {}
             },

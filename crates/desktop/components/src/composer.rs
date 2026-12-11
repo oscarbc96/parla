@@ -351,6 +351,11 @@ pub trait ComposerSource {
     fn read_only(&self) -> bool {
         false
     }
+    /// The user's last delivered reply in the thread under `root` (its id and
+    /// markup), for Up in the thread composer. See [`last_own_reply`].
+    fn last_own_reply(&self, _root: &MessageId) -> Option<(MessageId, String)> {
+        None
+    }
     /// A composer let go of an editor session still open for the draft (`c`,
     /// `thread`). The returned token goes back with the session's result: the
     /// host keeps one session per draft, the newest.
@@ -641,13 +646,10 @@ pub enum ComposerEvent {
         post_at: i64,
     },
     Cancel,
-    /// Up on an empty composer asks to edit the user's last message; sent
-    /// instead of entering edit mode when the host edits inline
-    /// ([`Composer::set_inline_edits`]).
-    EditRequested {
-        id: MessageId,
-        text: String,
-    },
+    /// The composer entered edit mode on a message (`Some`) or left it
+    /// (`None`: saved, cancelled or the conversation changed). The host marks
+    /// the message in its timeline.
+    EditingChanged(Option<MessageId>),
 }
 
 /// The composer's pickers whose buttons toggle them.
@@ -662,8 +664,9 @@ pub struct Composer<S: ComposerSource + 'static> {
     conversation: ConversationId,
     input: Entity<TextInput>,
     editing: Option<MessageId>,
-    /// The host edits messages inline in the timeline: Up asks it to.
-    inline_edits: bool,
+    /// The draft that was in the input when the edit began; it comes back
+    /// when the edit ends, and it is what a host stores meanwhile.
+    stash: Option<ComposedText>,
     /// Set in reply mode: the thread root replies go to.
     reply_root: Option<MessageId>,
     /// The composer sits on `bg.app` (the main pane) rather than on the panel
@@ -869,7 +872,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             conversation,
             input,
             editing: None,
-            inline_edits: false,
+            stash: None,
             reply_root: None,
             app_ground: true,
             placeholder: None,
@@ -1527,6 +1530,63 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .children(fix)
                 .child(anyway)
                 .child(edit)
+                .into_any_element(),
+        )
+    }
+
+    /// The strip above the input while a sent message is edited: "Editing
+    /// message" and Cancel (the same as Escape).
+    fn render_edit_strip(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        self.editing.as_ref()?;
+        let theme = cx.theme();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(theme);
+        let line = t!(cx, "composer-edit-banner").into_owned();
+        let cancel = crate::controls::on_activate(
+            crate::controls::button_small(
+                "composer-edit-cancel",
+                t!(cx, "composer-editing-cancel").into_owned(),
+                crate::controls::ButtonKind::Secondary,
+                &colors,
+            )
+            .debug_selector(|| "composer-edit-cancel".into())
+            .flex_none(),
+            cx,
+            |this, _, cx| {
+                this.cancel_edit(cx);
+                this.refocus = true;
+            },
+        );
+        Some(
+            div()
+                .id("composer-edit-strip")
+                .debug_selector(|| "composer-edit-strip".into())
+                .role(gpui::Role::Status)
+                .aria_label(line.clone())
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .mx_2()
+                .mt_1()
+                .px(metrics::SPACE_4)
+                .py(metrics::SPACE_2)
+                .rounded(metrics::RADIUS_MD)
+                .bg(colors.accent_soft)
+                .child(
+                    crate::icon::Icon::new(crate::icon::IconName::Pencil)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(tokens.accent_soft_text),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(tokens.accent_soft_text)
+                        .child(line),
+                )
+                .child(cancel)
                 .into_any_element(),
         )
     }
@@ -2279,6 +2339,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// latest save when the editor changed it (the composer itself still shows
     /// the text from before the edit). Read-only: the session stays.
     pub fn draft_text(&self, cx: &App) -> ComposedText {
+        // The input shows the edited message: the draft is what it displaced.
+        if self.editing.is_some() {
+            return self
+                .stash
+                .clone()
+                .unwrap_or_else(|| ComposedText::plain(""));
+        }
         if let Some(ext) = &self.external
             && let Some(saved) = ext.saved()
             && saved != *ext.shown
@@ -2578,6 +2645,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 self.detach_external(left, cx);
             }
             self.conversation = c;
+            // The draft stored for the conversation that was left is the
+            // stash (see `draft_text`); it must not surface in the new one.
+            self.stash = None;
             self.reset(cx);
             // Menus and notices belong to the conversation that was left.
             self.link = None;
@@ -2977,17 +3047,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Enters edit mode on `id` with its current `text`.
     pub fn begin_edit(&mut self, id: MessageId, text: String, cx: &mut Context<Self>) {
+        // The draft waits while the edit is open; moving from one edit to
+        // another keeps the draft that was there first.
+        if self.editing.is_none() {
+            let draft = self.composed(cx);
+            self.stash = (!draft.text.trim().is_empty()).then_some(draft);
+        }
         let composed = self.session.read(cx).decode(&text);
         self.set_composed(&composed, cx);
         self.edit_original = trimmed_body(&composed);
-        self.editing = Some(id);
+        self.editing = Some(id.clone());
+        cx.emit(ComposerEvent::EditingChanged(Some(id)));
         cx.notify();
-    }
-
-    /// Edits happen inline in the host's timeline: Up on an empty composer
-    /// emits [`ComposerEvent::EditRequested`] instead of entering edit mode.
-    pub fn set_inline_edits(&mut self, on: bool) {
-        self.inline_edits = on;
     }
 
     /// Wires a timeline's `EditRequested` into edit mode (subscribe from the host view).
@@ -3026,8 +3097,21 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.presend = None;
         self.late = None;
         self.input.update(cx, |i, cx| i.set_text("", cx));
-        self.editing = None;
         self.edit_original = None;
+        // Leaving an edit gives the draft it displaced back.
+        if self.editing.take().is_some() {
+            if let Some(draft) = self.stash.take() {
+                self.set_composed(&draft, cx);
+            }
+            cx.emit(ComposerEvent::EditingChanged(None));
+        }
+    }
+
+    /// Leaves edit mode without saving (Esc, the strip's Cancel).
+    fn cancel_edit(&mut self, cx: &mut Context<Self>) {
+        self.reset(cx);
+        cx.emit(ComposerEvent::Cancel);
+        cx.notify();
     }
 
     fn key_context(send_key: settings::SendKey, id: gpui::EntityId) -> gpui::KeyContext {
@@ -3218,9 +3302,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         };
         // An edit that changes nothing leaves the message alone: no update, so no token is rewritten.
         if self.editing.is_some() && self.edit_original.as_ref() == Some(&body) {
-            self.reset(cx);
-            cx.emit(ComposerEvent::Cancel);
-            cx.notify();
+            self.cancel_edit(cx);
             return;
         }
         // Plugins check the draft first; it goes out when they find nothing.
@@ -3232,7 +3314,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     /// Sends `body`: the edit, the reply or the message the composer is in.
     fn emit_body(&mut self, body: ComposedText, cx: &mut Context<Self>) {
-        let ev = match (self.editing.take(), self.reply_root.clone()) {
+        let ev = match (self.editing.clone(), self.reply_root.clone()) {
             (Some(id), _) => ComposerEvent::SubmitEdit { id, body },
             (None, Some(root)) => ComposerEvent::SubmitReply {
                 root,
@@ -3633,7 +3715,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.step_popup(-1, cx);
             return;
         }
-        if !self.text(cx).is_empty() || self.editing.is_some() || self.reply_root.is_some() {
+        if !self.text(cx).is_empty() || self.editing.is_some() {
             // Up is the caret key whenever there is nothing to edit.
             self.input.update(cx, |i, cx| i.move_up(cx));
             return;
@@ -3643,18 +3725,23 @@ impl<S: ComposerSource + 'static> Composer<S> {
             return;
         }
         let me = s.self_user();
-        let last = s.window(&self.conversation).and_then(|w| {
-            w.messages().iter().rev().find(|m| {
-                m.author.is_some() && m.author.as_ref() == me && m.state == DeliveryState::Delivered
-            })
-        });
-        if let Some(m) = last {
-            let (id, text) = (m.id.clone(), m.text.to_string());
-            if self.inline_edits {
-                cx.emit(ComposerEvent::EditRequested { id, text });
-            } else {
-                self.begin_edit(id, text, cx);
-            }
+        // In a thread the last own reply, otherwise the last own message.
+        let found = match &self.reply_root {
+            Some(root) => s.last_own_reply(root),
+            None => s.window(&self.conversation).and_then(|w| {
+                w.messages()
+                    .iter()
+                    .rev()
+                    .find(|m| {
+                        m.author.is_some()
+                            && m.author.as_ref() == me
+                            && m.state == DeliveryState::Delivered
+                    })
+                    .map(|m| (m.id.clone(), m.text.to_string()))
+            }),
+        };
+        if let Some((id, text)) = found {
+            self.begin_edit(id, text, cx);
         }
     }
 
@@ -3677,13 +3764,31 @@ impl<S: ComposerSource + 'static> Composer<S> {
             return;
         }
         if self.editing.is_some() {
-            self.reset(cx);
-            cx.emit(ComposerEvent::Cancel);
-            cx.notify();
+            self.cancel_edit(cx);
         } else {
             cx.propagate();
         }
     }
+}
+
+/// The last delivered reply of `me` in `thread` (not the root): its id and
+/// markup. Sessions answer [`ComposerSource::last_own_reply`] with it.
+pub fn last_own_reply(
+    thread: &domain::ThreadWindow,
+    me: Option<&UserId>,
+) -> Option<(MessageId, String)> {
+    let me = me?;
+    thread
+        .replies
+        .messages()
+        .iter()
+        .rev()
+        .find(|m| {
+            m.author.as_ref() == Some(me)
+                && m.state == DeliveryState::Delivered
+                && thread.root.as_ref().is_none_or(|r| r.id != m.id)
+        })
+        .map(|m| (m.id.clone(), m.text.to_string()))
 }
 
 /// `t` without leading and trailing whitespace (spans shifted), `None` when nothing is left.
@@ -5504,6 +5609,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let typing = self.render_typing(cx);
         let presend = self.render_presend(cx);
         let external_banner = self.render_external(cx);
+        let edit_strip = self.render_edit_strip(cx);
         let external_text = self.external.as_ref().map(|e| e.shown.clone());
         let slash_menu = self.slash.as_ref().map(|m| self.render_slash_menu(m, cx));
         use crate::icon::IconName;
@@ -5646,6 +5752,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                 }),
                         )
                     })
+                    .children(edit_strip)
                     .children(external_banner)
                     .children(snippet_offer)
                     .children(staged_row)
@@ -5916,9 +6023,17 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         )
                                         .debug_selector(|| "composer-send".into())
                                         .role(gpui::Role::Button)
-                                        .aria_label(t!(cx, "composer-send").into_owned())
-                                        .tooltip(crate::reactions::tooltip_lazy(|cx| {
+                                        .aria_label(if editing {
+                                            t!(cx, "composer-save").into_owned()
+                                        } else {
                                             t!(cx, "composer-send").into_owned()
+                                        })
+                                        .tooltip(crate::reactions::tooltip_lazy(move |cx| {
+                                            if editing {
+                                                t!(cx, "composer-save").into_owned()
+                                            } else {
+                                                t!(cx, "composer-send").into_owned()
+                                            }
                                         }))
                                         .rounded(themes::metrics::SPACE_0)
                                         .border_color(gpui::transparent_black())
@@ -5926,9 +6041,13 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         .py_0()
                                         .px(themes::metrics::SPACE_5)
                                         .child(
-                                            crate::icon::Icon::new(IconName::Send)
-                                                .size(themes::metrics::ICON_SIZE_BASE)
-                                                .color(colors.text_on_accent),
+                                            crate::icon::Icon::new(if editing {
+                                                IconName::Check
+                                            } else {
+                                                IconName::Send
+                                            })
+                                            .size(themes::metrics::ICON_SIZE_BASE)
+                                            .color(colors.text_on_accent),
                                         ),
                                         cx,
                                         |this, w, cx| {

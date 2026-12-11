@@ -259,10 +259,14 @@ fn up_in_empty_edits_last_own(cx: &mut TestAppContext) {
     vcx.dispatch_action(Send);
     assert_eq!(
         *ev.borrow(),
-        [ComposerEvent::SubmitEdit {
-            id: mid("C1", "1200.000001"),
-            body: ComposedText::plain("newest own!")
-        }]
+        [
+            ComposerEvent::EditingChanged(Some(mid("C1", "1200.000001"))),
+            ComposerEvent::EditingChanged(None),
+            ComposerEvent::SubmitEdit {
+                id: mid("C1", "1200.000001"),
+                body: ComposedText::plain("newest own!")
+            }
+        ]
     );
     assert_eq!(text(&v, vcx), "");
     assert!(v.read_with(vcx, |c, _| c.editing().is_none()));
@@ -286,7 +290,14 @@ fn escape_cancels_edit(cx: &mut TestAppContext) {
     let (v, ev, vcx) = setup(cx, edit_caps());
     vcx.dispatch_action(EditLast);
     vcx.dispatch_action(Cancel);
-    assert_eq!(*ev.borrow(), [ComposerEvent::Cancel]);
+    assert_eq!(
+        *ev.borrow(),
+        [
+            ComposerEvent::EditingChanged(Some(mid("C1", "1200.000001"))),
+            ComposerEvent::EditingChanged(None),
+            ComposerEvent::Cancel
+        ]
+    );
     assert_eq!(text(&v, vcx), "");
     assert!(v.read_with(vcx, |c, _| c.editing().is_none()));
 }
@@ -311,10 +322,14 @@ fn timeline_edit_request_enters_edit_mode(cx: &mut TestAppContext) {
     vcx.dispatch_action(Send);
     assert_eq!(
         *ev.borrow(),
-        [ComposerEvent::SubmitEdit {
-            id,
-            body: ComposedText::plain("old own!")
-        }]
+        [
+            ComposerEvent::EditingChanged(Some(id.clone())),
+            ComposerEvent::EditingChanged(None),
+            ComposerEvent::SubmitEdit {
+                id,
+                body: ComposedText::plain("old own!")
+            }
+        ]
     );
 }
 
@@ -668,4 +683,127 @@ fn a_pasted_custom_emoji_code_stays_text(cx: &mut TestAppContext) {
     vcx.dispatch_action(Paste);
     assert_eq!(text(&v, vcx), ":partyparrot:");
     assert!(v.read_with(vcx, |c, cx| c.composed(cx)).spans.is_empty());
+}
+
+fn draft(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> ComposedText {
+    v.read_with(vcx, |c, cx| c.draft_text(cx))
+}
+
+fn menu_edit(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext, ts: &str, body: &str) {
+    let (id, body) = (mid("C1", ts), body.to_string());
+    vcx.update(|_, cx| {
+        v.update(cx, |c, cx| {
+            c.handle_timeline_event(&TimelineEvent::EditRequested { id, text: body }, cx)
+        })
+    });
+}
+
+#[gpui::test]
+fn up_marks_the_edit_and_draws_the_strip(cx: &mut TestAppContext) {
+    let (v, ev, vcx) = setup(cx, edit_caps());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-edit-strip").is_none());
+    vcx.dispatch_action(EditLast);
+    vcx.run_until_parked();
+    assert_eq!(
+        *ev.borrow(),
+        [ComposerEvent::EditingChanged(Some(mid(
+            "C1",
+            "1200.000001"
+        )))]
+    );
+    assert!(vcx.debug_bounds("composer-edit-strip").is_some());
+    assert!(vcx.debug_bounds("composer-edit-cancel").is_some());
+    vcx.dispatch_action(Cancel);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-edit-strip").is_none());
+    assert_eq!(v.read_with(vcx, |c, _| c.editing().cloned()), None);
+}
+
+#[gpui::test]
+fn escape_brings_the_draft_back(cx: &mut TestAppContext) {
+    let (v, ev, vcx) = setup(cx, edit_caps());
+    vcx.simulate_input("half a thought");
+    menu_edit(&v, vcx, "1000.000001", "old own");
+    assert_eq!(text(&v, vcx), "old own");
+    vcx.dispatch_action(Cancel);
+    assert_eq!(text(&v, vcx), "half a thought");
+    assert_eq!(draft(&v, vcx), ComposedText::plain("half a thought"));
+    assert_eq!(
+        *ev.borrow(),
+        [
+            ComposerEvent::EditingChanged(Some(mid("C1", "1000.000001"))),
+            ComposerEvent::EditingChanged(None),
+            ComposerEvent::Cancel
+        ]
+    );
+}
+
+#[gpui::test]
+fn saving_an_edit_brings_the_draft_back(cx: &mut TestAppContext) {
+    let (v, ev, vcx) = setup(cx, edit_caps());
+    vcx.simulate_input("half a thought");
+    menu_edit(&v, vcx, "1000.000001", "old own");
+    vcx.simulate_input("!");
+    vcx.dispatch_action(Send);
+    assert_eq!(text(&v, vcx), "half a thought");
+    let got = ev.borrow().clone();
+    assert!(matches!(
+        got.last(),
+        Some(ComposerEvent::SubmitEdit { body, .. }) if body.text.as_ref() == "old own!"
+    ));
+    // An unchanged save leaves the message alone and also gives the draft back.
+    menu_edit(&v, vcx, "1000.000001", "old own");
+    vcx.dispatch_action(Send);
+    assert_eq!(text(&v, vcx), "half a thought");
+    assert_eq!(ev.borrow().last(), Some(&ComposerEvent::Cancel));
+}
+
+#[gpui::test]
+fn a_blank_save_is_refused_and_the_edit_goes_on(cx: &mut TestAppContext) {
+    let (v, ev, vcx) = setup(cx, edit_caps());
+    vcx.dispatch_action(EditLast);
+    vcx.simulate_keystrokes("cmd-a backspace");
+    assert_eq!(text(&v, vcx), "");
+    ev.borrow_mut().clear();
+    vcx.dispatch_action(Send);
+    assert!(ev.borrow().is_empty());
+    assert!(v.read_with(vcx, |c, _| c.editing().is_some()));
+}
+
+#[gpui::test]
+fn the_stored_draft_is_the_stash_while_editing(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, edit_caps());
+    vcx.simulate_input("keep me");
+    menu_edit(&v, vcx, "1000.000001", "old own");
+    assert_eq!(draft(&v, vcx), ComposedText::plain("keep me"));
+    // No draft: nothing is stored for the edit text either.
+    vcx.dispatch_action(Cancel);
+    v.update(vcx, |c, cx| c.set_text(String::new(), cx));
+    vcx.dispatch_action(EditLast);
+    assert_eq!(text(&v, vcx), "newest own");
+    assert_eq!(draft(&v, vcx), ComposedText::plain(""));
+}
+
+#[gpui::test]
+fn leaving_the_conversation_ends_the_edit_without_leaking_the_draft(cx: &mut TestAppContext) {
+    let (v, ev, vcx) = setup(cx, edit_caps());
+    vcx.simulate_input("keep me");
+    menu_edit(&v, vcx, "1000.000001", "old own");
+    ev.borrow_mut().clear();
+    v.update(vcx, |c, cx| c.set_conversation(cid("C2"), cx));
+    assert_eq!(*ev.borrow(), [ComposerEvent::EditingChanged(None)]);
+    assert_eq!(text(&v, vcx), "");
+    assert!(v.read_with(vcx, |c, _| c.editing().is_none()));
+}
+
+#[gpui::test]
+fn the_cancel_button_and_the_send_button_while_editing(cx: &mut TestAppContext) {
+    let (v, ev, vcx) = setup(cx, edit_caps());
+    vcx.simulate_input("draft");
+    menu_edit(&v, vcx, "1000.000001", "old own");
+    click(vcx, "composer-edit-cancel");
+    assert!(v.read_with(vcx, |c, _| c.editing().is_none()));
+    assert_eq!(text(&v, vcx), "draft");
+    assert_eq!(ev.borrow().last(), Some(&ComposerEvent::Cancel));
 }

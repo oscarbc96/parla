@@ -370,14 +370,18 @@ mod window {
     }
 
     #[gpui::test]
-    fn up_in_the_empty_composer_edits_the_last_message_in_its_row(cx: &mut TestAppContext) {
+    fn up_in_the_empty_composer_edits_the_last_message_in_the_composer(cx: &mut TestAppContext) {
         let (shell, cx, f) = rig(cx);
         focus_composer(&shell, cx);
         cx.simulate_keystrokes("up");
         cx.run_until_parked();
         let t = shell.read_with(cx, |s, _| s.timeline().cloned().unwrap());
-        assert!(t.read_with(cx, |t, _| t.inline_editor().is_some()));
-        // The composer did not enter its own edit mode.
+        let c = shell.read_with(cx, |s, _| s.composer().cloned().unwrap());
+        assert!(t.read_with(cx, |t, _| t.inline_editor().is_none()));
+        assert!(c.read_with(cx, |c, _| c.editing().is_some()));
+        // The row is marked while the composer edits it.
+        assert!(cx.debug_bounds("message-editing-chip").is_some());
+        assert!(cx.debug_bounds("composer-edit-strip").is_some());
         cx.simulate_input("!");
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -385,11 +389,12 @@ mod window {
             edits(&f),
             vec![(mid("c1", "1.000001"), "mine!".to_string())]
         );
-        assert!(t.read_with(cx, |t, _| t.inline_editor().is_none()));
+        assert!(c.read_with(cx, |c, _| c.editing().is_none()));
+        assert!(cx.debug_bounds("message-editing-chip").is_none());
     }
 
     #[gpui::test]
-    fn an_edit_request_opens_the_editor_and_save_edits_that_message(cx: &mut TestAppContext) {
+    fn an_edit_request_loads_the_composer_and_save_edits_that_message(cx: &mut TestAppContext) {
         let (shell, cx, f) = rig(cx);
         let t = shell.read_with(cx, |s, _| s.timeline().cloned().unwrap());
         t.update(cx, |_, cx| {
@@ -399,11 +404,12 @@ mod window {
             })
         });
         cx.run_until_parked();
-        let editor = t.read_with(cx, |t, _| t.inline_editor().cloned().unwrap());
+        let c = shell.read_with(cx, |s, _| s.composer().cloned().unwrap());
         assert_eq!(
-            editor.read_with(cx, |e, _| e.message().clone()),
-            mid("c1", "1.000001")
+            c.read_with(cx, |c, _| c.editing().cloned()),
+            Some(mid("c1", "1.000001"))
         );
+        assert!(cx.debug_bounds("message-editing-chip").is_some());
         cx.simulate_input(" now");
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -411,11 +417,11 @@ mod window {
             edits(&f),
             vec![(mid("c1", "1.000001"), "mine now".to_string())]
         );
-        assert!(t.read_with(cx, |t, _| t.inline_editor().is_none()));
+        assert!(c.read_with(cx, |c, _| c.editing().is_none()));
     }
 
     #[gpui::test]
-    fn escape_in_the_editor_edits_nothing(cx: &mut TestAppContext) {
+    fn escape_in_the_composer_edit_edits_nothing(cx: &mut TestAppContext) {
         let (shell, cx, f) = rig(cx);
         let t = shell.read_with(cx, |s, _| s.timeline().cloned().unwrap());
         t.update(cx, |_, cx| {
@@ -429,7 +435,9 @@ mod window {
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert!(edits(&f).is_empty());
-        assert!(t.read_with(cx, |t, _| t.inline_editor().is_none()));
+        let c = shell.read_with(cx, |s, _| s.composer().cloned().unwrap());
+        assert!(c.read_with(cx, |c, _| c.editing().is_none()));
+        assert!(cx.debug_bounds("message-editing-chip").is_none());
     }
 
     #[gpui::test]
@@ -460,7 +468,8 @@ mod window {
                 })
             });
             cx.run_until_parked();
-            assert!(t.read_with(cx, |t, _| t.inline_editor().is_some()));
+            let c = shell.read_with(cx, |s, _| s.composer().cloned().unwrap());
+            assert!(c.read_with(cx, |c, _| c.editing().is_some()));
             t.downgrade()
         };
         let session = shell.read_with(cx, |s, _| s.session().clone());
