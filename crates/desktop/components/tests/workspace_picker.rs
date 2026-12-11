@@ -501,3 +501,38 @@ fn an_added_workspace_carries_the_already_added_chip(cx: &mut gpui::TestAppConte
         "the added workspace shows its chip"
     );
 }
+
+#[gpui::test]
+fn a_very_long_workspace_name_stays_on_one_line_in_its_row(cx: &mut gpui::TestAppContext) {
+    use components::workspace_picker::WorkspacePicker;
+    use std::rc::Rc;
+
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut long = choice("T1", false, false, false, false, false);
+    long.name = "A workspace with a very long display name ".repeat(8);
+    let (_view, cx) = cx.add_window_view(|_, cx| {
+        WorkspacePicker::new(
+            WorkspacePickerModel::new(vec![long]),
+            Rc::new(NoAdd),
+            Vec::new(),
+            Vec::new(),
+            cx,
+        )
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let row = cx
+        .debug_bounds("workspace-picker-row-T1")
+        .expect("the row is drawn");
+    let name = cx
+        .debug_bounds("workspace-picker-name-T1")
+        .expect("the name is drawn");
+    assert!(name.right() <= row.right(), "the name runs past its row");
+    assert!(
+        name.size.height < gpui::px(30.0),
+        "the name wraps to {:?}, more than one line",
+        name.size.height
+    );
+}

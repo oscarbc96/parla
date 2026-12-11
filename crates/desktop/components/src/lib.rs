@@ -102,6 +102,7 @@ pub mod timeline_dividers;
 pub mod toast_stack;
 pub mod tour;
 pub mod tree_filter;
+pub mod truncate;
 pub mod upload;
 pub mod video_stage;
 pub mod vtt;
@@ -248,6 +249,7 @@ pub use toast_stack::{
     MAX_QUEUED_TOASTS, MAX_VISIBLE_TOASTS, Shown, TOAST_ACTION_MIN, TOAST_ERROR_TIMEOUT,
     TOAST_TIMEOUT, Toast, ToastId, ToastKind, ToastStack, Toasts,
 };
+pub use truncate::{Ellipsize, truncated_label};
 pub use video_stage::{
     MAX_STRIP_TILES, MAX_VIDEO_TILES, ScreenFit, ScreenViewer, ScreenViewerEvent, VideoGrid,
     VideoStageContent, VideoStageLayout, VideoStageModel, VideoStrip, VideoTileContent,

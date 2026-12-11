@@ -524,3 +524,28 @@ fn at_leaves_threads_and_files_out(cx: &mut TestAppContext) {
     vcx.simulate_input("@ana");
     assert_eq!(shown(&view, vcx), ["Ana Lopez"]);
 }
+
+#[gpui::test]
+fn a_very_long_label_ends_inside_its_row(cx: &mut TestAppContext) {
+    let long = "A person with a name that keeps going ".repeat(12);
+    let (_view, vcx, _) = setup_with(vec![item("w1", "C1", &long, false)], vec![], cx);
+    let row = vcx
+        .debug_bounds("switcher-row-0")
+        .expect("the row is drawn");
+    let label = vcx
+        .debug_bounds("switcher-label-0")
+        .expect("the label is drawn");
+    assert!(
+        label.right() <= row.right(),
+        "the label ends at {:?}, past its row at {:?}",
+        label.right(),
+        row.right()
+    );
+    // One line: wrapped text would grow taller than the row.
+    assert!(
+        label.size.height <= row.size.height,
+        "the label wraps to {:?} in a row {:?} tall",
+        label.size.height,
+        row.size.height
+    );
+}

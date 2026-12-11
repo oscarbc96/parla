@@ -22,6 +22,7 @@ use crate::icon::{Icon, IconName};
 use crate::send_later::SendLaterConfig;
 use crate::submenu::{SubmenuAnchor, menu_panel, submenu};
 use crate::text_input::TextInput;
+use crate::truncate::Ellipsize as _;
 
 /// What the menus read from and write to a workspace session.
 pub trait NotifyControls {
@@ -716,7 +717,7 @@ fn item(
                         .color(tokens.accent_soft_text)
                 })),
         )
-        .child(div().flex_1().child(label))
+        .child(div().flex_1().ellipsize().child(label))
 }
 
 /// One level of the radio group (the board's `.radio-mi`): a 16 px circle,
@@ -778,7 +779,7 @@ pub(crate) fn radio_item(
                 .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
         })
         .child(radio)
-        .child(div().flex_1().min_w_0().child(label))
+        .child(div().flex_1().ellipsize().child(label))
         .children(tag.map(|t| {
             div()
                 .text_size(themes::metrics::FONT_SIZE_XS)
@@ -863,7 +864,7 @@ pub(crate) fn icon_item_tinted(
         .hover(move |d| d.bg(hover))
         .when_some(tint, |d, c| d.text_color(c))
         .child(Icon::new(icon).color(tint.unwrap_or(colors.text_muted)))
-        .child(div().flex_1().child(label))
+        .child(div().flex_1().ellipsize().child(label))
         .children(trailing.map(|t| {
             div()
                 .text_size(themes::metrics::FONT_SIZE_XS)
@@ -959,7 +960,7 @@ fn sound_item(
         // Records the row's window bounds for the submenu to attach to.
         .child(row.probe())
         .child(Icon::new(IconName::Volume).color(colors.text_muted))
-        .child(div().flex_1().min_w_0().child(label))
+        .child(div().flex_1().ellipsize().child(label))
         .child(
             div()
                 .debug_selector(|| "notify-sound-value".into())

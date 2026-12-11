@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use crate::truncate::Ellipsize as _;
 use futures::channel::mpsc::unbounded;
 use futures::stream::StreamExt as _;
 use gpui::{
@@ -602,9 +603,14 @@ impl Render for WorkspacePicker {
                         .min_w_0()
                         .child(
                             div()
+                                .debug_selector({
+                                    let id = id.clone();
+                                    move || format!("workspace-picker-name-{id}")
+                                })
                                 .text_size(metrics::FONT_SIZE_LG)
                                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                                 .text_color(colors.text.opacity(alpha))
+                                .ellipsize()
                                 .child(w.name.clone()),
                         )
                         .child(
@@ -614,6 +620,7 @@ impl Render for WorkspacePicker {
                             div()
                                 .text_size(metrics::FONT_SIZE_XS)
                                 .text_color(tokens.text_subtle.opacity(alpha))
+                                .ellipsize()
                                 .child(w.domain.clone()),
                         ),
                 )

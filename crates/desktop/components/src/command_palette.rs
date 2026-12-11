@@ -1,5 +1,6 @@
 //! Command palette: fuzzy search over actions, dispatches the chosen one.
 
+use crate::truncate::Ellipsize as _;
 use gpui::{AnyElement, App, SharedString, div, prelude::*};
 use themes::ActiveTheme;
 use themes::metrics::{FONT_SIZE_MD, FONT_SIZE_XS, FONT_WEIGHT_MEDIUM, SPACE_5, SPACE_9};
@@ -104,6 +105,7 @@ impl PickerDelegate for CommandDelegate {
             return div().into_any_element();
         };
         let mut row = div()
+            .debug_selector(move || format!("command-row-{i}"))
             .flex()
             .items_center()
             .justify_between()
@@ -112,9 +114,11 @@ impl PickerDelegate for CommandDelegate {
             .h(SPACE_9)
             .child(
                 div()
+                    .debug_selector(move || format!("command-title-{i}"))
                     .text_size(FONT_SIZE_MD)
                     .font_weight(FONT_WEIGHT_MEDIUM)
-                    .min_w_0()
+                    .flex_1()
+                    .ellipsize()
                     .child(it.title.clone()),
             );
         if let Some(binding) = &it.binding {

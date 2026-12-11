@@ -17,6 +17,7 @@ use themes::{ThemeColors, metrics};
 
 use crate::controls::focus_style;
 use crate::text_input::TextInput;
+use crate::truncate::Ellipsize as _;
 
 /// A bare control frame for a caller to style and wire: a tab stop with the
 /// focus ring and a `debug_selector` equal to its id.
@@ -978,10 +979,7 @@ pub fn nav_item(
             div()
                 .debug_selector(move || selector)
                 .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
+                .ellipsize()
                 .child(label.into())
         })
 }
