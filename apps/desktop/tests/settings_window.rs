@@ -1227,3 +1227,35 @@ fn accent_presets_are_disabled_under_high_contrast(cx: &mut TestAppContext) {
     click(vcx, "settings-accent-coral");
     assert_eq!(stored(&paths).accent_preset, settings::AccentPreset::Brand);
 }
+
+/// A long translated page name (Catalan "Privadesa i emmagatzematge") stays
+/// inside its nav item instead of running past the nav's edge.
+#[gpui::test]
+fn nav_labels_stay_inside_the_nav_in_a_long_locale(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    cx.update(|cx| {
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            LocalePref::Code("ca".parse().unwrap()),
+        );
+    });
+    let (_view, vcx) = open(cx, &paths);
+    for page in Page::ALL {
+        let item: &'static str = Box::leak(format!("settings-nav-{}", page.id()).into_boxed_str());
+        let label: &'static str =
+            Box::leak(format!("settings-nav-{}-label", page.id()).into_boxed_str());
+        let item_b = vcx
+            .debug_bounds(item)
+            .unwrap_or_else(|| panic!("{item} is drawn"));
+        let label_b = vcx
+            .debug_bounds(label)
+            .unwrap_or_else(|| panic!("{label} is drawn"));
+        assert!(
+            label_b.right() <= item_b.right(),
+            "{label} ends at {:?}, past its item at {:?}",
+            label_b.right(),
+            item_b.right()
+        );
+    }
+}

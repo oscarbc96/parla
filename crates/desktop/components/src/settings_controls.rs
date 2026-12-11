@@ -971,7 +971,19 @@ pub fn nav_item(
                     .color(if selected { accent_text } else { subtle }),
             ),
         )
-        .child(label.into())
+        .child({
+            let selector = format!("{id}-label");
+            // A long translated name shrinks to an ellipsis instead of
+            // running past the fixed-width nav.
+            div()
+                .debug_selector(move || selector)
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(label.into())
+        })
 }
 
 /// Colours of the miniature window on a theme card, read from the theme the
