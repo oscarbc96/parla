@@ -23,10 +23,10 @@ use parla_client_plugin_sdk::host::ui::{self, ToastKind, WindowSpec};
 use parla_client_plugin_sdk::renderer::Rendered;
 use parla_client_plugin_sdk::types::{Context, Error, MessageRef, ViewId};
 use parla_client_plugin_sdk::view::{
-    self, button, caption, column, heading, image, text, ButtonBlock, ButtonLook, Event,
-    FieldValue, Node, NodeKind, ViewTree,
+    self, ButtonBlock, ButtonLook, Event, FieldValue, Node, NodeKind, ViewTree, button, caption,
+    column, heading, image, text,
 };
-use parla_client_plugin_sdk::{export, Plugin};
+use parla_client_plugin_sdk::{Plugin, export};
 
 struct Views;
 
