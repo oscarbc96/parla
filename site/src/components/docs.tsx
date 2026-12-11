@@ -81,8 +81,8 @@ export function Docs({
         <DocsPage toc={toc}>
           {banner && <DocsBanner {...banner} />}
           <DocsTitle>{title}</DocsTitle>
-          <DocsDescription>{description}</DocsDescription>
-          <div className="flex flex-row items-center gap-2 border-b pt-2 pb-6">
+          <DocsDescription className="mb-0">{description}</DocsDescription>
+          <div className="flex flex-row items-center gap-2 border-b pb-6">
             <MarkdownCopyButton markdownUrl={markdownUrl} />
             <ViewOptionsPopover
               markdownUrl={markdownUrl}
