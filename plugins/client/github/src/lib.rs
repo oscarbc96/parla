@@ -1,8 +1,10 @@
 //! GitHub previewer: previews github.com links over GitHub's REST API, with
 //! the user's own device-flow sign-in ([`login`]). The plugin has an
 //! `http` grant for `api.github.com` and `github.com`, and never runs a local
-//! program. Reads are plain GETs. The four writes (a comment, an approval,
-//! a request for changes and a new issue) need a second press in the
+//! program. Reads are GETs, plus one GraphQL POST for the viewed marks. The
+//! writes (a comment, an approval,
+//! a request for changes and a new issue; the More menu's merge, close,
+//! convert to draft and re-run) need a second press in the
 //! plugin's own confirmation step before they reach the network.
 //!
 //! Clicks are handled without state: a node id carries what the click
@@ -12,14 +14,19 @@
 //! names no node; losing them only stops a refresh or a poll.
 
 use parla_client_plugin_sdk::host::settings::{self, SettingValue};
+use parla_client_plugin_sdk::host::storage;
 use parla_client_plugin_sdk::host::ui;
+use parla_client_plugin_sdk::host::{self, LogLevel};
 use parla_client_plugin_sdk::renderer::Rendered;
 use parla_client_plugin_sdk::types::{Context, ViewId};
 use parla_client_plugin_sdk::view::{self, Event, FieldValue, ViewTree};
 use parla_client_plugin_sdk::{Error, Plugin, export, plugin_state};
+use std::collections::HashMap;
 
+mod actions;
 mod api;
 mod cards;
+mod graphql;
 mod ids;
 mod issue;
 mod login;
@@ -28,13 +35,15 @@ mod panel;
 mod strings;
 mod target;
 mod time;
+mod window;
 
 use api::Review;
 use cards::Card;
-use ids::{Action, Post};
+use ids::{Action, MenuAction, Post};
 use login::Poll;
 use panel::Notice;
 use target::{Repo, Target};
+use window::{WindowState, WindowTab};
 
 const RENDERER: &str = "github";
 const PANEL: &str = "pr";
@@ -45,11 +54,29 @@ const DEFAULT_MAX_LINES: usize = 40;
 /// Most link views remembered for `refresh`.
 const MAX_REMEMBERED: usize = 64;
 
+/// An open pull request window: what it shows, and the data its clicks use.
+struct WindowEntry {
+    view: ViewId,
+    repo: Repo,
+    number: String,
+    tab: WindowTab,
+    state: WindowState,
+    data: panel::PanelData,
+    /// Why the pull request could not be loaded: the window shows that and
+    /// its Retry, and `data` is empty until a retry works.
+    failed: Option<api::Failure>,
+}
+
 /// Which view shows what, for the `refresh` event only.
 #[derive(Default)]
 struct Views {
     links: Vec<(ViewId, String)>,
     panel: Option<(ViewId, Repo, String)>,
+    /// What the panel (or the window) shows, for the clicks that only change
+    /// what is drawn. One at a time; a click that finds it gone loads again.
+    data: Option<(Repo, String, panel::PanelData)>,
+    /// The open windows: at most 2, one per pull request.
+    windows: Vec<WindowEntry>,
     /// The "New issue" panel, reused for the next message, and the
     /// repositories its picker offers (at most [`issue::MAX_REPOS`]).
     issue: Option<ViewId>,
@@ -64,6 +91,8 @@ struct Views {
 plugin_state!(static VIEWS: Views = Views {
     links: Vec::new(),
     panel: None,
+    data: None,
+    windows: Vec::new(),
     issue: None,
     issue_repos: Vec::new(),
     login: None,
@@ -94,8 +123,29 @@ impl Plugin for GithubPreviewer {
     }
 
     fn view_event(view: ViewId, event: Event) -> Result<(), Error> {
+        if is_window(&view) {
+            return window_event(&view, event);
+        }
         match event {
             Event::Click(node) if node == ids::ISSUE_CLOSE => close(&view),
+            Event::Click(node) if node == ids::MENU_CANCEL => {
+                patch_slot(&view, &panel::menu_slot_empty().build())
+            }
+            Event::Change(change) => match (change.node.as_str(), &change.value) {
+                (ids::FILE_SELECT, FieldValue::Choice(value)) => match ids::parse(value) {
+                    Some(Action::File(repo, number, index)) => {
+                        show_file(&view, &repo, &number, |_| index)
+                    }
+                    _ => Ok(()),
+                },
+                (node, FieldValue::Toggle(viewed)) => match ids::parse(node) {
+                    Some(Action::Viewed(repo, number, path)) => {
+                        set_viewed(&view, &repo, &number, &path, *viewed)
+                    }
+                    _ => Ok(()),
+                },
+                _ => Ok(()),
+            },
             Event::Click(node) => match ids::parse(&node) {
                 // Only a submit of the reply form posts.
                 Some(Action::Compose(..)) | None => Ok(()),
@@ -114,41 +164,18 @@ impl Plugin for GithubPreviewer {
             }
             Event::Submit(submit) => match ids::parse(&submit.form) {
                 Some(Action::Compose(repo, number)) => {
-                    let text = submit.values.iter().find_map(|(node, value)| match value {
-                        FieldValue::Text(text) if node == ids::BODY => Some(text.as_str()),
-                        _ => None,
-                    });
-                    // The host names the pressed button last, after the fields.
-                    let pressed = match submit.values.last() {
-                        Some((node, FieldValue::Toggle(true))) => node.as_str(),
-                        _ => "",
-                    };
-                    match (ids::post_of(pressed), ids::parse(pressed)) {
-                        (Some(what), _) => {
-                            ask_to_post(&view, what, &repo, &number, text.unwrap_or_default())
-                        }
-                        // "Open on GitHub" sits in the same row of the form.
-                        (None, Some(Action::Open(target))) => ui::open_url(&target.url()),
-                        _ => Ok(()),
+                    let text = text_of(&submit.values, ids::BODY).unwrap_or_default();
+                    match ids::post_of(pressed(&submit.values)) {
+                        Some(what) => ask_to_post(&view, what, &repo, &number, text),
+                        None => Ok(()),
                     }
                 }
                 Some(Action::ConfirmCompose(repo, number, what)) => {
-                    let text = submit.values.iter().find_map(|(node, value)| match value {
-                        FieldValue::Text(text) if node == ids::BODY => Some(text.as_str()),
-                        _ => None,
-                    });
-                    let pressed = match submit.values.last() {
-                        Some((node, FieldValue::Toggle(true))) => node.as_str(),
-                        _ => "",
-                    };
-                    if pressed == ids::POST_CONFIRM {
-                        post(&view, what, &repo, &number, text.unwrap_or_default())
+                    let text = text_of(&submit.values, ids::BODY).unwrap_or_default();
+                    if pressed(&submit.values) == ids::POST_CONFIRM {
+                        post(&view, what, &repo, &number, text)
                     } else {
-                        let tree = panel::compose(&repo, &number, None).build();
-                        match ui::patch(&view, ids::COMPOSE, &tree) {
-                            Err(Error::NotFound | Error::Invalid(_)) => Ok(()),
-                            other => other,
-                        }
+                        redraw_compose(&view, &repo, &number, None)
                     }
                 }
                 _ => Ok(()),
@@ -170,6 +197,7 @@ impl Plugin for GithubPreviewer {
                     if views.panel.as_ref().is_some_and(|(v, ..)| *v == view) {
                         views.panel = None;
                     }
+                    views.windows.retain(|w| w.view != view);
                     if views.issue.as_ref() == Some(&view) {
                         views.issue = None;
                     }
@@ -201,9 +229,662 @@ fn act(view: &str, action: Action) -> Result<(), Error> {
         Action::Open(target) => ui::open_url(&target.url()),
         Action::Load(target) => show(view, &target, max_lines()),
         Action::More(limit, target) => show(view, &target, limit),
+        Action::OpenWindow(repo, number) => open_window(&repo, &number),
+        Action::File(repo, number, index) => show_file(view, &repo, &number, |_| index),
+        Action::FileStep(repo, number, index, next) => show_file(view, &repo, &number, |count| {
+            if next {
+                (index + 1) % count
+            } else {
+                (index + count - 1) % count
+            }
+        }),
+        // A Viewed box is a change event, never a click.
+        Action::Viewed(..) => Ok(()),
+        Action::Menu(repo, number, item) => menu(view, &repo, &number, item),
+        Action::MenuConfirm(repo, number, item) => menu_confirmed(view, &repo, &number, item),
+        Action::Review(repo, number, review) => {
+            ask_to_post(view, Post::Review(review), &repo, &number, "")
+        }
+        Action::CopyLink(target) => ui::copy(&target.url()),
+        // Only the window has the action.
+        Action::BackToPanel(..) | Action::RerunJob(..) | Action::RerunJobConfirm(..) => Ok(()),
+        Action::CopySha(sha) => copy_sha(&sha),
         // Reached only through a submit, see `view_event`.
         Action::Compose(..) | Action::ConfirmCompose(..) => Ok(()),
     }
+}
+
+/// Draws `tree` in the slot above the tabs. A view that is gone, or one that
+/// has no slot, needs nothing.
+fn patch_slot(view: &str, tree: &ViewTree) -> Result<(), Error> {
+    patch_node(view, ids::MENU_SLOT, tree)
+}
+
+/// Draws `tree` in the node `node` of `view`. A view that is gone, or one
+/// that has no such node, needs nothing; a tree the host refuses is logged
+/// (it is a bug in the tree, not something the user can fix).
+fn patch_node(view: &str, node: &str, tree: &ViewTree) -> Result<(), Error> {
+    match ui::patch(view, node, tree) {
+        Err(Error::NotFound) => Ok(()),
+        Err(Error::Invalid(why)) => {
+            let _ = host::log(LogLevel::Warn, &format!("patch of {node} refused: {why}"));
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+/// The panel's data for this pull request, loaded again (and the view drawn
+/// again) when the instance no longer has it.
+fn have_data(view: &str, repo: &Repo, number: &str) -> bool {
+    let held = VIEWS.with(|views| {
+        views
+            .data
+            .as_ref()
+            .is_some_and(|(r, n, _)| r == repo && n == number)
+    });
+    if !held {
+        let _ = refresh_panel(view, repo, number);
+    }
+    held
+}
+
+/// Shows another file of the Files tab: `pick` gets the file count and gives
+/// the index. Only that tab is drawn again.
+fn show_file(
+    view: &str,
+    repo: &Repo,
+    number: &str,
+    pick: impl FnOnce(usize) -> usize,
+) -> Result<(), Error> {
+    if !have_data(view, repo, number) {
+        return Ok(());
+    }
+    let tree = VIEWS.with(|views| {
+        let (_, _, data) = views.data.as_mut()?;
+        let count = data.file_count();
+        if count == 0 {
+            return None;
+        }
+        data.selected = pick(count).min(count - 1);
+        Some(panel::files_tree(data, repo, number))
+    });
+    match tree {
+        Some(tree) => patch_files(view, &tree),
+        None => Ok(()),
+    }
+}
+
+fn patch_files(view: &str, tree: &ViewTree) -> Result<(), Error> {
+    patch_node(view, ids::FILES_PANE, tree)
+}
+
+/// The Viewed box of the shown file. GitHub keeps the state; the panel
+/// follows it only once GitHub took it.
+fn set_viewed(
+    view: &str,
+    repo: &Repo,
+    number: &str,
+    path: &str,
+    viewed: bool,
+) -> Result<(), Error> {
+    if !have_data(view, repo, number) {
+        return Ok(());
+    }
+    let node = VIEWS.with(|views| {
+        let (_, _, data) = views.data.as_ref()?;
+        Some(cards::s(&data.pr, "node_id").to_string())
+    });
+    let Some(node) = node.filter(|node| !node.is_empty()) else {
+        return Ok(());
+    };
+    match api::set_viewed(&node, path, viewed) {
+        Ok(()) => {
+            let tree = VIEWS.with(|views| {
+                let (_, _, data) = views.data.as_mut()?;
+                data.viewed.insert(path.to_string(), viewed);
+                Some(panel::files_tree(data, repo, number))
+            });
+            match tree {
+                Some(tree) => patch_files(view, &tree),
+                None => Ok(()),
+            }
+        }
+        Err(failure) => {
+            let _ = ui::toast(&actions::notice_text(&failure), ui::ToastKind::Error);
+            // Draw the box as GitHub has it.
+            let tree = VIEWS.with(|views| {
+                let (_, _, data) = views.data.as_ref()?;
+                Some(panel::files_tree(data, repo, number))
+            });
+            match tree {
+                Some(tree) => patch_files(view, &tree),
+                None => Ok(()),
+            }
+        }
+    }
+}
+
+/// A confirmed re-run that has no failed run to start (it ended since the
+/// menu was drawn): says so and clears the step.
+fn nothing_to_run(view: &str) -> Result<(), Error> {
+    let _ = ui::toast(&strings::t("pr-note-no-failed"), ui::ToastKind::Warning);
+    patch_slot(view, &panel::menu_slot_empty().build())
+}
+
+/// A More menu item: copying the branch name runs at once; the others draw
+/// their confirmation step above the tabs first.
+fn menu(view: &str, repo: &Repo, number: &str, item: MenuAction) -> Result<(), Error> {
+    if !have_data(view, repo, number) {
+        return Ok(());
+    }
+    let facts = VIEWS.with(|views| {
+        views
+            .data
+            .as_ref()
+            .map(|(_, _, data)| actions::facts(data))
+            .unwrap_or_default()
+    });
+    if !item.writes() {
+        ui::copy(&facts.head)?;
+        let _ = ui::toast(&strings::t("pr-branch-copied"), ui::ToastKind::Success);
+        return Ok(());
+    }
+    patch_slot(
+        view,
+        &panel::confirm_menu(repo, number, item, &facts.base).build(),
+    )
+}
+
+/// The confirmation step's button: the write, a toast, and the panel drawn
+/// again from GitHub.
+fn menu_confirmed(view: &str, repo: &Repo, number: &str, item: MenuAction) -> Result<(), Error> {
+    if !have_data(view, repo, number) {
+        return Ok(());
+    }
+    let facts = VIEWS.with(|views| {
+        views
+            .data
+            .as_ref()
+            .map(|(_, _, data)| actions::facts(data))
+            .unwrap_or_default()
+    });
+    let Some((result, done)) = actions::run_menu(repo, number, item, &facts) else {
+        return nothing_to_run(view);
+    };
+    if actions::toast_result(&result, &strings::t(done)) {
+        refresh_panel(view, repo, number)
+    } else {
+        patch_slot(view, &panel::menu_slot_empty().build())
+    }
+}
+
+/// The diff mode the user chose, kept in the plugin's storage.
+fn stored_split() -> bool {
+    matches!(
+        storage::get(&storage::Scope::Global, window::DIFF_MODE_KEY),
+        Ok(Some(bytes)) if bytes == b"split"
+    )
+}
+
+fn is_window(view: &str) -> bool {
+    VIEWS.with(|views| views.windows.iter().any(|w| w.view == view))
+}
+
+fn window_spec(number: &str) -> ui::WindowSpec {
+    ui::WindowSpec {
+        title: strings::panel_heading(number, ""),
+        width: Some(1200),
+        height: Some(800),
+    }
+}
+
+/// Pop out: the pull request in a window of its own. The same pull request
+/// shows in the window already open for it; at most two windows are open.
+fn open_window(repo: &Repo, number: &str) -> Result<(), Error> {
+    let existing = VIEWS.with(|views| {
+        views
+            .windows
+            .iter()
+            .find(|w| w.repo == *repo && w.number == number)
+            .map(|w| w.view.clone())
+    });
+    let data = match load_data(repo, number) {
+        Ok(data) => data,
+        Err(failure) => {
+            if existing.is_some() {
+                toast_failure(Some(&failure));
+                return Ok(());
+            }
+            // The window opens with the reason and a Retry that draws the
+            // window, so it is one of the open windows from the start.
+            let tree = panel::failed(&failure, repo, number);
+            let entry = |view: ViewId| WindowEntry {
+                view,
+                repo: repo.clone(),
+                number: number.to_string(),
+                tab: WindowTab::default(),
+                state: WindowState::default(),
+                data: panel::PanelData::new(
+                    serde_json::Value::Null,
+                    None,
+                    Vec::new(),
+                    HashMap::new(),
+                ),
+                failed: Some(failure.clone()),
+            };
+            return opened(ui::open_window(&window_spec(number), &tree), entry);
+        }
+    };
+    if let Some(view) = existing {
+        if set_window_data(&view, data.clone()).is_ok() {
+            return Ok(());
+        }
+        // The host closed it without telling: open a new one.
+        VIEWS.with(|views| views.windows.retain(|w| w.view != view));
+    }
+    let mut state = WindowState {
+        diff_split: stored_split(),
+        viewed: data.viewed.clone(),
+        ..WindowState::default()
+    };
+    let tab = WindowTab::default();
+    // The first tab is read before the window opens; the others when shown.
+    if let Some(need) = window::need(&data, tab, &state) {
+        let (loaded, failure) = window::fetch(repo, number, &need);
+        toast_failure(failure.as_ref());
+        state.apply(loaded);
+    }
+    let tree = window::build(&data, repo, number, tab, &state);
+    let entry = |view: ViewId| WindowEntry {
+        view,
+        repo: repo.clone(),
+        number: number.to_string(),
+        tab,
+        state,
+        data,
+        failed: None,
+    };
+    opened(ui::open_window(&window_spec(number), &tree), entry)
+}
+
+/// A window the host opened is one of ours; one it refused (two are open
+/// already) says so.
+fn opened(
+    result: Result<ViewId, Error>,
+    entry: impl FnOnce(ViewId) -> WindowEntry,
+) -> Result<(), Error> {
+    match result {
+        Ok(view) => {
+            VIEWS.with(|views| views.windows.push(entry(view)));
+            Ok(())
+        }
+        Err(Error::Limit(_)) => {
+            let _ = ui::toast(&strings::t("pr-window-limit"), ui::ToastKind::Warning);
+            Ok(())
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// Draws `data` in the window `view`, keeping its tab and file.
+fn set_window_data(view: &str, data: panel::PanelData) -> Result<(), Error> {
+    VIEWS.with(|views| {
+        if let Some(w) = views.windows.iter_mut().find(|w| w.view == view) {
+            w.state.viewed = data.viewed.clone();
+            w.failed = None;
+            // What the lazy tabs read is old now: the shown one is read again.
+            w.state.forget_loaded();
+            w.data = data;
+        }
+    });
+    load_needed(view);
+    redraw_window(view)
+}
+
+fn toast_failure(failure: Option<&api::Failure>) {
+    if let Some(failure) = failure {
+        let _ = ui::toast(&actions::notice_text(failure), ui::ToastKind::Error);
+    }
+}
+
+/// Reads what the shown tab of the window still needs, once.
+fn load_needed(view: &str) {
+    let job = VIEWS.with(|views| {
+        views.windows.iter().find(|w| w.view == view).and_then(|w| {
+            if w.failed.is_some() {
+                return None;
+            }
+            window::need(&w.data, w.tab, &w.state)
+                .map(|need| (w.repo.clone(), w.number.clone(), need))
+        })
+    });
+    let Some((repo, number, need)) = job else {
+        return;
+    };
+    let (loaded, failure) = window::fetch(&repo, &number, &need);
+    toast_failure(failure.as_ref());
+    VIEWS.with(|views| {
+        if let Some(w) = views.windows.iter_mut().find(|w| w.view == view) {
+            w.state.apply(loaded);
+        }
+    });
+}
+
+fn redraw_window(view: &str) -> Result<(), Error> {
+    let tree = VIEWS.with(|views| {
+        views
+            .windows
+            .iter()
+            .find(|w| w.view == view)
+            .map(|w| match &w.failed {
+                Some(failure) => panel::failed(failure, &w.repo, &w.number),
+                None => window::build(&w.data, &w.repo, &w.number, w.tab, &w.state),
+            })
+    });
+    match tree {
+        Some(tree) => ui::update(view, &tree),
+        None => Ok(()),
+    }
+}
+
+fn window_target(view: &str) -> Option<(Repo, String)> {
+    VIEWS.with(|views| {
+        views
+            .windows
+            .iter()
+            .find(|w| w.view == view)
+            .map(|w| (w.repo.clone(), w.number.clone()))
+    })
+}
+
+fn window_facts(view: &str) -> actions::Facts {
+    VIEWS.with(|views| {
+        views
+            .windows
+            .iter()
+            .find(|w| w.view == view)
+            .map(|w| actions::facts(&w.data))
+            .unwrap_or_default()
+    })
+}
+
+/// Loads the pull request again into the window.
+fn reload_window(view: &str) -> Result<(), Error> {
+    let Some((repo, number)) = window_target(view) else {
+        return Ok(());
+    };
+    match load_data(&repo, &number) {
+        Ok(data) => set_window_data(view, data),
+        Err(failure) => {
+            let _ = ui::toast(&actions::notice_text(&failure), ui::ToastKind::Error);
+            Ok(())
+        }
+    }
+}
+
+/// Everything a click, change or tab in a pull request window asks for.
+fn window_event(view: &str, event: Event) -> Result<(), Error> {
+    let Some((repo, number)) = window_target(view) else {
+        return Ok(());
+    };
+    match event {
+        Event::Click(node) if node == ids::MENU_CANCEL => {
+            patch_slot(view, &panel::menu_slot_empty().build())
+        }
+        Event::Click(node) => match ids::parse(&node) {
+            Some(Action::Menu(_, _, item)) => window_menu(view, &repo, &number, item),
+            Some(Action::MenuConfirm(_, _, item)) => {
+                window_menu_confirmed(view, &repo, &number, item)
+            }
+            Some(Action::Review(_, _, review)) => patch_slot(
+                view,
+                &panel::confirm_slot(&repo, &number, Post::Review(review)).build(),
+            ),
+            // The Retry of a window that could not load the pull request.
+            Some(Action::RefreshPanel(..)) => reload_window(view),
+            Some(Action::BackToPanel(..)) => {
+                open_panel(&repo, &number)?;
+                close(view)
+            }
+            Some(Action::CopyLink(target)) => {
+                ui::copy(&target.url())?;
+                let _ = ui::toast(&strings::t("pr-link-copied"), ui::ToastKind::Success);
+                Ok(())
+            }
+            Some(Action::Open(target)) => ui::open_url(&target.url()),
+            Some(Action::CopySha(sha)) => copy_sha(&sha),
+            Some(Action::RerunJob(_, _, job)) => {
+                patch_slot(view, &panel::confirm_rerun_job(&repo, &number, job).build())
+            }
+            Some(Action::RerunJobConfirm(_, _, job)) => {
+                let (result, done) = actions::run_rerun_job(&repo, job);
+                let ok = actions::toast_result(&result, &strings::t(done));
+                let _ = patch_slot(view, &panel::menu_slot_empty().build());
+                if ok { reload_window(view) } else { Ok(()) }
+            }
+            _ => Ok(()),
+        },
+        Event::Change(change) => match (change.node.as_str(), &change.value) {
+            (ids::DIFF_MODE, FieldValue::Choice(mode)) => {
+                let split = mode == "split";
+                let _ = storage::set(
+                    &storage::Scope::Global,
+                    window::DIFF_MODE_KEY,
+                    if split { b"split" } else { b"unified" },
+                );
+                VIEWS.with(|views| {
+                    if let Some(w) = views.windows.iter_mut().find(|w| w.view == view) {
+                        w.state.diff_split = split;
+                    }
+                });
+                redraw_window(view)
+            }
+            (node, FieldValue::Toggle(viewed)) => match ids::parse(node) {
+                Some(Action::Viewed(_, _, path)) => window_set_viewed(view, &path, *viewed),
+                _ => Ok(()),
+            },
+            _ => Ok(()),
+        },
+        Event::Select(select) if select.node == ids::FILES_TREE => {
+            VIEWS.with(|views| {
+                if let Some(w) = views.windows.iter_mut().find(|w| w.view == view) {
+                    w.state.selected_file = Some(select.index as usize);
+                }
+            });
+            redraw_window(view)
+        }
+        Event::Select(select) if select.node == ids::CHECKS_LIST => {
+            VIEWS.with(|views| {
+                if let Some(w) = views.windows.iter_mut().find(|w| w.view == view) {
+                    w.state.selected_check = Some(select.index as usize);
+                }
+            });
+            load_needed(view);
+            redraw_window(view)
+        }
+        Event::Check(check) if check.node == ids::FILES_TREE => {
+            let path = VIEWS.with(|views| {
+                views
+                    .windows
+                    .iter()
+                    .find(|w| w.view == view)
+                    .and_then(|w| w.data.diff.as_ref())
+                    .and_then(|files| files.get(check.index as usize))
+                    .map(|file| file.path.clone())
+            });
+            match path {
+                Some(path) => window_set_viewed(view, &path, check.checked),
+                None => Ok(()),
+            }
+        }
+        Event::Tab(tab) => {
+            VIEWS.with(|views| {
+                if let Some(w) = views.windows.iter_mut().find(|w| w.view == view) {
+                    w.tab = WindowTab::from_index(tab.index);
+                }
+            });
+            load_needed(view);
+            redraw_window(view)
+        }
+        Event::Submit(submit) => match ids::parse(&submit.form) {
+            // The reply form of the Conversation tab: the same two steps as
+            // the panel's.
+            Some(Action::Compose(..)) => {
+                let text = text_of(&submit.values, ids::BODY).unwrap_or_default();
+                match ids::post_of(pressed(&submit.values)) {
+                    Some(what) => ask_to_post(view, what, &repo, &number, text),
+                    None => Ok(()),
+                }
+            }
+            Some(Action::ConfirmCompose(_, _, what)) => {
+                window_confirmed(view, what, &repo, &number, &submit.values)
+            }
+            _ => Ok(()),
+        },
+        Event::Refresh => reload_window(view),
+        Event::Closed => {
+            VIEWS.with(|views| views.windows.retain(|w| w.view != view));
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The text of the field `id` in a submit's values.
+fn text_of<'a>(values: &'a [(String, FieldValue)], id: &str) -> Option<&'a str> {
+    values.iter().find_map(|(node, value)| match value {
+        FieldValue::Text(text) if node == id => Some(text.as_str()),
+        _ => None,
+    })
+}
+
+/// The button the host names last in a submit's values, after the fields.
+fn pressed(values: &[(String, FieldValue)]) -> &str {
+    match values.last() {
+        Some((node, FieldValue::Toggle(true))) => node.as_str(),
+        _ => "",
+    }
+}
+
+/// The confirmation step of a post in the window: from the slot above the
+/// tabs (the header's Approve and Request changes, field `slot-body`) or
+/// from the Conversation tab's reply form (field `body`). Post posts the
+/// text that is in the field; anything else leaves it as it was.
+fn window_confirmed(
+    view: &str,
+    what: Post,
+    repo: &Repo,
+    number: &str,
+    values: &[(String, FieldValue)],
+) -> Result<(), Error> {
+    let slot_text = text_of(values, ids::SLOT_BODY);
+    let from_slot = slot_text.is_some();
+    let text = slot_text
+        .or_else(|| text_of(values, ids::BODY))
+        .unwrap_or_default()
+        .trim();
+    if pressed(values) != ids::POST_CONFIRM {
+        return if from_slot {
+            patch_slot(view, &panel::menu_slot_empty().build())
+        } else {
+            redraw_compose(view, repo, number, None)
+        };
+    }
+    match what {
+        Post::Reply if text.is_empty() => return Ok(()),
+        Post::Review(Review::RequestChanges) if text.is_empty() => {
+            return if from_slot {
+                let _ = ui::toast(&strings::t("write-first"), ui::ToastKind::Warning);
+                Ok(())
+            } else {
+                let notice = Notice::Warning(strings::t("write-first").to_string());
+                redraw_compose(view, repo, number, Some(&notice))
+            };
+        }
+        _ => {}
+    }
+    let (result, done) = match what {
+        Post::Reply => (
+            api::pr_comment(repo, number, text),
+            strings::t("reply-posted"),
+        ),
+        Post::Review(review) => actions::run_review(repo, number, review, text),
+    };
+    match result {
+        Ok(()) => {
+            let _ = ui::toast(&done, ui::ToastKind::Success);
+            // The field leaves the view for a moment, so the host drops the
+            // text that was just posted.
+            let _ = patch_node(view, ids::COMPOSE, &panel::compose_cleared().build());
+            let _ = patch_slot(view, &panel::menu_slot_empty().build());
+            reload_window(view)
+        }
+        Err(failure) if from_slot => {
+            let _ = ui::toast(&actions::notice_text(&failure), ui::ToastKind::Error);
+            patch_slot(view, &panel::menu_slot_empty().build())
+        }
+        Err(failure) => redraw_compose(view, repo, number, Some(&panel::write_failure(&failure))),
+    }
+}
+
+/// The Copy button of a commit: its sha goes to the clipboard.
+fn copy_sha(sha: &str) -> Result<(), Error> {
+    ui::copy(sha)?;
+    let _ = ui::toast(&strings::t("pr-sha-copied"), ui::ToastKind::Success);
+    Ok(())
+}
+
+/// A More menu item in the window: copying the branch name runs at once;
+/// the others ask above the tabs first.
+fn window_menu(view: &str, repo: &Repo, number: &str, item: MenuAction) -> Result<(), Error> {
+    let facts = window_facts(view);
+    if !item.writes() {
+        ui::copy(&facts.head)?;
+        let _ = ui::toast(&strings::t("pr-branch-copied"), ui::ToastKind::Success);
+        return Ok(());
+    }
+    patch_slot(
+        view,
+        &panel::confirm_menu(repo, number, item, &facts.base).build(),
+    )
+}
+
+fn window_menu_confirmed(
+    view: &str,
+    repo: &Repo,
+    number: &str,
+    item: MenuAction,
+) -> Result<(), Error> {
+    let facts = window_facts(view);
+    let Some((result, done)) = actions::run_menu(repo, number, item, &facts) else {
+        return nothing_to_run(view);
+    };
+    if actions::toast_result(&result, &strings::t(done)) {
+        reload_window(view)
+    } else {
+        patch_slot(view, &panel::menu_slot_empty().build())
+    }
+}
+
+/// A Viewed box or tree check of the window: GitHub keeps the state, and the
+/// window follows it once GitHub took it.
+fn window_set_viewed(view: &str, path: &str, viewed: bool) -> Result<(), Error> {
+    let node = window_facts(view).node;
+    if node.is_empty() {
+        return Ok(());
+    }
+    match api::set_viewed(&node, path, viewed) {
+        Ok(()) => VIEWS.with(|views| {
+            if let Some(w) = views.windows.iter_mut().find(|w| w.view == view) {
+                w.state.viewed.insert(path.to_string(), viewed);
+            }
+        }),
+        Err(failure) => {
+            let _ = ui::toast(&actions::notice_text(&failure), ui::ToastKind::Error);
+        }
+    }
+    redraw_window(view)
 }
 
 /// Draws the reply form again in place. A view that is gone, or one that
@@ -215,10 +896,7 @@ fn redraw_compose(
     notice: Option<&Notice>,
 ) -> Result<(), Error> {
     let tree = panel::compose(repo, number, notice).build();
-    match ui::patch(view, ids::COMPOSE, &tree) {
-        Err(Error::NotFound | Error::Invalid(_)) => Ok(()),
-        other => other,
-    }
+    patch_node(view, ids::COMPOSE, &tree)
 }
 
 /// A submit of the reply form: checks it and draws the confirmation step.
@@ -229,16 +907,13 @@ fn ask_to_post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) ->
     match what {
         Post::Reply if text.is_empty() => return Ok(()),
         Post::Review(Review::RequestChanges) if text.is_empty() => {
-            let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
+            let notice = Notice::Warning(strings::t("write-first").to_string());
             return redraw_compose(view, repo, number, Some(&notice));
         }
         _ => {}
     }
     let tree = panel::confirm(repo, number, what).build();
-    match ui::patch(view, ids::COMPOSE, &tree) {
-        Err(Error::NotFound | Error::Invalid(_)) => Ok(()),
-        other => other,
-    }
+    patch_node(view, ids::COMPOSE, &tree)
 }
 
 /// The confirmation's Post button: posts the comment or the review with the
@@ -249,24 +924,27 @@ fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result
         return Ok(());
     }
     if matches!(what, Post::Review(Review::RequestChanges)) && text.is_empty() {
-        let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
+        let notice = Notice::Warning(strings::t("write-first"));
         return redraw_compose(view, repo, number, Some(&notice));
     }
-    progress(view, Some(strings::POSTING));
+    progress(view, Some(&strings::t("posting")));
     let (result, done) = match what {
-        Post::Reply => (api::pr_comment(repo, number, text), strings::REPLY_POSTED),
+        Post::Reply => (
+            api::pr_comment(repo, number, text),
+            strings::t("reply-posted"),
+        ),
         Post::Review(review) => (
             api::pr_review(repo, number, review, Some(text)),
             match review {
-                Review::Approve => strings::PR_APPROVED,
-                Review::RequestChanges => strings::CHANGES_REQUESTED,
+                Review::Approve => strings::t("pr-approved"),
+                Review::RequestChanges => strings::t("changes-requested"),
             },
         ),
     };
     match result {
         Ok(()) => {
             // The toast is extra: the panel below shows the result too.
-            let _ = ui::toast(done, ui::ToastKind::Success);
+            let _ = ui::toast(&done, ui::ToastKind::Success);
             // The field leaves the view for a moment, so the host drops
             // the text that was just posted.
             let _ = ui::patch(view, ids::COMPOSE, &panel::compose_cleared().build());
@@ -377,9 +1055,9 @@ fn submit_issue(view: &str, values: &[(String, FieldValue)], confirmed: bool) ->
     let warn = |text: &str| Notice::Warning(text.to_string());
     let title = draft.title.trim().lines().next().unwrap_or_default().trim();
     let checked = match draft.repo() {
-        None => Err(warn(strings::ISSUE_REPO_FIRST)),
-        Some(_) if title.is_empty() => Err(warn(strings::ISSUE_TITLE_FIRST)),
-        Some(_) if draft.body.trim().is_empty() => Err(warn(strings::ISSUE_BODY_FIRST)),
+        None => Err(warn(&strings::t("issue-repo-first"))),
+        Some(_) if title.is_empty() => Err(warn(&strings::t("issue-title-first"))),
+        Some(_) if draft.body.trim().is_empty() => Err(warn(&strings::t("issue-body-first"))),
         Some(repo) => Ok(repo),
     };
     if !confirmed {
@@ -390,14 +1068,16 @@ fn submit_issue(view: &str, values: &[(String, FieldValue)], confirmed: bool) ->
     }
     let result = checked.and_then(|repo| {
         api::issue_create(&repo, title, &draft.body).map_err(|failure| match failure {
-            api::Failure::Status(_) => Notice::Error(strings::ISSUE_NOT_CREATED_TEXT.to_string()),
+            api::Failure::Status(_) => {
+                Notice::Error(strings::t("issue-not-created-text").to_string())
+            }
             other => panel::write_failure(&other),
         })
     });
     match result {
         Ok(url) => {
             // The toast is extra: the panel shows the result too.
-            let _ = ui::toast(strings::ISSUE_CREATED, ui::ToastKind::Success);
+            let _ = ui::toast(&strings::t("issue-created"), ui::ToastKind::Success);
             let url = matches!(target::parse(&url), Some(target::Target::Issue { .. }))
                 .then_some(url.as_str());
             update(view, &issue::created(url).build())
@@ -560,7 +1240,7 @@ fn poll_login(view: &str) -> Result<bool, Error> {
         Ok(Poll::Token(token)) => {
             login::save_token(&token).map_err(|_| Error::Failed("save token".into()))?;
             VIEWS.with(|views| views.login = None);
-            let _ = ui::toast(strings::LOGIN_SIGNED_IN_TITLE, ui::ToastKind::Success);
+            let _ = ui::toast(&strings::t("login-signed-in-title"), ui::ToastKind::Success);
             update(view, &login::signed_in().build())?;
         }
         Ok(Poll::Denied) => {
@@ -688,6 +1368,17 @@ fn progress(view: &str, step: Option<&str>) {
     let _ = ui::progress(view, step);
 }
 
+/// Loads everything the panel and the window show, in the two waves and
+/// then the extras. Only a failed pull request is a failure.
+fn load_data(repo: &Repo, number: &str) -> Result<panel::PanelData, api::Failure> {
+    let head = api::load_head(repo, number, true)?;
+    let tail = api::load_tail(repo, number, &head, true);
+    let pr = api::shape(&head, Some(&tail), true);
+    let mut data = panel::PanelData::new(pr, tail.diff.as_deref(), Vec::new(), HashMap::new());
+    load_extras(repo, number, &mut data);
+    Ok(data)
+}
+
 /// Loads the pull request in two waves into `view`. `progressive` draws the
 /// header (with skeletons for the files and the checks) after the first
 /// wave; a refresh leaves the old content until the one final update. A
@@ -699,7 +1390,7 @@ fn load_panel(view: &str, repo: &Repo, number: &str, progressive: bool) -> Resul
         Err(_) if !progressive => {
             // A refresh that fails leaves the content already shown.
             progress(view, None);
-            let _ = ui::toast(strings::REFRESH_FAILED, ui::ToastKind::Error);
+            let _ = ui::toast(&strings::t("refresh-failed"), ui::ToastKind::Error);
             return Ok(());
         }
         Err(failure) => {
@@ -710,14 +1401,59 @@ fn load_panel(view: &str, repo: &Repo, number: &str, progressive: bool) -> Resul
     };
     if progressive {
         let pr = api::shape(&head, None, true);
-        update(view, &panel::partial(&pr, repo, number))?;
+        let mut data = panel::PanelData::new(pr, None, Vec::new(), HashMap::new());
+        data.pending = true;
+        update(view, &panel::partial(&data, repo, number))?;
         progress(view, Some(&strings::loading_files(head.changed_files())));
     }
     let tail = api::load_tail(repo, number, &head, true);
     let pr = api::shape(&head, Some(&tail), true);
-    let result = update(view, &panel::panel(&pr, tail.diff.as_deref(), repo, number));
+    let mut data = panel::PanelData::new(pr, tail.diff.as_deref(), Vec::new(), HashMap::new());
+    // The same pull request keeps its file across a refresh.
+    VIEWS.with(|views| {
+        if let Some((r, n, old)) = &views.data
+            && r == repo
+            && n == number
+        {
+            data.selected = old.selected;
+        }
+    });
+    let result = if progressive {
+        // Draw what the two waves gave, then add the extras.
+        let shown = show_panel(view, repo, number, &data);
+        if shown.is_ok() {
+            load_extras(repo, number, &mut data);
+            if !data.comments.is_empty() || !data.viewed.is_empty() {
+                let _ = show_panel(view, repo, number, &data);
+            }
+        }
+        shown
+    } else {
+        // The old content stays until this one update.
+        load_extras(repo, number, &mut data);
+        show_panel(view, repo, number, &data)
+    };
     progress(view, None);
     result
+}
+
+/// The inline review comments and the viewed marks are extras: without one
+/// the panel still opens.
+fn load_extras(repo: &Repo, number: &str, data: &mut panel::PanelData) {
+    data.comments = api::review_comments(repo, number).unwrap_or_default();
+    let node = cards::s(&data.pr, "node_id").to_string();
+    data.viewed = if node.is_empty() {
+        HashMap::new()
+    } else {
+        api::viewed_files(&node).unwrap_or_default()
+    };
+}
+
+/// Remembers `data` (the window and the file picker read it) and draws it.
+fn show_panel(view: &str, repo: &Repo, number: &str, data: &panel::PanelData) -> Result<(), Error> {
+    let tree = panel::panel(data, repo, number);
+    VIEWS.with(|views| views.data = Some((repo.clone(), number.to_string(), data.clone())));
+    update(view, &tree)
 }
 
 /// Opens the panel, or shows the pull request in the one already open: at
@@ -736,7 +1472,7 @@ fn open_panel(repo: &Repo, number: &str) -> Result<(), Error> {
 
 fn refresh_panel(view: &str, repo: &Repo, number: &str) -> Result<(), Error> {
     VIEWS.with(|views| views.panel = Some((view.to_string(), repo.clone(), number.to_string())));
-    progress(view, Some(strings::UPDATING));
+    progress(view, Some(&strings::t("updating")));
     load_panel(view, repo, number, false)
 }
 

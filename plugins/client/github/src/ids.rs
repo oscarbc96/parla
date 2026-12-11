@@ -6,6 +6,9 @@ use crate::api::Review;
 use crate::cards::MAX_CODE_LINES;
 use crate::target::{self, Repo, Target};
 
+/// Longest file path a `viewed` id carries.
+const MAX_PATH_BYTES: usize = 500;
+
 /// The card button that opens the GitHub sign-in panel.
 pub const SIGN_IN: &str = "sign-in";
 /// The sign-in panel, its setup form and its buttons.
@@ -21,6 +24,9 @@ pub const LOGIN_SIGNOUT: &str = "login-signout";
 pub const COMPOSE: &str = "compose";
 /// The text field of the reply form.
 pub const BODY: &str = "body";
+/// The text field of the window slot's confirmation: its own id, because the
+/// Conversation tab's reply form already has [`BODY`].
+pub const SLOT_BODY: &str = "slot-body";
 /// The three buttons of the reply form that ask to post. The host names the
 /// pressed one last in the submit's values; the pull request comes from the
 /// form's id, never from a button.
@@ -109,10 +115,138 @@ pub fn open(url: &str) -> String {
     format!("open|{url}")
 }
 
-/// Opens the link in the browser from the reply form, where `open|<url>`
-/// would repeat the id of the Overview tab's button.
-pub fn browse(url: &str) -> String {
-    format!("browse|{url}")
+/// The disabled Merge button of the Conversation banner. Nothing parses it:
+/// it is never enabled.
+pub fn banner_merge(repo: &Repo, number: &str) -> String {
+    format!("banner-merge|{}|{number}", repo.slug())
+}
+
+/// The header's Open in browser action.
+pub fn open_browser(url: &str) -> String {
+    format!("open-browser|{url}")
+}
+
+/// The header's Pop out: opens the pull request window.
+pub fn open_window(repo: &Repo, number: &str) -> String {
+    format!("open-window|{}|{number}", repo.slug())
+}
+
+/// The file picker of the Files tab; each option's value is a [`file`] id.
+pub const FILE_SELECT: &str = "file-select";
+/// The node the Files tab is drawn in, so a file change patches only it.
+pub const FILES_PANE: &str = "files-pane";
+/// The window's Unified/Split control.
+pub const DIFF_MODE: &str = "diff-mode";
+/// The window's file tree.
+pub const FILES_TREE: &str = "files-tree";
+/// The window's Files split.
+pub const FILES_SPLIT: &str = "files-split";
+/// The window's Checks split and its list of checks.
+pub const CONVERSATION_SPLIT: &str = "conversation-split";
+pub const CHECKS_SPLIT: &str = "checks-split";
+pub const CHECKS_LIST: &str = "checks-list";
+/// The slot above the tabs that holds a menu action's confirmation step.
+pub const MENU_SLOT: &str = "menu-slot";
+/// The confirmation step's Cancel.
+pub const MENU_CANCEL: &str = "menu-cancel";
+
+/// Shows file `index` of the Files tab.
+pub fn file(repo: &Repo, number: &str, index: usize) -> String {
+    format!("file|{}|{number}|{index}", repo.slug())
+}
+
+/// The previous or next file from file `index`, wrapping at both ends.
+pub fn file_step(repo: &Repo, number: &str, index: usize, next: bool) -> String {
+    let verb = if next { "file-next" } else { "file-prev" };
+    format!("{verb}|{}|{number}|{index}", repo.slug())
+}
+
+/// The header's Copy link action.
+pub fn copy_link(url: &str) -> String {
+    format!("copy-link|{url}")
+}
+
+/// A commit's Copy button: copies its full sha.
+pub fn copy_sha(sha: &str) -> String {
+    format!("copy-sha|{sha}")
+}
+
+/// The Checks tab's Re-run job button.
+pub fn rerun_job(repo: &Repo, number: &str, job: u64) -> String {
+    format!("rerun-job|{}|{number}|{job}", repo.slug())
+}
+
+/// The confirmation step's button for a job re-run.
+pub fn rerun_job_confirm(repo: &Repo, number: &str, job: u64) -> String {
+    format!("rerun-job-confirm|{}|{number}|{job}", repo.slug())
+}
+
+/// The window header's Back to side panel action.
+pub fn back_to_panel(repo: &Repo, number: &str) -> String {
+    format!("back-to-panel|{}|{number}", repo.slug())
+}
+
+/// The diff node of a file: its Viewed box sends a change for this id.
+pub fn viewed(repo: &Repo, number: &str, path: &str) -> String {
+    format!("viewed|{}|{number}|{path}", repo.slug())
+}
+
+/// A More menu item.
+pub fn menu(repo: &Repo, number: &str, item: MenuAction) -> String {
+    format!("menu|{}|{number}|{}", repo.slug(), item.name())
+}
+
+/// The confirmation step's button for a menu action.
+pub fn menu_confirm(repo: &Repo, number: &str, item: MenuAction) -> String {
+    format!("menu-confirm|{}|{number}|{}", repo.slug(), item.name())
+}
+
+/// A review from the window's header: asks for the same confirmation as the
+/// reply form's buttons.
+pub fn review(repo: &Repo, number: &str, review: Review) -> String {
+    let verb = match review {
+        Review::Approve => "approve",
+        Review::RequestChanges => "request-changes",
+    };
+    format!("{verb}|{}|{number}", repo.slug())
+}
+
+/// What the More menu can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuAction {
+    Merge,
+    ConvertToDraft,
+    RerunFailed,
+    CopyBranch,
+    Close,
+}
+
+impl MenuAction {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Merge => "merge",
+            Self::ConvertToDraft => "draft",
+            Self::RerunFailed => "rerun-failed",
+            Self::CopyBranch => "copy-branch",
+            Self::Close => "close",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "merge" => Self::Merge,
+            "draft" => Self::ConvertToDraft,
+            "rerun-failed" => Self::RerunFailed,
+            "copy-branch" => Self::CopyBranch,
+            "close" => Self::Close,
+            _ => return None,
+        })
+    }
+
+    /// Whether it changes the pull request, so it needs a confirmation.
+    pub fn writes(self) -> bool {
+        self != Self::CopyBranch
+    }
 }
 
 pub fn retry(url: &str) -> String {
@@ -152,6 +286,30 @@ pub enum Action {
     /// The reply form of a pull request. Only a form's id says this, so
     /// only a submit can post; which post, its pressed button says.
     Compose(Repo, String),
+    /// Open the pull request window.
+    OpenWindow(Repo, String),
+    /// Show this file (by index) in the Files tab.
+    File(Repo, String, usize),
+    /// The file before or after this index, wrapping.
+    FileStep(Repo, String, usize, bool),
+    /// The Viewed box of this path was toggled (the value comes with the event).
+    Viewed(Repo, String, String),
+    /// A More menu item was picked.
+    Menu(Repo, String, MenuAction),
+    /// A menu action's confirmation step was accepted.
+    MenuConfirm(Repo, String, MenuAction),
+    /// Copy the link of the pull request.
+    CopyLink(Target),
+    /// Back to the side panel from the window.
+    BackToPanel(Repo, String),
+    /// Copy this commit sha.
+    CopySha(String),
+    /// Re-run this job: asks first.
+    RerunJob(Repo, String, u64),
+    /// The confirmation of a job re-run.
+    RerunJobConfirm(Repo, String, u64),
+    /// Approve or request changes from the window's header.
+    Review(Repo, String, Review),
     /// The confirmation step of the reply form: posts if its confirm
     /// button is pressed, redraws the form if Cancel is.
     ConfirmCompose(Repo, String, Post),
@@ -176,6 +334,70 @@ pub fn parse(id: &str) -> Option<Action> {
                 _ => Action::RefreshPanel(repo, number),
             })
         }
+        "copy-link" => target::parse(rest).map(Action::CopyLink),
+        "back-to-panel" => {
+            let (repo, number) = pull(rest)?;
+            Some(Action::BackToPanel(repo, number))
+        }
+        "copy-sha" => {
+            (rest.len() >= 4 && rest.len() <= 64 && rest.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| Action::CopySha(rest.to_string()))
+        }
+        "rerun-job" | "rerun-job-confirm" => {
+            let (repo_and_number, job) = rest.rsplit_once('|')?;
+            let (repo, number) = pull(repo_and_number)?;
+            if job.len() > 20 || !job.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let job: u64 = job.parse().ok()?;
+            Some(if verb == "rerun-job" {
+                Action::RerunJob(repo, number, job)
+            } else {
+                Action::RerunJobConfirm(repo, number, job)
+            })
+        }
+        "open-window" => {
+            let (repo, number) = pull(rest)?;
+            Some(Action::OpenWindow(repo, number))
+        }
+        "approve" | "request-changes" => {
+            let (repo, number) = pull(rest)?;
+            let review = if verb == "approve" {
+                Review::Approve
+            } else {
+                Review::RequestChanges
+            };
+            Some(Action::Review(repo, number, review))
+        }
+        "file" | "file-prev" | "file-next" => {
+            let (repo_and_number, index) = rest.rsplit_once('|')?;
+            let (repo, number) = pull(repo_and_number)?;
+            if index.len() > 4 || !index.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let index: usize = index.parse().ok()?;
+            Some(match verb {
+                "file" => Action::File(repo, number, index),
+                other => Action::FileStep(repo, number, index, other == "file-next"),
+            })
+        }
+        "viewed" => {
+            let (slug, rest) = rest.split_once('|')?;
+            let (number, path) = rest.split_once('|')?;
+            let repo = Repo::from_slug(slug)?;
+            (target::number_ok(number) && !path.is_empty() && path.len() <= MAX_PATH_BYTES)
+                .then(|| Action::Viewed(repo, number.to_string(), path.to_string()))
+        }
+        "menu" | "menu-confirm" => {
+            let (repo_and_number, name) = rest.rsplit_once('|')?;
+            let (repo, number) = pull(repo_and_number)?;
+            let item = MenuAction::from_name(name)?;
+            Some(if verb == "menu" {
+                Action::Menu(repo, number, item)
+            } else {
+                Action::MenuConfirm(repo, number, item)
+            })
+        }
         "compose-form" => {
             let (repo, number) = pull(rest)?;
             Some(Action::Compose(repo, number))
@@ -196,7 +418,7 @@ pub fn parse(id: &str) -> Option<Action> {
             Some(Action::ConfirmCompose(repo, number.to_string(), post))
         }
         "copy-checkout" => target::number_ok(rest).then(|| Action::CopyCheckout(rest.into())),
-        "open" | "browse" => target::parse(rest).map(Action::Open),
+        "open" | "open-browser" => target::parse(rest).map(Action::Open),
         "retry" | "preview" => target::parse(rest).map(Action::Load),
         "more" => {
             let (limit, url) = rest.split_once('|')?;

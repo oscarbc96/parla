@@ -1720,6 +1720,17 @@ fn plugin_window_scenario(
     width: gpui::Pixels,
     menu: bool,
 ) {
+    plugin_window_tab_scenario(name, tree, 1, width, menu);
+}
+
+/// `plugin_window_scenario` with the tab shown chosen.
+fn plugin_window_tab_scenario(
+    name: &str,
+    tree: std::sync::Arc<client_plugin_view::ViewTree>,
+    tab: usize,
+    width: gpui::Pixels,
+    menu: bool,
+) {
     use gpui::AppContext as _;
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -1736,7 +1747,7 @@ fn plugin_window_scenario(
                         cx,
                     );
                     panel.set_tree(tree, cx);
-                    panel.ui().select_tab("tabs", 1);
+                    panel.ui().select_tab("tabs", tab);
                     panel.set_window_chrome(
                         Some(components::plugin_panel::WindowChrome {
                             workspace: "Example Workspace".into(),
@@ -1808,6 +1819,52 @@ fn plugin_panel_header_menu_open() {
         scenario::plugin_pr_files_tree(false, false),
         themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
         true,
+    );
+}
+
+/// The redesigned pull request window, one test per tab (Files, Commits,
+/// Checks) and the Conversation tab with the More menu open.
+#[test]
+fn github_pr_window_files() {
+    plugin_window_tab_scenario(
+        "github_pr_window_files",
+        scenario::github_pr_window_files_tree(),
+        3,
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        false,
+    );
+}
+
+#[test]
+fn github_pr_window_conversation_menu_open() {
+    plugin_window_tab_scenario(
+        "github_pr_window_conversation_menu_open",
+        scenario::github_pr_window_conversation_tree(),
+        0,
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        true,
+    );
+}
+
+#[test]
+fn github_pr_window_commits() {
+    plugin_window_tab_scenario(
+        "github_pr_window_commits",
+        scenario::github_pr_window_commits_tree(),
+        1,
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        false,
+    );
+}
+
+#[test]
+fn github_pr_window_checks() {
+    plugin_window_tab_scenario(
+        "github_pr_window_checks",
+        scenario::github_pr_window_checks_tree(),
+        2,
+        themes::metrics::LAYOUT_WINDOW_PLUGIN_WIDTH,
+        false,
     );
 }
 

@@ -593,11 +593,13 @@ impl Render for PluginPanel {
                 d.child(
                     div()
                         .flex()
-                        // At most a third of the header, so the title keeps room;
-                        // labelled actions truncate inside this.
+                        // At most two fifths of the header, so the title keeps room; a
+                        // header with icon actions, two labelled ones and the
+                        // menu fits whole at 1200 px. Labelled actions
+                        // truncate inside this.
                         .flex_shrink_1()
                         .min_w_0()
-                        .max_w(gpui::relative(0.3))
+                        .max_w(gpui::relative(0.4))
                         .items_center()
                         .gap(metrics::SPACE_3)
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

@@ -106,9 +106,9 @@ fn shows(url: &str) -> bool {
 /// be read: the target of the link added when something was left out.
 pub fn render(markdown: &str, limits: Limits, url: &str) -> Vec<Builder> {
     let notice = if opens(url) {
-        strings::SHOW_ON_GITHUB.len() + url.len()
+        strings::t("show-on-github").len() + url.len()
     } else {
-        strings::TEXT_CUT.len()
+        strings::t("text-cut").len()
     };
     let reserve = NODE + ELEMENT + notice;
     if limits.nodes == 0 || limits.bytes < reserve {
@@ -147,10 +147,10 @@ pub fn render(markdown: &str, limits: Limits, url: &str) -> Vec<Builder> {
         nodes.push(if opens(url) {
             rich([Span {
                 link: Some(url.to_string()),
-                ..span(strings::SHOW_ON_GITHUB)
+                ..span(strings::t("show-on-github"))
             }])
         } else {
-            rich([span(strings::TEXT_CUT)])
+            rich([span(strings::t("text-cut"))])
         });
     }
     nodes
@@ -172,7 +172,7 @@ enum Block {
     Divider,
     Callout {
         tone: Tone,
-        title: &'static str,
+        title: String,
         text: String,
     },
 }
@@ -281,7 +281,7 @@ enum Quote {
 
 struct Alert {
     tone: Tone,
-    title: &'static str,
+    title: String,
     text: String,
     full: bool,
 }
@@ -704,16 +704,16 @@ impl Writer {
             return;
         };
         let name = match alt.trim() {
-            "" => strings::IMAGE,
-            alt => alt,
+            "" => strings::t("image"),
+            alt => alt.to_string(),
         };
         if self.link.is_some() || self.heading.is_some() {
-            self.inline(name, false);
+            self.inline(&name, false);
         } else if opens(&src) && self.alert.is_none() {
             self.write_prefix();
-            self.push_span(name, self.bold > 0, self.italic > 0, false, Some(&src));
+            self.push_span(&name, self.bold > 0, self.italic > 0, false, Some(&src));
         } else {
-            self.inline(name, false);
+            self.inline(&name, false);
             if shows(&src) {
                 self.inline(&format!(" ({src})"), false);
             }
@@ -849,11 +849,11 @@ impl Writer {
         let quote = match kind {
             Some(kind) if self.alert.is_none() => {
                 let (tone, title) = match kind {
-                    BlockQuoteKind::Note => (Tone::Info, strings::ALERT_NOTE),
-                    BlockQuoteKind::Tip => (Tone::Success, strings::ALERT_TIP),
-                    BlockQuoteKind::Important => (Tone::Accent, strings::ALERT_IMPORTANT),
-                    BlockQuoteKind::Warning => (Tone::Warning, strings::ALERT_WARNING),
-                    BlockQuoteKind::Caution => (Tone::Danger, strings::ALERT_CAUTION),
+                    BlockQuoteKind::Note => (Tone::Info, strings::t("alert-note")),
+                    BlockQuoteKind::Tip => (Tone::Success, strings::t("alert-tip")),
+                    BlockQuoteKind::Important => (Tone::Accent, strings::t("alert-important")),
+                    BlockQuoteKind::Warning => (Tone::Warning, strings::t("alert-warning")),
+                    BlockQuoteKind::Caution => (Tone::Danger, strings::t("alert-caution")),
                 };
                 self.alert = Some(Alert {
                     tone,
@@ -1089,7 +1089,7 @@ fn tag_text(inner: &str, out: &mut String) {
         .collect();
     match name.as_str() {
         "br" | "hr" => out.push('\n'),
-        "img" => out.push_str(attribute(inner, "alt").unwrap_or(strings::IMAGE)),
+        "img" => out.push_str(attribute(inner, "alt").unwrap_or(&strings::t("image"))),
         "li" if !closing => out.push_str("\n\u{2022} "),
         "td" | "th" if closing => out.push(' '),
         "p" | "div" | "details" | "summary" | "tr" | "table" | "ul" | "ol" | "li"
@@ -1151,6 +1151,17 @@ mod tests {
     use parla_client_plugin_sdk::view::{self, NodeKind, ViewTree, column};
 
     use super::*;
+
+    thread_local! {
+        /// The fake host the strings are read from; one per test thread.
+        static HOST: parla_client_plugin_sdk::testing::FakeHost = crate::tests::host_signed_out();
+    }
+
+    /// [`super::render`] with the plugin catalog loaded.
+    fn render(markdown: &str, limits: Limits, url: &str) -> Vec<Builder> {
+        HOST.with(|_| ());
+        super::render(markdown, limits, url)
+    }
 
     const URL: &str = "https://github.com/northwind/parla/pull/385";
     const PR_BODY: &str = include_str!("../tests/fixtures/pr-body.md");
@@ -1741,7 +1752,7 @@ mod tests {
         let nodes = render(&"word ".repeat(500), limits, "https://example.com/x");
         let tree = column().children(nodes).build();
         assert!(links(&tree).is_empty(), "{:?}", links(&tree));
-        assert_eq!(lines(&tree).last().unwrap(), strings::TEXT_CUT);
+        assert_eq!(lines(&tree).last().unwrap(), &strings::t("text-cut"));
     }
 
     #[test]

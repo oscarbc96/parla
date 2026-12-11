@@ -102,7 +102,7 @@ pub fn start(client: &str) -> Result<Device, Failure> {
     let user_code = text_of(&value, "user_code");
     let uri = text_of(&value, "verification_uri");
     if device.is_empty() || user_code.is_empty() {
-        return Err(Failure::Refused(strings::LOGIN_FAILED_TEXT.into()));
+        return Err(Failure::Refused(strings::t("login-failed-text")));
     }
     let interval = value
         .get("interval")
@@ -220,86 +220,103 @@ fn form(url: &str, fields: &[(&str, &str)]) -> Result<Value, Failure> {
 /// always has one.
 pub fn not_configured() -> Builder {
     column()
-        .child(heading(strings::LOGIN_TITLE))
+        .child(heading(strings::t("login-title")))
         .child(
-            callout(Tone::Danger, strings::LOGIN_NOT_CONFIGURED_TEXT)
-                .title(strings::LOGIN_NOT_CONFIGURED_TITLE),
+            callout(Tone::Danger, strings::t("login-not-configured-text"))
+                .title(strings::t("login-not-configured-title")),
         )
         .child(
-            row().child(button(ids::LOGIN_CLOSE, strings::LOGIN_CLOSE).look(ButtonLook::Primary)),
+            row().child(
+                button(ids::LOGIN_CLOSE, strings::t("login-close")).look(ButtonLook::Primary),
+            ),
         )
 }
 
 /// The code the user has to enter on GitHub, and the browser button.
 pub fn waiting(user_code: &str, uri: &str) -> Builder {
     column()
-        .child(heading(strings::LOGIN_TITLE))
-        .child(text(strings::LOGIN_CODE_TEXT))
+        .child(heading(strings::t("login-title")))
+        .child(text(strings::t("login-code-text")))
         .child(code(user_code, Some("plaintext")))
-        .child(caption(strings::LOGIN_CODE_EXPIRES))
+        .child(caption(strings::t("login-code-expires")))
         .child(
             row()
-                .child(button(ids::LOGIN_OPEN, strings::LOGIN_OPEN).look(ButtonLook::Primary))
-                .child(button(ids::LOGIN_COPY, strings::LOGIN_COPY_CODE)),
+                .child(button(ids::LOGIN_OPEN, strings::t("login-open")).look(ButtonLook::Primary))
+                .child(button(ids::LOGIN_COPY, strings::t("login-copy-code"))),
         )
-        .child(caption(strings::LOGIN_WAITING))
+        .child(caption(strings::t("login-waiting")))
         .child(caption(uri))
 }
 
 pub fn signed_in() -> Builder {
     column()
-        .child(heading(strings::LOGIN_SIGNED_IN_TITLE))
-        .child(callout(Tone::Success, strings::LOGIN_SIGNED_IN_TEXT))
+        .child(heading(strings::t("login-signed-in-title")))
+        .child(callout(Tone::Success, strings::t("login-signed-in-text")))
         .child(
             row()
-                .child(button(ids::LOGIN_CLOSE, strings::LOGIN_CLOSE).look(ButtonLook::Primary))
-                .child(button(ids::LOGIN_SIGNOUT, strings::LOGIN_SIGN_OUT).look(ButtonLook::Ghost)),
+                .child(
+                    button(ids::LOGIN_CLOSE, strings::t("login-close")).look(ButtonLook::Primary),
+                )
+                .child(
+                    button(ids::LOGIN_SIGNOUT, strings::t("login-sign-out"))
+                        .look(ButtonLook::Ghost),
+                ),
         )
 }
 
 pub fn signed_out() -> Builder {
     column()
-        .child(heading(strings::LOGIN_SIGNED_OUT_TITLE))
-        .child(callout(Tone::Success, strings::LOGIN_SIGNED_OUT_TEXT))
+        .child(heading(strings::t("login-signed-out-title")))
+        .child(callout(Tone::Success, strings::t("login-signed-out-text")))
         .child(
             row()
-                .child(button(ids::LOGIN_RETRY, strings::LOGIN_RETRY).look(ButtonLook::Primary))
-                .child(button(ids::LOGIN_CLOSE, strings::LOGIN_CLOSE).look(ButtonLook::Ghost)),
+                .child(
+                    button(ids::LOGIN_RETRY, strings::t("login-retry")).look(ButtonLook::Primary),
+                )
+                .child(button(ids::LOGIN_CLOSE, strings::t("login-close")).look(ButtonLook::Ghost)),
         )
 }
 
 pub fn failure(title: &str, text: &str) -> Builder {
     column()
-        .child(heading(strings::LOGIN_TITLE))
+        .child(heading(strings::t("login-title")))
         .child(callout(Tone::Danger, text.to_owned()).title(title.to_owned()))
         .child(
             row()
-                .child(button(ids::LOGIN_RETRY, strings::LOGIN_RETRY).look(ButtonLook::Primary))
-                .child(button(ids::LOGIN_CLOSE, strings::LOGIN_CLOSE).look(ButtonLook::Ghost)),
+                .child(
+                    button(ids::LOGIN_RETRY, strings::t("login-retry")).look(ButtonLook::Primary),
+                )
+                .child(button(ids::LOGIN_CLOSE, strings::t("login-close")).look(ButtonLook::Ghost)),
         )
 }
 
 pub fn expired() -> Builder {
-    failure(strings::LOGIN_EXPIRED_TITLE, strings::LOGIN_EXPIRED_TEXT)
+    failure(
+        &strings::t("login-expired-title"),
+        &strings::t("login-expired-text"),
+    )
 }
 
 pub fn denied() -> Builder {
-    failure(strings::LOGIN_DENIED_TITLE, strings::LOGIN_DENIED_TEXT)
+    failure(
+        &strings::t("login-denied-title"),
+        &strings::t("login-denied-text"),
+    )
 }
 
 pub fn failed(failure: &Failure) -> Builder {
-    failure_with(strings::LOGIN_FAILED_TITLE, failure)
+    failure_with(&strings::t("login-failed-title"), failure)
 }
 
 pub fn failure_with(title: &str, why: &Failure) -> Builder {
     let text = match why {
-        Failure::NotSignedIn => strings::LOGIN_FAILED_TEXT,
-        Failure::Offline => strings::OFFLINE,
-        Failure::TooMany => strings::TOO_MANY,
-        Failure::TooLarge => strings::TOO_LARGE,
-        Failure::NotFound => strings::NOT_FOUND,
-        Failure::Refused(reason) => reason,
-        Failure::Status(_) => strings::LOGIN_FAILED_TEXT,
+        Failure::NotSignedIn => strings::t("login-failed-text"),
+        Failure::Offline => strings::t("offline"),
+        Failure::TooMany => strings::t("too-many"),
+        Failure::TooLarge => strings::t("too-large"),
+        Failure::NotFound => strings::t("not-found"),
+        Failure::Refused(reason) => reason.clone(),
+        Failure::Status(_) => strings::t("login-failed-text"),
     };
-    failure(title, text)
+    failure(title, &text)
 }

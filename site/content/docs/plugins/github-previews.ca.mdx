@@ -25,7 +25,7 @@ La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
 - **Mostra previsualitzacions de** — pull requests, issues, commits, enllaços a
   fitxers, execucions de workflow i gists, un patró per línia. Els enllaços blob
   de qualsevol profunditat es mostren com `github.com/*/*/blob/*`.
-- **Obre un panell lateral** — per a pull requests, amb quatre pestanyes, el
+- **Obre un panell lateral** — per a pull requests, amb la vista de pull request, el
   formulari **Issue nou** i el panell d'inici de sessió.
 - **Copia al porta-retalls quan prems un botó de copiar** — l'ordre de checkout i
   el codi de dispositiu.
@@ -47,6 +47,12 @@ El codi dura 15 minuts. Si caduca o cancel·les, el panell ofereix **Torna-ho a
 provar**. **Tanca la sessió** esborra el testimó del clauer; un testimó revocat o
 caducat fa tornar la targeta d'inici de sessió. Una compilació de desenvolupament
 sense el client ID de Parla mostra un missatge de configuració.
+
+El testimó porta els permisos `repo` i `gist`. `repo` cal per escriure en un
+repositori privat: fusionar, tancar, repetir comprovacions, aprovar i demanar
+canvis. En un repositori públic, les previsualitzacions i les respostes
+funcionen amb menys. Si GitHub rebutja una acció perquè al testimó li falta un
+permís, el panell mostra el seu motiu i no canvia res.
 
 ## Enllaços que previsualitza
 
@@ -96,17 +102,23 @@ demanar l'aprovació de l'organització o concedir SSO.
 
 ## L'API que crida
 
-Les lectures són GET i es poden executar sempre que es dibuixa una
-previsualització o el panell:
+Les lectures són GET, més un POST de GraphQL per a l'estat de vist dels
+fitxers, i es poden executar sempre que es dibuixa una previsualització o el
+panell. Les llistes que GitHub pagina (commits, comentaris, cronologia) es llegeixen
+de la seva darrera pàgina, per mostrar el més recent:
 
 ```text
 GET /repos/<owner>/<repo>/pulls/<n>
 GET /repos/<owner>/<repo>/pulls/<n>/files
 GET /repos/<owner>/<repo>/pulls/<n>/reviews
+GET /repos/<owner>/<repo>/pulls/<n>/commits
+GET /repos/<owner>/<repo>/pulls/<n>/comments
 GET /repos/<owner>/<repo>/pulls/<n> (diff unificat)
 GET /repos/<owner>/<repo>/issues/<n>
 GET /repos/<owner>/<repo>/issues/<n>/comments
+GET /repos/<owner>/<repo>/issues/<n>/timeline
 GET /repos/<owner>/<repo>/commits/<sha>/check-runs
+GET /repos/<owner>/<repo>/check-runs/<id>/annotations
 GET /repos/<owner>/<repo>/commits/<sha>/status
 GET /repos/<owner>/<repo>/commits/<sha>
 GET /repos/<owner>/<repo>/actions/runs/<id>
@@ -115,13 +127,18 @@ GET /repos/<owner>/<repo>/contents/<path>?ref=<ref>
 GET /gists/<id>
 ```
 
-Les tres escriptures s'executen només després del pas de confirmació descrit més
+Les escriptures s'executen només després del pas de confirmació descrit més
 avall:
 
 ```text
 POST /repos/<owner>/<repo>/issues/<n>/comments
 POST /repos/<owner>/<repo>/pulls/<n>/reviews
 POST /repos/<owner>/<repo>/issues
+PUT  /repos/<owner>/<repo>/pulls/<n>/merge
+PATCH /repos/<owner>/<repo>/pulls/<n>
+POST /repos/<owner>/<repo>/actions/runs/<id>/rerun-failed-jobs
+POST /repos/<owner>/<repo>/actions/jobs/<id>/rerun
+POST /graphql (converteix en esborrany, marca o desmarca un fitxer com a vist)
 ```
 
 Els propietaris, repositoris, números, shas, refs, rutes, fragments i ids de gist
@@ -131,13 +148,17 @@ una línia de log.
 
 ## El panell de pull request
 
-**Obre el panell del PR** obre un panell lateral amb quatre pestanyes: **Resum**
-(resum i cos), **Fitxers** (arbre de fitxers i diff), **Comprovacions** (una fila
-per comprovació) i **Conversa** (comentaris i revisions, i el formulari de
-resposta a sota). Res del panell fusiona ni tanca un pull request. Els diffs
-grans es retallen per cabre a la vista, amb una nota quan es deixen fitxers o
-línies fora. Canviar de pestanya no crida res: el panell mostra el que va
-carregar, i **Actualitza** o una publicació tornen a carregar el pull request.
+**Obre el panell del PR** obre un panell lateral. La seva capçalera mostra la
+insígnia d'estat de la pull request (Oberta, Esborrany, Fusionada o Tancada), un
+menú **Més** amb les accions que es descriuen avall i un botó que l'obre al
+navegador. Segueixen tres pestanyes: **Conversa** (descripció, comentaris i
+revisions, i el formulari de resposta), **Comprovacions** (una fila per
+comprovació) i **Fitxers**. **Fitxers** té un selector de fitxer, botons
+**Fitxer anterior** i **Fitxer següent**, i una casella **Vist** per al fitxer
+mostrat. Els diffs grans es retallen per cabre a la vista, amb una nota quan es
+deixen fitxers o línies fora. Canviar de pestanya no crida res: el panell mostra
+el que va carregar, i una publicació o una acció tornen a carregar la pull
+request.
 
 El panell s'obre a l'instant, amb el número i el repositori i, al costat de
 l'indicador de càrrega, una nota que diu què està carregant («Carregant pull
@@ -161,12 +182,22 @@ retalla, amb un enllaç **Mostra a GitHub**.
 ### A la seva pròpia finestra
 
 La capçalera del panell té un botó **Obre en una finestra**, a l'esquerra de
-**Tanca**. Mou el pull request a una finestra pròpia i allibera la columna dreta.
-La finestra mostra les mateixes quatre pestanyes i funciona igual: el formulari de
-resposta, **Actualitza**, els enllaços i els botons de copiar. La seva capçalera
-nomena el connector i l'espai de treball. Tancar la finestra tanca la vista, com
-**Tanca** al panell. **Permisos**, al panell i a la finestra, obre Configuració,
-Connectors, on la targeta del connector llista què pot fer.
+**Tanca**. Mou la pull request a una finestra pròpia i allibera la columna dreta.
+La finestra té quatre pestanyes: **Conversa** (amb una barra lateral de revisors,
+etiquetes i fita, i la cronologia), **Commits** (agrupats per dia, cadascun amb el
+seu estat de comprovació i un botó que copia el sha), **Comprovacions** i
+**Fitxers**. A **Fitxers**, un control **Unificada** o **Dividida** tria com es
+dibuixen els diffs, i Parla recorda l'elecció. Com a màxim hi ha dues finestres
+de pull request obertes alhora. La seva capçalera té **Aprova**, **Demana
+canvis**, copia l'enllaç, obre al navegador i **Torna al panell lateral**, i el
+mateix menú **Més**, i anomena el connector i l'espai de treball. Tancar la
+finestra tanca la vista. **Permisos**, al panell i a la finestra, obre
+Configuració, Connectors, on la targeta del connector llista què pot fer.
+
+A **Comprovacions**, triar una comprovació mostra els seus passos i les seves
+anotacions, amb un botó **Torna a executar la tasca**. El connector mostra les
+anotacions, no el log complet: el log es serveix des d'un lloc al qual el
+connector no pot arribar.
 
 Desactivar el connector, desinstal·lar-lo, canviar a què pot arribar o una fallada
 tanquen els seus panells i finestres de seguida. Una publicació que ja has
@@ -174,13 +205,45 @@ confirmat i que ha començat s'acaba igualment. Canviar la configuració del
 connector també tanca els seus panells i finestres oberts.
 
 **Copia al porta-retalls** posa l'ordre `gh pr checkout <n>` d'un pull request al
-porta-retalls. El panell d'inici de sessió també pot copiar el codi de dispositiu.
+porta-retalls, i el nom de la branca, l'enllaç del pull request o la sha d'un
+commit quan prems els seus botons de copiar. El panell d'inici de sessió també pot
+copiar el codi de dispositiu.
+
+Límits coneguts: els encapçalaments de dia dels commits usen dies UTC; l'estat de
+vist només es llegeix per als primers 100 fitxers; un fitxer amb una ruta de més
+de 500 bytes no es pot marcar com a vist.
+
+## Fusionar, tancar i repetir
+
+El menú **Més** del panell i de la finestra té **Fusiona**, **Converteix en
+esborrany**, **Repeteix les comprovacions fallides**, **Copia el nom de la
+branca** i **Tanca la pull request**. **Torna a executar la tasca**, en una
+comprovació de la finestra, i **Aprova** i **Demana canvis** a la seva capçalera
+també actuen com tu. Cada acció que escriu dibuixa abans un pas de confirmació:
+
+- **Fusiona** pregunta **Vols fusionar aquesta pull request?** i fusiona a la
+  branca base en el commit que vas veure, de manera que un push posterior es
+  rebutja. Apareix atenuada, amb una nota, si és un esborrany, si no està
+  llesta per fusionar o si no està oberta.
+- **Tanca la pull request** pregunta **Vols tancar aquesta pull request?** i la
+  tanca sense fusionar.
+- **Converteix en esborrany** pregunta **Vols convertir-la en esborrany?**; als
+  revisors no se'ls demana revisar un esborrany.
+- **Repeteix les comprovacions fallides** pregunta **Vols repetir les
+  comprovacions fallides?** i torna a iniciar les tasques fallides de l'execució
+  de la primera comprovació fallida. Si res ha fallat, un avís ho indica.
+- **Torna a executar la tasca** pregunta **Vols tornar a executar aquesta
+  tasca?** per a la comprovació mostrada.
+- **Aprova** i **Demana canvis** publiquen una revisió, com es descriu més avall.
+
+Tria **Sí, continua** per executar-la o **Cancel·la** per no enviar res. Un avís
+diu què ha passat i el panell torna a carregar la pull request. **Copia el nom de
+la branca** només copia.
 
 ## Respondre i revisar
 
 La pestanya **Conversa** acaba amb un camp **Respon** i, a sota, els botons
-**Respon**, **Aprova**, **Demana canvis** i **Obre a GitHub**. Els tres primers
-actuen com tu mitjançant l'API de GitHub: el que publiquen apareix a GitHub amb el
+**Respon**, **Aprova** i **Demana canvis**. Actuen com tu mitjançant l'API de GitHub: el que publiquen apareix a GitHub amb el
 teu compte.
 
 - **Respon** publica el text com a comentari al pull request. Amb el camp buit no
@@ -206,8 +269,7 @@ La previsualització d'aquell pull request sota el missatge també es torna a
 carregar.
 
 Les escriptures no s'executen mai mentre es dibuixa una previsualització, quan una
-targeta s'actualitza sola o en segon pla. **Obre a GitHub** obre el pull request al
-navegador.
+targeta s'actualitza sola o en segon pla.
 
 ## Crea un issue des d'un missatge
 
@@ -273,6 +335,8 @@ seu panell l'esborra del clauer.
   de l'app. Una compilació de desenvolupament sense ell mostra un missatge de
   configuració.
 - Un testimó revocat o caducat fa tornar la targeta d'inici de sessió.
+- Els logs de les comprovacions no es mostren complets, només els seus passos i anotacions.
+- Escriure en un repositori privat necessita el permís `repo`.
 
 Consulta [Configuració](/parla/docs/settings/) per a totes les claus de
 connectors.

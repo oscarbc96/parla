@@ -1,0 +1,8 @@
+[
+  {
+    "path": "crates/themes/src/theme.rs",
+    "start_line": 42,
+    "annotation_level": "failure",
+    "message": "assertion failed: left == right"
+  }
+]

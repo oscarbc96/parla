@@ -105,12 +105,12 @@ fn clip_bytes(text: &str, max: usize) -> &str {
 pub fn form(draft: &Draft, notice: Option<&Notice>) -> Builder {
     column()
         .id(ids::ISSUE_PANEL)
-        .child(heading(strings::ISSUE_HEADING))
-        .child(caption(strings::ISSUE_INTRO))
+        .child(heading(strings::t("issue-heading")))
+        .child(caption(strings::t("issue-intro")))
         .children(notice.map(|notice| match notice {
             Notice::Warning(text) => callout(Tone::Warning, text.clone()),
             Notice::Error(text) => {
-                callout(Tone::Danger, text.clone()).title(strings::ISSUE_NOT_CREATED)
+                callout(Tone::Danger, text.clone()).title(strings::t("issue-not-created"))
             }
         }))
         .child(fields(draft, ids::ISSUE_FORM, false))
@@ -121,15 +121,18 @@ pub fn form(draft: &Draft, notice: Option<&Notice>) -> Builder {
 pub fn confirm(draft: &Draft) -> Builder {
     column()
         .id(ids::ISSUE_PANEL)
-        .child(heading(strings::ISSUE_HEADING))
-        .child(callout(Tone::Warning, strings::CONFIRM_ISSUE).title(strings::ISSUE_CREATE_NOW))
+        .child(heading(strings::t("issue-heading")))
+        .child(
+            callout(Tone::Warning, strings::t("confirm-issue"))
+                .title(strings::t("issue-create-now")),
+        )
         .child(fields(draft, ids::ISSUE_CONFIRM_FORM, true))
 }
 
 fn fields(draft: &Draft, form_id: &str, confirming: bool) -> Builder {
     let mut fields = form_node(form_id);
     let other = if draft.repos.is_empty() {
-        strings::ISSUE_REPO_LABEL
+        strings::t("issue-repo-label")
     } else {
         let options = draft
             .repos
@@ -144,31 +147,36 @@ fn fields(draft: &Draft, form_id: &str, confirming: bool) -> Builder {
             .clone()
             .or_else(|| draft.repos.first().map(Repo::slug))
             .unwrap_or_default();
-        fields =
-            fields.child(select(ids::ISSUE_REPO, strings::ISSUE_REPO_LABEL, options).value(picked));
-        strings::ISSUE_REPO_OTHER
+        fields = fields
+            .child(select(ids::ISSUE_REPO, strings::t("issue-repo-label"), options).value(picked));
+        strings::t("issue-repo-other")
     };
     fields = fields
         .child(
             input(ids::ISSUE_REPO_TYPED, other)
-                .placeholder(strings::ISSUE_REPO_PLACEHOLDER)
+                .placeholder(strings::t("issue-repo-placeholder"))
                 .value(draft.typed.clone()),
         )
-        .child(input(ids::ISSUE_TITLE, strings::ISSUE_TITLE_LABEL).value(draft.title.clone()))
-        .child(textarea(ids::ISSUE_BODY, strings::ISSUE_BODY_LABEL).value(draft.body.clone()));
+        .child(input(ids::ISSUE_TITLE, strings::t("issue-title-label")).value(draft.title.clone()))
+        .child(textarea(ids::ISSUE_BODY, strings::t("issue-body-label")).value(draft.body.clone()));
     if confirming {
         fields.child(
             row()
                 .child(
-                    button(ids::ISSUE_CONFIRM, strings::ISSUE_CREATE_NOW).look(ButtonLook::Primary),
+                    button(ids::ISSUE_CONFIRM, strings::t("issue-create-now"))
+                        .look(ButtonLook::Primary),
                 )
-                .child(button(ids::ISSUE_BACK, strings::KEEP_EDITING).look(ButtonLook::Ghost)),
+                .child(button(ids::ISSUE_BACK, strings::t("keep-editing")).look(ButtonLook::Ghost)),
         )
     } else {
         fields.child(
             row()
-                .child(button(ids::ISSUE_CREATE, strings::ISSUE_CREATE).look(ButtonLook::Primary))
-                .child(button(ids::ISSUE_CANCEL, strings::ISSUE_CANCEL).look(ButtonLook::Ghost)),
+                .child(
+                    button(ids::ISSUE_CREATE, strings::t("issue-create")).look(ButtonLook::Primary),
+                )
+                .child(
+                    button(ids::ISSUE_CANCEL, strings::t("issue-cancel")).look(ButtonLook::Ghost),
+                ),
         )
     }
 }
@@ -179,14 +187,14 @@ pub fn created(url: Option<&str>) -> Builder {
     let mut actions = row();
     let mut panel = column()
         .id(ids::ISSUE_PANEL)
-        .child(heading(strings::ISSUE_CREATED))
-        .child(callout(Tone::Success, strings::ISSUE_CREATED_TEXT));
+        .child(heading(strings::t("issue-created")))
+        .child(callout(Tone::Success, strings::t("issue-created-text")));
     if let Some(url) = url {
         panel = panel.child(caption(url));
         actions = actions
-            .child(button(ids::open(url), strings::OPEN_ON_GITHUB).look(ButtonLook::Primary));
+            .child(button(ids::open(url), strings::t("open-on-github")).look(ButtonLook::Primary));
     }
     panel.child(
-        actions.child(button(ids::ISSUE_CLOSE, strings::ISSUE_CLOSE).look(ButtonLook::Ghost)),
+        actions.child(button(ids::ISSUE_CLOSE, strings::t("issue-close")).look(ButtonLook::Ghost)),
     )
 }

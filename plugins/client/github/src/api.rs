@@ -2,12 +2,15 @@
 //! plugin holds the user's token from GitHub's device flow ([`crate::login`])
 //! and never runs a local program.
 //!
-//! Reads are plain GETs. The four writes ([`pr_comment`], [`pr_review`],
+//! Reads are GETs, plus one GraphQL POST for the viewed marks of the files
+//! changed ([`viewed_files`]). Lists come newest-last, so the long ones
+//! (the timeline, the commits, the review comments) are read from the last
+//! page ([`get_newest`]). The writes ([`pr_comment`], [`pr_review`],
 //! [`issue_create`] and [`file_at_ref`]) run only from the panel's own
 //! confirmation step. Every path is built from a checked [`Repo`], number,
 //! sha, ref or path; nothing from a link reaches a URL unchecked.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
 
 use parla_client_plugin_sdk::Error;
@@ -16,6 +19,8 @@ use parla_client_plugin_sdk::host::{self, LogLevel, secrets};
 use parla_client_plugin_sdk::plugin_state;
 use serde_json::{Value, json};
 
+use crate::cards::CheckState;
+use crate::graphql;
 use crate::target::Repo;
 
 const API: &str = "https://api.github.com";
@@ -405,6 +410,427 @@ pub fn pr_review(
     post_json(&path, &payload).map(drop)
 }
 
+// ---- Pull request window reads and writes. Each is its own call so the
+// window loads them lazily; none of them touches the loaders above.
+
+/// A commit of a pull request. Only the head commit carries a `status`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    pub sha: String,
+    /// The first line of the message.
+    pub message_head: String,
+    pub author: String,
+    pub date: String,
+    pub status: Option<CheckState>,
+}
+
+/// An inline review comment. `line` is `None` once the line is outdated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewComment {
+    pub path: String,
+    pub line: Option<u32>,
+    /// `LEFT` or `RIGHT`.
+    pub side: String,
+    pub author: String,
+    pub body: String,
+    pub created: String,
+}
+
+/// One entry of the conversation timeline. `detail` is the review state,
+/// the label, the requested reviewer or the commit sha; `text` the body or
+/// the commit's first line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TimelineItem {
+    pub kind: String,
+    pub author: String,
+    pub created: String,
+    pub text: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub name: String,
+    pub conclusion: String,
+    pub number: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Job {
+    pub id: u64,
+    pub name: String,
+    pub conclusion: String,
+    pub steps: Vec<Step>,
+}
+
+/// A check run annotation, which stands in for the failing log (the raw log
+/// redirects to a host the plugin has no grant for).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Annotation {
+    pub path: String,
+    pub line: u32,
+    pub level: String,
+    pub message: String,
+}
+
+fn text(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn login(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(|user| user.get("login"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn first_line(message: &str) -> String {
+    message.lines().next().unwrap_or_default().trim().to_owned()
+}
+
+fn array(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[][..], Vec::as_slice)
+}
+
+/// The page number of `rel="last"` in a `Link` header.
+fn last_page(headers: &[(String, String)]) -> Option<u32> {
+    let link = headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("link"))?;
+    link.1.split(',').find_map(|part| {
+        let (url, rel) = part.split_once(';')?;
+        if !rel.contains("rel=\"last\"") {
+            return None;
+        }
+        let query = url.trim().trim_start_matches('<').trim_end_matches('>');
+        let query = query.split_once('?')?.1;
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("page=")?.parse().ok())
+    })
+}
+
+/// A list that GitHub gives oldest first, read from its end: `path` (with
+/// `per_page=100`) is read, and when GitHub says there are more pages the
+/// last one is read instead, with the one before it when the last is short.
+/// A list of one page costs one request. The answer is a JSON array.
+fn get_newest(path: &str) -> Result<Value, Failure> {
+    /// A last page shorter than this is topped up from the page before.
+    const FILL: usize = 50;
+    let response = send(Method::Get, path, ACCEPT, None)?;
+    let first = decode(&response)?;
+    let Some(last) = last_page(&response.headers).filter(|last| *last > 1) else {
+        return Ok(first);
+    };
+    let mut newest = get_json(&format!("{path}&page={last}"))?;
+    if array(&newest).len() < FILL
+        && let Ok(before) = get_json(&format!("{path}&page={}", last - 1))
+    {
+        let mut items = array(&before).to_vec();
+        items.extend_from_slice(array(&newest));
+        newest = Value::Array(items);
+    }
+    Ok(newest)
+}
+
+/// `GET /pulls/{n}/commits`, oldest first (the newest page). The head (last) commit gets the
+/// state of its checks; a failure reading them leaves it without one.
+pub fn pr_commits(repo: &Repo, number: &str) -> Result<Vec<Commit>, Failure> {
+    let list = get_newest(&format!(
+        "/repos/{}/pulls/{number}/commits?per_page=100",
+        repo.slug()
+    ))?;
+    let mut commits: Vec<Commit> = array(&list)
+        .iter()
+        .map(|item| {
+            let author = match login(item, "author") {
+                login if login.is_empty() => item
+                    .pointer("/commit/author/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                login => login,
+            };
+            Commit {
+                sha: text(item, "sha"),
+                message_head: first_line(
+                    item.pointer("/commit/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                ),
+                author,
+                date: item
+                    .pointer("/commit/author/date")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                status: None,
+            }
+        })
+        .collect();
+    if let Some(head) = commits.last_mut().filter(|c| !c.sha.is_empty()) {
+        head.status = head_state(repo, &head.sha);
+    }
+    Ok(commits)
+}
+
+/// The state of the checks of one commit: its check runs and statuses in
+/// one batch. A request that fails leaves its part out.
+fn head_state(repo: &Repo, sha: &str) -> Option<CheckState> {
+    let slug = repo.slug();
+    let requests = vec![
+        get_request(
+            &format!("/repos/{slug}/commits/{sha}/check-runs?per_page=100"),
+            ACCEPT,
+        )
+        .ok()?,
+        get_request(&format!("/repos/{slug}/commits/{sha}/status"), ACCEPT).ok()?,
+    ];
+    let mut answers = send_all(requests).ok()?.into_iter();
+    let mut part = || {
+        answers
+            .next()
+            .and_then(Result::ok)
+            .and_then(|response| decode(&response).ok())
+    };
+    let tail = Tail {
+        check_runs: part(),
+        status: part(),
+        ..Tail::default()
+    };
+    let rollup = json!({ "statusCheckRollup": checks(&tail) });
+    let states: Vec<CheckState> = crate::cards::checks(&rollup)
+        .iter()
+        .map(|check| check.state)
+        .collect();
+    if states.is_empty() {
+        None
+    } else if states.contains(&CheckState::Failed) {
+        Some(CheckState::Failed)
+    } else if states.contains(&CheckState::Running) {
+        Some(CheckState::Running)
+    } else {
+        Some(CheckState::Passed)
+    }
+}
+
+/// `GET /pulls/{n}/comments`: the inline review comments.
+pub fn review_comments(repo: &Repo, number: &str) -> Result<Vec<ReviewComment>, Failure> {
+    let list = get_newest(&format!(
+        "/repos/{}/pulls/{number}/comments?per_page=100",
+        repo.slug()
+    ))?;
+    Ok(array(&list)
+        .iter()
+        .map(|comment| ReviewComment {
+            path: text(comment, "path"),
+            line: comment
+                .get("line")
+                .and_then(Value::as_u64)
+                .and_then(|line| u32::try_from(line).ok()),
+            side: text(comment, "side"),
+            author: login(comment, "user"),
+            body: text(comment, "body"),
+            created: text(comment, "created_at"),
+        })
+        .collect())
+}
+
+/// `GET /issues/{n}/timeline`, keeping commented, reviewed, committed,
+/// labeled, review_requested, merged, closed and reopened.
+pub fn timeline(repo: &Repo, number: &str) -> Result<Vec<TimelineItem>, Failure> {
+    let list = get_newest(&format!(
+        "/repos/{}/issues/{number}/timeline?per_page=100",
+        repo.slug()
+    ))?;
+    Ok(array(&list).iter().filter_map(timeline_item).collect())
+}
+
+fn timeline_item(event: &Value) -> Option<TimelineItem> {
+    let kind = event.get("event").and_then(Value::as_str)?;
+    let (author, created, text_, detail) = match kind {
+        "commented" => (
+            login(event, "user"),
+            text(event, "created_at"),
+            text(event, "body"),
+            String::new(),
+        ),
+        "reviewed" => (
+            login(event, "user"),
+            text(event, "submitted_at"),
+            text(event, "body"),
+            text(event, "state"),
+        ),
+        "committed" => (
+            event
+                .pointer("/author/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            event
+                .pointer("/author/date")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            first_line(&text(event, "message")),
+            text(event, "sha"),
+        ),
+        "labeled" => (
+            login(event, "actor"),
+            text(event, "created_at"),
+            String::new(),
+            event
+                .pointer("/label/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        ),
+        "review_requested" => (
+            login(event, "actor"),
+            text(event, "created_at"),
+            String::new(),
+            login(event, "requested_reviewer"),
+        ),
+        "merged" | "closed" | "reopened" => (
+            login(event, "actor"),
+            text(event, "created_at"),
+            String::new(),
+            String::new(),
+        ),
+        _ => return None,
+    };
+    Some(TimelineItem {
+        kind: kind.to_owned(),
+        author,
+        created,
+        text: text_,
+        detail,
+    })
+}
+
+/// `GET /actions/runs/{run_id}/jobs`, with each job's steps.
+pub fn jobs(repo: &Repo, run_id: u64) -> Result<Vec<Job>, Failure> {
+    let value = get_json(&format!(
+        "/repos/{}/actions/runs/{run_id}/jobs?per_page=100",
+        repo.slug()
+    ))?;
+    Ok(array(value.get("jobs").unwrap_or(&Value::Null))
+        .iter()
+        .map(|job| Job {
+            id: job.get("id").and_then(Value::as_u64).unwrap_or_default(),
+            name: text(job, "name"),
+            conclusion: text(job, "conclusion"),
+            steps: array(job.get("steps").unwrap_or(&Value::Null))
+                .iter()
+                .map(|step| Step {
+                    name: text(step, "name"),
+                    conclusion: text(step, "conclusion"),
+                    number: step
+                        .get("number")
+                        .and_then(Value::as_u64)
+                        .and_then(|n| u32::try_from(n).ok())
+                        .unwrap_or_default(),
+                })
+                .collect(),
+        })
+        .collect())
+}
+
+/// `GET /check-runs/{id}/annotations`.
+pub fn annotations(repo: &Repo, check_run_id: u64) -> Result<Vec<Annotation>, Failure> {
+    let list = get_json(&format!(
+        "/repos/{}/check-runs/{check_run_id}/annotations?per_page=100",
+        repo.slug()
+    ))?;
+    Ok(array(&list)
+        .iter()
+        .map(|item| Annotation {
+            path: text(item, "path"),
+            line: item
+                .get("start_line")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or_default(),
+            level: text(item, "annotation_level"),
+            message: text(item, "message"),
+        })
+        .collect())
+}
+
+/// The viewed state of the first 100 files of a pull request, by path.
+/// `DISMISSED` (changed since viewed) counts as not viewed.
+pub fn viewed_files(node_id: &str) -> Result<HashMap<String, bool>, Failure> {
+    let data = graphql::run(graphql::VIEWED_FILES, json!({ "id": node_id }))?;
+    Ok(
+        array(data.pointer("/node/files/nodes").unwrap_or(&Value::Null))
+            .iter()
+            .map(|file| {
+                (
+                    text(file, "path"),
+                    file.get("viewerViewedState").and_then(Value::as_str) == Some("VIEWED"),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// `PUT /pulls/{n}/merge` at `sha`, so a push since the user looked is refused.
+pub fn merge(repo: &Repo, number: &str, sha: &str) -> Result<(), Failure> {
+    let path = format!("/repos/{}/pulls/{number}/merge", repo.slug());
+    write(
+        Method::Put,
+        &path,
+        Some(&json!({ "sha": sha, "merge_method": "merge" })),
+    )
+}
+
+/// `PATCH /pulls/{n}` to close it without merging.
+pub fn close(repo: &Repo, number: &str) -> Result<(), Failure> {
+    let path = format!("/repos/{}/pulls/{number}", repo.slug());
+    write(Method::Patch, &path, Some(&json!({ "state": "closed" })))
+}
+
+pub fn rerun_failed(repo: &Repo, run_id: u64) -> Result<(), Failure> {
+    let path = format!(
+        "/repos/{}/actions/runs/{run_id}/rerun-failed-jobs",
+        repo.slug()
+    );
+    write(Method::Post, &path, None)
+}
+
+pub fn rerun_job(repo: &Repo, job_id: u64) -> Result<(), Failure> {
+    let path = format!("/repos/{}/actions/jobs/{job_id}/rerun", repo.slug());
+    write(Method::Post, &path, None)
+}
+
+pub fn convert_to_draft(node_id: &str) -> Result<(), Failure> {
+    graphql::run(graphql::CONVERT_TO_DRAFT, json!({ "id": node_id })).map(drop)
+}
+
+pub fn set_viewed(node_id: &str, path: &str, viewed: bool) -> Result<(), Failure> {
+    let query = if viewed {
+        graphql::MARK_VIEWED
+    } else {
+        graphql::UNMARK_VIEWED
+    };
+    graphql::run(query, json!({ "id": node_id, "path": path })).map(drop)
+}
+
+/// A write whose answer body is not read, only its status.
+fn write(method: Method, path: &str, payload: Option<&Value>) -> Result<(), Failure> {
+    let body = payload
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|_| Failure::Status(0))?;
+    check(&send(method, path, ACCEPT, body)?)
+}
+
 fn checks(tail: &Tail) -> Vec<Value> {
     let mut out = Vec::new();
     if let Some(value) = &tail.check_runs {
@@ -419,6 +845,7 @@ fn checks(tail: &Tail) -> Vec<Value> {
                 "status": upper(run.get("status")),
                 "conclusion": upper(run.get("conclusion")),
                 "workflowName": "",
+                "detailsUrl": run.get("details_url").cloned().unwrap_or(Value::Null),
                 "startedAt": run.get("started_at").cloned().unwrap_or(Value::Null),
                 "completedAt": run.get("completed_at").cloned().unwrap_or(Value::Null),
             }));
@@ -527,7 +954,7 @@ fn get_json(path: &str) -> Result<Value, Failure> {
     decode(&response)
 }
 
-fn post_json(path: &str, payload: &Value) -> Result<Value, Failure> {
+pub(crate) fn post_json(path: &str, payload: &Value) -> Result<Value, Failure> {
     let body = serde_json::to_vec(payload).map_err(|_| Failure::Status(0))?;
     let response = send(Method::Post, path, ACCEPT, Some(body))?;
     decode(&response)

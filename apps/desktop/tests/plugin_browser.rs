@@ -175,7 +175,13 @@ fn chips_come_from_the_manifest() {
     let gh = official::manifest("github").expect("the catalog's manifest");
     assert_eq!(
         chips(&gh),
-        [Chip::Network { hosts: 3 }, Chip::Panel, Chip::Clipboard]
+        [
+            Chip::Network { hosts: 3 },
+            Chip::Panel,
+            Chip::Windows,
+            Chip::Storage,
+            Chip::Clipboard
+        ]
     );
 }
 

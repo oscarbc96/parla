@@ -70,6 +70,31 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// The calendar day, `YYYY-MM-DD`, of a timestamp in UTC (a plugin has no
+/// time zone); empty when `text` is not a timestamp.
+pub fn day(text: &str) -> String {
+    let Some(ms) = parse(text) else {
+        return String::new();
+    };
+    let days = (ms / SECOND).div_euclid(DAY_SECONDS as i64);
+    let (year, month, day) = civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// The date of days since 1970-01-01 (the inverse of `days_from_civil`).
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
 /// "4 minutes ago" against `now`; the date for anything older than a month
 /// or when the clock is unknown; empty when `then` is not a timestamp.
 pub fn relative(now: Option<i64>, then: &str) -> String {
@@ -82,7 +107,7 @@ pub fn relative(now: Option<i64>, then: &str) -> String {
     };
     let seconds = u64::try_from((now - at) / SECOND).unwrap_or(0);
     if seconds < 60 {
-        strings::JUST_NOW.into()
+        strings::t("just-now")
     } else if seconds < 3_600 {
         strings::minutes_ago(seconds / 60)
     } else if seconds < DAY_SECONDS {
@@ -102,13 +127,4 @@ pub fn seconds_between(start: &str, end: &str) -> Option<u64> {
 /// Whole seconds from `start` to the instant `end_ms`.
 pub fn seconds_since(end_ms: i64, start: &str) -> Option<u64> {
     u64::try_from((end_ms - parse(start)?) / SECOND).ok()
-}
-
-/// "09:14 UTC" for the host clock.
-pub fn clock(now: Option<i64>) -> String {
-    let Some(now) = now else {
-        return String::new();
-    };
-    let seconds = u64::try_from(now / SECOND).unwrap_or(0) % DAY_SECONDS;
-    strings::clock_utc(seconds / 3_600, seconds % 3_600 / 60)
 }

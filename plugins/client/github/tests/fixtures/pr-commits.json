@@ -1,0 +1,26 @@
+[
+  {
+    "sha": "a41e9b2d0a1f4e3b8c7d6a5f4e3d2c1b0a998877",
+    "author": { "login": "atanaka" },
+    "commit": {
+      "message": "Rename Paper to Parla Light\n\nBody.",
+      "author": { "name": "Ada Tanaka", "date": "2026-11-27T10:00:00Z" }
+    }
+  },
+  {
+    "sha": "b51e9b2d0a1f4e3b8c7d6a5f4e3d2c1b0a998877",
+    "author": { "login": "atanaka" },
+    "commit": {
+      "message": "Darken the focus ring",
+      "author": { "name": "Ada Tanaka", "date": "2026-11-28T08:20:00Z" }
+    }
+  },
+  {
+    "sha": "c61e9b2d0a1f4e3b8c7d6a5f4e3d2c1b0a998877",
+    "author": null,
+    "commit": {
+      "message": "Update docs",
+      "author": { "name": "Mia Vidal", "date": "2026-11-28T08:40:00Z" }
+    }
+  }
+]

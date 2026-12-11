@@ -25,7 +25,7 @@ La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
 - **Muestra vistas previas de** — pull requests, issues, commits, enlaces a
   archivos, ejecuciones de workflow y gists, un patrón por línea. Los enlaces
   blob de cualquier profundidad se muestran como `github.com/*/*/blob/*`.
-- **Abre un panel lateral** — para pull requests, con cuatro pestañas, el
+- **Abre un panel lateral** — para pull requests, con la vista de pull request, el
   formulario **Nuevo issue** y el panel de inicio de sesión.
 - **Copia al portapapeles cuando pulsas un botón de copiar** — el comando de
   checkout y el código de dispositivo.
@@ -47,6 +47,12 @@ El código dura 15 minutos. Si caduca o cancelas, el panel ofrece **Reintentar**
 **Cerrar sesión** borra el token del llavero; un token revocado o caducado hace
 volver la tarjeta de inicio de sesión. Una compilación de desarrollo sin el client
 ID de Parla muestra un mensaje de configuración.
+
+El token lleva los permisos `repo` y `gist`. `repo` hace falta para escribir en
+un repositorio privado: fusionar, cerrar, repetir comprobaciones, aprobar y
+pedir cambios. En un repositorio público, las vistas previas y las respuestas
+funcionan con menos. Si GitHub rechaza una acción porque al token le falta un
+permiso, el panel muestra su motivo y no cambia nada.
 
 ## Enlaces que previsualiza
 
@@ -97,17 +103,23 @@ donde pedir la aprobación de la organización o conceder SSO.
 
 ## La API que llama
 
-Las lecturas son GET y pueden ejecutarse siempre que se dibuja una vista previa
-o el panel:
+Las lecturas son GET, más un POST de GraphQL para el estado de visto de los
+archivos, y pueden ejecutarse siempre que se dibuja una vista previa o el panel.
+Las listas que GitHub pagina (commits, comentarios, cronología) se leen desde su
+última página, para mostrar lo más reciente:
 
 ```text
 GET /repos/<owner>/<repo>/pulls/<n>
 GET /repos/<owner>/<repo>/pulls/<n>/files
 GET /repos/<owner>/<repo>/pulls/<n>/reviews
+GET /repos/<owner>/<repo>/pulls/<n>/commits
+GET /repos/<owner>/<repo>/pulls/<n>/comments
 GET /repos/<owner>/<repo>/pulls/<n> (diff unificado)
 GET /repos/<owner>/<repo>/issues/<n>
 GET /repos/<owner>/<repo>/issues/<n>/comments
+GET /repos/<owner>/<repo>/issues/<n>/timeline
 GET /repos/<owner>/<repo>/commits/<sha>/check-runs
+GET /repos/<owner>/<repo>/check-runs/<id>/annotations
 GET /repos/<owner>/<repo>/commits/<sha>/status
 GET /repos/<owner>/<repo>/commits/<sha>
 GET /repos/<owner>/<repo>/actions/runs/<id>
@@ -116,13 +128,18 @@ GET /repos/<owner>/<repo>/contents/<path>?ref=<ref>
 GET /gists/<id>
 ```
 
-Las tres escrituras se ejecutan solo después del paso de confirmación descrito
+Las escrituras se ejecutan solo después del paso de confirmación descrito
 más abajo:
 
 ```text
 POST /repos/<owner>/<repo>/issues/<n>/comments
 POST /repos/<owner>/<repo>/pulls/<n>/reviews
 POST /repos/<owner>/<repo>/issues
+PUT  /repos/<owner>/<repo>/pulls/<n>/merge
+PATCH /repos/<owner>/<repo>/pulls/<n>
+POST /repos/<owner>/<repo>/actions/runs/<id>/rerun-failed-jobs
+POST /repos/<owner>/<repo>/actions/jobs/<id>/rerun
+POST /graphql (convertir en borrador, marcar o desmarcar un archivo como visto)
 ```
 
 Los propietarios, repositorios, números, shas, refs, rutas, fragmentos e ids de
@@ -132,14 +149,17 @@ una URL ni en una línea de log.
 
 ## El panel de pull request
 
-**Abrir panel del PR** abre un panel lateral con cuatro pestañas: **Resumen**
-(resumen y cuerpo), **Archivos** (árbol de archivos y diff), **Comprobaciones**
-(una fila por comprobación) y **Conversación** (comentarios y revisiones, y el
-formulario de respuesta debajo). Nada en el panel fusiona ni cierra un pull
-request. Los diffs grandes se recortan para caber en la vista, con una nota
-cuando se dejan archivos o líneas fuera. Cambiar de pestaña no llama a nada: el
-panel muestra lo que cargó, y **Actualizar** o una publicación vuelven a cargar
-el pull request.
+**Abrir panel del PR** abre un panel lateral. Su cabecera muestra la insignia de
+estado de la pull request (Abierta, Borrador, Fusionada o Cerrada), un menú
+**Más** con las acciones que se describen abajo y un botón que la abre en el
+navegador. Siguen tres pestañas: **Conversación** (descripción, comentarios y
+revisiones, y el formulario de respuesta), **Comprobaciones** (una fila por
+comprobación) y **Archivos**. **Archivos** tiene un selector de archivo, botones
+**Archivo anterior** y **Archivo siguiente**, y una casilla **Visto** para el
+archivo mostrado. Los diffs grandes se recortan para caber en la vista, con una
+nota cuando se dejan archivos o líneas fuera. Cambiar de pestaña no llama a
+nada: el panel muestra lo que cargó, y una publicación o una acción vuelven a
+cargar la pull request.
 
 El panel se abre al instante, con el número y el repositorio y, junto al
 indicador de carga, una nota que dice qué está cargando («Cargando pull request
@@ -162,13 +182,23 @@ largo se recorta, con un enlace **Mostrar en GitHub**.
 ### En su propia ventana
 
 La cabecera del panel tiene un botón **Abrir en una ventana**, a la izquierda de
-**Cerrar**. Mueve el pull request a una ventana propia y libera la columna
-derecha. La ventana muestra las mismas cuatro pestañas y funciona igual: el
-formulario de respuesta, **Actualizar**, los enlaces y los botones de copiar. Su
-cabecera nombra el complemento y el espacio de trabajo. Cerrar la ventana cierra
-la vista, como **Cerrar** en el panel. **Permisos**, en el panel y en la ventana,
-abre Ajustes, Complementos, donde la tarjeta del complemento lista lo que puede
-hacer.
+**Cerrar**. Mueve la pull request a una ventana propia y libera la columna
+derecha. La ventana tiene cuatro pestañas: **Conversación** (con una barra
+lateral de revisores, etiquetas e hito, y la cronología), **Commits** (agrupados
+por día, cada uno con su estado de comprobación y un botón que copia el sha),
+**Comprobaciones** y **Archivos**. En **Archivos**, un control **Unificada** o
+**Dividida** elige cómo se dibujan los diffs, y Parla recuerda la elección. Como
+máximo hay dos ventanas de pull request abiertas a la vez. Su cabecera tiene
+**Aprobar**, **Pedir cambios**, copiar enlace, abrir en el navegador y **Volver
+al panel lateral**, y el mismo menú **Más**, y nombra el complemento y el espacio
+de trabajo. Cerrar la ventana cierra la vista. **Permisos**, en el panel y en la
+ventana, abre Ajustes, Complementos, donde la tarjeta del complemento lista lo
+que puede hacer.
+
+En **Comprobaciones**, elegir una comprobación muestra sus pasos y sus
+anotaciones, con un botón **Reejecutar trabajo**. El complemento muestra las
+anotaciones, no el log completo: el log se sirve desde un sitio al que el
+complemento no puede llegar.
 
 Desactivar el complemento, desinstalarlo, cambiar a qué puede llegar o un fallo
 cierran sus paneles y ventanas de inmediato. Una publicación que ya confirmaste
@@ -176,14 +206,47 @@ y que ha empezado termina igualmente. Cambiar los ajustes del complemento
 también cierra sus paneles y ventanas abiertos.
 
 **Copia al portapapeles** pone el comando `gh pr checkout <n>` de un pull request
-en el portapapeles. El panel de inicio de sesión también puede copiar el código
-de dispositivo.
+en el portapapeles, y el nombre de la rama, el enlace del pull request o la sha
+de un commit cuando pulsas sus botones de copiar. El panel de inicio de sesión
+también puede copiar el código de dispositivo.
+
+Límites conocidos: los encabezados de día de los commits usan días UTC; el
+estado de visto solo se lee para los primeros 100 archivos; un archivo con una
+ruta de más de 500 bytes no se puede marcar como visto.
+
+## Fusionar, cerrar y repetir
+
+El menú **Más** del panel y de la ventana tiene **Fusionar**, **Convertir en
+borrador**, **Repetir las comprobaciones fallidas**, **Copiar el nombre de la
+rama** y **Cerrar la pull request**. **Reejecutar trabajo**, en una comprobación
+de la ventana, y **Aprobar** y **Pedir cambios** en su cabecera también actúan
+como tú. Cada acción que escribe dibuja antes un paso de confirmación:
+
+- **Fusionar** pregunta **¿Fusionar esta pull request?** y fusiona en la rama
+  base en el commit que viste, así que un push posterior se rechaza. Aparece
+  atenuada, con una nota, si es un borrador, si no está lista para fusionar o si
+  no está abierta.
+- **Cerrar la pull request** pregunta **¿Cerrar esta pull request?** y la cierra
+  sin fusionar.
+- **Convertir en borrador** pregunta **¿Convertir en borrador?**; a los
+  revisores no se les pide revisar un borrador.
+- **Repetir las comprobaciones fallidas** pregunta **¿Repetir las comprobaciones
+  fallidas?** y vuelve a iniciar los trabajos fallidos de la ejecución de la primera
+  comprobación fallida. Si nada falló, un aviso lo indica.
+- **Reejecutar trabajo** pregunta **¿Reejecutar este trabajo?** para la
+  comprobación mostrada.
+- **Aprobar** y **Pedir cambios** publican una revisión, como se describe más
+  abajo.
+
+Elige **Sí, continuar** para ejecutarla o **Cancelar** para no enviar nada. Un
+aviso dice qué pasó y el panel vuelve a cargar la pull request. **Copiar el
+nombre de la rama** solo copia.
 
 ## Responder y revisar
 
 La pestaña **Conversación** termina con un campo **Responder** y, debajo, los
-botones **Responder**, **Aprobar**, **Solicitar cambios** y **Abrir en GitHub**.
-Los tres primeros actúan como tú mediante la API de GitHub: lo que publican
+botones **Responder**, **Aprobar** y **Solicitar cambios**.
+Actúan como tú mediante la API de GitHub: lo que publican
 aparece en GitHub con tu cuenta.
 
 - **Responder** publica el texto como comentario en el pull request. Con el
@@ -209,8 +272,7 @@ campo se vacía. La vista previa de ese pull request bajo el mensaje también se
 vuelve a cargar.
 
 Las escrituras nunca se ejecutan mientras se dibuja una vista previa, cuando una
-tarjeta se actualiza sola o en segundo plano. **Abrir en GitHub** abre el pull
-request en el navegador.
+tarjeta se actualiza sola o en segundo plano.
 
 ## Crear un issue desde un mensaje
 
@@ -277,5 +339,7 @@ del llavero.
   desde la app. Una compilación de desarrollo sin él muestra un mensaje de
   configuración.
 - Un token revocado o caducado hace volver la tarjeta de inicio de sesión.
+- Los logs de las comprobaciones no se muestran completos, solo sus pasos y anotaciones.
+- Escribir en un repositorio privado necesita el permiso `repo`.
 
 Consulta [Ajustes](/parla/docs/settings/) para todas las claves de complementos.
