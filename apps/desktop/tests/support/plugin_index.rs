@@ -49,7 +49,8 @@ pub fn signed_index(packages: &[(&str, &[u8])]) -> SignedIndex {
         "blocked": [],
     }))
     .unwrap();
-    let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let kp =
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let sig = minisign::sign(
         Some(&kp.pk),
         &kp.sk,

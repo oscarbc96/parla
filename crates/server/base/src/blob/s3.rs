@@ -165,6 +165,8 @@ fn valid_key(key: &str) -> bool {
 type Query = Vec<(String, String)>;
 
 impl S3BlobStore {
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum groups); the server stays on ring.
+    #[allow(deprecated)]
     pub fn new(cfg: S3Config, crypto: Option<BlobCrypto>) -> Result<Self, String> {
         let url = Url::parse(&cfg.endpoint).map_err(|e| format!("endpoint: {e}"))?;
         let tls = match url.scheme() {

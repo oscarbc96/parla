@@ -218,6 +218,8 @@ enum Hop {
 }
 
 impl Fetcher {
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum groups); the server stays on ring.
+    #[allow(deprecated)]
     pub fn new(cfg: FetchConfig) -> Self {
         let roots = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),

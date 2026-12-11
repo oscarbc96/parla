@@ -174,7 +174,8 @@ struct Keys {
 }
 
 fn keys() -> Keys {
-    let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let kp =
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     Keys {
         pk: kp.pk.to_base64(),
         sk: kp.sk,
