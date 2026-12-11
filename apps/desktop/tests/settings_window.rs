@@ -8,7 +8,7 @@ use parla::settings_window::{
 };
 use settings::{
     Clock, ConfigPaths, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
-    QuietHours, SettingsStore, SidebarSort, ThemeMode, Weekday,
+    QuietHours, SettingsStore, SidebarSort, ThemeMode, UpdateChannel, Weekday,
 };
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
@@ -117,6 +117,10 @@ fn every_change_names_its_key_and_json_value() {
         ("updates.check".into(), "false".into())
     );
     assert_eq!(
+        c(GeneralChange::UpdatesChannel(UpdateChannel::Beta)),
+        ("updates.channel".into(), "\"beta\"".into())
+    );
+    assert_eq!(
         c(GeneralChange::OpenLinks(true)),
         ("links.open_in_parla".into(), "true".into())
     );
@@ -182,6 +186,17 @@ fn changing_a_control_writes_the_key_through_the_edit_api(cx: &mut TestAppContex
     assert!(s.launch_at_login);
     assert!(!s.updates.check, "the switch was on, so it turned off");
     assert_eq!(s.density, settings::Density::Cozy, "other keys stay");
+}
+
+#[gpui::test]
+fn update_channel_control_writes_the_channel(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open(cx, &paths);
+    assert_eq!(stored(&paths).updates.channel, UpdateChannel::Stable);
+    click(vcx, "settings-updates-channel-beta");
+    assert_eq!(stored(&paths).updates.channel, UpdateChannel::Beta);
+    click(vcx, "settings-updates-channel-stable");
+    assert_eq!(stored(&paths).updates.channel, UpdateChannel::Stable);
 }
 
 #[gpui::test]

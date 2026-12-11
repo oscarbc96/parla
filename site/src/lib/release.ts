@@ -163,6 +163,69 @@ export async function releaseHistory(path?: string): Promise<ReleaseEntry[]> {
   }
 }
 
+/** The newest beta build: a GitHub prerelease tagged `desktop-vX.Y.Z-beta.N`. */
+export interface BetaRelease {
+  /** `v1.2.3-beta.4`, as the site shows versions. */
+  version: string;
+  /** The release page on GitHub. */
+  url: string;
+  /** Every macOS dmg the beta published. */
+  dmgs: MacDmgs;
+  date: string;
+}
+
+const betaTag = /^desktop-v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/;
+
+/**
+ * The newest beta prerelease in the release list (`PARLA_RELEASES_FILE`, then
+ * `.releases.json`), by version number rather than date or list position.
+ * `null` when there is none, or the file is missing or unreadable: the page
+ * then links to the prereleases on GitHub instead.
+ */
+export async function latestBetaRelease(
+  path?: string,
+): Promise<BetaRelease | null> {
+  const file =
+    path ??
+    process.env.PARLA_RELEASES_FILE ??
+    join(process.cwd(), ".releases.json");
+  try {
+    const raw = JSON.parse(await readFile(file, "utf8")) as unknown;
+    if (!Array.isArray(raw)) return null;
+    let best: { key: number[]; entry: HistoryPayload } | undefined;
+    for (const entry of raw.flat() as HistoryPayload[]) {
+      if (!entry || entry.draft || !entry.prerelease) continue;
+      const match = betaTag.exec(entry.tag_name ?? "");
+      if (!match) continue;
+      const key = match.slice(1).map(Number);
+      if (!best || compareKeys(key, best.key) > 0) best = { key, entry };
+    }
+    if (!best) return null;
+    const { entry } = best;
+    const assets = Array.isArray(entry.assets) ? entry.assets : [];
+    const tag = entry.tag_name as string;
+    return {
+      version: desktopVersion(tag),
+      url:
+        entry.html_url ??
+        `https://github.com/oscarbc96/parla/releases/tag/${tag}`,
+      dmgs: pickDmgs(assets),
+      date: entry.published_at ?? entry.created_at ?? "",
+    };
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code !== "ENOENT") warn("could not read the beta release data", error);
+    return null;
+  }
+}
+
+function compareKeys(a: number[], b: number[]): number {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
 /**
  * Latest installable macOS release, or `null` when none is available.
  * Reads `PARLA_RELEASE_FILE`, then `.release.json` in the current working

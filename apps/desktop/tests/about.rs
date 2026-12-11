@@ -173,3 +173,14 @@ fn a_check_result_becomes_the_updates_row_outcome() {
         CheckOutcome::Available("0.9.0".into())
     );
 }
+
+#[test]
+fn version_label_names_the_beta_channel_only() {
+    use settings::UpdateChannel::{Beta, Stable};
+    let en = localizer("en");
+    assert_eq!(parla::about::version_label(&en, "0.0.9", Stable), "0.0.9");
+    assert_eq!(
+        parla::about::version_label(&en, "0.0.9-beta.2", Beta),
+        "0.0.9-beta.2 (Beta)"
+    );
+}

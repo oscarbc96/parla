@@ -7,6 +7,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue, USER_AGENT};
 use serde::{Deserialize, Serialize};
+use settings::UpdateChannel;
 use url::Url;
 
 pub mod download;
@@ -56,6 +57,10 @@ struct Offer {
 }
 
 pub const RELEASES_API: &str = "https://api.github.com/repos/oscarbc96/parla/releases/latest";
+/// How many recent releases the Beta channel reads (the list endpoint pages
+/// newest first; betas are pruned, so one page covers every candidate).
+const BETA_PAGE_SIZE: u32 = 30;
+
 pub const RELEASES_PAGE_PREFIX: &str = "https://github.com/oscarbc96/parla/releases/";
 
 const DAY_SECS: i64 = 24 * 60 * 60;
@@ -192,14 +197,26 @@ impl UpdateChecker {
         state.save(&self.state);
     }
 
+    /// A check on the Stable channel.
     pub async fn check(&self, now: Timestamp) -> UpdateStatus {
-        let status = self.check_inner().await;
+        self.check_on(now, UpdateChannel::Stable).await
+    }
+
+    /// A check on `channel`: Stable reads `releases/latest` (never a
+    /// prerelease); Beta reads the release list and offers the newest app
+    /// release by semver, stable or prerelease.
+    pub async fn check_on(&self, now: Timestamp, channel: UpdateChannel) -> UpdateStatus {
+        let status = self.check_inner(channel).await;
         self.record_attempt(now);
         status
     }
 
-    async fn check_inner(&self) -> UpdateStatus {
-        let resp = match self.http.get(self.base.clone()).send().await {
+    async fn check_inner(&self, channel: UpdateChannel) -> UpdateStatus {
+        let url = match channel {
+            UpdateChannel::Stable => self.base.clone(),
+            UpdateChannel::Beta => list_url(&self.base),
+        };
+        let resp = match self.http.get(url).send().await {
             Ok(r) => r,
             Err(e) => {
                 crate::log::debug(&format!("update check failed: {e}"));
@@ -219,14 +236,48 @@ impl UpdateChecker {
                 return UpdateStatus::Failed;
             }
         };
-        let release: Release = match serde_json::from_slice(&body) {
-            Ok(r) => r,
-            Err(e) => {
-                crate::log::debug(&format!("update check parse failed: {e}"));
-                return UpdateStatus::Failed;
-            }
+        match channel {
+            UpdateChannel::Stable => match serde_json::from_slice::<Release>(&body) {
+                Ok(release) => Self::classify(&self.current, release),
+                Err(e) => {
+                    crate::log::debug(&format!("update check parse failed: {e}"));
+                    UpdateStatus::Failed
+                }
+            },
+            UpdateChannel::Beta => match serde_json::from_slice::<Vec<Release>>(&body) {
+                Ok(releases) => Self::newest(&self.current, releases),
+                Err(e) => {
+                    crate::log::debug(&format!("update check parse failed: {e}"));
+                    UpdateStatus::Failed
+                }
+            },
+        }
+    }
+
+    /// The newest app release in `releases`, stable or prerelease, when it is
+    /// newer than `current`. Drafts, other components' tags and releases not
+    /// hosted by the project never count.
+    fn newest(current: &semver::Version, releases: Vec<Release>) -> UpdateStatus {
+        let best = releases
+            .into_iter()
+            .filter(|r| !r.draft && r.html_url.starts_with(RELEASES_PAGE_PREFIX))
+            .filter_map(|r| Some((package::desktop_tag_version(&r.tag_name)?, r)))
+            .max_by(|a, b| a.0.cmp(&b.0));
+        let Some((version, release)) = best else {
+            return UpdateStatus::UpToDate;
         };
-        Self::classify(&self.current, release)
+        if &version <= current {
+            return UpdateStatus::UpToDate;
+        }
+        let Ok(url) = Url::parse(&release.html_url) else {
+            return UpdateStatus::UpToDate;
+        };
+        let package = package::package_for(&version, &release.tag_name, &release.assets);
+        UpdateStatus::Available {
+            version,
+            url,
+            package,
+        }
     }
 
     fn classify(current: &semver::Version, release: Release) -> UpdateStatus {
@@ -258,6 +309,17 @@ impl UpdateChecker {
             UpdateStatus::UpToDate
         }
     }
+}
+
+/// The release list endpoint next to a `.../releases/latest` base.
+fn list_url(base: &Url) -> Url {
+    let mut url = base.clone();
+    let trimmed = url.path().strip_suffix("/latest").map(str::to_owned);
+    if let Some(path) = trimmed {
+        url.set_path(&path);
+    }
+    url.set_query(Some(&format!("per_page={BETA_PAGE_SIZE}")));
+    url
 }
 
 /// Whether an available version should be shown given the skipped tag setting.
@@ -322,6 +384,8 @@ pub struct UpdateManager {
     job: Option<Task<()>>,
     /// Counts install attempts: reports of an earlier attempt are ignored.
     attempt: u64,
+    /// The channel the last check used; a settings change re-checks.
+    channel: UpdateChannel,
 }
 
 impl Global for UpdateManager {}
@@ -350,6 +414,7 @@ impl UpdateManager {
             Ok(su) => (Some(Arc::new(su)), None),
             Err(reason) => (None, Some(reason)),
         };
+        let channel = Self::settings_channel(cx);
         let mgr = cx.new(|_| UpdateManager {
             checker,
             timer: None,
@@ -360,6 +425,7 @@ impl UpdateManager {
             offer: None,
             job: None,
             attempt: 0,
+            channel,
         });
         cx.set_global(UpdateManagerHandle(mgr.clone()));
         mgr.update(cx, |m, cx| m.schedule(cx));
@@ -381,6 +447,12 @@ impl UpdateManager {
             .is_none_or(|s| s.current().updates.check)
     }
 
+    fn settings_channel(cx: &App) -> UpdateChannel {
+        cx.try_global::<settings::SettingsStore>()
+            .map(|s| s.current().updates.channel)
+            .unwrap_or_default()
+    }
+
     fn skipped(cx: &App) -> Option<String> {
         cx.try_global::<settings::SettingsStore>()
             .and_then(|s| s.current().updates.skip.clone())
@@ -393,7 +465,8 @@ impl UpdateManager {
             return;
         }
         let now = Timestamp::from_second(components::now_secs(cx)).unwrap_or(Timestamp::UNIX_EPOCH);
-        if self.checker.due(now) {
+        // A channel switch checks at once: the last result is for the other one.
+        if self.checker.due(now) || self.channel != Self::settings_channel(cx) {
             self.run_check(false, cx);
         } else {
             let wait = self.checker.seconds_until_due(now).max(1) as u64;
@@ -429,15 +502,25 @@ impl UpdateManager {
         // Observers (the About window) show "Checking...".
         cx.notify();
         let checker = self.checker.clone();
+        let channel = Self::settings_channel(cx);
+        if channel != self.channel {
+            // An offer found on the other channel no longer applies.
+            self.channel = channel;
+            self.forget_offer();
+            if cx.has_global::<ConfigBanner>() {
+                cx.global_mut::<ConfigBanner>().clear_update_notice();
+                cx.refresh_windows();
+            }
+        }
         let now = Timestamp::from_second(components::now_secs(cx)).unwrap_or(Timestamp::UNIX_EPOCH);
         let rt = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
             let status = if let Some(rt) = rt {
-                rt.spawn(async move { checker.check(now).await })
+                rt.spawn(async move { checker.check_on(now, channel).await })
                     .await
                     .unwrap_or(UpdateStatus::Failed)
             } else {
-                checker.check(now).await
+                checker.check_on(now, channel).await
             };
             let _ = this.update(cx, |m, cx| {
                 m.checking = false;
@@ -822,7 +905,7 @@ pub fn install_with(cx: &mut App, base: Url, state: PathBuf) {
     UpdateManager::install(cx, base, state);
 }
 
-/// Called when `updates.check` or `updates.skip` settings change.
+/// Called when `updates.check`, `updates.skip` or `updates.channel` change.
 pub fn settings_changed(cx: &mut App) {
     if let Some(h) = cx.try_global::<UpdateManagerHandle>() {
         let h = h.0.clone();

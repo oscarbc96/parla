@@ -502,3 +502,245 @@ async fn manual_check_says_when_it_failed(cx: &mut gpui::TestAppContext) {
     let notes = manual_check_notice(cx, 500, serde_json::json!({})).await;
     assert_eq!(notes.len(), 1, "{notes:?}");
 }
+
+// ---- update channels ----
+
+use settings::UpdateChannel;
+
+fn rel(tag: &str, draft: bool, prerelease: bool) -> serde_json::Value {
+    release(
+        tag,
+        &format!("{RELEASES_PAGE_PREFIX}tag/{tag}"),
+        draft,
+        prerelease,
+    )
+}
+
+/// A checker on `current` whose `latest` and list endpoints serve the
+/// given releases (the list newest first, like the GitHub API).
+async fn channel_server(
+    latest: serde_json::Value,
+    list: Vec<serde_json::Value>,
+) -> (MockServer, String) {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/releases/latest"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(latest))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/releases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(list))
+        .mount(&server)
+        .await;
+    let base = format!("{}/releases/latest", server.uri());
+    (server, base)
+}
+
+async fn check_on(base: &str, current: &str, channel: UpdateChannel) -> UpdateStatus {
+    let dir = tempfile::tempdir().unwrap();
+    let c = UpdateChecker::new(
+        Url::parse(base).unwrap(),
+        semver::Version::parse(current).unwrap(),
+        dir.path().join("updates.json"),
+    );
+    c.check_on(Timestamp::now(), channel).await
+}
+
+fn offered(status: UpdateStatus) -> String {
+    match status {
+        UpdateStatus::Available { version, .. } => version.to_string(),
+        other => panic!("expected available, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn stable_channel_ignores_prereleases_in_the_list() {
+    let (_s, base) = channel_server(
+        rel("desktop-v0.5.0", false, false),
+        vec![
+            rel("desktop-v0.6.0-beta.3", false, true),
+            rel("desktop-v0.5.0", false, false),
+        ],
+    )
+    .await;
+    assert_eq!(
+        check_on(&base, "0.5.0", UpdateChannel::Stable).await,
+        UpdateStatus::UpToDate
+    );
+}
+
+#[tokio::test]
+async fn beta_channel_with_only_stable_releases_offers_the_stable() {
+    let (_s, base) = channel_server(
+        rel("desktop-v0.6.0", false, false),
+        vec![
+            rel("desktop-v0.6.0", false, false),
+            rel("desktop-v0.5.0", false, false),
+        ],
+    )
+    .await;
+    assert_eq!(
+        offered(check_on(&base, "0.5.0", UpdateChannel::Beta).await),
+        "0.6.0"
+    );
+}
+
+#[tokio::test]
+async fn beta_newer_than_stable_is_offered_on_beta() {
+    let (_s, base) = channel_server(
+        rel("desktop-v0.5.0", false, false),
+        vec![
+            rel("desktop-v0.6.0-beta.2", false, true),
+            rel("desktop-v0.6.0-beta.1", false, true),
+            rel("desktop-v0.5.0", false, false),
+        ],
+    )
+    .await;
+    assert_eq!(
+        offered(check_on(&base, "0.5.0", UpdateChannel::Beta).await),
+        "0.6.0-beta.2"
+    );
+    // The next beta beats the one installed; the same one is up to date.
+    assert_eq!(
+        offered(check_on(&base, "0.6.0-beta.1", UpdateChannel::Beta).await),
+        "0.6.0-beta.2"
+    );
+    assert_eq!(
+        check_on(&base, "0.6.0-beta.2", UpdateChannel::Beta).await,
+        UpdateStatus::UpToDate
+    );
+}
+
+#[tokio::test]
+async fn beta_numbers_compare_numerically_not_by_list_order() {
+    let (_s, base) = channel_server(
+        rel("desktop-v0.5.0", false, false),
+        vec![
+            rel("desktop-v0.6.0-beta.2", false, true),
+            rel("desktop-v0.6.0-beta.10", false, true),
+        ],
+    )
+    .await;
+    assert_eq!(
+        offered(check_on(&base, "0.5.0", UpdateChannel::Beta).await),
+        "0.6.0-beta.10"
+    );
+}
+
+#[tokio::test]
+async fn stable_newer_than_beta_wins_on_beta_channel() {
+    let (_s, base) = channel_server(
+        rel("desktop-v0.6.0", false, false),
+        vec![
+            rel("desktop-v0.6.0", false, false),
+            rel("desktop-v0.6.0-beta.4", false, true),
+        ],
+    )
+    .await;
+    assert_eq!(
+        offered(check_on(&base, "0.6.0-beta.4", UpdateChannel::Beta).await),
+        "0.6.0"
+    );
+}
+
+#[tokio::test]
+async fn drafts_and_non_desktop_tags_are_ignored_on_beta() {
+    let (_s, base) = channel_server(
+        rel("desktop-v0.5.0", false, false),
+        vec![
+            rel("desktop-v0.9.0-beta.1", true, true),
+            rel("client-plugin-giphy-v9.0.0", false, false),
+            rel("android-v9.0.0", false, false),
+            rel("v9.0.0", false, false),
+            rel("desktop-v0.6.0-beta.1", false, true),
+        ],
+    )
+    .await;
+    assert_eq!(
+        offered(check_on(&base, "0.5.0", UpdateChannel::Beta).await),
+        "0.6.0-beta.1"
+    );
+}
+
+#[tokio::test]
+async fn beta_ignores_a_foreign_release_url() {
+    let mut foreign = rel("desktop-v0.9.0", false, false);
+    foreign["html_url"] = "https://example.com/releases/tag/desktop-v0.9.0".into();
+    let (_s, base) = channel_server(rel("desktop-v0.5.0", false, false), vec![foreign]).await;
+    assert_eq!(
+        check_on(&base, "0.5.0", UpdateChannel::Beta).await,
+        UpdateStatus::UpToDate
+    );
+}
+
+#[tokio::test]
+async fn leaving_beta_never_downgrades() {
+    // Installed 0.6.0-beta.3; stable is still 0.5.0.
+    let (_s, base) = channel_server(
+        rel("desktop-v0.5.0", false, false),
+        vec![
+            rel("desktop-v0.6.0-beta.3", false, true),
+            rel("desktop-v0.5.0", false, false),
+        ],
+    )
+    .await;
+    assert_eq!(
+        check_on(&base, "0.6.0-beta.3", UpdateChannel::Stable).await,
+        UpdateStatus::UpToDate
+    );
+    // The stable of the same X.Y.Z is greater than its betas.
+    let (_s2, base2) = channel_server(
+        rel("desktop-v0.6.0", false, false),
+        vec![rel("desktop-v0.6.0", false, false)],
+    )
+    .await;
+    assert_eq!(
+        offered(check_on(&base2, "0.6.0-beta.3", UpdateChannel::Stable).await),
+        "0.6.0"
+    );
+}
+
+#[tokio::test]
+async fn beta_list_failure_is_failed() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/releases"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let base = format!("{}/releases/latest", server.uri());
+    assert_eq!(
+        check_on(&base, "0.5.0", UpdateChannel::Beta).await,
+        UpdateStatus::Failed
+    );
+}
+
+#[tokio::test]
+async fn beta_offer_carries_its_package() {
+    let tag = "desktop-v0.6.0-beta.2";
+    let dl = format!("https://github.com/oscarbc96/parla/releases/download/{tag}/");
+    let mut r = rel(tag, false, true);
+    r["assets"] = serde_json::json!([
+        {"name": "Parla-0.6.0-beta.2-macos-universal.dmg", "browser_download_url": format!("{dl}Parla-0.6.0-beta.2-macos-universal.dmg"), "size": 1},
+        {"name": "Parla-0.6.0-beta.2-macos-universal.dmg.minisig", "browser_download_url": format!("{dl}Parla-0.6.0-beta.2-macos-universal.dmg.minisig"), "size": 1},
+    ]);
+    let (_s, base) = channel_server(rel("desktop-v0.5.0", false, false), vec![r]).await;
+    match check_on(&base, "0.5.0", UpdateChannel::Beta).await {
+        UpdateStatus::Available { package, .. } => {
+            assert_eq!(package.expect("package").tag, tag);
+        }
+        other => panic!("expected available, got {other:?}"),
+    }
+}
+
+#[test]
+fn skip_works_with_beta_tags() {
+    let beta2 = semver::Version::parse("0.6.0-beta.2").unwrap();
+    let beta3 = semver::Version::parse("0.6.0-beta.3").unwrap();
+    let stable = semver::Version::parse("0.6.0").unwrap();
+    let skip = Some("desktop-v0.6.0-beta.2");
+    assert!(!should_show_available(&beta2, skip));
+    assert!(should_show_available(&beta3, skip));
+    assert!(should_show_available(&stable, skip));
+}

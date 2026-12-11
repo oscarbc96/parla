@@ -45,6 +45,7 @@ about-security = Report a security issue
 about-name = Parla
 about-tagline = A small, fast desktop chat client.
 about-version-label = Version
+about-version-beta = { $version } (Beta)
 about-licence-label = Licence
 about-copy-version = Copy version info
 about-build-label = Build

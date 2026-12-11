@@ -171,6 +171,15 @@ export interface Ui {
     tableDownload: string;
     tableChecksum: string;
     allReleases: string;
+    /** The Beta section: builds from every merge to main. */
+    betaTitle: string;
+    betaText: string;
+    /** `{version}` is the newest beta. */
+    betaLatest: string;
+    /** Shown when no beta is published right now. */
+    betaNone: string;
+    betaReleasesLink: string;
+    betaDocsLink: string;
   };
   notFound: {
     title: string;

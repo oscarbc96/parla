@@ -63,7 +63,8 @@
   },
   "updates": {
     "check": true,
-    "skip": null // a release tag you chose to skip, e.g. "v0.4.0"; set by Skip this version
+    "skip": null, // a release tag you chose to skip, e.g. "v0.4.0"; set by Skip this version
+    "channel": "stable" // "stable", or "beta" for builds from every merge to main (may break)
   },
   "mcp": {
     "enabled": false,

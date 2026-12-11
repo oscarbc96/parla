@@ -45,6 +45,7 @@ about-security = Informar d'un problema de seguretat
 about-name = Parla
 about-tagline = Un client de xat d'escriptori petit i ràpid.
 about-version-label = Versió
+about-version-beta = { $version } (beta)
 about-licence-label = Llicència
 about-copy-version = Copia la informació de versió
 about-build-label = Compilació

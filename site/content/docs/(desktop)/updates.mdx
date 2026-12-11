@@ -10,8 +10,8 @@ release page.
 ## Automatic check
 
 When update checks are on, Parla checks GitHub Releases at most once every 24
-hours. Draft and pre-release versions are ignored, and so are plugin releases:
-Parla looks only for app releases, tagged `desktop-v` and the version (for
+hours. Draft versions are ignored, and so are plugin releases; pre-releases
+only count on the [Beta channel](#beta-channel). Parla looks only for app releases, tagged `desktop-v` and the version (for
 example `desktop-v0.0.8`).
 
 Parla 0.0.7 and earlier look for the older `v0.0.7` tags, so they do not offer
@@ -64,6 +64,34 @@ report a problem.
 Choose **Check for updates** from the app menu or the command palette, or use
 **Check now** in Settings, General. This works even when automatic checks are
 off. If there is nothing new, or Parla cannot reach GitHub, the notice says so.
+
+## Beta channel
+
+By default Parla follows the **Stable** channel and is never offered a
+pre-release. The **Beta** channel is for people who want to try changes early:
+a beta is built from every merge to `main`, published as a GitHub pre-release
+tagged `desktop-v0.0.9-beta.2`, and it may break. Only the latest few betas are
+kept.
+
+To join, choose **Beta** under **Update channel** in Settings, General, or set
+`updates.channel` to `"beta"` in `settings.json`. Parla checks right away and
+offers the newest release, beta or stable, that is newer than the one you run.
+In-app updates verify the signature the same way as for stable releases.
+
+```jsonc
+{
+  "updates": {
+    "channel": "beta",
+  },
+}
+```
+
+To leave, choose **Stable** again. Parla never downgrades you: the beta you run
+stays installed, and the next stable release that is newer than it (for example
+`0.0.9` after `0.0.9-beta.3`) is offered as usual. To go back sooner, download
+the stable release from the [download page](/parla/downloads/) and install it
+over the beta. The channel shows in the About window next to the version, for
+example `0.0.9-beta.2 (Beta)`.
 
 ## Turn checks off
 

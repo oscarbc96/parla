@@ -238,6 +238,13 @@ export const es: Ui = {
     tableDownload: "Descarga",
     tableChecksum: "Suma de comprobación",
     allReleases: "Todas las versiones en GitHub",
+    betaTitle: "Beta",
+    betaText:
+      "Las betas se compilan con cada cambio fusionado en main y se publican como versiones preliminares de GitHub. Pueden fallar y solo se conservan las últimas. Parla las ofrece dentro de la app solo si eliges el canal de actualizaciones Beta.",
+    betaLatest: "Última beta: {version}",
+    betaNone: "Ahora mismo no hay ninguna beta publicada.",
+    betaReleasesLink: "Versiones beta en GitHub",
+    betaDocsLink: "Cómo unirte al canal beta",
   },
   notFound: {
     title: "Página no encontrada | Parla",

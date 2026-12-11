@@ -54,7 +54,7 @@ use plugins::previews::LinkPreviews;
 use settings::{
     AccentPreset, Clock, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
     QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode, UI_FONT_SIZE_RANGE,
-    Weekday,
+    UpdateChannel, Weekday,
 };
 use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
@@ -190,6 +190,7 @@ pub enum GeneralChange {
     Clock(Clock),
     InlineImages(InlineImages),
     UpdatesCheck(bool),
+    UpdatesChannel(UpdateChannel),
     /// The tray icon (the Linux General page's switch).
     Tray(bool),
     /// "Open conversation links in Parla".
@@ -231,6 +232,7 @@ impl GeneralChange {
             Self::Clock(_) => &["messages", "clock"],
             Self::InlineImages(_) => &["messages", "inline_images"],
             Self::UpdatesCheck(_) => &["updates", "check"],
+            Self::UpdatesChannel(_) => &["updates", "channel"],
             Self::Tray(_) => &["tray"],
             Self::OpenLinks(_) => &["links", "open_in_parla"],
         }
@@ -248,6 +250,7 @@ impl GeneralChange {
             Self::DockIcon(v) => serde_json::to_string(v),
             Self::Clock(v) => serde_json::to_string(v),
             Self::InlineImages(v) => serde_json::to_string(v),
+            Self::UpdatesChannel(v) => serde_json::to_string(v),
         };
         json.unwrap_or_default()
     }
@@ -269,6 +272,7 @@ pub struct GeneralModel {
     pub clock: Clock,
     pub inline_images: InlineImages,
     pub updates_check: bool,
+    pub updates_channel: UpdateChannel,
     pub tray: bool,
     pub open_links: bool,
 }
@@ -283,6 +287,7 @@ impl GeneralModel {
             clock: s.messages.clock,
             inline_images: s.messages.inline_images,
             updates_check: s.updates.check,
+            updates_channel: s.updates.channel,
             tray: s.tray,
             open_links: s.links.open_in_parla,
         }
@@ -1646,6 +1651,37 @@ impl SettingsView {
                 v.apply(GeneralChange::UpdatesCheck(on), cx)
             },
         );
+        let channel_seg = |this: &Self,
+                           cx: &mut Context<Self>,
+                           id: &'static str,
+                           label: String,
+                           value: UpdateChannel| {
+            let el = segment(id, label, m.updates_channel == value, &colors);
+            this.wire(el, cx, move |v, _, cx| {
+                v.apply(GeneralChange::UpdatesChannel(value), cx)
+            })
+        };
+        let channel = components::settings_controls::segmented_group(
+            "settings-updates-channel",
+            t!(l, "settings-updates-channel").into_owned(),
+            [
+                channel_seg(
+                    self,
+                    cx,
+                    "settings-updates-channel-stable",
+                    t!(l, "settings-updates-channel-stable").into_owned(),
+                    UpdateChannel::Stable,
+                ),
+                channel_seg(
+                    self,
+                    cx,
+                    "settings-updates-channel-beta",
+                    t!(l, "settings-updates-channel-beta").into_owned(),
+                    UpdateChannel::Beta,
+                ),
+            ],
+            &colors,
+        );
         let check_now = Self::action_button(
             "settings-check-now",
             IconName::Refresh,
@@ -1718,6 +1754,13 @@ impl SettingsView {
                 t!(l, "settings-updates-auto").into_owned(),
                 None,
                 auto,
+                &colors,
+                subtle,
+            ))
+            .child(settings_row(
+                t!(l, "settings-updates-channel").into_owned(),
+                Some(t!(l, "settings-updates-channel-help").into_owned().into()),
+                channel,
                 &colors,
                 subtle,
             ))

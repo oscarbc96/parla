@@ -9,7 +9,7 @@ import SiteFooter from "@/components/SiteFooter.astro";
 import SiteHeader from "@/components/SiteHeader.astro";
 import { absoluteUrl, repoUrl, siteName } from "@/lib/seo";
 import { getReleasePages, getStars } from "@/lib/github";
-import { dmgFileName, latestRelease, macVariants, releaseChecksum, releaseHistory } from "@/lib/release";
+import { dmgFileName, latestBetaRelease, latestRelease, macVariants, releaseChecksum, releaseHistory } from "@/lib/release";
 import { getUi, localePath } from "@/i18n";
 
 interface Props {
@@ -22,6 +22,8 @@ const t = ui.downloads;
 const stars = await getStars();
 const release = await latestRelease();
 const history = await releaseHistory();
+const beta = await latestBetaRelease();
+const prereleasesUrl = `${repoUrl}/releases?q=prerelease%3Atrue`;
 const card = "card p-6 sm:p-[26px]";
 const heading = "text-[clamp(32px,4vw,44px)] leading-[1.1] font-extrabold tracking-[-0.03em]";
 const link = "font-semibold text-parla-link no-underline underline-offset-4 hover:underline";
@@ -259,6 +261,41 @@ mise run build</code></pre>
           </>
         )
       }
+
+      <section class={`${card} flex flex-col gap-3`} aria-labelledby="beta-title">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 id="beta-title" class="parla-h3">{t.betaTitle}</h2>
+          {beta && <span class="chip chip-soft h-[22px]">{beta.version}</span>}
+        </div>
+        <p class="text-sm text-parla-muted">{t.betaText}</p>
+        {
+          beta ? (
+            <>
+              <p class="text-sm"><span class="font-semibold">{t.betaLatest.replace("{version}", beta.version)}</span> <span class="text-parla-subtle">{formatDate(beta.date)}</span></p>
+              <div class="flex flex-wrap gap-2.5">
+                {
+                  macVariants.flatMap((variant) => {
+                    const url = beta.dmgs[variant];
+                    return url
+                      ? [
+                          <a class="btn" href={url}>
+                            <Download size={16} aria-hidden="true" />{variantLabel[variant]}
+                          </a>,
+                        ]
+                      : [];
+                  })
+                }
+              </div>
+            </>
+          ) : (
+            <p class="text-sm text-parla-muted">{t.betaNone}</p>
+          )
+        }
+        <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <a class={link} href={beta?.url ?? prereleasesUrl}>{t.betaReleasesLink}</a>
+          <a class={link} href={localePath(locale, "/docs/updates/")}>{t.betaDocsLink}</a>
+        </div>
+      </section>
 
       {
         older.length > 0 && (

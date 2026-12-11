@@ -26,6 +26,7 @@ fn defaults_match_spec() {
     assert_eq!(s.calls.output_device, None);
     assert_eq!(s.calls.camera, None);
     assert!(s.updates.check);
+    assert_eq!(s.updates.channel, UpdateChannel::Stable);
     assert_eq!(s.dock_icon, DockIcon::Always);
     assert!(!s.launch_at_login);
     assert!(s.windows.restore);
@@ -453,4 +454,19 @@ impl Owned {
 
 fn user_owned(text: String) -> Owned {
     Owned(text)
+}
+
+#[test]
+fn update_channel_parses_lowercase_and_round_trips() {
+    let s = parse_layers(&[default_layer(), user(r#"{"updates":{"channel":"beta"}}"#)]).unwrap();
+    assert_eq!(s.updates.channel, UpdateChannel::Beta);
+    let text = serde_json::to_string(&s).unwrap();
+    assert!(text.contains(r#""channel":"beta""#), "{text}");
+    assert!(
+        parse_layers(&[
+            default_layer(),
+            user(r#"{"updates":{"channel":"nightly"}}"#)
+        ])
+        .is_err()
+    );
 }
