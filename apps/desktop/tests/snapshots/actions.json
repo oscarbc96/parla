@@ -1060,19 +1060,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "enter"
         }
       ],
       "macos": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "enter"
         }
       ],
       "windows": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "enter"
         }
       ]
@@ -1083,19 +1083,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "down"
         }
       ],
       "macos": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "down"
         }
       ],
       "windows": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "down"
         }
       ]
@@ -1106,19 +1106,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "up"
         }
       ],
       "macos": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "up"
         }
       ],
       "windows": [
         {
-          "context": "Sidebar",
+          "context": "Sidebar && !SidebarField",
           "keys": "up"
         }
       ]

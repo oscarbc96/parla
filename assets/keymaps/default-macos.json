@@ -38,7 +38,7 @@
     }
   },
   {
-    "context": "Sidebar",
+    "context": "Sidebar && !SidebarField",
     "bindings": {
       "down": "sidebar::SelectNext",
       "up": "sidebar::SelectPrev",
