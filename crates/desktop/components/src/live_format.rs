@@ -224,6 +224,14 @@ impl Styles {
     pub fn normalize(&mut self, text: &str) {
         for kind in [StyleKind::CodeBlock, StyleKind::Quote] {
             let v = &mut self.by_kind[kind as usize];
+            // An empty block line whose newline was deleted is now glued to the text
+            // before it: its range goes, instead of growing onto that line.
+            v.retain(|r| {
+                !(r.start == r.end
+                    && r.start > 0
+                    && r.start <= text.len()
+                    && text.as_bytes()[r.start - 1] != b'\n')
+            });
             for r in v.iter_mut() {
                 r.start = line_start(text, r.start.min(text.len()));
                 r.end = block_end(text, r.end.min(text.len()));
@@ -404,6 +412,32 @@ fn remove_toggled(styles: &mut Styles, text: &str, r: &Range<usize>, kind: Style
     styles.remove(cut, kind);
 }
 
+/// The block kind (quote first) holding the line at `caret` when the caret is at that
+/// line's start: what Backspace there removes before it deletes any text.
+pub fn block_at_line_start(styles: &Styles, text: &str, caret: usize) -> Option<StyleKind> {
+    if caret > text.len() || line_start(text, caret) != caret {
+        return None;
+    }
+    let line = caret..line_end(text, caret);
+    [StyleKind::Quote, StyleKind::CodeBlock]
+        .into_iter()
+        .find(|k| styles.covers(&line, *k))
+}
+
+/// Whether the line at `caret` is empty and quoted (Enter there ends the quote).
+pub fn is_empty_quote_line(styles: &Styles, text: &str, caret: usize) -> bool {
+    caret <= text.len()
+        && line_start(text, caret) == line_end(text, caret)
+        && styles.covers(&(caret..caret), StyleKind::Quote)
+}
+
+/// Removes the block kind from the line at `caret` only; its neighbours keep it.
+pub fn unstyle_line(styles: &mut Styles, text: &str, caret: usize, kind: StyleKind) {
+    let line = line_start(text, caret)..line_end(text, caret);
+    remove_toggled(styles, text, &line, kind);
+    styles.normalize(text);
+}
+
 /// The inline styles of the char before `caret` (none at a line start): what typing at
 /// a caret that was moved there continues with.
 pub fn pending_at(styles: &Styles, text: &str, caret: usize) -> StyleSet {
@@ -546,13 +580,13 @@ pub fn serialize_with(
             text: "\n```",
         });
     }
-    if !styles.ranges(StyleKind::Quote).is_empty() {
-        let mut ls = 0;
-        for line in text.split('\n') {
+    // An empty first or last line of a quote has no prefix: it would send a stray `>`.
+    for r in styles.ranges(StyleKind::Quote) {
+        let mut ls = r.start;
+        for line in text[r.start..r.end].split('\n') {
             let le = ls + line.len();
-            if styles.covers(&(ls..le), StyleKind::Quote)
-                && !styles.covers(&(ls..le), StyleKind::CodeBlock)
-            {
+            let edge_blank = line.is_empty() && (ls == r.start || le == r.end);
+            if !edge_blank && !styles.covers(&(ls..le), StyleKind::CodeBlock) {
                 ins.push(Insert {
                     pos: ls,
                     class: 0,
@@ -661,8 +695,8 @@ fn closes(text: &str, e: usize, i: usize, k: usize, m: u8) -> bool {
 struct Parser<'a> {
     text: &'a str,
     spans: &'a [ComposedSpan],
-    /// Start offsets of the lines that stay literal (they did not round trip).
-    literal: Vec<usize>,
+    /// Start offsets of the lines that stay literal (they did not round trip), sorted.
+    literal: &'a [usize],
     removals: Vec<Range<usize>>,
     adds: Vec<(Range<usize>, StyleKind)>,
 }
@@ -722,7 +756,7 @@ impl Parser<'_> {
     fn is_fence(&self, line: &(usize, usize)) -> bool {
         &self.text[line.0..line.1] == FENCE
             && !hits_span(self.spans, line.0..line.1)
-            && !self.literal.contains(&line.0)
+            && self.literal.binary_search(&line.0).is_err()
     }
 }
 
@@ -731,6 +765,7 @@ impl Parser<'_> {
 /// changes the text: a line that would not come back identical stays literal (the other
 /// lines keep their styles), and the whole text when even that does not help.
 pub fn parse(text: &str, spans: &[ComposedSpan]) -> (String, Styles, Vec<ComposedSpan>) {
+    // Sorted start offsets of the literal lines.
     let mut literal: Vec<usize> = Vec::new();
     loop {
         let (out, styles, sp) = parse_raw(text, spans, &literal);
@@ -738,20 +773,42 @@ pub fn parse(text: &str, spans: &[ComposedSpan]) -> (String, Styles, Vec<Compose
         if back == text && back_sp == spans {
             return (out, styles, sp);
         }
-        // Everything before the first difference is the same in both texts, so the
-        // difference sits on (or right after) this source line.
-        let at = text
-            .bytes()
-            .zip(back.bytes())
-            .take_while(|(a, b)| a == b)
-            .count()
-            .min(text.len());
-        let ls = line_start(text, at.min(text.len()));
-        if back == text || literal.contains(&ls) {
+        let before = literal.len();
+        if back != text {
+            literal.extend(failing_lines(text, &back));
+            literal.sort_unstable();
+            literal.dedup();
+        }
+        if back == text || literal.len() == before {
             return (text.to_string(), Styles::default(), spans.to_vec());
         }
-        literal.push(ls);
     }
+}
+
+/// The start offsets of the source lines that did not come back as they were: every
+/// differing line when both texts have the same number of lines, otherwise the line of
+/// the first difference (everything before it is the same in both texts).
+fn failing_lines(text: &str, back: &str) -> Vec<usize> {
+    if text.split('\n').count() == back.split('\n').count() {
+        let mut ls = 0;
+        let mut bad = Vec::new();
+        for (a, b) in text.split('\n').zip(back.split('\n')) {
+            if a != b {
+                bad.push(ls);
+            }
+            ls += a.len() + 1;
+        }
+        if !bad.is_empty() {
+            return bad;
+        }
+    }
+    let at = text
+        .bytes()
+        .zip(back.bytes())
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(text.len());
+    vec![line_start(text, at)]
 }
 
 fn parse_raw(
@@ -762,7 +819,7 @@ fn parse_raw(
     let mut p = Parser {
         text,
         spans,
-        literal: literal.to_vec(),
+        literal,
         removals: Vec::new(),
         adds: Vec::new(),
     };
@@ -790,7 +847,7 @@ fn parse_raw(
             i = j + 1;
             continue;
         }
-        if p.literal.contains(&line.0) {
+        if p.literal.binary_search(&line.0).is_ok() {
             flush_run(&mut p, &mut run);
             i += 1;
             continue;
@@ -810,18 +867,17 @@ fn parse_raw(
     }
     flush_run(&mut p, &mut run);
     p.removals.sort_by_key(|r| r.start);
+    // Removed bytes before each removal, so a map is one binary search.
+    let mut before = Vec::with_capacity(p.removals.len());
+    let mut total = 0;
+    for r in &p.removals {
+        before.push(total);
+        total += r.len();
+    }
     let map = |x: usize| {
-        let mut d = 0;
-        for r in &p.removals {
-            if r.end <= x {
-                d += r.len();
-            } else if r.start < x {
-                d += x - r.start;
-            } else {
-                break;
-            }
-        }
-        x - d
+        let i = p.removals.partition_point(|r| r.end <= x);
+        let part = p.removals.get(i).map_or(0, |r| x.saturating_sub(r.start));
+        x - before.get(i).copied().unwrap_or(total) - part
     };
     let mut out = String::with_capacity(text.len());
     let mut at = 0;

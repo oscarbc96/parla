@@ -212,6 +212,8 @@ pub struct TextInput {
     live_format: bool,
     /// The live-format looks and text runs of the last frame, reused while unchanged.
     format_cache: std::cell::RefCell<element::FormatCache>,
+    /// Repaints on a code font change, so the looks rebuild with it.
+    _settings: gpui::Subscription,
 }
 
 /// A span of the text drawn as a token: its own font and colour over a
@@ -262,6 +264,11 @@ impl TextInput {
             token: None,
             live_format: false,
             format_cache: Default::default(),
+            _settings: cx.observe_global::<settings::SettingsStore>(|this, cx| {
+                if this.format_cache.borrow().code_font_changed(cx) {
+                    cx.notify();
+                }
+            }),
         }
     }
 
@@ -443,7 +450,10 @@ impl TextInput {
 
     /// Replaces `r` (bytes) with `s`; the caret goes after it.
     pub fn replace_range(&mut self, r: Range<usize>, s: &str, cx: &mut Context<Self>) {
-        self.apply(Edit::Other, cx, |b| b.replace(r, s));
+        self.apply(Edit::Other, cx, |b| {
+            let with = b.styles_over(&r);
+            b.replace_with(r, s, with);
+        });
     }
 
     /// Whether an IME composition is in progress.
@@ -534,7 +544,7 @@ impl TextInput {
     ) {
         self.apply(Edit::Other, cx, |b| {
             for (r, s) in edits {
-                b.replace(r.clone(), s);
+                b.replace_with(r.clone(), s, StyleSet::EMPTY);
             }
             b.set_selection(select.start, select.end);
         });
@@ -547,6 +557,20 @@ impl TextInput {
         self.vertical_x = None;
         self.upstream_at = None;
         cx.notify();
+    }
+
+    /// A newline typed by the host's newline key: it converts a typed fence like a typed
+    /// newline does, and on an empty quoted line it ends the quote instead.
+    pub fn insert_newline(&mut self, cx: &mut Context<Self>) {
+        if self.live_format
+            && let Some(caret) = self.caret()
+            && live_format::is_empty_quote_line(self.buf.styles(), self.buf.text(), caret)
+        {
+            self.apply(Edit::Other, cx, |b| b.unstyle_line(StyleKind::Quote));
+            return;
+        }
+        let r = self.buf.selection().range();
+        self.apply_typed(Edit::Other, None, true, cx, |b| b.replace(r, "\n"));
     }
 
     pub fn replace_selection(&mut self, s: &str, cx: &mut Context<Self>) {
@@ -767,6 +791,17 @@ impl TextInput {
 
     fn backspace(&mut self, cx: &mut Context<Self>) {
         let s = self.buf.selection();
+        // At the start of a quoted or code block line the first Backspace takes the
+        // block style off that line; the text stays.
+        if self.live_format
+            && s.is_empty()
+            && !self.is_composing()
+            && let Some(kind) =
+                live_format::block_at_line_start(self.buf.styles(), self.buf.text(), s.head)
+        {
+            self.apply(Edit::Other, cx, |b| b.unstyle_line(kind));
+            return;
+        }
         let r = if s.is_empty() {
             self.buf.prev_boundary(s.head)..s.head
         } else {

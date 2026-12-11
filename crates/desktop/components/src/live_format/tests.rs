@@ -312,7 +312,6 @@ fn serialize_quotes_and_code_blocks() {
         "a\n```\nb\n```\nc"
     );
     assert_eq!(ser("x", &st(&[(CodeBlock, 0..1)])), "```\nx\n```");
-    assert_eq!(ser("a\n", &st(&[(Quote, 0..2)])), "> a\n> ");
 }
 
 #[test]
@@ -431,9 +430,10 @@ fn parse_quote_lines() {
     let (o, s) = parsed("> a\n> b\nc\n>d");
     assert_eq!(o, "a\nb\nc\n>d");
     assert_eq!(s.ranges(Quote), &[0..3]);
+    // An empty quote line sends nothing, so a lone `> ` stays literal text.
     let (o, s) = parsed("> ");
-    assert_eq!(o, "");
-    assert_eq!(s.ranges(Quote), &[0..0]);
+    assert_eq!(o, "> ");
+    assert!(s.is_empty());
 }
 
 #[test]
@@ -539,7 +539,7 @@ fn well_formed_input_survives_parse_of_serialize() {
         ("a\nb\nc", vec![(Quote, 0..3), (Bold, 0..1)]),
         ("a\nx y\nc", vec![(CodeBlock, 2..5)]),
         ("one two", vec![(Underline, 0..3)]),
-        ("a\n\nb", vec![(Quote, 0..2)]),
+        ("a\n\nb", vec![(Quote, 0..4)]),
         ("x", vec![(CodeBlock, 0..1)]),
     ];
     for (text, items) in cases {
@@ -743,4 +743,29 @@ fn plain_text_typed_inside_a_range_splits_it() {
     let mut s = st(&[(Quote, 0..5)]);
     s.on_replace(2..2, 1, StyleSet::EMPTY);
     assert_eq!(s.ranges(Quote), &[0..6]);
+}
+
+#[test]
+fn deleting_the_newline_before_an_empty_block_line_drops_its_range() {
+    let mut s = st(&[(Quote, 4..4)]);
+    s.on_replace(3..4, 0, StyleSet::EMPTY);
+    s.normalize("abc");
+    assert!(s.is_empty());
+}
+
+#[test]
+fn serialize_skips_empty_leading_and_trailing_quote_lines() {
+    assert_eq!(ser("a\n", &st(&[(Quote, 0..2)])), "> a\n");
+    assert_eq!(ser("\na", &st(&[(Quote, 0..2)])), "\n> a");
+    assert_eq!(ser("a\n\nb", &st(&[(Quote, 0..4)])), "> a\n> \n> b");
+    assert_eq!(ser("", &st(&[(Quote, 0..0)])), "");
+}
+
+#[test]
+fn parse_many_failing_lines_is_not_cubic() {
+    let text = vec!["x *a**b* y"; 2000].join("\n");
+    let t = std::time::Instant::now();
+    let (out, _, _) = parse(&text, &[]);
+    assert!(t.elapsed() < std::time::Duration::from_millis(1500), "{:?}", t.elapsed());
+    assert_eq!(serialize(&out, &parse(&text, &[]).1, &[]).0, text);
 }

@@ -5,6 +5,7 @@
 
 use components::live_format::{StyleKind, StyleSet};
 use components::text_input::{Backspace, Copy, Paste, Redo, SelectAll, Selection, TextInput, Undo};
+use gpui::BorrowAppContext as _;
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, Modifiers, TestAppContext, VisualTestContext,
     point, px,
@@ -327,4 +328,29 @@ fn frames_without_a_change_reuse_the_format_looks(cx: &mut TestAppContext) {
     type_str(&i, vcx, "x");
     vcx.run_until_parked();
     assert!(i.read_with(vcx, |t, _| t.format_builds()) > after_first);
+}
+
+#[gpui::test]
+fn a_code_font_change_rebuilds_the_looks_of_the_input_itself(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = settings::ConfigPaths::at(dir.path().join("cfg"));
+    std::fs::create_dir_all(&paths.root).unwrap();
+    std::fs::write(&paths.settings, "{}").unwrap();
+    let file = paths.settings.clone();
+    cx.update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
+    let (i, vcx) = setup(cx);
+    vcx.update(|_, cx| i.update(cx, |t, cx| t.set_composed_markup("a `code` b", &[], cx)));
+    vcx.run_until_parked();
+    let before = i.read_with(vcx, |t, _| t.format_builds());
+    std::fs::write(&file, r#"{"buffer_font_family": "Menlo"}"#).unwrap();
+    vcx.update(|_, cx| {
+        cx.update_global::<settings::SettingsStore, _>(|s, _| {
+            s.reload();
+        })
+    });
+    vcx.run_until_parked();
+    assert!(
+        i.read_with(vcx, |t, _| t.format_builds()) > before,
+        "the input repaints with the new code font"
+    );
 }

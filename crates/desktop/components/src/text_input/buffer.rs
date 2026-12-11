@@ -96,10 +96,29 @@ impl Buffer {
     }
 
     /// Tracks the edit "`range` replaced by `new_len` bytes" in the styles.
-    fn track(&mut self, range: &Range<usize>, new_len: usize) {
-        if !self.styles.is_empty() || !self.pending.is_empty() {
-            self.styles.on_replace(range.clone(), new_len, self.pending);
+    fn track(&mut self, range: &Range<usize>, new_len: usize, with: StyleSet) {
+        if !self.styles.is_empty() || !with.is_empty() {
+            self.styles.on_replace(range.clone(), new_len, with);
         }
+    }
+
+    /// The inline styles that cover all of a non-empty `r`: what text replacing it by a
+    /// program edit keeps. An empty range has none (pending styles are for typed text).
+    pub fn styles_over(&self, r: &Range<usize>) -> StyleSet {
+        if r.is_empty() {
+            return StyleSet::EMPTY;
+        }
+        StyleKind::ALL
+            .into_iter()
+            .filter(|k| !k.is_block() && self.styles.covers(r, *k))
+            .fold(StyleSet::EMPTY, StyleSet::with)
+    }
+
+    /// Removes the block style `kind` from the caret's line (and only that line).
+    pub fn unstyle_line(&mut self, kind: StyleKind) {
+        live_format::unstyle_line(&mut self.styles, &self.text, self.sel.head, kind);
+        self.touch();
+        self.pending = live_format::pending_at(&self.styles, &self.text, self.sel.head);
     }
 
     /// Re-establishes the style invariants after an edit and recomputes the pending
@@ -160,7 +179,8 @@ impl Buffer {
 
     /// Replaces `range` with `label` and makes it one atomic span.
     pub fn insert_span(&mut self, range: Range<usize>, label: &str, inline: Inline) {
-        self.replace(range, label);
+        let with = self.styles_over(&range);
+        self.replace_with(range, label, with);
         let end = self.sel.head;
         let start = end - label.len();
         let at = self.spans.partition_point(|s| s.range.start < start);
@@ -341,11 +361,17 @@ impl Buffer {
 
     /// Replaces `range` and puts the caret after the new text. Ends any composition.
     pub fn replace(&mut self, range: Range<usize>, new: &str) {
+        self.replace_with(range, new, self.pending);
+    }
+
+    /// [`replace`](Self::replace) where the new text gets the styles `with` (typed text and
+    /// paste take the pending set; a program edit passes what it means).
+    pub fn replace_with(&mut self, range: Range<usize>, new: &str, with: StyleSet) {
         let range = self.snap(range.start)..self.snap(range.end);
         self.touch();
         let range = self.absorb(range, new.len());
         self.text.replace_range(range.clone(), new);
-        self.track(&range, new.len());
+        self.track(&range, new.len(), with);
         self.sel = Selection::caret(range.start + new.len());
         self.marked = None;
         self.settle();
@@ -362,7 +388,7 @@ impl Buffer {
         self.touch();
         let range = self.absorb(range, new.len());
         self.text.replace_range(range.clone(), new);
-        self.track(&range, new.len());
+        self.track(&range, new.len(), self.pending);
         let start = range.start;
         self.marked = (!new.is_empty()).then(|| start..start + new.len());
         self.sel = match select {

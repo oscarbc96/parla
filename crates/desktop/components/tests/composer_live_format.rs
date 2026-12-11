@@ -229,3 +229,129 @@ fn italic_pending_then_typed_sends_markers(cx: &mut TestAppContext) {
     vcx.simulate_input("x");
     assert_eq!(&*marked(&v, vcx).text, "_x_");
 }
+
+fn submitted(events: &Events) -> String {
+    let ev = events.borrow();
+    let Some(ComposerEvent::Submit { body }) = ev.last() else {
+        panic!("no submit");
+    };
+    body.text.to_string()
+}
+
+#[gpui::test]
+fn a_fence_then_the_newline_action_starts_a_code_block(cx: &mut TestAppContext) {
+    let (v, _e, vcx) = setup(cx);
+    vcx.simulate_input("```");
+    vcx.dispatch_action(components::Newline);
+    vcx.simulate_input("code");
+    assert_eq!(visible(&v, vcx), "code");
+    assert_eq!(ranges(&v, vcx, StyleKind::CodeBlock), vec![0..4]);
+}
+
+#[gpui::test]
+fn backspace_on_an_empty_quote_line_unquotes_it_then_joins_the_lines(cx: &mut TestAppContext) {
+    let (v, _e, vcx) = setup(cx);
+    vcx.simulate_input("abc");
+    vcx.dispatch_action(components::Newline);
+    vcx.simulate_input("> ");
+    assert_eq!(ranges(&v, vcx, StyleKind::Quote), vec![4..4]);
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(visible(&v, vcx), "abc\n");
+    assert!(ranges(&v, vcx, StyleKind::Quote).is_empty());
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(visible(&v, vcx), "abc");
+    assert!(ranges(&v, vcx, StyleKind::Quote).is_empty());
+}
+
+#[gpui::test]
+fn backspace_at_the_start_of_a_quoted_line_unquotes_it_with_one_undo(cx: &mut TestAppContext) {
+    let (v, _e, vcx) = setup(cx);
+    vcx.simulate_input("> hi");
+    assert_eq!(ranges(&v, vcx, StyleKind::Quote), vec![0..2]);
+    select(&v, vcx, 0..0);
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(visible(&v, vcx), "hi");
+    assert!(ranges(&v, vcx, StyleKind::Quote).is_empty());
+    vcx.dispatch_action(components::text_input::Undo);
+    assert_eq!(ranges(&v, vcx, StyleKind::Quote), vec![0..2]);
+}
+
+#[gpui::test]
+fn backspace_unquotes_an_empty_composer_line(cx: &mut TestAppContext) {
+    let (v, _e, vcx) = setup(cx);
+    vcx.dispatch_action(components::composer::Quote);
+    assert_eq!(ranges(&v, vcx, StyleKind::Quote), vec![0..0]);
+    vcx.simulate_keystrokes("backspace");
+    assert!(ranges(&v, vcx, StyleKind::Quote).is_empty());
+}
+
+#[gpui::test]
+fn backspace_at_the_start_of_a_code_block_line_removes_the_block(cx: &mut TestAppContext) {
+    let (v, _e, vcx) = setup(cx);
+    vcx.simulate_input("```");
+    vcx.dispatch_action(components::Newline);
+    vcx.simulate_input("code");
+    select(&v, vcx, 0..0);
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(visible(&v, vcx), "code");
+    assert!(ranges(&v, vcx, StyleKind::CodeBlock).is_empty());
+}
+
+#[gpui::test]
+fn enter_on_an_empty_quoted_line_ends_the_quote_and_sends_no_stray_marker(cx: &mut TestAppContext) {
+    let (v, events, vcx) = setup(cx);
+    vcx.simulate_input("> a b");
+    vcx.dispatch_action(components::Newline);
+    // Continuation: the next line stays quoted.
+    assert_eq!(ranges(&v, vcx, StyleKind::Quote), vec![0..4]);
+    // A second newline on the empty quoted line exits the quote.
+    vcx.dispatch_action(components::Newline);
+    assert_eq!(visible(&v, vcx), "a b\n");
+    assert_eq!(ranges(&v, vcx, StyleKind::Quote), vec![0..3]);
+    vcx.simulate_input("after");
+    assert_eq!(&*marked(&v, vcx).text, "> a b\nafter");
+    vcx.dispatch_action(components::Send);
+    assert_eq!(submitted(&events), "> a b\nafter");
+}
+
+#[gpui::test]
+fn a_trailing_empty_quote_line_is_not_sent(cx: &mut TestAppContext) {
+    let (v, events, vcx) = setup(cx);
+    vcx.simulate_input("> a b");
+    vcx.dispatch_action(components::Newline);
+    assert_eq!(&*marked(&v, vcx).text, "> a b\n");
+    vcx.dispatch_action(components::Send);
+    assert_eq!(submitted(&events), "> a b");
+}
+
+#[gpui::test]
+fn a_quote_continues_on_the_next_line(cx: &mut TestAppContext) {
+    let (v, _e, vcx) = setup(cx);
+    vcx.simulate_input("> a b");
+    vcx.dispatch_action(components::Newline);
+    vcx.simulate_input("next");
+    assert_eq!(&*marked(&v, vcx).text, "> a b\n> next");
+}
+
+#[gpui::test]
+fn bullets_do_not_inherit_the_pending_style(cx: &mut TestAppContext) {
+    let (_v, events, vcx) = setup(cx);
+    vcx.simulate_input("hello");
+    select(&_v, vcx, 0..5);
+    vcx.dispatch_action(Bold);
+    select(&_v, vcx, 5..5);
+    vcx.dispatch_action(BulletList);
+    vcx.dispatch_action(components::Send);
+    assert_eq!(submitted(&events), "\u{2022} *hello*");
+}
+
+#[gpui::test]
+fn a_styled_first_line_is_not_a_slash_command(cx: &mut TestAppContext) {
+    let (v, _e, vcx) = setup(cx);
+    vcx.simulate_input("/");
+    assert!(v.read_with(vcx, |c, _| c.slash_items().is_some()));
+    vcx.simulate_keystrokes("backspace");
+    vcx.simulate_input("*/*");
+    assert_eq!(&*marked(&v, vcx).text, "*/*");
+    assert!(v.read_with(vcx, |c, _| c.slash_items().is_none()));
+}

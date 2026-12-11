@@ -1913,7 +1913,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// Marks a leading `/command` as a token: mono on the soft accent (board
     /// ComposerExtras). Not while editing a sent message.
     fn refresh_command_token(&mut self, cx: &mut Context<Self>) {
-        let span = (self.editing.is_none())
+        let span = (self.editing.is_none() && sends_slash(self.input.read(cx)))
             .then(|| slash_menu::command_span(self.input.read(cx).text()))
             .flatten();
         let token = span.map(|range| {
@@ -1933,7 +1933,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let (query, stale_notice) = {
             let i = self.input.read(cx);
             let text = i.text();
-            let query = (self.editing.is_none() && !i.is_composing())
+            // A styled first line (`*/x*`, a quote) sends text that does not start with
+            // `/`: the serialized body decides, not the plain text.
+            let query = (self.editing.is_none() && !i.is_composing() && sends_slash(i))
                 .then(|| slash_menu::query(text))
                 .flatten()
                 .map(str::to_string);
@@ -4085,7 +4087,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         if !self.input.read(cx).focus_handle(cx).is_focused(window) {
             return;
         }
-        self.input.update(cx, |i, cx| i.replace_selection("\n", cx));
+        self.input.update(cx, |i, cx| i.insert_newline(cx));
     }
 
     fn edit_last(&mut self, _: &EditLast, window: &mut Window, cx: &mut Context<Self>) {
@@ -6025,13 +6027,22 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let hover = colors.element_selected;
         let text = colors.text;
         let muted = colors.text_muted;
+        // A style that is on reads differently from a hover: the soft accent ground and
+        // the accent glyph.
+        let on_ground = themes::parla_tokens(cx.theme()).signal_soft;
+        let on_text = colors.text_accent;
         // The styles of the selection, or of the next typed text at a caret.
         let on = self.active_styles(cx);
         let active = move |f: Format| style_kind(f).is_some_and(|k| on.contains(k));
         // Tooltips are built when they open: a redraw formats no label.
-        let button = |id: &'static str, glyph: gpui::AnyElement, tip: fn(&App) -> String| {
+        let button = |id: &'static str,
+                      glyph: gpui::AnyElement,
+                      tip: fn(&App) -> String,
+                      label: String| {
             div()
                 .id(id)
+                .role(gpui::Role::Button)
+                .aria_label(label)
                 .debug_selector(|| id.into())
                 .flex()
                 .items_center()
@@ -6092,31 +6103,32 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip)
-                    .when(active(f), |d| {
-                        d.bg(hover)
-                            .text_color(text)
-                            .role(gpui::Role::Button)
-                            .aria_toggled(gpui::Toggled::True)
+                button(id, glyph, tip, tip(cx))
+                    .aria_toggled(if active(f) {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
                     })
+                    .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
         let link_active = self.link_card.is_some();
         let link_label = t!(cx, "format-link").into_owned();
         row = row.child(separator()).child(
-            button("fmt-link", icon_glyph(IconName::Link), |cx| {
-                t!(cx, "format-link").into_owned()
-            })
-            .role(gpui::Role::Button)
-            .aria_label(link_label)
-            // The caret is in a link: selected ground and pressed state, not colour alone.
+            button(
+                "fmt-link",
+                icon_glyph(IconName::Link),
+                |cx| t!(cx, "format-link").into_owned(),
+                link_label,
+            )
+            // The caret is in a link: the pressed look and state, as for a style that is on.
             .aria_toggled(if link_active {
                 gpui::Toggled::True
             } else {
                 gpui::Toggled::False
             })
-            .when(link_active, |d| d.bg(hover).text_color(text))
+            .when(link_active, |d| d.bg(on_ground).text_color(on_text))
             .on_click(cx.listener(|this, _, w, cx| {
                 // A press outside closed the editor: this press must not reopen it.
                 if this.link_just_closed.take(&()) {
@@ -6150,13 +6162,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip)
-                    .when(active(f), |d| {
-                        d.bg(hover)
-                            .text_color(text)
-                            .role(gpui::Role::Button)
-                            .aria_toggled(gpui::Toggled::True)
+                button(id, glyph, tip, tip(cx))
+                    .aria_toggled(if active(f) {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
                     })
+                    .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
@@ -6181,13 +6193,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .into_any_element(),
             };
             row = row.child(
-                button(id, glyph, tip)
-                    .when(active(f), |d| {
-                        d.bg(hover)
-                            .text_color(text)
-                            .role(gpui::Role::Button)
-                            .aria_toggled(gpui::Toggled::True)
+                button(id, glyph, tip, tip(cx))
+                    .aria_toggled(if active(f) {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
                     })
+                    .when(active(f), |d| d.bg(on_ground).text_color(on_text))
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
@@ -6200,11 +6212,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     "composer-open-in-editor",
                     icon_glyph(IconName::External),
                     |cx| t!(cx, "composer-open-in-editor").into_owned(),
+                    t!(cx, "composer-open-in-editor").into_owned(),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.open_in_editor(cx))),
             )
         })
     }
+}
+
+/// Whether the draft sends text that starts with `/`: the plain text does, and so does
+/// the serialized body (a styled first line sends markers in front of it).
+fn sends_slash(i: &crate::text_input::TextInput) -> bool {
+    i.text().starts_with('/') && (i.styles().is_empty() || i.composed_markup().0.starts_with('/'))
 }
 
 /// Runs the editor's waiter on a thread of its own and signals `tx` when it

@@ -32,6 +32,14 @@ pub fn code_font(cx: &App) -> SharedString {
     )
 }
 
+/// [`code_font`] borrowed: a check against the current family allocates nothing.
+pub fn code_font_str(cx: &App) -> &str {
+    cx.try_global::<SettingsStore>().map_or(
+        crate::rich_text::DEFAULT_CODE_FONT,
+        |s| s.current().buffer_font_family.as_str(),
+    )
+}
+
 /// The composer send key; Enter when no settings store is installed.
 pub fn send_key(cx: &App) -> settings::SendKey {
     cx.try_global::<SettingsStore>()

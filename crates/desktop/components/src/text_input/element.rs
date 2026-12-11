@@ -585,11 +585,20 @@ pub(super) struct FormatCache {
 struct LooksKey {
     rev: u64,
     replaced: Vec<Range<usize>>,
-    colors: RichColors,
+    /// The theme the colours were taken from (a new theme is a new `Arc`).
+    theme: std::sync::Arc<themes::Theme>,
     code_font: SharedString,
 }
 
-#[derive(PartialEq)]
+impl FormatCache {
+    /// Whether the code font the looks were built with is no longer the setting.
+    pub(super) fn code_font_changed(&self, cx: &App) -> bool {
+        self.looks
+            .as_ref()
+            .is_some_and(|k| k.code_font.as_ref() != crate::live_settings::code_font_str(cx))
+    }
+}
+
 struct RunsKey {
     format: Option<*const Format>,
     len: usize,
@@ -604,22 +613,30 @@ impl Format {
         if !i.live_format || i.masked {
             return None;
         }
-        let colors = RichColors::from_theme(cx.theme());
-        let code_font = crate::live_settings::code_font(cx);
+        let theme = cx.theme();
+        let font_now = crate::live_settings::code_font_str(cx);
         let mut cache = i.format_cache.borrow_mut();
+        // An unchanged frame compares a theme pointer and a font name: nothing is built.
         let fresh = cache.looks.as_ref().is_some_and(|k| {
             k.rev == i.buf.revision()
-                && k.colors == colors
-                && k.code_font == code_font
+                && std::sync::Arc::ptr_eq(&k.theme, theme)
+                && k.code_font.as_ref() == font_now
                 && display.replaced.iter().map(|r| &r.real).eq(k.replaced.iter())
         });
         if !fresh {
+            let code_font = SharedString::from(font_now.to_string());
             cache.builds += 1;
-            cache.format = Format::new(i, display, colors, code_font.clone()).map(Rc::new);
+            cache.format = Format::new(
+                i,
+                display,
+                RichColors::from_theme(theme),
+                code_font.clone(),
+            )
+            .map(Rc::new);
             cache.looks = Some(LooksKey {
                 rev: i.buf.revision(),
                 replaced: display.replaced.iter().map(|r| r.real.clone()).collect(),
-                colors,
+                theme: theme.clone(),
                 code_font,
             });
             cache.runs = None;
@@ -732,36 +749,51 @@ struct Deco {
 }
 
 impl Format {
-    /// The rects under the text: code and mention chips per row, code blocks over the
-    /// full width, and the quote bars (a bar sits in the margin left of its lines).
+    /// The rects under the text: code and mention chips per row (flush with their
+    /// glyphs, so they never reach a neighbour), code blocks over the full width and a
+    /// little beyond it, and the quote bars (a bar sits in the margin left of its lines).
     fn decos(&self, laid: &Laid, width: Pixels) -> (Vec<Deco>, Vec<(Bounds<Pixels>, gpui::Hsla)>) {
         let c = &self.colors;
         let (mut decos, mut bars) = (Vec::new(), Vec::new());
-        let pad = themes::metrics::SPACE_1;
         for l in &self.looks {
             match l.look {
                 Look::Style(StyleKind::Code) | Look::Mention => {
-                    let (bg, border) = if l.look == Look::Mention {
-                        (c.mention_bg, None)
+                    // The chip is a ground only: no border, as in a sent message.
+                    let bg = if l.look == Look::Mention {
+                        c.mention_bg
                     } else {
-                        (c.code_bg, Some(c.code_border))
+                        c.code_bg
                     };
                     for b in laid.shaped.selection_bounds(l.range.clone()) {
                         decos.push(Deco {
-                            rect: Bounds::new(
-                                laid.origin + b.origin - point(pad, px(0.0)),
-                                size(b.size.width + pad * 2.0, b.size.height),
-                            ),
+                            rect: Bounds::new(laid.origin + b.origin, b.size),
                             bg,
-                            border,
+                            border: None,
                             radius: themes::metrics::RADIUS_XS,
                         });
                     }
                 }
                 Look::Style(StyleKind::CodeBlock) => {
                     if let Some(r) = laid.block_rect(l.range.clone(), width) {
+                        let len = laid.shaped.text.len();
+                        // Air round the glyphs: more at the edge of the text, less
+                        // where a line of other text sits right against the block.
+                        let above = if l.range.start > 0 {
+                            themes::metrics::SPACE_1
+                        } else {
+                            themes::metrics::SPACE_2
+                        };
+                        let below = if l.range.end < len {
+                            themes::metrics::SPACE_1
+                        } else {
+                            themes::metrics::SPACE_2
+                        };
+                        let side = themes::metrics::SPACE_2;
                         decos.push(Deco {
-                            rect: r,
+                            rect: Bounds::new(
+                                point(r.origin.x - side, r.origin.y - above),
+                                size(r.size.width + side * 2.0, r.size.height + above + below),
+                            ),
                             bg: c.code_bg,
                             border: Some(c.code_border),
                             radius: themes::metrics::RADIUS_MD,
@@ -770,10 +802,11 @@ impl Format {
                 }
                 Look::Style(StyleKind::Quote) => {
                     if let Some(r) = laid.block_rect(l.range.clone(), width) {
+                        // 2px, like a sent quote's rule, a gap of 8px before the text.
                         let bar = themes::metrics::SPACE_1;
                         bars.push((
                             Bounds::new(
-                                point(r.origin.x - themes::metrics::SPACE_3, r.origin.y),
+                                point(r.origin.x - themes::metrics::SPACE_4 - bar, r.origin.y),
                                 size(bar, r.size.height),
                             ),
                             c.border,
@@ -833,20 +866,27 @@ impl TextElement {
         if marked.is_some() || token.is_some() {
             return Rc::new(Self::runs(window, len, marked, color, hidden, token, format));
         }
-        let key = RunsKey {
-            format: format.map(|f| f as *const Format),
-            len,
-            color,
-            font: window.text_style().font(),
-            hidden: hidden.to_vec(),
-        };
+        let format_ptr = format.map(|f| f as *const Format);
+        let font = window.text_style().font();
         let mut c = cache.borrow_mut();
+        // Compared in place: an unchanged frame copies nothing.
         if let Some((k, runs)) = &c.runs
-            && *k == key
+            && k.format == format_ptr
+            && k.len == len
+            && k.color == color
+            && k.font == font
+            && k.hidden == hidden
         {
             return runs.clone();
         }
         let runs = Rc::new(Self::runs(window, len, None, color, hidden, None, format));
+        let key = RunsKey {
+            format: format_ptr,
+            len,
+            color,
+            font,
+            hidden: hidden.to_vec(),
+        };
         c.runs = Some((key, runs.clone()));
         runs
     }
@@ -1232,27 +1272,27 @@ impl Element for TextElement {
         };
         let origin = laid.origin;
         let images = &mut pre.images;
-        if !pre.bars.is_empty() {
-            // The bars sit in the margin left of the text: the mask reaches into it.
-            let margin = themes::metrics::SPACE_5;
+        if !pre.bars.is_empty() || !pre.decos.is_empty() {
+            // Bars and code blocks reach into the composer's inset: the mask does too.
+            let (mx, my) = (themes::metrics::SPACE_5, themes::metrics::SPACE_2);
             let wide = Bounds::new(
-                bounds.origin - point(margin, px(0.0)),
-                size(bounds.size.width + margin, bounds.size.height),
+                bounds.origin - point(mx, my),
+                size(bounds.size.width + mx * 2.0, bounds.size.height + my * 2.0),
             );
             window.with_content_mask(Some(ContentMask { bounds: wide }), |window| {
                 for (r, color) in &pre.bars {
                     window.paint_quad(fill(*r, *color));
                 }
+                for d in &pre.decos {
+                    let mut q = fill(d.rect, d.bg).corner_radii(d.radius);
+                    if let Some(border) = d.border {
+                        q = q.border_widths(px(1.0)).border_color(border);
+                    }
+                    window.paint_quad(q);
+                }
             });
         }
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for d in &pre.decos {
-                let mut q = fill(d.rect, d.bg).corner_radii(d.radius);
-                if let Some(border) = d.border {
-                    q = q.border_widths(px(1.0)).border_color(border);
-                }
-                window.paint_quad(q);
-            }
             for (r, bg) in &pre.token {
                 window.paint_quad(fill(*r, *bg).corner_radii(themes::metrics::RADIUS_XS));
             }
