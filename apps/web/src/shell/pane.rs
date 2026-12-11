@@ -113,7 +113,7 @@ impl Shell {
                 ComposerEvent::SubmitEdit { id, body } => {
                     s.update(cx, |s, cx| {
                         let text = s.encode(body);
-                        s.edit(id.clone(), text, cx)
+                        components::TimelineSource::edit(s, id.clone(), text, cx)
                     });
                 }
                 // The message being edited is marked and scrolled into view.

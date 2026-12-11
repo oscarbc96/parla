@@ -1,7 +1,7 @@
 //! What the timeline asks of the window for one's own messages: the delete
 //! confirmation over the window and the edit, which goes to the composer.
 
-use components::{ConfirmDialog, ConfirmEvent, TimelineSource as _};
+use components::{ConfirmDialog, ConfirmEvent};
 use domain::MessageId;
 use gpui::Focusable as _;
 
