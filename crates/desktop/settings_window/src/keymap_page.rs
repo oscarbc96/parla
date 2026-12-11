@@ -34,7 +34,11 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         Some("Timeline") | Some("Timeline && !TextInput") => {
             t!(l, "settings-keymap-context-message")
         }
-        Some("Sidebar") => t!(l, "settings-keymap-context-sidebar"),
+        // Its list keys stay out of the sidebar's own fields (New section,
+        // rename): Enter there submits the name.
+        Some("Sidebar") | Some("Sidebar && !SidebarField") => {
+            t!(l, "settings-keymap-context-sidebar")
+        }
         Some("Workspace") => t!(l, "settings-keymap-context-workspace"),
         Some("TextInput") => t!(l, "settings-keymap-context-text-input"),
         Some("Picker") => t!(l, "settings-keymap-context-picker"),

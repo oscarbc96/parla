@@ -4473,11 +4473,14 @@ impl RootView {
     }
 
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.take().is_none() {
+        let Some(pane) = self.menu.take() else {
             return;
-        }
-        // An entry that opened an admin dialog keeps the focus in it.
-        if self.admin.is_some() {
+        };
+        // An entry that moved the keyboard elsewhere (an admin dialog, the
+        // sidebar's New section field) keeps it there.
+        let moved = window.focused(cx).is_some()
+            && !pane.menu.focus_handle(cx).contains_focused(window, cx);
+        if self.admin.is_some() || moved {
             cx.notify();
             return;
         }

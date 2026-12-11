@@ -215,6 +215,134 @@ mod app {
         p
     }
 
+    fn redraw(cx: &mut gpui::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+
+    fn drag(cx: &mut gpui::VisualTestContext, from: &str, to: &str) {
+        let at = |cx: &mut gpui::VisualTestContext, s: &str| {
+            cx.debug_bounds(Box::leak(s.to_string().into_boxed_str()))
+                .unwrap_or_else(|| panic!("{s} not drawn"))
+                .center()
+        };
+        let (a, b) = (at(cx, from), at(cx, to));
+        let none = gpui::Modifiers::none();
+        cx.simulate_mouse_down(a, gpui::MouseButton::Left, none);
+        cx.simulate_mouse_move(
+            gpui::point(a.x, a.y + gpui::px(6.0)),
+            gpui::MouseButton::Left,
+            none,
+        );
+        redraw(cx);
+        cx.simulate_mouse_move(b, gpui::MouseButton::Left, none);
+        redraw(cx);
+        cx.simulate_mouse_up(b, gpui::MouseButton::Left, none);
+        redraw(cx);
+    }
+
+    /// The whole flow through the real window and host: Organise sidebar
+    /// from the workspace menu, new sections from the field, rows and
+    /// sections dragged into place, and the result read back after a
+    /// restart (a fresh settings store).
+    #[gpui::test]
+    async fn organise_mode_creates_moves_and_reorders_through_the_host(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        std::fs::write(&paths.settings, r#"{ "locale": "en" }"#).unwrap();
+        let p = provider();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        let (view, cx, _) = start(cx, &paths, p).await;
+        cx.update(|window, _| window.activate_window());
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        let sidebar = view.read_with(cx, |v, _| v.sidebar().unwrap().clone());
+        redraw(cx);
+        // Organise sidebar, from the workspace menu.
+        sidebar.update(cx, |_, cx| {
+            cx.emit(components::SidebarEvent::WorkspaceMenu {
+                position: gpui::point(gpui::px(100.0), gpui::px(60.0)),
+            })
+        });
+        redraw(cx);
+        let labels = view.read_with(cx, |v, cx| {
+            v.notify_menu()
+                .unwrap()
+                .read(cx)
+                .extra_labels()
+                .into_iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+        });
+        let ix = labels
+            .iter()
+            .position(|l| l == "Organise sidebar")
+            .unwrap_or_else(|| panic!("no Organise sidebar: {labels:?}"));
+        let b = cx
+            .debug_bounds(Box::leak(format!("notify-extra-{ix}").into_boxed_str()))
+            .expect("organise entry");
+        cx.simulate_click(b.center(), gpui::Modifiers::none());
+        redraw(cx);
+        assert!(sidebar.read_with(cx, |s, _| s.organising()));
+        let field = sidebar.read_with(cx, |s, _| s.new_section_input().unwrap().clone());
+        let focused =
+            cx.update(|w, cx| gpui::Focusable::focus_handle(field.read(cx), cx).is_focused(w));
+        assert!(focused, "the New section field has the keyboard");
+        // Type two names into the field; Enter creates each.
+        cx.simulate_input("Focus");
+        cx.simulate_keystrokes("enter");
+        redraw(cx);
+        cx.simulate_input("Clients");
+        cx.simulate_keystrokes("enter");
+        redraw(cx);
+        let rows = |cx: &mut gpui::VisualTestContext| {
+            headers_and_rows(&session.read_with(cx, SidebarSource::rows))
+        };
+        assert_eq!(
+            rows(cx),
+            ["#Focus", "#Clients", "#Channels", "general", "random"],
+            "sections created from the field"
+        );
+        // A row dragged onto a section's header joins it.
+        drag(cx, "sidebar-row-C1", "sidebar-section-custom-2");
+        assert_eq!(
+            rows(cx),
+            ["#Focus", "#Clients", "general", "#Channels", "random"],
+            "row moved by drag"
+        );
+        // A section dragged onto another takes its place.
+        drag(cx, "sidebar-section-custom-2", "sidebar-section-custom-1");
+        assert_eq!(
+            rows(cx),
+            ["#Clients", "general", "#Focus", "#Channels", "random"],
+            "section reordered by drag"
+        );
+        // A row dragged onto Channels goes home.
+        drag(cx, "sidebar-row-C1", "sidebar-section-channels");
+        assert_eq!(
+            rows(cx),
+            ["#Clients", "#Focus", "#Channels", "general", "random"],
+            "row moved back by drag"
+        );
+        // Restart: a fresh store reads the same order and membership.
+        drag(cx, "sidebar-row-C2", "sidebar-section-custom-1");
+        let store = SettingsStore::load(paths.clone());
+        let got: Vec<(u32, String, Vec<String>)> = store
+            .for_workspace(&ws)
+            .sidebar
+            .sections
+            .into_iter()
+            .map(|s| (s.id, s.name, s.conversations))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (2, "Clients".to_string(), vec![]),
+                (1, "Focus".to_string(), vec!["C2".to_string()]),
+            ]
+        );
+    }
+
     #[gpui::test]
     async fn a_deleted_section_takes_its_fold_with_it(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
