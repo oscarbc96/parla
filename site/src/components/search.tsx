@@ -16,10 +16,12 @@ import { searchSegment } from "@/lib/docs-search-scope";
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-/** Version tags of the search dialog; only provided when the site has several versions. */
+/** Version tags of the search dialog; only provided when a section has several versions. */
 export interface SearchScope {
-  /** Tag text per version segment; `""` is the default version. */
+  /** Tag text per search index key (`desktop-next`, `server-v0.1`). */
   labels: Record<string, string>;
+  /** URL prefixes of the sections besides Desktop (`server`, `protocol`, ...). */
+  prefixes: string[];
   /** Accessible label of the tag, with `{version}`. */
   searching: string;
   /** `Astro.url.pathname` of the page. */
@@ -32,14 +34,14 @@ export default function DefaultSearchDialog(props: SharedProps) {
   const { locale } = useI18n();
   const scope = useContext(SearchScopeContext);
   // Without versions there is one index and no scope.
-  const segment = scope ? searchSegment(scope.pathname, base) : null;
+  const key = scope
+    ? searchSegment(scope.pathname, base, scope.prefixes)
+    : null;
   const search = useStaticSearch({
-    from: segment
-      ? `${base}/api/search/${segment}.json`
-      : `${base}/api/search.json`,
+    from: key ? `${base}/api/search/${key}.json` : `${base}/api/search.json`,
     locale,
   });
-  const tag = scope?.labels[segment ?? ""];
+  const tag = key ? scope?.labels[key] : undefined;
 
   return (
     <SearchDialog {...search} {...props}>

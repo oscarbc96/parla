@@ -21,8 +21,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   Small fixes and docs may go straight to `main`.
 - Commits are signed. If signing fails, stop and report; never commit unsigned.
 - Docs snapshots are frozen: edit `site/content/docs`, never
-  the release snapshots written by `mise run site:docs-version` (under
-  `site/content/versions/`) or `versions.json`, except through that task.
+  the release snapshots written by `mise run site:docs-version -- <section>
+  <id>` (under `site/content/versions/<section>/<id>/`, one version line per
+  docs section) or `versions.json`, except through that task.
 - Test first: write the failing test, see it fail, then make it pass.
 - Everything you run is a `mise` task; do not invent ad hoc commands.
 - Every change is documented in the same commit or PR. User-visible behaviour

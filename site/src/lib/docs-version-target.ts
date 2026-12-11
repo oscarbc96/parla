@@ -12,14 +12,17 @@ import moves from "../../content/docs-moves.json" with { type: "json" };
 export const docsMoves: Record<string, string> = moves;
 
 /**
- * Slugs of the page to open in a target version, from the slugs of the page
- * being read: the same page; else where it moved (either way); else its
- * section root (`server`, `protocol`, ...); else the version root. Desktop
- * pages sit in the `(desktop)` group, so their section root is the root.
+ * Slugs of the page to open in a target version of the same section, from the
+ * slugs of the page being read: the same page; else where it moved (either
+ * way); else the section root, else the docs root. `exists` accepts only pages of that section
+ * in the target version, so a move that leaves the section is not followed.
+ * `sectionRoot` is `[]` for Desktop (its pages sit in the `(desktop)` group)
+ * and `[section]` for the others.
  */
 export function versionTargetSlugs(
   slugs: string[],
   exists: (slugs: string[]) => boolean,
+  sectionRoot: string[],
   moved: Record<string, string> = docsMoves,
 ): string[] {
   if (exists(slugs)) return slugs;
@@ -35,6 +38,6 @@ export function versionTargetSlugs(
     const target = candidate.split("/");
     if (exists(target)) return target;
   }
-  if (slugs.length > 1 && exists([slugs[0]!])) return [slugs[0]!];
-  return [];
+  // The section root may not exist in an old line: fall back to the docs root.
+  return exists(sectionRoot) || !exists([]) ? sectionRoot : [];
 }

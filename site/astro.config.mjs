@@ -15,14 +15,14 @@ import react from "@astrojs/react";
 import fumadocs from "@fumadocs/astro";
 import tailwindcss from "@tailwindcss/vite";
 import i18nConfig from "./src/i18n/config.json" with { type: "json" };
-import { loadVersions } from "./src/lib/docs-versions.ts";
+import { allCollections, loadVersions } from "./src/lib/docs-versions.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
-/** One Fumadocs collection per docs version (working docs plus frozen snapshots). */
+/** One Fumadocs collection for the working docs and one per frozen snapshot of a section. */
 const docsCollections = Object.fromEntries(
-  loadVersions(root).map((version) => [
-    version.collection,
-    { dir: version.dir },
+  allCollections(loadVersions(root)).map(({ collection, dir }) => [
+    collection,
+    { dir },
   ]),
 );
 const schemaSource = resolve(

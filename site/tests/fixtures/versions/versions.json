@@ -1,1 +1,7 @@
-{ "versions": ["0.2", "0.1"] }
+{
+  "sections": {
+    "desktop": ["0.2", "0.1"],
+    "server": ["0.1"],
+    "protocol": ["1"]
+  }
+}

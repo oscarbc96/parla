@@ -1,0 +1,6 @@
+{
+  "title": "Escriptori",
+  "icon": "Monitor",
+  "root": true,
+  "pages": ["index", "old-only"]
+}

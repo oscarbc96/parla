@@ -7,12 +7,12 @@ import { docsEntries } from "@/lib/docs-routes";
 export const prerender = true;
 
 export const getStaticPaths = (() =>
-  docsEntries([defaultLocale]).map(({ slug, page, version }) => ({
+  docsEntries([defaultLocale]).map(({ slug, page, view }) => ({
     params: { slug },
-    props: { page, version },
+    props: { page, view },
   }))) satisfies GetStaticPaths;
 
-const { page, version } = Astro.props;
+const { page, view } = Astro.props;
 ---
 
-<DocsRoute locale={defaultLocale} page={page} version={version} />
+<DocsRoute locale={defaultLocale} page={page} view={view} />

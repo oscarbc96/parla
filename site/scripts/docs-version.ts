@@ -1,13 +1,17 @@
 /**
- * Freezes the working docs as a release line.
+ * Freezes a section of the working docs as one of its release lines.
  *
- *   mise run site:docs-version -- <X.Y> [--ref <git-ref>]
+ *   mise run site:docs-version -- <section> <id> [--ref <git-ref>]
  *
- * Copies `content/docs` (or, with `--ref`, the docs of that git ref) into
- * `content/versions/<X.Y>/`, replacing an existing snapshot of the same line
- * (how a patch release refreshes it), and inserts the line into
- * `content/versions.json`, newest first. Run it after a Release PR for a new
- * or patched line merges, for stable releases only.
+ * `<section>` is `desktop`, `mobile`, `plugins`, `server` or `protocol` (the
+ * folders of `content/docs/meta.json`), `<id>` the line: `X.Y`, or the integer
+ * wire version for `protocol`. Copies the section's folder from
+ * `content/docs` (or, with `--ref`, from the docs of that git ref) into
+ * `content/versions/<section>/<id>/`, replacing an existing snapshot of the
+ * same line (how a patch release refreshes it), and inserts the id into that
+ * section's list in `content/versions.json`, newest first. Run it after a
+ * Release PR for a new or patched line of that component merges, for stable
+ * releases only.
  */
 import {
   cpSync,
@@ -23,71 +27,100 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { run } from "../../scripts/lib";
 import {
-  resolveVersions,
+  compareIds,
+  idPattern,
+  readSections,
+  resolveLines,
   SNAPSHOT_DIR,
   VERSIONS_FILE,
   WORKING_DIR,
 } from "../src/lib/docs-versions";
 
-const ID = /^\d+\.\d+$/;
 const DOCS_FILE = /\.mdx$|^meta(\.[A-Za-z-]+)?\.json$/;
 
-/** Inserts `id` into `ids` (newest first) unless it is already listed. */
-export function insertVersion(ids: string[], id: string): string[] {
-  if (!ID.test(id)) {
-    throw new Error(`invalid docs version "${id}": expected "X.Y"`);
+function checkId(section: string, id: string): void {
+  if (!idPattern(section).test(id)) {
+    throw new Error(
+      `invalid docs version "${id}" for section "${section}": expected ${
+        section === "protocol"
+          ? '"N" (for example "1")'
+          : '"X.Y" (for example "0.2")'
+      }`,
+    );
   }
+}
+
+/** Inserts `id` into the `section`'s `ids` (newest first) unless it is already listed. */
+export function insertVersion(
+  ids: string[],
+  id: string,
+  section: string,
+): string[] {
+  checkId(section, id);
   if (ids.includes(id)) return [...ids];
-  const key = (v: string) => v.split(".").map(Number) as [number, number];
-  const [a, b] = key(id);
   const out = [...ids];
-  const at = out.findIndex((other) => {
-    const [oa, ob] = key(other);
-    return oa < a || (oa === a && ob < b);
-  });
+  const at = out.findIndex((other) => compareIds(other, id) < 0);
   out.splice(at === -1 ? out.length : at, 0, id);
   return out;
 }
 
-/** Reads `content/versions.json` of the site at `root` (empty when absent). */
-export function readVersionList(root: string): string[] {
+/**
+ * Reads the version lists of the site at `root` (empty when absent). A
+ * legacy `{ "versions": [] }` reads as no lines; a legacy list with lines is
+ * an error.
+ */
+export function readVersionLists(root: string): Record<string, string[]> {
   const file = join(root, VERSIONS_FILE);
-  if (!existsSync(file)) return [];
-  const data = JSON.parse(readFileSync(file, "utf8"));
-  return Array.isArray(data) ? data : (data.versions ?? []);
+  if (!existsSync(file)) return {};
+  return resolveLines(
+    JSON.parse(readFileSync(file, "utf8")),
+    readSections(root),
+  );
 }
 
 /**
- * Snapshots the docs found in `docsDir` as line `id` of the site at `root`
- * and records the line. Returns the updated list.
+ * Snapshots the `section` folder found in `docsDir` as line `id` of the site
+ * at `root` and records the line. Returns the section's updated list.
  */
 export function createSnapshot(
   root: string,
+  section: string,
   id: string,
   docsDir: string = join(root, WORKING_DIR),
 ): string[] {
-  if (!ID.test(id)) {
-    throw new Error(`invalid docs version "${id}": expected "X.Y"`);
+  const sections = readSections(root);
+  const found = sections.find((s) => s.id === section);
+  if (!found) {
+    throw new Error(
+      `unknown docs section "${section}": expected one of ${sections.map((s) => s.id).join(", ")}`,
+    );
   }
-  if (!existsSync(docsDir)) throw new Error(`${docsDir}: no docs to snapshot`);
-  const ids = insertVersion(readVersionList(root), id);
-  // Throws on a malformed or misordered list before anything is written.
-  resolveVersions(ids);
-  const target = join(root, SNAPSHOT_DIR, id);
+  checkId(section, id);
+  const source = join(docsDir, found.folder);
+  if (!existsSync(source)) throw new Error(`${source}: no docs to snapshot`);
+  const lists = readVersionLists(root);
+  const ids = insertVersion(lists[section] ?? [], id, section);
+  // The same validation the build applies, run before anything is written.
+  resolveLines({ sections: { ...lists, [section]: ids } }, sections);
+  const target = join(root, SNAPSHOT_DIR, section, id);
   rmSync(target, { recursive: true, force: true });
-  mkdirSync(target, { recursive: true });
-  cpSync(docsDir, target, {
+  mkdirSync(join(target, found.folder), { recursive: true });
+  cpSync(source, join(target, found.folder), {
     recursive: true,
-    // Section folders and groups such as `(desktop)` are kept; inside them,
-    // only docs files.
+    // Folders are kept; inside them, only docs files.
     filter: (src) =>
       !existsSync(src) ||
       statSync(src).isDirectory() ||
       DOCS_FILE.test(basename(src)),
   });
+  const next: Record<string, string[]> = {};
+  for (const { id: key } of sections) {
+    const list = key === section ? ids : lists[key];
+    if (list && list.length > 0) next[key] = list;
+  }
   writeFileSync(
     join(root, VERSIONS_FILE),
-    `${JSON.stringify({ versions: ids }, null, 2)}\n`,
+    `${JSON.stringify({ sections: next }, null, 2)}\n`,
     "utf8",
   );
   return ids;
@@ -122,16 +155,26 @@ export function main(argv: string[], root: string = process.cwd()): number {
     }
     args.splice(at, 2);
   }
-  const [id, ...rest] = args;
-  if (!id || rest.length > 0 || !ID.test(id)) {
-    console.error("usage: docs-version <X.Y> [--ref <git-ref>]");
+  const [section, id, ...rest] = args;
+  const sections = readSections(root).map((s) => s.id);
+  const usage = `usage: docs-version <${sections.join("|")}> <id> [--ref <git-ref>]`;
+  if (!section || !id || rest.length > 0 || !sections.includes(section)) {
+    console.error(usage);
+    return 2;
+  }
+  if (!idPattern(section).test(id)) {
+    console.error(
+      `invalid docs version "${id}" for section "${section}": expected ${
+        section === "protocol" ? "N (for example 1)" : "X.Y (for example 0.2)"
+      }\n${usage}`,
+    );
     return 2;
   }
   try {
     const docsDir = ref ? docsFromRef(root, ref) : undefined;
-    const ids = createSnapshot(root, id, docsDir);
+    const ids = createSnapshot(root, section, id, docsDir);
     console.log(
-      `docs ${id} frozen${ref ? ` from ${ref}` : ""}; versions: ${ids.join(", ")}`,
+      `docs ${section} ${id} frozen${ref ? ` from ${ref}` : ""}; ${section} versions: ${ids.join(", ")}`,
     );
     return 0;
   } catch (error) {

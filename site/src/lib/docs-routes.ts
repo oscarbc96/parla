@@ -1,29 +1,40 @@
-import { docsVersions, getVersionSource, type DocsVersion } from "@/lib/source";
+import { docsParts } from "@/lib/docs-versions";
+import { docsViews, pageSection, type DocsView } from "@/lib/source";
 
-/** A docs page of one version in one locale, with its `[...slug]` route param. */
+/** A docs page of one view in one locale, with its `[...slug]` route param. */
 export interface DocsEntry {
-  version: DocsVersion;
+  view: DocsView;
   locale: string;
-  page: ReturnType<ReturnType<typeof getVersionSource>["getPages"]>[number];
-  /** Value of the `slug` param: version segment plus page slugs, `undefined` for `/docs/`. */
+  page: ReturnType<DocsView["source"]["getPages"]>[number];
+  /** Value of the `slug` param: the URL parts after `/docs/`, `undefined` for `/docs/`. */
   slug: string | undefined;
   /** Same, for the `.md` routes, where the index page is `index`. */
   mdSlug: string;
 }
 
-/** Every docs page of every version in `locales`, for the static routes. */
+/**
+ * Every docs page to serve in `locales`, for the static routes: all pages of
+ * the default view, and only the pages of the section at that version for
+ * each non-default one.
+ */
 export function docsEntries(locales: string[]): DocsEntry[] {
-  return docsVersions.flatMap((version) =>
+  return docsViews.flatMap((view) =>
     locales.flatMap((locale) =>
-      getVersionSource(version)
+      view.source
         .getPages(locale)
+        .filter(
+          (page) =>
+            view.section === null ||
+            pageSection(page.slugs).id === view.section.id,
+        )
         .map((page) => {
-          const parts = [
-            ...(version.segment ? [version.segment] : []),
-            ...page.slugs.map((s) => decodeURI(s)),
-          ];
+          const parts = docsParts(
+            page.slugs.map((s) => decodeURI(s)),
+            pageSection(page.slugs),
+            view.version?.segment ?? null,
+          );
           return {
-            version,
+            view,
             locale,
             page,
             slug: parts.join("/") || undefined,

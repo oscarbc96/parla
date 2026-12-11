@@ -3,17 +3,22 @@ import Layout from "@/layouts/Layout.astro";
 import { Docs } from "@/components/docs";
 import { getStars } from "@/lib/github";
 import {
-  defaultVersion,
-  docsVersions,
+  defaultSectionVersion,
+  defaultView,
   getPageMarkdownUrl,
-  getVersionSource,
   hasVersions,
-  versionBase,
-  versionedDocsPath,
-  type DocsVersion,
+  pageVersion,
+  sectionTitle,
+  sectionVersions,
+  sections,
+  viewFor,
+  viewPagePath,
+  type DocsView,
+  type SectionVersion,
   type source,
 } from "@/lib/source";
 import { docsOgKey } from "@/lib/pages";
+import { docsPath, sectionOf } from "@/lib/docs-versions";
 import { versionTargetSlugs } from "@/lib/docs-version-target";
 import { absoluteUrl, ogImageUrl, repoUrl, siteName } from "@/lib/seo";
 import { getUi, localePath } from "@/i18n";
@@ -21,74 +26,92 @@ import { getUi, localePath } from "@/i18n";
 interface Props {
   locale: string;
   page: ReturnType<typeof source.getPages>[number];
-  /** The docs version of the page; the one served at `/docs/` when omitted. */
-  version?: DocsVersion;
+  /** The view that serves the page; the default one (usual `/docs/` URLs) when omitted. */
+  view?: DocsView;
 }
 
-const { locale, page, version = defaultVersion } = Astro.props;
-const versionSource = getVersionSource(version);
-const isDefault = version.id === defaultVersion.id;
+const { locale, page, view = defaultView } = Astro.props;
+const isDefault = view === defaultView;
+const { section, version } = pageVersion(page.slugs, view);
 const { body: Content, toc } = await page.data.load();
 const stars = await getStars();
 const ui = getUi(locale);
-const path = versionedDocsPath(version, page.slugs);
+const path = viewPagePath(page.slugs, view);
 const url = absoluteUrl(locale, path);
 const crumbs = [
   { name: siteName, item: absoluteUrl(locale, "/") },
-  { name: ui.docsTitle, item: absoluteUrl(locale, `${versionBase(version)}/`) },
+  { name: ui.docsTitle, item: absoluteUrl(locale, "/docs/") },
   ...(page.slugs.length > 0 ? [{ name: page.data.title, item: url }] : []),
 ];
-const pageTree = await versionSource.serializePageTree(
-  versionSource.getPageTree(locale),
+const pageTree = await view.source.serializePageTree(
+  view.source.getPageTree(locale),
 );
 const ogKey = isDefault ? docsOgKey(page.slugs) : "docs";
 
-// Version switcher and banner: only when snapshots exist. Each entry links to
-// the same page of that version, where it moved, its section root or the
-// version index (versionTargetSlugs).
+// Version switcher and banner: only for sections with frozen lines. Each
+// entry links to the same page of that version of the same section, where it
+// moved within the section, or the section root (versionTargetSlugs).
 const dv = ui.docsVersions;
-const versionHref = (target: DocsVersion) => {
-  const targetSource = getVersionSource(target);
+const lines = sectionVersions(section);
+const sectionRoot = section.prefix === null ? [] : [section.prefix];
+const versionHref = (target: SectionVersion) => {
+  const targetSource = viewFor(target).source;
   const slugs = versionTargetSlugs(
     page.slugs,
-    (s) => targetSource.getPage(s, locale) !== undefined,
+    (s) =>
+      sectionOf(s, sections).id === section.id &&
+      targetSource.getPage(s, locale) !== undefined,
+    sectionRoot,
   );
-  return localePath(locale, versionedDocsPath(target, slugs));
+  return localePath(locale, docsPath(slugs, section, target.segment));
 };
-const versionLinks = hasVersions
-  ? docsVersions.map((target) => ({
-      id: target.id,
-      label: target.unreleased ? dv.unreleased : target.id,
-      tag: target.latest ? dv.latest : undefined,
-      href: versionHref(target),
-      current: target.id === version.id,
-    }))
-  : undefined;
+const versionLinks =
+  lines.length > 0
+    ? lines.map((target) => ({
+        id: target.id,
+        label: target.unreleased ? dv.unreleased : target.label,
+        tag: target.latest ? dv.latest : undefined,
+        href: versionHref(target),
+        current: target.id === version?.id,
+      }))
+    : undefined;
 const searchScope = hasVersions
   ? {
       labels: Object.fromEntries(
-        docsVersions.map((target) => [
-          target.segment ?? "",
-          target.unreleased ? dv.unreleased : target.id,
-        ]),
+        sections.flatMap((s) =>
+          sectionVersions(s)
+            .filter((target) => target.key !== null)
+            .map((target) => [
+              target.key!,
+              target.unreleased ? dv.unreleased : target.label,
+            ]),
+        ),
       ),
+      prefixes: sections.flatMap((s) => (s.prefix === null ? [] : [s.prefix])),
       searching: dv.searching,
     }
   : undefined;
+const sectionName = sectionTitle(view, section, locale);
+const defaultVersion = defaultSectionVersion(section);
 const banner =
-  hasVersions && !isDefault
+  !isDefault && version && defaultVersion
     ? version.unreleased
-      ? { text: dv.nextText, linkText: dv.nextLink, href: versionHref(defaultVersion) }
+      ? {
+          text: dv.nextText.replace("{section}", sectionName),
+          linkText: dv.nextLink,
+          href: versionHref(defaultVersion),
+        }
       : {
-          text: dv.oldText.replace("{version}", version.id),
+          text: dv.oldText
+            .replace("{section}", sectionName)
+            .replace("{version}", version.label),
           linkText: dv.oldLink,
           href: versionHref(defaultVersion),
         }
     : undefined;
-const githubPath =
-  version.id === "next"
-    ? `site/content/docs/${encodeURI(page.path)}`
-    : `site/content/versions/${version.id}/${encodeURI(page.path)}`;
+const githubPath = version?.unreleased || !version
+  ? `site/content/docs/${encodeURI(page.path)}`
+  : `site/content/versions/${section.id}/${version.id}/${encodeURI(page.path)}`;
 ---
 
 <Layout
@@ -134,7 +157,7 @@ const githubPath =
     title={page.data.title}
     description={page.data.description}
     toc={toc}
-    markdownUrl={getPageMarkdownUrl(page, version)}
+    markdownUrl={getPageMarkdownUrl(page, view)}
     githubUrl={`https://github.com/oscarbc96/parla/blob/main/${githubPath}`}
     versionLinks={versionLinks}
     searchScope={searchScope}
