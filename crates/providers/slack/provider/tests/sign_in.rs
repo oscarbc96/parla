@@ -5,13 +5,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::workspace_picker::WorkspacePickerModel;
 use futures::channel::mpsc::UnboundedSender;
 use futures::future::LocalBoxFuture;
 use settings::WorkspaceKey;
 use sign_in::SignIn as _;
 use sign_in::SignInError;
-use sign_in::WorkspaceChoice;
 use slack::CredentialBackend;
 use slack::sign_in::{
     SlackSignIn, capture_failure, complete_capture, complete_manual, early_session, sign_out,
@@ -292,23 +290,6 @@ fn listed(id: &str, domain: &str) -> SigninWorkspace {
     }
 }
 
-fn added_choice(id: &str, updating: bool) -> WorkspaceChoice {
-    WorkspaceChoice {
-        id: id.into(),
-        name: format!("{id} Workspace"),
-        domain: "one".into(),
-        icon: None,
-        sso: false,
-        two_factor: false,
-        signed_out: false,
-        added: true,
-        updated: false,
-        updating,
-        update_error: false,
-        needs_sign_in: false,
-    }
-}
-
 async fn seed_added(accounts: &std::path::Path, store: &Arc<MemoryStore>) {
     AccountIndex::update(accounts, |idx| {
         idx.upsert(Account {
@@ -373,9 +354,6 @@ async fn added_row_refresh_reports_updated_per_team() {
     let store = Arc::new(MemoryStore::default());
     seed_added(&accounts, &store).await;
 
-    let mut model = WorkspacePickerModel::new(vec![added_choice("T0000001", true)]);
-    assert!(model.workspaces()[0].updating);
-
     let driver = FakeDriver::new(&config(&s.uri()));
     let (tx, mut urls) = futures::channel::mpsc::unbounded();
     *driver.tx.borrow_mut() = Some(tx);
@@ -398,12 +376,9 @@ async fn added_row_refresh_reports_updated_per_team() {
     match step.outcome {
         sign_in::RefreshOutcome::Updated(key) => {
             assert_eq!(key, WorkspaceKey::new("slack", "T0000001"));
-            model.refresh_updated(&step.id);
         }
         other => panic!("expected Updated, got {other:?}"),
     }
-    assert!(!model.workspaces()[0].updating);
-    assert!(model.workspaces()[0].updated);
 
     let saved = CredentialStore::load(store.as_ref(), &WorkspaceKey::new("slack", "T0000001"))
         .await
@@ -419,9 +394,6 @@ async fn added_row_refresh_reports_needs_user() {
     let accounts = dir.path().join("accounts.json");
     let store = Arc::new(MemoryStore::default());
     seed_added(&accounts, &store).await;
-
-    let mut model = WorkspacePickerModel::new(vec![added_choice("T0000001", true)]);
-    assert!(model.workspaces()[0].updating);
 
     let driver = FakeDriver::new(&config(&s.uri()));
     driver.needs_user.replace(true);
@@ -444,10 +416,6 @@ async fn added_row_refresh_reports_needs_user() {
     let step = progress_rx.try_recv().expect("refresh outcome");
     assert_eq!(step.id, "T0000001");
     assert!(matches!(step.outcome, sign_in::RefreshOutcome::NeedsUser));
-    model.refresh_needs_user(&step.id);
-    assert!(!model.workspaces()[0].updating);
-    assert!(model.workspaces()[0].needs_sign_in);
-    assert!(model.selectable("T0000001"));
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -34,7 +34,6 @@ zeroize.workspace = true
 
 [dev-dependencies]
 domain = { path = "../../../core/domain", features = ["test-support"] }
-components = { path = "../../../desktop/components" }
 jiff.workspace = true
 slack_api = { path = "../api", features = ["test-support"] }
 slack_auth = { path = "../auth", features = ["test-support"] }

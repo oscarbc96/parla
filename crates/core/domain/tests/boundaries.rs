@@ -645,7 +645,10 @@ fn enabled_features(pkg: &serde_json::Value, requested: &BTreeSet<String>) -> BT
 /// For every provider crate: the path to the UI toolkit through normal
 /// dependencies (build and dev edges are not linked into the shipped crate),
 /// following only the optional dependencies the requested features enable.
-fn gpui_path(start: &str) -> Option<Vec<String>> {
+/// With `root_dev_and_build` the start crate's own dev and build dependencies
+/// count too (its tests and build script compile them); beyond the first hop
+/// only normal edges are followed, since a dependency's dev edges are not built.
+fn gpui_path(start: &str, root_dev_and_build: bool) -> Option<Vec<String>> {
     let meta = metadata();
     let members: BTreeSet<&str> = meta["workspace_members"]
         .as_array()
@@ -671,7 +674,7 @@ fn gpui_path(start: &str) -> Option<Vec<String>> {
         let pkg = pkgs[cur.as_str()];
         let on = enabled_features(pkg, &requested);
         for dep in pkg["dependencies"].as_array().unwrap() {
-            if !dep["kind"].is_null() {
+            if !dep["kind"].is_null() && !(root_dev_and_build && cur == start) {
                 continue;
             }
             let name = dep["name"].as_str().unwrap();
@@ -724,7 +727,7 @@ fn providers_do_not_compile_gpui_except_the_listed() {
     let listed: BTreeSet<&str> = allowlist.iter().map(|(n, _)| n.as_str()).collect();
     let mut offenders: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for name in &providers {
-        if let Some(path) = gpui_path(name) {
+        if let Some(path) = gpui_path(name, false) {
             offenders.insert(name.clone(), path);
         }
     }
@@ -825,6 +828,21 @@ fn provider_libraries_do_not_depend_on_tools() {
             with_tool_dep.contains(name),
             "stale TOOLS_ALLOWLIST entry {name}: it no longer depends on a tool crate"
         );
+    }
+}
+
+/// Provider tests do not compile GPUI either: no provider reaches the UI
+/// toolkit through its normal, dev or build dependencies.
+#[test]
+fn provider_tests_compile_no_gpui() {
+    let (_, providers, _) = resolved_graph();
+    for name in &providers {
+        if let Some(path) = gpui_path(name, true) {
+            panic!(
+                "provider crate {name} compiles GPUI in its tests or build: {}",
+                path.join(" -> ")
+            );
+        }
     }
 }
 
