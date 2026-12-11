@@ -247,9 +247,7 @@ mod app {
     /// sections dragged into place, and the result read back after a
     /// restart (a fresh settings store).
     #[gpui::test]
-    async fn organise_mode_creates_moves_and_reorders_through_the_host(
-        cx: &mut TestAppContext,
-    ) {
+    async fn organise_mode_creates_moves_and_reorders_through_the_host(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         let paths = ConfigPaths::at(dir.path());
         std::fs::write(&paths.settings, r#"{ "locale": "en" }"#).unwrap();
@@ -287,9 +285,8 @@ mod app {
         redraw(cx);
         assert!(sidebar.read_with(cx, |s, _| s.organising()));
         let field = sidebar.read_with(cx, |s, _| s.new_section_input().unwrap().clone());
-        let focused = cx.update(|w, cx| {
-            gpui::Focusable::focus_handle(field.read(cx), cx).is_focused(w)
-        });
+        let focused =
+            cx.update(|w, cx| gpui::Focusable::focus_handle(field.read(cx), cx).is_focused(w));
         assert!(focused, "the New section field has the keyboard");
         // Type two names into the field; Enter creates each.
         cx.simulate_input("Focus");
