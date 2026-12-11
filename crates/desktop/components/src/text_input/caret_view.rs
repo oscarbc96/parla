@@ -5,7 +5,9 @@
 //! The text element lays the caret out and hands its bounds over through
 //! [`Slot::place`]; this view, drawn right after it, paints the quad there.
 
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{cell::Cell, rc::Rc};
+
+use web_time::Instant;
 
 use gpui::{
     App, AppContext as _, Bounds, ContentMask, Context, Entity, FocusHandle, IntoElement, Pixels,
