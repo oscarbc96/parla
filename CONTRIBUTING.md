@@ -417,6 +417,49 @@ than what the index holds: a cancelled or failed update heals on the next
 plugin release. The app installs official plugins only from this index, so
 publish a plugin release before a desktop app release that offers it ships.
 
+### Beta channel
+
+Every merge to `main` that can change the desktop app cuts a beta
+(`.github/workflows/beta.yml`, `scripts/release-beta.ts`). It skips merges that
+only touch `site/`, `docs/`, the server, the browser app, plugins, `.github/` or
+Markdown, and the Release PR's own merge commit. The latest merge wins: a newer
+push cancels a running beta.
+
+- Version and tag: `desktop-vX.Y.Z-beta.N`. X.Y.Z is the version of the open
+  desktop Release PR (its title), else the manifest version plus a patch bump;
+  N is the highest existing beta number for that X.Y.Z plus one
+  (`mise run release:beta-plan`).
+- The tagged commit is the merge commit's tree plus one signed commit that only
+  sets the version in `Cargo.toml` and `Cargo.lock` (the files release-please
+  bumps, `mise run release:beta-version`). It lives on a temporary branch
+  `beta/<tag>` that the job deletes; `main` is never pushed to. The job
+  (`mise run release:beta`, environment `ci-app`, the CI app token with
+  Contents write) tags that commit, so the app-pushed tag starts
+  `release-build.yml` like a stable tag, then creates the draft prerelease with
+  the commit subjects since the previous beta (else the last stable tag) as
+  notes. `release-build.yml` signs, notarizes and publishes it as a prerelease,
+  never latest; a burst of beta tags builds only the newest.
+- The `release-desktop` environment keeps its tag rule `desktop-v*`, which
+  already admits `desktop-vX.Y.Z-beta.N`; do not widen it.
+- Pruning: after each beta the job keeps the newest 10 betas by version and
+  deletes older beta releases with their tags, and beta tags left without a
+  release (`mise run release:beta-prune`). Stable tags and releases are never
+  touched.
+- release-please ignores betas: it reads `.release-please-manifest.json`, not
+  tags or prereleases, so a beta never moves a stable version.
+- Mobile: after the tag job, `android-release.yml` and `ios-release.yml` run
+  with `beta: true` and upload a signed build of the same commit to the Google
+  Play track in the `PARLA_ANDROID_BETA_TRACK` variable (default `internal`)
+  and to TestFlight. Create the GitHub environments `beta-android` (branch rule
+  `main`; secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`)
+  and `beta-ios` (branch rule `main`; secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`,
+  `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY`). They are separate from `release-android`
+  and `release-ios`, whose rules admit only their release tags. With a secret
+  missing the job ends with a notice and succeeds. Stable and beta store builds
+  number from the minutes since the Unix epoch (`PARLA_BUILD_NUMBER`), so the
+  Play versionCode and the iOS build number grow across both.
+
 `v0.0.7` is the last release tagged `vX.Y.Z`. release-please finds each
 component's previous release by its tag (`<component>-v<manifest version>`),
 so the v0.0.7 commit also carries `desktop-v0.0.7` and

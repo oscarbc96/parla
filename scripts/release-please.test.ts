@@ -166,3 +166,69 @@ function crateManifest(name: string): string {
   }
   throw new Error(`no crate ${name}`);
 }
+
+describe("beta channel", () => {
+  const beta = Bun.YAML.parse(read(".github/workflows/beta.yml")) as any;
+  const ignored: string[] = beta.on.push["paths-ignore"];
+  const MOBILE = ["apps/ios", "apps/android", "crates/mobile", "mise-tasks/mobile"];
+
+  test("beta.yml ignores every desktop exclude-path that no beta build uses, and none that the mobile betas build from", () => {
+    for (const p of config.packages["."]["exclude-paths"] as string[]) {
+      const covered = ignored.some((g) => g === `${p}/**` || (g.endsWith("/**") && p.startsWith(g.slice(0, -2))));
+      if (MOBILE.includes(p)) expect(covered, p).toBe(false);
+      else expect(covered, p).toBe(true);
+    }
+    for (const g of ignored) for (const m of MOBILE) expect(g.startsWith(m), g).toBe(false);
+  });
+
+  test("beta.yml runs on main only, one cancelling group, skips the release PR merge, in the app token environment", () => {
+    expect(beta.on.push.branches).toEqual(["main"]);
+    expect(beta.on.push.tags).toBeUndefined();
+    expect(beta.concurrency).toEqual({ group: "beta", "cancel-in-progress": true });
+    expect(beta.jobs.tag.if).toContain("github.repository == 'oscarbc96/parla'");
+    expect(beta.jobs.tag.if).toContain("!startsWith(github.event.head_commit.message, 'chore(main): release ')");
+    expect(beta.jobs.tag.environment).toBe("ci-app");
+  });
+
+  test("beta tags never reach release-please: it reads the manifest and the beta task never touches main or the manifest", () => {
+    const task = read("mise-tasks/release/beta");
+    expect(task).not.toContain("heads/main");
+    expect(task).not.toContain(".release-please-manifest.json");
+    expect(task).toContain('refs/heads/$branch');
+    expect(task).toContain("--draft --prerelease");
+    expect(task).toContain("createCommitOnBranch");
+    expect(read("scripts/release-beta.ts")).toContain("release-please-manifest.json");
+  });
+
+  test("the mobile betas run after the tag job, in their own environments, never the release ones", () => {
+    expect(beta.jobs.android.needs).toBe("tag");
+    expect(beta.jobs.ios.needs).toBe("tag");
+    expect(beta.jobs.android.with).toEqual({ beta: true });
+    expect(beta.jobs.ios.with).toEqual({ beta: true });
+    const android = Bun.YAML.parse(read(".github/workflows/android-release.yml")) as any;
+    const ios = Bun.YAML.parse(read(".github/workflows/ios-release.yml")) as any;
+    expect(android.jobs["android-store-beta"].environment).toBe("beta-android");
+    expect(ios.jobs["ios-store-beta"].environment).toBe("beta-ios");
+    for (const [w, job] of [[android, "android-store-beta"], [ios, "ios-store-beta"]] as const) {
+      expect(w.on.workflow_call.inputs.beta.type).toBe("boolean");
+      expect(w.jobs[job].if).toBe("${{ inputs.beta }}");
+      const steps = w.jobs[job].steps;
+      expect(steps[0].id).toBe("secrets");
+      for (const st of steps.slice(1)) expect(st.if, st.name).toBe("steps.secrets.outputs.ready == 'true'");
+      // Secrets are tested for presence, never printed.
+      expect(steps[0].run).not.toMatch(/echo[^\n]*\$\{?[A-Z_]*(KEY|PASSWORD|JSON|BASE64)\b/);
+      for (const j of ["android", "ios", "publish", "pages"]) if (w.jobs[j]) expect(w.jobs[j].if ?? "", j).not.toContain("inputs.beta == true");
+    }
+    expect(android.jobs["android-store-beta"].env.TRACK).toBe("${{ vars.PARLA_ANDROID_BETA_TRACK || 'internal' }}");
+    expect(android.jobs.android.if).toBe("${{ !inputs.beta }}");
+    expect(ios.jobs.ios.if).toBe("${{ !inputs.beta }}");
+  });
+
+  test("stable and beta store builds number from the minutes since the epoch, so they grow together", () => {
+    for (const f of ["android-release.yml", "ios-release.yml"]) {
+      const t = read(`.github/workflows/${f}`);
+      expect(t).not.toContain("github.run_number");
+      expect(t.match(/PARLA_BUILD_NUMBER=\$\(\( \$\(date \+%s\) \/ 60 \)\)/g)!.length, f).toBe(2);
+    }
+  });
+});

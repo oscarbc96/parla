@@ -1,7 +1,10 @@
 # Builds, signs and publishes a release. Starts on the `desktop-v*` tag
 # release-please creates (release.yml; a manual dispatch on a tag reruns it).
 # Configure the `release-desktop` environment to admit only tags `desktop-v*`
-# (deployment branch and tag rules).
+# (deployment branch and tag rules). That rule admits the beta tags
+# `desktop-vX.Y.Z-beta.N` that beta.yml pushes for every merge to main; they
+# build and publish exactly like a stable tag, but as a prerelease that is never
+# latest. A burst of beta tags builds only the newest (concurrency below).
 # Tag builds sign with the owner's Developer ID certificate and notarize the
 # app and the dmg when MACOS_DEVELOPER_ID_* and NOTARY_* are set (see
 # CONTRIBUTING.md "Release signing"); those open with no Gatekeeper prompt.
@@ -69,9 +72,10 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-build-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'release-build-full' && '-label' || '' }}
-  # A superseded pull request run is cancelled; a tag or dispatch run never is.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Beta tags share one group, so a burst of merges builds only the newest.
+  group: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-beta.') && 'release-build-beta' || format('release-build-{0}', github.ref) }}${{ github.event.action == 'labeled' && github.event.label.name != 'release-build-full' && '-label' || '' }}
+  # A superseded pull request or beta run is cancelled; a stable tag or dispatch run never is.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref_type == 'tag' && contains(github.ref_name, '-beta.')) }}
 
 jobs:
   # The tag checks, once, on a cheap runner: every build job needs this, so a
@@ -792,7 +796,7 @@ jobs:
           gh release upload "$TAG" "$@" --clobber
       - name: Publish release
         run: |
-          if [[ "$TAG" == *-rc.* ]]; then
+          if [[ "$TAG" == *-rc.* || "$TAG" == *-beta.* ]]; then
             gh release edit "$TAG" --draft=false --prerelease --latest=false
           else
             gh release edit "$TAG" --draft=false --latest
