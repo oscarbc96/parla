@@ -60,6 +60,7 @@ mod os_appearance;
 mod people_wiring;
 mod perf_tooling;
 mod plugin_browser;
+mod plugin_busy;
 mod plugin_panel_wiring;
 mod plugin_safe_mode;
 mod plugin_stopped;

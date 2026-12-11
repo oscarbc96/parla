@@ -971,3 +971,115 @@ fn the_gif_button_toggles_and_switches_from_the_emoji_picker(cx: &mut TestAppCon
     assert!(v.read_with(vcx, |c, _| c.emoji_picker().is_none()));
     assert!(v.read_with(vcx, |c, _| c.gif_picker().is_some()));
 }
+
+/// The spinner delay and a millisecond, on the executor clock.
+fn past_spinner_delay(vcx: &mut VisualTestContext) {
+    vcx.executor().advance_clock(
+        themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
+    );
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_first_load_shows_a_spinner_after_the_delay_until_the_results_arrive(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeGifSource::new(ready_tabs())
+        .with_delayed_answer(Ok(page(three(), None)), std::time::Duration::from_secs(2));
+    let (v, _e, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    assert!(
+        vcx.debug_bounds("gif-loading").is_some(),
+        "placeholder tiles"
+    );
+    assert!(vcx.debug_bounds("spinner-glyph").is_none(), "not yet");
+    past_spinner_delay(vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_some());
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    vcx.run_until_parked();
+    assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.items().len()), 3);
+    assert!(vcx.debug_bounds("gif-loading").is_none());
+    assert!(
+        vcx.debug_bounds("spinner-glyph").is_none(),
+        "gone with the content"
+    );
+}
+
+#[gpui::test]
+fn a_fast_load_never_draws_the_spinner(cx: &mut TestAppContext) {
+    let fake = FakeGifSource::new(ready_tabs()).with_delayed_answer(
+        Ok(page(three(), None)),
+        std::time::Duration::from_millis(40),
+    );
+    let (v, _e, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(45));
+    vcx.run_until_parked();
+    assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.items().len()), 3);
+    past_spinner_delay(vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_none());
+}
+
+#[gpui::test]
+fn a_search_shows_the_spinner_while_it_runs(cx: &mut TestAppContext) {
+    let fake = FakeGifSource::new(ready_tabs())
+        .with_answer(Ok(page(three(), None)))
+        .with_delayed_answer(
+            Ok(page(vec![item("cat", "A cat", 4, 3)], None)),
+            std::time::Duration::from_secs(2),
+        );
+    let (v, _e, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_none());
+    vcx.simulate_input("cats");
+    vcx.executor()
+        .advance_clock(SEARCH_DEBOUNCE + std::time::Duration::from_millis(1));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("gif-loading").is_some(),
+        "the search is in flight"
+    );
+    past_spinner_delay(vcx);
+    assert!(vcx.debug_bounds("spinner-glyph").is_some());
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("spinner-glyph").is_none());
+}
+
+#[gpui::test]
+fn the_next_page_shows_a_small_spinner_row_at_the_bottom(cx: &mut TestAppContext) {
+    let first = page(
+        vec![
+            item("a", "A", 4, 3),
+            item("b", "B", 4, 3),
+            item("c", "C", 4, 3),
+            item("d", "D", 4, 3),
+            item("e", "E", 4, 3),
+            item("f", "F", 4, 3),
+        ],
+        Some("2"),
+    );
+    let second = page(vec![item("g", "G", 4, 3)], None);
+    let fake = FakeGifSource::new(ready_tabs())
+        .with_answer(Ok(first))
+        .with_delayed_answer(Ok(second), std::time::Duration::from_secs(2));
+    let (v, _e, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    assert!(vcx.debug_bounds("gif-loading-more").is_none());
+    press(vcx, "down");
+    press(vcx, "down");
+    press(vcx, "down");
+    assert!(vcx.debug_bounds("spinner-glyph").is_none(), "not yet");
+    past_spinner_delay(vcx);
+    assert!(vcx.debug_bounds("gif-loading-more").is_some());
+    assert!(vcx.debug_bounds("spinner-glyph").is_some());
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    vcx.run_until_parked();
+    assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.items().len()), 7);
+    assert!(vcx.debug_bounds("gif-loading-more").is_none());
+    assert!(vcx.debug_bounds("spinner-glyph").is_none());
+}

@@ -94,6 +94,7 @@ pub mod sign_in;
 pub mod slash_menu;
 pub mod snippet;
 pub mod snippet_highlight;
+pub mod spinner;
 pub mod status_dialog;
 pub mod submenu;
 pub mod text_input;
@@ -233,6 +234,7 @@ pub use sidebar::{
     conversation_label, header_chevron, next_unread,
 };
 pub use sidebar_sections::{SECTION_NAME_MAX, SectionOp, apply_section_op, section_of};
+pub use spinner::Spinner;
 pub use status_dialog::{
     ExpiryChoice, ExpiryRow, StatusDialog, StatusDialogEvent, StatusPreset, expiry_at, expiry_rows,
     status_presets,

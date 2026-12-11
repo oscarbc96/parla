@@ -703,8 +703,17 @@ impl Stage {
             }
             if let Some(g) = &d.gif_picker {
                 // The scripted provider tab(s) answer the trending load at once.
-                let fake = components::gif_picker::fake::FakeGifSource::new(g.tabs.clone())
-                    .with_answer(Ok(g.page.clone()));
+                let fake = components::gif_picker::fake::FakeGifSource::new(g.tabs.clone());
+                // A loading frame: the answer arrives an hour later, which the
+                // shot never reaches.
+                let fake = if g.loading {
+                    fake.with_delayed_answer(
+                        Ok(g.page.clone()),
+                        std::time::Duration::from_secs(3600),
+                    )
+                } else {
+                    fake.with_answer(Ok(g.page.clone()))
+                };
                 cx.set_global(components::gif_picker::GifSources(Arc::new(fake)));
                 composer.update(cx, |c, cx| c.toggle_gif_picker(window, cx));
             }
@@ -912,8 +921,8 @@ impl Stage {
                 cx.new(|cx| PluginPanel::new(p.view.into(), p.plugin.into(), p.title.into(), cx));
             panel.update(cx, |panel, cx| {
                 use crate::scenario::PanelPhase;
-                if matches!(p.phase, PanelPhase::Ready) {
-                    panel.set_tree(p.tree.clone(), cx);
+                if let (PanelPhase::Ready, Some(tree)) = (p.phase, &p.tree) {
+                    panel.set_tree(tree.clone(), cx);
                 }
                 match p.phase {
                     PanelPhase::Loading(step) => panel.set_progress(Some(step.into()), cx),
@@ -1800,6 +1809,7 @@ pub fn capture_frames(
     } else {
         crate::harness::LOGICAL_H
     };
+    let spinner_shown = s.spinner_shown;
     let scrolls_rail = s
         .chrome
         .as_ref()
@@ -1812,6 +1822,14 @@ pub fn capture_frames(
     // workspace into view.
     if scrolls_rail {
         h.settle();
+    }
+    // A spinner shows only after its delay: move the simulated clock past it
+    // once, so the shot has the spinner at its first (frozen) step.
+    if spinner_shown {
+        h.settle();
+        h.advance_clock(
+            themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
+        );
     }
     let mut out = vec![h.capture(w.into())?];
     for _ in 1..frames {

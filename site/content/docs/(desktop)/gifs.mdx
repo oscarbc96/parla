@@ -12,6 +12,11 @@ when at least one GIF provider is enabled.
 - Type `/gif` and a search, for example `/gif cats`. The command never leaves
   your machine: it opens the picker with the search box already filled in.
 
+While results load, on the first open, after a search and when you reach the end
+of the grid for the next page, a small spinner shows. It appears after a short
+moment, so quick results never flash it, and it stays still when your system
+asks for reduced motion.
+
 ## Install a provider
 
 GIPHY and KLIPY are official plugins, but they are not part of Parla: the app
@@ -28,6 +33,13 @@ install card lists the hosts the plugin will talk to before you press
 From **Settings, Plugins**, **Install** first opens the install dialog with
 every permission the plugin asks for and its `plugin.toml`; nothing is installed
 until you press **Install** there, and **Cancel** deletes the download.
+
+While Parla looks up and downloads the plugin, before the dialog opens, and
+while it installs after you accept, the plugin's **Install** or **Update**
+button shows a small spinner and every install button waits. The plugin browser
+shows one too while it loads the plugin index. Each appears after a short
+moment, so a quick one never flashes, and stays still when your system asks for
+reduced motion.
 
 To remove a provider, choose **Uninstall** in **Settings, Plugins**. That
 deletes the plugin's files, its saved settings and its API key; installing it

@@ -518,6 +518,7 @@ plain_tests!(
     timeline_states,
     timeline_selected,
     plugin_link_previews,
+    plugin_link_preview_loading,
     plugin_panel,
     plugin_panel_conversation,
     plugin_panel_markdown,
@@ -539,6 +540,7 @@ plain_tests!(
     composer_presend_check,
     composer_open_in_editor,
     gif_picker_results,
+    gif_picker_loading,
     gif_picker_setup_card,
     gif_picker_install_card,
     gif_picker_empty,
@@ -2511,6 +2513,52 @@ fn settings_plugin_browser() {
         assert_matches(
             SUITE,
             "settings_plugin_browser",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
+/// The plugin browser while GIPHY installs: its button spins (after the
+/// delay, a frozen first frame) and the other Install buttons are disabled.
+#[test]
+fn settings_plugin_installing() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            cx.set_global(parla::settings_window::GithubExecState {
+                detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
+                user_path: String::new(),
+                path_problem: None,
+                installed: true,
+                enabled: true,
+            });
+            cx.set_global(parla::settings_window::PinnedCatalogPackaged);
+        });
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Plugins,
+                    )
+                    .with_plugin_browser()
+                    .with_installing_plugin("giphy")
+                })
+            },
+        );
+        h.settle();
+        h.advance_clock(
+            themes::metrics::DURATION_SPINNER_DELAY + std::time::Duration::from_millis(1),
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_plugin_installing",
             &v,
             &img,
             Tolerance::default(),

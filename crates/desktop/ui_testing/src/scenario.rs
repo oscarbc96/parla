@@ -90,6 +90,8 @@ pub struct GifPickerOpen {
     pub tabs: Vec<components::gif_picker::GifTab>,
     /// What the trending load answers (the set-up card ignores it).
     pub page: components::gif_picker::GifPage,
+    /// The load never answers: the picker stays on its loading frame.
+    pub loading: bool,
 }
 
 /// How far the Send later flow is opened.
@@ -309,7 +311,8 @@ pub struct PluginPanel {
     pub plugin: &'static str,
     pub title: &'static str,
     pub subtitle: &'static str,
-    pub tree: Arc<ViewTree>,
+    /// `None`: the plugin has not drawn its first view yet.
+    pub tree: Option<Arc<ViewTree>>,
     /// The selected tab of the tree's `tabs` node (its id is `tabs`).
     pub tab: usize,
     /// What the panel's chrome shows besides the tree.
@@ -446,6 +449,9 @@ pub struct Scenario {
     pub plugin_previews: Vec<PluginPreview>,
     /// A plugin view open beside the timeline.
     pub plugin_panel: Option<PluginPanel>,
+    /// The shot is taken after the loading spinner's delay, so it shows the
+    /// spinner (a frozen first frame: the simulated clock does not move).
+    pub spinner_shown: bool,
 }
 
 /// What the People directory shows in a scenario.
@@ -614,6 +620,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         files_tab: false,
         plugin_previews: Vec::new(),
         plugin_panel: None,
+        spinner_shown: false,
     }
 }
 
@@ -1914,6 +1921,30 @@ fn plugin_link_previews() -> Scenario {
     s
 }
 
+/// A link preview whose plugin has not answered yet: the skeleton with the
+/// loading spinner beside it.
+fn plugin_link_preview_loading() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_link_preview_loading",
+        vec![from(
+            "C1",
+            &at(day, 1),
+            "u2",
+            "Review please github.com/northwind/parla/pull/385",
+        )],
+    );
+    s.plugin_previews = vec![PluginPreview {
+        ts: at(day, 1),
+        view: "pull-request",
+        url: "https://github.com/northwind/parla/pull/385",
+        plugin: "GitHub",
+        state: PluginPreviewState::Loading,
+    }];
+    s.spinner_shown = true;
+    s
+}
+
 /// The same PR open in a plugin panel beside the timeline.
 fn plugin_panel() -> Scenario {
     let mut s = general(
@@ -1938,7 +1969,7 @@ fn plugin_panel() -> Scenario {
         plugin: "GitHub",
         title: "#385 Parla Light and Parla Dark as defaults",
         subtitle: "northwind/parla",
-        tree: plugin_panel_tree(),
+        tree: Some(plugin_panel_tree()),
         tab: 1,
         phase: PanelPhase::Ready,
     });
@@ -2073,7 +2104,7 @@ fn plugin_panel_conversation() -> Scenario {
         plugin: "GitHub",
         title: "#385 Parla Light and Parla Dark as defaults",
         subtitle: "northwind/parla",
-        tree: plugin_panel_conversation_tree(),
+        tree: Some(plugin_panel_conversation_tree()),
         tab: 3,
         phase: PanelPhase::Ready,
     });
@@ -2196,7 +2227,7 @@ fn plugin_panel_markdown() -> Scenario {
         plugin: "GitHub",
         title: "#385 Parla Light and Parla Dark as defaults",
         subtitle: "northwind/parla",
-        tree: plugin_panel_markdown_tree(),
+        tree: Some(plugin_panel_markdown_tree()),
         tab: 0,
         phase: PanelPhase::Ready,
     });
@@ -2961,6 +2992,7 @@ fn gif_picker_results() -> Scenario {
         Some(Draft {
             text: "Here comes the reaction ".into(),
             gif_picker: Some(GifPickerOpen {
+                loading: false,
                 tabs: vec![
                     ready_tab("one", "Example GIFs"),
                     ready_tab("two", "Studio GIFs"),
@@ -2972,6 +3004,29 @@ fn gif_picker_results() -> Scenario {
     )
 }
 
+/// The GIF picker while the first results load: the placeholder tiles with
+/// the spinner over them.
+fn gif_picker_loading() -> Scenario {
+    use components::gif_picker::fake::{page, ready_tab};
+    let mut s = composer(
+        "gif_picker_loading",
+        Some(Draft {
+            text: "Here comes the reaction ".into(),
+            gif_picker: Some(GifPickerOpen {
+                loading: true,
+                tabs: vec![
+                    ready_tab("one", "Example GIFs"),
+                    ready_tab("two", "Studio GIFs"),
+                ],
+                page: page(Vec::new(), None),
+            }),
+            ..Default::default()
+        }),
+    );
+    s.spinner_shown = true;
+    s
+}
+
 /// The GIF picker on a provider that has no API key yet: the set-up card.
 fn gif_picker_setup_card() -> Scenario {
     use components::gif_picker::fake::{page, setup_tab};
@@ -2980,6 +3035,7 @@ fn gif_picker_setup_card() -> Scenario {
         Some(Draft {
             text: "Here comes the reaction ".into(),
             gif_picker: Some(GifPickerOpen {
+                loading: false,
                 tabs: vec![setup_tab("one", "Example GIFs")],
                 page: page(Vec::new(), None),
             }),
@@ -2997,6 +3053,7 @@ fn gif_picker_install_card() -> Scenario {
         Some(Draft {
             text: "Here comes the reaction ".into(),
             gif_picker: Some(GifPickerOpen {
+                loading: false,
                 tabs: vec![not_installed_tab("one", "Example GIFs")],
                 page: page(Vec::new(), None),
             }),
@@ -3022,6 +3079,7 @@ fn gif_picker_my_gifs() -> Scenario {
         Some(Draft {
             text: "Here comes the reaction ".into(),
             gif_picker: Some(GifPickerOpen {
+                loading: false,
                 tabs: vec![
                     my_gifs_tab("My GIFs"),
                     ready_tab("one", "Example GIFs"),
@@ -3052,6 +3110,7 @@ fn gif_picker_choose_folder() -> Scenario {
         Some(Draft {
             text: "Here comes the reaction ".into(),
             gif_picker: Some(GifPickerOpen {
+                loading: false,
                 tabs: vec![folder_tab("My GIFs"), ready_tab("one", "Example GIFs")],
                 page: page(Vec::new(), None),
             }),
@@ -3068,6 +3127,7 @@ fn gif_picker_empty() -> Scenario {
         Some(Draft {
             text: "Here comes the reaction ".into(),
             gif_picker: Some(GifPickerOpen {
+                loading: false,
                 tabs: vec![ready_tab("one", "Example GIFs")],
                 page: page(Vec::new(), None),
             }),
@@ -5150,6 +5210,8 @@ pub fn all() -> Vec<Scenario> {
         composer_session_expired(),
         timeline_selected(),
         plugin_link_previews(),
+        plugin_link_preview_loading(),
+        gif_picker_loading(),
         plugin_panel(),
         plugin_panel_conversation(),
         plugin_panel_markdown(),

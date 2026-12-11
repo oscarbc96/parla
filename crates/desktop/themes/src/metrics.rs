@@ -784,6 +784,12 @@ pub const DURATION_SLOW: Duration = Duration::from_millis(260);
 /// Token `motion.duration.feedback`.
 pub const DURATION_FEEDBACK: Duration = Duration::from_millis(1500);
 
+/// Token `motion.duration.spinner-delay`.
+pub const DURATION_SPINNER_DELAY: Duration = Duration::from_millis(150);
+
+/// Token `motion.duration.spinner-turn`.
+pub const DURATION_SPINNER_TURN: Duration = Duration::from_millis(1000);
+
 /// Token `layout.switcher-width`.
 pub const LAYOUT_SWITCHER_WIDTH: Pixels = px(640.0);
 

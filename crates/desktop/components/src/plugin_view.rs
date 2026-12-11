@@ -36,6 +36,7 @@ use crate::icon::{Icon, IconName};
 use crate::resize_handle::ResizeHandle;
 use crate::rich_text::OpenUrl;
 use crate::settings_controls;
+use crate::spinner::Spinner;
 use crate::text_input::{TextInput, TextInputEvent};
 use crate::tree_filter::{clamp_pane, entry_path, visible_entries};
 
@@ -742,13 +743,13 @@ impl Renderer<'_> {
             }
             NodeKind::Callout(c) => block(self.callout(c)).into_any_element(),
             NodeKind::Empty(e) => block(self.empty(e)).into_any_element(),
-            NodeKind::Spinner => div()
-                .id(("pv-spinner", ix))
-                .flex_none()
-                .role(Role::ProgressIndicator)
-                .aria_label(t!(self.l, "plugin-view-loading").into_owned())
-                .child(spinner(self.colors.text_muted))
-                .into_any_element(),
+            NodeKind::Spinner => Spinner::new(
+                ("pv-spinner", ix),
+                t!(self.l, "plugin-view-loading").into_owned(),
+                metrics::ICON_SIZE_MD,
+            )
+            .color(self.colors.text_muted)
+            .into_any_element(),
             NodeKind::Skeleton => block(skeleton(&self.colors)).into_any_element(),
         };
         // A control or a pill keeps to its content; blocks and text take the line.
@@ -2527,11 +2528,20 @@ pub(crate) fn link_preview_card(
             div()
                 .id("link-preview-loading")
                 .debug_selector(|| "link-preview-loading".into())
-                .role(Role::ProgressIndicator)
-                .aria_label(t!(l, "plugin-preview-loading").into_owned())
+                .flex()
+                .items_start()
+                .gap(metrics::SPACE_3)
                 .h(metrics::SPACE_12)
                 .overflow_hidden()
-                .child(skeleton(colors)),
+                .child(
+                    Spinner::new(
+                        "link-preview-spinner",
+                        t!(l, "plugin-preview-loading").into_owned(),
+                        metrics::ICON_SIZE_SM,
+                    )
+                    .color(colors.text_muted),
+                )
+                .child(div().flex_1().min_w_0().child(skeleton(colors))),
         ),
         LinkPreviewState::Failed(why) => body.child(
             div()

@@ -711,6 +711,9 @@ pub struct SettingsView {
     app_confirm: Option<ConfirmPane<Self>>,
     /// The open plugin install consent dialog, if any.
     plugin_install: Option<gif_page::InstallPane>,
+    /// The install in flight (fetching, staging or committing), if any: its
+    /// button spins and every install button waits.
+    install_busy: Option<gif_page::InstallBusy>,
     /// The theme editor, open over the Appearance page.
     theme_editor: Option<theme_editor_page::EditorUi>,
     /// The plugin browser, open over the Plugins page.
@@ -821,6 +824,7 @@ impl SettingsView {
             lock_focus: None,
             app_confirm: None,
             plugin_install: None,
+            install_busy: None,
             theme_editor: None,
             plugin_browser: None,
             desktop_icon: DesktopIcon::current(),

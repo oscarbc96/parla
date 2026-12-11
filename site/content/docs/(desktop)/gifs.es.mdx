@@ -12,6 +12,12 @@ aparece cuando hay al menos un proveedor de GIF activado.
 - Escribe `/gif` y una búsqueda, por ejemplo `/gif gatos`. El comando nunca sale
   de tu equipo: abre el selector con el cuadro de búsqueda ya relleno.
 
+Mientras cargan los resultados, al abrir por primera vez, tras una búsqueda y
+cuando llegas al final de la cuadrícula para pedir la página siguiente, se
+muestra un pequeño indicador de carga. Aparece tras un instante, así que unos
+resultados rápidos nunca lo muestran, y se queda quieto si tu sistema pide
+reducir el movimiento.
+
 ## Instalar un proveedor
 
 GIPHY y KLIPY son complementos oficiales, pero no forman parte de Parla: la
@@ -30,6 +36,14 @@ Desde **Ajustes, Complementos**, **Instalar** abre primero el diálogo de
 instalación con todos los permisos que pide el complemento y su `plugin.toml`;
 no se instala nada hasta que pulsas **Instalar** allí, y **Cancelar** borra la
 descarga.
+
+Mientras Parla busca y descarga el complemento, antes de que se abra el
+diálogo, y mientras lo instala tras aceptar, el botón **Instalar** o
+**Actualizar** del complemento muestra un pequeño indicador de carga y todos los
+botones de instalar esperan. El explorador de complementos también muestra uno
+mientras carga el índice de complementos. Cada uno aparece pasado un momento, así
+que uno rápido nunca parpadea, y se queda quieto si tu sistema pide reducir el
+movimiento.
 
 Para quitar un proveedor, elige **Desinstalar** en **Ajustes, Complementos**.
 Eso borra los archivos del complemento, sus ajustes guardados y su clave de API;
