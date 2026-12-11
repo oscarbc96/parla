@@ -585,6 +585,7 @@ pub struct SnippetActions {
 /// Draws a snippet card: header (name, language, line count, Copy, Download, Open in
 /// viewer), the numbered
 /// lines, and Expand or Collapse when there are more than [`COLLAPSED_LINES`].
+#[allow(clippy::too_many_arguments)]
 pub fn render_snippet(
     c: &SnippetCard,
     theme: &Theme,

@@ -179,6 +179,7 @@ pub fn small_button_with_icon(
 }
 
 /// The colour of the glyph in a small button of `kind`.
+// design: allow the return type, not a colour literal
 pub fn small_button_glyph_color(kind: ButtonKind, colors: &ThemeColors) -> gpui::Hsla {
     match kind {
         ButtonKind::Primary => colors.text_on_accent,

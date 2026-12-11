@@ -55,7 +55,7 @@ pub fn copy(key: impl Into<SharedString>, item: ClipboardItem, cx: &mut App) {
     };
     let task = cx.spawn(async move |cx| {
         cx.background_executor().timer(DURATION_FEEDBACK).await;
-        let _ = cx.update(|cx| expire(generation, cx));
+        cx.update(|cx| expire(generation, cx));
     });
     // Dropping the earlier task cancels its timer.
     cx.global_mut::<CopyFeedback>().revert = Some(task);
