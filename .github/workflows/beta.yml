@@ -24,8 +24,8 @@
 # app or mobile build uses (the mobile ones stay: android and ios below build
 # from them), plus site, docs and the workflows' own files
 # (scripts/release-please.test.ts checks the list).
-# The latest merge wins: a newer push cancels a running beta, and
-# release-build.yml cancels all but the newest beta build.
+# A running beta is never cancelled; while one runs only the newest waiting
+# merge is kept, and release-build.yml builds betas the same way.
 # mobile calls mobile-beta.yml: a signed build of the same commit goes to the
 # Play beta track and TestFlight from the `beta-android` and `beta-ios`
 # environments, or ends with a notice when their secrets are missing
@@ -52,7 +52,7 @@ permissions: {}
 
 concurrency:
   group: beta
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   tag:

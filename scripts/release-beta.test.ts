@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { nextBase, nextBeta, notes, previousTag, pruneList, setVersion } from "./release-beta";
+import { deadDrafts, nextBase, nextBeta, notes, previousTag, pruneList, setVersion } from "./release-beta";
 
 const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -198,5 +198,32 @@ describe("previousTag and notes", () => {
   });
   test("notes say so when nothing changed", () => {
     expect(notes([], undefined)).toContain("No user-facing changes");
+  });
+});
+
+describe("deadDrafts", () => {
+  const rel = (tag_name: string, draft: boolean) => ({ tag_name, created_at: "", draft, prerelease: true });
+  const run = (head_branch: string, status: string, conclusion: string | null) => ({ head_branch, status, conclusion });
+  test("lists draft betas whose every build finished without success, never the current one", () => {
+    const releases = [
+      rel("desktop-v0.1.0-beta.1", true),
+      rel("desktop-v0.1.0-beta.2", true),
+      rel("desktop-v0.1.0-beta.3", true),
+      rel("desktop-v0.1.0-beta.4", false),
+      rel("desktop-v0.1.0-beta.5", true),
+      rel("desktop-v0.1.0", true),
+    ];
+    const runs = [
+      run("desktop-v0.1.0-beta.1", "completed", "cancelled"),
+      run("desktop-v0.1.0-beta.2", "completed", "cancelled"),
+      run("desktop-v0.1.0-beta.2", "in_progress", null),
+      run("desktop-v0.1.0-beta.4", "completed", "cancelled"),
+      run("desktop-v0.1.0-beta.5", "completed", "failure"),
+      run("desktop-v0.1.0", "completed", "cancelled"),
+    ];
+    // beta.2 is rebuilding, beta.3 has no run yet, beta.4 is published, beta.5 is current,
+    // and a stable draft is never touched.
+    expect(deadDrafts(releases, runs, "desktop-v0.1.0-beta.5")).toEqual(["desktop-v0.1.0-beta.1"]);
+    expect(deadDrafts(releases, runs)).toEqual(["desktop-v0.1.0-beta.1", "desktop-v0.1.0-beta.5"]);
   });
 });

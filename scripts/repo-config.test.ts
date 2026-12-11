@@ -967,10 +967,9 @@ describe("pipeline cost invariants", () => {
     for (const f of ["release-server.yml", "release-web.yml"]) {
       expect(wfs(f).concurrency["cancel-in-progress"], f).toBe("${{ github.event_name == 'pull_request' }}");
     }
-    // The desktop build also cancels a superseded beta tag build, never a stable tag.
-    expect(wfs("release-build.yml").concurrency["cancel-in-progress"]).toBe(
-      "${{ github.event_name == 'pull_request' || (github.ref_type == 'tag' && contains(github.ref_name, '-beta.')) }}",
-    );
+    // A running beta build is never cancelled (macOS signing takes up to 80 min, so
+    // a cancelling group never published one); the group keeps only the newest pending.
+    expect(wfs("release-build.yml").concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
   });
 
   test("root manifests no longer start the packaging or mobile app builds on a pull request", () => {

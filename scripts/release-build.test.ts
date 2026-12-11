@@ -92,13 +92,12 @@ describe("release workflows", () => {
     expect(release).not.toMatch(/tags `v\*`/);
   });
 
-  test("beta tags build through the desktop-v trigger and share one cancelling concurrency group", () => {
+  test("beta tags build through the desktop-v trigger and share one non-cancelling concurrency group", () => {
     const build = workflow("release-build.yml");
     const w = Bun.YAML.parse(build) as any;
     expect(w.on.push.tags).toEqual(["desktop-v*"]);
     expect(w.concurrency.group).toContain("github.ref_type == 'tag' && contains(github.ref_name, '-beta.') && 'release-build-beta'");
-    expect(w.concurrency["cancel-in-progress"]).toContain("contains(github.ref_name, '-beta.')");
-    expect(w.concurrency["cancel-in-progress"]).toContain("github.event_name == 'pull_request'");
+    expect(w.concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
     // Stable tags and PRs keep their per-ref group.
     expect(w.concurrency.group).toContain("format('release-build-{0}', github.ref)");
   });

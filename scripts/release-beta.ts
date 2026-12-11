@@ -3,7 +3,7 @@
  *
  *   bun scripts/release-beta.ts plan [--pr-title <t>]   print version= and tag= for the next beta
  *   bun scripts/release-beta.ts version <x.y.z-beta.n>  rewrite Cargo.toml and Cargo.lock in place
- *   bun scripts/release-beta.ts prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>]
+ *   bun scripts/release-beta.ts prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>] [--runs <json>]
  *                                                       print the beta tags to delete, one per line
  *   bun scripts/release-beta.ts notes [--sha <sha>]     print the release notes for the next beta
  *
@@ -121,6 +121,27 @@ export function pruneList(releases: ReleaseRef[], keep = 10, tags: string[] = []
     .filter((t) => t !== current);
 }
 
+export interface BuildRun {
+  head_branch: string;
+  status: string;
+  conclusion: string | null;
+}
+
+/**
+ * Draft betas that will never publish: every release-build run of the tag
+ * finished, none succeeded (a superseded pending run ends cancelled). A draft
+ * with no run yet or a run still going is kept, and so is `current`.
+ */
+export function deadDrafts(releases: ReleaseRef[], runs: BuildRun[], current?: string): string[] {
+  return releases
+    .filter((r) => r.draft && BETA_TAG.test(r.tag_name) && r.tag_name !== current)
+    .map((r) => r.tag_name)
+    .filter((tag) => {
+      const mine = runs.filter((run) => run.head_branch === tag);
+      return mine.length > 0 && mine.every((run) => run.status === "completed" && run.conclusion !== "success");
+    });
+}
+
 /** The tag the next beta's notes start from: the newest beta, else the newest stable desktop tag. */
 export function previousTag(tags: string[]): string | undefined {
   const betas = tags.filter((t) => BETA_TAG.test(t));
@@ -161,11 +182,15 @@ function main(argv: string[]) {
     }
     case "prune": {
       const file = arg(rest, "--releases");
-      if (!file) throw new Error("usage: prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>]");
+      if (!file) throw new Error("usage: prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>] [--runs <json>]");
       const releases = JSON.parse(readFileSync(file, "utf8")) as ReleaseRef[];
       const tf = arg(rest, "--tags");
       const orphans = tf ? readFileSync(tf, "utf8").split("\n").filter(Boolean) : [];
-      for (const t of pruneList(releases, Number(arg(rest, "--keep") ?? 10), orphans, arg(rest, "--current"))) console.log(t);
+      const rf = arg(rest, "--runs");
+      const runs = rf ? (JSON.parse(readFileSync(rf, "utf8")) as BuildRun[]) : [];
+      const current = arg(rest, "--current");
+      const old = pruneList(releases, Number(arg(rest, "--keep") ?? 10), orphans, current);
+      for (const t of new Set([...old, ...deadDrafts(releases, runs, current)])) console.log(t);
       return;
     }
     case "notes": {

@@ -181,10 +181,10 @@ describe("beta channel", () => {
     for (const g of ignored) for (const m of MOBILE) expect(g.startsWith(m), g).toBe(false);
   });
 
-  test("beta.yml runs on main only, one cancelling group, skips the release PR merge, in the app token environment", () => {
+  test("beta.yml runs on main only, one non-cancelling group, skips the release PR merge, in the app token environment", () => {
     expect(beta.on.push.branches).toEqual(["main"]);
     expect(beta.on.push.tags).toBeUndefined();
-    expect(beta.concurrency).toEqual({ group: "beta", "cancel-in-progress": true });
+    expect(beta.concurrency).toEqual({ group: "beta", "cancel-in-progress": false });
     expect(beta.jobs.tag.if).toContain("github.repository == 'oscarbc96/parla'");
     expect(beta.jobs.tag.if).toContain("!startsWith(github.event.head_commit.message, 'chore(main): release ')");
     expect(beta.jobs.tag.environment).toBe("ci-app");

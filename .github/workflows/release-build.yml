@@ -72,10 +72,13 @@ on:
 permissions: {}
 
 concurrency:
-  # Beta tags share one group, so a burst of merges builds only the newest.
+  # Beta tags share one group: one beta builds at a time, then the newest pending.
   group: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-beta.') && 'release-build-beta' || format('release-build-{0}', github.ref) }}${{ github.event.action == 'labeled' && github.event.label.name != 'release-build-full' && '-label' || '' }}
-  # A superseded pull request or beta run is cancelled; a stable tag or dispatch run never is.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref_type == 'tag' && contains(github.ref_name, '-beta.')) }}
+  # A superseded pull request run is cancelled. A beta build never is: macOS
+  # signing takes up to 80 min, so a cancelling group never published one. The
+  # beta group keeps only the newest pending run; the next beta.yml prune
+  # deletes the drafts whose build was superseded.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The tag checks, once, on a cheap runner: every build job needs this, so a
