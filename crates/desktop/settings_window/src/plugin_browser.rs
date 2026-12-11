@@ -19,8 +19,7 @@ use themes::{ActiveTheme as _, metrics};
 
 use super::SettingsView;
 use super::gif_page::{
-    GithubExecState, InstallCard, InstallState, PinnedCatalogPackaged, file_install_button,
-    install_button,
+    GithubExecState, InstallCard, InstallState, PinnedCatalogPackaged, install_button,
 };
 use crate::plugins::PluginManager;
 use crate::plugins::browser::{
@@ -490,14 +489,33 @@ impl SettingsView {
             .child(div().flex_1().min_w_0().child(search));
         // The Plugins page's own Install from file flow (an unverified file).
         let file_state = self.file_install_state();
-        let from_file = file_install_button(
+        // Same size as before: only the folder glyph turns into the spinner.
+        let file_glyph: gpui::AnyElement = if file_state == InstallState::Busy {
+            components::Spinner::new(
+                "plugin-browser-install-file-spinner",
+                t!(l, "plugin-install-working").into_owned(),
+                metrics::ICON_SIZE_BASE,
+            )
+            .color(colors.text)
+            .into_any_element()
+        } else {
+            Icon::new(IconName::Folder)
+                .size(metrics::ICON_SIZE_BASE)
+                .color(colors.text)
+                .into_any_element()
+        };
+        let from_file = button_frame(
             "plugin-browser-install-file",
-            IconName::Folder,
             ButtonKind::Secondary,
-            file_state,
-            l,
+            file_state == InstallState::Idle,
             &colors,
-        );
+        )
+        .debug_selector(|| "plugin-browser-install-file".into())
+        .flex_none()
+        .gap(metrics::SPACE_3)
+        .text_size(metrics::FONT_SIZE_SM)
+        .child(file_glyph)
+        .child(t!(l, "settings-plugins-install-file").into_owned());
         let from_file = if file_state == InstallState::Idle {
             self.wire(from_file, cx, |v, window, cx| {
                 v.pick_plugin_file(window, cx)
