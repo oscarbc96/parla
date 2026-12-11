@@ -1,31 +1,19 @@
 ---
 import type { GetStaticPaths } from "astro";
-import DocsRedirect from "@/components/DocsRedirect.astro";
 import DocsRoute from "@/components/DocsRoute.astro";
 import { nonDefaultLocales } from "@/i18n";
-import { docsEntries, docsRedirects } from "@/lib/docs-routes";
+import { docsEntries } from "@/lib/docs-routes";
 
 export const prerender = true;
 
-export const getStaticPaths = (() => [
-  ...docsEntries(nonDefaultLocales).map(({ locale, slug, page, version }) => ({
+export const getStaticPaths = (() =>
+  docsEntries(nonDefaultLocales).map(({ locale, slug, page, version }) => ({
     params: { locale, slug },
-    props: { page, version, redirect: undefined },
-  })),
-  ...docsRedirects(nonDefaultLocales).map(({ locale, slug, href }) => ({
-    params: { locale, slug },
-    props: { page: undefined, version: undefined, redirect: href },
-  })),
-]) satisfies GetStaticPaths;
+    props: { page, version },
+  }))) satisfies GetStaticPaths;
 
 const { locale } = Astro.params;
-const { page, version, redirect } = Astro.props;
+const { page, version } = Astro.props;
 ---
 
-{
-  redirect !== undefined ? (
-    <DocsRedirect locale={locale} href={redirect} />
-  ) : (
-    <DocsRoute locale={locale} page={page!} version={version} />
-  )
-}
+<DocsRoute locale={locale} page={page} version={version} />

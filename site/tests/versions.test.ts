@@ -127,13 +127,12 @@ describe("versioned docs from a fixture", () => {
     }
   });
 
-  test("a moved page's old URL redirects only where no page holds it", async () => {
+  test("a moved page's old URL has no redirect page", async () => {
     for (const p of prefixes) {
-      const html = await read(`${p}docs/next/github-previews/index.html`);
-      expect(html).toContain(
-        `url=/parla/${p}docs/next/plugins/github-previews/`,
+      expect(await exists(`${p}docs/next/github-previews/index.html`)).toBe(
+        false,
       );
-      // 0.2 still has the page at the old URL: a real page, not a redirect.
+      // 0.2 still has the page at the old URL: a real page.
       expect(await read(`${p}docs/github-previews/index.html`)).toContain(
         "version zero point two github previews",
       );
@@ -202,15 +201,11 @@ describe("versioned docs from a fixture", () => {
 });
 
 describe("plain build without versions", () => {
-  test("the moved plugin page's old URL redirects in every locale", async () => {
+  test("the moved plugin page's old URL has no redirect page", async () => {
     for (const p of ["", "es/", "ca/"]) {
-      const html = await Bun.file(
-        `dist/${p}docs/github-previews/index.html`,
-      ).text();
-      expect(html).toContain(
-        `http-equiv="refresh" content="0;url=/parla/${p}docs/plugins/github-previews/"`,
-      );
-      expect(html).toContain('<meta name="robots" content="noindex"');
+      expect(
+        await Bun.file(`dist/${p}docs/github-previews/index.html`).exists(),
+      ).toBe(false);
     }
   });
 

@@ -6,8 +6,8 @@ import moves from "../../content/docs-moves.json" with { type: "json" };
 
 /**
  * Pages that moved, old slug path to new slug path (`a/b`, no locale or
- * version). Each old URL redirects to the new one wherever no page holds it,
- * and the switcher follows a move in both directions between versions.
+ * version). The switcher follows a move in both directions between versions;
+ * old URLs get no redirect page.
  */
 export const docsMoves: Record<string, string> = moves;
 
