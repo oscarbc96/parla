@@ -200,6 +200,7 @@ fn no_copy_button_writes_the_clipboard_outside_the_helper() {
             .strip_prefix(&root)
             .unwrap()
             .to_string_lossy()
+            .replace('\\', "/")
             .replace("../", "");
         let rel = rel.trim_start_matches("./").to_string();
         if CLIPBOARD_EXCEPTIONS.iter().any(|x| rel.starts_with(x)) {
