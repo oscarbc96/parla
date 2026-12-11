@@ -615,7 +615,7 @@ jobs:
           umask 077
           d="$(mktemp -d "$RUNNER_TEMP/throwaway-update-key.XXXXXX")"
           trap 'rm -rf "$d"' EXIT
-          minisign -G -W -p "$d/minisign.pub" -s "$d/minisign.key" >/dev/null
+          minisign -G -E -W -p "$d/minisign.pub" -s "$d/minisign.key" >/dev/null
           PARLA_UPDATE_PUBLIC_KEY="$(sed -n 2p "$d/minisign.pub")"
           PARLA_UPDATE_SECRET_KEY="$(cat "$d/minisign.key")"
           export PARLA_UPDATE_PUBLIC_KEY PARLA_UPDATE_SECRET_KEY

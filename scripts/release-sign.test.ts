@@ -1110,7 +1110,7 @@ describe("release update-sign", () => {
   function makeKeyPair(dir: string) {
     const pub = join(dir, "key.pub");
     const key = join(dir, "key.key");
-    const gen = Bun.spawnSync([minisignPath(), "-G", "-W", "-p", pub, "-s", key, "-f"], {
+    const gen = Bun.spawnSync([minisignPath(), "-G", "-E", "-W", "-p", pub, "-s", key, "-f"], {
       cwd: dir,
       stdout: "pipe",
       stderr: "pipe",
@@ -1219,7 +1219,7 @@ describe("release update-sign", () => {
     const { secret } = makeKeyPair(dir);
     const wrongPub = join(dir, "wrong.pub");
     const wrongKey = join(dir, "wrong.key");
-    const gen = Bun.spawnSync([minisignPath(), "-G", "-W", "-p", wrongPub, "-s", wrongKey, "-f"], {
+    const gen = Bun.spawnSync([minisignPath(), "-G", "-E", "-W", "-p", wrongPub, "-s", wrongKey, "-f"], {
       cwd: dir,
       stdout: "pipe",
       stderr: "pipe",
@@ -1360,7 +1360,7 @@ describe("release package-sign", () => {
   function keyPair(dir: string) {
     const pub = join(dir, "key.pub");
     const key = join(dir, "key.key");
-    const gen = Bun.spawnSync([minisign(), "-G", "-W", "-p", pub, "-s", key, "-f"], { stdout: "pipe", stderr: "pipe" });
+    const gen = Bun.spawnSync([minisign(), "-G", "-E", "-W", "-p", pub, "-s", key, "-f"], { stdout: "pipe", stderr: "pipe" });
     expect(gen.exitCode).toBe(0);
     return { secret: readFileSync(key, "utf8"), publicKey: readFileSync(pub, "utf8").trim().split("\n")[1] };
   }

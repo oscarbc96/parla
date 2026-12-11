@@ -28,7 +28,7 @@ cargo-binstall = "1.29.0"
 # libopus (the `opus` crate) builds with cmake.
 "aqua:Kitware/CMake" = "4.5.1"
 # Signs every release .dmg for in-app update verification.
-"aqua:jedisct1/minisign" = "0.12"
+"aqua:jedisct1/minisign" = "2.0.0"
 # Native mobile pipelines (apps/ios, apps/android). Java comes from mise too;
 # the Android command-line tools are a mise tool and `mobile:android-sdk`
 # installs the platform, build-tools and NDK into it.

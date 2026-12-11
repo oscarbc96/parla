@@ -575,7 +575,7 @@ describe("release workflow", () => {
       const throwaway = step("Sign packages with a throwaway key");
       expect(throwaway.if).toBe(NOT_TAG);
       expect(JSON.stringify(throwaway)).not.toContain("secrets.");
-      expect(throwaway.run).toContain("minisign -G -W");
+      expect(throwaway.run).toContain("minisign -G -E -W");
       expect(throwaway.run).toContain("trap");
       expect(throwaway.run).toContain("mise run release:package-sign -- target/release-assets");
       const up = uses(j, "actions/upload-artifact");

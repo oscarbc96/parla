@@ -551,7 +551,7 @@ describe("release:client-plugin-sign", () => {
   const dir = mkdtempSync(join(tmpdir(), "client-plugin-sign-"));
   const pub = join(dir, "key.pub");
   const key = join(dir, "key.sec");
-  expect(Bun.spawnSync([minisign, "-G", "-W", "-p", pub, "-s", key, "-f"]).exitCode).toBe(0);
+  expect(Bun.spawnSync([minisign, "-G", "-E", "-W", "-p", pub, "-s", key, "-f"]).exitCode).toBe(0);
   const pubKey = readFileSync(pub, "utf8").trim().split("\n").pop()!;
   const pkg = join(dir, "giphy-0.2.0.parlaclientplugin");
   writeFileSync(pkg, "package bytes");
@@ -576,7 +576,7 @@ describe("release:client-plugin-sign", () => {
 
   test("a public key that does not match the secret fails and leaves no signature", () => {
     const other = join(dir, "other");
-    Bun.spawnSync([minisign, "-G", "-W", "-p", `${other}.pub`, "-s", `${other}.sec`, "-f"]);
+    Bun.spawnSync([minisign, "-G", "-E", "-W", "-p", `${other}.pub`, "-s", `${other}.sec`, "-f"]);
     const otherPub = readFileSync(`${other}.pub`, "utf8").trim().split("\n").pop()!;
     const fresh = join(dir, "klipy-0.2.0.parlaclientplugin");
     writeFileSync(fresh, "x");
