@@ -659,7 +659,6 @@ img[src*="/shots/"][src$="-dark.webp"],
     left: 0;
     width: 1px;
     height: 1px;
-    pointer-events: none;
 }
 
 .site-mobile-only,
@@ -718,15 +717,13 @@ img[src*="/shots/"][src$="-dark.webp"],
     .site-header[data-scrolled]::after {
         content: "";
         position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -1px;
+        inset: auto 0 -1px;
         height: 2px;
         background: linear-gradient(
             90deg,
-            var(--parla-mark-amber) 0 33.333%,
-            var(--parla-mark-orange) 33.333% 66.667%,
-            var(--parla-mark-coral) 66.667%
+            var(--parla-mark-amber) 0 33%,
+            var(--parla-mark-orange) 33% 67%,
+            var(--parla-mark-coral) 67%
         );
     }
 
@@ -736,12 +733,8 @@ img[src*="/shots/"][src$="-dark.webp"],
         /* Fixed under the 60 px bar and its hairline; the open bar drops
            the backdrop filter, so fixed stays relative to the viewport. */
         position: fixed;
-        top: 61px;
-        left: 0;
-        right: 0;
-        bottom: 0;
+        inset: 61px 0 0;
         overflow-y: auto;
-        overscroll-behavior: contain;
         background: var(--parla-app);
         animation: site-menu-in 180ms ease-out;
     }
