@@ -11,8 +11,8 @@ versión.
 ## Comprobación automática
 
 Con las comprobaciones activadas, Parla consulta GitHub Releases como mucho una
-vez cada 24 horas. Las versiones en borrador y las preliminares se ignoran, y
-también las de los plugins: Parla solo busca versiones de la app, etiquetadas
+vez cada 24 horas. Las versiones en borrador se ignoran, y también las de los plugins; las
+preliminares solo cuentan en el [canal Beta](#canal-beta): Parla solo busca versiones de la app, etiquetadas
 con `desktop-v` y la versión (por ejemplo `desktop-v0.0.8`).
 
 Parla 0.0.7 y anteriores buscan las etiquetas antiguas `v0.0.7`, así que no
@@ -69,6 +69,35 @@ Elige **Buscar actualizaciones** en el menú de la aplicación o en la paleta de
 comandos, o usa **Comprobar ahora** en Ajustes, General. Funciona aunque las
 comprobaciones automáticas estén desactivadas. Si no hay nada nuevo, o Parla no
 puede llegar a GitHub, el aviso lo dice.
+
+## Canal Beta
+
+Por defecto Parla sigue el canal **Estable** y nunca se le ofrece una versión
+preliminar. El canal **Beta** es para quien quiere probar los cambios pronto:
+una beta se compila con cada cambio fusionado en `main`, se publica como
+versión preliminar de GitHub con la etiqueta `desktop-v0.0.9-beta.2`, y puede
+fallar. Solo se conservan las últimas betas.
+
+Para unirte, elige **Beta** en **Canal de actualizaciones** en Ajustes, General,
+o pon `updates.channel` a `"beta"` en `settings.json`. Parla comprueba al
+instante y ofrece la versión más reciente, beta o estable, que sea más nueva
+que la que usas. Las actualizaciones dentro de la app verifican la firma igual
+que las versiones estables.
+
+```jsonc
+{
+  "updates": {
+    "channel": "beta",
+  },
+}
+```
+
+Para salir, elige **Estable** de nuevo. Parla nunca te baja de versión: la beta
+que usas sigue instalada, y la próxima versión estable más nueva que ella (por
+ejemplo `0.0.9` después de `0.0.9-beta.3`) se ofrece como siempre. Para volver
+antes, descarga la versión estable de la [página de descargas](/parla/downloads/)
+e instálala sobre la beta. El canal aparece en la ventana Acerca de junto a la
+versión, por ejemplo `0.0.9-beta.2 (Beta)`.
 
 ## Desactivar las comprobaciones
 

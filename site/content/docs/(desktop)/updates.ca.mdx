@@ -10,8 +10,8 @@ Aplicacions; si no, baixa el nou dmg des de la pàgina de la versió.
 ## Comprovació automàtica
 
 Amb les comprovacions activades, Parla consulta GitHub Releases com a màxim una
-vegada cada 24 hores. Les versions en esborrany i les preliminars s'ignoren, i
-també les dels plugins: Parla només busca versions de l'app, etiquetades amb
+vegada cada 24 hores. Les versions en esborrany s'ignoren, i també les dels plugins; les
+preliminars només compten al [canal Beta](#canal-beta): Parla només busca versions de l'app, etiquetades amb
 `desktop-v` i la versió (per exemple `desktop-v0.0.8`).
 
 Parla 0.0.7 i anteriors busquen les etiquetes antigues `v0.0.7`, així que no
@@ -68,6 +68,36 @@ Tria **Comprova si hi ha actualitzacions** al menú de l'aplicació o a la palet
 d'ordres, o usa **Comprova ara** a Paràmetres, General. Funciona encara que les
 comprovacions automàtiques estiguin desactivades. Si no hi ha res de nou, o Parla
 no pot arribar a GitHub, l'avís ho diu.
+
+## Canal Beta
+
+Per defecte Parla segueix el canal **Estable** i mai no se li ofereix una
+versió preliminar. El canal **Beta** és per a qui vol provar els canvis aviat:
+una beta es compila amb cada canvi fusionat a `main`, es publica com a versió
+preliminar de GitHub amb l'etiqueta `desktop-v0.0.9-beta.2`, i pot fallar.
+Només es conserven les darreres betes.
+
+Per unir-t'hi, tria **Beta** a **Canal d'actualitzacions** a Ajustos, General, o
+posa `updates.channel` a `"beta"` a `settings.json`. Parla comprova a l'instant
+i ofereix la versió més recent, beta o estable, que sigui més nova que la que
+fas servir. Les actualitzacions dins de l'app verifiquen la signatura igual que
+les versions estables.
+
+```jsonc
+{
+  "updates": {
+    "channel": "beta",
+  },
+}
+```
+
+Per sortir-ne, tria **Estable** de nou. Parla mai no et baixa de versió: la
+beta que fas servir continua instal·lada, i la propera versió estable més nova
+que ella (per exemple `0.0.9` després de `0.0.9-beta.3`) s'ofereix com sempre.
+Per tornar abans, descarrega la versió estable de la
+[pàgina de descàrregues](/parla/downloads/) i instal·la-la sobre la beta. El
+canal apareix a la finestra Quant a al costat de la versió, per exemple
+`0.0.9-beta.2 (Beta)`.
 
 ## Desactivar les comprovacions
 

@@ -458,6 +458,19 @@ pub struct UpdateSettings {
     pub check: bool,
     /// A release tag the user chose to skip; a newer version is still offered.
     pub skip: Option<String>,
+    /// Which releases to offer: stable ones only, or also the beta builds.
+    pub channel: UpdateChannel,
+}
+
+/// The release channel the updater follows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    /// Stable releases only.
+    #[default]
+    Stable,
+    /// Also the prereleases built on every merge to main.
+    Beta,
 }
 
 impl Default for UpdateSettings {
@@ -465,6 +478,7 @@ impl Default for UpdateSettings {
         Self {
             check: true,
             skip: None,
+            channel: UpdateChannel::Stable,
         }
     }
 }

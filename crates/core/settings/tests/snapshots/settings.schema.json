@@ -657,8 +657,28 @@
             "null"
           ],
           "default": null
+        },
+        "channel": {
+          "description": "Which releases to offer: stable ones only, or also the beta builds.",
+          "$ref": "#/$defs/UpdateChannel",
+          "default": "stable"
         }
       }
+    },
+    "UpdateChannel": {
+      "description": "The release channel the updater follows.",
+      "oneOf": [
+        {
+          "description": "Stable releases only.",
+          "type": "string",
+          "const": "stable"
+        },
+        {
+          "description": "Also the prereleases built on every merge to main.",
+          "type": "string",
+          "const": "beta"
+        }
+      ]
     },
     "McpSettings": {
       "type": "object",

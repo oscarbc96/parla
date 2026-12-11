@@ -1,0 +1,107 @@
+[
+  {
+    "tag_name": "desktop-v0.2.0-beta.3",
+    "prerelease": true,
+    "draft": false,
+    "published_at": "2031-03-03T00:00:00Z",
+    "html_url": "https://github.com/oscarbc96/parla/releases/tag/desktop-v0.2.0-beta.3",
+    "assets": [
+      {
+        "name": "Parla-0.2.0-beta.3-macos-arm64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.2.0-beta.3/Parla-0.2.0-beta.3-macos-arm64.dmg"
+      },
+      {
+        "name": "Parla-0.2.0-beta.3-macos-x86_64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.2.0-beta.3/Parla-0.2.0-beta.3-macos-x86_64.dmg"
+      },
+      {
+        "name": "Parla-0.2.0-beta.3-macos-universal.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.2.0-beta.3/Parla-0.2.0-beta.3-macos-universal.dmg"
+      }
+    ]
+  },
+  {
+    "tag_name": "desktop-v0.2.0-beta.2",
+    "prerelease": true,
+    "draft": false,
+    "published_at": "2031-03-02T00:00:00Z",
+    "html_url": "https://github.com/oscarbc96/parla/releases/tag/desktop-v0.2.0-beta.2",
+    "assets": [
+      {
+        "name": "Parla-0.2.0-beta.2-macos-arm64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.2.0-beta.2/Parla-0.2.0-beta.2-macos-arm64.dmg"
+      },
+      {
+        "name": "Parla-0.2.0-beta.2-macos-x86_64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.2.0-beta.2/Parla-0.2.0-beta.2-macos-x86_64.dmg"
+      },
+      {
+        "name": "Parla-0.2.0-beta.2-macos-universal.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.2.0-beta.2/Parla-0.2.0-beta.2-macos-universal.dmg"
+      }
+    ]
+  },
+  {
+    "tag_name": "desktop-v0.9.0-beta.1",
+    "prerelease": true,
+    "draft": true,
+    "published_at": "2031-04-01T00:00:00Z",
+    "html_url": "https://github.com/oscarbc96/parla/releases/tag/desktop-v0.9.0-beta.1",
+    "assets": [
+      {
+        "name": "Parla-0.9.0-beta.1-macos-arm64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.9.0-beta.1/Parla-0.9.0-beta.1-macos-arm64.dmg"
+      },
+      {
+        "name": "Parla-0.9.0-beta.1-macos-x86_64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.9.0-beta.1/Parla-0.9.0-beta.1-macos-x86_64.dmg"
+      },
+      {
+        "name": "Parla-0.9.0-beta.1-macos-universal.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.9.0-beta.1/Parla-0.9.0-beta.1-macos-universal.dmg"
+      }
+    ]
+  },
+  {
+    "tag_name": "client-plugin-giphy-v1.0.0-beta.1",
+    "prerelease": true,
+    "draft": false,
+    "published_at": "2031-05-01T00:00:00Z",
+    "html_url": "https://github.com/oscarbc96/parla/releases/tag/client-plugin-giphy-v1.0.0-beta.1",
+    "assets": [
+      {
+        "name": "Parla-1.0.0-beta.1-macos-arm64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/client-plugin-giphy-v1.0.0-beta.1/Parla-1.0.0-beta.1-macos-arm64.dmg"
+      },
+      {
+        "name": "Parla-1.0.0-beta.1-macos-x86_64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/client-plugin-giphy-v1.0.0-beta.1/Parla-1.0.0-beta.1-macos-x86_64.dmg"
+      },
+      {
+        "name": "Parla-1.0.0-beta.1-macos-universal.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/client-plugin-giphy-v1.0.0-beta.1/Parla-1.0.0-beta.1-macos-universal.dmg"
+      }
+    ]
+  },
+  {
+    "tag_name": "desktop-v0.1.0",
+    "prerelease": false,
+    "draft": false,
+    "published_at": "2031-01-05T00:00:00Z",
+    "html_url": "https://github.com/oscarbc96/parla/releases/tag/desktop-v0.1.0",
+    "assets": [
+      {
+        "name": "Parla-0.1.0-macos-arm64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.1.0/Parla-0.1.0-macos-arm64.dmg"
+      },
+      {
+        "name": "Parla-0.1.0-macos-x86_64.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.1.0/Parla-0.1.0-macos-x86_64.dmg"
+      },
+      {
+        "name": "Parla-0.1.0-macos-universal.dmg",
+        "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/desktop-v0.1.0/Parla-0.1.0-macos-universal.dmg"
+      }
+    ]
+  }
+]

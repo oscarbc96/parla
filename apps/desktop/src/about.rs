@@ -105,6 +105,21 @@ pub fn about_legal_links(l: &i18n::Localizer) -> Vec<Link> {
     ]
 }
 
+/// The version as About shows it: the Beta channel adds its name
+/// (`0.0.9-beta.2 (Beta)`); Stable shows the bare version.
+pub fn version_label(
+    l: &i18n::Localizer,
+    version: &str,
+    channel: settings::UpdateChannel,
+) -> String {
+    match channel {
+        settings::UpdateChannel::Stable => version.to_string(),
+        settings::UpdateChannel::Beta => {
+            t!(l, "about-version-beta", version = version).into_owned()
+        }
+    }
+}
+
 /// Plain text shown in the About window: version, licence, links and, for
 /// each registered provider catalog, its unofficial notice.
 pub fn about_text(
@@ -253,6 +268,11 @@ impl Render for About {
         let mark =
             components::logo::logo(themes::metrics::LAYOUT_LOGO_ABOUT, cx).into_any_element();
 
+        let channel = cx
+            .try_global::<settings::SettingsStore>()
+            .map(|s| s.current().updates.channel)
+            .unwrap_or_default();
+        let version_text = version_label(&l, self.version, channel);
         let updates = updates_row(cx);
         let updates_value = {
             let (text, colour, done) = match &updates {
@@ -300,7 +320,7 @@ impl Render for About {
                 t!(l, "about-version-label").into_owned(),
                 div()
                     .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                    .child(self.version),
+                    .child(version_text.clone()),
                 true,
                 &colors,
                 tokens.border_subtle,
@@ -354,7 +374,7 @@ impl Render for About {
             |window, cx| window.dispatch_action(Box::new(crate::actions::CheckForUpdates), cx),
         );
 
-        let text = about_text(&l, &self.catalogs, self.version);
+        let text = about_text(&l, &self.catalogs, &version_text);
         let copy_focus = self
             .copy_focus
             .get_or_insert_with(|| cx.focus_handle())

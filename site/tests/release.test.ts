@@ -6,6 +6,7 @@ import {
   desktopVersion,
   dmgFileName,
   isDesktopTag,
+  latestBetaRelease,
   latestRelease,
   releaseChecksum,
   releaseHistory,
@@ -14,6 +15,7 @@ import { buildSite } from "./build";
 
 const releaseOut = "dist-tests/release";
 const noReleaseOut = "dist-tests/release-none";
+const betaOut = "dist-tests/release-beta";
 
 let dir = "";
 
@@ -23,6 +25,12 @@ beforeAll(async () => {
   await Promise.all([
     buildSite(releaseOut, {
       PARLA_RELEASE_FILE: "tests/fixtures/release.json",
+      PARLA_CHANGELOG_FIXTURE: "tests/fixtures/no-releases.json",
+      PARLA_STARS_FIXTURE: "none",
+    }),
+    buildSite(betaOut, {
+      PARLA_RELEASE_FILE: "tests/fixtures/release.json",
+      PARLA_RELEASES_FILE: "tests/fixtures/releases-beta.json",
       PARLA_CHANGELOG_FIXTURE: "tests/fixtures/no-releases.json",
       PARLA_STARS_FIXTURE: "none",
     }),
@@ -198,6 +206,41 @@ describe("desktopVersion", () => {
     expect(desktopVersion("desktop-v0.0.8")).toBe("v0.0.8");
     expect(desktopVersion("desktop-v0.2.0-rc.1")).toBe("v0.2.0-rc.1");
     expect(desktopVersion("Parla 0.1.0")).toBe("Parla 0.1.0");
+  });
+});
+
+describe("latestBetaRelease", () => {
+  test("picks the newest desktop beta prerelease, skipping drafts, stable and plugins", async () => {
+    const beta = await latestBetaRelease("tests/fixtures/releases-beta.json");
+    expect(beta?.version).toBe("v0.2.0-beta.3");
+    expect(beta?.url).toContain("/releases/tag/desktop-v0.2.0-beta.3");
+    expect(beta?.dmgs.arm64).toContain("Parla-0.2.0-beta.3-macos-arm64.dmg");
+    expect(beta?.dmgs.universal).toContain("macos-universal.dmg");
+  });
+
+  test("orders betas by number, not by date or list position", async () => {
+    const file = join(dir, "beta-order.json");
+    const at = (n: number, published_at: string) => ({
+      tag_name: `desktop-v0.2.0-beta.${n}`,
+      prerelease: true,
+      published_at,
+    });
+    await writeFile(
+      file,
+      JSON.stringify([
+        [at(2, "2031-01-03T00:00:00Z")],
+        [at(10, "2031-01-02T00:00:00Z")],
+      ]),
+    );
+    expect((await latestBetaRelease(file))?.version).toBe("v0.2.0-beta.10");
+  });
+
+  test("is null without prereleases, without the file, or on a bad file", async () => {
+    expect(await latestBetaRelease("tests/fixtures/releases.json")).toBeNull();
+    expect(await latestBetaRelease(join(dir, "missing.json"))).toBeNull();
+    const bad = join(dir, "beta-bad.json");
+    await writeFile(bad, "{not json");
+    expect(await latestBetaRelease(bad)).toBeNull();
   });
 });
 
@@ -431,6 +474,34 @@ describe("downloads and home pages", () => {
     const home = await read(releaseOut, "index.html");
     expect(home).toContain("Download for macOS");
     expect(home).toContain("v0.1.0");
+  });
+
+  test("list the latest beta per Mac build, and the beta note", async () => {
+    const html = await read(betaOut, "downloads/index.html");
+    expect(html).toContain('id="beta-title"');
+    expect(html).toContain("v0.2.0-beta.3");
+    expect(html).not.toContain("v0.2.0-beta.2");
+    expect(html).toContain(
+      'href="https://github.com/oscarbc96/parla/releases/download/desktop-v0.2.0-beta.3/Parla-0.2.0-beta.3-macos-arm64.dmg"',
+    );
+    expect(html).toContain("may break");
+    // The stable release stays the main download, and betas stay out of the history.
+    expect(html).toContain("Parla-0.1.0-macos-universal.dmg");
+    for (const locale of ["es", "ca"]) {
+      const localized = await read(betaOut, `${locale}/downloads/index.html`);
+      expect(localized).toContain("v0.2.0-beta.3");
+    }
+  });
+
+  test("link to the GitHub prereleases when no beta is published", async () => {
+    for (const out of [releaseOut, noReleaseOut]) {
+      const html = await read(out, "downloads/index.html");
+      expect(html).toContain('id="beta-title"');
+      expect(html).toContain(
+        "https://github.com/oscarbc96/parla/releases?q=prerelease%3Atrue",
+      );
+      expect(html).not.toContain("-beta.");
+    }
   });
 
   test("show no-release text without a release", async () => {
