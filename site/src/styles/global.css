@@ -1,6 +1,23 @@
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
-@import "fumadocs-ui/css/preset.css";
+/*
+ * The docs layout only. The preset (`fumadocs-ui/css/preset.css`) also
+ * imports the home, notebook and flux layouts, whose class lists add about
+ * 1.2 KB of gzipped CSS for layouts the site never renders; its pieces are
+ * imported here instead, and Tailwind scans the Fumadocs code the site does
+ * run for the classes it needs.
+ */
+@import "fumadocs-ui/css/lib/base.css";
+@import "fumadocs-ui/css/lib/shiki.css";
+@import "fumadocs-ui/css/generated/docs.css";
+@import "fumadocs-ui/css/generated/shared.css";
+@plugin "../../node_modules/fumadocs-ui/dist/tailwind/typography.js";
+@source "../../node_modules/fumadocs-ui/dist";
+@source not "../../node_modules/fumadocs-ui/dist/layouts/home";
+@source not "../../node_modules/fumadocs-ui/dist/layouts/notebook";
+@source not "../../node_modules/fumadocs-ui/dist/layouts/flux";
+@source not "../../node_modules/fumadocs-ui/dist/layouts/glass";
+@source not "../../node_modules/fumadocs-ui/dist/style.css";
 
 /*
  * Self-hosted variable fonts, Latin and Latin Extended only (every site
