@@ -1961,7 +1961,11 @@ fn a_body_over_the_per_body_cap_is_not_cached() {
     assert_eq!(api::CACHE_BYTES, 1024 * 1024);
     assert_eq!(api::CACHE_BODY_MAX, 256 * 1024);
     let mut cache = api::Cache::default();
-    cache.put("big".into(), "\"e\"".into(), vec![0; api::CACHE_BODY_MAX + 1]);
+    cache.put(
+        "big".into(),
+        "\"e\"".into(),
+        vec![0; api::CACHE_BODY_MAX + 1],
+    );
     assert!(cache.get("big").is_none());
     cache.put("fits".into(), "\"e\"".into(), vec![0; api::CACHE_BODY_MAX]);
     assert!(cache.get("fits").is_some());
@@ -1972,7 +1976,11 @@ fn a_304_after_an_eviction_in_the_same_batch_still_gets_its_body() {
     let fake = host();
     let body_of = |url: &str| {
         let name = url.rsplit('/').next().unwrap();
-        let size = if name == "a" || name == "b" { 200_000 } else { 250_000 };
+        let size = if name == "a" || name == "b" {
+            200_000
+        } else {
+            250_000
+        };
         vec![name.as_bytes()[0]; size]
     };
     on_api(&fake, move |request| {

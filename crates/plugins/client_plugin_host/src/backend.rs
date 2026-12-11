@@ -338,10 +338,6 @@ impl HostBackend for RefusingBackend {
         }
     }
 
-    fn cancel_epoch(&self) -> u64 {
-        self.lock().cancels
-    }
-
     fn http_fetch(
         &self,
         _plugin: &PluginId,
@@ -564,6 +560,10 @@ impl HostBackend for MemoryBackend {
         self.lock()
             .denials
             .push((plugin.as_str().to_owned(), what.to_owned()));
+    }
+
+    fn cancel_epoch(&self) -> u64 {
+        self.lock().cancels
     }
 
     fn app_info(&self) -> AppInfo {
