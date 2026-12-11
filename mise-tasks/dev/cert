@@ -18,7 +18,7 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 0
 fi
 
-if security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "\"$NAME\""; then
+if grep -q "\"$NAME\"" < <(security find-identity -v -p codesigning "$KEYCHAIN"); then
   echo "$NAME already exists and is trusted"
   exit 0
 fi
