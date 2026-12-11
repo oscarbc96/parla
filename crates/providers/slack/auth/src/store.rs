@@ -132,7 +132,7 @@ impl CredentialStore for MemoryStore {
 }
 
 /// The OS keychain through the host's neutral [`Keychain`]. The desktop host
-/// backs it with GPUI's credentials API, which the test platform stubs, so the
+/// backs it with the platform credentials API, which tests do not reach, so the
 /// real path is covered by an ignored smoke test only.
 pub struct KeychainStore<K> {
     keychain: K,
