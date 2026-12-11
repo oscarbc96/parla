@@ -120,6 +120,38 @@ pub fn reduce_motion() -> bool {
     false
 }
 
+/// The system's text caret blink rate, `None` when the system turns blinking
+/// off. macOS has no public query and uses the default; Windows reads
+/// `GetCaretBlinkTime`; Linux reads the GTK 3 `settings.ini`.
+pub fn caret_blink() -> Option<components::caret::BlinkRate> {
+    use components::caret::BlinkRate;
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetCaretBlinkTime() -> u32;
+        }
+        // SAFETY: a plain query with no arguments or pointers.
+        return BlinkRate::from_windows_ms(unsafe { GetCaretBlinkTime() });
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+            });
+        let ini = dir.and_then(|d| std::fs::read_to_string(d.join("gtk-3.0/settings.ini")).ok());
+        return match ini {
+            Some(ini) => BlinkRate::from_gtk_settings(&ini),
+            None => Some(BlinkRate::DEFAULT),
+        };
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    Some(BlinkRate::DEFAULT)
+}
+
 /// Whether the OS asks apps for more contrast (macOS "Increase contrast");
 /// `false` where the platform has no such query (there the high contrast
 /// themes are picked by name).

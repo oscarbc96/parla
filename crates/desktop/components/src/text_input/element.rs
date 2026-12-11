@@ -674,7 +674,6 @@ pub struct Prepaint {
     scroll_y: Pixels,
     hitbox: Hitbox,
     selection: Vec<Bounds<Pixels>>,
-    caret: Option<Bounds<Pixels>>,
     /// Custom emoji painted over their placeholders.
     images: Vec<AnyElement>,
     /// The token's rounded fill, per row.
@@ -747,6 +746,10 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Prepaint {
         let colors = cx.theme().colors();
+        let (focus, caret_slot) = {
+            let i = self.input.read(cx);
+            (i.focus.clone(), i.caret_slot.clone())
+        };
         let (display, placeholder, placeholder_color, marked, sel, scroll, upstream, token) = {
             let i = self.input.read(cx);
             let display = Display::new(i, cx);
@@ -785,12 +788,12 @@ impl Element for TextElement {
             Some(bounds.size.width),
             line_height,
         ) else {
+            caret_slot.place(None, cx);
             return Prepaint {
                 laid: None,
                 scroll_y: scroll,
                 hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 selection: Vec::new(),
-                caret: None,
                 images: Vec::new(),
                 token: Vec::new(),
             };
@@ -844,6 +847,11 @@ impl Element for TextElement {
             )
         };
         let images = Self::images(&laid, font_size, window, cx);
+        // The caret view, drawn after this element, paints at these bounds.
+        let at = caret
+            .filter(|_| focus.is_focused(window))
+            .map(|c| (c, bounds));
+        caret_slot.place(at, cx);
         // The token's fill, one rect per row it covers.
         let token_rects = token
             .map(|(r, t)| {
@@ -866,7 +874,6 @@ impl Element for TextElement {
             scroll_y,
             hitbox,
             selection,
-            caret,
             images,
             token: token_rects,
         }
@@ -891,7 +898,6 @@ impl Element for TextElement {
         );
         window.set_cursor_style(CursorStyle::IBeam, &pre.hitbox);
         let colors = *cx.theme().colors();
-        let text_color = window.text_style().color;
         let Some(laid) = pre.laid.take() else {
             return;
         };
@@ -909,9 +915,6 @@ impl Element for TextElement {
             let _ = laid.shaped.paint(origin, bounds, window, cx);
             for image in images.iter_mut() {
                 image.paint(window, cx);
-            }
-            if focused && let Some(c) = pre.caret {
-                window.paint_quad(fill(c, text_color));
             }
         });
         let scroll_y = pre.scroll_y;

@@ -4,6 +4,7 @@
 //! text system, the text model lives in [`Buffer`].
 
 mod buffer;
+mod caret_view;
 mod element;
 mod history;
 
@@ -21,6 +22,7 @@ use crate::keys::binding;
 
 use buffer::utf16_to_utf8_offset;
 pub use buffer::{Buffer, Selection};
+use caret_view::Caret;
 use element::{Laid, TextElement};
 use history::{History, Snapshot};
 
@@ -207,6 +209,16 @@ pub struct TextInput {
     span_images: Option<SpanImages>,
     /// A span drawn as a token (a typed slash command), when the host marks one.
     token: Option<InputToken>,
+    /// The caret, a view of its own so a blink repaints only it.
+    caret: Entity<Caret>,
+    /// Where the text element hands the caret its bounds.
+    caret_slot: caret_view::Slot,
+    /// Bumped on every text change; with the selection and composition it
+    /// tells `render` that the user acted, so the caret restarts solid.
+    rev: u64,
+    seen: Option<(Selection, Option<Range<usize>>, u64)>,
+    caret_subs: Vec<gpui::Subscription>,
+    renders: usize,
 }
 
 /// A span of the text drawn as a token: its own font and colour over a
@@ -236,10 +248,12 @@ enum Edit {
 
 impl TextInput {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        let (caret, caret_slot) = caret_view::new(focus.clone(), cx);
         Self {
             buf: Buffer::default(),
             history: History::default(),
-            focus: cx.focus_handle(),
+            focus,
             placeholder: SharedString::default(),
             placeholder_color: None,
             laid: None,
@@ -255,7 +269,45 @@ impl TextInput {
             last_typed: None,
             span_images: None,
             token: None,
+            caret,
+            caret_slot,
+            rev: 0,
+            seen: None,
+            caret_subs: Vec::new(),
+            renders: 0,
         }
+    }
+
+    fn restart_caret(&self, cx: &mut App) {
+        self.caret.update(cx, |c, cx| c.restart(cx));
+    }
+
+    /// [`Self::restart_caret`] from inside a draw (render, focus events),
+    /// where a notify schedules no frame: it runs once the draw is done.
+    fn restart_caret_after_draw(&self, cx: &mut App) {
+        let caret = self.caret.clone();
+        cx.spawn(async move |cx| caret.update(cx, |c, cx| c.restart(cx)))
+            .detach();
+    }
+
+    #[doc(hidden)]
+    pub fn caret_opacity_for_test(&self, cx: &App) -> f32 {
+        self.caret.read(cx).opacity()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_timer_armed_for_test(&self, cx: &App) -> bool {
+        self.caret.read(cx).timer_armed()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_renders_for_test(&self, cx: &App) -> usize {
+        self.caret.read(cx).renders()
+    }
+
+    #[doc(hidden)]
+    pub fn renders_for_test(&self) -> usize {
+        self.renders
     }
 
     /// Whether the last text change was the user's own edit (typing, paste,
@@ -432,6 +484,7 @@ impl TextInput {
         self.upstream_at = None;
         self.user_edit = false;
         self.last_typed = None;
+        self.rev += 1;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -449,6 +502,7 @@ impl TextInput {
         self.upstream_at = None;
         self.user_edit = false;
         self.last_typed = None;
+        self.rev += 1;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -520,6 +574,7 @@ impl TextInput {
         self.upstream_at = None;
         self.user_edit = true;
         self.last_typed = typed;
+        self.rev += 1;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -803,6 +858,7 @@ impl TextInput {
         self.vertical_x = None;
         self.upstream_at = None;
         self.last_typed = None;
+        self.rev += 1;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -830,6 +886,7 @@ impl TextInput {
         shift: bool,
         cx: &mut Context<Self>,
     ) {
+        self.restart_caret(cx);
         let Some(l) = self.fresh_layout() else {
             return;
         };
@@ -985,15 +1042,46 @@ impl EntityInputHandler for TextInput {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        if self.caret_subs.is_empty() {
+            self.caret_subs
+                .push(cx.on_focus_in(&self.focus, window, |t, _, cx| {
+                    t.restart_caret_after_draw(cx)
+                }));
+            self.caret_subs
+                .push(cx.on_blur(&self.focus, window, |t, _, cx| {
+                    t.caret.update(cx, |c, _| c.stop())
+                }));
+            self.caret_subs
+                .push(cx.observe_window_activation(window, |t, window, cx| {
+                    if window.is_window_active() {
+                        t.restart_caret_after_draw(cx);
+                    } else {
+                        let caret = t.caret.clone();
+                        cx.spawn(async move |_, cx| caret.update(cx, |_, cx| cx.notify()))
+                            .detach();
+                    }
+                }));
+        }
+        let acted = (self.buf.selection(), self.buf.marked(), self.rev);
+        if self.seen.as_ref() != Some(&acted) {
+            self.seen = Some(acted);
+            if self.buf.selection().is_empty() {
+                self.restart_caret_after_draw(cx);
+            }
+            // A selection places no caret, so its view drops the timer.
+        }
         let colors = cx.theme().colors();
         let me = cx.entity();
         let mut root = div()
             .id("text-input")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            .relative()
             .w_full()
             .text_color(colors.text)
+            .capture_key_down(cx.listener(|t, _, _, cx| t.restart_caret(cx)))
             .debug_selector(|| "text-input".into());
         // Only a field given a name is a node of its own in the accessibility tree.
         if let Some(label) = &self.aria_label {
@@ -1001,7 +1089,11 @@ impl Render for TextInput {
         }
         macro_rules! on {
             ($($action:ident => |$t:ident, $cx:ident| $body:expr),* $(,)?) => {
-                $(root = root.on_action(cx.listener(|$t, _: &$action, _, $cx| $body));)*
+                // An action consumes its key before key listeners see it.
+                $(root = root.on_action(cx.listener(|$t, _: &$action, _, $cx| {
+                    $t.restart_caret($cx);
+                    $body
+                }));)*
             };
         }
         on!(
@@ -1048,6 +1140,7 @@ impl Render for TextInput {
             Redo => |t, cx| t.redo(cx),
         );
         root.child(TextElement::new(me, MAX_ROWS))
+            .child(self.caret.clone())
     }
 }
 

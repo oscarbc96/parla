@@ -83,6 +83,7 @@ mod slash_menu;
 mod snippet_card;
 mod spinner;
 mod text_input;
+mod text_input_blink;
 mod text_input_editing;
 mod thread_panel;
 mod timeline;

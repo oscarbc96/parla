@@ -89,6 +89,9 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
         };
         components::set_motion(cx, motion);
     }
+    if !cx.has_global::<components::caret::CaretBlink>() {
+        components::caret::set_caret_blink(cx, crate::platform::caret_blink());
+    }
     cx.set_global(ConfigBanner::default());
 
     let registry = ThemeRegistry::global(cx);
