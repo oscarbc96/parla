@@ -1329,7 +1329,9 @@ impl Render for SignInPage {
             .px(metrics::SPACE_6)
             .border_b_1()
             .border_color(tokens.border_subtle)
-            .child(div().flex_1().children(back))
+            // A flex row, so the button keeps its label's width instead of
+            // stretching across the block's full width.
+            .child(div().flex_1().flex().items_center().children(back))
             .child(if matches!(screen, Step::Form(_)) {
                 stepper_manual(n, steps, cx)
             } else {
