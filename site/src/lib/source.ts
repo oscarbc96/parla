@@ -6,6 +6,7 @@ import {
   type PageEntry,
 } from "@fumadocs/astro/source";
 import { defaultLocale, i18n, localePath } from "@/i18n";
+import { docsIcon } from "@/lib/docs-icon";
 import {
   loadVersions,
   metaCollectionName,
@@ -50,6 +51,7 @@ function createSource(
     source: toFumadocsSource(pages, metas),
     baseUrl: localePath(defaultLocale, base),
     i18n,
+    icon: docsIcon,
     url: (slugs, locale) =>
       localePath(
         locale ?? i18n.defaultLanguage,
