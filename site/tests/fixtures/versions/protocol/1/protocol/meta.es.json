@@ -1,5 +1,5 @@
 {
-  "title": "Protocol",
+  "title": "Protocolo",
   "icon": "Network",
   "root": true,
   "pages": ["index", "versions"]

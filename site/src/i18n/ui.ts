@@ -193,11 +193,11 @@ export interface Ui {
     searching: string;
     /** Label of the working docs. */
     unreleased: string;
-    /** Banner on an old line; `{version}` is `X.Y`. */
+    /** Banner on an old line; `{section}` is the section title, `{version}` its line (`0.2`, `v1`). */
     oldText: string;
     /** Link text of that banner, pointing at the latest version. */
     oldLink: string;
-    /** Banner on the working docs. */
+    /** Banner on the working docs of a section; `{section}` is the section title. */
     nextText: string;
     /** Link text of that banner, pointing at the latest release. */
     nextLink: string;

@@ -295,7 +295,7 @@ dir = "site"
 run = "bun run check-translations"
 
 [tasks."site:docs-version"]
-description = "Snapshot the docs as a release line: site:docs-version -- <X.Y> [--ref <git-ref>]"
+description = "Snapshot a docs section as one of its release lines: site:docs-version -- <section> <id> [--ref <git-ref>]"
 dir = "site"
 run = "bun run docs-version"
 

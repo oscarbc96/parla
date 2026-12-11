@@ -1,0 +1,6 @@
+{
+  "title": "Escritorio",
+  "icon": "Monitor",
+  "root": true,
+  "pages": ["index", "old-only"]
+}

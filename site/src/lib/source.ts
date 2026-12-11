@@ -8,127 +8,269 @@ import {
 import { defaultLocale, i18n, localePath } from "@/i18n";
 import { docsIcon } from "@/lib/docs-icon";
 import {
+  allCollections,
+  docsParts,
+  docsPath,
   loadVersions,
   metaCollectionName,
-  type DocsVersion,
+  reservedSlug,
+  sectionOf,
+  type DocsSection,
+  type SectionVersion,
 } from "@/lib/docs-versions";
 
-export type { DocsVersion };
+export type { DocsSection, SectionVersion };
+export { docsPath };
 
-/** Every docs version: the working docs first, then the release lines newest first. */
-export const docsVersions: DocsVersion[] = loadVersions();
+const docsVersions = loadVersions();
 
-/** True when snapshots exist, so the switcher and banners apply. */
-export const hasVersions = docsVersions.length > 1;
+/** The docs sections, in sidebar order. */
+export const sections: DocsSection[] = docsVersions.sections;
 
-/** The version served at `/docs/`: the newest release line, or the working docs. */
-export const defaultVersion = docsVersions.find((v) => v.segment === null)!;
+/** True when any section has frozen lines, so switchers and search tags apply. */
+export const hasVersions = Object.values(docsVersions.versions).some(
+  (list) => list.length > 0,
+);
 
-/** Locale-free docs path prefix of a version: `/docs` or `/docs/v0.1`. */
-export function versionBase(version: DocsVersion): string {
-  return version.segment ? `/docs/${version.segment}` : "/docs";
+/** A section from its id. */
+export function getSection(id: string): DocsSection {
+  return sections.find((s) => s.id === id)!;
 }
 
-/** Locale-free path of a docs page of a version, ending in `/`. */
-export function versionedDocsPath(
-  version: DocsVersion,
-  slugs: string[],
-): string {
-  const base = versionBase(version);
-  return slugs.length > 0 ? `${base}/${slugs.join("/")}/` : `${base}/`;
+/** The section a docs page belongs to. */
+export function pageSection(slugs: string[]): DocsSection {
+  return sectionOf(slugs, sections);
+}
+
+/**
+ * The versions of a section, `next` first then its lines newest first; empty
+ * when it has no lines (no switcher).
+ */
+export function sectionVersions(section: DocsSection): SectionVersion[] {
+  return docsVersions.versions[section.id] ?? [];
+}
+
+/** The version a section serves at its usual URLs, `undefined` without lines. */
+export function defaultSectionVersion(
+  section: DocsSection,
+): SectionVersion | undefined {
+  return sectionVersions(section).find((v) => v.segment === null);
 }
 
 /** A docs page entry; the collection schema makes `title` required. */
 type DocsPageEntry = PageEntry & { data: { title: string } };
 
+interface Entries {
+  pages: DocsPageEntry[];
+  metas: MetaEntry[];
+}
+
 function createSource(
-  version: DocsVersion,
-  pages: DocsPageEntry[],
-  metas: MetaEntry[],
+  { pages, metas }: Entries,
+  /** The section whose page URLs carry a version segment, and that segment. */
+  rewrite?: { section: DocsSection; segment: string },
 ) {
-  const base = versionBase(version);
   return loader({
     source: toFumadocsSource(pages, metas),
-    baseUrl: localePath(defaultLocale, base),
+    baseUrl: localePath(defaultLocale, "/docs"),
     i18n,
     icon: docsIcon,
-    url: (slugs, locale) =>
-      localePath(
-        locale ?? i18n.defaultLanguage,
-        `${base}/${slugs.join("/")}`,
-      ).replace(/\/$/, "") || "/",
+    url: (slugs, locale) => {
+      const section = sectionOf(slugs, sections);
+      const segment =
+        rewrite && rewrite.section.id === section.id ? rewrite.segment : null;
+      return (
+        localePath(
+          locale ?? i18n.defaultLanguage,
+          docsPath(slugs, section, segment),
+        ).replace(/\/$/, "") || "/"
+      );
+    },
   });
 }
 
 type DocsSource = ReturnType<typeof createSource>;
 
-const sources = new Map<string, DocsSource>(
+/**
+ * A set of docs pages served together: the default view (every section at its
+ * default version) or one section at one non-default version, with the other
+ * sections at their defaults so its sidebar links to them.
+ */
+export interface DocsView {
+  /** `default`, or the search index key `<section>-<segment>`. */
+  key: string;
+  /** The section at a non-default version; `null` for the default view. */
+  section: DocsSection | null;
+  version: SectionVersion | null;
+  source: DocsSource;
+  entries: Entries;
+}
+
+const entriesByCollection = new Map<string, Entries>(
   await Promise.all(
-    docsVersions.map(async (version) => {
-      // Collections are built per version at runtime, so Astro cannot type
-      // them; they are page and meta entries by construction (content.config.ts).
+    allCollections(docsVersions).map(async ({ collection }) => {
+      // Collections are built at runtime, so Astro cannot type them; they are
+      // page and meta entries by construction (content.config.ts).
       const pages = (await getCollection(
-        version.collection as never,
+        collection as never,
       )) as unknown as DocsPageEntry[];
       const metas = (await getCollection(
-        metaCollectionName(version) as never,
+        metaCollectionName(collection) as never,
       )) as unknown as MetaEntry[];
-      return [version.id, createSource(version, pages, metas)] as const;
+      return [collection, { pages, metas }] as const;
     }),
   ),
 );
 
-/** The Fumadocs source of one docs version. */
-export function getVersionSource(version: DocsVersion): DocsSource {
-  return sources.get(version.id)!;
+const inFolder = (id: string, section: DocsSection) =>
+  id.startsWith(`${section.folder}/`);
+const inAnySection = (id: string) => sections.some((s) => inFolder(id, s));
+
+/** The entries of one section at one version (`undefined`: its working docs). */
+function sectionEntries(
+  section: DocsSection,
+  version: SectionVersion | undefined,
+): Entries {
+  const all = entriesByCollection.get(version?.collection ?? "docs")!;
+  return {
+    pages: all.pages.filter((e) => inFolder(e.id, section)),
+    metas: all.metas.filter((e) => inFolder(e.id, section)),
+  };
 }
 
-/** The version a docs page belongs to, from its first URL segment, or the default. */
-export function versionFromSegment(segment: string | undefined) {
-  return (
-    docsVersions.find((v) => v.segment !== null && v.segment === segment) ??
-    defaultVersion
-  );
+/** Entries outside every section folder (the root meta), always from the working docs. */
+const rootEntries: Entries = (() => {
+  const all = entriesByCollection.get("docs")!;
+  return {
+    pages: all.pages.filter((e) => !inAnySection(e.id)),
+    metas: all.metas.filter((e) => !inAnySection(e.id)),
+  };
+})();
+
+function buildView(
+  section: DocsSection | null,
+  version: SectionVersion | null,
+): DocsView {
+  const parts = [
+    rootEntries,
+    ...sections.map((s) =>
+      section && version && s.id === section.id
+        ? sectionEntries(s, version)
+        : sectionEntries(s, defaultSectionVersion(s)),
+    ),
+  ];
+  const entries: Entries = {
+    pages: parts.flatMap((p) => p.pages),
+    metas: parts.flatMap((p) => p.metas),
+  };
+  return {
+    key: version?.key ?? "default",
+    section,
+    version,
+    source: createSource(
+      entries,
+      section && version?.segment
+        ? { section, segment: version.segment }
+        : undefined,
+    ),
+    entries,
+  };
+}
+
+/** Every section at its default version, served at the usual `/docs/` URLs. */
+export const defaultView: DocsView = buildView(null, null);
+
+/** One view per non-default version of a section with lines. */
+export const extraViews: DocsView[] = sections.flatMap((section) =>
+  sectionVersions(section)
+    .filter((v) => v.segment !== null)
+    .map((v) => buildView(section, v)),
+);
+
+/** The default view and every non-default one. */
+export const docsViews: DocsView[] = [defaultView, ...extraViews];
+
+/** The view that serves a version of a section (the default view for its default). */
+export function viewFor(version: SectionVersion | undefined): DocsView {
+  if (!version || version.segment === null) return defaultView;
+  return extraViews.find((v) => v.key === version.key)!;
 }
 
 /**
- * Source of the default version (served at `/docs/`). Search, `llms*.txt`,
- * the sitemap and Open Graph images cover only this version.
+ * The version of its section a page is at in a view: the view's version for
+ * pages of its section, else the section's default (`undefined` when the
+ * section has no lines).
  */
-export const source = getVersionSource(defaultVersion);
+export function pageVersion(
+  slugs: string[],
+  view: DocsView,
+): { section: DocsSection; version: SectionVersion | undefined } {
+  const section = pageSection(slugs);
+  const version =
+    view.section?.id === section.id
+      ? (view.version ?? undefined)
+      : defaultSectionVersion(section);
+  return { section, version };
+}
+
+/** Locale-free path (ending in `/`) of a page as served in `view`. */
+export function viewPagePath(slugs: string[], view: DocsView): string {
+  const { section, version } = pageVersion(slugs, view);
+  return docsPath(slugs, section, version?.segment ?? null);
+}
+
+/** Localised title of a section, from its meta file in `view`. */
+export function sectionTitle(
+  view: DocsView,
+  section: DocsSection,
+  locale: string,
+): string {
+  const metas = view.entries.metas;
+  const pick = (name: string) =>
+    metas.find((m) => m.id === `${section.folder}/${name}`)?.data.title;
+  return pick(`meta.${locale}.json`) ?? pick("meta.json") ?? section.id;
+}
 
 // `next` and `v<digit>...` are URL segments of the versions, not page slugs.
-for (const page of getVersionSource(
-  docsVersions.find((v) => v.id === "next")!,
-).getPages(defaultLocale)) {
-  const first = page.slugs[0];
-  if (first !== undefined && (first === "next" || /^v\d/.test(first))) {
-    throw new Error(
-      `docs page "${page.path}" has the reserved top-level slug "${first}" ` +
-        `("next" and "v<digit>..." are docs version URL segments)`,
-    );
+for (const view of docsViews) {
+  for (const page of view.source.getPages(defaultLocale)) {
+    const reserved = reservedSlug(page.slugs, sections);
+    if (reserved !== undefined) {
+      throw new Error(
+        `docs page "${page.path}" has the reserved slug "${reserved}" ` +
+          `("next" and "v<digit>..." are docs version URL segments)`,
+      );
+    }
   }
 }
+
+/**
+ * Source of the default view (served at `/docs/`). Search, `llms*.txt`, the
+ * sitemap and Open Graph images cover only this view.
+ */
+export const source = defaultView.source;
 
 /** URL of the Markdown form of a docs page, served next to its HTML page. */
 export function getPageMarkdownUrl(
   page: { slugs: string[]; locale?: string },
-  version: DocsVersion = defaultVersion,
+  view: DocsView = defaultView,
 ) {
-  const segments = page.slugs.length > 0 ? [...page.slugs] : ["index"];
+  const { section, version } = pageVersion(page.slugs, view);
+  const parts = docsParts(page.slugs, section, version?.segment ?? null);
+  const segments = page.slugs.length > 0 ? [...parts] : [...parts, "index"];
   segments[segments.length - 1] += ".md";
   return localePath(
     page.locale ?? defaultLocale,
-    `${versionBase(version)}/${segments.join("/")}`,
+    `/docs/${segments.join("/")}`,
   );
 }
 
-function createLlms(version: DocsVersion) {
-  const src = getVersionSource(version);
+function createLlms(view: DocsView) {
+  const src = view.source;
   return llms(src, {
     renderUrl: (item, { lang }) => {
       const page = src.getNodePage(item, lang);
-      return page ? getPageMarkdownUrl(page, version) : item.url;
+      return page ? getPageMarkdownUrl(page, view) : item.url;
     },
     renderPage: async (page) => `# ${page.data.title} (${page.url})
 
@@ -136,12 +278,12 @@ ${page.data.description ? `${page.data.description}\n\n` : ""}${await page.data.
   });
 }
 
-const llmsByVersion = new Map(docsVersions.map((v) => [v.id, createLlms(v)]));
+const llmsByView = new Map(docsViews.map((v) => [v.key, createLlms(v)]));
 
-/** `llms.txt` helpers of one docs version. */
-export function getDocsLlms(version: DocsVersion) {
-  return llmsByVersion.get(version.id)!;
+/** `llms.txt` helpers of one view. */
+export function getDocsLlms(view: DocsView) {
+  return llmsByView.get(view.key)!;
 }
 
-/** `llms.txt` helpers of the default version. */
-export const docsLlms = getDocsLlms(defaultVersion);
+/** `llms.txt` helpers of the default view. */
+export const docsLlms = getDocsLlms(defaultView);
