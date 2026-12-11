@@ -46,10 +46,13 @@ const docs = loader({
 });
 
 const sections = {
-  en: ["Desktop", "Server", "Protocol"],
-  es: ["Escritorio", "Servidor", "Protocolo"],
-  ca: ["Escriptori", "Servidor", "Protocol"],
+  en: ["Desktop", "Mobile", "Plugins", "Server", "Protocol"],
+  es: ["Escritorio", "Móvil", "Complementos", "Servidor", "Protocolo"],
+  ca: ["Escriptori", "Mòbil", "Connectors", "Servidor", "Protocol"],
 } as Record<string, string[]>;
+
+/** URL folder of each section, in switcher order; Desktop has none. */
+const folders = ["", "mobile", "plugins", "server", "protocol"];
 
 describe("docs section switcher", () => {
   test("covers every locale", () => {
@@ -68,13 +71,8 @@ describe("docs section switcher", () => {
 
     test(`${locale}: every page selects exactly its own section`, () => {
       for (const page of docs.getPages(locale)) {
-        const first = page.slugs[0];
-        const expected =
-          first === "server"
-            ? titles[1]
-            : first === "protocol"
-              ? titles[2]
-              : titles[0];
+        const at = folders.indexOf(page.slugs[0] ?? "");
+        const expected = titles[at === -1 ? 0 : at];
         for (const pathname of [page.url, `${page.url}/`]) {
           const active = tabs.filter((t) => isLayoutTabActive(t, pathname));
           expect(
@@ -90,5 +88,14 @@ describe("docs section switcher", () => {
     expect(docs.getPage([])?.url).toBe("/docs");
     expect(docs.getPage(["install"])?.url).toBe("/docs/install");
     expect(docs.getPage(["install"], "es")?.url).toBe("/es/docs/install");
+  });
+
+  test("the plugin page left Desktop for Plugins in every locale", () => {
+    for (const locale of locales) {
+      expect(docs.getPage(["github-previews"], locale)).toBeUndefined();
+      expect(
+        docs.getPage(["plugins", "github-previews"], locale),
+      ).toBeDefined();
+    }
   });
 });

@@ -1,0 +1,6 @@
+{
+  "title": "Desktop",
+  "icon": "Monitor",
+  "root": true,
+  "pages": ["index", "install", "github-previews"]
+}

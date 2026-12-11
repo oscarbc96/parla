@@ -1,0 +1,187 @@
+---
+title: Escriure connectors
+description: L'API de connectors, l'SDK de Rust, el manifest i com compilar i provar un connector per a Parla.
+---
+
+Un connector de Parla és un component WebAssembly compilat per al destí
+`wasm32-wasip2` contra el paquet WIT `parla:client-plugin@0.1.0`. El crate de l'API
+i l'SDK de Rust tenen llicència `Apache-2.0 OR MIT`, de manera que tu tries la
+llicència del teu propi connector. Les altres llicències de Parla s'indiquen al
+repositori.
+
+Totes les rutes d'avall són al [repositori de Parla](https://github.com/oscarbc96/parla).
+
+## Les peces
+
+- **L'API**, `crates/plugins/parla_client_plugin_api`: els fitxers WIT. El món
+  `plugin` importa totes les interfícies de l'amfitrió (host, workspace, http,
+  storage, secrets, settings, ui, composer, exec) i exporta `lifecycle`
+  (`activate`). Cada punt d'extensió opcional és la seva pròpia interfície, i un
+  connector afegeix els que declara el seu manifest. El comentari de documentació
+  de cada funció de l'amfitrió nomena el permís que necessita.
+- **L'SDK de Rust**, `plugins/client/sdk-rust` (`parla_client_plugin_sdk`): un
+  trait `Plugin` amb un mètode estàtic per punt d'extensió, la macro `export!`,
+  crides `host` tipades, constructors per a l'arbre de vistes del panell lateral i
+  un amfitrió fals per a proves. Altres llenguatges poden fer servir els fitxers
+  WIT directament.
+- **Exemples**, `plugins/client/examples`: `todo-check` (una comprovació prèvia a
+  l'enviament) i `hello-command` (una ordre; més avall s'explica per què encara no
+  s'executa). Els connectors oficials (`giphy`, `klipy`, `github`) són exemples
+  complets.
+
+## Què s'executa avui
+
+Els fitxers WIT defineixen més punts d'extensió dels que crida l'app
+d'escriptori. Avui l'app crida:
+
+- **`lifecycle`**: `activate`, quan es carrega el connector.
+- **`composer_transforms`**, només les entrades amb `kind = "check"`: una
+  comprovació que s'executa quan l'usuari prem Envia.
+- **`message_actions`**: entrades al menú d'un missatge.
+- **`renderer`**: vistes prèvies d'enllaços.
+- **`views`**: els panells laterals del connector.
+- **`media_provider`**: un proveïdor de GIF al selector.
+
+Aquests estan declarats als fitxers WIT i al manifest, però **encara no estan
+connectats**; l'app mai els crida, de manera que un connector que només en
+implementi un no fa res: `commands`, `slash_commands`, `event_hooks`,
+`notification_filter`, `mcp_tools`, `deactivation`, `migration`,
+`settings_listener` i el tipus `expand` de `composer_transforms`.
+
+## Versions de l'API
+
+Un manifest indica l'API per a la qual es va construir (`api = "0.1"`). A partir
+de la 1.0, les versions menors només afegeixen. Mentre la versió major és 0, una
+menor pot trencar, de manera que Parla només carrega un connector construït per a
+la seva versió menor exacta.
+
+## Un connector mínim: una comprovació prèvia a l'enviament
+
+`plugins/client/examples/todo-check` marca un `TODO` oblidat en un missatge abans
+d'enviar-lo. El seu manifest:
+
+```toml
+id = "todo-check"
+name = "TODO check"
+namespace = "todo_check"
+version = "0.1.0"
+api = "0.1"
+description = "Example plugin: a pre-send check that flags a TODO left in a message."
+license = "Apache-2.0 OR MIT"
+activation = ["transform:todo"]
+
+[[composer_transforms]]
+id = "todo"
+kind = "check"
+title = "Unfinished TODO"
+```
+
+I la part del seu codi que respon a la comprovació (`issues` troba cada `TODO` de
+l'esborrany; mira'l a l'exemple):
+
+```rust
+use parla_client_plugin_sdk::transforms::{Issue, TransformResult};
+use parla_client_plugin_sdk::{Error, Plugin, export};
+
+pub struct TodoCheck;
+
+impl Plugin for TodoCheck {
+    fn composer_transform(id: String, draft: String) -> Result<TransformResult, Error> {
+        match id.as_str() {
+            "todo" => Ok(TransformResult::Issues(issues(&draft))),
+            _ => Err(Error::NotFound),
+        }
+    }
+}
+
+export!(TodoCheck with [composer_transforms]);
+```
+
+`export!` llista els punts d'extensió que implementa el connector, i haurien de
+coincidir amb les contribucions de `plugin.toml`. Els mètodes que no implementes
+retornen `Error::Unsupported`. El diàleg d'instal·lació llista una comprovació
+com a "Llegir el teu esborrany abans d'enviar-lo".
+
+L'altre exemple, `hello-command`, declara una entrada `[[commands]]` que mostra un
+avís, però l'app encara no crida `commands`, de manera que mai s'executa des de
+Parla.
+
+## El manifest
+
+`plugin.toml` exigeix `id`, `name`, `version` i `api`. Conté:
+
+- **Identitat**: aquestes quatre claus i, opcionalment, `namespace`,
+  `description`, `authors`, `repository`, `license`, `categories` i `min_app`.
+- **`activation`**: què carrega el connector, com `transform:todo`,
+  `render:github` o `media:giphy`.
+- **`[capabilities]`**: els permisos que mostra el diàleg d'instal·lació. Les
+  claus són `network` (servidors exactes, només HTTPS), `workspace_read` i
+  `workspace_write` (àrees com `messages:read` o `reactions:write`), `storage`,
+  `windows`, `panel`, `notifications`, `clipboard_write` i `exec`.
+- **`[limits]`**: `memory_mb`, d'1 a 64 (16 per defecte).
+- **Contribucions que s'executen avui**: `[[message_actions]]`,
+  `[[composer_transforms]]` amb `kind = "check"`, `[[renderers]]` (patrons
+  d'enllaços que el connector previsualitza), `[[media_providers]]` (un proveïdor
+  de GIF), `[[panels]]` i `[[settings]]` (les claus de la targeta del connector;
+  un paràmetre `secret` va a la clau del sistema).
+- **Acceptades però encara no connectades**: `[[commands]]`, `[[slash]]`,
+  `[hooks]` i `[[mcp_tools]]`. El manifest també accepta `[themes]`,
+  `[[icon_packs]]` i `[dev]` (només es llegeix per a un connector carregat des
+  d'una carpeta en mode de desenvolupament); aquesta pàgina no els documenta.
+
+Parla llegeix el manifest abans de carregar cap codi. Rebutja les claus
+desconegudes i informa de cada error amb la seva línia i la seva clau. Abans de
+carregar un component, comprova també que només importa l'API de connectors i les
+interfícies WASI permeses.
+
+## Els punts d'extensió amb més detall
+
+- **Comprovacions prèvies a l'enviament.** Una entrada `[[composer_transforms]]`
+  amb `kind = "check"` s'executa quan l'usuari prem Envia. El connector rep
+  l'esborrany (com a màxim 40 KB) i respon amb incidències: un rang de bytes, un
+  missatge en text pla i una correcció opcional. Com a màxim 50 incidències. La
+  crida té 100 ms i totes les comprovacions juntes esperen com a màxim 400 ms; una
+  comprovació que arriba tard o falla s'omet i el missatge es pot enviar igualment.
+- **Accions de missatge.** Cada entrada `[[message_actions]]` apareix a
+  **Connectors** al menú d'un missatge amb el nom del connector. El text i els
+  enllaços del missatge només arriben al connector amb
+  `workspace_read = ["messages:read"]`.
+
+## Compilar i provar
+
+Els connectors convidats viuen al seu propi workspace, `plugins/client`, que el
+workspace principal mai compila. Des de l'arrel del repositori:
+
+```sh
+mise run client-plugins:build     # tots els connectors a wasm32-wasip2, a target/plugins/
+mise run client-plugins:test      # proves dels convidats, en natiu, amb l'amfitrió fals
+mise run client-plugins:package   # empaqueta els connectors oficials i escriu l'índex de paquets
+```
+
+La lògica d'un connector s'executa amb un simple `cargo test` fent servir el
+`FakeHost` de l'SDK (la característica `testing`, destins natius). Pren els seus
+permisos del teu `plugin.toml`, respon amb `denied` a les crides sense permís i et
+deixa simular lectures i injectar errors:
+
+```rust
+let _fake = FakeHost::from_manifest(include_str!("../plugin.toml"));
+let result = TodoCheck::composer_transform("todo".into(), "TODO: later".into());
+assert!(result.is_ok());
+```
+
+Per compilar un sol connector a mà, fes servir
+`cargo build --release --target wasm32-wasip2`. El `.wasm` a
+`target/wasm32-wasip2/release/` és el component.
+
+## Provar-lo
+
+L'empaquetador del repositori, el binari `parla-client-plugin-pack` del crate
+`client_plugin_host`, converteix un `.wasm` compilat i el directori del seu
+connector en un paquet `.parlaclientplugin`. Instal·la'l amb **Instal·la des d'un
+fitxer…** a
+[Paràmetres, Connectors](/parla/ca/docs/plugins/install-and-manage/#installar-des-dun-fitxer).
+El diàleg d'instal·lació mostra els teus permisos tal com els veurà un usuari. Un
+connector instal·lat des d'un fitxer no pot executar programes a l'equip.
+
+Encara no hi ha cap registre de connectors de tercers, de manera que no hi ha on
+publicar.

@@ -1,0 +1,56 @@
+---
+title: Android
+description: L'app de Parla per a Android a la versió 0.0.1, com compilar-la, què fa avui i què falta.
+---
+
+Aquesta pàgina descriu l'app d'Android a la **versió 0.0.1**
+(`apps/android/version.txt`; consulta el seu [registre de canvis](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Llegeix primer l'[estat a la visió general](/parla/ca/docs/mobile/): l'app és una
+base inicial.
+
+## Aconseguir-la
+
+No hi ha fitxa a Google Play i les versions de GitHub no inclouen cap APK, de
+manera que compiles l'app tu mateix des del
+[repositori de Parla](https://github.com/oscarbc96/parla).
+
+- [`mise`](https://mise.jdx.dev/) proporciona JDK 25, Gradle i les eines de línia
+  d'ordres d'Android.
+- `mise run mobile:android-sdk` instal·la les eines de plataforma, la plataforma,
+  les eines de compilació i l'NDK en un SDK gestionat per mise.
+
+Des de l'arrel del repositori:
+
+```sh
+mise run mobile:android-sdk    # les peces de l'SDK d'Android
+mise run mobile:android        # una biblioteca nativa per ABI i els enllaços de Kotlin
+mise run mobile:android-app    # Gradle assembleDebug, l'APK de depuració
+```
+
+L'identificador d'aplicació és `com.justparla.parla`. És compatible amb Android
+7.0 (API 24) i posteriors, i el nucli Rust es compila per a dispositius i
+emuladors `aarch64`, `armv7`, `x86_64` i `i686`.
+
+## Iniciar sessió
+
+Encara no està disponible. L'app no té pantalla d'inici de sessió i no es pot
+connectar a un espai de treball.
+
+## Què funciona
+
+- L'animació de presentació de Parla es reprodueix una vegada, en clar i fosc,
+  mentre arrenca el nucli Rust. L'app espera almenys 2,2 segons abans de
+  continuar.
+- El nucli arrenca amb les seves dades a la carpeta privada de fitxers de l'app, i
+  la pantalla provisional mostra el nom i la versió del nucli i una comprovació
+  que respon, o l'error si no ha pogut arrencar.
+
+## Límits
+
+- Sense inici de sessió, espais de treball, missatges, trucades ni notificacions.
+- Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
+  d'escriptori.
+- Sense fitxa a Google Play. Un mantenidor pot pujar un paquet signat a una pista
+  de Play llançant el flux **Android release** amb l'opció de botiga sobre una
+  etiqueta `android-v*`; la primera versió també necessita la fitxa a Play i un
+  desplegament manual.

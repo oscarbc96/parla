@@ -1,0 +1,65 @@
+---
+title: Complementos
+description: Qué son los complementos de Parla, cómo se ejecutan en un entorno aislado y los permisos que pide cada uno.
+---
+
+Los complementos añaden funciones a Parla sin formar parte de la aplicación.
+Los complementos oficiales cubren la búsqueda de GIF y las vistas previas de enlaces; la API también admite comprobaciones que se ejecutan antes de enviar un mensaje y entradas en el menú de un mensaje. Parla se
+mantiene pequeña: un complemento solo se descarga cuando lo instalas.
+
+## Cómo funcionan
+
+- **Un complemento es un componente WebAssembly.** Se ejecuta en un entorno
+  aislado con un límite de memoria (16 MiB, salvo que su manifiesto pida más,
+  hasta 64 MiB) y un límite de tiempo. Si supera un límite o se bloquea, Parla
+  sigue funcionando y la tarjeta del complemento indica que se detuvo y por qué.
+- **Un manifiesto lo declara todo.** Cada complemento incluye un `plugin.toml`
+  con su nombre, su versión, la API de complementos de Parla para la que se
+  construyó, los permisos que necesita y las funciones que añade (acciones de mensaje, comprobaciones previas al envío, vistas previas de enlaces, proveedores de GIF y paneles laterales). Las claves desconocidas de un manifiesto son errores, así que
+  un error tipográfico nunca descarta un permiso en silencio.
+- **Los permisos son explícitos.** El diálogo de instalación lista cada permiso
+  antes de instalar nada, y el complemento recibe exactamente esos. Nada fuera de
+  la lista funciona: una llamada a un servidor que no se declaró, o a un área de
+  tu espacio de trabajo que no se concedió, se rechaza y un aviso nombra el
+  complemento y lo que intentó.
+
+## Permisos
+
+Un manifiesto puede pedir estos, y el diálogo de instalación muestra cada uno en
+lenguaje llano:
+
+- **Servidores de red.** Una lista exacta de servidores, solo por HTTPS.
+- **Áreas del espacio de trabajo que leer o escribir.** Por ejemplo mensajes,
+  conversaciones, personas o reacciones. A un complemento sin `messages:read` no
+  se le da el texto de un mensaje.
+- **Almacenamiento.** Datos privados del complemento.
+- **Un panel lateral o ventanas propias.**
+- **Notificaciones.**
+- **Escribir en el portapapeles**, cuando pulsas uno de sus botones.
+- **Ejecutar un programa en tu equipo.** Solo los complementos oficiales pueden
+  pedirlo; un paquete de un archivo que lo pide se rechaza.
+
+Los secretos, como las claves de API, viven en el llavero del sistema (en una compilación de depuración, en el archivo de credenciales de desarrollo), nunca en `settings.json`.
+
+## Complementos oficiales
+
+Los complementos oficiales se publican desde el repositorio de Parla y no vienen
+incluidos en la aplicación, que solo lleva sus fichas de catálogo:
+
+- **GIPHY** y **KLIPY**: [búsqueda de GIF](/parla/es/docs/gifs/) en el compositor.
+- **GitHub**: [vistas previas de enlaces](/parla/es/docs/plugins/github-previews/)
+  de pull requests, issues, commits, archivos, ejecuciones de workflows y gists.
+
+Todavía no hay un registro de terceros. Aun así, cualquiera puede escribir un
+complemento e instalarlo desde un archivo.
+
+## Páginas
+
+- [Instalar y gestionar](/parla/es/docs/plugins/install-and-manage/): la tienda
+  de complementos, el índice firmado, instalar desde un archivo, actualizaciones,
+  límites y desinstalación.
+- [Vistas previas de GitHub](/parla/es/docs/plugins/github-previews/): el
+  complemento de GitHub.
+- [Escribir complementos](/parla/es/docs/plugins/writing-plugins/): la API de
+  complementos, el SDK de Rust, el manifiesto y cómo compilar y probar un
+  complemento.

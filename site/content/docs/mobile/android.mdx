@@ -1,0 +1,53 @@
+---
+title: Android
+description: The Parla Android app at version 0.0.1, how to build it, what it does today and what is missing.
+---
+
+This page describes the Android app at **version 0.0.1**
+(`apps/android/version.txt`; see its [changelog](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Read the [status on the overview](/parla/docs/mobile/) first: the app is an early
+foundation.
+
+## Get it
+
+There is no Google Play listing, and the GitHub releases carry no APK, so you
+build the app yourself from the
+[Parla repository](https://github.com/oscarbc96/parla).
+
+- [`mise`](https://mise.jdx.dev/) provides JDK 25, Gradle and the Android
+  command-line tools.
+- `mise run mobile:android-sdk` installs the platform tools, the platform, the
+  build tools and the NDK into a mise-owned SDK.
+
+From the repository root:
+
+```sh
+mise run mobile:android-sdk    # the Android SDK pieces
+mise run mobile:android        # one native library per ABI and the Kotlin bindings
+mise run mobile:android-app    # Gradle assembleDebug, the debug APK
+```
+
+The app's application id is `com.justparla.parla`. It supports Android 7.0 (API 24) and later, and the Rust core is built for `aarch64`, `armv7`, `x86_64` and
+`i686` devices and emulators.
+
+## Sign in
+
+Not available yet. The app has no sign-in screen and cannot connect to a
+workspace.
+
+## What works
+
+- The animated Parla splash plays once, in light and dark, while the Rust core
+  starts. The app waits at least 2.2 seconds before moving on.
+- The core starts with its data in the app's private files folder, and the
+  placeholder screen shows the core's name, version and a check that it
+  responds, or the error if it failed to start.
+
+## Limits
+
+- No sign-in, no workspaces, no messages, no calls and no notifications.
+- No plugins; see [Plugins](/parla/docs/plugins/) for the desktop app.
+- No Google Play listing. A maintainer can upload a signed bundle to a Play track
+  by dispatching the **Android release** workflow with the store option on an
+  `android-v*` tag; the first release also needs the Play store listing and a
+  manual rollout.

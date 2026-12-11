@@ -1,0 +1,98 @@
+---
+title: Install and manage plugins
+description: Find, install, update, turn off and remove plugins in Settings, and what the signed plugin index protects.
+---
+
+Everything happens in **Settings, Plugins**.
+
+## Find a plugin
+
+**Open plugins folder** shows where plugins are installed, beside
+`settings.json`. **Browse plugins** opens the plugin store in place of the page.
+Its left column has:
+
+- **Discover**: every official plugin this version of Parla can install.
+- **Installed**: the ones you have.
+- **Updates**: installed plugins with a newer version that works with this
+  version of Parla.
+
+The categories (GIF search, Link previews) show how many plugins each holds, and
+the search field matches names and descriptions. Each card shows what the plugin
+may use (network hosts, programs it runs, a panel), who made it, its category and
+**Install**, **Installed** or **Update**. The back arrow beside the **Plugins**
+heading returns to the page.
+
+## Install
+
+**Install** opens the install dialog. It names the plugin's version and authors,
+its repository and whether its checksum was verified, and it lists every
+permission the plugin asks for. **View source** opens the repository in your
+browser. Nothing is installed until you press **Install**.
+
+Official plugins are not part of the app, and neither is any key or account they
+need. For the official plugins Parla:
+
+1. looks the plugin up in the signed plugin index, a list of official plugin
+   releases signed with a key built into Parla;
+2. picks the newest version that works with the Parla you are running;
+3. downloads that package from the plugin's own GitHub release;
+4. checks its SHA-256 checksum and only then installs it.
+
+A download that does not match installs nothing. If the index cannot be reached
+and Parla has no saved copy, the plugin shows as unavailable; plugins you have
+already installed keep working.
+
+[GIPHY and KLIPY](/parla/docs/gifs/) and the
+[GitHub plugin](/parla/docs/plugins/github-previews/) are installed this way.
+Nothing runs and nothing leaves your computer until the plugin is installed and
+turned on. Keys, such as a GIF provider's API key, are stored in the system keychain (in a debug build, in the development credentials file), never in `settings.json`.
+
+### Install from a file
+
+**Install from file…** installs a package (`.parlaclientplugin`) from your
+computer. A file has no checksum to check, so the dialog marks it **Unverified
+file** and lists every permission its `plugin.toml` asks for. The plugin gets
+exactly those. A file that is not a valid package, is over the size limit, asks
+to run programs on your computer or uses the id of an official plugin is refused
+with the reason, and nothing is written.
+
+Plugins installed this way are listed under **Installed from files** with their
+version, a **Local file** label and **Uninstall**. They never update on their
+own.
+
+## Update
+
+An installed plugin's card shows its version and, when the signed plugin index has a newer version that works with this version of Parla, an **Update to x.y.z** chip that opens the install
+dialog. **Updates** in the plugin store lists them all.
+
+## Turn a plugin off
+
+Each plugin has its own settings and a switch on its card. A plugin that is off
+does nothing. The [GitHub plugin](/parla/docs/plugins/github-previews/#settings)
+and the [GIF providers](/parla/docs/gifs/) document theirs.
+
+## When a plugin misbehaves
+
+If a plugin goes over its memory limit, takes too long or crashes, Parla keeps
+running and its card says it stopped and why:
+
+- **View log** shows the log folder.
+- **Disable** turns the plugin off.
+- **Restart** loads it fresh the next time it is used.
+
+When a plugin tries something its permissions do not allow, a notice names the
+plugin and what it tried. **Review** opens Settings, Plugins. One notice per
+plugin and permission shows until you dismiss it.
+
+A plugin that checks messages before they are sent never blocks you: one that
+does not answer quickly is skipped for that message.
+
+## Remove
+
+**Uninstall** on the plugin's card removes its files, its settings, its saved
+keys and its permission grant. Installing it again starts clean.
+
+## Privacy
+
+A plugin can reach only the hosts it declared. See
+[Privacy](/parla/docs/privacy/) for what Parla itself sends.

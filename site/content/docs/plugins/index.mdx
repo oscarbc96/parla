@@ -1,0 +1,62 @@
+---
+title: Plugins
+description: What Parla plugins are, how they run in a sandbox, and the permissions each one asks for.
+---
+
+Plugins add features to Parla without being part of the app. The official plugins cover GIF search and link previews; the plugin API also supports checks that run before a message is sent and entries in a message's menu. Parla itself stays small: a plugin is downloaded only when you
+install it.
+
+## How plugins work
+
+- **A plugin is a WebAssembly component.** It runs in a sandbox with a memory
+  limit (16 MiB unless its manifest asks for more, at most 64 MiB) and a time
+  limit. If it goes over a limit or crashes, Parla keeps running and the
+  plugin's card says it stopped and why.
+- **A manifest declares everything.** Each plugin ships a `plugin.toml` with its
+  name, version, the Parla plugin API it was built for, the permissions it
+  needs and the features it adds (message actions, pre-send checks, link previews, GIF providers and side panels). Unknown keys in a manifest are errors,
+  so a typo never drops a permission silently.
+- **Permissions are explicit.** The install dialog lists every permission before
+  anything is installed, and the plugin gets exactly those. Nothing outside the
+  list works: a call to a host that was not declared, or an area of your
+  workspace that was not granted, is refused and a notice names the plugin and
+  what it tried.
+
+## Permissions
+
+A manifest can ask for these, and the install dialog shows each one in plain
+words:
+
+- **Network hosts.** An exact list of hosts, reached over HTTPS only.
+- **Workspace areas to read or write.** For example messages, conversations,
+  people or reactions. A plugin that is not granted `messages:read` is not given
+  the text of a message.
+- **Storage.** Private data kept for the plugin.
+- **A side panel or its own windows.**
+- **Notifications.**
+- **Writing to the clipboard**, when you press one of its buttons.
+- **Running a program on your computer.** Only official plugins may ask for
+  this; a package from a file that asks for it is refused.
+
+Secrets such as API keys live in the system keychain (in a debug build, in the development credentials file), never in `settings.json`.
+
+## Official plugins
+
+The official plugins are published from the Parla repository and are not
+bundled with the app, which carries only their catalog entries:
+
+- **GIPHY** and **KLIPY**: [GIF search](/parla/docs/gifs/) in the composer.
+- **GitHub**: [link previews](/parla/docs/plugins/github-previews/) for pull
+  requests, issues, commits, files, workflow runs and gists.
+
+There is no third-party registry yet. Anyone can still write a plugin and
+install it from a file.
+
+## Pages
+
+- [Install and manage](/parla/docs/plugins/install-and-manage/): the plugin
+  store, the signed plugin index, installing from a file, updates, limits and
+  removal.
+- [GitHub previews](/parla/docs/plugins/github-previews/): the GitHub plugin.
+- [Writing plugins](/parla/docs/plugins/writing-plugins/): the plugin API, the
+  Rust SDK, the manifest, and how to build and test a plugin.

@@ -1,0 +1,55 @@
+---
+title: iOS
+description: L'app de Parla per a iOS a la versió 0.0.1, com compilar-la, què fa avui i què falta.
+---
+
+Aquesta pàgina descriu l'app d'iOS a la **versió 0.0.1**
+(`apps/ios/version.txt`; consulta el seu [registre de canvis](https://github.com/oscarbc96/parla/blob/main/apps/ios/CHANGELOG.md)).
+Llegeix primer l'[estat a la visió general](/parla/ca/docs/mobile/): l'app és una
+base inicial.
+
+## Aconseguir-la
+
+No hi ha fitxa a l'App Store ni a TestFlight. Per executar-la, la compiles des del
+[repositori de Parla](https://github.com/oscarbc96/parla), en un Mac.
+
+- Xcode 27.2 o posterior, amb un entorn d'execució del simulador d'iOS, i Swift
+  6.4. L'app i el seu paquet fan servir el mode de llenguatge Swift 6.
+- [`mise`](https://mise.jdx.dev/) proporciona XcodeGen i la cadena d'eines de
+  Rust.
+
+Des de l'arrel del repositori:
+
+```sh
+mise run mobile:ios           # XCFramework i enllaços de Swift
+mise run mobile:ios-project   # regenera el projecte d'Xcode
+mise run mobile:ios-app       # compilació sense signar per al simulador
+```
+
+L'app és compatible amb iOS 16.0 i posteriors, a iPhone i iPad, amb l'identificador
+de paquet `com.justparla.parla`. El projecte d'Xcode es genera a partir de
+`apps/ios/project.yml`, de manera que no s'inclou al repositori.
+
+## Iniciar sessió
+
+Encara no està disponible. L'app no té pantalla d'inici de sessió i no es pot
+connectar a un espai de treball.
+
+## Què funciona
+
+- L'animació de presentació de Parla es reprodueix una vegada, en clar i fosc,
+  mentre arrenca el nucli Rust. L'app espera almenys 2,2 segons abans de
+  continuar.
+- El nucli arrenca amb les seves dades a la carpeta Application Support de l'app,
+  i la pantalla provisional mostra el nom i la versió del nucli i una comprovació
+  que respon, o l'error si no ha pogut arrencar.
+
+## Límits
+
+- Sense inici de sessió, espais de treball, missatges, trucades ni notificacions.
+- Sense connectors; consulta [Connectors](/parla/ca/docs/plugins/) per a l'app
+  d'escriptori.
+- Sense fitxa a l'App Store. Un mantenidor pot pujar una compilació a TestFlight
+  llançant el flux **iOS release** amb l'opció de botiga sobre una etiqueta
+  `ios-v*`; la primera compilació també necessita la seva fitxa a l'App Store
+  abans de poder enviar-se a revisió.

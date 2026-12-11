@@ -1,4 +1,11 @@
-import { docsVersions, getVersionSource, type DocsVersion } from "@/lib/source";
+import { localePath } from "@/i18n";
+import { docsMoves } from "@/lib/docs-version-target";
+import {
+  docsVersions,
+  getVersionSource,
+  versionedDocsPath,
+  type DocsVersion,
+} from "@/lib/source";
 
 /** A docs page of one version in one locale, with its `[...slug]` route param. */
 export interface DocsEntry {
@@ -35,4 +42,38 @@ export function docsEntries(locales: string[]): DocsEntry[] {
         }),
     ),
   );
+}
+
+/** The old URL of a moved docs page, with the `[...slug]` param and its new URL. */
+export interface DocsRedirect {
+  locale: string;
+  slug: string;
+  /** Full site path of the page it moved to, ending in `/`. */
+  href: string;
+}
+
+/**
+ * One redirect per moved page (`content/docs-moves.json`), version and locale
+ * where the old URL holds no page and the new one does.
+ */
+export function docsRedirects(locales: string[]): DocsRedirect[] {
+  return docsVersions.flatMap((version) => {
+    const src = getVersionSource(version);
+    return locales.flatMap((locale) =>
+      Object.entries(docsMoves).flatMap(([from, to]) => {
+        const old = from.split("/");
+        const next = to.split("/");
+        if (src.getPage(old, locale) || !src.getPage(next, locale)) return [];
+        return [
+          {
+            locale,
+            slug: [...(version.segment ? [version.segment] : []), ...old].join(
+              "/",
+            ),
+            href: localePath(locale, versionedDocsPath(version, next)),
+          },
+        ];
+      }),
+    );
+  });
 }

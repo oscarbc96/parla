@@ -1,0 +1,58 @@
+---
+title: Android
+description: La app de Parla para Android en la versión 0.0.1, cómo compilarla, qué hace hoy y qué falta.
+---
+
+Esta página describe la app de Android en la **versión 0.0.1**
+(`apps/android/version.txt`; consulta su [registro de cambios](https://github.com/oscarbc96/parla/blob/main/apps/android/CHANGELOG.md)).
+Lee primero el [estado en la vista general](/parla/es/docs/mobile/): la app es una
+base inicial.
+
+## Conseguirla
+
+No hay ficha en Google Play y los lanzamientos de GitHub no incluyen ningún APK,
+así que compilas la app tú mismo desde el
+[repositorio de Parla](https://github.com/oscarbc96/parla).
+
+- [`mise`](https://mise.jdx.dev/) proporciona JDK 25, Gradle y las herramientas de
+  línea de comandos de Android.
+- `mise run mobile:android-sdk` instala las herramientas de plataforma, la
+  plataforma, las herramientas de compilación y el NDK en un SDK gestionado por
+  mise.
+
+Desde la raíz del repositorio:
+
+```sh
+mise run mobile:android-sdk    # las piezas del SDK de Android
+mise run mobile:android        # una biblioteca nativa por ABI y los enlaces de Kotlin
+mise run mobile:android-app    # Gradle assembleDebug, el APK de depuración
+```
+
+El identificador de aplicación es `com.justparla.parla`. Es compatible con
+Android 7.0 (API 24) y posteriores, y el núcleo Rust se compila para dispositivos
+y emuladores `aarch64`, `armv7`, `x86_64` e `i686`.
+
+## Iniciar sesión
+
+Todavía no está disponible. La app no tiene pantalla de inicio de sesión y no
+puede conectarse a un espacio de trabajo.
+
+## Qué funciona
+
+- La animación de presentación de Parla se reproduce una vez, en claro y oscuro,
+  mientras arranca el núcleo Rust. La app espera al menos 2,2 segundos antes de
+  continuar.
+- El núcleo arranca con sus datos en la carpeta privada de archivos de la app, y
+  la pantalla provisional muestra el nombre y la versión del núcleo y una
+  comprobación de que responde, o el error si no pudo arrancar.
+
+## Límites
+
+- Sin inicio de sesión, espacios de trabajo, mensajes, llamadas ni
+  notificaciones.
+- Sin complementos; consulta [Complementos](/parla/es/docs/plugins/) para la app
+  de escritorio.
+- Sin ficha en Google Play. Un mantenedor puede subir un paquete firmado a una
+  pista de Play lanzando el flujo **Android release** con la opción de tienda
+  sobre una etiqueta `android-v*`; la primera versión también necesita la ficha en
+  Play y un despliegue manual.

@@ -84,6 +84,62 @@ describe("versioned docs from a fixture", () => {
     expect(html).toContain("latest");
   });
 
+  // [locale prefix, page] -> hrefs every switcher entry must carry.
+  const prefixes = ["", "es/", "ca/"];
+
+  test("a moved page lands on its place in each version, in every locale", async () => {
+    for (const p of prefixes) {
+      // Working docs: the page now lives in Plugins; 0.2 has it in Desktop.
+      const next = await read(
+        `${p}docs/next/plugins/github-previews/index.html`,
+      );
+      expect(next).toContain(`href="/parla/${p}docs/github-previews/"`);
+      expect(next).toContain(`href="/parla/${p}docs/v0.1/"`);
+      // And back from the 0.2 page to the working docs.
+      const old = await read(`${p}docs/github-previews/index.html`);
+      expect(old).toContain(
+        `href="/parla/${p}docs/next/plugins/github-previews/"`,
+      );
+    }
+  });
+
+  test("a page missing from a version lands on its section root", async () => {
+    for (const p of prefixes) {
+      const server = await read(`${p}docs/next/server/backup/index.html`);
+      expect(server).toContain(`href="/parla/${p}docs/server/"`);
+      const protocol = await read(`${p}docs/next/protocol/realtime/index.html`);
+      expect(protocol).toContain(`href="/parla/${p}docs/protocol/"`);
+      expect(protocol).toContain("parla-version-switcher");
+      // A section the version lacks: its docs root.
+      const mobile = await read(`${p}docs/next/mobile/ios/index.html`);
+      expect(mobile).toContain(`href="/parla/${p}docs/"`);
+    }
+  });
+
+  test("Protocol keeps its versions: the same page in each line that has it", async () => {
+    for (const p of prefixes) {
+      const html = await read(`${p}docs/protocol/versions/index.html`);
+      expect(html).toContain("parla-version-switcher");
+      expect(html).toContain(`href="/parla/${p}docs/next/protocol/versions/"`);
+      expect(html).toContain(
+        `href="/parla/${p}docs/protocol/versions/" aria-current="page"`,
+      );
+    }
+  });
+
+  test("a moved page's old URL redirects only where no page holds it", async () => {
+    for (const p of prefixes) {
+      const html = await read(`${p}docs/next/github-previews/index.html`);
+      expect(html).toContain(
+        `url=/parla/${p}docs/next/plugins/github-previews/`,
+      );
+      // 0.2 still has the page at the old URL: a real page, not a redirect.
+      expect(await read(`${p}docs/github-previews/index.html`)).toContain(
+        "version zero point two github previews",
+      );
+    }
+  });
+
   test("Markdown routes exist per version", async () => {
     expect(await read("docs/install.md")).toContain(
       "version zero point two install",
@@ -146,6 +202,18 @@ describe("versioned docs from a fixture", () => {
 });
 
 describe("plain build without versions", () => {
+  test("the moved plugin page's old URL redirects in every locale", async () => {
+    for (const p of ["", "es/", "ca/"]) {
+      const html = await Bun.file(
+        `dist/${p}docs/github-previews/index.html`,
+      ).text();
+      expect(html).toContain(
+        `http-equiv="refresh" content="0;url=/parla/${p}docs/plugins/github-previews/"`,
+      );
+      expect(html).toContain('<meta name="robots" content="noindex"');
+    }
+  });
+
   test("has no switcher, banner or /docs/next/", async () => {
     const html = await Bun.file("dist/docs/install/index.html").text();
     expect(html).not.toContain("parla-version-switcher");
