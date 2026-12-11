@@ -157,6 +157,8 @@ fn a_restored_draft_an_edit_or_a_cleared_draft_is_not_typing(cx: &mut TestAppCon
     );
     v.update(vcx, |c, cx| c.set_text(String::new(), cx));
     vcx.simulate_keystrokes("escape");
+    // Leaving the edit brings the draft back; clear it for the blank case.
+    v.update(vcx, |c, cx| c.set_text(String::new(), cx));
     vcx.simulate_input(" ");
     assert!(sent.borrow().is_empty(), "blank text is not typing");
 }

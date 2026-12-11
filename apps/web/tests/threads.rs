@@ -881,7 +881,7 @@ fn escape_closes_the_delete_confirm_before_the_thread(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn escape_ends_an_inline_edit_before_the_thread(cx: &mut TestAppContext) {
+fn escape_ends_a_composer_edit_before_the_thread(cx: &mut TestAppContext) {
     let c = Capabilities {
         edit: true,
         ..caps(true, false)
@@ -896,10 +896,11 @@ fn escape_ends_an_inline_edit_before_the_thread(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    assert!(t.read_with(cx, |t, _| t.inline_editor().is_some()));
+    let c = r.shell.read_with(cx, |s, _| s.composer().cloned().unwrap());
+    assert!(c.read_with(cx, |c, _| c.editing().is_some()));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(t.read_with(cx, |t, _| t.inline_editor().is_none()));
+    assert!(c.read_with(cx, |c, _| c.editing().is_none()));
     assert!(panel(&r, cx).is_some(), "the thread stays");
 }
 

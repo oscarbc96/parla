@@ -3,6 +3,12 @@
 use super::*;
 
 impl ComposerSource for WebSession {
+    fn last_own_reply(&self, root: &MessageId) -> Option<(MessageId, String)> {
+        components::composer::last_own_reply(
+            self.state.threads.get(root)?,
+            self.state.self_user.as_ref(),
+        )
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }

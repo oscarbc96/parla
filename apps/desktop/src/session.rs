@@ -4764,6 +4764,13 @@ impl components::CollectionsSource for WorkspaceSession {
 }
 
 impl ComposerSource for WorkspaceSession {
+    fn last_own_reply(&self, root: &MessageId) -> Option<(MessageId, String)> {
+        components::composer::last_own_reply(
+            self.state.threads.get(root)?,
+            self.state.self_user.as_ref(),
+        )
+    }
+
     fn presend_check(
         &mut self,
         draft: &str,
