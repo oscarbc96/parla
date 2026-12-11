@@ -711,12 +711,12 @@ impl Render for PluginPanel {
                     .rounded(metrics::RADIUS_MD)
                     .bg(tokens.danger_soft)
                     .text_size(metrics::FONT_SIZE_SM)
-                    .text_color(tokens.danger_text)
+                    .text_color(theme.status().error)
                     .child(
                         div().flex_none().pt(metrics::SPACE_1).child(
                             Icon::new(IconName::Alert)
                                 .size(metrics::ICON_SIZE_MD)
-                                .color(tokens.danger_text),
+                                .color(theme.status().error),
                         ),
                     )
                     .child(div().flex_1().min_w_0().child(text))
