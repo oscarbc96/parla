@@ -301,3 +301,31 @@ async fn rooms_join_capability_defaults_to_send_receive() {
         (Capability::SendReceive, Capability::SendReceive)
     );
 }
+
+/// Starting a huddle where none runs is `rooms.join` too: the web client sends
+/// the join params with `_x_reason=calls-api/joinRoom` (2026-12-11 capture).
+#[tokio::test]
+async fn rooms_start_sends_the_web_client_start_params() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.join"))
+        .respond_with(json(fixture("rooms-join-start.json")))
+        .mount(&server)
+        .await;
+    let j = client(&server).rooms_start("C0000005").await.unwrap();
+    assert_eq!(j.meeting_id, "00000000-0000-4000-8000-000000000002");
+    let reqs = server.received_requests().await.unwrap();
+    let body = String::from_utf8_lossy(&reqs[0].body).to_string();
+    for (k, v) in [
+        ("channel_id", "C0000005"),
+        ("regions", "eu-west-3"),
+        ("multidevice", "false"),
+        ("_x_reason", "calls-api/joinRoom"),
+        ("_x_mode", "online"),
+        ("_x_app_name", "client"),
+        ("_x_sonic", "true"),
+    ] {
+        let part = format!("name=\"{k}\"\r\n\r\n{v}\r\n");
+        assert!(body.contains(&part), "missing param {k}");
+    }
+}

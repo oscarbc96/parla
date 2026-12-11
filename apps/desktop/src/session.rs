@@ -3565,6 +3565,9 @@ impl WorkspaceSession {
             Effect::OpenLiveCall { conversation } => {
                 self.open_live_call(&conversation, cx);
             }
+            Effect::StartLiveCall { conversation } => {
+                self.start_live_call(&conversation, cx);
+            }
             Effect::StartRing(r) => self.start_ring(r, cx),
             Effect::SendTyping {
                 conversation,

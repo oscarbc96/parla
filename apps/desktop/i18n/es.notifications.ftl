@@ -33,6 +33,7 @@ action-workspace-new-window = Ventana nueva
 message-edit-failed = No se pudo editar el mensaje. Se dejó como estaba.
 message-delete-failed = No se pudo eliminar el mensaje. Sigue ahí.
 live-call-open-in = Abre esta llamada en { $provider }
+live-call-start-failed = No se ha podido iniciar una llamada aquí.
 call-fallback-browser = No se pudo abrir la ventana de la llamada; se abrió en tu navegador
 call-fallback-app = No se pudo abrir la ventana de la llamada; se abrió en la app del proveedor
 call-native-fallback-browser = No se pudo unir con audio nativo; se abrió en tu navegador

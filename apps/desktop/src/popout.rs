@@ -615,7 +615,7 @@ impl Render for PopoutView {
                         move |_, cx| {
                             let c = c.clone();
                             session.update(cx, |s, cx| {
-                                components::LiveCallSource::join_live_call(s, c, cx)
+                                components::LiveCallSource::start_live_call(s, c, cx)
                             });
                         },
                         cx,

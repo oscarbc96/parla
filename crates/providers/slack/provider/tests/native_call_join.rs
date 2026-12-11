@@ -253,3 +253,32 @@ async fn malformed_conversation_id_and_slack_error() {
     .await;
     assert!(p.native_call_join(&chan()).await.is_err());
 }
+
+/// PAR-031: Start where no huddle runs posts `rooms.join` with the web client's
+/// Start reason and maps the new huddle's join (2026-12-11 capture).
+#[tokio::test]
+async fn start_sends_the_web_client_start_params() {
+    let server = MockServer::start().await;
+    let p = provider(&server).await;
+    let body = std::fs::read_to_string(format!(
+        "{}/../api/tests/fixtures/huddles/rooms-join-start.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    mount_join(&server, body).await;
+    let j = p.native_call_start(&chan()).await.unwrap();
+    assert_eq!(&*j.meeting_id, "00000000-0000-4000-8000-000000000002");
+    let reqs = server.received_requests().await.unwrap();
+    let req = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/rooms.join")
+        .unwrap();
+    let body = String::from_utf8_lossy(&req.body).to_string();
+    for (k, v) in [
+        ("channel_id", "C0000005"),
+        ("_x_reason", "calls-api/joinRoom"),
+    ] {
+        let part = format!("name=\"{k}\"\r\n\r\n{v}\r\n");
+        assert!(body.contains(&part), "missing param {k}");
+    }
+}

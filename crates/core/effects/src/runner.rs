@@ -51,8 +51,8 @@ impl Runner {
     /// `MarkRead` (the host coalesces it), `Reload`, `SendLocal` (the host
     /// stages the files and settles the schedule), `AskLate`, `RetryOutbox`,
     /// `WakeAt`, `TypingWakeAt` and `SendTyping` (timers and fire-and-forget),
-    /// `MaybeNotify`, `ReminderDue`, `StartRing`, `StopRing`, `OpenLiveCall` and
-    /// `Changed` (the shell's own state).
+    /// `MaybeNotify`, `ReminderDue`, `StartRing`, `StopRing`, `OpenLiveCall`,
+    /// `StartLiveCall` and `Changed` (the shell's own state).
     // The effect comes back as it went in, unboxed: hosts match on it.
     #[allow(clippy::result_large_err)]
     pub fn start(&self, e: Effect) -> Result<BoxFuture<'static, Settled>, Effect> {

@@ -24,6 +24,22 @@ Leaving: no leave call is known. A `rooms.join` without a media connection leave
 `screenhero.rooms.proxyLogs` and `proxyMeetingEvents` calls are media-client
 telemetry and are not fixtured.
 
+### rooms.join (start)
+
+The web client starts a huddle with the same `rooms.join` call; only
+`_x_reason` differs: `calls-api/joinRoom` instead of `rooms-join`. Params
+seen: `token`, `channel_id`, `regions` (`eu-west-3`), `multidevice` (`false`),
+`_x_reason=calls-api/joinRoom`, `_x_mode=online`, `_x_app_name=client`,
+`_x_sonic=true`. The response has the `rooms.join` shape above, with empty
+`huddle.participants` and `participant_history`, plus `huddle.pending_invitees`
+and `huddle.last_invite_status_by_user` objects (empty). Follow-up calls seen:
+`huddles.listBackgrounds`, `huddles.get` and the media-client telemetry
+(`screenhero.rooms.proxyMeetingEvents`, `proxyLogs`). Verified 2026-12-11
+against the test workspace (one start, shapes only; no value was kept).
+Parla sends it from `slack_api::WebClient::rooms_start` through the provider's
+`native_call_start`, and opens the call like a join. Fixture (synthetic):
+`api/tests/fixtures/huddles/rooms-join-start.json`.
+
 ### sh_room_join, sh_room_update, sh_room_leave (ws)
 
 `{"type":..,"event_ts":..,"ts":..,"huddle":{"channel_id":..},"room":{...},"user":..}`

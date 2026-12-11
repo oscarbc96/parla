@@ -299,6 +299,49 @@ fn connect_loads_live_calls_when_supported() {
 }
 
 #[test]
+fn start_without_live_call_opens_one() {
+    // PAR-031: Start where no call runs must start one, not do nothing.
+    let (mut s, _) = state();
+    let fx = reduce(&mut s, Input::StartLiveCall(cid("C1")));
+    assert!(
+        fx.iter().any(
+            |e| matches!(e, Effect::StartLiveCall { conversation } if *conversation == cid("C1"))
+        ),
+        "{fx:?}"
+    );
+}
+
+#[test]
+fn start_where_one_runs_or_rings_joins_it() {
+    let (mut s, _) = state();
+    ev(
+        &mut s,
+        ProviderEvent::LiveCallUpdated(live_call("C1", "H1", &["a"])),
+    );
+    let fx = reduce(&mut s, Input::StartLiveCall(cid("C1")));
+    assert!(fx.iter().any(|e| matches!(e, Effect::OpenLiveCall { .. })));
+    ev(&mut s, ring_ev("D1"));
+    let fx = reduce(&mut s, Input::StartLiveCall(cid("D1")));
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::StopRing {
+            reason: RingEnd::Answered,
+            ..
+        }
+    )));
+    assert!(s.ring.is_none());
+}
+
+#[test]
+fn start_without_the_capability_still_answers() {
+    // The session shows the "could not start" notice when nothing can start it.
+    let (mut s, _) = state();
+    s.caps.live_calls = false;
+    let fx = reduce(&mut s, Input::StartLiveCall(cid("C1")));
+    assert!(fx.iter().any(|e| matches!(e, Effect::StartLiveCall { .. })));
+}
+
+#[test]
 fn decline_sends_call() {
     let (mut s, _) = state();
     ev(&mut s, ring_ev("D1"));

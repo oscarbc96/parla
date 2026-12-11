@@ -33,6 +33,7 @@ action-workspace-new-window = New window
 message-edit-failed = Could not edit the message. It was left as it was.
 message-delete-failed = Could not delete the message. It is still there.
 live-call-open-in = Open this call in { $provider }
+live-call-start-failed = Couldn't start a call here.
 call-fallback-browser = Couldn't open the call window; opened in your browser
 call-fallback-app = Couldn't open the call window; opened in the provider's app
 call-native-fallback-browser = Couldn't join with native audio; opened in your browser

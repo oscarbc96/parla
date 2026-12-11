@@ -321,6 +321,9 @@ struct Native {
     calls: CallSettings,
     /// The routes left if native cannot join before media is up.
     rest: Vec<JoinRoute>,
+    /// This call is a new one being started (it has no fallback rungs; a
+    /// failure says it could not start).
+    start: bool,
     /// This user showed up in the live_call's participants (so leaving it from
     /// another device ends the call, but a stale list before joining does not).
     seen_self: bool,
@@ -670,7 +673,7 @@ impl CallManager {
         }
         match routes.remove(0) {
             JoinRoute::Native => {
-                self.begin_native(key, provider, calls.clone(), routes, cx);
+                self.begin_native(key, provider, calls.clone(), routes, false, cx);
                 LiveCallOpen::Native
             }
             JoinRoute::Window => {
@@ -700,20 +703,63 @@ impl CallManager {
         }
     }
 
-    /// Starts a native join: fetch the join credentials, then run the call.
+    /// Starts a new live_call in `c` and opens it like a join: native only, no
+    /// fallback rungs (the provider's call is not running to open elsewhere).
+    /// When native is not possible or the start fails, a notice says so.
+    pub fn start(
+        &mut self,
+        ws: &WorkspaceKey,
+        c: ConversationId,
+        provider: Arc<dyn ChatProvider>,
+        calls: &CallSettings,
+        cx: &mut Context<Self>,
+    ) -> LiveCallOpen {
+        let key = CallKey {
+            workspace: ws.clone(),
+            conversation: c,
+        };
+        if self.native.as_ref().is_some_and(|n| n.key == key) {
+            return LiveCallOpen::Native;
+        }
+        // A window call running decides through its own prompt; native stays out.
+        let native_ok =
+            self.engine.is_some() && provider.capabilities().native_calls && !self.in_call(cx);
+        if !native_ok {
+            notice(
+                ws,
+                LocalizedText::new("parla", "live-call-start-failed"),
+                cx,
+            );
+            return LiveCallOpen::Toast;
+        }
+        // Starting another call leaves the current native one first.
+        self.end_native(cx);
+        self.begin_native(key, provider, calls.clone(), Vec::new(), true, cx);
+        LiveCallOpen::Native
+    }
+
+    /// Starts a native join (or, with `start`, a new call): fetch the join
+    /// credentials, then run the call.
     fn begin_native(
         &mut self,
         key: CallKey,
         provider: Arc<dyn ChatProvider>,
         calls: CallSettings,
         rest: Vec<JoinRoute>,
+        start: bool,
         cx: &mut Context<Self>,
     ) {
         self.next_id += 1;
         let id = self.next_id;
         let (p, conv, rt) = (provider.clone(), key.conversation.clone(), self.rt.clone());
         let task = cx.spawn(async move |this, cx| {
-            let fut = async move { p.native_call_join(&conv).await };
+            let fut = async move {
+                if start {
+                    p.native_call_start(&conv).await
+                } else {
+                    p.native_call_join(&conv).await
+                }
+            };
             let res = match rt {
                 Some(rt) => rt
                     .spawn(fut)
@@ -740,6 +786,7 @@ impl CallManager {
             provider,
             calls,
             rest,
+            start,
             seen_self: false,
             seen_live_call: false,
             phase: NativePhase::Connecting,
@@ -960,14 +1007,16 @@ impl CallManager {
             provider,
             calls,
             mut rest,
+            start,
             ..
         } = n;
         if rest.is_empty() {
-            notice(
-                &key.workspace,
-                LocalizedText::new("parla", "live-call-open-in"),
-                cx,
-            );
+            let id = if start {
+                "live-call-start-failed"
+            } else {
+                "live-call-open-in"
+            };
+            notice(&key.workspace, LocalizedText::new("parla", id), cx);
             return;
         }
         match rest.remove(0) {

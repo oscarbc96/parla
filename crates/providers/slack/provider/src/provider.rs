@@ -2165,17 +2165,22 @@ impl ChatProvider for SlackProvider {
             slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
                 .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
             let j = self.sh.client.rooms_join(&c.0).await.or_fail(&self.sh)?;
-            Ok(NativeCallJoin {
-                meeting_id: Arc::from(j.meeting_id),
-                attendee_id: Arc::from(j.attendee_id),
-                external_user_id: Arc::from(j.external_user_id),
-                join_token: SecretText::new(j.join_token.expose()),
-                signaling_url: Arc::from(j.signaling_url),
-                audio_host_url: Arc::from(j.audio_host_url),
-                video: media_capability(j.video),
-                content: media_capability(j.content),
-                turn_control_url: j.turn_control_url.map(Arc::from),
-            })
+            Ok(native_join(j))
+        })
+    }
+
+    /// Starting a huddle is `rooms.join` with the web client's Start reason; the
+    /// answer is the new huddle's join, like a join.
+    fn native_call_start(
+        &self,
+        c: &ConversationId,
+    ) -> BoxFuture<'_, Result<NativeCallJoin, ProviderError>> {
+        let c = c.clone();
+        Box::pin(async move {
+            slack_auth::webview::huddle_url(&self.ws.id.0, &c.0)
+                .ok_or_else(|| ProviderError::Other("malformed conversation id".into()))?;
+            let j = self.sh.client.rooms_start(&c.0).await.or_fail(&self.sh)?;
+            Ok(native_join(j))
         })
     }
 
@@ -2268,6 +2273,21 @@ fn event_stream(rx: broadcast::Receiver<ProviderEvent>) -> BoxStream<'static, Pr
     .boxed()
 }
 
+/// The neutral native join from a `rooms.join` answer (join or start).
+fn native_join(j: slack_api::RoomsJoin) -> NativeCallJoin {
+    NativeCallJoin {
+        meeting_id: Arc::from(j.meeting_id),
+        attendee_id: Arc::from(j.attendee_id),
+        external_user_id: Arc::from(j.external_user_id),
+        join_token: SecretText::new(j.join_token.expose()),
+        signaling_url: Arc::from(j.signaling_url),
+        audio_host_url: Arc::from(j.audio_host_url),
+        video: media_capability(j.video),
+        content: media_capability(j.content),
+        turn_control_url: j.turn_control_url.map(Arc::from),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2286,3 +2306,4 @@ mod tests {
         assert!(matches!(s.next().await, Some(ProviderEvent::Disconnected)));
     }
 }
+

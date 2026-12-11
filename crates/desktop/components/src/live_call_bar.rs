@@ -29,6 +29,10 @@ pub trait LiveCallSource {
     fn member(&self, u: &UserId) -> Option<&Member>;
     /// Opens the live call of `c` per the call settings.
     fn join_live_call(&mut self, c: ConversationId, cx: &mut App);
+    /// Starts a live call in `c` where none runs (joins it where one does).
+    fn start_live_call(&mut self, c: ConversationId, cx: &mut App) {
+        self.join_live_call(c, cx);
+    }
     /// The provider has live calls, so one can be started where none runs.
     fn can_start_live_call(&self) -> bool {
         false
@@ -210,7 +214,8 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
         if self.action(cx) != Some(LiveCallAction::Join) {
             return;
         }
-        self.open(cx);
+        let c = self.conversation.clone();
+        self.session.update(cx, |s, cx| s.join_live_call(c, cx));
     }
 
     /// Starts a live call; does nothing when one runs or none can be started.
@@ -218,12 +223,8 @@ impl<S: LiveCallSource + 'static> LiveCallBar<S> {
         if self.action(cx) != Some(LiveCallAction::Start) {
             return;
         }
-        self.open(cx);
-    }
-
-    fn open(&mut self, cx: &mut Context<Self>) {
         let c = self.conversation.clone();
-        self.session.update(cx, |s, cx| s.join_live_call(c, cx));
+        self.session.update(cx, |s, cx| s.start_live_call(c, cx));
     }
 
     /// The minute timer is armed (tests).

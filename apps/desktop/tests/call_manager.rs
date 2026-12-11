@@ -1753,3 +1753,96 @@ async fn ending_the_call_clears_the_stage(cx: &mut TestAppContext) {
     );
     assert!(!frames.wants(&TileKey::new("a-ada", VideoKind::Camera)));
 }
+
+/// Starts a call in `c` through the session (the header's Start button).
+fn start(s: &Entity<WorkspaceSession>, c: &str, cx: &mut TestAppContext) {
+    s.update(cx, |s, cx| {
+        components::LiveCallSource::start_live_call(s, cid(c), cx)
+    });
+    cx.run_until_parked();
+}
+
+fn error_id(r: &Rig, cx: &mut TestAppContext) -> Option<String> {
+    match r.session.read_with(cx, |s, _| s.file_notice()) {
+        Some(components::FileNotice::Error(t)) => Some(t.id.to_string()),
+        _ => None,
+    }
+}
+
+#[gpui::test]
+async fn start_runs_the_native_start_not_the_join(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    // D1 has no live call: Start starts one.
+    start(&r.session, "D1", cx);
+    assert_eq!(
+        r.provider
+            .calls()
+            .iter()
+            .filter(
+                |c| matches!(c, domain::test_support::Call::NativeCallStart(x) if *x == cid("D1"))
+            )
+            .count(),
+        1
+    );
+    assert!(
+        !r.provider
+            .calls()
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::NativeCallJoin(_)))
+    );
+    assert_eq!(e.0.joins.load(Ordering::SeqCst), 1);
+    assert_eq!(r.fake.spawns(), 0, "no call window");
+    assert_eq!(cx.opened_url(), None);
+    assert!(bar(cx).is_some());
+    assert_eq!(error_id(&r, cx), None);
+}
+
+#[gpui::test]
+async fn start_where_a_call_runs_joins_it(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    start(&r.session, "C1", cx);
+    let calls = r.provider.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::NativeCallJoin(_)))
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::NativeCallStart(_)))
+    );
+    assert_eq!(e.0.joins.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
+async fn a_failed_start_says_so_and_opens_nothing(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    r.provider
+        .fail_next(Op::NativeCallStart, domain::ProviderError::Unsupported);
+    start(&r.session, "D1", cx);
+    assert_eq!(e.0.joins.load(Ordering::SeqCst), 0);
+    assert_eq!(r.fake.spawns(), 0, "no window rung");
+    assert_eq!(cx.opened_url(), None, "no browser rung");
+    assert!(bar(cx).is_none());
+    assert_eq!(error_id(&r, cx).as_deref(), Some("live-call-start-failed"));
+}
+
+#[gpui::test]
+async fn a_start_without_native_says_so_and_opens_nothing(cx: &mut TestAppContext) {
+    // Native calls on, but no engine installed.
+    let (dir, fake) = init(cx, "native", true);
+    cx.update(|cx| cx.global::<CallManagerHandle>().0.clone())
+        .update(cx, |m, _| m.set_native_engine(None));
+    let (provider, session) = session(cx, "w1", native_caps());
+    let r = Rig {
+        _dir: dir,
+        fake,
+        provider,
+        session,
+    };
+    start(&r.session, "D1", cx);
+    assert_eq!(r.fake.spawns(), 0);
+    assert_eq!(cx.opened_url(), None);
+    assert_eq!(error_id(&r, cx).as_deref(), Some("live-call-start-failed"));
+}
