@@ -108,6 +108,7 @@ pub mod toast_stack;
 pub mod tour;
 pub mod tree_filter;
 pub mod truncate;
+pub mod typing_dots;
 pub mod upload;
 pub mod video_stage;
 pub mod vtt;
@@ -253,6 +254,7 @@ pub use toast_stack::{
     TOAST_TIMEOUT, Toast, ToastId, ToastKind, ToastStack, Toasts,
 };
 pub use truncate::{Ellipsize, truncated_label};
+pub use typing_dots::TypingDots;
 pub use video_stage::{
     MAX_STRIP_TILES, MAX_VIDEO_TILES, ScreenFit, ScreenViewer, ScreenViewerEvent, VideoGrid,
     VideoStageContent, VideoStageLayout, VideoStageModel, VideoStrip, VideoTileContent,

@@ -87,7 +87,7 @@
     "control-lg": { "$value": "10px", "$description": "Corner of a large control: the Welcome primary button and a value row's icon tile (board .btn-lg, .vp-ic), a code snippet card (board CodeSnippets), an upload chip on the composer, and the search field and a search result card (board `.res`)." }
   },
   "motion": {
-    "duration": { "$type": "duration", "fast": { "$value": "120ms" }, "base": { "$value": "180ms" }, "slow": { "$value": "260ms" }, "feedback": { "$value": "1500ms", "$description": "How long a confirmation such as \"Copied\" shows before the control goes back." }, "spinner-delay": { "$value": "150ms", "$description": "How long a loading spinner waits before it appears, so a fast load never flashes one." }, "spinner-turn": { "$value": "1000ms", "$description": "One full turn of a loading spinner." } },
+    "duration": { "$type": "duration", "fast": { "$value": "120ms" }, "base": { "$value": "180ms" }, "slow": { "$value": "260ms" }, "feedback": { "$value": "1500ms", "$description": "How long a confirmation such as \"Copied\" shows before the control goes back." }, "spinner-delay": { "$value": "150ms", "$description": "How long a loading spinner waits before it appears, so a fast load never flashes one." }, "spinner-turn": { "$value": "1000ms", "$description": "One full turn of a loading spinner." }, "typing-pulse": { "$value": "1200ms", "$description": "One cycle of the typing indicator: its three dots brighten in turn." } },
     "easing": { "$type": "cubicBezier", "standard": { "$value": [0.2, 0, 0, 1] }, "exit": { "$value": [0.4, 0, 1, 1] } }
   },
   "icon-size": {

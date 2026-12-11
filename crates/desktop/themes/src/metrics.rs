@@ -790,6 +790,9 @@ pub const DURATION_SPINNER_DELAY: Duration = Duration::from_millis(150);
 /// Token `motion.duration.spinner-turn`.
 pub const DURATION_SPINNER_TURN: Duration = Duration::from_millis(1000);
 
+/// Token `motion.duration.typing-pulse`.
+pub const DURATION_TYPING_PULSE: Duration = Duration::from_millis(1200);
+
 /// Token `layout.switcher-width`.
 pub const LAYOUT_SWITCHER_WIDTH: Pixels = px(640.0);
 

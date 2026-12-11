@@ -91,6 +91,7 @@ mod timeline;
 mod timeline_dividers;
 mod toast_stack;
 mod tree_filter;
+mod typing_dots;
 mod video_stage;
 mod vtt;
 mod workspace_picker;

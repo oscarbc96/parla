@@ -50,6 +50,33 @@ fn setup<'a>(
     main: &[&str],
     thread: &[&str],
 ) -> (Entity<Composer<Src>>, Sent, &'a mut VisualTestContext) {
+    let (v, _, sent, vcx) = setup_src(cx, main, thread);
+    (v, sent, vcx)
+}
+
+/// Changes who types in the conversation and tells the composer.
+fn set_typers(
+    v: &Entity<Composer<Src>>,
+    src: &Entity<Src>,
+    who: &[&str],
+    vcx: &mut VisualTestContext,
+) {
+    src.update(vcx, |s, _| s.main = who.iter().map(|u| uid(u)).collect());
+    // The host repaints the composer when the session changes.
+    v.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+}
+
+fn setup_src<'a>(
+    cx: &'a mut TestAppContext,
+    main: &[&str],
+    thread: &[&str],
+) -> (
+    Entity<Composer<Src>>,
+    Entity<Src>,
+    Sent,
+    &'a mut VisualTestContext,
+) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -70,13 +97,14 @@ fn setup<'a>(
         thread: thread.iter().map(|u| uid(u)).collect(),
         sent: sent.clone(),
     });
+    let session = src.clone();
     let (view, vcx) = cx.add_window_view(move |_w, cx| Composer::new(src, cid("C1"), cx));
     vcx.update(|w, cx| {
         let h = view.read(cx).focus_handle(cx);
         w.focus(&h, cx);
     });
     vcx.run_until_parked();
-    (view, sent, vcx)
+    (view, session, sent, vcx)
 }
 
 fn line(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<String> {
@@ -161,4 +189,110 @@ fn a_restored_draft_an_edit_or_a_cleared_draft_is_not_typing(cx: &mut TestAppCon
     v.update(vcx, |c, cx| c.set_text(String::new(), cx));
     vcx.simulate_input(" ");
     assert!(sent.borrow().is_empty(), "blank text is not typing");
+}
+
+fn height(vcx: &mut VisualTestContext, id: &'static str) -> Option<gpui::Pixels> {
+    vcx.debug_bounds(id).map(|b| b.size.height)
+}
+
+fn advance(vcx: &mut VisualTestContext, d: std::time::Duration) {
+    vcx.executor().advance_clock(d);
+    vcx.run_until_parked();
+    // The test platform has no display link: draw the frame a real one would.
+    vcx.update(|w, _| w.refresh());
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_line_grows_in_to_its_settled_height(cx: &mut TestAppContext) {
+    let (v, src, _, vcx) = setup_src(cx, &[], &[]);
+    set_typers(&v, &src, &["u2"], vcx);
+    let start = height(vcx, "composer-typing").expect("drawn at once");
+    advance(
+        vcx,
+        themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1),
+    );
+    let settled = height(vcx, "composer-typing").expect("drawn");
+    assert!(start < settled, "{start:?} grows to {settled:?}");
+    // The cap does not clip: the frozen line has the same height.
+    vcx.update(|_, cx| components::set_motion(cx, components::Motion::Frozen));
+    v.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert_eq!(height(vcx, "composer-typing"), Some(settled));
+}
+
+#[gpui::test]
+fn the_line_fades_out_when_typing_stops(cx: &mut TestAppContext) {
+    let (v, src, _, vcx) = setup_src(cx, &["u2"], &[]);
+    advance(
+        vcx,
+        themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1),
+    );
+    assert!(vcx.debug_bounds("typing-dots").is_some());
+    set_typers(&v, &src, &[], vcx);
+    assert!(
+        vcx.debug_bounds("composer-typing").is_none(),
+        "no status node"
+    );
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_some());
+    advance(
+        vcx,
+        themes::metrics::DURATION_FAST + std::time::Duration::from_millis(1),
+    );
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
+    assert!(vcx.debug_bounds("composer-typing").is_none());
+    assert!(vcx.debug_bounds("typing-dots").is_none());
+}
+
+#[gpui::test]
+fn typing_again_cancels_the_exit(cx: &mut TestAppContext) {
+    let (v, src, _, vcx) = setup_src(cx, &["u2"], &[]);
+    set_typers(&v, &src, &[], vcx);
+    advance(vcx, std::time::Duration::from_millis(40));
+    set_typers(&v, &src, &["u3"], vcx);
+    assert!(vcx.debug_bounds("composer-typing").is_some());
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
+    advance(vcx, themes::metrics::DURATION_FAST * 2);
+    assert!(
+        vcx.debug_bounds("composer-typing").is_some(),
+        "the old timer is gone"
+    );
+}
+
+#[gpui::test]
+fn reduced_motion_removes_the_line_at_once(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (v, src, _, vcx) = setup_src(cx, &["u2"], &[]);
+    assert!(vcx.debug_bounds("composer-typing").is_some());
+    set_typers(&v, &src, &[], vcx);
+    assert!(vcx.debug_bounds("composer-typing").is_none());
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
+    assert!(vcx.debug_bounds("typing-dots").is_none());
+}
+
+#[gpui::test]
+fn frozen_motion_removes_the_line_at_once(cx: &mut TestAppContext) {
+    cx.update(|cx| components::set_motion(cx, components::Motion::Frozen));
+    let (v, src, _, vcx) = setup_src(cx, &["u2"], &[]);
+    assert!(vcx.debug_bounds("composer-typing").is_some());
+    set_typers(&v, &src, &[], vcx);
+    assert!(vcx.debug_bounds("composer-typing").is_none());
+    assert!(vcx.debug_bounds("composer-typing-leaving").is_none());
+}
+
+#[gpui::test]
+fn a_repaint_of_the_composer_does_not_replay_the_fade(cx: &mut TestAppContext) {
+    let (v, src, _, vcx) = setup_src(cx, &[], &[]);
+    set_typers(&v, &src, &["u2"], vcx);
+    advance(
+        vcx,
+        themes::metrics::DURATION_BASE + std::time::Duration::from_millis(1),
+    );
+    let settled = height(vcx, "composer-typing").expect("drawn");
+    // Another typer joins, and the draft changes: both repaint the composer.
+    set_typers(&v, &src, &["u2", "u3"], vcx);
+    assert_eq!(height(vcx, "composer-typing"), Some(settled));
+    vcx.simulate_input("hi");
+    vcx.run_until_parked();
+    assert_eq!(height(vcx, "composer-typing"), Some(settled));
 }
