@@ -377,8 +377,16 @@ impl MediaFetcher for IconFetcher {
                 _ => ([60, 150, 90], [210, 245, 220]),
             };
             let wide = name.starts_with("edge-wide");
+            // `tall-*`: the same drawing on a 72x108 canvas, for a portrait photo.
+            let tall = name.starts_with("tall-");
             let w = if wide { 108 } else { 72 };
-            let img = RgbaImage::from_fn(w, 72, |x, y| {
+            let h = if tall { 108 } else { 72 };
+            let img = RgbaImage::from_fn(w, h, |x, y| {
+                let y = if tall {
+                    y.saturating_sub(18).min(71)
+                } else {
+                    y
+                };
                 let x = if wide {
                     x.saturating_sub(18).min(71)
                 } else {
@@ -965,6 +973,9 @@ impl Stage {
             || s.people.is_some()
             || s.custom_emoji_capability
             || s.draft.as_ref().is_some_and(|d| d.gif_picker.is_some())
+            || s.profile
+                .as_ref()
+                .is_some_and(|p| p.profile.image.is_some())
         {
             let dir = std::env::temp_dir().join(format!("parla-ui-testing-{}", std::process::id()));
             cx.set_global(ImageCache::new(Arc::new(IconFetcher), dir, 8 << 20));
