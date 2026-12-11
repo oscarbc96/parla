@@ -1002,7 +1002,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     fn cancel_ends_a_hanging_fetch_and_a_later_fetch_is_unaffected() {
         let manifest = Arc::new(
             client_plugin_host::manifest::parse(
-                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.1\"\n\
+                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.2\"\n\
                  [capabilities]\nnetwork = [\"api.example.test\"]\n",
                 client_plugin_host::manifest::ManifestSource::Package,
             )
@@ -1042,7 +1042,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     fn cancel_does_not_abort_a_write_and_bumps_the_epoch() {
         let manifest = Arc::new(
             client_plugin_host::manifest::parse(
-                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.1\"\n\
+                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.2\"\n\
                  [capabilities]\nnetwork = [\"api.example.test\"]\n",
                 client_plugin_host::manifest::ManifestSource::Package,
             )
