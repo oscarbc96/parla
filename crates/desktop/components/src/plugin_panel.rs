@@ -47,6 +47,8 @@ pub struct PluginPanel {
     ui: ViewUi,
     /// Set while the view is in a window of its own.
     window: Option<WindowChrome>,
+    /// The header's More menu starts open (scenarios and screenshots).
+    menu_open: bool,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -86,6 +88,7 @@ impl PluginPanel {
             tree: None,
             ui,
             window: None,
+            menu_open: false,
             focus: cx.focus_handle(),
             _subs: subs,
         }
@@ -138,6 +141,18 @@ impl PluginPanel {
             self.window = chrome;
             cx.notify();
         }
+    }
+
+    /// Draws the header's More menu open the first time it is shown, for
+    /// scenarios and screenshots; the user opens it with its button.
+    pub fn show_header_menu(&mut self, cx: &mut Context<Self>) {
+        self.menu_open = true;
+        cx.notify();
+    }
+
+    /// The chrome of the window the view is drawn in, if any.
+    pub fn window_chrome(&self) -> Option<&WindowChrome> {
+        self.window.as_ref()
     }
 
     /// Whether the view is drawn as a window's content.
@@ -215,6 +230,7 @@ impl Render for PluginPanel {
                     &l,
                     t!(l, "plugin-header-more").into_owned().into(),
                     &on_event,
+                    self.menu_open,
                 )
             })
             .unwrap_or_default();

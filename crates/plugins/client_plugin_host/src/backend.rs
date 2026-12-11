@@ -112,6 +112,14 @@ pub enum UiRequest {
         panel_id: String,
         tree: ViewTree,
     },
+    /// Answered with [`UiReply::View`]: the id of the new window's view.
+    /// `width` and `height` are the plugin's wish; the app clamps them.
+    OpenWindow {
+        title: String,
+        width: Option<u32>,
+        height: Option<u32>,
+        tree: ViewTree,
+    },
     Update {
         view: ViewId,
         tree: ViewTree,
@@ -401,6 +409,7 @@ struct MemoryState {
     ui_requests: Vec<UiRequest>,
     ui_replies: std::collections::VecDeque<Result<UiReply, ApiError>>,
     panels_opened: u32,
+    windows_opened: u32,
     denials: Vec<(String, String)>,
 }
 
@@ -651,6 +660,10 @@ impl HostBackend for MemoryBackend {
             None if matches!(request, UiRequest::OpenPanel { .. }) => {
                 state.panels_opened += 1;
                 Ok(UiReply::View(format!("panel-{}", state.panels_opened)))
+            }
+            None if matches!(request, UiRequest::OpenWindow { .. }) => {
+                state.windows_opened += 1;
+                Ok(UiReply::View(format!("window-{}", state.windows_opened)))
             }
             None => Ok(UiReply::Done),
         };

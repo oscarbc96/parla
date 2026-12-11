@@ -238,6 +238,8 @@
     "window-height": { "$value": "700px", "$description": "Default main window height." },
     "window-popout-height": { "$value": "700px", "$description": "Default popout window height." },
     "window-popout-width": { "$value": "900px", "$description": "Default popout window width." },
+    "window-plugin-width": { "$value": "1200px", "$description": "Default and widest width of a window a plugin opens." },
+    "window-plugin-height": { "$value": "800px", "$description": "Default and tallest height of a window a plugin opens." },
     "window-about-width": { "$value": "560px", "$description": "About window width." },
     "window-about-height": { "$value": "640px", "$description": "About window height." },
     "window-media-width": { "$value": "1200px", "$description": "Media viewer window width." },

@@ -262,6 +262,7 @@ fn more(
     l: &Arc<i18n::Localizer>,
     on_event: &OnViewEvent,
     label: SharedString,
+    open: bool,
 ) -> Popover {
     let l = l.clone();
     let colors = *theme.colors();
@@ -269,6 +270,7 @@ fn more(
     let theme = theme.clone();
     let on_event = on_event.clone();
     Popover::new("ph-more-popover")
+        .default_open(open)
         .placement(Placement::Bottom)
         .align(gpui_base::Align::End)
         .offset(metrics::SPACE_2)
@@ -307,6 +309,7 @@ pub fn actions(
     l: &Arc<i18n::Localizer>,
     more_label: SharedString,
     on_event: &OnViewEvent,
+    menu_open: bool,
 ) -> Vec<AnyElement> {
     let mut out: Vec<AnyElement> = spec
         .actions
@@ -314,7 +317,7 @@ pub fn actions(
         .map(|a| action(a, theme, l, on_event).into_any_element())
         .collect();
     if !spec.menu.is_empty() {
-        out.push(more(spec, theme, l, on_event, more_label).into_any_element());
+        out.push(more(spec, theme, l, on_event, more_label, menu_open).into_any_element());
     }
     out
 }

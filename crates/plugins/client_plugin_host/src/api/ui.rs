@@ -30,9 +30,11 @@ use super::parla::client_plugin::types::{
 use super::parla::client_plugin::ui;
 use crate::backend::{ApiError, ToastKind, UiReply, UiRequest};
 use crate::caps::{self, CallContext, Denied, HostCall, Origin};
-use crate::linker::{Handling, PluginState};
+use crate::linker::{Handling, MAX_WINDOWS, PluginState};
 use crate::view;
 
+/// Longest window title.
+pub const MAX_WINDOW_TITLE_BYTES: usize = 100;
 /// Longest toast text.
 pub const MAX_TOAST_BYTES: usize = 200;
 /// Longest text `copy` takes.
@@ -139,10 +141,34 @@ impl ui::Host for PluginState {
 
     async fn open_window(
         &mut self,
-        _spec: ui::WindowSpec,
-        _tree: ui::ViewTree,
+        spec: ui::WindowSpec,
+        tree: ui::ViewTree,
     ) -> Result<ViewId, Error> {
-        Err(Error::Unsupported)
+        self.check_ui(&HostCall::Window)?;
+        if spec.title.len() > MAX_WINDOW_TITLE_BYTES {
+            return Err(ApiError::Limit("window title".to_owned()).into());
+        }
+        if self.windows_open() >= MAX_WINDOWS {
+            return Err(
+                ApiError::Limit(format!("windows: at most {MAX_WINDOWS} per plugin")).into(),
+            );
+        }
+        let tree = self.check_tree(tree)?;
+        match self
+            .forward(UiRequest::OpenWindow {
+                title: spec.title,
+                width: spec.width,
+                height: spec.height,
+                tree,
+            })
+            .await?
+        {
+            UiReply::View(view) => {
+                self.own_window(&view);
+                Ok(view)
+            }
+            UiReply::Done => Err(ApiError::Failed("the window has no view".to_owned()).into()),
+        }
     }
 
     async fn update(&mut self, view: ViewId, tree: ui::ViewTree) -> Result<(), Error> {

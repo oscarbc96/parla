@@ -498,6 +498,12 @@ pub const LAYOUT_WINDOW_POPOUT_HEIGHT: Pixels = px(700.0);
 /// Token `layout.window-popout-width`.
 pub const LAYOUT_WINDOW_POPOUT_WIDTH: Pixels = px(900.0);
 
+/// Token `layout.window-plugin-width`.
+pub const LAYOUT_WINDOW_PLUGIN_WIDTH: Pixels = px(1200.0);
+
+/// Token `layout.window-plugin-height`.
+pub const LAYOUT_WINDOW_PLUGIN_HEIGHT: Pixels = px(800.0);
+
 /// Token `layout.window-about-width`.
 pub const LAYOUT_WINDOW_ABOUT_WIDTH: Pixels = px(560.0);
 

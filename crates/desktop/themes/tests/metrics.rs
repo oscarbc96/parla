@@ -291,6 +291,8 @@ fn layout_matches_tokens() {
             ("window-height", LAYOUT_WINDOW_HEIGHT),
             ("window-popout-height", LAYOUT_WINDOW_POPOUT_HEIGHT),
             ("window-popout-width", LAYOUT_WINDOW_POPOUT_WIDTH),
+            ("window-plugin-width", LAYOUT_WINDOW_PLUGIN_WIDTH),
+            ("window-plugin-height", LAYOUT_WINDOW_PLUGIN_HEIGHT),
             ("window-about-width", LAYOUT_WINDOW_ABOUT_WIDTH),
             ("window-about-height", LAYOUT_WINDOW_ABOUT_HEIGHT),
             ("window-media-width", LAYOUT_WINDOW_MEDIA_WIDTH),

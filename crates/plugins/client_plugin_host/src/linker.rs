@@ -76,6 +76,8 @@ pub fn forbidden_import(engine: &Engine, component: &Component) -> Option<String
 /// Views one instance may own at a time; past it the oldest is forgotten
 /// (the plugin can then no longer update it).
 pub const MAX_OWNED_VIEWS: usize = 256;
+/// Most windows one plugin has open at once.
+pub const MAX_WINDOWS: usize = 2;
 
 /// What an instance is handling right now. The guest call entry points set
 /// it; `ui.copy`, `ui.open-url` and `ui.toast` read it.
@@ -105,6 +107,9 @@ pub struct PluginState {
     /// The views this instance owns, oldest first: the ones the host handed
     /// to `render` or sent an event for, and the panels it opened.
     views: VecDeque<String>,
+    /// The views of the windows this instance opened (at most
+    /// [`MAX_WINDOWS`]); a window leaves the list when its view is gone.
+    windows: Vec<String>,
 }
 
 impl PluginState {
@@ -138,6 +143,7 @@ impl PluginState {
             handling: Handling::default(),
             clock: crate::clock::CallClock::default(),
             views: VecDeque::new(),
+            windows: Vec::new(),
         }
     }
 
@@ -208,6 +214,20 @@ impl PluginState {
     /// The view is gone (closed, or its link left the screen for good).
     pub fn forget_view(&mut self, view: &str) {
         self.views.retain(|v| v != view);
+        self.windows.retain(|v| v != view);
+    }
+
+    /// How many windows the instance has open.
+    pub fn windows_open(&self) -> usize {
+        self.windows.len()
+    }
+
+    /// Records `view` as one of the instance's windows (and owns it).
+    pub fn own_window(&mut self, view: &str) {
+        self.own_view(view);
+        if !self.windows.iter().any(|v| v == view) {
+            self.windows.push(view.to_owned());
+        }
     }
 
     pub fn owns_view(&self, view: &str) -> bool {
