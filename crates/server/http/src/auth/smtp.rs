@@ -520,6 +520,8 @@ impl Conn {
     }
 }
 
+// rustls 0.23.48 deprecates the ring provider (no post-quantum groups); the server stays on ring.
+#[allow(deprecated)]
 async fn tls(
     host: &str,
     io: impl Io + 'static,
