@@ -4055,7 +4055,6 @@ impl RootView {
         } else {
             match self.ready.as_ref().and_then(|r| r.right.as_ref()) {
                 None | Some(RightPanel::Search(_)) => m::SPACE_0,
-                Some(RightPanel::People(_)) => m::LAYOUT_PEOPLE_PANEL,
                 Some(_) => m::LAYOUT_DETAIL_PANEL,
             }
         };
