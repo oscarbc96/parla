@@ -23,6 +23,8 @@ use crate::icon::{Icon, IconName};
 use crate::plugin_view::{OnViewEvent, icon_named};
 use crate::popover::Popover;
 
+type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// The subtitle's text, its spans joined (the header draws it as one line).
 pub fn subtitle_text(spec: &HeaderSpec) -> String {
     spec.subtitle.iter().map(|s| s.text.as_str()).collect()
@@ -161,7 +163,7 @@ fn menu_item(
     theme: &Theme,
     l: &i18n::Localizer,
     on_event: &OnViewEvent,
-    on_select: Rc<dyn Fn(&mut Window, &mut App)>,
+    on_select: Callback,
 ) -> AnyElement {
     let colors = *theme.colors();
     let tokens = parla_tokens(theme);
@@ -280,7 +282,7 @@ fn more(
         .content(move |state, window, cx| {
             let view = window.current_view();
             let popover = cx.entity();
-            let close: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |window, cx| {
+            let close: Callback = Rc::new(move |window, cx| {
                 popover.update(cx, |state, cx| state.dismiss(window, cx));
                 cx.notify(view);
             });

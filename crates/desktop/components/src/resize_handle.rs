@@ -13,6 +13,8 @@ use themes::{ActiveTheme as _, metrics};
 
 use crate::controls;
 
+type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// Moves the divider by this much to the right (negative: to the left).
 type OnDelta = Rc<dyn Fn(gpui::Pixels, &mut Window, &mut App)>;
 
@@ -32,7 +34,7 @@ pub struct ResizeHandle {
     id: SharedString,
     label: SharedString,
     on_drag: OnDelta,
-    on_reset: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    on_reset: Option<Callback>,
 }
 
 impl ResizeHandle {
