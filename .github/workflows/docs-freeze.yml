@@ -1,0 +1,116 @@
+# Freezes the docs of a new release line, so nobody has to remember to. When a
+# push to main changes the release manifest (a Release PR merged) or the
+# protocol version, scripts/docs-freeze.ts compares them with the commit before
+# the push and plans one freeze per line that started: a component whose version
+# became a plain X.Y.0 (patch releases and pre-releases freeze nothing), or a
+# PROTOCOL_VERSION bump. Each freeze becomes a pull request, made as the CI
+# GitHub App through the API (the commit is signed by GitHub) with the snapshot
+# under site/content/versions/ and the versions.json entry; it is never merged
+# here. The snapshot is the docs at the pushed commit, the one release-please
+# tags. A line already listed is skipped, and an open freeze branch makes the
+# run skip that line, so a rerun is harmless.
+#
+# Run by hand (workflow_dispatch: section, id and ref, plus refresh to replace a
+# snapshot that exists) to redo or refresh a line, for example after a patch
+# release changed its docs. Not triggered by tags: the CI app key lives in the
+# ci-app environment, which admits only main. See CONTRIBUTING.md "Docs freeze".
+name: Docs freeze
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .release-please-manifest.json
+      - crates/core/protocol/src/lib.rs
+  workflow_dispatch:
+    inputs:
+      section:
+        description: "Docs section: desktop, mobile, plugins, server or protocol"
+        type: string
+      id:
+        description: "Line: X.Y, or the wire version for protocol"
+        type: string
+      ref:
+        description: "Git ref whose docs are snapshotted"
+        type: string
+      refresh:
+        description: "Replace the snapshot when the line is already frozen"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: docs-freeze
+  cancel-in-progress: false
+
+jobs:
+  freeze:
+    name: freeze
+    if: github.repository == 'oscarbc96/parla'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The app key is a secret of this environment, which admits only main.
+    environment: ci-app
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: bun
+          cache: false
+      # No secret here: the plan is computed from the checked-out history alone.
+      - name: Plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          SECTION: ${{ inputs.section }}
+          LINE: ${{ inputs.id }}
+          REF: ${{ inputs.ref }}
+          REFRESH: ${{ inputs.refresh }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            set -- --section "$SECTION" --id "$LINE" --ref "$REF"
+            [ "$REFRESH" = true ] && set -- "$@" --refresh
+            bun scripts/docs-freeze.ts plan "$@" --out "$RUNNER_TEMP/freeze-plan.json"
+          else
+            bun scripts/docs-freeze.ts plan --before "$BEFORE" --after "$AFTER" --out "$RUNNER_TEMP/freeze-plan.json"
+          fi
+      - name: Summary
+        id: plan
+        run: |
+          echo "count=$(jq length "$RUNNER_TEMP/freeze-plan.json")" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Docs freezes'
+            echo
+            jq -r 'if length == 0 then "None: no release line started." else .[] | "- `\(.section)` `\(.id)` from `\(.ref)`" end' "$RUNNER_TEMP/freeze-plan.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Mint the CI app token
+        id: app
+        if: steps.plan.outputs.count != '0'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # app-id is deprecated in v3.4.0 for client-id; only PARLA_CI_APP_ID exists as a variable.
+          app-id: ${{ vars.PARLA_CI_APP_ID }}
+          private-key: ${{ secrets.PARLA_CI_APP_PRIVATE_KEY }}
+          # This repository only, not every repository the app is installed on.
+          repositories: parla
+          # The freeze branch and its commit.
+          permission-contents: write
+          # The freeze pull request.
+          permission-pull-requests: write
+      - name: Open the freeze pull requests
+        if: steps.plan.outputs.count != '0'
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.sha }}
+        run: bun scripts/docs-freeze.ts apply --plan "$RUNNER_TEMP/freeze-plan.json" --repo "$REPO" --base "$BASE"

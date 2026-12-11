@@ -1098,7 +1098,7 @@ describe("app token scoping", () => {
   const parse = (f: string) => Bun.YAML.parse(text(f)) as any;
   const steps = (w: any) => Object.entries<any>(w.jobs).flatMap(([job, j]) => (j.steps ?? []).map((st: any) => ({ job, st })));
   const MINT = "actions/create-github-app-token@";
-  const APP_FILES = ["release.yml", "stamps.yml", "beta.yml"];
+  const APP_FILES = ["release.yml", "stamps.yml", "beta.yml", "docs-freeze.yml"];
   const TAGS: Record<string, string> = {
     "release-build.yml": "desktop-v*",
     "release-client-plugin.yml": "client-plugin-*-v*",
@@ -1109,7 +1109,7 @@ describe("app token scoping", () => {
   };
   const glob = (g: string) => new RegExp("^" + g.replace(/[.+]/g, "\\$&").replace(/\*/g, "[^/]*") + "$");
 
-  test("only release.yml, stamps.yml and beta.yml hold the app key or mint a token; none inherit secrets", () => {
+  test("only release.yml, stamps.yml, beta.yml and docs-freeze.yml hold the app key or mint a token; none inherit secrets", () => {
     for (const f of files) {
       const t = text(f);
       if (APP_FILES.includes(f)) continue;
@@ -1120,7 +1120,7 @@ describe("app token scoping", () => {
     for (const f of files) expect(text(f), f).not.toMatch(/secrets:\s*inherit/);
   });
 
-  test("every minted token names its permissions; only release.yml may write pull requests (beta.yml reads them)", () => {
+  test("every minted token names its permissions; only release.yml and docs-freeze.yml may write pull requests (beta.yml reads them)", () => {
     let minted = 0;
     for (const f of APP_FILES) {
       for (const { job, st } of steps(parse(f))) {
@@ -1128,14 +1128,14 @@ describe("app token scoping", () => {
         minted++;
         const perms = Object.keys(st.with).filter((k) => k.startsWith("permission-"));
         expect(perms.length, `${f} ${job}`).toBeGreaterThan(0);
-        if (f !== "release.yml") {
+        if (f !== "release.yml" && f !== "docs-freeze.yml") {
           if (f === "beta.yml") expect(st.with["permission-pull-requests"], `${f} ${job}`).toBe("read");
           else expect(perms, `${f} ${job}`).not.toContain("permission-pull-requests");
         }
         expect(st.with["permission-contents"], `${f} ${job}`).toBe("write");
       }
     }
-    expect(minted).toBe(3);
+    expect(minted).toBe(4);
   });
 
   test("every minted token is limited to this repository", () => {
