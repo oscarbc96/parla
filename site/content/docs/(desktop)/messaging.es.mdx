@@ -290,13 +290,15 @@ envía como una mención real. Un nombre que solo escribes, como `@ana` sin
 elegirlo, se envía como texto normal. Las menciones se dibujan como etiquetas
 con fondo, te nombren o no.
 
-La fila sobre el compositor da formato a la selección, o inserta un par vacío
-cuando no hay selección. Pulsa el mismo atajo otra vez para quitar las marcas.
+La fila sobre el compositor da formato a la selección. Sin selección, activa el
+estilo para lo que escribas a continuación. Pulsa el mismo atajo otra vez para
+desactivarlo.
 
 | Atajo             | Formato           | Escribe                       |
 | ----------------- | ----------------- | ----------------------------- |
 | `cmd-b`           | Negrita           | `*texto*`                     |
 | `cmd-i`           | Cursiva           | `_texto_`                     |
+| `cmd-u`           | Subrayado         | sin marcas                    |
 | `cmd-shift-x`     | Tachado           | `~texto~`                     |
 | `cmd-e`           | Código            | `` `texto` ``                 |
 | `cmd-alt-shift-c` | Bloque de código  | tres acentos graves           |
@@ -318,6 +320,35 @@ botón de la barra se resalta mientras el cursor está en un enlace. Tab pasa de
 cuadro del mensaje a los botones de la tarjeta. En la aplicación de escritorio,
 si pegas una dirección web sobre un texto seleccionado, ese texto se enlaza al
 instante y deshacer lo restaura; la aplicación del navegador aún no lo hace.
+
+### Formato en vivo
+
+El compositor muestra el formato mientras escribes y oculta las marcas, igual que
+los emoji se convierten en imágenes. Escribe la marca de cierre y el texto entre
+ambas queda con estilo:
+
+- `*texto*` es negrita, `_texto_` cursiva y `~texto~` tachado.
+- `` `texto` `` es código en línea.
+- `> ` al principio de una línea inicia una cita. Una línea nueva sigue en la cita; una línea
+  nueva en una línea citada vacía, o Retroceso al principio de una línea citada,
+  la termina.
+- Tres comillas invertidas y Intro inician un bloque de código.
+
+Los botones de la barra y los atajos de arriba activan o desactivan los mismos
+estilos sobre la selección, o sobre lo que escribas a continuación, sin escribir
+ninguna marca.
+
+Deshacer justo después de una conversión devuelve las marcas, así que puedes
+escribir un `*` o un `_` literal. Nada se convierte dentro del código en línea
+ni de un bloque de código. Al pegar, el texto se queda tal cual, sin conversión,
+y al copiar texto con estilo se copia su marcado.
+
+El subrayado se ve en el compositor, pero el proveedor actual no tiene marcado de
+subrayado, así que el texto se envía como texto sin formato.
+
+Una mención se dibuja como una píldora resaltada y actúa como un solo bloque:
+Retroceso o Supr la borran entera, el cursor y las flechas la saltan, y la
+selección se ajusta a sus bordes.
 
 El botón de la cara sonriente abre el selector de emoji. Tiene búsqueda difusa,
 una cuadrícula navegable con el teclado y una fila **Recientes**. Las pestañas de

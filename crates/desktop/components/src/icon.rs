@@ -141,6 +141,7 @@ icons! {
     Threads => "threads",
     Trash => "trash",
     Type => "type",
+    Underline => "underline",
     Upload => "upload",
     User => "user",
     Users => "users",

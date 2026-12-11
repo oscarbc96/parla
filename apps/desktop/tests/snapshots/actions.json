@@ -832,6 +832,29 @@
     }
   },
   {
+    "action": "composer::Underline",
+    "defaults": {
+      "linux": [
+        {
+          "context": "Composer",
+          "keys": "ctrl-u"
+        }
+      ],
+      "macos": [
+        {
+          "context": "Composer",
+          "keys": "cmd-u"
+        }
+      ],
+      "windows": [
+        {
+          "context": "Composer",
+          "keys": "ctrl-u"
+        }
+      ]
+    }
+  },
+  {
     "action": "mcp::ApproveWrite",
     "defaults": {
       "linux": [],

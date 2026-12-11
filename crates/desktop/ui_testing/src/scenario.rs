@@ -38,6 +38,11 @@ pub struct Draft {
     pub editing: bool,
     /// Bytes of `text` selected, with the composer focused.
     pub select: Option<std::ops::Range<usize>>,
+    /// `text` is marker text (`*bold*`, `> quote`): load it as live styles, markers hidden.
+    pub markup: bool,
+    /// With `markup`: bytes of the styled (marker-free) text to underline, which markup
+    /// cannot express.
+    pub underline: Option<std::ops::Range<usize>>,
     /// Text an input method is still composing after `text` (underlined), composer focused.
     pub composing: Option<String>,
     /// The text arrives as typing, so `@`, `#` and `:` pickers open on it.
@@ -4499,6 +4504,30 @@ fn composer_custom_emoji() -> Scenario {
     s
 }
 
+/// A composer holding live-styled text: bold, italic, underline, strike, inline code, a
+/// quote, a code block and a mention pill, none of the markers visible.
+fn composer_live_formatting() -> Scenario {
+    let text = "*bold* _italic_ underline ~strike~ `code` @Aiko Tanaka\n> a quote\n```\nlet shipped = true;\n```";
+    let at_mention = text.find("@Aiko Tanaka").unwrap();
+    composer(
+        "composer_live_formatting",
+        Some(Draft {
+            text: text.into(),
+            spans: vec![domain::ComposedSpan {
+                range: at_mention..at_mention + "@Aiko Tanaka".len(),
+                inline: Inline::User {
+                    id: uid("u2"),
+                    label: Some(Arc::from("Aiko Tanaka")),
+                },
+            }],
+            markup: true,
+            // In "bold italic underline strike code": the word "underline".
+            underline: Some(12..21),
+            ..Default::default()
+        }),
+    )
+}
+
 /// The composer's emoji button picker on the Custom tab, over many custom emoji.
 fn emoji_picker_custom() -> Scenario {
     let mut s = composer(
@@ -5672,6 +5701,7 @@ pub fn all() -> Vec<Scenario> {
             }),
         ),
         composer_custom_emoji(),
+        composer_live_formatting(),
         composer_presend_check(),
         composer_open_in_editor(),
         composer_send_later("composer_send_later_menu", SendLaterStage::Menu, true),

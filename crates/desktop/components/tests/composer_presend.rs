@@ -287,3 +287,17 @@ fn typing_over_the_strip_drops_the_pending_result_for_good(cx: &mut TestAppConte
     assert!(vcx.debug_bounds("composer-presend").is_none());
     assert_eq!(text(&v, vcx), DRAFT);
 }
+
+#[gpui::test]
+fn fix_gives_the_replacement_the_styles_of_the_replaced_text(cx: &mut TestAppContext) {
+    let (v, _events, _, vcx) = setup(cx, Some(vec![finding(3..9, Some("[x]"))]));
+    vcx.simulate_input("*my secret* ok");
+    // The caret sits after plain text, so its pending set is empty.
+    vcx.dispatch_action(Send);
+    click(vcx, "composer-presend-fix");
+    assert_eq!(text(&v, vcx), "my [x] ok");
+    assert_eq!(
+        &*v.read_with(vcx, |c, cx| c.composed(cx)).text,
+        "*my [x]* ok"
+    );
+}

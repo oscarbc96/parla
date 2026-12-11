@@ -284,14 +284,15 @@ com una menció real. Un nom que només escrius, com `@ana` sense triar-lo, s'en
 com a text normal. Les mencions es dibuixen com a etiquetes amb fons, et nomen o
 no.
 
-La fila sobre el compositor dona format a la selecció, o insereix un parell buit
-quan no hi ha selecció. Prem la mateixa drecera una altra vegada per treure les
-marques.
+La fila sobre el compositor dona format a la selecció. Sense selecció, activa
+l'estil per al que escriguis a continuació. Prem la mateixa drecera una altra
+vegada per desactivar-lo.
 
 | Drecera           | Format          | Escriu                     |
 | ----------------- | --------------- | -------------------------- |
 | `cmd-b`           | Negreta         | `*text*`                   |
 | `cmd-i`           | Cursiva         | `_text_`                   |
+| `cmd-u`           | Subratllat      | sense marques              |
 | `cmd-shift-x`     | Ratllat         | `~text~`                   |
 | `cmd-e`           | Codi            | `` `text` ``               |
 | `cmd-alt-shift-c` | Bloc de codi    | tres accents greus         |
@@ -313,6 +314,35 @@ enllaç. Tab passa del
 quadre del missatge als botons de la targeta. A l'aplicació d'escriptori, si
 enganxes una adreça web sobre un text seleccionat, aquest text s'enllaça a
 l'instant i desfer-ho el restaura; l'aplicació del navegador encara no ho fa.
+
+### Format en viu
+
+El compositor mostra el format mentre escrius i amaga les marques, igual que els
+emoji es converteixen en imatges. Escriu la marca de tancament i el text entre
+totes dues queda amb estil:
+
+- `*text*` és negreta, `_text_` cursiva i `~text~` ratllat.
+- `` `text` `` és codi en línia.
+- `> ` al començament d'una línia inicia una cita. Una línia nova continua a la cita; una
+  línia nova en una línia citada buida, o Retrocés al començament d'una línia
+  citada, l'acaba.
+- Tres accents greus i Retorn inicien un bloc de codi.
+
+Els botons de la barra i les dreceres de dalt activen o desactiven els mateixos
+estils sobre la selecció, o sobre el que escriguis a continuació, sense escriure
+cap marca.
+
+Desfer just després d'una conversió retorna les marques, de manera que pots
+escriure un `*` o un `_` literal. Res es converteix dins del codi en línia ni
+d'un bloc de codi. En enganxar, el text es queda tal qual, sense conversió, i en
+copiar text amb estil es copia el seu marcatge.
+
+El subratllat es veu al compositor, però el proveïdor actual no té marcatge de
+subratllat, així que el text s'envia com a text sense format.
+
+Una menció es dibuixa com una píndola ressaltada i actua com un sol bloc:
+Retrocés o Supr l'esborren sencera, el cursor i les fletxes la salten, i la
+selecció s'ajusta a les seves vores.
 
 El botó de la cara somrient obre el selector d'emoji. Té cerca difusa, una graella
 navegable amb el teclat i una fila **Recents**. Les pestanyes d'icones mostren una

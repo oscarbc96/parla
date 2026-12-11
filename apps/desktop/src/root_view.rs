@@ -4482,6 +4482,7 @@ impl RootView {
         // Composer formatting keys: only meaningful in the composer.
         "composer::Bold",
         "composer::Italic",
+        "composer::Underline",
         "composer::Strike",
         "composer::Code",
         "composer::CodeBlock",

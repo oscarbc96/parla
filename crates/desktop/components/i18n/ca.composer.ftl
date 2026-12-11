@@ -93,6 +93,7 @@ composer-staged-hint-failed =
     }
 format-bold = Negreta
 format-italic = Cursiva
+format-underline = Subratllat
 format-strike = Ratllat
 format-code = Codi
 format-code-block = Bloc de codi
