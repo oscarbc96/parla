@@ -1,5 +1,5 @@
 .agents/skills/design-system/SKILL.md
 .agents/skills/web-client-recon/SKILL.md
-site/content/docs/calls.ca.mdx
-site/content/docs/calls.es.mdx
-site/content/docs/calls.mdx
+site/content/docs/(desktop)/calls.ca.mdx
+site/content/docs/(desktop)/calls.es.mdx
+site/content/docs/(desktop)/calls.mdx

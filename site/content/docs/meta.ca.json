@@ -1,26 +1,4 @@
 {
   "title": "Documentació",
-  "pages": [
-    "index",
-    "install",
-    "sign-in",
-    "messaging",
-    "calls",
-    "files",
-    "gifs",
-    "github-previews",
-    "ai",
-    "notifications",
-    "offline",
-    "settings",
-    "keymap",
-    "updates",
-    "uninstall",
-    "troubleshooting",
-    "privacy",
-    "terms",
-    "server",
-    "web",
-    "protocol"
-  ]
+  "pages": ["(desktop)", "server", "protocol"]
 }

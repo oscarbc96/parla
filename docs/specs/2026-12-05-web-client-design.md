@@ -173,7 +173,7 @@ Proposed: independent release-please component `web` (`apps/web`, tags `web-vX.Y
 - `mise run web:smoke` (Playwright via bun, outside default gates).
 - `mise run web:check` in CI.
 - Perf budgets in `apps/web/tests/perf_budget.toml`: size, start paint/content, idle (0 frames, 0 timers), memory, frame scroll/type.
-- i18n en/es/ca; docs `site/content/docs/web.mdx`, `server/web-client.mdx`, protocol pages, `docs/providers/native/protocol.md`.
+- i18n en/es/ca; docs `site/content/docs/(desktop)/web.mdx`, `server/web-client.mdx`, protocol pages, `docs/providers/native/protocol.md`.
 
 ## 12. Phased PR plan
 

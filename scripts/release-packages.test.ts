@@ -772,7 +772,7 @@ describe("release workflow", () => {
     expect(notes).toMatch(/Linux and Windows packages are not code-signed/);
     expect(notes).toMatch(/\.minisig/);
     for (const page of ["install.mdx", "install.es.mdx", "install.ca.mdx"]) {
-      const text = read(`site/content/docs/${page}`);
+      const text = read(`site/content/docs/(desktop)/${page}`);
       expect(text, page).toContain("Parla-");
       // Every asset name the release uploads, both architectures.
       for (const arch of ["x86_64", "arm64"]) {
