@@ -65,6 +65,14 @@ Build with `cargo build --release --target wasm32-wasip2`; the `.wasm` in
   assert_eq!(fake.toasts()[0].0, "Hello from a plugin");
   ```
 
+  `http::fetch_all(&[Request])` runs up to 8 requests together (the host
+  runs 4 at a time and answers in request order, one failure not failing the
+  others); the fake sends each one through the same scripted `on_http`
+  handler as `fetch` and `fake.http_batches()` lists the URLs of each batch,
+  so a test can assert what ran together. `ui::progress(view, step)` shows a
+  step beside the host's spinner (the host clears it when your call returns);
+  `fake.progress()` lists the `(view, step)` calls in order.
+
   Calls without their grant return `denied`; reads are stubbed per method
   (`fake.on_history(..)`); `fake.inject("http.fetch", Error::Offline)`
   makes a call fail. The limits it does not enforce are listed at the top

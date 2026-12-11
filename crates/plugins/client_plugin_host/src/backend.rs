@@ -134,6 +134,13 @@ pub enum UiRequest {
     Close {
         view: ViewId,
     },
+    /// The view's progress step: plain text of at most 120 bytes, never
+    /// blank; `None` clears it. The host also sends `None` when the guest
+    /// call that set it returns.
+    Progress {
+        view: ViewId,
+        step: Option<String>,
+    },
     /// `seconds` is at least 5.
     RefreshAfter {
         view: ViewId,
@@ -411,6 +418,10 @@ struct MemoryState {
     panels_opened: u32,
     windows_opened: u32,
     denials: Vec<(String, String)>,
+    /// Polls each HTTP request stays pending, so tests can overlap them.
+    http_yields: u32,
+    http_in_flight: usize,
+    http_peak: usize,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -435,6 +446,17 @@ impl MemoryBackend {
             headers,
             body,
         }));
+    }
+
+    /// Every HTTP request from now on stays pending for `polls` polls before
+    /// it is answered, so concurrent requests overlap.
+    pub fn script_http_yields(&self, polls: u32) {
+        self.lock().http_yields = polls;
+    }
+
+    /// The most HTTP requests that were pending at once.
+    pub fn http_peak_in_flight(&self) -> usize {
+        self.lock().http_peak
     }
 
     /// Queues one HTTP error.
@@ -549,7 +571,17 @@ impl HostBackend for MemoryBackend {
             headers: Vec::new(),
             body: Vec::new(),
         }));
-        Box::pin(async move { answer })
+        state.http_in_flight += 1;
+        state.http_peak = state.http_peak.max(state.http_in_flight);
+        let polls = state.http_yields;
+        drop(state);
+        Box::pin(async move {
+            for _ in 0..polls {
+                YieldNow(false).await;
+            }
+            self.lock().http_in_flight -= 1;
+            answer
+        })
     }
 
     fn secret_get(
@@ -669,5 +701,26 @@ impl HostBackend for MemoryBackend {
         };
         state.ui_requests.push(request);
         Box::pin(async move { answer })
+    }
+}
+
+/// Returns `Pending` once (and wakes itself), then `Ready`.
+#[cfg(any(test, feature = "test-support"))]
+struct YieldNow(bool);
+
+#[cfg(any(test, feature = "test-support"))]
+impl Future for YieldNow {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
     }
 }

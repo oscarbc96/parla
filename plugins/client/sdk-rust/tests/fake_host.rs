@@ -581,3 +581,91 @@ fn clicks_only_actions_need_a_user_action() {
     denied(ui::open_url("https://example.com"));
     denied(ui::open_conversation("w", "c", None));
 }
+
+#[test]
+fn progress_is_recorded_in_order_and_checked() {
+    let fake = FakeHost::with_grants(Grants::none().panel());
+    not_found(ui::progress("nope", Some("x")));
+    let v = ui::open_panel("main", &column().build()).unwrap();
+    ui::progress(&v, Some("Loading")).unwrap();
+    ui::progress(&v, Some("   ")).unwrap();
+    ui::progress(&v, Some(&"x".repeat(120))).unwrap();
+    invalid(ui::progress(&v, Some(&"x".repeat(121))));
+    ui::progress(&v, None).unwrap();
+    assert_eq!(
+        fake.progress(),
+        vec![
+            (v.clone(), Some("Loading".to_string())),
+            (v.clone(), None),
+            (v.clone(), Some("x".repeat(120))),
+            (v, None),
+        ]
+    );
+}
+
+fn batch_host() -> FakeHost {
+    let fake = FakeHost::with_grants(Grants::none().network("api.example.com"));
+    fake.on_http(|req| {
+        if req.url.ends_with("/boom") {
+            return Err(Error::Offline);
+        }
+        Ok(http::Response {
+            status: 200,
+            headers: vec![],
+            body: req.url.clone().into_bytes(),
+        })
+    });
+    fake
+}
+
+#[test]
+fn fetch_all_answers_in_order_and_one_failure_stays_its_own() {
+    let fake = batch_host();
+    let reqs = [
+        get("https://api.example.com/a", &[]),
+        get("https://api.example.com/boom", &[]),
+        get("https://other.example.com/c", &[]),
+        get("http://api.example.com/d", &[]),
+        get("https://api.example.com/e", &[]),
+    ];
+    let out = http::fetch_all(&reqs).unwrap();
+    assert_eq!(out.len(), 5);
+    assert_eq!(out[0].as_ref().unwrap().body, b"https://api.example.com/a");
+    is(out[1].clone(), |e| matches!(e, Error::Offline));
+    denied(out[2].clone());
+    invalid(out[3].clone());
+    assert_eq!(out[4].as_ref().unwrap().body, b"https://api.example.com/e");
+    assert_eq!(
+        fake.http_batches(),
+        vec![vec![
+            "https://api.example.com/a".to_string(),
+            "https://api.example.com/boom".to_string(),
+            "https://other.example.com/c".to_string(),
+            "http://api.example.com/d".to_string(),
+            "https://api.example.com/e".to_string(),
+        ]]
+    );
+}
+
+#[test]
+fn fetch_all_takes_at_most_eight_and_counts_the_rate_limit() {
+    let fake = batch_host();
+    let nine: Vec<_> = (0..9)
+        .map(|i| get(&format!("https://api.example.com/{i}"), &[]))
+        .collect();
+    invalid(http::fetch_all(&nine));
+    assert!(
+        fake.http_batches().is_empty(),
+        "a refused batch ran nothing"
+    );
+    assert!(fake.http_requests().is_empty());
+    let eight = &nine[..8];
+    for _ in 0..15 {
+        let out = http::fetch_all(eight).unwrap();
+        assert!(out.iter().all(Result::is_ok));
+    }
+    // The minute's 120 are used: each entry now fails with `limit`.
+    let out = http::fetch_all(&nine[..2]).unwrap();
+    limit(out[0].clone());
+    limit(out[1].clone());
+}

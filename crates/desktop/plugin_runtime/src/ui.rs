@@ -651,6 +651,10 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
                 .update(cx, |ui, cx| ui.patch_tree(&view, &node, tree, cx));
             Ok(UiReply::Done)
         }
+        UiRequest::Progress { .. } => {
+            // Drawn in the view's chrome by a later step; accepted for now.
+            Ok(UiReply::Done)
+        }
         UiRequest::Close { view } => {
             handle.0.update(cx, |ui, cx| ui.close(&view, cx));
             Ok(UiReply::Done)

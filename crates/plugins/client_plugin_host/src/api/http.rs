@@ -4,7 +4,8 @@
 //! grant's host, URL and header sizes, no host-set headers, a 1 MB request
 //! body, a clamped timeout, at most 4 in flight and 120 a minute per
 //! instance, redirects only to granted hosts (at most 5), credentials not
-//! carried to another host, no `Set-Cookie`.
+//! carried to another host, no `Set-Cookie`. `fetch-all` runs at most 8 of
+//! them, 4 at a time and in order.
 
 use std::sync::Arc;
 
@@ -31,6 +32,8 @@ pub const MAX_REQUEST_BODY: usize = 1 << 20;
 pub const MAX_TIMEOUT_MS: u32 = 30_000;
 /// Largest response body, whatever the memory cap.
 pub const MAX_RESPONSE_BODY: usize = 4 << 20;
+/// Most requests one `fetch-all` takes.
+pub const MAX_BATCH: usize = 8;
 /// Redirects the host follows.
 pub const MAX_REDIRECTS: usize = 5;
 
@@ -41,6 +44,17 @@ pub(crate) struct FetchContext {
     pub backend: Arc<dyn HostBackend>,
     /// `min(4 MB, a quarter of the guest's memory cap)`.
     pub max_body: usize,
+}
+
+impl FetchContext {
+    fn share(&self) -> FetchContext {
+        FetchContext {
+            plugin: self.plugin.clone(),
+            grant: self.grant.clone(),
+            backend: self.backend.clone(),
+            max_body: self.max_body,
+        }
+    }
 }
 
 impl Host for PluginState {
@@ -54,6 +68,50 @@ impl Host for PluginState {
         let limiter = self.http().clone();
         fetch(ctx, limiter, request).await.map_err(Into::into)
     }
+
+    async fn fetch_all(
+        &mut self,
+        requests: Vec<Request>,
+    ) -> Result<Vec<Result<Response, types::Error>>, types::Error> {
+        let ctx = FetchContext {
+            plugin: self.plugin_id().clone(),
+            grant: self.grant().clone(),
+            backend: self.context().backend.clone(),
+            max_body: (self.cap_bytes() / 4).min(MAX_RESPONSE_BODY),
+        };
+        let limiter = self.http().clone();
+        let out = fetch_all(ctx, limiter, requests).await?;
+        Ok(out
+            .into_iter()
+            .map(|r| r.map_err(types::Error::from))
+            .collect())
+    }
+}
+
+/// Runs a batch like as many `fetch` calls: each is checked, counted and
+/// redirected on its own, at most 4 at a time (the rest queue behind the
+/// in-flight cap), answered in request order. One failure stays its entry's.
+pub(crate) async fn fetch_all(
+    ctx: FetchContext,
+    limiter: Arc<Limiter>,
+    requests: Vec<Request>,
+) -> Result<Vec<Result<Response, ApiError>>, ApiError> {
+    use futures::StreamExt;
+
+    if requests.len() > MAX_BATCH {
+        return Err(ApiError::Invalid(format!(
+            "at most {MAX_BATCH} requests at once"
+        )));
+    }
+    let ctx = &ctx;
+    Ok(futures::stream::iter(requests)
+        .map(|request| {
+            let (ctx, limiter) = (ctx.share(), limiter.clone());
+            async move { fetch(ctx, limiter, request).await }
+        })
+        .buffered(crate::context::HTTP_CONCURRENT)
+        .collect()
+        .await)
 }
 
 /// [`fetch_checked`], reporting a refusal to the backend so the app can tell
@@ -566,5 +624,117 @@ mod tests {
             .unwrap_err();
             assert_eq!(err, ApiError::Limit("http rate".to_owned()));
         });
+    }
+
+    fn batch(
+        c: &FetchContext,
+        limiter: &Arc<Limiter>,
+        urls: &[&str],
+    ) -> Result<Vec<Result<Response, ApiError>>, ApiError> {
+        let requests = urls.iter().map(|u| request(u)).collect();
+        rt().block_on(fetch_all(c.clone_for_test(), limiter.clone(), requests))
+    }
+
+    #[test]
+    fn fetch_all_keeps_request_order() {
+        let backend = Arc::new(MemoryBackend::new());
+        backend.script_http_yields(3);
+        for i in 0..6u8 {
+            backend.script(200 + u16::from(i), Vec::new(), vec![i]);
+        }
+        let urls: Vec<String> = (0..6)
+            .map(|i| format!("https://api.example.test/{i}"))
+            .collect();
+        let refs: Vec<&str> = urls.iter().map(String::as_str).collect();
+        let out = batch(&ctx(backend), &Arc::new(Limiter::http()), &refs).unwrap();
+        let statuses: Vec<u16> = out.iter().map(|r| r.as_ref().unwrap().status).collect();
+        assert_eq!(statuses, [200, 201, 202, 203, 204, 205]);
+    }
+
+    #[test]
+    fn fetch_all_isolates_one_failure() {
+        let backend = Arc::new(MemoryBackend::new());
+        backend.script(200, Vec::new(), b"a".to_vec());
+        backend.script_error(ApiError::Offline);
+        backend.script(200, Vec::new(), b"c".to_vec());
+        let out = batch(
+            &ctx(backend),
+            &Arc::new(Limiter::http()),
+            &[
+                "https://api.example.test/a",
+                "https://api.example.test/b",
+                "https://api.example.test/c",
+            ],
+        )
+        .unwrap();
+        assert_eq!(out[0].as_ref().unwrap().body, b"a");
+        assert_eq!(out[1].as_ref().unwrap_err(), &ApiError::Offline);
+        assert_eq!(out[2].as_ref().unwrap().body, b"c");
+    }
+
+    #[test]
+    fn fetch_all_refuses_more_than_eight() {
+        let backend = Arc::new(MemoryBackend::new());
+        let urls = ["https://api.example.test/x"; MAX_BATCH + 1];
+        let err = batch(&ctx(backend.clone()), &Arc::new(Limiter::http()), &urls).unwrap_err();
+        assert!(matches!(err, ApiError::Invalid(_)), "{err:?}");
+        assert!(backend.requests().is_empty());
+        let urls = ["https://api.example.test/x"; MAX_BATCH];
+        let out = batch(&ctx(backend.clone()), &Arc::new(Limiter::http()), &urls).unwrap();
+        assert_eq!(out.len(), MAX_BATCH);
+    }
+
+    #[test]
+    fn fetch_all_denied_host_fails_only_its_entry() {
+        let backend = Arc::new(MemoryBackend::new());
+        let out = batch(
+            &ctx(backend.clone()),
+            &Arc::new(Limiter::http()),
+            &[
+                "https://api.example.test/a",
+                "https://evil.example.test/b",
+                "https://api.example.test/c",
+            ],
+        )
+        .unwrap();
+        assert!(out[0].is_ok());
+        assert_eq!(
+            out[1].as_ref().unwrap_err(),
+            &ApiError::Denied("network: evil.example.test".to_owned())
+        );
+        assert!(out[2].is_ok());
+        assert_eq!(backend.requests().len(), 2);
+        assert_eq!(backend.denials().len(), 1, "the app hears of the refusal");
+    }
+
+    #[test]
+    fn fetch_all_runs_at_most_four_at_once_and_queues_the_rest() {
+        let backend = Arc::new(MemoryBackend::new());
+        backend.script_http_yields(5);
+        let urls = ["https://api.example.test/x"; MAX_BATCH];
+        let out = batch(&ctx(backend.clone()), &Arc::new(Limiter::http()), &urls).unwrap();
+        assert!(out.iter().all(Result::is_ok), "{out:?}");
+        assert_eq!(backend.requests().len(), MAX_BATCH);
+        assert_eq!(
+            backend.http_peak_in_flight(),
+            crate::context::HTTP_CONCURRENT
+        );
+    }
+
+    #[test]
+    fn fetch_all_counts_every_request_against_the_rate_limit() {
+        let backend = Arc::new(MemoryBackend::new());
+        let c = ctx(backend);
+        let limiter = Arc::new(Limiter::http());
+        let urls = ["https://api.example.test/x"; MAX_BATCH];
+        // 15 batches of 8 use the whole minute.
+        for _ in 0..(crate::context::HTTP_PER_MINUTE as usize / MAX_BATCH) {
+            batch(&c, &limiter, &urls).unwrap();
+        }
+        let out = batch(&c, &limiter, &urls[..1]).unwrap();
+        assert_eq!(
+            out[0].as_ref().unwrap_err(),
+            &ApiError::Limit("http rate".to_owned())
+        );
     }
 }

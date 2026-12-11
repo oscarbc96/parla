@@ -93,6 +93,7 @@ pub mod http {
     use crate::types::Error;
     wrap!(http {
         fn fetch(request: &Request) -> Response;
+        fn fetch_all(requests: &[Request]) -> Vec<Result<Response, Error>>;
     });
 }
 
@@ -140,6 +141,7 @@ pub mod ui {
         fn patch(view: &str, node: &str, tree: &ViewTree) -> ();
         fn close(view: &str) -> ();
         fn refresh_after(view: &str, seconds: u32) -> ();
+        fn progress(view: &str, step: Option<&str>) -> ();
         fn toast(text: &str, kind: ToastKind) -> ();
         fn notify(title: &str, body: &str, target: &NotifyTarget) -> ();
         fn copy(text: &str) -> ();
