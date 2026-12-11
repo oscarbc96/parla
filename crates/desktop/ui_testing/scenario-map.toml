@@ -252,7 +252,7 @@ scenarios = ["lock_screen*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{clip,vtt}.rs"
-scenarios = ["clip_controls", "clip_speed_menu"]
+scenarios = ["clip_controls", "clip_speed_menu", "audio_clip", "audio_clip_open"]
 
 [[map]]
 glob = "apps/desktop/src/{update_banner,updates/mod,updates/flow}.rs"
