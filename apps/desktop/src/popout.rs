@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use components::{BookmarksBar, Composer, ComposerEvent, ThreadPanel, ThreadPanelEvent, Timeline};
 use domain::{ConversationId, DraftKey, MessageId};
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, Global, IntoElement, KeyDownEvent, Render,
-    Subscription, Window, WindowBounds, WindowHandle, div, prelude::*, size,
+    App, AppContext as _, Bounds, Context, Entity, Focusable as _, Global, IntoElement,
+    KeyDownEvent, Render, Subscription, Window, WindowBounds, WindowHandle, div, prelude::*, size,
 };
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
@@ -220,6 +220,21 @@ pub struct PopoutView {
     thread_more: bool,
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
+    /// The conversation header's callbacks, built once (they take the
+    /// conversation as an argument); only its flags change per frame.
+    header: Option<components::HeaderActions>,
+    /// The header bell's notification menu, open.
+    notify: Option<NotifyPane>,
+    /// The press that closed the bell's menu from outside, so the bell does
+    /// not reopen it.
+    menu_just_closed: components::menu_toggle::JustClosed,
+}
+
+/// The bell's open notification menu and where it hangs.
+struct NotifyPane {
+    menu: Entity<components::NotifyMenu<WorkspaceSession>>,
+    at: gpui::Point<gpui::Pixels>,
+    _sub: Subscription,
 }
 
 impl PopoutView {
@@ -267,6 +282,147 @@ impl PopoutView {
             let root = root.clone();
             self.session.update(cx, |s, cx| s.close_thread(root, cx));
         }
+    }
+
+    /// The conversation header's actions for `open`, in the pop-out.
+    ///
+    /// Per action, what the window does (the header is the main window's own
+    /// component, [`components::conversation_header`]):
+    /// - works here: the star (the session's own list), the bell (opens the
+    ///   notification menu under it, in this window), the live call button
+    ///   (Start or Join through the one path the main header uses, drawn only
+    ///   where the live call bar would offer it), topic links and the
+    ///   direct message's profile button, the clock from the settings.
+    /// - hidden here: the title menu (the name is plain text), the More menu,
+    ///   the details button, the pins, the Files tab and the webinar button,
+    ///   because they drive the main window's side panel and menus; the
+    ///   member count stays as plain text.
+    fn header_actions_for(
+        &mut self,
+        open: &ConversationId,
+        cx: &mut Context<Self>,
+    ) -> components::HeaderActions {
+        if self.header.is_none() {
+            let built = self.build_header_actions(cx);
+            self.header = Some(built);
+        }
+        let mut a = self.header.clone().unwrap_or_default();
+        a.starred = self.session.read(cx).is_starred(open);
+        a.clock = cx
+            .try_global::<settings::SettingsStore>()
+            .map(|s| s.current().messages.clock);
+        if components::live_call_action(self.session.read(cx), open, cx).is_none() {
+            a.live_call = None;
+        }
+        a
+    }
+
+    fn build_header_actions(&self, cx: &mut Context<Self>) -> components::HeaderActions {
+        let session = self.session.clone();
+        let star_session = session.clone();
+        let user_session = session.clone();
+        let view = cx.entity().downgrade();
+        let notify: components::NotifyMenuFn = std::rc::Rc::new(move |id, at, window, cx| {
+            view.update(cx, |this, cx| this.press_bell(id.clone(), at, window, cx))
+                .ok();
+        });
+        let bookmarks = match &self.kind {
+            PopoutKind::Conversation {
+                bookmarks: Some(bar),
+                ..
+            } => {
+                let bar = bar.clone();
+                let draw: std::rc::Rc<dyn Fn() -> gpui::AnyElement> =
+                    std::rc::Rc::new(move || bar.clone().into_any_element());
+                Some(draw)
+            }
+            _ => None,
+        };
+        let titlebar = cfg!(target_os = "macos").then(|| components::HeaderTitlebar {
+            inset: themes::metrics::LAYOUT_TITLEBAR_LIGHTS,
+            drag: std::rc::Rc::new(
+                |ev: &gpui::MouseDownEvent, window: &mut Window, _: &mut App| {
+                    if ev.click_count >= 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        window.start_window_move();
+                    }
+                },
+            ),
+        });
+        components::HeaderActions {
+            notify_menu: Some(notify),
+            star: Some(std::rc::Rc::new(move |id, _, cx| {
+                let id = id.clone();
+                star_session.update(cx, |s, cx| {
+                    let now = !s.is_starred(&id);
+                    s.set_starred(id, now, cx)
+                });
+            })),
+            live_call: Some(crate::root_view::header_live_call(&session)),
+            conversation: Some(std::rc::Rc::new(move |id, _, cx| {
+                session.update(cx, |s, cx| {
+                    if s.state().conversations.contains_key(&id) {
+                        s.open(id, cx);
+                    }
+                })
+            })),
+            user: Some(std::rc::Rc::new(move |user, _, cx| {
+                user_session.update(cx, |s, cx| {
+                    components::TimelineSource::open_profile(s, user, cx)
+                })
+            })),
+            bookmarks,
+            titlebar,
+            ..Default::default()
+        }
+    }
+
+    /// The bell: opens the notification menu under it. A press that has just
+    /// closed it from outside leaves it closed.
+    fn press_bell(
+        &mut self,
+        c: ConversationId,
+        at: gpui::Point<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.menu_just_closed.take(&()) || self.notify.is_some() {
+            return;
+        }
+        let session = self.session.clone();
+        let extra = crate::root_view::notify_settings_extra(cx);
+        let menu = cx.new(|cx| {
+            components::NotifyMenu::new(
+                session,
+                components::MenuKind::Conversation(c),
+                extra,
+                window,
+                cx,
+            )
+        });
+        let sub = cx.subscribe_in(
+            &menu,
+            window,
+            |this, _, _: &gpui::DismissEvent, window, cx| this.close_notify(window, cx),
+        );
+        self.notify = Some(NotifyPane {
+            menu,
+            at,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    fn close_notify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.notify.take().is_none() {
+            return;
+        }
+        if let PopoutKind::Conversation { composer, .. } = &self.kind {
+            let focus = composer.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
@@ -567,7 +723,6 @@ impl Render for PopoutView {
         }
         let body = match &self.kind {
             PopoutKind::Conversation {
-                bookmarks,
                 live_call,
                 timeline,
                 composer,
@@ -576,20 +731,6 @@ impl Render for PopoutView {
                 let mut col = div().flex().flex_col().flex_1().min_w_0().h_full();
                 if let Some(h) = live_call {
                     col = col.child(h.clone());
-                }
-                if let Some(b) = bookmarks {
-                    // The bookmarks bar is a bare row of links; the pop-out
-                    // gives it the strip under the titlebar.
-                    col = col.child(
-                        div()
-                            .flex_none()
-                            .px(themes::metrics::SPACE_7)
-                            .py(themes::metrics::SPACE_3)
-                            .bg(colors.surface_background)
-                            .border_b_1()
-                            .border_color(themes::parla_tokens(cx.theme()).border_subtle)
-                            .child(b.clone()),
-                    );
                 }
                 col.child(div().flex_1().min_h_0().child(timeline.clone()))
                     .child(composer.clone())
@@ -603,38 +744,18 @@ impl Render for PopoutView {
         };
         let content = match &self.kind {
             PopoutKind::Conversation { conversation, .. } => {
-                // No conversation header here: the top strip carries the
-                // LiveCall button where one can start (a live call shows the
-                // bar's Join instead).
-                let start = (components::live_call_action(self.session.read(cx), conversation, cx)
-                    == Some(components::LiveCallAction::Start))
-                .then(|| {
-                    let (session, c) = (self.session.clone(), conversation.clone());
-                    components::live_call_start_button(
-                        "popout-live-call",
-                        move |_, cx| {
-                            let c = c.clone();
-                            session.update(cx, |s, cx| {
-                                components::LiveCallSource::start_live_call(s, c, cx)
-                            });
-                        },
-                        cx,
-                    )
+                // The conversation header is the window's titlebar.
+                let conversation = conversation.clone();
+                let actions = self.header_actions_for(&conversation, cx);
+                let sess = self.session.read(cx);
+                let header = sess.state().conversations.get(&conversation).map(|c| {
+                    components::conversation_header(sess, sess.state(), c, cx.theme(), &actions, cx)
                 });
                 div()
                     .flex()
                     .flex_col()
                     .size_full()
-                    .child(
-                        crate::titlebar::strip()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .h_auto()
-                            .min_h(crate::titlebar::top_inset())
-                            .px(themes::metrics::SPACE_4)
-                            .children(start),
-                    )
+                    .children(header)
                     .child(
                         div()
                             .flex_1()
@@ -729,6 +850,31 @@ impl Render for PopoutView {
                     open(target, cx);
                 }
             }));
+        if matches!(self.kind, PopoutKind::Conversation { .. }) {
+            root = root
+                // Painted before the menu, so this runs before its
+                // press-outside: a stale mark never stops a later bell press.
+                .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                    this.menu_just_closed.clear();
+                }))
+                .children(self.notify.as_ref().map(|m| {
+                    gpui::deferred(
+                        gpui::anchored()
+                            .position(m.at)
+                            .snap_to_window_with_margin(themes::metrics::SPACE_4)
+                            .child(
+                                div()
+                                    .debug_selector(|| "notify-menu-host".into())
+                                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                        this.menu_just_closed.closed(());
+                                        this.close_notify(window, cx)
+                                    }))
+                                    .child(m.menu.clone()),
+                            ),
+                    )
+                    .priority(1)
+                }));
+        }
         if matches!(self.kind, PopoutKind::Thread { .. }) {
             root = root
                 .on_mouse_down(
@@ -1102,6 +1248,9 @@ fn build_view(
             last_title: Default::default(),
             thread_more: false,
             lock_focus: None,
+            header: None,
+            notify: None,
+            menu_just_closed: Default::default(),
         }
     })
 }

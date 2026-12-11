@@ -110,41 +110,6 @@ pub fn live_call_action<S: LiveCallSource>(
     }
 }
 
-/// The compact Live call button for a window without a conversation header (the
-/// conversation pop-out's top strip), in the header's direct-message style.
-pub fn start_button(
-    id: &'static str,
-    on: impl Fn(&mut Window, &mut App) + 'static,
-    cx: &App,
-) -> gpui::Stateful<gpui::Div> {
-    let colors = cx.theme().colors();
-    let hover = colors.element_hover;
-    let l = i18n::Translate::localizer(cx);
-    crate::controls::on_activate_app(
-        crate::controls::button_frame(id, crate::controls::ButtonKind::Secondary, true, colors)
-            .debug_selector(move || id.to_string())
-            .flex_none()
-            .items_center()
-            .gap(metrics::SPACE_3)
-            .h(metrics::LAYOUT_TITLEBAR_BUTTON)
-            .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
-            .px(metrics::SPACE_4)
-            .py(metrics::SPACE_0)
-            .rounded(metrics::RADIUS_SM)
-            .text_size(metrics::FONT_SIZE_XS)
-            .hover(move |d| d.bg(hover))
-            // A press on the button must not drag the window it sits in.
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-        on,
-    )
-    .child(
-        crate::icon::Icon::new(crate::icon::IconName::Headphones)
-            .size(metrics::ICON_SIZE_BASE)
-            .color(colors.text),
-    )
-    .child(t!(l, "header-live-call").into_owned())
-}
-
 impl<S: LiveCallSource + 'static> LiveCallBar<S> {
     pub fn new(session: Entity<S>, conversation: ConversationId, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&session, |_, _, cx| cx.notify());
@@ -260,7 +225,7 @@ impl<S: LiveCallSource + 'static> Render for LiveCallBar<S> {
         let tokens = parla_tokens(&theme);
         let l = i18n::Translate::localizer(&**cx);
         // No live call: nothing, not even an empty row. Starting one is
-        // the header's Live call button (or the pop-out's, see [`start_button`]).
+        // the header's Live call button (the pop-out's header has it too).
         let Some(v) = view else {
             return div().into_any_element();
         };

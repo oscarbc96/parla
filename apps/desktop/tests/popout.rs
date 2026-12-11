@@ -1253,8 +1253,7 @@ fn tiny_png() -> Vec<u8> {
 }
 
 /// Where no live call runs, no "Start call" row sits above the timeline: the
-/// main window starts one from the header's LiveCall button, and a pop-out (which
-/// has no conversation header) from the LiveCall button in its top strip.
+/// main window and the pop-out both start one from the header's LiveCall button.
 #[gpui::test]
 async fn start_live_call_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) {
     let p = Arc::new(
@@ -1309,7 +1308,7 @@ async fn start_live_call_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) 
     pop.update(|window, _| window.refresh());
     pop.run_until_parked();
     assert!(
-        pop.debug_bounds("popout-live-call").is_some(),
+        pop.debug_bounds("header-live-call").is_some(),
         "pop-out live call"
     );
     assert!(
@@ -1444,8 +1443,8 @@ async fn popout_start_live_call_opens_the_call(cx: &mut TestAppContext) {
     pop.run_until_parked();
     assert_eq!(pop.opened_url(), None);
     let b = pop
-        .debug_bounds("popout-live-call")
-        .expect("pop-out live call");
+        .debug_bounds("header-live-call")
+        .expect("pop-out header live call");
     pop.simulate_click(b.center(), gpui::Modifiers::none());
     pop.run_until_parked();
     assert_eq!(native_starts(&e.providers[0]), 1);
@@ -1474,4 +1473,117 @@ async fn start_live_call_without_a_way_shows_the_error(cx: &mut TestAppContext) 
         }
         other => panic!("expected the start error, got {other:?}"),
     }
+}
+
+/// A pop-out of a conversation opened on `ids` (channel `C1` "general" with a
+/// topic, DM `D1` with peer `u2`), in a window of its own.
+fn open_conversation_popout(
+    cx: &mut TestAppContext,
+    id: &str,
+) -> (
+    Env,
+    gpui::VisualTestContext,
+    gpui::WindowHandle<parla::popout::PopoutView>,
+) {
+    use domain::test_support::{FakeProvider, conv, member, uid};
+    let p = Arc::new(
+        FakeProvider::new("w1", uid("u1")).with_capabilities(domain::Capabilities {
+            live_calls: true,
+            ..Default::default()
+        }),
+    );
+    let mut ch = conv("C1", "general");
+    ch.topic = "Ship the pop-out header".into();
+    p.add_conversation(ch);
+    let mut dm = conv("D1", "Other");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.peer = Some(uid("u2"));
+    p.add_conversation(dm);
+    p.add_member(member("u1", "Me"));
+    p.add_member(member("u2", "Other"));
+    let e = env_with(cx, "{}", vec![p]);
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    std::mem::forget(dir);
+    let (_view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+    let ws = e.providers[0].workspace().clone();
+    let id = cid(id);
+    cxv.update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, id), cx));
+    let handle = last_popout(cxv);
+    settle(cxv);
+    let mut pop = gpui::VisualTestContext::from_window(handle.into(), cxv);
+    pop.update(|window, _| window.refresh());
+    pop.run_until_parked();
+    (e, pop, handle)
+}
+
+#[gpui::test]
+async fn dm_popout_shows_the_conversation_header(cx: &mut TestAppContext) {
+    let (_e, mut pop, _h) = open_conversation_popout(cx, "D1");
+    for id in [
+        "conversation-header",
+        "header-dm-avatar",
+        "header-star",
+        "header-notify",
+    ] {
+        assert!(pop.debug_bounds(id).is_some(), "{id} drawn");
+    }
+    for id in [
+        "header-details",
+        "header-more",
+        "header-title-menu",
+        "header-pins",
+    ] {
+        assert!(pop.debug_bounds(id).is_none(), "{id} hidden in the pop-out");
+    }
+    let header = pop.debug_bounds("conversation-header").unwrap();
+    assert_eq!(header.top(), px(0.0), "the header is the titlebar");
+    if cfg!(target_os = "macos") {
+        let avatar = pop.debug_bounds("header-dm-avatar").unwrap();
+        assert!(avatar.left() >= themes::metrics::LAYOUT_TITLEBAR_LIGHTS);
+    }
+}
+
+#[gpui::test]
+async fn channel_popout_header_shows_name_and_topic(cx: &mut TestAppContext) {
+    let (_e, mut pop, _h) = open_conversation_popout(cx, "C1");
+    assert!(pop.debug_bounds("conversation-header").is_some());
+    assert!(pop.debug_bounds("conversation-title").is_some());
+    assert!(pop.debug_bounds("conversation-topic").is_some(), "topic");
+    assert!(pop.debug_bounds("header-title-menu").is_none());
+}
+
+#[gpui::test]
+async fn popout_bell_toggles_its_notification_menu(cx: &mut TestAppContext) {
+    let (_e, mut pop, _h) = open_conversation_popout(cx, "D1");
+    let bell = pop.debug_bounds("header-notify").unwrap();
+    pop.simulate_click(bell.center(), gpui::Modifiers::none());
+    pop.run_until_parked();
+    assert!(pop.debug_bounds("notify-menu-host").is_some(), "opens");
+    pop.simulate_click(bell.center(), gpui::Modifiers::none());
+    pop.run_until_parked();
+    assert!(pop.debug_bounds("notify-menu-host").is_none(), "closes");
+}
+
+#[gpui::test]
+async fn popout_star_stars_the_conversation(cx: &mut TestAppContext) {
+    let (_e, mut pop, h) = open_conversation_popout(cx, "D1");
+    let session = cx.update(|cx| h.read(cx).unwrap().session().clone());
+    assert!(!session.read_with(&pop, |s, _| s.is_starred(&cid("D1"))));
+    let star = pop.debug_bounds("header-star").unwrap();
+    pop.simulate_click(star.center(), gpui::Modifiers::none());
+    pop.run_until_parked();
+    assert!(session.read_with(&pop, |s, _| s.is_starred(&cid("D1"))));
 }

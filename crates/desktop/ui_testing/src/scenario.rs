@@ -5357,6 +5357,7 @@ pub fn all() -> Vec<Scenario> {
         status_dialog("status_dialog_custom", true),
         status_presets(),
         dm_scenario("dm_header", true),
+        dm_scenario("popout_dm", true),
         dm_scenario("title_menu_dm", true),
         title_menu_channel(),
         dm_scenario("dm_intro", false),

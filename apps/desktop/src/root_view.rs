@@ -4664,19 +4664,7 @@ impl RootView {
         };
         // "All notification settings...": calls the open function directly (a
         // dispatched action from a click cannot reach the window).
-        let l = i18n::gpui::localizer(cx);
-        let extra = vec![
-            components::MenuExtra::new(
-                t!(l, "shell-notify-settings").into_owned(),
-                std::rc::Rc::new(|_, cx| {
-                    crate::app_state::open_settings_page(
-                        cx,
-                        crate::settings_window::Page::Notifications,
-                    );
-                }),
-            )
-            .icon(components::IconName::Sliders),
-        ];
+        let extra = notify_settings_extra(cx);
         self.open_menu(
             session,
             components::MenuKind::Conversation(c),
@@ -6728,12 +6716,42 @@ fn header_actions_for(
     a
 }
 
+/// The "All notification settings..." entry of a conversation's notification
+/// menu (the main window's and the pop-out's): it calls the open function
+/// directly, since a dispatched action from a click cannot reach the window.
+pub(crate) fn notify_settings_extra(cx: &App) -> Vec<components::MenuExtra> {
+    let l = i18n::gpui::localizer(cx);
+    vec![
+        components::MenuExtra::new(
+            t!(l, "shell-notify-settings").into_owned(),
+            std::rc::Rc::new(|_, cx| {
+                crate::app_state::open_settings_page(
+                    cx,
+                    crate::settings_window::Page::Notifications,
+                );
+            }),
+        )
+        .icon(components::IconName::Sliders),
+    ]
+}
+
+/// The header's Live call button action: the one Start/Join path both the
+/// main window's header and the pop-out's share.
+pub(crate) fn header_live_call(session: &Entity<WorkspaceSession>) -> components::ToggleFn {
+    let session = session.clone();
+    std::rc::Rc::new(move |id: &ConversationId, _: &mut Window, cx: &mut App| {
+        let id = id.clone();
+        session.update(cx, |s, cx| {
+            components::LiveCallSource::start_live_call(s, id, cx)
+        });
+    })
+}
+
 fn header_actions(
     session: &Entity<WorkspaceSession>,
     root: gpui::WeakEntity<RootView>,
 ) -> components::HeaderActions {
     let for_user = session.clone();
-    let for_live_call = session.clone();
     let menu_root = root.clone();
     let details_root = root.clone();
     let members_root = root.clone();
@@ -6799,15 +6817,9 @@ fn header_actions(
                 })
                 .ok();
         })),
-        live_call: Some(std::rc::Rc::new(
-            move |id: &ConversationId, _: &mut Window, cx: &mut App| {
-                let id = id.clone();
-                for_live_call.update(cx, |s, cx| {
-                    components::LiveCallSource::start_live_call(s, id, cx)
-                });
-            },
-        ) as components::ToggleFn),
+        live_call: Some(header_live_call(&session)),
         webinar: None,
+        titlebar: None,
         conversation: Some(std::rc::Rc::new(move |id, _, cx| {
             session.update(cx, |s, cx| {
                 if s.state().conversations.contains_key(&id) {
