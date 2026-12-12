@@ -330,6 +330,38 @@ pub fn set_dock_visible(visible: bool) {
     NSApplication::sharedApplication(mtm).setActivationPolicy(policy);
 }
 
+/// Makes a GPUI window ignore mouse events (`setIgnoresMouseEvents: YES`) and
+/// stay out of captures (`setSharingType: NSWindowSharingNone`). Windows
+/// without an AppKit view (tests) are left alone.
+pub fn set_window_click_through(window: &gpui::Window) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    // NSWindowSharingNone
+    const SHARING_NONE: usize = 0;
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
+        return;
+    };
+    let view = h.ns_view.as_ptr().cast::<AnyObject>();
+    // SAFETY: the view is the live content view of a GPUI window on the main
+    // thread; `setIgnoresMouseEvents:` takes a BOOL and `setSharingType:` an
+    // NSUInteger, both plain value arguments.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if ns_window.is_null() {
+            return;
+        }
+        let _: () = msg_send![ns_window, setIgnoresMouseEvents: true];
+        let _: () = msg_send![ns_window, setSharingType: SHARING_NONE];
+    }
+}
+
 /// Sets the NSWindow level of a GPUI window: `NSFloatingWindowLevel` (above
 /// other apps' normal windows, also on every Space and over full-screen apps)
 /// or `NSNormalWindowLevel`. Windows without an AppKit view (tests) are left

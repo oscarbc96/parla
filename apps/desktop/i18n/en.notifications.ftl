@@ -100,3 +100,4 @@ mcp-status-on =
         [one] MCP: on, { $count } client
        *[other] MCP: on, { $count } clients
     }
+call-share-region-stopped = Sharing stopped: the display is no longer available

@@ -20,6 +20,7 @@ pub mod code_viewer;
 pub mod crash;
 pub mod crash_dialog;
 pub mod delete_confirm;
+pub mod region_border;
 pub use app_core::dev_credentials;
 pub use settings_window::device_check;
 pub mod diagnostics;

@@ -73,8 +73,9 @@ bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
 
 **Share screen** opens the call window with the share picker over it. Its
 **Entire screen** tab lists your displays (the main one first, with its size),
-and its **Window** tab lists the open windows of other apps by app and title.
-Choose one, then **Share**; **Cancel**, Escape or a click outside closes the
+its **Window** tab lists the open windows of other apps by app and title, and
+its **Region** tab shares part of a display (macOS only for now). Choose one,
+then **Share**; **Cancel**, Escape or a click outside closes the
 picker without sharing. Two options apply to the share:
 
 - **Hide Parla windows from the share** (on by default, displays only): your
@@ -86,15 +87,33 @@ While you share, a pill at the top of the call window says what you share,
 "You are sharing Display 1", with **Stop**. **Stop**, or **Share screen** in the
 call bar, ends the share.
 
+#### Sharing a region
+
+On the **Region** tab, choose the display, then **Select region**. The picker
+closes and that display dims. Drag to draw a rectangle; the hole shows what you
+will share and its size in points. Drag inside the rectangle to move it and drag
+a handle on its edges or corners to resize it. With the keyboard, the arrow keys
+move the rectangle and Shift with the arrow keys resizes it. **Enter** (or the
+**Share** button) starts the share and **Esc** (or **Cancel**) leaves without
+sharing.
+
+While you share a region, a thin frame marks it on your screen. The frame sits
+just outside the shared area, does not take clicks and is not part of what
+others see. The pill shows **Change region** next to **Stop**: it opens the
+selection again on the current rectangle, and confirming it moves the share.
+If the display goes away, the share stops and a notice says so. A region share
+sends only the region, at its own proportions. Region sharing works on macOS
+only for now.
+
 When someone else shares, two controls sit in the corner of their screen:
 **Fit** shows the whole screen, **Actual size** shows it one pixel per point
 (the edges are cut when it is larger than the view). In the call window,
 **Full screen** makes the call window fill the display; choose it again to leave
 full screen.
 
-The picker lists names, not previews. There is no region share, no system
-audio and no choice between text and motion: Parla shares a whole display or
-one window, at up to 720p and 5 frames per second.
+The picker lists names, not previews. There is no system audio and no choice
+between text and motion: Parla shares a display, a region of one or one window,
+at up to 720p and 5 frames per second.
 
 Seeing other people's video and sharing your screen have been checked on a
 live call. Sending your camera has not been checked on one yet.

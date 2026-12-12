@@ -78,6 +78,9 @@ pub struct StageOptions {
     /// Show the scenario's call as the mini call window does (no video: the
     /// speaker's initials).
     pub call_mini: bool,
+    /// Show the scenario's `region` selection overlay alone, at
+    /// `REGION_STAGE` points (PAR-053).
+    pub region_overlay: bool,
     /// The sidebar's width in logical pixels (default `LAYOUT_SIDEBAR`),
     /// clamped as the app does.
     pub sidebar_width: Option<f32>,
@@ -507,6 +510,8 @@ pub struct Stage {
     share: Option<(crate::scenario::ShareStage, gpui::FocusHandle)>,
     /// The body is the mini call window.
     call_mini: Option<Entity<components::CallMini>>,
+    /// The body is the region selection overlay.
+    region: Option<Entity<components::RegionOverlay>>,
     /// The sidebar's state, restored as the app does at start.
     sidebar: components::sidebar_resize::SidebarWidth,
 }
@@ -552,6 +557,7 @@ impl Stage {
                 keep_on_top,
                 share: None,
                 call_mini: None,
+                region: None,
                 sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
@@ -585,6 +591,7 @@ impl Stage {
                 keep_on_top,
                 share: None,
                 call_mini: None,
+                region: None,
                 sidebar: Default::default(),
                 banner: None,
                 banner_above_composer: false,
@@ -1000,6 +1007,7 @@ impl Stage {
                 keep_on_top,
                 share: None,
                 call_mini: None,
+                region: None,
                 sidebar: Default::default(),
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
@@ -1148,6 +1156,15 @@ impl Stage {
             .then(|| s.call.clone())
             .flatten()
             .map(|m| cx.new(|_| components::CallMini::new(m, None)));
+        let region = opts.region_overlay.then_some(s.region).flatten().map(|r| {
+            cx.new(|cx| {
+                components::RegionOverlay::new(
+                    (REGION_STAGE.0 as u32, REGION_STAGE.1 as u32),
+                    Some(r),
+                    cx,
+                )
+            })
+        });
         let share = s
             .share
             .clone()
@@ -1159,6 +1176,7 @@ impl Stage {
             keep_on_top,
             share,
             call_mini,
+            region,
             sidebar: components::sidebar_resize::SidebarWidth::restore(
                 opts.sidebar_width
                     .unwrap_or(f32::from(themes::metrics::LAYOUT_SIDEBAR)),
@@ -1251,6 +1269,9 @@ impl Render for Stage {
             } => {
                 if let Some(mini) = &self.call_mini {
                     return root.child(mini.clone());
+                }
+                if let Some(region) = &self.region {
+                    return root.child(region.clone());
                 }
                 if self.call_window {
                     let bar = call_bar
@@ -1787,7 +1808,9 @@ pub fn capture_frames(
     // use a wider stage than the 960 px default.
     // The mini call window at its own size; the call window with Keep on top
     // at its minimum size, so the baselines stay small.
-    let call_size = if opts.call_mini {
+    let call_size = if opts.region_overlay {
+        Some((gpui::px(REGION_STAGE.0), gpui::px(REGION_STAGE.1)))
+    } else if opts.call_mini {
         Some((
             themes::metrics::LAYOUT_CALL_MINI_WIDTH,
             themes::metrics::LAYOUT_CALL_MINI_HEIGHT,
@@ -1860,6 +1883,10 @@ pub const EDIT_STAGE_HEIGHT: f32 = 800.0;
 fn wide_later(s: &Scenario) -> bool {
     s.aggregate.as_ref().is_some_and(|a| !a.later.is_empty())
 }
+
+/// Logical size of the stage for the region overlay scenarios (one display's
+/// points).
+pub const REGION_STAGE: (f32, f32) = (640.0, 360.0);
 
 /// Logical width of the stage for the channel details scenarios.
 pub const DETAILS_STAGE_WIDTH: f32 = 1280.0;

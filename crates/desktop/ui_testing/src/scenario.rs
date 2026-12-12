@@ -440,6 +440,9 @@ pub struct Scenario {
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
+    /// The region selection overlay with this rect selected (with
+    /// `StageOptions::region_overlay`; the stage is `REGION_STAGE` points).
+    pub region: Option<components::ShareRect>,
     /// The provider can start live_calls: the header offers LiveCall where none runs.
     pub start_live_call: bool,
     /// The realtime connection is down (unsent messages show "Queued").
@@ -618,6 +621,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         call: None,
         video: None,
         share: None,
+        region: None,
         start_live_call: false,
         offline: false,
         expired: false,
@@ -1087,6 +1091,33 @@ fn call_share_picker_window_short() -> Scenario {
         // A short name on Share: a long one squeezing the footer is PAR-050's.
         p.apply(SharePickerEvent::Select(components::ShareSource::Window(9)));
     }
+    s
+}
+
+/// PAR-053: the share picker on the Region tab: the displays to select a
+/// region on, and Select region.
+fn call_share_picker_region() -> Scenario {
+    use components::{SharePickerEvent, ShareTab};
+    let mut s = call_share_picker();
+    s.name = "call_share_picker_region";
+    if let Some(p) = s.share.as_mut().and_then(|st| st.picker.as_mut()) {
+        p.apply(SharePickerEvent::Tab(ShareTab::Region));
+    }
+    s
+}
+
+/// PAR-053: the region overlay over a display with a 400 x 220 point region
+/// selected: the dim around it, the frame and handles, its size and the
+/// Cancel / Share toolbar.
+fn region_overlay_selection() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "region_overlay_selection";
+    s.region = Some(components::ShareRect {
+        x: 120,
+        y: 70,
+        width: 400,
+        height: 220,
+    });
     s
 }
 
@@ -5908,6 +5939,8 @@ pub fn all() -> Vec<Scenario> {
         call_share_picker(),
         call_share_picker_window(),
         call_share_picker_window_short(),
+        call_share_picker_region(),
+        region_overlay_selection(),
         call_share_presenting(),
         live_call_start(),
         channel_admin(

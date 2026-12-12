@@ -100,3 +100,4 @@ mcp-status-on =
         [one] MCP: activat, { $count } client
        *[other] MCP: activat, { $count } clients
     }
+call-share-region-stopped = S'ha aturat la compartició: la pantalla ja no està disponible

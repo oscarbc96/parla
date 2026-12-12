@@ -11,6 +11,7 @@ use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, available, define_class, msg_send};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGDisplayCopyDisplayMode, CGDisplayMode};
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::kCVPixelFormatType_32BGRA;
@@ -267,6 +268,45 @@ impl Drop for Screen {
     }
 }
 
+fn find_display(content: &SCShareableContent, id: u32) -> Result<Retained<SCDisplay>, VideoError> {
+    // SAFETY: property reads on live content.
+    unsafe { content.displays() }
+        .iter()
+        .find(|d| unsafe { d.displayID() } == id)
+        .ok_or_else(|| VideoError::Source(format!("display {id} not found")))
+}
+
+/// The display filter: Parla's own windows left out unless asked for.
+fn display_filter(
+    content: &SCShareableContent,
+    display: &SCDisplay,
+    request: &ScreenRequest,
+) -> Retained<SCContentFilter> {
+    // SAFETY: documented initialisers and property reads.
+    if request.include_own_windows {
+        unsafe {
+            SCContentFilter::initWithDisplay_excludingWindows(
+                SCContentFilter::alloc(),
+                display,
+                &NSArray::new(),
+            )
+        }
+    } else {
+        let own: Vec<Retained<SCRunningApplication>> = unsafe { content.applications() }
+            .iter()
+            .filter(|a| unsafe { a.processID() } == own_pid())
+            .collect();
+        unsafe {
+            SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+                SCContentFilter::alloc(),
+                display,
+                &NSArray::from_retained_slice(&own),
+                &NSArray::new(),
+            )
+        }
+    }
+}
+
 /// Builds the filter and stream. Runs on the open thread.
 fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoError> {
     if screen_permission() != Permission::Granted {
@@ -283,36 +323,35 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
         .map_err(|_| VideoError::Source("shareable content did not arrive".into()))??
         .0;
 
+    let mut region_rect = None;
     let (filter, source_size) = match request.target {
         ScreenTarget::Display(id) => {
-            // SAFETY: property reads and documented initialisers.
-            let display = unsafe { content.displays() }
-                .iter()
-                .find(|d| unsafe { d.displayID() } == id)
-                .ok_or_else(|| VideoError::Source(format!("display {id} not found")))?;
-            let filter = if request.include_own_windows {
-                unsafe {
-                    SCContentFilter::initWithDisplay_excludingWindows(
-                        SCContentFilter::alloc(),
-                        &display,
-                        &NSArray::new(),
-                    )
-                }
-            } else {
-                let own: Vec<Retained<SCRunningApplication>> = unsafe { content.applications() }
-                    .iter()
-                    .filter(|a| unsafe { a.processID() } == own_pid())
-                    .collect();
-                unsafe {
-                    SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
-                        SCContentFilter::alloc(),
-                        &display,
-                        &NSArray::from_retained_slice(&own),
-                        &NSArray::new(),
-                    )
-                }
+            let display = find_display(&content, id)?;
+            (
+                display_filter(&content, &display, &request),
+                display_pixels(&display),
+            )
+        }
+        ScreenTarget::Region { display: id, rect } => {
+            let display = find_display(&content, id)?;
+            // SAFETY: property reads.
+            let points = unsafe {
+                (
+                    display.width().max(0) as u32,
+                    display.height().max(0) as u32,
+                )
             };
-            (filter, display_pixels(&display))
+            let rect = rect.clamp_to(points.0, points.1).ok_or_else(|| {
+                VideoError::Source(format!("display {id} is too small to share a region"))
+            })?;
+            let pixels = display_pixels(&display);
+            let scale = f64::from(pixels.0) / f64::from(points.0);
+            let (_, _, w, h) = rect.to_pixels(scale, pixels);
+            region_rect = Some(CGRect::new(
+                CGPoint::new(f64::from(rect.x), f64::from(rect.y)),
+                CGSize::new(f64::from(rect.width), f64::from(rect.height)),
+            ));
+            (display_filter(&content, &display, &request), (w, h))
         }
         ScreenTarget::Window(id) => {
             // SAFETY: property reads and a documented initialiser.
@@ -361,6 +400,9 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
         config.setPixelFormat(kCVPixelFormatType_32BGRA);
         config.setQueueDepth(QUEUE_DEPTH);
         config.setShowsCursor(request.show_cursor);
+        if let Some(rect) = region_rect {
+            config.setSourceRect(rect);
+        }
         if available!(macos = 14.0) {
             config.setScalesToFit(true);
             config.setPreservesAspectRatio(true);

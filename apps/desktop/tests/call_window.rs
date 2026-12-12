@@ -705,6 +705,41 @@ async fn the_picker_shares_the_display_and_the_pill_stops_it(cx: &mut TestAppCon
     assert!(vcx.debug_bounds("share-pill").is_none());
 }
 
+/// PAR-053: the Region tab opens the overlay; a confirmed region shows the
+/// pill with Change region, which reopens the overlay on the current rect.
+#[gpui::test]
+async fn a_region_share_shows_change_region_in_the_pill(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    let handle = cx.update(|cx| cx.global::<CallManagerHandle>().0.clone());
+    cx.update(|cx| handle.update(cx, |m, _| m.set_region_hook(Some(std::rc::Rc::new(|_| {})))));
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "share-tab-region");
+    click(vcx, "share-start");
+    assert!(vcx.debug_bounds("share-picker").is_none());
+    assert!(
+        vcx.debug_bounds("share-pill").is_none(),
+        "nothing shared yet"
+    );
+
+    let rect = components::ShareRect {
+        x: 10,
+        y: 20,
+        width: 300,
+        height: 200,
+    };
+    vcx.update(|_, cx| {
+        CallManager::region_event(components::RegionOverlayEvent::Confirm(rect), cx)
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("share-pill").is_some());
+    click(vcx, "share-change-region");
+    let sel = vcx.update(|_, cx| handle.read(cx).region_selection());
+    assert_eq!(sel.map(|s| s.1), Some(Some(rect)));
+}
+
 /// PAR-051: the Window tab lists the windows, one can be chosen, and Share
 /// starts that window's share.
 #[gpui::test]

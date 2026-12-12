@@ -1846,3 +1846,236 @@ async fn a_start_without_native_says_so_and_opens_nothing(cx: &mut TestAppContex
     assert_eq!(cx.opened_url(), None);
     assert_eq!(error_id(&r, cx).as_deref(), Some("live-call-start-failed"));
 }
+
+// Share a region of a display (PAR-053).
+
+mod region {
+    use super::*;
+    use components::{
+        RegionOverlayEvent as O, SharePickerEvent as P, ShareRect, ShareSource, ShareTab,
+    };
+    use parla::call_manager::RegionRequest;
+
+    pub const RECT: ShareRect = ShareRect {
+        x: 100,
+        y: 80,
+        width: 640,
+        height: 360,
+    };
+    pub const RECT2: ShareRect = ShareRect {
+        x: 10,
+        y: 20,
+        width: 320,
+        height: 200,
+    };
+
+    pub type Log = Rc<std::cell::RefCell<Vec<RegionRequest>>>;
+
+    pub fn hook(cx: &mut TestAppContext) -> Log {
+        let log: Log = Rc::default();
+        let l = log.clone();
+        cx.update(|cx| {
+            let h = cx.global::<CallManagerHandle>().0.clone();
+            h.update(cx, |m, _| {
+                m.set_region_hook(Some(Rc::new(move |r| l.borrow_mut().push(r))));
+            })
+        });
+        log
+    }
+
+    pub fn selection(cx: &mut TestAppContext) -> Option<(u32, Option<ShareRect>)> {
+        cx.update(|cx| {
+            cx.global::<CallManagerHandle>()
+                .0
+                .read(cx)
+                .region_selection()
+        })
+    }
+
+    pub fn shared(cx: &mut TestAppContext) -> Option<(u32, ShareRect)> {
+        cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).region_sharing())
+    }
+
+    /// Picker on the Region tab with display 2 chosen, then Share.
+    pub fn select(cx: &mut TestAppContext) {
+        cx.update(CallManager::toggle_screen);
+        cx.run_until_parked();
+        for ev in [
+            P::Tab(ShareTab::Region),
+            P::Select(ShareSource::Display(2)),
+            P::Share,
+        ] {
+            cx.update(|cx| CallManager::share_picker_event(ev, cx));
+            cx.run_until_parked();
+        }
+    }
+
+    pub fn confirm(r: ShareRect, cx: &mut TestAppContext) {
+        cx.update(|cx| CallManager::region_event(O::Confirm(r), cx));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+async fn region_share_opens_the_overlay_and_shares_nothing_yet(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    assert!(picker(cx).is_none(), "Share closes the picker");
+    assert_eq!(region::selection(cx), Some((2, None)));
+    assert!(e.0.video_asks.lock().unwrap().is_empty());
+    assert!(sharing(cx).is_none());
+    assert_eq!(
+        *log.borrow(),
+        [parla::call_manager::RegionRequest::OpenOverlay {
+            display: 2,
+            rect: None
+        }]
+    );
+}
+
+#[gpui::test]
+async fn confirming_a_region_shares_it_and_draws_the_border(cx: &mut TestAppContext) {
+    use parla::call_manager::RegionRequest as R;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    region::confirm(region::RECT, cx);
+    assert_eq!(region::selection(cx), None);
+    assert_eq!(
+        *e.0.shares.lock().unwrap(),
+        [components::ShareChoice {
+            source: components::ShareSource::Region {
+                display: 2,
+                rect: region::RECT
+            },
+            show_cursor: true,
+            hide_own: true,
+        }]
+    );
+    assert_eq!(video_controls(cx).screen, VideoControl::Starting);
+    assert_eq!(sharing(cx).as_deref(), Some("Region of Display 2"));
+    assert_eq!(region::shared(cx), Some((2, region::RECT)));
+    assert_eq!(
+        *log.borrow(),
+        [
+            R::OpenOverlay {
+                display: 2,
+                rect: None
+            },
+            R::CloseOverlay,
+            R::OpenBorder {
+                display: 2,
+                rect: region::RECT
+            },
+        ]
+    );
+}
+
+#[gpui::test]
+async fn cancelling_the_overlay_shares_nothing(cx: &mut TestAppContext) {
+    use parla::call_manager::RegionRequest as R;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    cx.update(|cx| CallManager::region_event(components::RegionOverlayEvent::Cancel, cx));
+    cx.run_until_parked();
+    assert_eq!(region::selection(cx), None);
+    assert!(e.0.shares.lock().unwrap().is_empty());
+    assert!(sharing(cx).is_none());
+    assert_eq!(log.borrow().last(), Some(&R::CloseOverlay));
+}
+
+#[gpui::test]
+async fn change_region_reopens_the_overlay_seeded_and_reshares(cx: &mut TestAppContext) {
+    use parla::call_manager::RegionRequest as R;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    region::confirm(region::RECT, cx);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    log.borrow_mut().clear();
+
+    cx.update(CallManager::change_region);
+    cx.run_until_parked();
+    assert_eq!(region::selection(cx), Some((2, Some(region::RECT))));
+    assert_eq!(
+        *log.borrow(),
+        [R::OpenOverlay {
+            display: 2,
+            rect: Some(region::RECT)
+        }]
+    );
+    region::confirm(region::RECT2, cx);
+    let shares = e.0.shares.lock().unwrap().clone();
+    assert_eq!(shares.len(), 2);
+    assert_eq!(
+        shares[1].source,
+        components::ShareSource::Region {
+            display: 2,
+            rect: region::RECT2
+        }
+    );
+    assert_eq!(region::shared(cx), Some((2, region::RECT2)));
+    assert_eq!(
+        log.borrow().last(),
+        Some(&R::OpenBorder {
+            display: 2,
+            rect: region::RECT2
+        })
+    );
+}
+
+#[gpui::test]
+async fn a_failed_region_share_stops_with_a_notice(cx: &mut TestAppContext) {
+    use parla::call_manager::RegionRequest as R;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    region::confirm(region::RECT, cx);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::Failed("display gone".into()),
+    });
+    cx.run_until_parked();
+    assert_eq!(region::shared(cx), None);
+    assert!(sharing(cx).is_none());
+    assert_eq!(video_controls(cx).screen, VideoControl::Off);
+    assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
+    assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
+}
+
+#[gpui::test]
+async fn stopping_or_ending_the_call_clears_the_region(cx: &mut TestAppContext) {
+    use parla::call_manager::RegionRequest as R;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    region::confirm(region::RECT, cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert_eq!(region::shared(cx), None);
+    assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
+
+    region::select(cx);
+    assert!(region::selection(cx).is_some());
+    e.say(CallEvent::Left);
+    cx.run_until_parked();
+    assert_eq!(region::selection(cx), None);
+    assert_eq!(log.borrow().last(), Some(&R::CloseOverlay));
+}

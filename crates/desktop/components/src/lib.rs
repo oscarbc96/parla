@@ -76,6 +76,7 @@ pub(crate) mod pump;
 pub mod quick_switcher;
 pub mod rail;
 pub mod reactions;
+pub mod region_overlay;
 pub mod reminders_view;
 pub mod render_cache;
 pub mod resize_handle;
@@ -204,6 +205,10 @@ pub use quick_switcher::{
 pub use reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_image, pill_label, tooltip_text, tooltip_view,
 };
+pub use region_overlay::{
+    ArrowDir, Handle, MIN_REGION_POINTS, RegionInput, RegionOutcome, RegionOverlay,
+    RegionOverlayEvent, RegionSelection,
+};
 pub use reminders_view::{
     ReminderGroups, ReminderRow, RemindersEvent, RemindersSource, RemindersView, preset_label,
 };
@@ -227,8 +232,8 @@ pub use search_panel::{
 };
 pub use send_later::{SendChoice, SendLaterConfig, SendLaterRow, needs_local, preset_choices};
 pub use share_picker::{
-    ShareChoice, ShareDisplay, ShareList, SharePickerEvent, SharePickerModel, ShareSource,
-    ShareTab, ShareWindow, share_picker, share_pill,
+    ShareChoice, ShareDisplay, ShareList, SharePickerEvent, SharePickerModel, ShareRect,
+    ShareSource, ShareTab, ShareWindow, share_picker, share_pill, share_pill_region,
 };
 pub use sidebar::{
     DraggedRow, DraggedSection, MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar,

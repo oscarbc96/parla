@@ -27,6 +27,8 @@
 //! [`FrameTx`]: crate::video::FrameTx
 
 pub mod convert;
+mod region;
+pub use region::{MIN_REGION_POINTS, RegionRect};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -135,11 +137,16 @@ pub struct ShareableContent {
     pub windows: Vec<WindowInfo>,
 }
 
-/// A whole display or one window.
+/// A whole display, one window, or a rectangle of a display.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenTarget {
     Display(u32),
     Window(u32),
+    /// A rectangle of one display (display-local points).
+    Region {
+        display: u32,
+        rect: RegionRect,
+    },
 }
 
 /// What to share and how.

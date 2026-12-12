@@ -179,3 +179,29 @@ pub fn settings(bounds: Bounds<Pixels>) -> WindowOptions {
         m::LAYOUT_SETTINGS_HEADER,
     )
 }
+
+/// The region selection overlay: a borderless, transparent pop-up over one
+/// display (`bounds` relative to it); the call manager floats it on top.
+pub fn region_overlay(bounds: Bounds<Pixels>, display: gpui::DisplayId) -> WindowOptions {
+    pop_up(bounds, display, true)
+}
+
+/// The border around a shared region: like the overlay, but never focused.
+pub fn region_border(bounds: Bounds<Pixels>, display: gpui::DisplayId) -> WindowOptions {
+    pop_up(bounds, display, false)
+}
+
+fn pop_up(bounds: Bounds<Pixels>, display: gpui::DisplayId, focus: bool) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        display_id: Some(display),
+        titlebar: None,
+        kind: gpui::WindowKind::PopUp,
+        focus,
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: gpui::WindowBackgroundAppearance::Transparent,
+        ..Default::default()
+    }
+}

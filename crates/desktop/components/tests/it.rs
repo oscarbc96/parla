@@ -65,6 +65,7 @@ mod profile_panel;
 mod quick_switcher;
 mod rail;
 mod reactions;
+mod region_overlay;
 mod reminders_view;
 mod rich_text;
 mod search_panel;

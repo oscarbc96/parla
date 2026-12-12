@@ -89,6 +89,15 @@ pub fn set_dock_visible(visible: bool) {
     let _ = visible;
 }
 
+/// Makes `window` ignore the mouse and stay out of screen captures (macOS
+/// only; a no-op elsewhere and in tests): the border around a shared region.
+pub fn set_window_click_through(window: &gpui::Window) {
+    #[cfg(target_os = "macos")]
+    macos::set_window_click_through(window);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 /// Keeps `window` above other apps' windows (the floating level) or returns
 /// it to the normal level (macOS only; a no-op elsewhere and in tests).
 pub fn set_window_on_top(window: &gpui::Window, on_top: bool) {

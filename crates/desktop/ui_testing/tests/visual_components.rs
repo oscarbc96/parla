@@ -716,6 +716,22 @@ fn call_share_picker_window_short() {
 }
 
 #[test]
+fn call_share_picker_region() {
+    run("call_share_picker_region", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn region_overlay_selection() {
+    run("region_overlay_selection", || StageOptions {
+        region_overlay: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_share_presenting() {
     run("call_share_presenting", || StageOptions {
         call_window: true,
