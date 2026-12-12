@@ -110,6 +110,7 @@ impl Harness {
         std::fs::write(&paths.settings, "{}\n").unwrap();
         let ui = Arc::new(RecordingUi::default());
         let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+            .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(paths.plugins_dir.clone())
             .with_store(Arc::new(MemoryAppStore::default()))
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))

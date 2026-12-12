@@ -215,6 +215,7 @@ impl Harness {
     /// no cached copy of it: what an offline start looks like.
     pub(crate) fn offline_manager(&self) -> PluginManager {
         let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
+            .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(self.paths.plugins_dir.clone())
             .with_store(self.store.clone())
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
@@ -233,6 +234,7 @@ impl Harness {
 
     fn manager_with(&self, ui: Arc<dyn UiSink>) -> PluginManager {
         let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
+            .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(self.paths.plugins_dir.clone())
             .with_store(self.store.clone())
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))

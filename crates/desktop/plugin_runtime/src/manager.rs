@@ -129,6 +129,8 @@ pub struct ManagerConfig {
     /// `<data_dir>/plugins-loading`, written around every load and install
     /// commit (plugin safe mode). `None` (most tests) writes nothing.
     loading_marker: Option<Arc<LoadingMarker>>,
+    /// Multiplies every plugin deadline; 1 in the app.
+    deadline_scale: u32,
 }
 
 impl ManagerConfig {
@@ -159,6 +161,7 @@ impl ManagerConfig {
             ui: Arc::new(NoUi),
             confirmer: None,
             loading_marker: None,
+            deadline_scale: 1,
         }
     }
 
@@ -204,6 +207,13 @@ impl ManagerConfig {
     /// turns that plugin off ([`super::safe_mode`]).
     pub fn with_loading_marker(mut self, marker: Arc<LoadingMarker>) -> Self {
         self.loading_marker = Some(marker);
+        self
+    }
+
+    /// Tests only: multiplies every plugin deadline (instantiation and
+    /// calls) for a loaded machine; the app keeps 1.
+    pub fn with_deadline_scale(mut self, scale: u32) -> Self {
+        self.deadline_scale = scale.max(1);
         self
     }
 
@@ -649,11 +659,12 @@ impl PluginManager {
         secret_remover: Arc<dyn PluginSecrets>,
         transport: Arc<dyn Transport>,
     ) -> Self {
+        let engine = PluginEngine::new().with_deadline_scale(config.deadline_scale);
         Self {
             state: Arc::new(State {
                 config,
                 transport,
-                engine: PluginEngine::new(),
+                engine,
                 cache: OnceLock::new(),
                 precompiler: OnceLock::new(),
                 slots: Mutex::new(HashMap::new()),

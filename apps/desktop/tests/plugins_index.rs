@@ -195,6 +195,7 @@ impl Harness {
 
     fn manager(&self, keys: &[&Keys]) -> PluginManager {
         let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
+            .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(self.paths.plugins_dir.clone())
             .with_store(self.store.clone())
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
@@ -433,6 +434,7 @@ fn a_local_package_folder_needs_no_key() {
     let pkg = package(&manifest("0.2.0"));
     write_local(dir.path(), &pkg);
     let config = ManagerConfig::new(h.paths.root.join("cache"), h.paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(h.paths.plugins_dir.clone())
         .with_store(Arc::new(MemoryAppStore::default()))
         .with_downloader(h.net.clone())

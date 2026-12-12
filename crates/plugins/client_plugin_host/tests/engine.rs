@@ -708,6 +708,26 @@ fn sleeping_guest_hits_deadline() {
 }
 
 #[test]
+fn a_deadline_scale_stretches_every_deadline() {
+    let fx = Fixture::new();
+    let engine = PluginEngine::new().with_deadline_scale(4);
+    rt().block_on(async {
+        let c = engine
+            .load(&fx.cache(), "sleep", "1.0.0", &guest("sleep"))
+            .unwrap();
+        let mut plugin = engine.instantiate(&c, None).await.unwrap();
+        let started = Instant::now();
+        let err = activate(&engine, &mut plugin, "install", Duration::from_millis(100))
+            .await
+            .unwrap_err();
+        let took = started.elapsed();
+        assert!(matches!(err, CallError::Deadline), "{err:?}");
+        assert!(took >= Duration::from_millis(350), "{took:?}");
+        assert!(took < Duration::from_secs(3), "{took:?}");
+    });
+}
+
+#[test]
 fn exit_marks_instance_trapped() {
     let fx = Fixture::new();
     let engine = PluginEngine::new();
