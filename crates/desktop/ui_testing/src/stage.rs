@@ -921,7 +921,20 @@ impl Stage {
         });
         let profile = s.profile.as_ref().map(|_| {
             let ss = session.clone();
-            cx.new(|cx| components::ProfilePanel::new(ss, cx))
+            let view = s
+                .profile
+                .as_ref()
+                .and_then(|p| p.picture_view)
+                .unwrap_or_default();
+            let menu = s.profile.as_ref().is_some_and(|p| p.picture_menu);
+            cx.set_global(view);
+            cx.new(|cx| {
+                let mut panel = components::ProfilePanel::new(ss, cx);
+                if menu {
+                    panel.show_picture_menu(cx);
+                }
+                panel
+            })
         });
         let details = s.details.map(|tab| {
             let ss = session.clone();

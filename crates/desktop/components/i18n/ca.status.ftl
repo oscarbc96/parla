@@ -107,6 +107,11 @@ profile-live-call-start = Trucada
 profile-edit-status = Edita l'estat
 profile-set-away = Posa't com a absent
 profile-set-active = Posa't com a actiu
+profile-picture-view = Vista de la imatge
+profile-picture-fill = Omple
+profile-picture-fit = Ajusta
+profile-picture-actual = Mida real
+profile-picture-open = Obre en una finestra
 
 ## Status dialog
 status-title = Estableix el teu estat

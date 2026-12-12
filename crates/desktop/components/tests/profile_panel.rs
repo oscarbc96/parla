@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ::media::{ImageCache, MediaError, MediaFetcher};
 use components::{
-    ExpiryChoice, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, StatusDialog,
+    ExpiryChoice, PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, StatusDialog,
     StatusDialogEvent, expiry_at, expiry_rows, next_presence, profile_model,
 };
 use domain::test_support::uid;
@@ -1091,4 +1091,174 @@ fn cover_photo_fills_the_cover(cx: &mut TestAppContext) {
     draw_all(vcx);
     assert!(vcx.debug_bounds("avatar-initials").is_some());
     assert!(vcx.debug_bounds("profile-cover-image").is_none());
+}
+
+const BOB_PICTURE: &str = "https://example.invalid/bob.png";
+
+/// A panel on Bob's profile with a `w` x `h` picture drawn (loaded), under the
+/// view `mode`.
+fn picture_panel(
+    cx: &mut TestAppContext,
+    w: u32,
+    h: u32,
+    mode: PictureView,
+) -> (Entity<ProfilePanel<Src>>, &mut VisualTestContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    let mut p = profile("u2", "Bob");
+    p.image = Some(domain::ImageRef::Web(BOB_PICTURE.into()));
+    let mut s = with(p);
+    s.shown = Some(uid("u2"));
+    init(cx);
+    cx.update(|cx| {
+        cx.set_global(mode);
+        cx.set_global(ImageCache::new(Arc::new(Photo(photo(w, h))), path, 8 << 20));
+    });
+    let src = cx.new(|_| s);
+    let (panel, vcx) = cx.add_window_view(move |_, cx| ProfilePanel::new(src, cx));
+    draw_all(vcx);
+    (panel, vcx)
+}
+
+fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let b = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    draw_all(vcx);
+}
+
+fn near(a: gpui::Pixels, b: gpui::Pixels) -> bool {
+    (f32::from(a) - f32::from(b)).abs() < 0.01
+}
+
+/// Each view mode places the picture as it says: Fill covers the cover, Fit
+/// shows the whole picture inside it, Actual is the decoded size, centred.
+#[gpui::test]
+fn picture_view_modes_place_the_picture(cx: &mut TestAppContext) {
+    for (w, h) in [(300u32, 100u32), (100, 300)] {
+        for mode in PictureView::ALL {
+            let (_panel, vcx) = picture_panel(cx, w, h, mode);
+            let cover = vcx.debug_bounds("profile-cover").expect("cover");
+            let img = vcx
+                .debug_bounds("profile-cover-image")
+                .unwrap_or_else(|| panic!("image {w}x{h} {mode:?}"));
+            // The element is the cover's size; the fit places the picture in it.
+            assert_eq!(img.size, cover.size, "{w}x{h} {mode:?} element");
+            let size = gpui::size(gpui::DevicePixels(w as i32), gpui::DevicePixels(h as i32));
+            let at = mode.picture_bounds(size, cover);
+            match mode {
+                PictureView::Fill => {
+                    assert!(at.size.width >= cover.size.width, "{w}x{h} fill width");
+                    assert!(at.size.height >= cover.size.height, "{w}x{h} fill height");
+                    assert!(
+                        near(at.size.width, cover.size.width)
+                            || near(at.size.height, cover.size.height),
+                        "{w}x{h} fill touches the cover on one axis"
+                    );
+                }
+                PictureView::Fit => {
+                    assert!(cover.contains(&at.origin), "{w}x{h} fit origin");
+                    assert!(at.size.width <= cover.size.width + gpui::px(0.01));
+                    assert!(at.size.height <= cover.size.height + gpui::px(0.01));
+                    assert!(
+                        near(at.size.width, cover.size.width)
+                            || near(at.size.height, cover.size.height),
+                        "{w}x{h} fit touches the cover on one axis"
+                    );
+                    let ratio = f32::from(at.size.width) / f32::from(at.size.height);
+                    assert!((ratio - w as f32 / h as f32).abs() < 0.01, "{w}x{h} ratio");
+                }
+                PictureView::Actual => {
+                    assert!(near(at.size.width, gpui::px(w as f32)), "{w}x{h} width");
+                    assert!(near(at.size.height, gpui::px(h as f32)), "{w}x{h} height");
+                    assert!(near(at.center().x, cover.center().x), "{w}x{h} centred x");
+                    assert!(near(at.center().y, cover.center().y), "{w}x{h} centred y");
+                }
+            }
+        }
+    }
+}
+
+/// The view button is on the cover only when there is a picture to show.
+#[gpui::test]
+fn no_picture_view_button_without_a_picture(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    assert!(vcx.debug_bounds("profile-picture-view").is_some());
+    let mut s = with(profile("u3", "Cai"));
+    s.shown = Some(uid("u3"));
+    let (_src, _panel, vcx) = setup(cx, s);
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("avatar-initials").is_some());
+    assert!(vcx.debug_bounds("profile-picture-view").is_none());
+}
+
+/// A choice sets the view for the whole app and closes the menu.
+#[gpui::test]
+fn choosing_a_picture_view_sets_it(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_some());
+    for id in [
+        "profile-picture-fill",
+        "profile-picture-fit",
+        "profile-picture-actual",
+        "profile-picture-open",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id}");
+    }
+    click(vcx, "profile-picture-actual");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Actual);
+    assert!(vcx.debug_bounds("profile-cover-image").is_some());
+}
+
+/// "Open in a window" is an action: it emits the event and leaves the view.
+#[gpui::test]
+fn open_in_a_window_emits_the_event_and_keeps_the_view(cx: &mut TestAppContext) {
+    let (panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fit);
+    let opened = count_events(
+        vcx,
+        &panel,
+        ProfilePanelEvent::OpenPicture(domain::ImageRef::Web(BOB_PICTURE.into())),
+    );
+    click(vcx, "profile-picture-view");
+    click(vcx, "profile-picture-open");
+    assert_eq!(opened.load(Ordering::SeqCst), 1);
+    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Fit);
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+}
+
+/// Escape closes the menu and does not also close the panel.
+#[gpui::test]
+fn escape_closes_the_picture_menu_not_the_panel(cx: &mut TestAppContext) {
+    let (panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    let closed = count_events(vcx, &panel, ProfilePanelEvent::Close);
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_some());
+    vcx.simulate_keystrokes("escape");
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+    assert_eq!(closed.load(Ordering::SeqCst), 0);
+}
+
+/// A press outside the menu closes it.
+#[gpui::test]
+fn a_click_outside_closes_the_picture_menu(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_some());
+    click(vcx, "profile-name");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+}
+
+/// A press on the open menu's own button closes it and does not reopen it.
+#[gpui::test]
+fn the_picture_button_twice_leaves_the_menu_closed(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_some());
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
 }

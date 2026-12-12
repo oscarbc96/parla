@@ -266,12 +266,86 @@ pub enum ProfilePanelEvent {
     Close,
     /// The own status should be edited (the host opens the dialog).
     EditStatus,
+    /// The picture should open in the media viewer window, at its full
+    /// source size. The cover's view mode is unchanged.
+    OpenPicture(domain::ImageRef),
+}
+
+/// How the cover shows the person's picture. One choice for the whole app,
+/// kept in memory while it runs (not a saved setting): a global read by every
+/// profile panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PictureView {
+    /// The picture covers the whole cover, centred and cropped.
+    #[default]
+    Fill,
+    /// The whole picture, scaled down to fit inside the cover.
+    Fit,
+    /// One picture pixel per screen pixel, centred and clipped to the cover.
+    Actual,
+}
+
+impl gpui::Global for PictureView {}
+
+/// A picture is decoded at most this many detail panels wide in
+/// [`PictureView::Actual`]; the other modes ask for one panel's width.
+const ACTUAL_DECODE_PANELS: f32 = 8.0;
+
+impl PictureView {
+    /// The choices in menu order.
+    pub const ALL: [PictureView; 3] = [PictureView::Fill, PictureView::Fit, PictureView::Actual];
+
+    /// The mode in force now ([`PictureView::Fill`] until one is chosen).
+    pub fn current(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+
+    pub fn object_fit(self) -> gpui::ObjectFit {
+        match self {
+            Self::Fill => gpui::ObjectFit::Cover,
+            Self::Fit => gpui::ObjectFit::Contain,
+            Self::Actual => gpui::ObjectFit::None,
+        }
+    }
+
+    /// Where a picture of `image` pixels is drawn inside `cover` (it may
+    /// extend past it, the cover clips).
+    pub fn picture_bounds(
+        self,
+        image: gpui::Size<gpui::DevicePixels>,
+        cover: gpui::Bounds<gpui::Pixels>,
+    ) -> gpui::Bounds<gpui::Pixels> {
+        self.object_fit().get_bounds(cover, image)
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Fill => "profile-picture-fill",
+            Self::Fit => "profile-picture-fit",
+            Self::Actual => "profile-picture-actual",
+        }
+    }
+
+    fn label(self, l: &Localizer) -> String {
+        let text = match self {
+            Self::Fill => t!(l, "profile-picture-fill"),
+            Self::Fit => t!(l, "profile-picture-fit"),
+            Self::Actual => t!(l, "profile-picture-actual"),
+        };
+        text.into_owned()
+    }
 }
 
 pub struct ProfilePanel<S: ProfileSource + 'static> {
     session: Entity<S>,
     focus: FocusHandle,
+    /// The picture view menu is open.
+    picture_menu: bool,
+    /// Its first item, which takes the focus when it opens.
+    menu_focus: FocusHandle,
+    picture_menu_closed: crate::menu_toggle::JustClosed,
     _sub: Subscription,
+    _view_sub: Subscription,
 }
 
 impl<S: ProfileSource + 'static> EventEmitter<ProfilePanelEvent> for ProfilePanel<S> {}
@@ -285,10 +359,15 @@ impl<S: ProfileSource + 'static> Focusable for ProfilePanel<S> {
 impl<S: ProfileSource + 'static> ProfilePanel<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&session, |_, _, cx| cx.notify());
+        let view_sub = cx.observe_global::<PictureView>(|_, cx| cx.notify());
         Self {
             session,
             focus: cx.focus_handle(),
+            picture_menu: false,
+            menu_focus: cx.focus_handle(),
+            picture_menu_closed: Default::default(),
             _sub: sub,
+            _view_sub: view_sub,
         }
     }
 
@@ -358,6 +437,205 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         if ev.keystroke.key == "escape" {
             self.close(cx);
         }
+    }
+
+    /// Opens the picture view menu, or closes it; a press that just closed it
+    /// from outside (on this button) leaves it closed.
+    fn toggle_picture_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picture_menu_closed.take(&()) {
+            return;
+        }
+        if self.picture_menu {
+            self.picture_menu = false;
+            cx.notify();
+        } else {
+            self.show_picture_menu(cx);
+            window.focus(&self.menu_focus, cx);
+        }
+    }
+
+    /// Opens the picture view menu (a scenario shows it open).
+    pub fn show_picture_menu(&mut self, cx: &mut Context<Self>) {
+        self.picture_menu = true;
+        cx.notify();
+    }
+
+    /// Closes the menu and gives the focus back to the panel.
+    fn close_picture_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picture_menu = false;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn pick_picture_view(&mut self, mode: PictureView, window: &mut Window, cx: &mut Context<Self>) {
+        cx.set_global(mode);
+        self.close_picture_menu(window, cx);
+    }
+
+    /// Asks the host to open the picture in the viewer window.
+    fn open_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let s = self.session.read(cx);
+        let image = s
+            .shown_profile()
+            .and_then(|u| s.profile(u))
+            .and_then(|p| p.image.clone());
+        self.close_picture_menu(window, cx);
+        if let Some(image) = image {
+            cx.emit(ProfilePanelEvent::OpenPicture(image));
+        }
+    }
+
+    /// The button on the cover (drawn on hover or focus) and its menu.
+    fn picture_controls(
+        &self,
+        mode: PictureView,
+        theme: &themes::Theme,
+        l: &Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use crate::icon::{Icon, IconName};
+        let colors = *theme.colors();
+        let open = self.picture_menu;
+        let label = SharedString::from(t!(l, "profile-picture-view").into_owned());
+        let button = div()
+            .id("profile-picture-view")
+            .debug_selector(|| "profile-picture-view".into())
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
+            .aria_value(mode.label(l))
+            .aria_expanded(open)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+            .rounded(themes::metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .cursor_pointer()
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(crate::controls::focus_style(&colors))
+            .hover(move |d| d.border_color(colors.text_muted))
+            .tooltip(crate::reactions::tooltip_shared(label))
+            // Drawn on hover of the cover or focus, or while its menu is open.
+            .opacity(if open { 1.0 } else { 0.0 })
+            .group_hover("profile-cover", |s| s.opacity(1.0))
+            .focus(|s| s.opacity(1.0))
+            .child(
+                Icon::new(IconName::Image)
+                    .size(themes::metrics::ICON_SIZE_MD)
+                    .color(colors.text),
+            );
+        let button = crate::controls::on_activate(button, cx, |this, window, cx| {
+            this.toggle_picture_menu(window, cx)
+        });
+        let menu = open.then(|| self.picture_menu_list(mode, &colors, l, cx));
+        div()
+            .absolute()
+            .top(themes::metrics::SPACE_4)
+            .right(themes::metrics::SPACE_4)
+            .child(button)
+            .children(menu)
+            .into_any_element()
+    }
+
+    fn picture_menu_list(
+        &self,
+        mode: PictureView,
+        colors: &themes::ThemeColors,
+        l: &Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Deferred {
+        use crate::icon::{Icon, IconName};
+        let colors = *colors;
+        let row = |id: &'static str, icon: Option<IconName>, label: String| {
+            div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_4)
+                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .cursor_pointer()
+                .hover(|h| h.bg(colors.element_hover))
+                .focus_visible(crate::controls::focus_style(&colors))
+                .role(gpui::Role::MenuItem)
+                .child(
+                    div()
+                        .flex_none()
+                        .w(themes::metrics::ICON_SIZE_MD)
+                        .children(icon.map(|i| {
+                            Icon::new(i)
+                                .size(themes::metrics::ICON_SIZE_MD)
+                                .color(colors.text)
+                        })),
+                )
+                .child(div().min_w_0().truncate().child(label))
+        };
+        let mut first = Some(self.menu_focus.clone());
+        let mut focus = |el: gpui::Stateful<gpui::Div>| match first.take() {
+            Some(f) => el.track_focus(&f),
+            None => el.tab_stop(true).focusable(),
+        };
+        let mut list = div()
+            .id("profile-picture-menu")
+            .debug_selector(|| "profile-picture-menu".to_string())
+            .role(gpui::Role::Menu)
+            .flex()
+            .flex_col()
+            .w(themes::metrics::LAYOUT_POPOVER_SM)
+            .mt(themes::metrics::SPACE_2)
+            .p(themes::metrics::SPACE_2)
+            .rounded(themes::metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .shadow_md()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                // Kept until the click that follows this press: the panel
+                // clears it at the start of every press.
+                if this.picture_menu {
+                    this.picture_menu = false;
+                    this.picture_menu_closed.closed(());
+                    cx.notify();
+                }
+            }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" {
+                    this.close_picture_menu(window, cx);
+                    cx.stop_propagation();
+                }
+            }));
+        for m in PictureView::ALL {
+            list = list.child(crate::controls::on_activate(
+                focus(row(m.id(), (m == mode).then_some(IconName::Check), m.label(l))),
+                cx,
+                move |this, window, cx| this.pick_picture_view(m, window, cx),
+            ));
+        }
+        list = list.child(crate::controls::on_activate(
+            focus(row(
+                "profile-picture-open",
+                Some(IconName::External),
+                t!(l, "profile-picture-open").into_owned(),
+            )),
+            cx,
+            |this, window, cx| this.open_picture(window, cx),
+        ));
+        gpui::deferred(
+            div()
+                .absolute()
+                .right_0()
+                .top_full()
+                .child(list),
+        )
+        .priority(1)
     }
 }
 
@@ -456,10 +734,13 @@ fn signature(theme: &themes::Theme) -> gpui::Div {
 fn cover(
     name: &str,
     image: Option<&domain::ImageRef>,
+    fit: PictureView,
+    controls: Option<gpui::AnyElement>,
     theme: &themes::Theme,
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id("profile-cover")
+        .group("profile-cover")
         .debug_selector(|| "profile-cover".into())
         .relative()
         .flex()
@@ -474,25 +755,35 @@ fn cover(
         .child(CoverFace {
             name: gpui::SharedString::from(name.to_owned()),
             image: image.cloned(),
+            fit,
+            controls,
         })
         .child(signature(theme).absolute().left_0().right_0().bottom_0())
 }
 
-/// What the cover shows: the picture filling the whole cover (cropped to
-/// cover, centred) once loaded, else the large initials in the middle (while
+/// What the cover shows: the picture once loaded, laid out by the chosen
+/// [`PictureView`] (filling the cover by default), with the view button over
+/// it; else the large initials in the middle (while
 /// it loads, when it fails and when there is none).
 #[derive(IntoElement)]
 struct CoverFace {
     name: gpui::SharedString,
     image: Option<domain::ImageRef>,
+    fit: PictureView,
+    /// The picture view button and menu, drawn only over a loaded picture.
+    controls: Option<gpui::AnyElement>,
 }
 
 impl gpui::RenderOnce for CoverFace {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let loaded = self.image.as_ref().and_then(|src| {
             // Decoded within a detail panel's width on both sides: enough to
-            // cover the cover without upscaling a usual photo.
-            let side = themes::metrics::LAYOUT_DETAIL_PANEL;
+            // cover the cover without upscaling a usual photo. Actual size
+            // asks for the large decode (never upscaled), only in that mode.
+            let side = match self.fit {
+                PictureView::Actual => themes::metrics::LAYOUT_DETAIL_PANEL * ACTUAL_DECODE_PANELS,
+                _ => themes::metrics::LAYOUT_DETAIL_PANEL,
+            };
             let scale = window.scale_factor();
             let win = Some(window.window_handle().window_id());
             match media::with_image_cache(win, cx, |c, cx| {
@@ -504,30 +795,41 @@ impl gpui::RenderOnce for CoverFace {
         });
         match loaded {
             Some(image) => div()
-                .id("profile-cover-photo")
                 .absolute()
                 .top_0()
                 .left_0()
                 .w_full()
                 .h(themes::metrics::LAYOUT_PROFILE_COVER)
-                .role(gpui::Role::Image)
-                .aria_label(self.name)
                 .child(
-                    // overflow_hidden clips to a rectangle: the picture takes
-                    // the cover's own radius so its corners stay inside it.
-                    // Absolute, so both sizes hold: as a block child its
-                    // stretched width and the picture's own aspect ratio
-                    // would set the height instead.
-                    gpui::img(image)
-                        .debug_selector(|| "profile-cover-image".into())
+                    div()
+                        .id("profile-cover-photo")
                         .absolute()
                         .top_0()
                         .left_0()
-                        .rounded(themes::metrics::RADIUS_XL)
-                        .object_fit(gpui::ObjectFit::Cover)
                         .w_full()
-                        .h(themes::metrics::LAYOUT_PROFILE_COVER),
+                        .h(themes::metrics::LAYOUT_PROFILE_COVER)
+                        .role(gpui::Role::Image)
+                        .aria_label(self.name)
+                        .child(
+                            // overflow_hidden clips to a rectangle: the picture takes
+                            // the cover's own radius so its corners stay inside it.
+                            // Absolute, so both sizes hold: as a block child its
+                            // stretched width and the picture's own aspect ratio
+                            // would set the height instead. The element is always
+                            // the cover's size; the object fit places the picture
+                            // inside it (and the cover clips what is past it).
+                            gpui::img(image)
+                                .debug_selector(|| "profile-cover-image".into())
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .rounded(themes::metrics::RADIUS_XL)
+                                .object_fit(self.fit.object_fit())
+                                .w_full()
+                                .h(themes::metrics::LAYOUT_PROFILE_COVER),
+                        ),
                 )
+                .children(self.controls)
                 .into_any_element(),
             // The initials only: the picture is loaded at the cover's size above.
             None => crate::message_row::avatar_sized(
@@ -554,6 +856,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 .and_then(|u| s.profile(u))
                 .and_then(|p| p.image.clone())
         };
+        let fit = PictureView::current(cx);
         let can_status = self.session.read(cx).can_set_status();
         let can_presence = self.session.read(cx).can_set_presence();
         let mut body = div()
@@ -703,7 +1006,15 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     .gap(themes::metrics::SPACE_6)
                     .px(themes::metrics::SPACE_8)
                     .pt(themes::metrics::SPACE_8)
-                    .child(cover(&m.name, image.as_ref(), &theme))
+                    .child(cover(
+                        &m.name,
+                        image.as_ref(),
+                        fit,
+                        image
+                            .is_some()
+                            .then(|| self.picture_controls(fit, &theme, &l, cx)),
+                        &theme,
+                    ))
                     .child(names);
                 body = body.child(head);
                 use crate::icon::IconName;
@@ -860,6 +1171,11 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            // Painted before the picture menu, so this runs before its
+            // press-outside: a stale mark never keeps the button shut.
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.picture_menu_closed.clear();
+            }))
             .flex()
             .flex_col()
             .size_full()

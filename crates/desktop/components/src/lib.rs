@@ -195,8 +195,8 @@ pub use pins_popover::PinsPopover;
 pub use plugin_panel::{PluginPanel, PluginPanelEvent};
 pub use plugin_view::{OnViewEvent, ViewUi, render_tree};
 pub use profile_panel::{
-    ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line, next_presence,
-    profile_model, zone_place,
+    PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line,
+    next_presence, profile_model, zone_place,
 };
 pub use quick_switcher::{
     GoBack, GoForward, QuickSwitch, QuickSwitcher, RecentKey, SwitchDelegate, SwitchGroup,
