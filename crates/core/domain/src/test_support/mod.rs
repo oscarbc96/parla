@@ -174,6 +174,9 @@ pub enum Op {
     BrowseChannels,
     /// Every sidebar section read or write.
     Sections,
+    /// Only the answer of `create_section` can be held with this (errors
+    /// still use [`Op::Sections`]): the create is in flight until released.
+    SectionCreate,
 }
 
 /// An outgoing call the fake accepted (failed calls are not recorded).
@@ -418,6 +421,8 @@ type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send 
 struct Inner {
     /// The user's own sections (`sidebar_sections`), in order.
     sections: Vec<crate::RemoteSection>,
+    /// How many section calls were attempted, with or without the capability.
+    section_attempts: u32,
     /// Counter for the ids `create_section` hands out (`S1`, `S2`, ...).
     next_section: u32,
     /// Cameras or screens a call has no room for (`set_call_media` says Full).
@@ -709,6 +714,12 @@ impl FakeProvider {
         self.lock().sections.clone()
     }
 
+    /// How many section calls (reads and writes) were attempted, counting
+    /// those the missing capability refused.
+    pub fn section_attempts(&self) -> u32 {
+        self.lock().section_attempts
+    }
+
     /// Deliver `ev` to every live event stream; if none was ever created,
     /// buffer it for the first one.
     pub fn push_event(&self, ev: ProviderEvent) {
@@ -804,6 +815,17 @@ impl FakeProvider {
         op: Op,
         f: impl FnOnce(&mut Inner) -> T,
     ) -> BoxFuture<'_, Result<T, ProviderError>> {
+        self.m3_held_by(allowed, op, op, f)
+    }
+
+    /// [`m3`](Self::m3) whose answer is held by `hold` instead of `op`.
+    fn m3_held_by<T: Send + 'static>(
+        &self,
+        allowed: bool,
+        op: Op,
+        hold: Op,
+        f: impl FnOnce(&mut Inner) -> T,
+    ) -> BoxFuture<'_, Result<T, ProviderError>> {
         let mut g = self.lock();
         let r = if !allowed {
             Err(ProviderError::Unsupported)
@@ -813,7 +835,7 @@ impl FakeProvider {
                 None => Ok(f(&mut g)),
             }
         };
-        if g.held.contains(&op) {
+        if g.held.contains(&hold) {
             let (tx, rx) = futures::channel::oneshot::channel();
             g.waiting.push(tx);
             return Box::pin(async move {
@@ -1767,6 +1789,7 @@ impl ChatProvider for FakeProvider {
     }
 
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteSection>, ProviderError>> {
+        self.lock().section_attempts += 1;
         self.m3(self.caps.sidebar_sections, Op::Sections, |g| {
             g.sections.clone()
         })
@@ -1778,24 +1801,30 @@ impl ChatProvider for FakeProvider {
         before: Option<&crate::RemoteSectionId>,
     ) -> BoxFuture<'_, Result<crate::RemoteSectionId, ProviderError>> {
         let (name, before) = (name.to_string(), before.cloned());
-        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
-            g.next_section += 1;
-            let id = crate::RemoteSectionId(format!("S{}", g.next_section));
-            let at = before
-                .as_ref()
-                .and_then(|b| g.sections.iter().position(|s| s.id == *b))
-                .unwrap_or(g.sections.len());
-            g.sections.insert(
-                at,
-                crate::RemoteSection {
-                    id: id.clone(),
-                    name: name.clone(),
-                    conversations: Vec::new(),
-                },
-            );
-            g.calls.push(Call::CreateSection { name, before });
-            id
-        })
+        self.lock().section_attempts += 1;
+        self.m3_held_by(
+            self.caps.sidebar_sections,
+            Op::Sections,
+            Op::SectionCreate,
+            move |g| {
+                g.next_section += 1;
+                let id = crate::RemoteSectionId(format!("S{}", g.next_section));
+                let at = before
+                    .as_ref()
+                    .and_then(|b| g.sections.iter().position(|s| s.id == *b))
+                    .unwrap_or(g.sections.len());
+                g.sections.insert(
+                    at,
+                    crate::RemoteSection {
+                        id: id.clone(),
+                        name: name.clone(),
+                        conversations: Vec::new(),
+                    },
+                );
+                g.calls.push(Call::CreateSection { name, before });
+                id
+            },
+        )
     }
 
     fn rename_section(
@@ -1804,6 +1833,7 @@ impl ChatProvider for FakeProvider {
         name: &str,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, name) = (id.clone(), name.to_string());
+        self.lock().section_attempts += 1;
         self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
             if let Some(s) = g.sections.iter_mut().find(|s| s.id == id) {
                 s.name = name.clone();
@@ -1818,6 +1848,7 @@ impl ChatProvider for FakeProvider {
         before: Option<&crate::RemoteSectionId>,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, before) = (id.clone(), before.cloned());
+        self.lock().section_attempts += 1;
         self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
             if let Some(from) = g.sections.iter().position(|s| s.id == id) {
                 let s = g.sections.remove(from);
@@ -1836,6 +1867,7 @@ impl ChatProvider for FakeProvider {
         id: &crate::RemoteSectionId,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
+        self.lock().section_attempts += 1;
         self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
             g.sections.retain(|s| s.id != id);
             g.calls.push(Call::DeleteSection(id));
@@ -1849,6 +1881,7 @@ impl ChatProvider for FakeProvider {
         to: Option<&crate::RemoteSectionId>,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (conversation, from, to) = (c.clone(), from.cloned(), to.cloned());
+        self.lock().section_attempts += 1;
         self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
             if let Some(s) = g.sections.iter_mut().find(|s| Some(&s.id) == from.as_ref()) {
                 s.conversations.retain(|x| *x != conversation);

@@ -298,12 +298,14 @@ fn sidebar_sections_parse_from_a_workspace_layer() {
                 name: "Focus".into(),
                 conversations: vec!["C1".into(), "D1".into()],
                 remote: None,
+                dirty: false,
             },
             CustomSection {
                 id: 5,
                 name: "Clients".into(),
                 conversations: vec![],
                 remote: None,
+                dirty: false,
             },
         ]
     );
@@ -482,6 +484,7 @@ fn a_section_link_round_trips_and_old_files_load_without_it() {
     assert!(!serde_json::to_string(&old).unwrap().contains("remote"));
     let linked = CustomSection {
         remote: Some("Ls1".into()),
+        dirty: false,
         ..old
     };
     let json = serde_json::to_string(&linked).unwrap();
@@ -489,5 +492,28 @@ fn a_section_link_round_trips_and_old_files_load_without_it() {
     assert_eq!(
         serde_json::from_str::<CustomSection>(&json).unwrap(),
         linked
+    );
+}
+
+#[test]
+fn dirty_sections_and_deleted_ids_round_trip_and_are_not_written_when_empty() {
+    let clean: CustomSection = serde_json::from_str(r#"{ "id": 1, "name": "Focus" }"#).unwrap();
+    assert!(!clean.dirty);
+    assert!(!serde_json::to_string(&clean).unwrap().contains("dirty"));
+    let dirty = CustomSection {
+        dirty: true,
+        ..clean
+    };
+    let json = serde_json::to_string(&dirty).unwrap();
+    assert!(json.contains(r#""dirty":true"#), "{json}");
+    assert_eq!(serde_json::from_str::<CustomSection>(&json).unwrap(), dirty);
+    let s: settings::SidebarSettings =
+        serde_json::from_str(r#"{ "deleted_sections": ["R2"] }"#).unwrap();
+    assert_eq!(s.deleted_sections, ["R2"]);
+    let none = settings::SidebarSettings::default();
+    assert!(
+        !serde_json::to_string(&none)
+            .unwrap()
+            .contains("deleted_sections")
     );
 }

@@ -64,6 +64,7 @@ pub fn apply_section_op(sections: &mut Vec<CustomSection>, op: SectionOp) -> boo
                 name,
                 conversations: Vec::new(),
                 remote: None,
+                dirty: false,
             });
             true
         }
@@ -138,6 +139,14 @@ pub struct SectionPush {
     pub conversations: Vec<String>,
 }
 
+/// The calls that send a linked section edited here (`dirty`) to the
+/// provider; once they all succeeded the section is clean again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirtyPush {
+    pub local: u32,
+    pub calls: Vec<RemoteCall>,
+}
+
 /// What [`merge_remote_sections`] decided.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionMerge {
@@ -145,6 +154,12 @@ pub struct SectionMerge {
     /// local ones the provider lacks (unlinked, to be pushed).
     pub sections: Vec<CustomSection>,
     pub pushes: Vec<SectionPush>,
+    /// Linked sections edited here that the provider has not seen yet.
+    pub dirty_pushes: Vec<DirtyPush>,
+    /// Provider ids of sections deleted here that the provider still has.
+    pub deletes: Vec<String>,
+    /// The deleted-section ids to keep: those whose delete is still to send.
+    pub deleted: Vec<String>,
 }
 
 fn same_name(a: &str, b: &str) -> bool {
@@ -155,19 +170,65 @@ fn next_id(sections: &[CustomSection]) -> u32 {
     sections.iter().map(|s| s.id).max().unwrap_or(0) + 1
 }
 
-/// Merges the provider's sections into the local ones; the provider wins.
-/// Sections linked by `remote` take the provider's name, order and
-/// conversations; a linked section the provider no longer has is dropped; an
-/// unlinked provider section adopts an unlinked local one of the same name
-/// (trimmed, case-insensitive) or becomes a new local section; the unlinked
-/// local sections left over are kept after the provider's and returned as
-/// pushes, so nothing made here is lost. A conversation the provider files in
-/// a section stays there, not in a left-over local one.
+/// [`merge_remote_sections_with`] when nothing was deleted here.
 pub fn merge_remote_sections(local: &[CustomSection], remote: &[RemoteSection]) -> SectionMerge {
+    merge_remote_sections_with(local, remote, &[])
+}
+
+/// Merges the provider's sections into the local ones; the provider wins,
+/// except for what was edited here and not sent yet. Sections linked by
+/// `remote` take the provider's name, order and conversations; a linked
+/// section edited here (`dirty`) keeps its own name, conversations and place
+/// and is returned in `dirty_pushes` to be sent; a linked section the
+/// provider no longer has is dropped; one the user deleted here
+/// (`deleted`, provider ids) is not brought back and its delete is returned
+/// in `deletes`. An unlinked provider section adopts an unlinked local one of
+/// the same name (trimmed, case-insensitive) or becomes a new local section;
+/// the unlinked local sections left over are kept after the provider's and
+/// returned as pushes, so nothing made here is lost. A conversation the
+/// provider files in a section stays there, not in a left-over local one.
+/// An empty answer while local sections are linked is taken as a transient
+/// failure: nothing linked is dropped (a live delete event still removes it).
+pub fn merge_remote_sections_with(
+    local: &[CustomSection],
+    remote: &[RemoteSection],
+    deleted: &[String],
+) -> SectionMerge {
+    let is_deleted = |id: &str| deleted.iter().any(|d| d == id);
+    let push_of = |s: &CustomSection, held: &std::collections::HashSet<String>| SectionPush {
+        local: s.id,
+        name: s.name.clone(),
+        conversations: s
+            .conversations
+            .iter()
+            .filter(|c| !held.contains(*c))
+            .cloned()
+            .collect(),
+    };
+    if remote.is_empty() && local.iter().any(|s| s.remote.is_some()) {
+        let none = std::collections::HashSet::new();
+        return SectionMerge {
+            sections: local.to_vec(),
+            pushes: local
+                .iter()
+                .filter(|s| s.remote.is_none())
+                .map(|s| push_of(s, &none))
+                .collect(),
+            dirty_pushes: Vec::new(),
+            deletes: Vec::new(),
+            deleted: deleted.to_vec(),
+        };
+    }
+    let live: Vec<&RemoteSection> = remote.iter().filter(|r| !is_deleted(&r.id.0)).collect();
+    let deletes: Vec<String> = remote
+        .iter()
+        .filter(|r| is_deleted(&r.id.0))
+        .map(|r| r.id.0.clone())
+        .collect();
     let mut used = vec![false; local.len()];
     let mut next = next_id(local);
-    let mut sections = Vec::with_capacity(remote.len());
-    for r in remote {
+    let mut sections = Vec::with_capacity(live.len());
+    for r in &live {
         let linked = local
             .iter()
             .position(|s| s.remote.as_deref() == Some(r.id.0.as_str()));
@@ -177,6 +238,7 @@ pub fn merge_remote_sections(local: &[CustomSection], remote: &[RemoteSection]) 
                 .enumerate()
                 .position(|(i, s)| !used[i] && s.remote.is_none() && same_name(&s.name, &r.name))
         });
+        let dirty = found.is_some_and(|i| local[i].remote.is_some() && local[i].dirty);
         let id = match found {
             Some(i) => {
                 used[i] = true;
@@ -187,12 +249,105 @@ pub fn merge_remote_sections(local: &[CustomSection], remote: &[RemoteSection]) 
                 next - 1
             }
         };
+        let mine = found.filter(|_| dirty).map(|i| &local[i]);
         sections.push(CustomSection {
             id,
-            name: r.name.clone(),
-            conversations: r.conversations.iter().map(|c| c.0.to_string()).collect(),
+            name: mine.map_or_else(|| r.name.clone(), |m| m.name.clone()),
+            conversations: match mine {
+                Some(m) => m.conversations.clone(),
+                None => r.conversations.iter().map(|c| c.0.to_string()).collect(),
+            },
             remote: Some(r.id.0.clone()),
+            dirty,
         });
+    }
+    // A conversation a dirty section holds is not also in a clean one.
+    let mine: std::collections::HashSet<String> = sections
+        .iter()
+        .filter(|s| s.dirty)
+        .flat_map(|s| s.conversations.iter().cloned())
+        .collect();
+    for s in sections.iter_mut().filter(|s| !s.dirty) {
+        s.conversations.retain(|c| !mine.contains(c));
+    }
+    // A dirty section keeps its place after the linked section that came
+    // before it here.
+    for (i, l) in local.iter().enumerate() {
+        let (true, Some(rid)) = (l.dirty, l.remote.as_deref()) else {
+            continue;
+        };
+        let Some(cur) = sections
+            .iter()
+            .position(|s| s.remote.as_deref() == Some(rid))
+        else {
+            continue;
+        };
+        let entry = sections.remove(cur);
+        let pred = local[..i].iter().rev().find_map(|p| {
+            let r = p.remote.as_deref()?;
+            sections.iter().position(|s| s.remote.as_deref() == Some(r))
+        });
+        sections.insert(pred.map_or(0, |p| p + 1), entry);
+    }
+    // What to send for each dirty section.
+    let remote_holder = |c: &str| {
+        live.iter()
+            .find(|r| r.conversations.iter().any(|x| &*x.0 == c))
+            .map(|r| r.id.0.clone())
+    };
+    let mut dirty_pushes = Vec::new();
+    for (i, s) in sections.iter().enumerate().filter(|(_, s)| s.dirty) {
+        let rid = s.remote.clone().unwrap_or_default();
+        let Some(r) = live.iter().find(|r| r.id.0 == rid) else {
+            continue;
+        };
+        let mut calls = Vec::new();
+        if r.name != s.name {
+            calls.push(RemoteCall::Rename {
+                id: rid.clone(),
+                name: s.name.clone(),
+            });
+        }
+        let was = live
+            .iter()
+            .position(|x| x.id.0 == rid)
+            .and_then(|p| live.get(p + 1))
+            .map(|x| x.id.0.clone());
+        let now = next_linked(&sections, i + 1);
+        if was != now {
+            calls.push(RemoteCall::Move {
+                id: rid.clone(),
+                before: now,
+            });
+        }
+        for c in &s.conversations {
+            if !r.conversations.iter().any(|x| &*x.0 == c) {
+                calls.push(RemoteCall::MoveConversation {
+                    conversation: c.clone(),
+                    from: remote_holder(c),
+                    to: Some(rid.clone()),
+                });
+            }
+        }
+        for c in &r.conversations {
+            let c = c.0.to_string();
+            if !s.conversations.contains(&c) && !mine.contains(&c) {
+                calls.push(RemoteCall::MoveConversation {
+                    conversation: c,
+                    from: Some(rid.clone()),
+                    to: None,
+                });
+            }
+        }
+        if !calls.is_empty() {
+            dirty_pushes.push(DirtyPush { local: s.id, calls });
+        }
+    }
+    // A dirty section that already matches the provider has nothing to send.
+    for s in sections.iter_mut().filter(|s| s.dirty) {
+        if !dirty_pushes.iter().any(|d| d.local == s.id) {
+            s.dirty = false;
+        }
     }
     // Left over: the provider's linked sections that vanished are dropped, the
     // unlinked local ones kept and pushed.
@@ -205,27 +360,47 @@ pub fn merge_remote_sections(local: &[CustomSection], remote: &[RemoteSection]) 
         if used[i] || s.remote.is_some() {
             continue;
         }
-        let conversations: Vec<String> = s
-            .conversations
-            .iter()
-            .filter(|c| !held.contains(*c))
-            .cloned()
-            .collect();
-        pushes.push(SectionPush {
-            local: s.id,
-            name: s.name.clone(),
-            conversations: conversations.clone(),
-        });
+        let push = push_of(s, &held);
         sections.push(CustomSection {
-            conversations,
+            conversations: push.conversations.clone(),
             ..s.clone()
         });
+        pushes.push(push);
     }
-    SectionMerge { sections, pushes }
+    debug_assert!(
+        {
+            let mut ids: Vec<&str> = sections
+                .iter()
+                .filter_map(|s| s.remote.as_deref())
+                .collect();
+            ids.sort_unstable();
+            ids.windows(2).all(|w| w[0] != w[1])
+        },
+        "two local sections share one provider id"
+    );
+    SectionMerge {
+        sections,
+        pushes,
+        dirty_pushes,
+        deletes: deletes.clone(),
+        deleted: deletes,
+    }
 }
 
-/// Where a section the provider put above `before` (`None`: last) goes in the
-/// local list.
+/// What the host knows besides the sections when a live change arrives.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChangeContext<'a> {
+    /// Provider ids of sections deleted here whose delete is not confirmed:
+    /// a change naming one is an echo and ignored.
+    pub deleted: &'a [String],
+    /// A section create is in flight: a change naming an unknown section is
+    /// (most likely) its echo, which the answer links, so it adds nothing.
+    pub create_pending: bool,
+}
+
+/// Where a new section the provider put above `before` (`None`: last) goes
+/// in the local list: directly above that linked section, else after the last
+/// linked one, so unlinked sections keep their place.
 fn position_before(sections: &[CustomSection], before: Option<&domain::RemoteSectionId>) -> usize {
     before
         .and_then(|b| {
@@ -233,15 +408,71 @@ fn position_before(sections: &[CustomSection], before: Option<&domain::RemoteSec
                 .iter()
                 .position(|s| s.remote.as_deref() == Some(b.0.as_str()))
         })
-        .unwrap_or(sections.len())
+        .unwrap_or_else(|| {
+            sections
+                .iter()
+                .rposition(|s| s.remote.is_some())
+                .map_or(sections.len(), |i| i + 1)
+        })
+}
+
+/// Moves the linked section at `at` directly above the linked section
+/// `before` (last for `None`), ordering only against the other linked
+/// sections: unlinked ones keep their slots. False when it is already there.
+fn place_among_linked(
+    sections: &mut [CustomSection],
+    at: usize,
+    before: Option<&domain::RemoteSectionId>,
+) -> bool {
+    let slots: Vec<usize> = (0..sections.len())
+        .filter(|&i| sections[i].remote.is_some())
+        .collect();
+    let Some(me) = slots.iter().position(|&i| i == at) else {
+        return false;
+    };
+    let mut linked: Vec<CustomSection> = slots.iter().map(|&i| sections[i].clone()).collect();
+    let target = match before {
+        Some(b) => match linked
+            .iter()
+            .position(|s| s.remote.as_deref() == Some(b.0.as_str()))
+        {
+            Some(t) => Some(t),
+            None => return false,
+        },
+        None => None,
+    };
+    // Already right above it (or last).
+    if target.is_some_and(|t| t == me || t == me + 1)
+        || (target.is_none() && me + 1 == linked.len())
+    {
+        return false;
+    }
+    let s = linked.remove(me);
+    let to = target.map_or(linked.len(), |t| if t > me { t - 1 } else { t });
+    linked.insert(to, s);
+    for (slot, s) in slots.into_iter().zip(linked) {
+        sections[slot] = s;
+    }
+    true
+}
+
+/// [`apply_section_change_with`] with no context.
+pub fn apply_section_change(sections: &mut Vec<CustomSection>, change: &SectionChange) -> bool {
+    apply_section_change_with(sections, change, ChangeContext::default())
 }
 
 /// Applies one live change from the provider to the local sections, through
 /// the `remote` link. False when nothing changed (an echo of our own edit, an
-/// unknown section). An upsert of an unknown section adds it, or links the
-/// unlinked local one of the same name (the echo of a section just created
-/// here, before its id is written back).
-pub fn apply_section_change(sections: &mut Vec<CustomSection>, change: &SectionChange) -> bool {
+/// unknown section), so the host writes nothing. An upsert of an unknown
+/// section adds it, or links the unlinked local one of the same name; while
+/// a create is in flight (`ctx`) it adds nothing, the create's answer links
+/// the section; an upsert of a section deleted here is ignored. Order is
+/// kept relative to the linked sections only.
+pub fn apply_section_change_with(
+    sections: &mut Vec<CustomSection>,
+    change: &SectionChange,
+    ctx: ChangeContext<'_>,
+) -> bool {
     let linked = |sections: &[CustomSection], id: &domain::RemoteSectionId| {
         sections
             .iter()
@@ -249,6 +480,9 @@ pub fn apply_section_change(sections: &mut Vec<CustomSection>, change: &SectionC
     };
     match change {
         SectionChange::Upserted { id, name, before } => {
+            if ctx.deleted.contains(&id.0) {
+                return false;
+            }
             let Some(name) = clean_name(name) else {
                 return false;
             };
@@ -256,6 +490,9 @@ pub fn apply_section_change(sections: &mut Vec<CustomSection>, change: &SectionC
             let at = match linked(sections, id) {
                 Some(i) => i,
                 None => {
+                    if ctx.create_pending {
+                        return false;
+                    }
                     let adopt = sections
                         .iter()
                         .position(|s| s.remote.is_none() && same_name(&s.name, &name));
@@ -272,6 +509,7 @@ pub fn apply_section_change(sections: &mut Vec<CustomSection>, change: &SectionC
                                 name,
                                 conversations: Vec::new(),
                                 remote: Some(id.0.clone()),
+                                dirty: false,
                             };
                             sections.insert(at, new);
                             return true;
@@ -283,20 +521,7 @@ pub fn apply_section_change(sections: &mut Vec<CustomSection>, change: &SectionC
                 sections[at].name = name;
                 changed = true;
             }
-            // Order: only when `before` is known and the section is not
-            // already right above it.
-            if let Some(b) = before.as_ref().and_then(|b| linked(sections, b)) {
-                if b != at && b != at + 1 {
-                    let s = sections.remove(at);
-                    let b = if b > at { b - 1 } else { b };
-                    sections.insert(b, s);
-                    changed = true;
-                }
-            } else if before.is_none() && at + 1 != sections.len() {
-                let s = sections.remove(at);
-                sections.push(s);
-                changed = true;
-            }
+            changed |= place_among_linked(sections, at, before.as_ref());
             changed
         }
         SectionChange::Deleted { id } => match linked(sections, id) {
@@ -373,6 +598,145 @@ fn next_linked(sections: &[CustomSection], from: usize) -> Option<String> {
     sections.iter().skip(from).find_map(|s| s.remote.clone())
 }
 
+/// One queued provider call, naming local sections: the provider's ids are
+/// looked up when it runs ([`resolve_job`]), so an edit made while a create is
+/// still in flight is sent once the create has linked its section.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SectionJob {
+    Create {
+        local: u32,
+    },
+    Rename {
+        local: u32,
+    },
+    Move {
+        local: u32,
+    },
+    /// The section is gone locally, so its provider id travels with the job.
+    Delete {
+        remote: String,
+    },
+    MoveConversation {
+        conversation: String,
+        from: Option<u32>,
+        to: Option<u32>,
+    },
+}
+
+impl SectionJob {
+    /// Whether the job is about local section `local`.
+    pub fn touches(&self, local: u32) -> bool {
+        match self {
+            SectionJob::Create { local: l }
+            | SectionJob::Rename { local: l }
+            | SectionJob::Move { local: l } => *l == local,
+            SectionJob::Delete { .. } => false,
+            SectionJob::MoveConversation { from, to, .. } => {
+                *from == Some(local) || *to == Some(local)
+            }
+        }
+    }
+}
+
+/// The jobs that mirror `op`, which turned `before` into `after` (as
+/// [`apply_section_op`] left them).
+pub fn section_jobs(
+    before: &[CustomSection],
+    after: &[CustomSection],
+    op: &SectionOp,
+) -> Vec<SectionJob> {
+    match op {
+        SectionOp::Create { .. } => after
+            .last()
+            .filter(|_| after.len() > before.len())
+            .map(|s| SectionJob::Create { local: s.id })
+            .into_iter()
+            .collect(),
+        SectionOp::Rename { id, .. } => after
+            .iter()
+            .any(|s| s.id == *id)
+            .then_some(SectionJob::Rename { local: *id })
+            .into_iter()
+            .collect(),
+        SectionOp::Delete { id } => before
+            .iter()
+            .find(|s| s.id == *id)
+            .and_then(|s| s.remote.clone())
+            .map(|remote| SectionJob::Delete { remote })
+            .into_iter()
+            .collect(),
+        SectionOp::Reorder { id, .. } => after
+            .iter()
+            .any(|s| s.id == *id)
+            .then_some(SectionJob::Move { local: *id })
+            .into_iter()
+            .collect(),
+        SectionOp::MoveConversation { conversation, to } => {
+            let from = section_of(before, conversation);
+            if from.is_none() && to.is_none() {
+                return Vec::new();
+            }
+            vec![SectionJob::MoveConversation {
+                conversation: conversation.clone(),
+                from,
+                to: *to,
+            }]
+        }
+    }
+}
+
+/// The provider call for `job` as `sections` stand now; `None` when there is
+/// nothing to send (the section is gone, or not linked: it is created, or
+/// pushed on the next connect).
+pub fn resolve_job(sections: &[CustomSection], job: &SectionJob) -> Option<RemoteCall> {
+    let by_local = |local: u32| sections.iter().position(|s| s.id == local);
+    let remote_of = |local: Option<u32>| {
+        local
+            .and_then(by_local)
+            .and_then(|i| sections[i].remote.clone())
+    };
+    match job {
+        SectionJob::Create { local } => {
+            let s = sections.iter().find(|s| s.id == *local)?;
+            s.remote.is_none().then(|| RemoteCall::Create {
+                local: *local,
+                name: s.name.clone(),
+                before: None,
+            })
+        }
+        SectionJob::Rename { local } => {
+            let s = sections.iter().find(|s| s.id == *local)?;
+            Some(RemoteCall::Rename {
+                id: s.remote.clone()?,
+                name: s.name.clone(),
+            })
+        }
+        SectionJob::Move { local } => {
+            let i = by_local(*local)?;
+            Some(RemoteCall::Move {
+                id: sections[i].remote.clone()?,
+                before: next_linked(sections, i + 1),
+            })
+        }
+        SectionJob::Delete { remote } => Some(RemoteCall::Delete { id: remote.clone() }),
+        SectionJob::MoveConversation {
+            conversation,
+            from,
+            to,
+        } => {
+            let (from, to) = (remote_of(*from), remote_of(*to));
+            if from.is_none() && to.is_none() {
+                return None;
+            }
+            Some(RemoteCall::MoveConversation {
+                conversation: conversation.clone(),
+                from,
+                to,
+            })
+        }
+    }
+}
+
 /// The provider calls that mirror `op`, which turned `before` into `after`
 /// (as [`apply_section_op`] left them). A section or conversation that is
 /// only local makes no call.
@@ -381,61 +745,38 @@ pub fn remote_calls(
     after: &[CustomSection],
     op: &SectionOp,
 ) -> Vec<RemoteCall> {
+    section_jobs(before, after, op)
+        .iter()
+        .filter_map(|j| resolve_job(after, j))
+        .collect()
+}
+
+/// Marks the linked sections `op` edited as `dirty` (their provider call has
+/// not succeeded yet); the job clears it when it does.
+pub fn mark_dirty(before: &[CustomSection], after: &mut [CustomSection], op: &SectionOp) {
+    let touched: Vec<u32> = match op {
+        SectionOp::Rename { id, .. } | SectionOp::Reorder { id, .. } => vec![*id],
+        SectionOp::MoveConversation { conversation, to } => section_of(before, conversation)
+            .into_iter()
+            .chain(*to)
+            .collect(),
+        SectionOp::Create { .. } | SectionOp::Delete { .. } => Vec::new(),
+    };
+    for s in after.iter_mut() {
+        if s.remote.is_some() && touched.contains(&s.id) {
+            s.dirty = true;
+        }
+    }
+}
+
+/// The provider id of the linked section `op` deletes: the id to keep until
+/// the provider accepted the delete.
+pub fn deleted_remote(before: &[CustomSection], op: &SectionOp) -> Option<String> {
     match op {
-        SectionOp::Create { .. } => after
-            .last()
-            .filter(|_| after.len() > before.len())
-            .map(|s| RemoteCall::Create {
-                local: s.id,
-                name: s.name.clone(),
-                before: None,
-            })
-            .into_iter()
-            .collect(),
-        SectionOp::Rename { id, .. } => after
-            .iter()
-            .find(|s| s.id == *id)
-            .and_then(|s| {
-                s.remote.clone().map(|r| RemoteCall::Rename {
-                    id: r,
-                    name: s.name.clone(),
-                })
-            })
-            .into_iter()
-            .collect(),
         SectionOp::Delete { id } => before
             .iter()
             .find(|s| s.id == *id)
-            .and_then(|s| s.remote.clone())
-            .map(|id| RemoteCall::Delete { id })
-            .into_iter()
-            .collect(),
-        SectionOp::Reorder { id, .. } => after
-            .iter()
-            .position(|s| s.id == *id)
-            .and_then(|i| {
-                after[i].remote.clone().map(|r| RemoteCall::Move {
-                    id: r,
-                    before: next_linked(after, i + 1),
-                })
-            })
-            .into_iter()
-            .collect(),
-        SectionOp::MoveConversation { conversation, to } => {
-            let from = section_of(before, conversation)
-                .and_then(|id| before.iter().find(|s| s.id == id))
-                .and_then(|s| s.remote.clone());
-            let to = to
-                .and_then(|t| after.iter().find(|s| s.id == t))
-                .and_then(|s| s.remote.clone());
-            if from.is_none() && to.is_none() {
-                return Vec::new();
-            }
-            vec![RemoteCall::MoveConversation {
-                conversation: conversation.clone(),
-                from,
-                to,
-            }]
-        }
+            .and_then(|s| s.remote.clone()),
+        _ => None,
     }
 }

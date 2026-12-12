@@ -317,6 +317,13 @@
           "items": {
             "$ref": "#/$defs/CustomSection"
           }
+        },
+        "deleted_sections": {
+          "description": "Provider ids of linked sections deleted here whose delete the provider\nhas not accepted yet (offline): kept so the delete is replayed on the\nnext connect and the section is not brought back.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -353,6 +360,10 @@
             "string",
             "null"
           ]
+        },
+        "dirty": {
+          "description": "A linked section edited here (name, place or conversations) whose\nprovider call has not succeeded yet: on the next connect the provider\ngets this section's state instead of overwriting it.",
+          "type": "boolean"
         }
       },
       "required": [

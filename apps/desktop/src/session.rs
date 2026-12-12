@@ -229,6 +229,8 @@ pub struct WorkspaceSession {
     /// Feeds the one task that applies persists in emit order (see
     /// `persist`); created on the first persist.
     persist_tx: Option<futures::channel::mpsc::UnboundedSender<PersistItem>>,
+    /// The serial queue of the calls about the provider's sidebar sections.
+    pub(crate) sections_sync: crate::sidebar_sections::SectionSync,
     /// Where the next catch-up starts, per conversation: the oldest of what
     /// was stored before this connection's writes (the cache read at startup
     /// and each sync's ordered read, min-merged). An entry goes only once
@@ -567,6 +569,7 @@ impl WorkspaceSession {
             opened_marker: None,
             loading_older: HashSet::new(),
             persist_tx: None,
+            sections_sync: Default::default(),
             catch_up_from: HashMap::new(),
             store_gen: 0,
             disconnect_read: false,

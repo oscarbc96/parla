@@ -235,8 +235,10 @@ pub use sidebar::{
     conversation_label, header_chevron, next_unread,
 };
 pub use sidebar_sections::{
-    RemoteCall, SECTION_NAME_MAX, SectionMerge, SectionOp, SectionPush, apply_section_change,
-    apply_section_op, merge_remote_sections, remote_calls, section_of,
+    ChangeContext, DirtyPush, RemoteCall, SECTION_NAME_MAX, SectionJob, SectionMerge, SectionOp,
+    SectionPush, apply_section_change, apply_section_change_with, apply_section_op, deleted_remote,
+    mark_dirty, merge_remote_sections, merge_remote_sections_with, remote_calls, resolve_job,
+    section_jobs, section_of,
 };
 pub use spinner::Spinner;
 pub use status_dialog::{

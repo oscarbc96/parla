@@ -185,6 +185,11 @@ pub struct SidebarSettings {
     /// its own sections: those sync both ways (`CustomSection::remote`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<CustomSection>,
+    /// Provider ids of linked sections deleted here whose delete the provider
+    /// has not accepted yet (offline): kept so the delete is replayed on the
+    /// next connect and the section is not brought back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deleted_sections: Vec<String>,
 }
 
 impl Default for SidebarSettings {
@@ -193,6 +198,7 @@ impl Default for SidebarSettings {
             show_unreads_section: true,
             sort: SidebarSort::Alphabetical,
             sections: Vec::new(),
+            deleted_sections: Vec::new(),
         }
     }
 }
@@ -211,6 +217,11 @@ pub struct CustomSection {
     /// section that exists only here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
+    /// A linked section edited here (name, place or conversations) whose
+    /// provider call has not succeeded yet: on the next connect the provider
+    /// gets this section's state instead of overwriting it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dirty: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
