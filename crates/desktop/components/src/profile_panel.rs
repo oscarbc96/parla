@@ -341,8 +341,9 @@ pub struct ProfilePanel<S: ProfileSource + 'static> {
     focus: FocusHandle,
     /// The picture view menu is open.
     picture_menu: bool,
-    /// Its first item, which takes the focus when it opens.
-    menu_focus: FocusHandle,
+    /// One handle per menu row (the three views, then Open in a window); the
+    /// first takes the focus when the menu opens.
+    menu_focus: [FocusHandle; 4],
     picture_menu_closed: crate::menu_toggle::JustClosed,
     _sub: Subscription,
     _view_sub: Subscription,
@@ -364,7 +365,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             session,
             focus: cx.focus_handle(),
             picture_menu: false,
-            menu_focus: cx.focus_handle(),
+            menu_focus: std::array::from_fn(|_| cx.focus_handle()),
             picture_menu_closed: Default::default(),
             _sub: sub,
             _view_sub: view_sub,
@@ -450,7 +451,7 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
             cx.notify();
         } else {
             self.show_picture_menu(cx);
-            window.focus(&self.menu_focus, cx);
+            window.focus(&self.menu_focus[0], cx);
         }
     }
 
@@ -550,39 +551,31 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
     ) -> gpui::Deferred {
         use crate::icon::{Icon, IconName};
         let colors = *colors;
-        let row = |id: &'static str, icon: Option<IconName>, label: String| {
-            div()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .flex()
-                .items_center()
-                .gap(themes::metrics::SPACE_4)
-                .h(themes::metrics::LAYOUT_MENU_ROW)
-                .px(themes::metrics::SPACE_4)
-                .rounded(themes::metrics::RADIUS_SM)
-                .text_size(themes::metrics::FONT_SIZE_SM)
-                .text_color(colors.text)
-                .cursor_pointer()
-                .hover(|h| h.bg(colors.element_hover))
-                .focus_visible(crate::controls::focus_style(&colors))
-                .role(gpui::Role::MenuItem)
-                .child(
-                    div()
-                        .flex_none()
-                        .w(themes::metrics::ICON_SIZE_MD)
-                        .children(icon.map(|i| {
-                            Icon::new(i)
-                                .size(themes::metrics::ICON_SIZE_MD)
-                                .color(colors.text)
-                        })),
-                )
-                .child(div().min_w_0().truncate().child(label))
+        // The app opens only a picture the workspace serves.
+        let openable = {
+            let s = self.session.read(cx);
+            matches!(
+                s.shown_profile()
+                    .and_then(|u| s.profile(u))
+                    .and_then(|p| p.image.as_ref()),
+                Some(domain::ImageRef::Provider(_))
+            )
         };
-        let mut first = Some(self.menu_focus.clone());
-        let mut focus = |el: gpui::Stateful<gpui::Div>| match first.take() {
-            Some(f) => el.track_focus(&f),
-            None => el.tab_stop(true).focusable(),
-        };
+        // (id, icon, label, checked state for a radio row)
+        let mut rows: Vec<(&'static str, Option<IconName>, SharedString, Option<bool>)> =
+            PictureView::ALL
+                .iter()
+                .map(|&m| (m.id(), None, SharedString::from(m.label(l)), Some(m == mode)))
+                .collect();
+        if openable {
+            rows.push((
+                "profile-picture-open",
+                Some(IconName::External),
+                SharedString::from(t!(l, "profile-picture-open").into_owned()),
+                None,
+            ));
+        }
+        let handles: Vec<FocusHandle> = self.menu_focus[..rows.len()].to_vec();
         let mut list = div()
             .id("profile-picture-menu")
             .debug_selector(|| "profile-picture-menu".to_string())
@@ -606,28 +599,91 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                     cx.notify();
                 }
             }))
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
-                    this.close_picture_menu(window, cx);
+            .on_key_down(cx.listener({
+                let handles = handles.clone();
+                move |this, e: &KeyDownEvent, window, cx| {
+                    let last = handles.len() - 1;
+                    let at = handles.iter().position(|h| h.is_focused(window));
+                    let to = match e.keystroke.key.as_str() {
+                        "escape" => {
+                            this.close_picture_menu(window, cx);
+                            cx.stop_propagation();
+                            return;
+                        }
+                        // Leaving the menu with Tab closes it.
+                        "tab" => {
+                            this.close_picture_menu(window, cx);
+                            cx.stop_propagation();
+                            return;
+                        }
+                        "down" => at.map_or(0, |i| if i == last { 0 } else { i + 1 }),
+                        "up" => at.map_or(last, |i| if i == 0 { last } else { i - 1 }),
+                        "home" => 0,
+                        "end" => last,
+                        _ => return,
+                    };
+                    window.focus(&handles[to], cx);
                     cx.stop_propagation();
                 }
             }));
-        for m in PictureView::ALL {
-            list = list.child(crate::controls::on_activate(
-                focus(row(m.id(), (m == mode).then_some(IconName::Check), m.label(l))),
-                cx,
-                move |this, window, cx| this.pick_picture_view(m, window, cx),
-            ));
+        for (i, (id, icon, label, checked)) in rows.into_iter().enumerate() {
+            let el = div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .track_focus(&handles[i])
+                .tab_stop(true)
+                .focus_visible(crate::controls::focus_style(&colors))
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_4)
+                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .cursor_pointer()
+                .hover(|h| h.bg(colors.element_hover))
+                .role(if checked.is_some() {
+                    gpui::Role::MenuItemRadio
+                } else {
+                    gpui::Role::MenuItem
+                })
+                .aria_label(label.clone());
+            let el = match checked {
+                Some(on) => el.aria_toggled(if on {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                }),
+                None => el,
+            };
+            let icon = if checked == Some(true) {
+                Some(IconName::Check)
+            } else {
+                icon
+            };
+            let el = el
+                .child(
+                    div()
+                        .flex_none()
+                        .w(themes::metrics::ICON_SIZE_MD)
+                        .when(checked == Some(true), |d| {
+                            d.debug_selector(move || format!("{id}-checked"))
+                        })
+                        .children(icon.map(|i| {
+                            Icon::new(i)
+                                .size(themes::metrics::ICON_SIZE_MD)
+                                .color(colors.text)
+                        })),
+                )
+                .child(div().min_w_0().truncate().child(label));
+            list = list.child(crate::controls::on_activate(el, cx, move |this, window, cx| {
+                match PictureView::ALL.get(i) {
+                    Some(&m) => this.pick_picture_view(m, window, cx),
+                    None => this.open_picture(window, cx),
+                }
+            }));
         }
-        list = list.child(crate::controls::on_activate(
-            focus(row(
-                "profile-picture-open",
-                Some(IconName::External),
-                t!(l, "profile-picture-open").into_owned(),
-            )),
-            cx,
-            |this, window, cx| this.open_picture(window, cx),
-        ));
         gpui::deferred(
             div()
                 .absolute()

@@ -1103,10 +1103,26 @@ fn picture_panel(
     h: u32,
     mode: PictureView,
 ) -> (Entity<ProfilePanel<Src>>, &mut VisualTestContext) {
+    picture_panel_with(
+        cx,
+        w,
+        h,
+        mode,
+        domain::ImageRef::Provider(domain::RemoteUrl(BOB_PICTURE.into())),
+    )
+}
+
+fn picture_panel_with(
+    cx: &mut TestAppContext,
+    w: u32,
+    h: u32,
+    mode: PictureView,
+    image: domain::ImageRef,
+) -> (Entity<ProfilePanel<Src>>, &mut VisualTestContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_path_buf();
     let mut p = profile("u2", "Bob");
-    p.image = Some(domain::ImageRef::Web(BOB_PICTURE.into()));
+    p.image = Some(image);
     let mut s = with(p);
     s.shown = Some(uid("u2"));
     init(cx);
@@ -1221,7 +1237,9 @@ fn open_in_a_window_emits_the_event_and_keeps_the_view(cx: &mut TestAppContext) 
     let opened = count_events(
         vcx,
         &panel,
-        ProfilePanelEvent::OpenPicture(domain::ImageRef::Web(BOB_PICTURE.into())),
+        ProfilePanelEvent::OpenPicture(domain::ImageRef::Provider(domain::RemoteUrl(
+            BOB_PICTURE.into(),
+        ))),
     );
     click(vcx, "profile-picture-view");
     click(vcx, "profile-picture-open");
@@ -1261,4 +1279,78 @@ fn the_picture_button_twice_leaves_the_menu_closed(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("profile-picture-menu").is_some());
     click(vcx, "profile-picture-view");
     assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+}
+
+/// Down moves the focus to the next row, so Enter picks the next mode.
+#[gpui::test]
+fn down_then_enter_picks_the_next_mode(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    click(vcx, "profile-picture-view");
+    vcx.simulate_keystrokes("down enter");
+    draw_all(vcx);
+    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Fit);
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+}
+
+/// Up from the first row wraps to the last, Home and End jump to the ends.
+#[gpui::test]
+fn up_wraps_and_end_focuses_the_last_row(cx: &mut TestAppContext) {
+    let (panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    let opened = count_events(
+        vcx,
+        &panel,
+        ProfilePanelEvent::OpenPicture(domain::ImageRef::Provider(domain::RemoteUrl(
+            BOB_PICTURE.into(),
+        ))),
+    );
+    click(vcx, "profile-picture-view");
+    vcx.simulate_keystrokes("up enter");
+    draw_all(vcx);
+    assert_eq!(opened.load(Ordering::SeqCst), 1);
+
+    click(vcx, "profile-picture-view");
+    vcx.simulate_keystrokes("end enter");
+    draw_all(vcx);
+    assert_eq!(opened.load(Ordering::SeqCst), 2);
+
+    click(vcx, "profile-picture-view");
+    vcx.simulate_keystrokes("end home enter");
+    draw_all(vcx);
+    assert_eq!(opened.load(Ordering::SeqCst), 2);
+    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Fill);
+}
+
+/// Tab leaves the open menu and closes it.
+#[gpui::test]
+fn tab_closes_the_picture_menu(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fill);
+    click(vcx, "profile-picture-view");
+    vcx.simulate_keystrokes("tab");
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-picture-menu").is_none());
+}
+
+/// Only the current mode's row carries the checked state.
+#[gpui::test]
+fn the_current_mode_row_is_checked(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel(cx, 300, 100, PictureView::Fit);
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-fit-checked").is_some());
+    assert!(vcx.debug_bounds("profile-picture-fill-checked").is_none());
+    assert!(vcx.debug_bounds("profile-picture-actual-checked").is_none());
+}
+
+/// A picture the app cannot open in a window has no Open row.
+#[gpui::test]
+fn no_open_row_for_a_picture_the_app_cannot_open(cx: &mut TestAppContext) {
+    let (_panel, vcx) = picture_panel_with(
+        cx,
+        300,
+        100,
+        PictureView::Fill,
+        domain::ImageRef::Web(BOB_PICTURE.into()),
+    );
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-fill").is_some());
+    assert!(vcx.debug_bounds("profile-picture-open").is_none());
 }
