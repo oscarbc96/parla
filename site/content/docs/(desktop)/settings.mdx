@@ -459,14 +459,15 @@ window; set it in `settings.json`:
 { "composer": { "external_editor": "zed --wait" } }
 ```
 
-Use your editor's option that waits until the file is closed, such as
-`code --wait`, `zed --wait` or `subl -w`. Parla splits the command into words
-itself, with quotes grouping words (`"/Applications/My Editor.app/bin/ed"`),
-and runs it directly, never through a shell. Left empty (the default), Parla
-uses `$VISUAL` or `$EDITOR` when it names a graphical editor it knows, adding
-its wait option, and otherwise opens the draft in your system's default text
-app. A terminal editor such as `vim` cannot run without a terminal, so it is
-skipped.
+For a graphical editor Parla knows (such as `code`, `zed`, `subl` or `gedit`),
+it adds the option that waits until the file is closed when the command lacks
+it, so `"code"` is enough. For any other editor, add that option yourself, such
+as `--wait` or `-w`. Parla splits the command into words itself, with quotes
+grouping words (`"/Applications/My Editor.app/bin/ed"`), and runs it directly,
+never through a shell. Left empty (the default), Parla uses `$VISUAL` or
+`$EDITOR` when it names a graphical editor it knows, adding its wait option,
+and otherwise opens the draft in your system's default text app. A terminal
+editor such as `vim` cannot run without a terminal, so it is skipped.
 
 The code viewer's **Open in editor** uses the same command for a read-only
 copy of the file, named as the file so the editor picks the language. Left

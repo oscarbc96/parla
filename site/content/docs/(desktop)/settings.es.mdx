@@ -482,8 +482,10 @@ ventana de ajustes; configúralo en `settings.json`:
 { "composer": { "external_editor": "zed --wait" } }
 ```
 
-Usa la opción de tu editor que espera hasta que se cierra el archivo, como
-`code --wait`, `zed --wait` o `subl -w`. Parla divide el comando en palabras él
+Para un editor gráfico que Parla conoce (como `code`, `zed`, `subl` o
+`gedit`), añade la opción que espera hasta que se cierra el archivo si el
+comando no la tiene, así que `"code"` basta. Para cualquier otro editor, añade
+tú esa opción, como `--wait` o `-w`. Parla divide el comando en palabras él
 mismo, con comillas para agruparlas (`"/Applications/My Editor.app/bin/ed"`), y
 lo ejecuta directamente, nunca a través de un shell. Vacío (el valor
 predeterminado), Parla usa `$VISUAL` o `$EDITOR` cuando nombra un editor gráfico
