@@ -154,6 +154,24 @@ fn custom_emoji_changed_refetches() {
 }
 
 #[test]
+fn reconnect_refetches_custom_emoji_missed_while_offline() {
+    let connected = |reconnect| Input::Provider(ProviderEvent::Connected { reconnect });
+    let fetches = |fx: &[Effect]| fx.iter().any(|e| matches!(e, Effect::FetchCustomEmoji));
+    let mut s = state();
+    s.caps.custom_emoji = true;
+    assert!(
+        !fetches(&reduce(&mut s, connected(false))),
+        "bootstrap loads it"
+    );
+    assert!(fetches(&reduce(&mut s, connected(true))));
+    let mut s = state();
+    assert!(
+        !fetches(&reduce(&mut s, connected(true))),
+        "no custom emoji support"
+    );
+}
+
+#[test]
 fn bootstrap_loads_custom_emoji_when_supported() {
     let boot = || Bootstrap {
         self_user: uid("me"),

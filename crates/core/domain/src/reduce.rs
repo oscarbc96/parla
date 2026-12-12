@@ -1571,6 +1571,10 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             if reconnect {
                 threads::refetch_open(state, fx);
                 refetch_opened(state, fx);
+                // Emoji changes made while offline sent no event.
+                if state.caps.custom_emoji {
+                    fx.push(Effect::FetchCustomEmoji);
+                }
             }
         }
         ProviderEvent::Disconnected => {
