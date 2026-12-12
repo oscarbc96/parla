@@ -1,7 +1,7 @@
 id = "klipy"
 name = "GIF search: Klipy"
 namespace = "klipy"
-version = "0.1.1"
+version = "0.1.2"
 api = "0.2"
 description = "Search and share GIFs from Klipy in the media picker."
 license = "Apache-2.0 OR MIT"
