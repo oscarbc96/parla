@@ -263,6 +263,9 @@ describe("latestComponentBetas", () => {
           at("server-v0.3.0-beta.10"),
           at("server-v0.3.0-beta.11", { draft: true }),
           at("web-v0.1.1-beta.1"),
+          at("android-v0.0.2-beta.1"),
+          at("android-v0.0.2-beta.2"),
+          at("ios-v0.0.2-beta.1"),
           at("client-plugin-giphy-v1.0.1-beta.3"),
           at("client-plugin-giphy-v1.0.1-beta.4"),
           at("client-plugin-my-new-plugin-v0.4.0-beta.1"),
@@ -276,6 +279,7 @@ describe("latestComponentBetas", () => {
     expect(betas.map((b) => [b.component, b.version])).toEqual([
       ["server", "v0.3.0-beta.10"],
       ["web", "v0.1.1-beta.1"],
+      ["android", "v0.0.2-beta.2"],
       ["giphy", "v1.0.1-beta.4"],
       ["my-new-plugin", "v0.4.0-beta.1"],
     ]);
@@ -543,6 +547,7 @@ describe("downloads and home pages", () => {
     const html = await read(betaOut, "downloads/index.html");
     expect(html).toContain('id="beta-components"');
     expect(html).toContain("server-v0.3.0-beta.2");
+    expect(html).toContain("android-v0.0.2-beta.1");
     expect(html).toContain("client-plugin-giphy-v1.0.0-beta.1");
     expect(html).toContain("v1.0.0-beta.1");
     for (const locale of ["es", "ca"]) {

@@ -1107,7 +1107,7 @@ describe("app token scoping", () => {
     "ios-release.yml": "ios-v*",
     "android-release.yml": "android-v*",
   };
-  const NEGATED = ["ios-release.yml", "android-release.yml"];
+  const NEGATED = ["ios-release.yml"];
   const glob = (g: string) => new RegExp("^" + g.replace(/[.+]/g, "\\$&").replace(/\*/g, "[^/]*") + "$");
 
   test("only release.yml, stamps.yml, beta.yml and docs-freeze.yml hold the app key or mint a token; none inherit secrets", () => {
@@ -1220,7 +1220,7 @@ describe("app token scoping", () => {
       const push = pushes(f);
       if (!push) continue;
       if (TAGS[f]) {
-        // The mobile releases also refuse their own beta tags (a beta is not a stable build).
+        // The iOS release also refuses its own beta tags: an iOS beta is a TestFlight upload, not a tag.
         expect(push.tags, f).toEqual(NEGATED.includes(f) ? [TAGS[f], `!${TAGS[f].replace("*", "*-beta.*")}`] : [TAGS[f]]);
         expect(push.branches, f).toBeUndefined();
       } else {
@@ -1252,7 +1252,7 @@ describe("app token scoping", () => {
     }
   });
 
-  test("a beta tag starts its component's release workflow, except ios and android, whose stable builds refuse it", () => {
+  test("a beta tag starts its component's release workflow, except ios, whose stable build refuses it and whose betas have no tag", () => {
     const config = JSON.parse(read("release-please-config.json"));
     const starts = (tag: string) =>
       files.filter((f) => {
@@ -1263,7 +1263,7 @@ describe("app token scoping", () => {
       });
     for (const pkg of Object.values<any>(config.packages)) {
       const hits = starts(`${pkg.component}-v1.2.3-beta.4`);
-      const chained = pkg.component === "ios" || pkg.component === "android";
+      const chained = pkg.component === "ios";
       expect(hits.length, `${pkg.component}: ${JSON.stringify(hits)}`).toBe(chained ? 0 : 1);
     }
   });

@@ -2,7 +2,7 @@
 # `ios-vX.Y.Z` (release-please package apps/ios) builds the XCFramework and
 # attaches it to that release and publishes it. Manual dispatch on a tag can
 # also upload to TestFlight.
-# The beta channel's TestFlight upload is mobile-beta.yml. Stable and beta store
+# The beta channel's TestFlight upload is ios-beta.yml. Stable and beta store
 # builds take CFBundleVersion from the minutes since the Unix epoch, so it grows
 # across both.
 name: iOS release

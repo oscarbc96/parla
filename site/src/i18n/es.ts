@@ -247,17 +247,18 @@ export const es: Ui = {
     betaDocsLink: "Cómo unirte al canal beta",
     betaOthersTitle: "Otros componentes",
     betaOthersText:
-      "Las betas del servidor, de la app web y de los plugins también son versiones preliminares de GitHub, y se compilan solo cuando ese componente cambió. Las betas de plugins no están en el índice de plugins: instálalas a mano desde la versión preliminar.",
+      "Las betas del servidor, de la app web, de Android y de los plugins también son versiones preliminares de GitHub, y se compilan solo cuando ese componente cambió. Las betas de plugins no están en el índice de plugins: instálalas a mano desde la versión preliminar.",
     betaOthersOpen: "Versión preliminar",
     betaComponentNames: {
       server: "Servidor",
       web: "App web",
+      android: "Android",
       github: "Plugin de GitHub",
       giphy: "Plugin de GIPHY",
       klipy: "Plugin de KLIPY",
     },
     betaMobileText:
-      "Las betas de Android van a la pista beta de Play y las de iOS a TestFlight.",
+      "Las betas de Android también van a la pista beta de Play. Las de iOS van solo a TestFlight.",
   },
   notFound: {
     title: "Página no encontrada | Parla",

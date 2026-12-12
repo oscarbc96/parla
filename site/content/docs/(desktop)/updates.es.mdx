@@ -101,8 +101,8 @@ versión, por ejemplo `0.0.9-beta.2 (Beta)`.
 
 ### Betas de otros componentes
 
-El servidor, la app web y los plugins de cliente (GitHub, GIPHY y KLIPY)
-también publican betas, como versiones preliminares de GitHub con la etiqueta
+El servidor, la app web, Android y los plugins de cliente (GitHub, GIPHY y
+KLIPY) también publican betas, como versiones preliminares de GitHub con la etiqueta
 `<componente>-vX.Y.Z-beta.N` (por ejemplo `server-v0.3.0-beta.2`). Un
 componente solo recibe una beta cuando sus propios archivos cambiaron desde su
 última beta, y se conservan las 10 más recientes de cada componente. La
@@ -118,7 +118,15 @@ paralelo. Ninguna compilación en curso se cancela.
   plugins no están en el índice firmado de plugins, así que ni la instalación
   de plugins ni el canal de actualizaciones Beta las ofrecen; instala una a
   mano desde su versión preliminar.
-- **Android e iOS**: las betas van a la pista beta de Play y a TestFlight.
+- **Android**: `parla-android-<versión>.apk`, firmado, en la versión preliminar
+  (`android-vX.Y.Z-beta.N`), y la misma compilación en la pista beta de Play.
+- **iOS**: las betas van solo a TestFlight, sin versión preliminar en GitHub,
+  porque una compilación de iOS adjunta en GitHub no se puede instalar en un
+  dispositivo.
+
+Las betas de Android y de iOS solo se publican cuando cambian los archivos de la
+app móvil o el código compartido con el que se compila. Ninguna espera a una
+beta de escritorio.
 
 El canal de actualizaciones **Beta** de arriba solo cambia lo que ofrece la app
 de escritorio.

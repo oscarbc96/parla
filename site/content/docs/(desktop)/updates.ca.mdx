@@ -101,8 +101,8 @@ canal apareix a la finestra Quant a al costat de la versió, per exemple
 
 ### Betes d'altres components
 
-El servidor, l'app web i els plugins de client (GitHub, GIPHY i KLIPY)
-també publiquen betes, com a versions preliminars de GitHub amb l'etiqueta
+El servidor, l'app web, Android i els plugins de client (GitHub, GIPHY i
+KLIPY) també publiquen betes, com a versions preliminars de GitHub amb l'etiqueta
 `<component>-vX.Y.Z-beta.N` (per exemple `server-v0.3.0-beta.2`). Un
 component només rep una beta quan els seus propis fitxers han canviat des de la
 darrera beta, i es conserven les 10 més recents de cada component. La
@@ -118,7 +118,14 @@ paral·lel. Cap compilació en curs es cancel·la.
   de plugins no són a l'índex signat de plugins, així que ni la instal·lació de
   plugins ni el canal d'actualitzacions Beta les ofereixen; instal·la'n una a
   mà des de la seva versió preliminar.
-- **Android i iOS**: les betes van a la pista beta de Play i a TestFlight.
+- **Android**: `parla-android-<versió>.apk`, signat, a la versió preliminar
+  (`android-vX.Y.Z-beta.N`), i la mateixa compilació a la pista beta de Play.
+- **iOS**: les betes van només a TestFlight, sense versió preliminar a GitHub,
+  perquè una compilació d'iOS adjunta a GitHub no es pot instal·lar en un
+  dispositiu.
+
+Les betes d'Android i d'iOS només es publiquen quan canvien els fitxers de l'app
+mòbil o el codi compartit amb què es compila. Cap espera una beta d'escriptori.
 
 El canal d'actualitzacions **Beta** de dalt només canvia el que ofereix l'app
 d'escriptori.

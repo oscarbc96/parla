@@ -166,7 +166,7 @@ describe("release-please components", () => {
     expect(workflow("android.yml")).toContain('"apps/android/**"');
     expect(workflow("android.yml")).not.toContain('"apps/ios/**"');
     expect(workflow("ios-release.yml")).toContain('tags: ["ios-v*", "!ios-v*-beta.*"]');
-    expect(workflow("android-release.yml")).toContain('tags: ["android-v*", "!android-v*-beta.*"]');
+    expect(workflow("android-release.yml")).toContain('tags: ["android-v*"]');
     expect(existsSync(join(root, ".github/workflows/mobile.yml"))).toBe(false);
     expect(existsSync(join(root, ".github/workflows/mobile-release.yml"))).toBe(false);
   });
@@ -283,8 +283,9 @@ describe("release.yml", () => {
     };
     for (const [file, tag] of Object.entries(tags)) {
       const wf = Bun.YAML.parse(workflow(file)) as any;
-      // The mobile releases refuse their own beta tags.
-      const mobile = file === "ios-release.yml" || file === "android-release.yml";
+      // The iOS release refuses its own beta tags (its betas are TestFlight only);
+      // android-release.yml builds the Android betas.
+      const mobile = file === "ios-release.yml";
       expect(wf.on.push.tags, file).toEqual(mobile ? [tag, `!${tag.replace("*", "*-beta.*")}`] : [tag]);
       expect(wf.on.push.branches, file).toBeUndefined();
       expect(wf.on, file).toHaveProperty("workflow_dispatch");
@@ -667,13 +668,16 @@ describe("mobile pipeline", () => {
     expect(run.indexOf("gh release upload")).toBeLessThan(run.indexOf("gh release edit"));
   });
 
-  test("Android never attaches unsigned APK/AAB to a release", () => {
+  test("Android never attaches unsigned APK/AAB to a release: only a beta's signed APK is", () => {
     const w = wf("android-release.yml");
-    const text = workflow("android-release.yml");
-    expect(w.jobs.publish.steps.map((s: any) => s.run ?? "").join("\n")).not.toContain("gh release upload");
-    const uploads = w.jobs.android.steps.filter((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
-    expect(uploads).toEqual([]);
-    expect(text).not.toContain("download-artifact");
+    const upload = (job: string) => w.jobs[job].steps.filter((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
+    expect(upload("android")).toEqual([]);
+    expect(upload("android-beta").map((s: any) => s.with.path)).toEqual(["apps/android/app/build/outputs/apk/release/app-release.apk"]);
+    for (const st of w.jobs.publish.steps) {
+      const touches = /gh release upload|download-artifact/.test(`${st.run ?? ""} ${st.uses ?? ""}`);
+      // Only the beta steps, which need the signed build's success, upload or download.
+      if (touches) expect(st.if, st.name).toContain("needs.android-beta.result == 'success'");
+    }
   });
 });
 

@@ -3,10 +3,15 @@
 # release APK/AAB (a build check: unsigned packages are never attached) and
 # publishes the release. Manual dispatch on a tag can also publish the signed
 # AAB to a Google Play track.
-# The beta channel's Play upload is mobile-beta.yml. Stable and beta store
-# builds take their versionCode from the minutes since the Unix epoch, so it
-# grows across both (Play caps it at 2100000000; minutes pass that in about
-# 3900 years).
+# A beta tag `android-vX.Y.Z-beta.N` (beta.yml, cut only when Android's own
+# build inputs changed) is built by android-beta below, in the release-android
+# environment, and published as a GitHub prerelease, never latest: the signed
+# APK is attached, and the AAB goes to the Play beta track
+# (vars.PARLA_ANDROID_BETA_TRACK, default `internal`). Without the signing
+# secrets a beta is dropped (its draft and tag are deleted) with a notice.
+# Stable and beta store builds take their versionCode from the minutes since the
+# Unix epoch, so it grows across both (Play caps it at 2100000000; minutes pass
+# that in about 3900 years).
 name: Android release
 
 on:
@@ -25,8 +30,7 @@ on:
         options: [internal, alpha, beta, production]
         default: internal
   push:
-    # A beta tag (a future android-vX.Y.Z-beta.N) must never start a stable build.
-    tags: ["android-v*", "!android-v*-beta.*"]
+    tags: ["android-v*"]
 
 env:
   # Only the tools installed above are needed; do not let `mise ls` install
@@ -37,12 +41,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-release-${{ github.ref }}
+  # Beta tags (beta.yml) share one group: one beta builds at a time, then the
+  # newest pending; the next beta.yml prune deletes the drafts that never built.
+  group: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-beta.') && 'android-release-beta' || format('android-release-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
   android:
     name: android
+    # A beta tag builds in android-beta, signed.
+    if: github.ref_type != 'tag' || !contains(github.ref_name, '-beta.')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -60,10 +68,106 @@ jobs:
       - name: Build the release APK and AAB
         run: mise run mobile:android-release
 
+  # A beta tag (beta.yml): the signed release build in the release-android
+  # environment (its tag rule android-v* admits beta tags). The signed APK goes
+  # to publish as an artifact, the AAB to the Play beta track. Missing secrets
+  # are not a failure: ready=false makes publish drop the draft and the tag.
+  # Only presence is tested; no value is printed.
+  android-beta:
+    name: android-beta
+    if: github.ref_type == 'tag' && contains(github.ref_name, '-beta.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release-android
+    permissions:
+      contents: read
+    env:
+      TRACK: ${{ vars.PARLA_ANDROID_BETA_TRACK || 'internal' }}
+    outputs:
+      ready: ${{ steps.secrets.outputs.ready }}
+    steps:
+      - name: Check the secrets
+        id: secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD GOOGLE_PLAY_SERVICE_ACCOUNT_JSON; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Android beta skipped: the release-android environment lacks:$missing"
+            echo "Android beta skipped, missing secrets:$missing" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Set up
+        if: steps.secrets.outputs.ready == 'true'
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust java android-sdk aqua:gradle/gradle"
+          rust-cache-key: mobile-android-${{ runner.os }}
+      - name: Decode the signing keystore
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          keystore="$RUNNER_TEMP/parla-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          echo "PARLA_ANDROID_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+      - name: Set the build number
+        if: steps.secrets.outputs.ready == 'true'
+        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
+      - name: Build the signed release APK and AAB
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          PARLA_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          PARLA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PARLA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: mise run mobile:android-release
+      # Signed output is app-release.apk (unsigned would be app-release-unsigned.apk).
+      - name: Upload the signed APK
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-beta-apk
+          path: apps/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload to Google Play
+        if: steps.secrets.outputs.ready == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.justparla.parla
+          releaseFiles: apps/android/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ env.TRACK }}
+          status: completed
+
+  # No secrets here, only the release permission: a stable release publishes the
+  # unsigned build check's tag without assets; a beta attaches the signed APK
+  # android-beta built, as a prerelease that is never latest.
   publish:
     name: publish
-    needs: android
-    if: startsWith(github.ref, 'refs/tags/android-v') || inputs.tag != ''
+    needs: [android, android-beta]
+    # `!cancelled()` replaces the implicit `success()`: exactly one of the two
+    # build jobs runs per tag, the other is skipped.
+    if: >-
+      ${{ !cancelled() && (
+      (needs.android.result == 'success' && (startsWith(github.ref, 'refs/tags/android-v') || inputs.tag != ''))
+      || (needs.android-beta.result == 'success' && startsWith(github.ref, 'refs/tags/android-v')) ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -71,13 +175,34 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
+      BETA_READY: ${{ needs.android-beta.outputs.ready }}
     steps:
-      # No APK or AAB is attached: the build above is unsigned (the
-      # signing keystore only exists in the release-android environment), and an
-      # unsigned package must never be published. The signed AAB goes to Google
-      # Play through android-store.
+      # A stable release attaches no APK or AAB: its build above is unsigned
+      # (the signing keystore only exists in the release-android environment),
+      # and an unsigned package must never be published. The signed AAB goes to
+      # Google Play through android-store.
       - name: Publish release
+        if: needs.android.result == 'success'
         run: gh release edit "$TAG" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
+      # A beta without the signing secrets is dropped, draft and tag, with a notice.
+      - name: Drop the beta without signing secrets
+        if: needs.android-beta.result == 'success' && needs.android-beta.outputs.ready != 'true'
+        run: |
+          gh release delete "$TAG" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" || true
+          echo "::notice::The release-android environment lacks the Android signing secrets; $TAG is not published (its draft and tag are deleted)."
+      - name: Download the signed APK
+        if: needs.android-beta.result == 'success' && needs.android-beta.outputs.ready == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-beta-apk
+          path: apk
+      - name: Publish the beta as a prerelease
+        if: needs.android-beta.result == 'success' && needs.android-beta.outputs.ready == 'true'
+        run: |
+          version="${TAG#android-v}"
+          cp apk/app-release.apk "parla-android-$version.apk"
+          gh release upload "$TAG" "parla-android-$version.apk" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
 
   # Dispatches Pages on main (a `release` event would run it on the tag, which
   # the github-pages environment does not admit). Its own job so that

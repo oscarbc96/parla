@@ -1,10 +1,10 @@
 # The beta channel: every merge to main cuts a beta, `<component>-vX.Y.Z-beta.N`,
 # for each release-please component whose files changed since its last beta
-# (desktop, server, web and the client plugins; ios and android still chain on
-# the desktop beta, see mobile below). Each is built and published by the
-# component's own stable release workflow (release-build.yml,
-# release-server.yml, release-web.yml, release-client-plugin.yml), but as a
-# GitHub prerelease that is never latest.
+# (desktop, server, web, android and the client plugins; ios has no tag, see
+# ios below). Each is built and published by the component's own stable release
+# workflow (release-build.yml, release-server.yml, release-web.yml,
+# release-client-plugin.yml, android-release.yml), but as a GitHub prerelease
+# that is never latest.
 # X.Y.Z is the version of the component's open release-please PR (its title,
 # `chore(main): release <component> X.Y.Z`), else the manifest version plus a
 # patch bump; N counts up per X.Y.Z (scripts/release-beta.ts).
@@ -35,15 +35,15 @@
 # is never cancelled and only the newest pending one waits. The release
 # workflows queue the builds the same way. When the app key is missing the job
 # ends with a notice instead of failing.
-# mobile calls mobile-beta.yml: a signed build of the same commit goes to the
-# Play beta track and TestFlight from the `beta-android` and `beta-ios`
-# environments, or ends with a notice when their secrets are missing
-# (CONTRIBUTING.md "Releases"). It still follows the desktop beta, as before,
-# so it runs only when desktop changed (a contains() test on detect's list)
-# and the tag job succeeded, under an explicit `!cancelled()` instead of the
-# implicit `success()`. The tag matrix reports one result for all components,
-# so a failed sibling skips the mobile build of this merge; the next desktop
-# change builds it.
+# ios calls ios-beta.yml: a signed build of the same commit goes to TestFlight
+# from the `beta-ios` environment, or ends with a notice when its secrets are
+# missing (CONTRIBUTING.md "Releases"). iOS betas are TestFlight only: no tag
+# and no GitHub prerelease (an IPA or XCFramework on GitHub is not installable),
+# so ios is left out of `tagged`, the list the tag job runs for. It needs only
+# detect and runs when iOS's own inputs changed, whatever happened to the other
+# components. Android's beta is a tag like the others; android-release.yml
+# builds it, publishes the signed APK and uploads the AAB to the Play beta
+# track.
 name: Beta
 
 on:
@@ -74,6 +74,8 @@ jobs:
       contents: read
     outputs:
       components: ${{ steps.changed.outputs.components }}
+      # The components that get a tag: all but ios (TestFlight only).
+      tagged: ${{ steps.changed.outputs.tagged }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,15 +96,18 @@ jobs:
           components=$(printf '%s\n' "$list" | jq -R -s -c 'split("\n") | map(select(length > 0))')
           echo "Components with changes: $components"
           echo "components=$components" >> "$GITHUB_OUTPUT"
+          tagged=$(printf '%s' "$components" | jq -c 'map(select(. != "ios"))')
+          echo "Components to tag: $tagged"
+          echo "tagged=$tagged" >> "$GITHUB_OUTPUT"
 
   tag:
     name: tag (${{ matrix.component }})
     needs: detect
-    if: needs.detect.outputs.components != '[]'
+    if: needs.detect.outputs.tagged != '[]'
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ fromJSON(needs.detect.outputs.components) }}
+        component: ${{ fromJSON(needs.detect.outputs.tagged) }}
     # One tag job per component at a time, never cancelled: a newer merge waits
     # (GitHub keeps only the newest pending one) and re-checks what changed.
     concurrency:
@@ -167,16 +172,10 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: mise run release:beta -- "$COMPONENT"
 
-  mobile:
-    name: mobile
-    needs: [detect, tag]
-    # `!cancelled()` replaces the implicit `success()`, so the condition is
-    # exactly this: desktop changed (contains), and the tag job, whose matrix
-    # holds the desktop tag, succeeded.
-    if: >-
-      ${{ !cancelled()
-      && needs.tag.result == 'success'
-      && contains(fromJSON(needs.detect.outputs.components), 'desktop') }}
+  ios:
+    name: ios
+    needs: detect
+    if: contains(fromJSON(needs.detect.outputs.components), 'ios')
     permissions:
       contents: read
-    uses: ./.github/workflows/mobile-beta.yml
+    uses: ./.github/workflows/ios-beta.yml

@@ -84,6 +84,14 @@
     ]
   },
   {
+    "tag_name": "android-v0.0.2-beta.1",
+    "prerelease": true,
+    "draft": false,
+    "published_at": "2031-05-03T00:00:00Z",
+    "html_url": "https://github.com/oscarbc96/parla/releases/tag/android-v0.0.2-beta.1",
+    "assets": []
+  },
+  {
     "tag_name": "server-v0.3.0-beta.2",
     "prerelease": true,
     "draft": false,

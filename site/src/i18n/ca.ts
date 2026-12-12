@@ -247,17 +247,18 @@ export const ca: Ui = {
     betaDocsLink: "Com unir-te al canal beta",
     betaOthersTitle: "Altres components",
     betaOthersText:
-      "Les betes del servidor, de l'app web i dels plugins també són versions preliminars de GitHub, i es compilen només quan aquell component ha canviat. Les betes de plugins no són a l'índex de plugins: instal·la-les a mà des de la versió preliminar.",
+      "Les betes del servidor, de l'app web, d'Android i dels plugins també són versions preliminars de GitHub, i es compilen només quan aquell component ha canviat. Les betes de plugins no són a l'índex de plugins: instal·la-les a mà des de la versió preliminar.",
     betaOthersOpen: "Versió preliminar",
     betaComponentNames: {
       server: "Servidor",
       web: "App web",
+      android: "Android",
       github: "Plugin de GitHub",
       giphy: "Plugin de GIPHY",
       klipy: "Plugin de KLIPY",
     },
     betaMobileText:
-      "Les betes d'Android van a la pista beta de Play i les d'iOS a TestFlight.",
+      "Les betes d'Android també van a la pista beta de Play. Les d'iOS van només a TestFlight.",
   },
   notFound: {
     title: "Pàgina no trobada | Parla",
