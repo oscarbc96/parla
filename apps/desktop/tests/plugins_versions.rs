@@ -1,0 +1,368 @@
+//! Official plugins follow a channel and can be pinned to a version: the
+//! manager picks the package by the plugin's `channel` and `pin`, installs a
+//! chosen version through the consent flow, and writes the pin back.
+//!
+//! The packages are dummy components with an official id, as in
+//! `plugins_index`.
+
+use std::collections::HashMap;
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use client_plugin_host::package::pack;
+use futures::future::BoxFuture;
+use parla::plugins::download::{DownloadError, Downloader};
+use parla::plugins::index::{INDEX_FILE, SIG_FILE, index_url, trusted_comment};
+use parla::plugins::manager::{InstallFailure, ManagerConfig, PinDropped, PluginManager};
+use parla::plugins::secrets::MemorySecrets;
+use semver::Version;
+use settings::{ConfigPaths, PluginChannel, PluginEntry, PluginsSettings};
+use sha2::{Digest, Sha256};
+use store::MemoryAppStore;
+use tokio::runtime::Runtime;
+
+const WASM: &[u8] = b"\0asm\x0d\0\x01\0";
+const RELEASES: &str = "https://github.com/oscarbc96/parla/releases/download/";
+
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+fn v(text: &str) -> Version {
+    Version::parse(text).unwrap()
+}
+
+fn manifest(version: &str) -> String {
+    format!(
+        r#"id = "giphy"
+name = "GIPHY"
+version = "{version}"
+api = "0.2"
+license = "MIT"
+authors = ["Parla"]
+activation = ["command:giphy::open"]
+
+[capabilities]
+network = ["api.giphy.com"]
+
+[[commands]]
+id = "open"
+title = "Open"
+"#
+    )
+}
+
+fn package(version: &str) -> Vec<u8> {
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("plugin.toml"), manifest(version)).unwrap();
+    std::fs::write(src.path().join("plugin.wasm"), WASM).unwrap();
+    std::fs::write(src.path().join("LICENSE"), "MIT").unwrap();
+    std::fs::write(src.path().join("icon.svg"), "<svg/>").unwrap();
+    pack(src.path()).unwrap()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+struct Keys {
+    pk: String,
+    sk: minisign::SecretKey,
+    pkey: minisign::PublicKey,
+}
+
+fn keys() -> Keys {
+    let kp =
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
+    Keys {
+        pk: kp.pk.to_base64(),
+        sk: kp.sk,
+        pkey: kp.pk,
+    }
+}
+
+fn sign(k: &Keys, data: &[u8], comment: &str) -> String {
+    minisign::sign(Some(&k.pkey), &k.sk, Cursor::new(data), Some(comment), None)
+        .unwrap()
+        .into_string()
+}
+
+fn package_url(version: &str) -> String {
+    format!("{RELEASES}client-plugin-giphy-v{version}/giphy-{version}.parlaclientplugin")
+}
+
+fn row(version: &str, package: &[u8]) -> serde_json::Value {
+    let sha: [u8; 32] = Sha256::digest(package).into();
+    serde_json::json!({
+        "version": version,
+        "tag": format!("client-plugin-giphy-v{version}"),
+        "file": format!("giphy-{version}.parlaclientplugin"),
+        "sha256": hex(&sha),
+        "size": package.len(),
+        "api": "0.2",
+        "min_app": null,
+        "manifest": manifest(version),
+    })
+}
+
+#[derive(Default)]
+struct Net {
+    answers: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+impl Downloader for Net {
+    fn fetch<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, DownloadError>> {
+        let answer = self
+            .answers
+            .lock()
+            .unwrap()
+            .get(url)
+            .cloned()
+            .ok_or(DownloadError::Status(404));
+        Box::pin(async move { answer })
+    }
+}
+
+struct Harness {
+    _dir: tempfile::TempDir,
+    paths: ConfigPaths,
+    data: PathBuf,
+    net: Arc<Net>,
+    store: Arc<MemoryAppStore>,
+    keys: Keys,
+}
+
+impl Harness {
+    /// An index with stable `0.1.0` and `0.1.1`, beta `0.2.0-beta.3`, and
+    /// `blocked` versions of giphy.
+    fn new(blocked: &[&str]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path().join("config"));
+        std::fs::create_dir_all(&paths.root).unwrap();
+        std::fs::write(&paths.settings, "{}\n").unwrap();
+        let net = Arc::new(Net::default());
+        let k = keys();
+        let mut stable = Vec::new();
+        let mut betas = Vec::new();
+        for version in ["0.1.1", "0.1.0", "0.2.0-beta.3"] {
+            let pkg = package(version);
+            let target = if version.contains('-') {
+                &mut betas
+            } else {
+                &mut stable
+            };
+            target.push(row(version, &pkg));
+            net.answers
+                .lock()
+                .unwrap()
+                .insert(package_url(version), pkg);
+        }
+        let blocked: Vec<_> = blocked
+            .iter()
+            .map(|b| serde_json::json!({ "id": "giphy", "version": b }))
+            .collect();
+        let bytes = serde_json::to_vec_pretty(&serde_json::json!({
+            "schema": 1,
+            "sequence": 1,
+            "generated_at": "2026-12-11T00:00:00Z",
+            "plugins": { "giphy": stable },
+            "prereleases": { "giphy": betas },
+            "blocked": blocked,
+        }))
+        .unwrap();
+        let sig = sign(&k, &bytes, &trusted_comment(1));
+        {
+            let mut answers = net.answers.lock().unwrap();
+            answers.insert(index_url(INDEX_FILE), bytes);
+            answers.insert(index_url(SIG_FILE), sig.into_bytes());
+        }
+        let data = dir.path().join("data");
+        Self {
+            _dir: dir,
+            paths,
+            data,
+            net,
+            store: Arc::new(MemoryAppStore::default()),
+            keys: k,
+        }
+    }
+
+    fn settings(&self, json: &str) {
+        std::fs::write(&self.paths.settings, json).unwrap();
+    }
+
+    fn entry(&self) -> serde_json::Value {
+        let text = std::fs::read_to_string(&self.paths.settings).unwrap();
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        all["plugins"]["giphy"].clone()
+    }
+
+    fn manager(&self) -> PluginManager {
+        let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
+            .with_plugins_dir(self.paths.plugins_dir.clone())
+            .with_store(self.store.clone())
+            .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+            .with_downloader(self.net.clone())
+            .with_index_keys(vec![self.keys.pk.clone()])
+            .with_index_cache_dir(self.data.clone());
+        let secrets = Arc::new(MemorySecrets::new());
+        PluginManager::with_parts(
+            config,
+            secrets.clone(),
+            secrets,
+            Arc::new(parla::plugins::backend::HttpTransport::new()),
+        )
+    }
+}
+
+fn plugins(channel: PluginChannel, pin: Option<&str>) -> PluginsSettings {
+    let mut p = PluginsSettings::default();
+    p.entries.insert(
+        "giphy".to_owned(),
+        PluginEntry {
+            channel,
+            pin: pin.map(str::to_owned),
+            ..PluginEntry::default()
+        },
+    );
+    p
+}
+
+fn installed(m: &PluginManager) -> Option<Version> {
+    m.installed_manifest("giphy").map(|m| m.version.clone())
+}
+
+fn install(m: &PluginManager, version: Option<&str>) {
+    let rt = runtime();
+    rt.block_on(m.prepare_install("giphy", version.map(v)))
+        .unwrap();
+    rt.block_on(m.commit_install("giphy", true)).unwrap();
+}
+
+#[test]
+fn package_follows_beta_channel() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    runtime().block_on(m.refresh_index());
+    let stable = m.package("giphy", &PluginsSettings::default()).unwrap();
+    assert_eq!(stable.version, v("0.1.1"));
+    let beta = m
+        .package("giphy", &plugins(PluginChannel::Beta, None))
+        .unwrap();
+    assert_eq!(beta.version, v("0.2.0-beta.3"));
+}
+
+#[test]
+fn package_honours_pin() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    runtime().block_on(m.refresh_index());
+    let pinned = m
+        .package("giphy", &plugins(PluginChannel::Stable, Some("0.1.0")))
+        .unwrap();
+    assert_eq!(pinned.version, v("0.1.0"));
+    assert_eq!(pinned.dropped_pin, None);
+}
+
+#[test]
+fn package_with_unrunnable_pin_falls_back_and_reports_dropped() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    runtime().block_on(m.refresh_index());
+    let fell = m
+        .package("giphy", &plugins(PluginChannel::Stable, Some("0.0.9")))
+        .unwrap();
+    assert_eq!(fell.version, v("0.1.1"));
+    assert_eq!(fell.dropped_pin.as_deref(), Some("0.0.9"));
+}
+
+#[test]
+fn prepare_install_with_version_stages_that_version() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    let consent = runtime()
+        .block_on(m.prepare_install("giphy", Some(v("0.1.0"))))
+        .unwrap();
+    assert!(consent.toml.contains("version = \"0.1.0\""));
+    assert!(m.install_pending("giphy"));
+}
+
+#[test]
+fn prepare_install_unknown_version_is_version_unavailable() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    let err = runtime()
+        .block_on(m.prepare_install("giphy", Some(v("0.9.9"))))
+        .unwrap_err();
+    assert_eq!(err, InstallFailure::VersionUnavailable);
+    assert!(!m.install_pending("giphy"));
+}
+
+#[test]
+fn commit_of_older_version_writes_pin() {
+    let h = Harness::new(&[]);
+    h.settings(r#"{ "plugins": { "giphy": { "config": { "k": 1 } } } }"#);
+    let m = h.manager();
+    install(&m, Some("0.1.0"));
+    assert_eq!(installed(&m), Some(v("0.1.0")));
+    assert_eq!(h.entry()["pin"], "0.1.0");
+}
+
+#[test]
+fn commit_of_newest_clears_pin() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    install(&m, Some("0.1.0"));
+    assert_eq!(h.entry()["pin"], "0.1.0");
+    install(&m, None);
+    assert_eq!(installed(&m), Some(v("0.1.1")));
+    assert!(h.entry().get("pin").is_none(), "{}", h.entry());
+}
+
+#[test]
+fn channel_switch_to_stable_downgrades_and_clears_pin() {
+    let h = Harness::new(&[]);
+    h.settings(r#"{ "plugins": { "giphy": { "channel": "beta" } } }"#);
+    let m = h.manager();
+    install(&m, None);
+    assert_eq!(installed(&m), Some(v("0.2.0-beta.3")));
+    assert!(h.entry().get("pin").is_none(), "{}", h.entry());
+    m.set_channel("giphy", PluginChannel::Stable).unwrap();
+    assert!(h.entry().get("channel").is_none(), "{}", h.entry());
+    install(&m, None);
+    assert_eq!(installed(&m), Some(v("0.1.1")));
+    assert!(h.entry().get("pin").is_none(), "{}", h.entry());
+}
+
+#[test]
+fn reinstall_with_blocked_pin_unpins_and_reports() {
+    let h = Harness::new(&["0.1.0"]);
+    h.settings(r#"{ "plugins": { "giphy": { "pin": "0.1.0" } } }"#);
+    let m = h.manager();
+    runtime().block_on(m.install("giphy")).unwrap();
+    assert_eq!(installed(&m), Some(v("0.1.1")));
+    assert!(h.entry().get("pin").is_none(), "{}", h.entry());
+    assert_eq!(
+        m.take_pin_notices(),
+        vec![PinDropped {
+            id: "giphy".to_owned(),
+            pinned: "0.1.0".to_owned(),
+            installed: "0.1.1".to_owned(),
+        }]
+    );
+    assert!(m.take_pin_notices().is_empty());
+}
+
+#[test]
+fn update_over_live_plugin_replaces_it() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    install(&m, Some("0.1.0"));
+    install(&m, Some("0.1.1"));
+    assert_eq!(installed(&m), Some(v("0.1.1")));
+    assert!(!h.paths.plugins_dir.join("giphy").join("0.1.0").exists());
+}

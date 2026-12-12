@@ -34,6 +34,7 @@ pub mod exec;
 pub mod index;
 pub mod manager;
 pub mod official;
+pub mod pin_notice;
 pub mod previews;
 pub mod safe_mode;
 pub mod secrets;
@@ -42,8 +43,8 @@ pub mod ui;
 pub use client_plugin_host::lifecycle::FailureReason;
 
 pub use manager::{
-    GifSourceHandle, InstallFailure, InstallHost, ManagerConfig, PluginManager, PluginStop,
-    ProviderInfo, ProviderState,
+    GifSourceHandle, InstallFailure, InstallHost, ManagerConfig, PinDropped, PluginManager,
+    PluginStop, ProviderInfo, ProviderState,
 };
 
 /// Installs the GIF providers at startup. Does no work until the first picker

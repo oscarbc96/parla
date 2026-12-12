@@ -76,6 +76,16 @@ pub(crate) fn parse_jsonc<T: serde::de::DeserializeOwned>(text: &str) -> Result<
     Ok(value)
 }
 
+/// The `plugins.<id>` entry of the settings file at `file`. `None` when the
+/// file, the key or the entry does not read (a hand edit the store would
+/// have reported).
+pub fn plugin_entry_in_file(file: &std::path::Path, id: &str) -> Option<crate::PluginEntry> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let mut value = parse_jsonc::<serde_json::Value>(&text).ok()?;
+    let entry = value.get_mut("plugins")?.get_mut(id)?.take();
+    serde_json::from_value(entry).ok()
+}
+
 /// serde_json style errors end in ` at line L column C`; split it off.
 pub(crate) fn split_position(text: &str) -> (usize, usize, String) {
     if let Some(idx) = text.rfind(" at line ") {

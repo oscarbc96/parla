@@ -223,7 +223,8 @@ impl Harness {
 }
 
 fn version_of(m: &PluginManager) -> Option<String> {
-    m.package("giphy").map(|p| p.version.to_string())
+    m.package("giphy", &settings::PluginsSettings::default())
+        .map(|p| p.version.to_string())
 }
 
 /// A build without a key has no index: nothing is fetched and the plugin is
@@ -234,7 +235,9 @@ fn without_a_key_there_is_no_index_and_no_request() {
     let m = h.manager(&[]);
     runtime().block_on(m.refresh_index());
     assert_eq!(version_of(&m), None);
-    let err = runtime().block_on(m.prepare_install("giphy")).unwrap_err();
+    let err = runtime()
+        .block_on(m.prepare_install("giphy", None))
+        .unwrap_err();
     assert_eq!(err, InstallFailure::NotInBuild);
     assert!(h.net.requests().is_empty(), "{:?}", h.net.requests());
 }
@@ -251,7 +254,9 @@ fn a_signed_index_installs_from_the_plugin_release() {
     let m = h.manager(&[&k]);
     runtime().block_on(m.refresh_index());
     assert_eq!(version_of(&m).as_deref(), Some("0.2.0"));
-    let consent = runtime().block_on(m.prepare_install("giphy")).unwrap();
+    let consent = runtime()
+        .block_on(m.prepare_install("giphy", None))
+        .unwrap();
     assert!(consent.toml.contains("version = \"0.2.0\""));
     assert!(m.install_pending("giphy"));
     assert!(h.net.requests().contains(&PACKAGE_URL.to_owned()));
@@ -267,7 +272,9 @@ fn an_install_fetches_the_index_first() {
     h.net.serve_index(&k, index(1, &pkg, "0.2.0"), 1);
     h.net.serve(PACKAGE_URL, Ok(pkg));
     let m = h.manager(&[&k]);
-    runtime().block_on(m.prepare_install("giphy")).unwrap();
+    runtime()
+        .block_on(m.prepare_install("giphy", None))
+        .unwrap();
 }
 
 /// An index signed with another key is ignored and not cached.
@@ -329,7 +336,9 @@ fn a_package_that_differs_from_its_entry_is_refused() {
     h.net.serve(PACKAGE_URL, Ok(pkg));
     let m = h.manager(&[&k]);
     runtime().block_on(m.refresh_index());
-    let err = runtime().block_on(m.prepare_install("giphy")).unwrap_err();
+    let err = runtime()
+        .block_on(m.prepare_install("giphy", None))
+        .unwrap_err();
     assert_eq!(err, InstallFailure::Verification);
     assert!(!m.install_pending("giphy"));
 }
@@ -346,7 +355,11 @@ fn a_package_with_another_checksum_is_refused() {
     h.net.serve(PACKAGE_URL, Ok(served));
     let m = h.manager(&[&k]);
     runtime().block_on(m.refresh_index());
-    assert!(runtime().block_on(m.prepare_install("giphy")).is_err());
+    assert!(
+        runtime()
+            .block_on(m.prepare_install("giphy", None))
+            .is_err()
+    );
     assert!(!m.install_pending("giphy"));
 }
 
@@ -372,7 +385,7 @@ fn launch_with_an_official_plugin_does_not_wait_for_the_index() {
     h.net.serve(PACKAGE_URL, Ok(pkg));
     let first = h.manager(&[&k]);
     let rt = runtime();
-    rt.block_on(first.prepare_install("giphy")).unwrap();
+    rt.block_on(first.prepare_install("giphy", None)).unwrap();
     rt.block_on(first.commit_install("giphy", true)).unwrap();
     h.net.hang.store(true, std::sync::atomic::Ordering::Relaxed);
     let before = h.net.requests().len();
@@ -406,7 +419,9 @@ fn an_install_without_any_index_says_the_index_is_unavailable() {
     let k = keys();
     h.net.offline();
     let m = h.manager(&[&k]);
-    let err = runtime().block_on(m.prepare_install("giphy")).unwrap_err();
+    let err = runtime()
+        .block_on(m.prepare_install("giphy", None))
+        .unwrap_err();
     assert_eq!(err, InstallFailure::IndexUnavailable);
 }
 
@@ -432,7 +447,9 @@ fn a_local_package_folder_needs_no_key() {
     );
     runtime().block_on(m.refresh_index());
     assert_eq!(version_of(&m).as_deref(), Some("0.2.0"));
-    runtime().block_on(m.prepare_install("giphy")).unwrap();
+    runtime()
+        .block_on(m.prepare_install("giphy", None))
+        .unwrap();
     assert!(h.net.requests().is_empty(), "{:?}", h.net.requests());
 }
 

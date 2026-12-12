@@ -248,6 +248,7 @@ pub fn install_failure_text(
         InstallFailure::NeedsNewerApp => t!(l, "plugin-install-error-newer-app"),
         InstallFailure::GrantChanged => t!(l, "plugin-install-error-grant-changed"),
         InstallFailure::Blocked => t!(l, "plugin-install-error-blocked"),
+        InstallFailure::VersionUnavailable => t!(l, "plugin-install-error-version-unavailable"),
         InstallFailure::AlreadyInstalled => t!(l, "plugin-install-error-already-installed"),
         InstallFailure::NotPending | InstallFailure::Failed => return None,
     };
@@ -2783,7 +2784,7 @@ impl SettingsView {
             let future = {
                 let manager = manager.clone();
                 let id = id.clone();
-                async move { manager.prepare_install(&id).await }
+                async move { manager.prepare_install(&id, None).await }
             };
             let result = match handle {
                 Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {

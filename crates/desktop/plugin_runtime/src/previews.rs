@@ -437,9 +437,11 @@ impl LinkPreviews {
         }
         if let Some((manager, settings)) = refresh {
             let handle = app_core::runtime::handle(cx);
-            cx.spawn(async move |_| {
+            cx.spawn(async move |cx| {
                 // A failed refresh is logged there; the next draw asks again.
+                let notices = manager.clone();
                 let _ = on_runtime(handle, async move { manager.refresh(&settings).await }).await;
+                cx.update(|cx| crate::pin_notice::show_pending(&notices, cx));
             })
             .detach();
         }

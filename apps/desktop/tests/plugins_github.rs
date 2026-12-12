@@ -372,7 +372,7 @@ impl Harness {
         runtime().block_on(self.manager.refresh_index());
         let meta = self
             .manager
-            .package(ID)
+            .package(ID, &settings::PluginsSettings::default())
             .expect("the index lists the plugin");
         let digest: [u8; 32] = Sha256::digest(&self.package).into();
         assert_eq!(digest, meta.sha256);

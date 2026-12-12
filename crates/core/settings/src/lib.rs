@@ -24,7 +24,9 @@ pub use keymap::{
     Binding, KeymapBlock, KeymapOS, KeymapWarning, canonical_keys, parse_keymap, resolve_bindings,
     resolve_bindings_with_os,
 };
-pub use load::{Layer, default_layer, effective_for, layer_value, parse_layers};
+pub use load::{
+    Layer, default_layer, effective_for, layer_value, parse_layers, plugin_entry_in_file,
+};
 pub use model::*;
 pub use paths::ConfigPaths;
 pub use schema::{settings_schema, unknown_keys};

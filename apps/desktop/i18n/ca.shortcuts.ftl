@@ -198,6 +198,7 @@ plugin-install-error-verification = El connector baixat no ha superat la verific
 plugin-install-error-newer-app = Aquest connector necessita una versió més recent de Parla.
 plugin-install-error-grant-changed = Els permisos del connector o la ubicació del seu programa han canviat abans d'Instal·lar. Torna-ho a provar.
 plugin-install-error-blocked = Aquest connector està bloquejat i no es pot instal·lar.
+plugin-install-error-version-unavailable = Aquesta versió no està disponible.
 plugin-install-error-already-installed = Aquest connector ja està instal·lat.
 plugin-browser-empty-title = Cap connector no coincideix
 plugin-browser-empty-hint = Prova una altra paraula o categoria.
@@ -236,6 +237,7 @@ plugin-stopped-restart = Reinicia
 plugin-denied = { $name } ha intentat fer servir { $capability }: { $detail } (no permès)
 plugin-denied-bare = { $name } ha intentat fer servir { $capability } (no permès)
 plugin-denied-review = Revisa
+plugin-pin-dropped = { $name } { $pinned } ja no està disponible; s'ha instal·lat { $installed }.
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)
