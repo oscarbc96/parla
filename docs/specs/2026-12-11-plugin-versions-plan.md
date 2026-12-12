@@ -109,7 +109,7 @@
   - leaves the `plugins.<id>` settings entry untouched (no `reset`, no `set_enabled`);
   - writes `previous_version: Some(old)`;
   - removes `plugins/<id>/<old>/` after success and calls `precompile.forget(id, old)`.
-  
+
   `pub fn replacing(&self, id: &PluginId) -> Option<Version>`: the live version a commit of this id would replace (for the manager).
 
 - [ ] **Step 1: Failing tests:**
@@ -194,7 +194,7 @@ Load the `design-system` and `gpui-pitfalls` skills first.
 
 **Files:**
 - Create: `.github/workflows/beta-client-plugin.yml` (a separate workflow keeps `beta.yml` desktop-only; the builder decides, and this plan picks separate), `scripts/release-plugin-beta.ts` with `scripts/release-plugin-beta.test.ts`
-- Modify: `.github/workflows/release-client-plugin.yml` (publish `-beta.` tags with `--prerelease`, never latest), release-please config (ignore beta tags per component, the same mechanism desktop betas use), `scripts/client-plugin-index.ts` prune (delete prerelease releases and tags trimmed out of `prereleases`)
+- Modify: `scripts/client-plugin-index.ts` `updateIndex` (accept a prerelease release tag; Task 1 left it refused), `.github/workflows/release-client-plugin.yml` (publish `-beta.` tags with `--prerelease`, never latest), release-please config (ignore beta tags per component, the same mechanism desktop betas use), `scripts/client-plugin-index.ts` prune (delete prerelease releases and tags trimmed out of `prereleases`)
 
 **Interfaces:**
 - Consumes: Task 1 (`KEEP_BETA`, `prereleases`).
