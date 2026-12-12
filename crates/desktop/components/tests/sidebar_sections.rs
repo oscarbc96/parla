@@ -2,9 +2,9 @@
 //! conversation in and out of them.
 
 use components::{
-    ChangeContext, DirtyPush, RemoteCall, SectionJob, SectionOp, SectionPush, apply_section_change,
-    apply_section_change_with, apply_section_op, deleted_remote, mark_dirty, merge_remote_sections,
-    merge_remote_sections_with, remote_calls, resolve_job, section_jobs, section_of,
+    ChangeContext, DirtyPush, RemoteCall, SectionJob, SectionOp, SectionPush,
+    apply_section_change_with, apply_section_op, deleted_remote, mark_dirty,
+    merge_remote_sections_with, resolve_job, section_jobs, section_of,
 };
 use domain::{ConversationId, RemoteSection, RemoteSectionId, SectionChange};
 use settings::CustomSection;
@@ -16,6 +16,7 @@ fn sec(id: u32, name: &str, convs: &[&str]) -> CustomSection {
         conversations: convs.iter().map(|c| c.to_string()).collect(),
         remote: None,
         dirty: false,
+        edit_gen: 0,
     }
 }
 
@@ -147,6 +148,7 @@ fn linked(id: u32, name: &str, convs: &[&str], remote: &str) -> CustomSection {
     CustomSection {
         remote: Some(remote.into()),
         dirty: false,
+        edit_gen: 0,
         ..sec(id, name, convs)
     }
 }
@@ -179,7 +181,7 @@ fn merge_linked_sections_take_the_remote_name_order_and_conversations() {
         linked(2, "Beta", &["c2"], "B"),
     ];
     let remote = vec![rs("B", "Beta 2", &["c3"]), rs("A", "Alpha", &[])];
-    let m = merge_remote_sections(&local, &remote);
+    let m = merge_remote_sections_with(&local, &remote, &[]);
     assert_eq!(
         m.sections,
         vec![
@@ -193,7 +195,7 @@ fn merge_linked_sections_take_the_remote_name_order_and_conversations() {
 #[test]
 fn merge_drops_a_linked_section_the_remote_lost() {
     let local = vec![linked(1, "Gone", &["c1"], "X"), linked(2, "Kept", &[], "K")];
-    let m = merge_remote_sections(&local, &[rs("K", "Kept", &[])]);
+    let m = merge_remote_sections_with(&local, &[rs("K", "Kept", &[])], &[]);
     assert_eq!(m.sections, vec![linked(2, "Kept", &[], "K")]);
     assert!(m.pushes.is_empty());
 }
@@ -202,7 +204,7 @@ fn merge_drops_a_linked_section_the_remote_lost() {
 fn merge_adopts_an_unlinked_section_of_the_same_name_else_adds_one() {
     let local = vec![sec(4, "Focus", &["c1"]), sec(7, "Mine", &[])];
     let remote = vec![rs("F", "  focus ", &["c2"]), rs("N", "New", &["c9"])];
-    let m = merge_remote_sections(&local, &remote);
+    let m = merge_remote_sections_with(&local, &remote, &[]);
     // Adopted keeps its local id; the new one gets a fresh id above all.
     assert_eq!(m.sections[0], linked(4, "  focus ", &["c2"], "F"));
     assert_eq!(m.sections[1], linked(8, "New", &["c9"], "N"));
@@ -221,7 +223,7 @@ fn merge_adopts_an_unlinked_section_of_the_same_name_else_adds_one() {
 #[test]
 fn merge_pushes_what_is_only_local_but_remote_conversations_win() {
     let local = vec![sec(1, "Mine", &["c1", "c2"])];
-    let m = merge_remote_sections(&local, &[rs("R", "Theirs", &["c1"])]);
+    let m = merge_remote_sections_with(&local, &[rs("R", "Theirs", &["c1"])], &[]);
     assert_eq!(
         m.sections,
         vec![linked(2, "Theirs", &["c1"], "R"), sec(1, "Mine", &["c2"])]
@@ -237,16 +239,21 @@ fn merge_pushes_what_is_only_local_but_remote_conversations_win() {
 }
 
 #[test]
-fn merge_with_nothing_remote_pushes_the_unlinked_and_keeps_the_linked() {
-    // An empty answer while sections are linked is a transient failure: the
-    // linked ones are not pruned (a live delete event still removes them).
+fn merge_with_nothing_remote_unlinks_the_stale_ids_and_pushes_every_section() {
+    // A read that worked and found no section: the ids are stale, so each
+    // linked section is unlinked and dirty and pushed once.
     let local = vec![sec(1, "A", &["c1"]), linked(2, "Kept", &["c2"], "Z")];
-    let m = merge_remote_sections(&local, &[]);
-    assert_eq!(m.sections, local);
-    assert_eq!(m.pushes.len(), 1);
-    assert_eq!(m.pushes[0].local, 1);
+    let m = merge_remote_sections_with(&local, &[], &[]);
+    assert_eq!(
+        m.sections,
+        vec![sec(1, "A", &["c1"]), dirty(sec(2, "Kept", &["c2"]))]
+    );
+    let pushed: Vec<u32> = m.pushes.iter().map(|p| p.local).collect();
+    assert_eq!(pushed, [1, 2]);
+    assert_eq!(m.pushes[1].conversations, ["c2"]);
+    assert!(m.deletes.is_empty() && m.dirty_pushes.is_empty());
     // With nothing linked, an empty answer just pushes everything.
-    let m = merge_remote_sections(&[sec(1, "A", &[])], &[]);
+    let m = merge_remote_sections_with(&[sec(1, "A", &[])], &[], &[]);
     assert_eq!(m.sections, vec![sec(1, "A", &[])]);
     assert_eq!(m.pushes.len(), 1);
 }
@@ -268,7 +275,7 @@ fn merge_keeps_a_dirty_linked_section_and_returns_what_to_send() {
         rs("A", "Theirs", &["c2"]),
         rs("C", "C", &["c1"]),
     ];
-    let m = merge_remote_sections(&local, &remote);
+    let m = merge_remote_sections_with(&local, &remote, &[]);
     assert_eq!(
         m.sections,
         vec![
@@ -305,7 +312,7 @@ fn merge_keeps_a_dirty_linked_section_and_returns_what_to_send() {
         }]
     );
     // A clean linked section still takes the provider's state.
-    let m = merge_remote_sections(&[linked(1, "Old", &[], "A")], &[rs("A", "New", &[])]);
+    let m = merge_remote_sections_with(&[linked(1, "Old", &[], "A")], &[rs("A", "New", &[])], &[]);
     assert_eq!(m.sections, vec![linked(1, "New", &[], "A")]);
     assert!(m.dirty_pushes.is_empty());
 }
@@ -333,7 +340,7 @@ fn merge_does_not_bring_back_a_section_deleted_here() {
 #[test]
 fn merge_never_leaves_two_sections_with_one_provider_id() {
     let local = vec![linked(1, "A", &[], "R"), linked(2, "A again", &[], "R")];
-    let m = merge_remote_sections(&local, &[rs("R", "A", &[])]);
+    let m = merge_remote_sections_with(&local, &[rs("R", "A", &[])], &[]);
     let ids: Vec<_> = m.sections.iter().filter_map(|s| s.remote.clone()).collect();
     assert_eq!(ids, ["R"]);
 }
@@ -342,13 +349,14 @@ fn merge_never_leaves_two_sections_with_one_provider_id() {
 fn change_echo_that_moves_nothing_returns_false() {
     // The section already sits right above `before`: an echo, no write.
     let mut s = vec![linked(1, "A", &[], "A"), linked(2, "B", &[], "B")];
-    assert!(!apply_section_change(
+    assert!(!apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("A"),
             name: "A".into(),
             before: Some(rid("B"))
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(1, "A"), (2, "B")]);
     // Also with an unlinked section between them, which does not count.
@@ -357,24 +365,26 @@ fn change_echo_that_moves_nothing_returns_false() {
         sec(9, "Local", &[]),
         linked(2, "B", &[], "B"),
     ];
-    assert!(!apply_section_change(
+    assert!(!apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("A"),
             name: "A".into(),
             before: Some(rid("B"))
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(1, "A"), (9, "Local"), (2, "B")]);
     // And last, when it already is the last linked one.
     let mut s = vec![linked(1, "A", &[], "A"), sec(9, "Local", &[])];
-    assert!(!apply_section_change(
+    assert!(!apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("A"),
             name: "A".into(),
             before: None
-        }
+        },
+        ChangeContext::default()
     ));
 }
 
@@ -387,25 +397,27 @@ fn change_orders_against_linked_sections_and_unlinked_keep_their_place() {
         linked(3, "C", &[], "C"),
     ];
     // A last among the linked: the unlinked one keeps slot 1.
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("A"),
             name: "A".into(),
             before: None
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(2, "B"), (9, "Local"), (3, "C"), (1, "A")]);
     // A new section lands above its linked neighbour, or after the last
     // linked one, never among the unlinked tail.
     let mut s = vec![linked(1, "A", &[], "A"), sec(9, "Local", &[])];
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("N"),
             name: "N".into(),
             before: None
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(1, "A"), (10, "N"), (9, "Local")]);
 }
@@ -421,7 +433,7 @@ fn change_ignores_a_deleted_section_and_a_create_in_flight() {
     };
     let ctx = ChangeContext {
         deleted: &deleted,
-        create_pending: false,
+        pending_creates: &[],
     };
     assert!(!apply_section_change_with(&mut s, &up, ctx));
     assert_eq!(s.len(), 1);
@@ -433,9 +445,10 @@ fn change_ignores_a_deleted_section_and_a_create_in_flight() {
         name: "New".into(),
         before: None,
     };
+    let pending = vec!["new".to_string()];
     let ctx = ChangeContext {
         deleted: &[],
-        create_pending: true,
+        pending_creates: &pending,
     };
     assert!(!apply_section_change_with(&mut s, &echo, ctx));
     assert_eq!(s.len(), 2);
@@ -477,7 +490,7 @@ fn jobs_name_local_sections_and_resolve_when_they_run() {
 }
 
 #[test]
-fn edits_of_linked_sections_are_dirty_and_a_delete_keeps_the_id() {
+fn edits_mark_the_sections_they_touch_dirty_and_a_delete_keeps_the_id() {
     let before = vec![linked(1, "A", &["c1"], "A"), sec(2, "Local", &[])];
     let mut after = before.clone();
     let op = SectionOp::MoveConversation {
@@ -486,8 +499,8 @@ fn edits_of_linked_sections_are_dirty_and_a_delete_keeps_the_id() {
     };
     assert!(apply_section_op(&mut after, op.clone()));
     mark_dirty(&before, &mut after, &op);
-    // The linked section the conversation left is dirty; the local one is not.
-    assert!(after[0].dirty && !after[1].dirty);
+    // Both sections the move touched are dirty, linked or not.
+    assert!(after[0].dirty && after[1].dirty);
     let del = SectionOp::Delete { id: 1 };
     assert_eq!(deleted_remote(&before, &del).as_deref(), Some("A"));
     assert_eq!(deleted_remote(&before, &SectionOp::Delete { id: 2 }), None);
@@ -496,56 +509,61 @@ fn edits_of_linked_sections_are_dirty_and_a_delete_keeps_the_id() {
 fn change_upsert_adds_renames_and_moves_by_the_link() {
     let mut s = vec![linked(1, "A", &[], "A"), linked(2, "B", &[], "B")];
     // Unknown: added above B, with a fresh local id.
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("C"),
             name: "C".into(),
             before: Some(rid("B"))
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(1, "A"), (3, "C"), (2, "B")]);
     // Rename.
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("A"),
             name: "A2".into(),
             before: Some(rid("C"))
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(1, "A2"), (3, "C"), (2, "B")]);
     // Move A last.
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("A"),
             name: "A2".into(),
             before: None
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(3, "C"), (2, "B"), (1, "A2")]);
     // The same again changes nothing (an echo).
-    assert!(!apply_section_change(
+    assert!(!apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("A"),
             name: "A2".into(),
             before: None
-        }
+        },
+        ChangeContext::default()
     ));
 }
 
 #[test]
 fn change_upsert_links_the_unlinked_section_of_the_same_name() {
     let mut s = vec![sec(1, "Focus", &["c1"])];
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::Upserted {
             id: rid("F"),
             name: "focus".into(),
             before: None
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(s.len(), 1);
     assert_eq!(s[0].remote.as_deref(), Some("F"));
@@ -560,38 +578,43 @@ fn change_delete_and_conversation_changes() {
         sec(3, "Local", &["c9"]),
     ];
     // A conversation added to B leaves A.
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::ConversationsAdded {
             id: rid("B"),
             conversations: cvs(&["c1", "c2"])
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(s[0].conversations, Vec::<String>::new());
     assert_eq!(s[1].conversations, vec!["c1".to_string(), "c2".to_string()]);
-    assert!(!apply_section_change(
+    assert!(!apply_section_change_with(
         &mut s,
         &SectionChange::ConversationsAdded {
             id: rid("B"),
             conversations: cvs(&["c1"])
-        }
+        },
+        ChangeContext::default()
     ));
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
         &SectionChange::ConversationsRemoved {
             id: rid("B"),
             conversations: cvs(&["c1"])
-        }
+        },
+        ChangeContext::default()
     ));
     assert_eq!(s[1].conversations, vec!["c2".to_string()]);
     // Unknown sections change nothing; the local-only one is never deleted.
-    assert!(!apply_section_change(
+    assert!(!apply_section_change_with(
         &mut s,
-        &SectionChange::Deleted { id: rid("nope") }
+        &SectionChange::Deleted { id: rid("nope") },
+        ChangeContext::default()
     ));
-    assert!(apply_section_change(
+    assert!(apply_section_change_with(
         &mut s,
-        &SectionChange::Deleted { id: rid("A") }
+        &SectionChange::Deleted { id: rid("A") },
+        ChangeContext::default()
     ));
     assert_eq!(names(&s), [(2, "B"), (3, "Local")]);
 }
@@ -599,7 +622,10 @@ fn change_delete_and_conversation_changes() {
 fn calls(before: &[CustomSection], op: SectionOp) -> Vec<RemoteCall> {
     let mut after = before.to_vec();
     assert!(apply_section_op(&mut after, op.clone()));
-    remote_calls(before, &after, &op)
+    section_jobs(before, &after, &op)
+        .iter()
+        .filter_map(|j| resolve_job(&after, j))
+        .collect()
 }
 
 #[test]
@@ -710,4 +736,95 @@ fn local_only_sections_make_no_provider_call() {
         )
         .is_empty()
     );
+}
+
+#[test]
+fn a_dirty_section_ignores_the_providers_upserts_and_conversation_changes() {
+    let mut s = vec![
+        dirty(linked(1, "Mine", &["c1"], "R")),
+        linked(2, "B", &[], "B"),
+    ];
+    let before = s.clone();
+    let none = ChangeContext::default();
+    let rename = SectionChange::Upserted {
+        id: rid("R"),
+        name: "Theirs".into(),
+        before: None,
+    };
+    assert!(!apply_section_change_with(&mut s, &rename, none));
+    let added = SectionChange::ConversationsAdded {
+        id: rid("R"),
+        conversations: vec![ConversationId("c9".into())],
+    };
+    assert!(!apply_section_change_with(&mut s, &added, none));
+    let removed = SectionChange::ConversationsRemoved {
+        id: rid("R"),
+        conversations: vec![ConversationId("c1".into())],
+    };
+    assert!(!apply_section_change_with(&mut s, &removed, none));
+    // Another section's conversations are not taken from a dirty one.
+    let steal = SectionChange::ConversationsAdded {
+        id: rid("B"),
+        conversations: vec![ConversationId("c1".into())],
+    };
+    apply_section_change_with(&mut s, &steal, none);
+    assert_eq!(s[0], before[0]);
+    // The provider's delete still wins, as in the merge.
+    let gone = SectionChange::Deleted { id: rid("R") };
+    assert!(apply_section_change_with(&mut s, &gone, none));
+    assert_eq!(s.len(), 1);
+}
+
+#[test]
+fn an_unknown_upsert_is_applied_unless_it_is_a_pending_creates_echo() {
+    let pending = vec!["Mine".to_string()];
+    let ctx = ChangeContext {
+        deleted: &[],
+        pending_creates: &pending,
+    };
+    let mut s = vec![sec(1, "Mine", &[])];
+    let theirs = SectionChange::Upserted {
+        id: rid("X"),
+        name: "Theirs".into(),
+        before: None,
+    };
+    assert!(apply_section_change_with(&mut s, &theirs, ctx));
+    assert_eq!(s.len(), 2);
+    let echo = SectionChange::Upserted {
+        id: rid("Y"),
+        name: " mine ".into(),
+        before: None,
+    };
+    assert!(!apply_section_change_with(&mut s, &echo, ctx));
+    assert_eq!(s.len(), 2);
+}
+
+#[test]
+fn every_edit_counts_in_the_sections_it_touches_linked_or_not() {
+    let before = vec![linked(1, "A", &["c1"], "A"), sec(2, "B", &[])];
+    let op = SectionOp::MoveConversation {
+        conversation: "c1".into(),
+        to: Some(2),
+    };
+    let mut after = before.clone();
+    assert!(apply_section_op(&mut after, op.clone()));
+    mark_dirty(&before, &mut after, &op);
+    assert!(
+        after.iter().all(|s| s.dirty && s.edit_gen == 1),
+        "{after:?}"
+    );
+    let op = SectionOp::Create { name: "N".into() };
+    let mut made = after.clone();
+    assert!(apply_section_op(&mut made, op.clone()));
+    mark_dirty(&after, &mut made, &op);
+    assert_eq!((made[2].dirty, made[2].edit_gen), (true, 1));
+    assert_eq!(made[0].edit_gen, 1, "untouched");
+    let op = SectionOp::Rename {
+        id: 1,
+        name: "A2".into(),
+    };
+    let mut renamed = made.clone();
+    assert!(apply_section_op(&mut renamed, op.clone()));
+    mark_dirty(&made, &mut renamed, &op);
+    assert_eq!(renamed[0].edit_gen, 2);
 }

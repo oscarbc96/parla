@@ -299,6 +299,7 @@ fn sidebar_sections_parse_from_a_workspace_layer() {
                 conversations: vec!["C1".into(), "D1".into()],
                 remote: None,
                 dirty: false,
+                edit_gen: 0,
             },
             CustomSection {
                 id: 5,
@@ -306,6 +307,7 @@ fn sidebar_sections_parse_from_a_workspace_layer() {
                 conversations: vec![],
                 remote: None,
                 dirty: false,
+                edit_gen: 0,
             },
         ]
     );
@@ -485,6 +487,7 @@ fn a_section_link_round_trips_and_old_files_load_without_it() {
     let linked = CustomSection {
         remote: Some("Ls1".into()),
         dirty: false,
+        edit_gen: 0,
         ..old
     };
     let json = serde_json::to_string(&linked).unwrap();
@@ -502,6 +505,7 @@ fn dirty_sections_and_deleted_ids_round_trip_and_are_not_written_when_empty() {
     assert!(!serde_json::to_string(&clean).unwrap().contains("dirty"));
     let dirty = CustomSection {
         dirty: true,
+        edit_gen: 0,
         ..clean
     };
     let json = serde_json::to_string(&dirty).unwrap();

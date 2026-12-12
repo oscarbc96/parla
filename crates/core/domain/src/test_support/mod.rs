@@ -415,6 +415,10 @@ impl History {
     }
 }
 
+fn unknown_section(id: &crate::RemoteSectionId) -> ProviderError {
+    ProviderError::Other(format!("unknown section {}", id.0))
+}
+
 type SurfaceFactory = Arc<dyn Fn() -> Result<CallSurface, ProviderError> + Send + Sync>;
 
 #[derive(Default)]
@@ -425,6 +429,9 @@ struct Inner {
     section_attempts: u32,
     /// Counter for the ids `create_section` hands out (`S1`, `S2`, ...).
     next_section: u32,
+    /// Every section write is echoed to the event streams as the
+    /// `SectionChanged` a real provider sends for it.
+    section_echo: bool,
     /// Cameras or screens a call has no room for (`set_call_media` says Full).
     call_media_full: std::collections::HashSet<crate::CallMedia>,
     /// Channel members for `conversation_members` and `invite`.
@@ -709,6 +716,12 @@ impl FakeProvider {
         self.lock().sections = sections;
     }
 
+    /// Opt in: every section write also emits the `SectionChanged` events a
+    /// real provider echoes for it (off by default).
+    pub fn echo_section_writes(&self, on: bool) {
+        self.lock().section_echo = on;
+    }
+
     /// The provider's sections as the calls so far left them.
     pub fn sections(&self) -> Vec<crate::RemoteSection> {
         self.lock().sections.clone()
@@ -805,6 +818,42 @@ impl FakeProvider {
 
     pub fn set_web_origin(&self, origin: impl Into<String>) {
         self.lock().web_origin = Some(origin.into());
+    }
+
+    /// Delivers `ev` to the live event streams (the body of
+    /// [`push_event`](Self::push_event) for a caller that holds the lock).
+    fn emit_locked(g: &mut Inner, ev: ProviderEvent) {
+        g.subscribers.retain(|s| !s.is_closed());
+        if g.subscribers.is_empty() {
+            g.backlog.push(ev);
+            return;
+        }
+        for s in &g.subscribers {
+            let _ = s.unbounded_send(ev.clone());
+        }
+    }
+
+    /// The echo of section `id` being created, renamed or moved.
+    fn echo_upsert(g: &mut Inner, id: &crate::RemoteSectionId) {
+        if !g.section_echo {
+            return;
+        }
+        let Some(i) = g.sections.iter().position(|s| s.id == *id) else {
+            return;
+        };
+        let ev = crate::SectionChange::Upserted {
+            id: id.clone(),
+            name: g.sections[i].name.clone(),
+            before: g.sections.get(i + 1).map(|s| s.id.clone()),
+        };
+        Self::emit_locked(g, ProviderEvent::SectionChanged(ev));
+    }
+
+    /// Flattens a write that may reject its input.
+    fn rejecting<T: Send + 'static>(
+        fut: BoxFuture<'_, Result<Result<T, ProviderError>, ProviderError>>,
+    ) -> BoxFuture<'_, Result<T, ProviderError>> {
+        Box::pin(async move { fut.await? })
     }
 
     /// Runs one M3 operation: `Unsupported` when `allowed` is false, else the
@@ -1822,6 +1871,7 @@ impl ChatProvider for FakeProvider {
                     },
                 );
                 g.calls.push(Call::CreateSection { name, before });
+                Self::echo_upsert(g, &id);
                 id
             },
         )
@@ -1834,12 +1884,18 @@ impl ChatProvider for FakeProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, name) = (id.clone(), name.to_string());
         self.lock().section_attempts += 1;
-        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
-            if let Some(s) = g.sections.iter_mut().find(|s| s.id == id) {
-                s.name = name.clone();
-            }
-            g.calls.push(Call::RenameSection { id, name });
-        })
+        Self::rejecting(self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            let Some(s) = g.sections.iter_mut().find(|s| s.id == id) else {
+                return Err(unknown_section(&id));
+            };
+            s.name = name.clone();
+            g.calls.push(Call::RenameSection {
+                id: id.clone(),
+                name,
+            });
+            Self::echo_upsert(g, &id);
+            Ok(())
+        }))
     }
 
     fn move_section(
@@ -1849,17 +1905,23 @@ impl ChatProvider for FakeProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, before) = (id.clone(), before.cloned());
         self.lock().section_attempts += 1;
-        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
-            if let Some(from) = g.sections.iter().position(|s| s.id == id) {
-                let s = g.sections.remove(from);
-                let at = before
-                    .as_ref()
-                    .and_then(|b| g.sections.iter().position(|s| s.id == *b))
-                    .unwrap_or(g.sections.len());
-                g.sections.insert(at, s);
-            }
-            g.calls.push(Call::MoveSection { id, before });
-        })
+        Self::rejecting(self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            let Some(from) = g.sections.iter().position(|s| s.id == id) else {
+                return Err(unknown_section(&id));
+            };
+            let s = g.sections.remove(from);
+            let at = before
+                .as_ref()
+                .and_then(|b| g.sections.iter().position(|s| s.id == *b))
+                .unwrap_or(g.sections.len());
+            g.sections.insert(at, s);
+            g.calls.push(Call::MoveSection {
+                id: id.clone(),
+                before,
+            });
+            Self::echo_upsert(g, &id);
+            Ok(())
+        }))
     }
 
     fn delete_section(
@@ -1868,10 +1930,19 @@ impl ChatProvider for FakeProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
         self.lock().section_attempts += 1;
-        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+        Self::rejecting(self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            let n = g.sections.len();
             g.sections.retain(|s| s.id != id);
-            g.calls.push(Call::DeleteSection(id));
-        })
+            if g.sections.len() == n {
+                return Err(unknown_section(&id));
+            }
+            g.calls.push(Call::DeleteSection(id.clone()));
+            if g.section_echo {
+                let ev = crate::SectionChange::Deleted { id };
+                Self::emit_locked(g, ProviderEvent::SectionChanged(ev));
+            }
+            Ok(())
+        }))
     }
 
     fn move_section_conversation(
@@ -1890,6 +1961,22 @@ impl ChatProvider for FakeProvider {
                 && !s.conversations.contains(&conversation)
             {
                 s.conversations.push(conversation.clone());
+            }
+            if g.section_echo {
+                if let Some(from) = from.clone() {
+                    let ev = crate::SectionChange::ConversationsRemoved {
+                        id: from,
+                        conversations: vec![conversation.clone()],
+                    };
+                    Self::emit_locked(g, ProviderEvent::SectionChanged(ev));
+                }
+                if let Some(to) = to.clone() {
+                    let ev = crate::SectionChange::ConversationsAdded {
+                        id: to,
+                        conversations: vec![conversation.clone()],
+                    };
+                    Self::emit_locked(g, ProviderEvent::SectionChanged(ev));
+                }
             }
             g.calls.push(Call::MoveSectionConversation {
                 conversation,

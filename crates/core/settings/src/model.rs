@@ -217,11 +217,21 @@ pub struct CustomSection {
     /// section that exists only here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
-    /// A linked section edited here (name, place or conversations) whose
-    /// provider call has not succeeded yet: on the next connect the provider
-    /// gets this section's state instead of overwriting it.
+    /// A section edited here (name, place or conversations) whose provider
+    /// call has not succeeded yet: the provider's changes to it are ignored
+    /// and on the next connect it gets this section's state instead of
+    /// overwriting it. Cleared only by a send that saw the latest `edit_gen`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,
+    /// Counts the edits made here to this section (renames, moves, added or
+    /// removed conversations, its creation), wrapping. A send clears `dirty`
+    /// only when no edit was made since it started.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub edit_gen: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

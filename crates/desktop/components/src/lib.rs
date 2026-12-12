@@ -236,9 +236,8 @@ pub use sidebar::{
 };
 pub use sidebar_sections::{
     ChangeContext, DirtyPush, RemoteCall, SECTION_NAME_MAX, SectionJob, SectionMerge, SectionOp,
-    SectionPush, apply_section_change, apply_section_change_with, apply_section_op, deleted_remote,
-    mark_dirty, merge_remote_sections, merge_remote_sections_with, remote_calls, resolve_job,
-    section_jobs, section_of,
+    SectionPush, apply_section_change_with, apply_section_op, deleted_remote, mark_dirty,
+    merge_remote_sections_with, resolve_job, section_jobs, section_of,
 };
 pub use spinner::Spinner;
 pub use status_dialog::{

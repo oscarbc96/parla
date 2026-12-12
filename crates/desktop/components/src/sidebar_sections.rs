@@ -65,6 +65,7 @@ pub fn apply_section_op(sections: &mut Vec<CustomSection>, op: SectionOp) -> boo
                 conversations: Vec::new(),
                 remote: None,
                 dirty: false,
+                edit_gen: 0,
             });
             true
         }
@@ -147,7 +148,7 @@ pub struct DirtyPush {
     pub calls: Vec<RemoteCall>,
 }
 
-/// What [`merge_remote_sections`] decided.
+/// What [`merge_remote_sections_with`] decided.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionMerge {
     /// The new local list: the provider's sections in its order, then the
@@ -170,11 +171,6 @@ fn next_id(sections: &[CustomSection]) -> u32 {
     sections.iter().map(|s| s.id).max().unwrap_or(0) + 1
 }
 
-/// [`merge_remote_sections_with`] when nothing was deleted here.
-pub fn merge_remote_sections(local: &[CustomSection], remote: &[RemoteSection]) -> SectionMerge {
-    merge_remote_sections_with(local, remote, &[])
-}
-
 /// Merges the provider's sections into the local ones; the provider wins,
 /// except for what was edited here and not sent yet. Sections linked by
 /// `remote` take the provider's name, order and conversations; a linked
@@ -187,14 +183,33 @@ pub fn merge_remote_sections(local: &[CustomSection], remote: &[RemoteSection]) 
 /// the unlinked local sections left over are kept after the provider's and
 /// returned as pushes, so nothing made here is lost. A conversation the
 /// provider files in a section stays there, not in a left-over local one.
-/// An empty answer while local sections are linked is taken as a transient
-/// failure: nothing linked is dropped (a live delete event still removes it).
+/// An empty answer is a successful read of a provider that holds no sections
+/// (a failed read never reaches this function): the linked sections lost
+/// their provider ids, so each is unlinked and `dirty` and returned in
+/// `pushes`, and the next push creates it there once.
 pub fn merge_remote_sections_with(
     local: &[CustomSection],
     remote: &[RemoteSection],
     deleted: &[String],
 ) -> SectionMerge {
     let is_deleted = |id: &str| deleted.iter().any(|d| d == id);
+    let emptied: Vec<CustomSection>;
+    let local = if remote.is_empty() && local.iter().any(|s| s.remote.is_some()) {
+        emptied = local
+            .iter()
+            .map(|s| match s.remote {
+                Some(_) => CustomSection {
+                    remote: None,
+                    dirty: true,
+                    ..s.clone()
+                },
+                None => s.clone(),
+            })
+            .collect();
+        &emptied[..]
+    } else {
+        local
+    };
     let push_of = |s: &CustomSection, held: &std::collections::HashSet<String>| SectionPush {
         local: s.id,
         name: s.name.clone(),
@@ -205,20 +220,6 @@ pub fn merge_remote_sections_with(
             .cloned()
             .collect(),
     };
-    if remote.is_empty() && local.iter().any(|s| s.remote.is_some()) {
-        let none = std::collections::HashSet::new();
-        return SectionMerge {
-            sections: local.to_vec(),
-            pushes: local
-                .iter()
-                .filter(|s| s.remote.is_none())
-                .map(|s| push_of(s, &none))
-                .collect(),
-            dirty_pushes: Vec::new(),
-            deletes: Vec::new(),
-            deleted: deleted.to_vec(),
-        };
-    }
     let live: Vec<&RemoteSection> = remote.iter().filter(|r| !is_deleted(&r.id.0)).collect();
     let deletes: Vec<String> = remote
         .iter()
@@ -259,6 +260,7 @@ pub fn merge_remote_sections_with(
             },
             remote: Some(r.id.0.clone()),
             dirty,
+            edit_gen: found.map_or(0, |i| local[i].edit_gen),
         });
     }
     // A conversation a dirty section holds is not also in a clean one.
@@ -393,9 +395,11 @@ pub struct ChangeContext<'a> {
     /// Provider ids of sections deleted here whose delete is not confirmed:
     /// a change naming one is an echo and ignored.
     pub deleted: &'a [String],
-    /// A section create is in flight: a change naming an unknown section is
-    /// (most likely) its echo, which the answer links, so it adds nothing.
-    pub create_pending: bool,
+    /// The names of the sections whose create is in flight: an upsert of an
+    /// unknown section with one of these names is that create's echo, which
+    /// the answer links, so it adds nothing. Any other unknown upsert is
+    /// another client's section and is added.
+    pub pending_creates: &'a [String],
 }
 
 /// Where a new section the provider put above `before` (`None`: last) goes
@@ -456,18 +460,16 @@ fn place_among_linked(
     true
 }
 
-/// [`apply_section_change_with`] with no context.
-pub fn apply_section_change(sections: &mut Vec<CustomSection>, change: &SectionChange) -> bool {
-    apply_section_change_with(sections, change, ChangeContext::default())
-}
-
 /// Applies one live change from the provider to the local sections, through
 /// the `remote` link. False when nothing changed (an echo of our own edit, an
-/// unknown section), so the host writes nothing. An upsert of an unknown
-/// section adds it, or links the unlinked local one of the same name; while
-/// a create is in flight (`ctx`) it adds nothing, the create's answer links
-/// the section; an upsert of a section deleted here is ignored. Order is
-/// kept relative to the linked sections only.
+/// unknown section), so the host writes nothing. A section edited here and
+/// not yet accepted (`dirty`) ignores the provider's upserts and conversation
+/// changes: what is pending here wins and the next sync reconciles; only the
+/// provider's delete still applies (as in the merge). An upsert of an unknown
+/// section adds it, or links the unlinked local one of the same name; one
+/// named like a create in flight (`ctx`) adds nothing, the create's answer
+/// links the section; an upsert of a section deleted here is ignored. Order
+/// is kept relative to the linked sections only.
 pub fn apply_section_change_with(
     sections: &mut Vec<CustomSection>,
     change: &SectionChange,
@@ -488,9 +490,10 @@ pub fn apply_section_change_with(
             };
             let mut changed = false;
             let at = match linked(sections, id) {
+                Some(i) if sections[i].dirty => return false,
                 Some(i) => i,
                 None => {
-                    if ctx.create_pending {
+                    if ctx.pending_creates.iter().any(|n| same_name(n, &name)) {
                         return false;
                     }
                     let adopt = sections
@@ -510,6 +513,7 @@ pub fn apply_section_change_with(
                                 conversations: Vec::new(),
                                 remote: Some(id.0.clone()),
                                 dirty: false,
+                                edit_gen: 0,
                             };
                             sections.insert(at, new);
                             return true;
@@ -532,14 +536,14 @@ pub fn apply_section_change_with(
             None => false,
         },
         SectionChange::ConversationsAdded { id, conversations } => {
-            let Some(i) = linked(sections, id) else {
+            let Some(i) = linked(sections, id).filter(|&i| !sections[i].dirty) else {
                 return false;
             };
             let mut changed = false;
             for c in conversations {
                 let c = c.0.to_string();
                 for (j, s) in sections.iter_mut().enumerate() {
-                    if j != i {
+                    if j != i && !s.dirty {
                         let n = s.conversations.len();
                         s.conversations.retain(|x| *x != c);
                         changed |= s.conversations.len() != n;
@@ -553,7 +557,7 @@ pub fn apply_section_change_with(
             changed
         }
         SectionChange::ConversationsRemoved { id, conversations } => {
-            let Some(i) = linked(sections, id) else {
+            let Some(i) = linked(sections, id).filter(|&i| !sections[i].dirty) else {
                 return false;
             };
             let n = sections[i].conversations.len();
@@ -624,6 +628,19 @@ pub enum SectionJob {
 }
 
 impl SectionJob {
+    /// The local sections the job is about.
+    pub fn locals(&self) -> Vec<u32> {
+        match self {
+            SectionJob::Create { local }
+            | SectionJob::Rename { local }
+            | SectionJob::Move { local } => vec![*local],
+            SectionJob::Delete { .. } => Vec::new(),
+            SectionJob::MoveConversation { from, to, .. } => {
+                from.iter().chain(to.iter()).copied().collect()
+            }
+        }
+    }
+
     /// Whether the job is about local section `local`.
     pub fn touches(&self, local: u32) -> bool {
         match self {
@@ -737,35 +754,28 @@ pub fn resolve_job(sections: &[CustomSection], job: &SectionJob) -> Option<Remot
     }
 }
 
-/// The provider calls that mirror `op`, which turned `before` into `after`
-/// (as [`apply_section_op`] left them). A section or conversation that is
-/// only local makes no call.
-pub fn remote_calls(
-    before: &[CustomSection],
-    after: &[CustomSection],
-    op: &SectionOp,
-) -> Vec<RemoteCall> {
-    section_jobs(before, after, op)
-        .iter()
-        .filter_map(|j| resolve_job(after, j))
-        .collect()
-}
-
-/// Marks the linked sections `op` edited as `dirty` (their provider call has
-/// not succeeded yet); the job clears it when it does.
+/// Marks the sections `op` edited, linked or not, as `dirty` and counts the
+/// edit in their `edit_gen`: a send that started before this edit cannot
+/// clear the mark (see `CustomSection::edit_gen`), and a failure never does.
 pub fn mark_dirty(before: &[CustomSection], after: &mut [CustomSection], op: &SectionOp) {
     let touched: Vec<u32> = match op {
         SectionOp::Rename { id, .. } | SectionOp::Reorder { id, .. } => vec![*id],
-        SectionOp::MoveConversation { conversation, to } => section_of(before, conversation)
-            .into_iter()
+        SectionOp::MoveConversation { conversation, to } => before
+            .iter()
+            .filter(|s| s.conversations.contains(conversation))
+            .map(|s| s.id)
             .chain(*to)
             .collect(),
-        SectionOp::Create { .. } | SectionOp::Delete { .. } => Vec::new(),
+        SectionOp::Create { .. } => after
+            .iter()
+            .map(|s| s.id)
+            .filter(|id| !before.iter().any(|b| b.id == *id))
+            .collect(),
+        SectionOp::Delete { .. } => Vec::new(),
     };
-    for s in after.iter_mut() {
-        if s.remote.is_some() && touched.contains(&s.id) {
-            s.dirty = true;
-        }
+    for s in after.iter_mut().filter(|s| touched.contains(&s.id)) {
+        s.dirty = true;
+        s.edit_gen = s.edit_gen.wrapping_add(1);
     }
 }
 

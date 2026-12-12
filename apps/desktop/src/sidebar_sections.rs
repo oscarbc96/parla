@@ -6,8 +6,15 @@
 //! (`Capabilities::sidebar_sections`) syncs with them both ways: its sections
 //! are merged in on every connect, each edit here is sent to it, and its live
 //! changes are applied to the file. Without the capability they stay local.
+//!
+//! One rule keeps local edits: every edit bumps the section's `edit_gen` and
+//! marks it `dirty`; a send (a queued job, or a push of a sync) clears `dirty`
+//! only if the section's `edit_gen` is still the one the send started with and
+//! nothing for that section failed since the last sync that read the provider
+//! and pushed. A failure never clears anything: it records the section and
+//! asks for one more sync once the queue is empty.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
 use components::{
@@ -26,26 +33,39 @@ use crate::session::WorkspaceSession;
 /// pushed: the next connect sends them all).
 const QUEUE_MAX: usize = 128;
 
+/// A queued job with, for each local section it is about, the `edit_gen` that
+/// section had when the edit that made the job was saved.
+struct QueuedJob {
+    job: SectionJob,
+    gens: Vec<(u32, u32)>,
+}
+
 /// The one serial queue of a session's calls about sections: the jobs the
 /// user's edits made, then a sync on connect. One call is in flight at a
 /// time, so no call races another, and a job names local sections and finds
 /// their provider ids when it runs.
 #[derive(Default)]
 pub(crate) struct SectionSync {
-    queue: VecDeque<SectionJob>,
+    queue: VecDeque<QueuedJob>,
     /// The task that drains the queue is running.
     running: bool,
     /// A sync is wanted; any number of requests make one run.
     sync_wanted: bool,
-    /// A create call is in flight: a live upsert of an unknown id is its echo.
-    creating: bool,
-    /// Local sections a job failed for since the last sync: not marked clean
-    /// by a later success.
-    failed: std::collections::HashSet<u32>,
+    /// Creates in flight: local section to the name it is created under. A
+    /// live upsert of an unknown section with such a name is the create's echo.
+    creating: HashMap<u32, String>,
+    /// Local sections something failed for since the last sync that read the
+    /// provider and pushed: a later success does not mark them clean.
+    failed: HashSet<u32>,
+    /// A failure wants one more sync once the queue is empty.
+    retry_wanted: bool,
+    /// The sync that runs is that retry: its failures ask for no other, so a
+    /// failure burst costs at most one retry.
+    in_retry: bool,
 }
 
 enum SectionTask {
-    Job(SectionJob),
+    Job(QueuedJob),
     Sync,
 }
 
@@ -55,7 +75,8 @@ enum Linked {
     Held(Vec<String>),
     /// The local section was deleted meanwhile.
     Gone,
-    /// Another local section already holds this id.
+    /// Another local section already holds this id: the local one was merged
+    /// into it and removed.
     Taken,
 }
 
@@ -176,11 +197,13 @@ impl WorkspaceSession {
         }
         if save_sections(&paths, &key, &sections, cx) && !jobs.is_empty() {
             for job in jobs {
+                let gens = job_gens(&job, &sections);
                 if self.sections_sync.queue.len() >= QUEUE_MAX {
                     crate::log::error("sidebar sections: too many calls waiting, sent on connect");
-                    break;
+                    self.note_failure(&job.locals());
+                    continue;
                 }
-                self.sections_sync.queue.push_back(job);
+                self.sections_sync.queue.push_back(QueuedJob { job, gens });
             }
             self.pump_sections(cx);
         }
@@ -191,7 +214,7 @@ impl WorkspaceSession {
     /// (`dirty`, a tombstone, an unlinked section) for the next sync.
     fn pump_sections(&mut self, cx: &mut Context<Self>) {
         let q = &mut self.sections_sync;
-        if q.running || (q.queue.is_empty() && !q.sync_wanted) {
+        if q.running || (q.queue.is_empty() && !q.sync_wanted && !q.retry_wanted) {
             return;
         }
         q.running = true;
@@ -214,14 +237,54 @@ impl WorkspaceSession {
     fn next_section_task(&mut self) -> Option<SectionTask> {
         let q = &mut self.sections_sync;
         if let Some(job) = q.queue.pop_front() {
+            q.in_retry = false;
             return Some(SectionTask::Job(job));
         }
         if q.sync_wanted {
+            // This sync also answers a failure that asked for a retry.
             q.sync_wanted = false;
+            q.retry_wanted = false;
+            q.in_retry = false;
+            return Some(SectionTask::Sync);
+        }
+        if q.retry_wanted {
+            q.retry_wanted = false;
+            q.in_retry = true;
             return Some(SectionTask::Sync);
         }
         q.running = false;
         None
+    }
+
+    /// Takes out of the queue the moves of a conversation `held` by `local`
+    /// into it from no section (a fill of the new section sends them) and
+    /// answers their `(local, edit_gen)`, to clear once the fill worked.
+    fn supersede_moves_into(&mut self, local: u32, held: &[String]) -> Vec<(u32, u32)> {
+        let mut gens = Vec::new();
+        self.sections_sync.queue.retain(|q| {
+            let superseded = matches!(
+                &q.job,
+                SectionJob::MoveConversation { conversation, from: None, to: Some(t) }
+                    if *t == local && held.contains(conversation)
+            );
+            if superseded {
+                gens.extend(q.gens.iter().copied());
+            }
+            !superseded
+        });
+        gens
+    }
+
+    /// Records that a send for the local sections `locals` failed (or could
+    /// not be queued): they are not marked clean by a later success, and one
+    /// sync runs behind the queue to send them again, unless this already is
+    /// that retry.
+    fn note_failure(&mut self, locals: &[u32]) {
+        let q = &mut self.sections_sync;
+        q.failed.extend(locals.iter().copied());
+        if !q.in_retry {
+            q.retry_wanted = true;
+        }
     }
 
     /// Asks for a sync with the provider's sections; runs behind the queued
@@ -245,47 +308,62 @@ impl WorkspaceSession {
         let paths = crate::app_state::config_paths(cx)?;
         let key = self.state().workspace.clone();
         let call = resolve_job(&workspace_sections(&paths, &key), job)?;
-        if matches!(call, RemoteCall::Create { .. }) {
-            self.sections_sync.creating = true;
+        if let RemoteCall::Create { local, name, .. } = &call {
+            self.sections_sync.creating.insert(*local, name.clone());
         }
         Some(call)
     }
 
-    /// Bookkeeping after `job` ran: a success clears what it kept (the
-    /// `dirty` mark when nothing else about the section waits or failed, the
-    /// remembered delete), a failure keeps it.
-    fn section_job_done(&mut self, job: &SectionJob, ok: bool, cx: &mut Context<Self>) {
-        let locals: Vec<u32> = match job {
-            SectionJob::Rename { local } | SectionJob::Move { local } => vec![*local],
-            SectionJob::MoveConversation { from, to, .. } => {
-                from.iter().chain(to.iter()).copied().collect()
-            }
-            SectionJob::Create { .. } | SectionJob::Delete { .. } => Vec::new(),
-        };
+    /// Bookkeeping after a job ran: a success clears what it kept (the
+    /// remembered delete, the `dirty` mark of sections not edited since the
+    /// job was queued and nothing failed for), a failure keeps it.
+    fn section_job_done(&mut self, queued: &QueuedJob, ok: bool, cx: &mut Context<Self>) {
         if !ok {
-            self.sections_sync.failed.extend(locals);
+            self.note_failure(&queued.job.locals());
             return;
         }
-        if let SectionJob::Delete { remote } = job {
+        if let SectionJob::Delete { remote } = &queued.job {
             self.clear_deleted(remote, cx);
         }
-        for local in locals {
-            if !self.sections_sync.failed.contains(&local)
-                && !self.sections_sync.queue.iter().any(|j| j.touches(local))
-            {
-                self.mark_clean(local, cx);
-            }
-        }
+        self.mark_synced(&queued.gens, cx);
     }
 
-    fn mark_clean(&mut self, local: u32, cx: &mut Context<Self>) {
+    /// Marks local section `local` `dirty`, leaving its `edit_gen`.
+    fn keep_dirty(&mut self, local: u32, cx: &mut Context<Self>) {
         let Some(paths) = crate::app_state::config_paths(cx) else {
             return;
         };
         let key = self.state().workspace.clone();
         let mut sections = workspace_sections(&paths, &key);
-        if let Some(s) = sections.iter_mut().find(|s| s.id == local && s.dirty) {
-            s.dirty = false;
+        if let Some(s) = sections.iter_mut().find(|s| s.id == local && !s.dirty) {
+            s.dirty = true;
+            save_sections(&paths, &key, &sections, cx);
+        }
+    }
+
+    /// Clears `dirty` on each `(local, gen)` section that is still at that
+    /// `edit_gen` (no edit since the send started) and has no failure
+    /// recorded.
+    fn mark_synced(&mut self, gens: &[(u32, u32)], cx: &mut Context<Self>) {
+        let Some(paths) = crate::app_state::config_paths(cx) else {
+            return;
+        };
+        let key = self.state().workspace.clone();
+        let mut sections = workspace_sections(&paths, &key);
+        let mut changed = false;
+        for (local, gen_) in gens {
+            if self.sections_sync.failed.contains(local) {
+                continue;
+            }
+            if let Some(s) = sections
+                .iter_mut()
+                .find(|s| s.id == *local && s.dirty && s.edit_gen == *gen_)
+            {
+                s.dirty = false;
+                changed = true;
+            }
+        }
+        if changed {
             save_sections(&paths, &key, &sections, cx);
         }
     }
@@ -322,7 +400,7 @@ impl WorkspaceSession {
         &mut self,
         remote: &[domain::RemoteSection],
         cx: &mut Context<Self>,
-    ) -> Option<SectionMerge> {
+    ) -> Option<(SectionMerge, HashMap<u32, u32>)> {
         let paths = crate::app_state::config_paths(cx)?;
         let key = self.state().workspace.clone();
         let before = workspace_sections(&paths, &key);
@@ -335,7 +413,8 @@ impl WorkspaceSession {
             self.forget_gone_folds(&before, &merged.sections, cx);
             save_sections(&paths, &key, &merged.sections, cx);
         }
-        Some(merged)
+        let gens = merged.sections.iter().map(|s| (s.id, s.edit_gen)).collect();
+        Some((merged, gens))
     }
 
     /// Applies one live change of the provider's sections to the file.
@@ -358,9 +437,10 @@ impl WorkspaceSession {
         }
         let before = workspace_sections(&paths, &key);
         let mut sections = before.clone();
+        let pending: Vec<String> = self.sections_sync.creating.values().cloned().collect();
         let ctx = ChangeContext {
             deleted: &deleted,
-            create_pending: self.sections_sync.creating,
+            pending_creates: &pending,
         };
         if apply_section_change_with(&mut sections, change, ctx) {
             self.forget_gone_folds(&before, &sections, cx);
@@ -469,15 +549,23 @@ async fn send_call(
     }
 }
 
+/// The `edit_gen` each local section `job` is about has in `sections`.
+fn job_gens(job: &SectionJob, sections: &[CustomSection]) -> Vec<(u32, u32)> {
+    job.locals()
+        .into_iter()
+        .filter_map(|l| sections.iter().find(|s| s.id == l).map(|s| (l, s.edit_gen)))
+        .collect()
+}
+
 /// Runs one queued job: finds its section and provider id as they are now,
 /// sends the call, and records the outcome.
 async fn run_job(
     p: &std::sync::Arc<dyn ChatProvider>,
     this: &gpui::WeakEntity<WorkspaceSession>,
     cx: &mut gpui::AsyncApp,
-    job: SectionJob,
+    queued: QueuedJob,
 ) {
-    let Ok(call) = this.update(cx, |s, cx| s.resolve_section_job(&job, cx)) else {
+    let Ok(call) = this.update(cx, |s, cx| s.resolve_section_job(&queued.job, cx)) else {
         return;
     };
     let Some(call) = call else {
@@ -492,9 +580,11 @@ async fn run_job(
             let before = before.map(RemoteSectionId);
             match p.create_section(&name, before.as_ref()).await {
                 // The conversations moved in meanwhile have jobs queued.
-                Ok(id) => link_and_fill(p, this, cx, local, id, false).await,
+                Ok(id) => link_and_fill(p, this, cx, local, id, false)
+                    .await
+                    .map(|_| ()),
                 Err(e) => {
-                    this.update(cx, |s, _| s.sections_sync.creating = false)
+                    this.update(cx, |s, _| s.sections_sync.creating.remove(&local))
                         .ok();
                     Err(e)
                 }
@@ -505,35 +595,47 @@ async fn run_job(
     if let Err(e) = &sent {
         crate::log::error(&format!("sidebar sections: the provider refused: {e}"));
     }
-    this.update(cx, |s, cx| s.section_job_done(&job, sent.is_ok(), cx))
+    this.update(cx, |s, cx| s.section_job_done(&queued, sent.is_ok(), cx))
         .ok();
 }
 
 /// Reads the provider's sections, merges them into the file and sends what
 /// only exists here: the deletes made offline, the edits of linked sections
-/// made offline, the sections never created there.
+/// made offline, the sections never created there. A failed read changes
+/// nothing; what was recorded as failed is forgotten only once the read and
+/// the merge worked, and each send that fails records its section again.
 async fn run_sync(
     p: &std::sync::Arc<dyn ChatProvider>,
     this: &gpui::WeakEntity<WorkspaceSession>,
     cx: &mut gpui::AsyncApp,
 ) {
-    this.update(cx, |s, _| s.sections_sync.failed.clear()).ok();
     let remote = match p.sidebar_sections().await {
         Ok(r) => r,
         Err(e) => {
             crate::log::error(&format!("sidebar sections: cannot read: {e}"));
+            this.update(cx, |s, _| s.note_failure(&[])).ok();
             return;
         }
     };
-    let Ok(Some(plan)) = this.update(cx, |s, cx| s.merge_sections(&remote, cx)) else {
+    let Ok(Some((plan, gens))) = this.update(cx, |s, cx| {
+        let merged = s.merge_sections(&remote, cx);
+        if merged.is_some() {
+            s.sections_sync.failed.clear();
+        }
+        merged
+    }) else {
         return;
     };
+    let gen_of = |local: u32| gens.get(&local).copied().unwrap_or(0);
     for id in plan.deletes {
         match p.delete_section(&RemoteSectionId(id.clone())).await {
             Ok(()) => {
                 this.update(cx, |s, cx| s.clear_deleted(&id, cx)).ok();
             }
-            Err(e) => crate::log::error(&format!("sidebar sections: delete failed: {e}")),
+            Err(e) => {
+                crate::log::error(&format!("sidebar sections: delete failed: {e}"));
+                this.update(cx, |s, _| s.note_failure(&[])).ok();
+            }
         }
     }
     for dirty in plan.dirty_pushes {
@@ -544,36 +646,63 @@ async fn run_sync(
                 break;
             }
         }
+        let local = dirty.local;
         match sent {
             Ok(()) => {
-                this.update(cx, |s, cx| s.mark_clean(dirty.local, cx)).ok();
+                this.update(cx, |s, cx| s.mark_synced(&[(local, gen_of(local))], cx))
+                    .ok();
             }
-            Err(e) => crate::log::error(&format!("sidebar sections: push failed: {e}")),
+            Err(e) => {
+                crate::log::error(&format!("sidebar sections: push failed: {e}"));
+                this.update(cx, |s, _| s.note_failure(&[local])).ok();
+            }
         }
     }
     for push in plan.pushes {
-        this.update(cx, |s, _| s.sections_sync.creating = true).ok();
+        let local = push.local;
+        this.update(cx, |s, _| {
+            s.sections_sync.creating.insert(local, push.name.clone());
+        })
+        .ok();
         let sent = match p.create_section(&push.name, None).await {
             // The conversations travel with the link (`link_and_fill` reads
             // what the section holds by then).
-            Ok(id) => link_and_fill(p, this, cx, push.local, id, true).await,
+            Ok(id) => link_and_fill(p, this, cx, local, id, true).await,
             Err(e) => {
-                this.update(cx, |s, _| s.sections_sync.creating = false)
+                this.update(cx, |s, _| s.sections_sync.creating.remove(&local))
                     .ok();
                 Err(e)
             }
         };
-        if let Err(e) = sent {
-            crate::log::error(&format!("sidebar sections: push failed: {e}"));
+        match sent {
+            Ok(superseded) => {
+                this.update(cx, |s, cx| {
+                    let mut gens = vec![(local, gen_of(local))];
+                    gens.extend(superseded);
+                    s.mark_synced(&gens, cx)
+                })
+                .ok();
+            }
+            Err(e) => {
+                crate::log::error(&format!("sidebar sections: push failed: {e}"));
+                // A created section whose fill failed still owes its
+                // conversations: keep it `dirty` for the next sync.
+                this.update(cx, |s, cx| {
+                    s.keep_dirty(local, cx);
+                    s.note_failure(&[local]);
+                })
+                .ok();
+            }
         }
     }
 }
 
 /// Links local section `local` to the provider's `id` in the file. With
 /// `fill`, then puts the conversations the section holds by now in it there
-/// (edits made while the create was in flight). When the section was deleted
-/// meanwhile the new section is deleted again, and remembered until the
-/// provider confirms, so its echo does not bring it back.
+/// (edits made while the create was in flight); a fill that fails leaves the
+/// section `dirty`, so the next sync sends the rest. When the section was
+/// deleted meanwhile the new section is deleted again, and remembered until
+/// the provider confirms, so its echo does not bring it back.
 async fn link_and_fill(
     p: &std::sync::Arc<dyn ChatProvider>,
     this: &gpui::WeakEntity<WorkspaceSession>,
@@ -581,16 +710,21 @@ async fn link_and_fill(
     local: u32,
     id: RemoteSectionId,
     fill: bool,
-) -> Result<(), domain::ProviderError> {
-    let Ok(linked) = this.update(cx, |s, cx| {
-        s.sections_sync.creating = false;
+) -> Result<Vec<(u32, u32)>, domain::ProviderError> {
+    let Ok((linked, superseded)) = this.update(cx, |s, cx| {
+        s.sections_sync.creating.remove(&local);
         let linked = s.link_section(local, &id, cx);
         if matches!(linked, Linked::Gone) {
             s.add_deleted(&id.0, cx);
         }
-        linked
+        // The fill sends what a queued move into the section would send.
+        let superseded = match &linked {
+            Linked::Held(held) if fill => s.supersede_moves_into(local, held),
+            _ => Vec::new(),
+        };
+        (linked, superseded)
     }) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     match linked {
         Linked::Held(held) if fill => {
@@ -598,29 +732,49 @@ async fn link_and_fill(
                 p.move_section_conversation(&ConversationId(c.as_str().into()), None, Some(&id))
                     .await?;
             }
-            Ok(())
+            Ok(superseded)
         }
-        Linked::Held(_) | Linked::Taken => Ok(()),
+        Linked::Held(_) | Linked::Taken => Ok(Vec::new()),
         Linked::Gone => {
             p.delete_section(&id).await?;
             this.update(cx, |s, cx| s.clear_deleted(&id.0, cx)).ok();
-            Ok(())
+            Ok(Vec::new())
         }
     }
 }
 
 impl WorkspaceSession {
-    /// Sets the provider id on local section `local`.
+    /// Sets the provider id on local section `local`. When another local
+    /// section already holds that id, `local` is merged into it (its
+    /// conversations move over, the holder is marked edited so the next sync
+    /// sends them) and removed, so it is not created again on every connect.
     fn link_section(&mut self, local: u32, id: &RemoteSectionId, cx: &mut Context<Self>) -> Linked {
         let Some(paths) = crate::app_state::config_paths(cx) else {
             return Linked::Taken;
         };
         let key = self.state().workspace.clone();
         let mut sections = workspace_sections(&paths, &key);
-        if sections
+        let holder = sections
             .iter()
-            .any(|s| s.id != local && s.remote.as_deref() == Some(id.0.as_str()))
-        {
+            .position(|s| s.id != local && s.remote.as_deref() == Some(id.0.as_str()));
+        if let Some(h) = holder {
+            if let Some(dup) = sections.iter().position(|s| s.id == local) {
+                let dup = sections.remove(dup);
+                let h = sections
+                    .iter()
+                    .position(|s| s.remote.as_deref() == Some(id.0.as_str()))
+                    .unwrap_or(h.min(sections.len() - 1));
+                for c in dup.conversations {
+                    if !sections[h].conversations.contains(&c) {
+                        sections[h].conversations.push(c);
+                    }
+                }
+                sections[h].dirty = true;
+                sections[h].edit_gen = sections[h].edit_gen.wrapping_add(1);
+                self.forget_section_fold(local, cx);
+                save_sections(&paths, &key, &sections, cx);
+                self.sections_sync.sync_wanted = true;
+            }
             return Linked::Taken;
         }
         let Some(s) = sections.iter_mut().find(|s| s.id == local) else {

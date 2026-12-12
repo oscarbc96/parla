@@ -362,8 +362,14 @@
           ]
         },
         "dirty": {
-          "description": "A linked section edited here (name, place or conversations) whose\nprovider call has not succeeded yet: on the next connect the provider\ngets this section's state instead of overwriting it.",
+          "description": "A section edited here (name, place or conversations) whose provider\ncall has not succeeded yet: the provider's changes to it are ignored\nand on the next connect it gets this section's state instead of\noverwriting it. Cleared only by a send that saw the latest `edit_gen`.",
           "type": "boolean"
+        },
+        "edit_gen": {
+          "description": "Counts the edits made here to this section (renames, moves, added or\nremoved conversations, its creation), wrapping. A send clears `dirty`\nonly when no edit was made since it started.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "required": [

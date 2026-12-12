@@ -107,6 +107,7 @@ fn focus(id: u32, name: &str, convs: &[&str]) -> CustomSection {
         conversations: convs.iter().map(|c| c.to_string()).collect(),
         remote: None,
         dirty: false,
+        edit_gen: 0,
     }
 }
 
