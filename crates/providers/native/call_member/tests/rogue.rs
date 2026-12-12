@@ -613,7 +613,11 @@ fn a_joining_device_that_missed_the_reset_event_learns_the_group_from_the_commit
     hub.advance(secs(5));
     assert_eq!(hub.members[1].fetches.last(), Some(&u64::MAX), "one fetch");
     assert_eq!(hub.members[1].state.phase(), Phase::Active);
-    assert!(hub.members[1].failed.is_empty(), "{:?}", hub.members[1].failed);
+    assert!(
+        hub.members[1].failed.is_empty(),
+        "{:?}",
+        hub.members[1].failed
+    );
     assert_eq!(hub.assert_keys_match(), 2);
 }
 
@@ -672,8 +676,16 @@ fn a_refused_reset_claim_drops_the_key_packages_kept_meanwhile() {
     let key = DeviceKey::generate().unwrap();
     let (_raw, kp) = Raw::with_key_package(&key, b"u_x/de_x", true);
     hub.deliver_key_package(0, "u_x", "de_x", kp, None);
-    assert_eq!(hub.members[0].state.pending_len(), 1, "kept while the claim is out");
+    assert_eq!(
+        hub.members[0].state.pending_len(),
+        1,
+        "kept while the claim is out"
+    );
     hub.release_answers();
     assert!(hub.reset_statuses.iter().all(|s| *s == 409));
-    assert_eq!(hub.members[0].state.pending_len(), 0, "the claim was refused");
+    assert_eq!(
+        hub.members[0].state.pending_len(),
+        0,
+        "the claim was refused"
+    );
 }

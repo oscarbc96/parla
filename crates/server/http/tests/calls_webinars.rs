@@ -1207,8 +1207,7 @@ async fn attendees_are_passive_members_of_the_group() {
 #[tokio::test]
 async fn a_reset_hands_the_claimant_an_attendees_key_package_with_its_identity_key() {
     let clk = common::convs_people::clock();
-    let srv =
-        TestServer::start_with_clock(clk.clone(), opts_with(RelayConfig::default())).await;
+    let srv = TestServer::start_with_clock(clk.clone(), opts_with(RelayConfig::default())).await;
     let (a, b, c) = trio(&srv).await;
     identity(&a, 1).await;
     let kb = identity(&b, 2).await;

@@ -509,7 +509,8 @@ impl Hub {
                     if replaces.is_some() {
                         let mut input = self.reset_claim(i, group_id, replaces);
                         if std::mem::take(&mut self.lose_reset_answer) {
-                            input = Input::ClaimFailed(native_call_member::RequestFailure::Transient);
+                            input =
+                                Input::ClaimFailed(native_call_member::RequestFailure::Transient);
                         }
                         self.answer(i, input);
                         continue;

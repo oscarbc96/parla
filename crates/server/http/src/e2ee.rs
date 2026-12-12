@@ -2260,7 +2260,10 @@ mod tests {
         let st = lock(&g.state);
         let grp = st.groups.values().next().unwrap();
         assert!(grp.pending.is_empty());
-        assert_eq!(grp.bytes, grp.commits.iter().map(|(_, c)| c.len()).sum::<usize>());
+        assert_eq!(
+            grp.bytes,
+            grp.commits.iter().map(|(_, c)| c.len()).sum::<usize>()
+        );
     }
 
     #[test]

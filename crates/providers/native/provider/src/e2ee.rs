@@ -720,9 +720,10 @@ mod tests {
         let commits = p::paths::call_e2ee_commits("w1", "ca_1");
         Mock::given(method("GET"))
             .and(path(commits))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({ "commits": [], "group_id": b64(&[7; 16]) }),
-            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "commits": [], "group_id": b64(&[7; 16]) })),
+            )
             .mount(&s)
             .await;
         assert_eq!(

@@ -1071,5 +1071,8 @@ fn the_commits_page_names_the_group_and_an_older_page_does_not() {
     assert_eq!(page.group_id, "AAAA");
     let old: CallE2eeCommits = serde_json::from_value(json!({ "commits": [] })).unwrap();
     assert!(old.group_id.is_empty());
-    assert_eq!(serde_json::to_value(&old).unwrap(), json!({ "commits": [] }));
+    assert_eq!(
+        serde_json::to_value(&old).unwrap(),
+        json!({ "commits": [] })
+    );
 }
