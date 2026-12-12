@@ -347,6 +347,9 @@ pub struct ShareStage {
     pub sharing: Option<&'static str>,
     /// The viewer's controls over the remote screen.
     pub viewer: bool,
+    /// What is shared is a region of a display: the pill offers Change
+    /// region (PAR-053).
+    pub region: bool,
 }
 
 pub struct Scenario {
@@ -440,8 +443,9 @@ pub struct Scenario {
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
-    /// The region selection overlay with this rect selected (with
-    /// `StageOptions::region_overlay`; the stage is `REGION_STAGE` points).
+    /// The region selection overlay with this rect selected, or none yet
+    /// (with `StageOptions::region_overlay`; the stage is `REGION_STAGE`
+    /// points).
     pub region: Option<components::ShareRect>,
     /// The provider can start live_calls: the header offers LiveCall where none runs.
     pub start_live_call: bool,
@@ -1024,6 +1028,7 @@ fn call_share_picker() -> Scenario {
         picker: Some(picker),
         sharing: None,
         viewer: false,
+        region: false,
     });
     s
 }
@@ -1060,6 +1065,7 @@ fn call_share_picker_window() -> Scenario {
         picker: Some(picker),
         sharing: None,
         viewer: false,
+        region: false,
     });
     s
 }
@@ -1121,6 +1127,15 @@ fn region_overlay_selection() -> Scenario {
     s
 }
 
+/// PAR-053: the region overlay before anything is selected: the dim and the
+/// hint.
+fn region_overlay_hint() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "region_overlay_hint";
+    s.region = None;
+    s
+}
+
 /// The call window at its minimum size while you share Display 1 (the pill
 /// with Stop) and Cleo shares hers (the viewer's Fit / Actual size and Full
 /// screen over it).
@@ -1136,7 +1151,20 @@ fn call_share_presenting() -> Scenario {
         picker: None,
         sharing: Some("Display 1"),
         viewer: true,
+        region: false,
     });
+    s
+}
+
+/// PAR-053: [`call_share_presenting`] while you share a region of Display 1:
+/// the pill offers Change region before Stop.
+fn call_share_presenting_region() -> Scenario {
+    let mut s = call_share_presenting();
+    s.name = "call_share_presenting_region";
+    if let Some(sh) = s.share.as_mut() {
+        sh.sharing = Some("Region of Display 1");
+        sh.region = true;
+    }
     s
 }
 
@@ -5940,8 +5968,10 @@ pub fn all() -> Vec<Scenario> {
         call_share_picker_window(),
         call_share_picker_window_short(),
         call_share_picker_region(),
+        region_overlay_hint(),
         region_overlay_selection(),
         call_share_presenting(),
+        call_share_presenting_region(),
         live_call_start(),
         channel_admin(
             "channel_create",

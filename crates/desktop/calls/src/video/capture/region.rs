@@ -37,39 +37,30 @@ impl RegionRect {
         })
     }
 
-    /// A rect in global points (origin top left of the primary display; other
-    /// displays may have negative origins) made display-local against
-    /// `origin`, then clamped as by [`clamp_to`](Self::clamp_to). The part
-    /// outside the display is cut off.
-    pub fn from_global(
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-        origin: (f64, f64),
-        display: (u32, u32),
-    ) -> Option<RegionRect> {
-        if ![x, y, width, height, origin.0, origin.1]
-            .iter()
-            .all(|v| v.is_finite())
-        {
-            return None;
-        }
-        let axis = |pos: f64, len: f64, origin: f64, max: u32| {
-            let near = (pos - origin).max(0.0);
-            let far = (pos - origin + len.max(0.0)).clamp(0.0, f64::from(max));
-            let (near, far) = (near.round().min(f64::from(max)), far.round());
-            (near as u32, (far - near).max(0.0) as u32)
+    /// The bounds of the share border's window: this rect inflated by
+    /// `border` points on every side and cut to a display of `display`
+    /// points, so the frame lies just outside the captured rect.
+    ///
+    /// Both the rect and the result are display-local points: (0, 0) is the
+    /// display's top left, not the global desktop origin. GPUI places a
+    /// window relative to the display named by its `display_id`, so the
+    /// result is used as the window's bounds as it is, whatever the
+    /// display's own global origin (it may be negative). Where the rect
+    /// touches the display's edge the frame is cut there.
+    pub fn border_frame(self, border: u32, display: (u32, u32)) -> RegionRect {
+        let axis = |pos: u32, len: u32, max: u32| {
+            let near = pos.saturating_sub(border).min(max);
+            let far = pos.saturating_add(len).saturating_add(border).min(max);
+            (near, far.saturating_sub(near))
         };
-        let (lx, w) = axis(x, width, origin.0, display.0);
-        let (ly, h) = axis(y, height, origin.1, display.1);
+        let (x, width) = axis(self.x, self.width, display.0);
+        let (y, height) = axis(self.y, self.height, display.1);
         RegionRect {
-            x: lx,
-            y: ly,
-            width: w,
-            height: h,
+            x,
+            y,
+            width,
+            height,
         }
-        .clamp_to(display.0, display.1)
     }
 
     /// The rect in the display's pixels at `scale` (pixels per point, 2.0 on
@@ -147,41 +138,39 @@ mod tests {
     }
 
     #[test]
-    fn global_on_the_primary_display() {
-        let g = RegionRect::from_global(100.0, 50.0, 300.0, 200.0, (0.0, 0.0), (1440, 900));
-        assert_eq!(g, Some(r(100, 50, 300, 200)));
-    }
-
-    #[test]
-    fn global_on_a_display_left_of_and_above_the_primary() {
-        // Display at (-1920, -200): the rect at (-1820, -100) is (100, 100) local.
-        let g = RegionRect::from_global(
-            -1820.0,
-            -100.0,
-            400.0,
-            300.0,
-            (-1920.0, -200.0),
-            (1920, 1080),
-        );
-        assert_eq!(g, Some(r(100, 100, 400, 300)));
-    }
-
-    #[test]
-    fn global_cuts_the_part_outside_the_display() {
-        // Starts 50 points left of the display: the left 50 are cut.
-        let g = RegionRect::from_global(-1970.0, 0.0, 300.0, 200.0, (-1920.0, 0.0), (1920, 1080));
-        assert_eq!(g, Some(r(0, 0, 250, 200)));
-    }
-
-    #[test]
-    fn global_rejects_nan_and_tiny_displays() {
+    fn the_border_frame_is_the_rect_grown_by_the_border() {
         assert_eq!(
-            RegionRect::from_global(f64::NAN, 0.0, 100.0, 100.0, (0.0, 0.0), (800, 600)),
-            None
+            r(100, 50, 300, 200).border_frame(4, (1440, 900)),
+            r(96, 46, 308, 208)
         );
+    }
+
+    #[test]
+    fn the_border_frame_is_cut_at_the_display_edges() {
+        // Touching the top left: nothing to grow into on those sides.
         assert_eq!(
-            RegionRect::from_global(0.0, 0.0, 100.0, 100.0, (0.0, 0.0), (20, 600)),
-            None
+            r(0, 2, 300, 200).border_frame(4, (1440, 900)),
+            r(0, 0, 304, 206)
+        );
+        // Touching the bottom right.
+        assert_eq!(
+            r(1140, 700, 300, 200).border_frame(4, (1440, 900)),
+            r(1136, 696, 304, 204)
+        );
+        // The whole display.
+        assert_eq!(
+            r(0, 0, 1440, 900).border_frame(4, (1440, 900)),
+            r(0, 0, 1440, 900)
+        );
+    }
+
+    #[test]
+    fn the_border_frame_stays_display_local_on_a_display_off_the_origin() {
+        // A rect of a display that sits left of and above the primary one is
+        // still framed in its own (0, 0) space: no global offset enters.
+        assert_eq!(
+            r(100, 100, 400, 300).border_frame(4, (1920, 1080)),
+            r(96, 96, 408, 308)
         );
     }
 

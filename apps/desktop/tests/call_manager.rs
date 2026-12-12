@@ -2079,3 +2079,71 @@ async fn stopping_or_ending_the_call_clears_the_region(cx: &mut TestAppContext) 
     assert_eq!(region::selection(cx), None);
     assert_eq!(log.borrow().last(), Some(&R::CloseOverlay));
 }
+
+#[gpui::test]
+async fn a_failed_region_start_is_a_refusal_not_a_stopped_notice(cx: &mut TestAppContext) {
+    use parla::call_manager::RegionRequest as R;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    region::confirm(region::RECT, cx);
+    assert_eq!(video_controls(cx).screen, VideoControl::Starting);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::Failed("no permission".into()),
+    });
+    cx.run_until_parked();
+    assert_eq!(region::shared(cx), None);
+    assert!(
+        matches!(video_controls(cx).screen, VideoControl::Refused(_)),
+        "a start that failed is the usual refusal: {:?}",
+        video_controls(cx).screen
+    );
+    assert!(
+        r.session.read_with(cx, |s, _| s.file_notice()).is_none(),
+        "nothing was sharing, so nothing stopped"
+    );
+    assert_eq!(log.borrow().last(), Some(&R::CloseBorder));
+}
+
+#[gpui::test]
+async fn stopping_the_share_closes_a_change_region_overlay_and_confirm_cannot_restart_it(
+    cx: &mut TestAppContext,
+) {
+    use parla::call_manager::RegionRequest as R;
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let log = region::hook(cx);
+    region::select(cx);
+    region::confirm(region::RECT, cx);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    cx.update(CallManager::change_region);
+    cx.run_until_parked();
+    assert!(region::selection(cx).is_some());
+    log.borrow_mut().clear();
+    // The share stops while the overlay is open.
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::Off,
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        region::selection(cx),
+        None,
+        "the overlay goes with the share"
+    );
+    assert!(
+        log.borrow().contains(&R::CloseOverlay),
+        "{:?}",
+        log.borrow()
+    );
+    let before = e.0.shares.lock().unwrap().len();
+    region::confirm(region::RECT2, cx);
+    assert_eq!(e.0.shares.lock().unwrap().len(), before, "no restart");
+    assert_eq!(video_controls(cx).screen, VideoControl::Off);
+}

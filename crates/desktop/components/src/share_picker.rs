@@ -362,7 +362,7 @@ pub fn share_picker(
             ),
             tab(
                 "share-tab-region",
-                IconName::Maximize,
+                IconName::Crop,
                 t!(l, "share-tab-region").into_owned(),
                 ShareTab::Region,
             ),

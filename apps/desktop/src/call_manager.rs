@@ -473,11 +473,41 @@ pub struct CallManager {
     /// The border window around the shared region and what it frames.
     border_window: Option<gpui::AnyWindowHandle>,
     border_shown: Option<(u32, ShareRect)>,
-    /// Bumped by every close of a region window: one that finishes opening
-    /// after its close is removed, not adopted.
-    region_epoch: u32,
+    /// Which opening of each region window is the wanted one: one that
+    /// finishes opening for an older request is removed, not adopted.
+    region_epochs: RegionEpochs,
     _sub: Subscription,
     _settings: Option<Subscription>,
+}
+
+/// One counter per region window kind (overlay, border), bumped whenever
+/// that kind's wanted window changes. A window that finishes opening is kept
+/// only when it carries its kind's current count: a stale overlay never
+/// replaces a newer one, and an overlay change never touches the border.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RegionEpochs {
+    overlay: u32,
+    border: u32,
+}
+
+impl RegionEpochs {
+    fn current(&self, border: bool) -> u32 {
+        if border { self.border } else { self.overlay }
+    }
+
+    fn bump(&mut self, border: bool) {
+        let c = if border {
+            &mut self.border
+        } else {
+            &mut self.overlay
+        };
+        *c = c.wrapping_add(1);
+    }
+
+    /// Whether a window opened under `epoch` is the wanted one.
+    fn adopts(&self, border: bool, epoch: u32) -> bool {
+        self.current(border) == epoch
+    }
 }
 
 /// Receives a window level request: the window and whether it floats.
@@ -582,7 +612,7 @@ impl CallManager {
                 overlay_shown: None,
                 border_window: None,
                 border_shown: None,
-                region_epoch: 0,
+                region_epochs: RegionEpochs::default(),
                 _sub: sub,
             }
         });
@@ -966,9 +996,14 @@ impl CallManager {
                     LocalVideoState::Failed(reason) => {
                         crate::log::warn(&format!("call {kind:?} did not start: {reason}"));
                         n.set_video_pending(kind, false);
-                        if kind == VideoKind::Screen && n.region.is_some() {
-                            // The display went away or its capture broke:
-                            // the share ends; the border closes with it.
+                        if kind == VideoKind::Screen
+                            && n.region.is_some()
+                            && matches!(n.screen, Video::On)
+                        {
+                            // The display went away or its capture broke
+                            // while sharing: the share ends; the border
+                            // closes with it. A start that fails is the
+                            // usual refusal below.
                             n.region = None;
                             n.share_name = None;
                             n.screen = Video::Off;
@@ -1934,6 +1969,11 @@ impl CallManager {
         let (overlay, border) = match self.native.as_mut() {
             Some(n) => {
                 if !matches!(n.screen, Video::Starting | Video::On) {
+                    // The share is over: so is a Change region in progress,
+                    // or its Confirm would start a share nobody asked for.
+                    if n.region.is_some() {
+                        n.selecting = None;
+                    }
                     n.region = None;
                 }
                 (n.selecting, n.region)
@@ -1941,7 +1981,7 @@ impl CallManager {
             None => (None, None),
         };
         if self.overlay_shown != overlay {
-            self.region_epoch = self.region_epoch.wrapping_add(1);
+            self.region_epochs.bump(false);
             if self.overlay_shown.take().is_some() {
                 self.close_region_window(false, cx);
             }
@@ -1951,7 +1991,7 @@ impl CallManager {
             }
         }
         if self.border_shown != border {
-            self.region_epoch = self.region_epoch.wrapping_add(1);
+            self.region_epochs.bump(true);
             if self.border_shown.take().is_some() {
                 self.close_region_window(true, cx);
             }
@@ -2008,7 +2048,7 @@ impl CallManager {
             Bounds::new(gpui::point(gpui::px(0.0), gpui::px(0.0)), size),
             d.id(),
         );
-        let epoch = self.region_epoch;
+        let epoch = self.region_epochs.current(false);
         let this = cx.weak_entity();
         components::open_window::open_then(
             cx,
@@ -2039,16 +2079,28 @@ impl CallManager {
         let Some(d) = cx.find_display(gpui::DisplayId::new(u64::from(display))) else {
             return;
         };
-        let w = themes::metrics::SPACE_1;
-        let bounds = Bounds::new(
-            gpui::point(gpui::px(rect.x as f32) - w, gpui::px(rect.y as f32) - w),
-            size(
-                gpui::px(rect.width as f32) + w * 2.0,
-                gpui::px(rect.height as f32) + w * 2.0,
+        let display_size = d.bounds().size;
+        let frame = calls::video::capture::RegionRect {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+        .border_frame(
+            themes::metrics::SPACE_1.as_f32() as u32,
+            (
+                f32::from(display_size.width).round() as u32,
+                f32::from(display_size.height).round() as u32,
             ),
         );
+        // Display-local, like the rect: GPUI places a window relative to
+        // its `display_id`.
+        let bounds = Bounds::new(
+            gpui::point(gpui::px(frame.x as f32), gpui::px(frame.y as f32)),
+            size(gpui::px(frame.width as f32), gpui::px(frame.height as f32)),
+        );
         let options = crate::window_options::region_border(bounds, d.id());
-        let epoch = self.region_epoch;
+        let epoch = self.region_epochs.current(true);
         let this = cx.weak_entity();
         components::open_window::open_then(
             cx,
@@ -2073,17 +2125,13 @@ impl CallManager {
             crate::log::warn("region window could not open");
             return;
         };
-        let wanted = if border {
-            self.border_shown.is_some()
-        } else {
-            self.overlay_shown.is_some()
-        };
-        if epoch != self.region_epoch && !wanted {
+        if !self.region_epochs.adopts(border, epoch) {
             let _ = h.update(cx, |_, window, _| window.remove_window());
             return;
         }
+        // The windows are pop-ups, already above the menu bar and the Dock
+        // (NSPopUpWindowLevel); a floating level would put them under both.
         let _ = h.update(cx, |view, window, cx| {
-            crate::platform::set_window_on_top(window, true);
             if border {
                 crate::platform::set_window_click_through(window);
             } else if let Ok(v) = view.downcast::<components::RegionOverlay>() {
@@ -2883,5 +2931,26 @@ mod member_tests {
         assert_eq!(found("T1_X9_U2"), Some(("U2".into(), "Bob")));
         assert_eq!(found("T1-U9-X9"), None);
         assert_eq!(found(""), None);
+    }
+}
+
+#[cfg(test)]
+mod region_epoch_tests {
+    use super::*;
+
+    #[test]
+    fn a_stale_window_is_not_adopted_and_the_kinds_are_independent() {
+        let mut e = RegionEpochs::default();
+        let first = e.current(false);
+        assert!(e.adopts(false, first));
+        // A newer overlay is wanted: the first one's window is stale.
+        e.bump(false);
+        assert!(!e.adopts(false, first), "stale overlay");
+        assert!(e.adopts(false, e.current(false)));
+        // The border's count did not move with the overlay's.
+        assert!(e.adopts(true, 0));
+        e.bump(true);
+        assert!(!e.adopts(true, 0));
+        assert!(e.adopts(false, e.current(false)));
     }
 }

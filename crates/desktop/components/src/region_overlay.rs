@@ -24,8 +24,11 @@ use crate::share_picker::ShareRect;
 pub const MIN_REGION_POINTS: u32 = 32;
 
 /// How far from a handle's centre a press still grabs it, in points
-/// (`SPACE_6`).
-const HANDLE_SLOP: f32 = 16.0;
+/// (`SPACE_6`); a small rect gives its handles less, so its centre stays a
+/// grip for moving it.
+fn handle_slop() -> f32 {
+    metrics::SPACE_6.as_f32()
+}
 
 /// One of the eight handles on the selection's edges and corners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,12 +175,20 @@ impl RegionSelection {
         self.display
     }
 
+    /// Whether a drag (new, move or resize) is on.
+    pub fn dragging(&self) -> bool {
+        self.drag != Drag::Idle
+    }
+
     /// The handle under a point, if the rect has one there.
     pub fn handle_at(&self, x: f32, y: f32) -> Option<Handle> {
         let r = self.rect?;
+        // A quarter of a side at most: the handles never reach the middle.
+        let slop_x = handle_slop().min(r.width as f32 / 4.0);
+        let slop_y = handle_slop().min(r.height as f32 / 4.0);
         Handle::ALL.into_iter().find(|h| {
             let (hx, hy) = h.at(r);
-            (x - hx).abs() <= HANDLE_SLOP && (y - hy).abs() <= HANDLE_SLOP
+            (x - hx).abs() <= slop_x && (y - hy).abs() <= slop_y
         })
     }
 
@@ -439,7 +450,11 @@ impl RegionOverlay {
 }
 
 fn pt(v: u32) -> gpui::Pixels {
-    px(v as f32) // design: allow a computed selection coordinate in points
+    ptf(v as f32)
+}
+
+fn ptf(v: f32) -> gpui::Pixels {
+    px(v) // design: allow a computed selection coordinate in points
 }
 
 impl Render for RegionOverlay {
@@ -450,6 +465,7 @@ impl Render for RegionOverlay {
         let l = i18n::Translate::localizer(&**cx);
         let (dw, dh) = self.selection.display();
         let title = t!(l, "region-title").into_owned();
+        let hint = t!(l, "region-hint").into_owned();
 
         let dim = |id: &'static str| div().id(id).absolute().bg(tokens.bg_overlay);
         let mut root = div()
@@ -458,6 +474,7 @@ impl Render for RegionOverlay {
             .track_focus(&self.focus)
             .role(gpui::Role::Dialog)
             .aria_label(title)
+            .aria_description(hint.clone())
             .relative()
             .size_full()
             .overflow_hidden()
@@ -490,7 +507,6 @@ impl Render for RegionOverlay {
             );
 
         let Some(r) = self.selection.rect() else {
-            let hint = t!(l, "region-hint").into_owned();
             return root.child(dim("region-dim").inset_0()).child(
                 div()
                     .absolute()
@@ -581,8 +597,8 @@ impl Render for RegionOverlay {
                 div()
                     .id(("region-handle", i))
                     .absolute()
-                    .left(px(hx) - metrics::SPACE_2)
-                    .top(px(hy) - metrics::SPACE_2)
+                    .left(ptf(hx) - metrics::SPACE_2)
+                    .top(ptf(hy) - metrics::SPACE_2)
                     .size(metrics::SPACE_4)
                     .rounded(metrics::RADIUS_XS)
                     .border_1()
@@ -591,26 +607,27 @@ impl Render for RegionOverlay {
             );
         }
 
-        // The toolbar: right-aligned under the frame when there is room,
-        // else above it, else inside at the bottom.
+        // The toolbar sits in a full-width row on the side of the frame with
+        // room (below, else above, else inside at the bottom), anchored to the
+        // frame's edge so its own size never matters, and aligned to the
+        // frame's right edge (its left edge when the frame ends in the left
+        // half). It waits while a drag is on, so it never stalls the drag nor
+        // covers a handle being pulled.
+        if self.selection.dragging() {
+            return root;
+        }
         let this = cx.entity();
         let (confirm, cancel) = (this.clone(), this);
-        let toolbar_h = (metrics::SPACE_11 + metrics::SPACE_5).as_f32() as u32;
-        let toolbar_w = (metrics::SPACE_12 * 4.0).as_f32() as u32;
-        let top = if bottom + toolbar_h <= dh {
-            bottom + metrics::SPACE_4.as_f32() as u32
-        } else if r.y >= toolbar_h {
-            r.y - toolbar_h
-        } else {
-            bottom.saturating_sub(toolbar_h)
-        };
-        let mut toolbar = div()
+        // The least a side needs to hold a row: a control plus its padding.
+        let room = (metrics::SPACE_11 + metrics::SPACE_5).as_f32() as u32;
+        let (below, above) = (dh.saturating_sub(bottom), r.y);
+        let toolbar = div()
             .id("region-toolbar")
+            .debug_selector(|| "region-toolbar".to_string())
             .role(gpui::Role::Toolbar)
             .aria_label(t!(l, "region-toolbar").into_owned())
-            .absolute()
-            .top(pt(top))
             .flex()
+            .flex_shrink_0()
             .items_center()
             .gap(metrics::SPACE_4)
             .p(metrics::SPACE_3)
@@ -620,40 +637,54 @@ impl Render for RegionOverlay {
             .bg(colors.elevated_surface_background)
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_move(|_, _, cx| cx.stop_propagation());
-        toolbar = if right >= toolbar_w {
-            toolbar.right(pt(dw - right))
+            .child(on_activate_app(
+                button(
+                    "region-cancel",
+                    t!(l, "share-cancel").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                )
+                .debug_selector(|| "region-cancel".to_string()),
+                move |_, cx| {
+                    cancel.update(cx, |_, cx| cx.emit(RegionOverlayEvent::Cancel));
+                },
+            ))
+            .child(on_activate_app(
+                button(
+                    "region-share",
+                    t!(l, "share-start-none").into_owned(),
+                    ButtonKind::Primary,
+                    true,
+                    &colors,
+                )
+                .debug_selector(|| "region-share".to_string()),
+                move |_, cx| {
+                    confirm.update(cx, |this, cx| this.input(RegionInput::Confirm, cx));
+                },
+            ));
+        let side = metrics::SPACE_4.as_f32();
+        let inside = below < room && above < room;
+        // Inside, the row keeps clear of the handles on the frame's edges.
+        let inset = if inside { handle_slop() } else { side };
+        let mut row = div().absolute().left_0().right_0().flex();
+        row = if below >= room {
+            row.top(pt(bottom)).bottom_0().items_start().pt(ptf(side))
+        } else if above >= room {
+            row.top_0().h(pt(r.y)).items_end().pb(ptf(side))
         } else {
-            toolbar.left(pt(r.x))
+            row.top(pt(r.y))
+                .bottom(pt(below))
+                .items_end()
+                .pb(ptf(inset))
         };
-        root.child(
-            toolbar
-                .child(on_activate_app(
-                    button(
-                        "region-cancel",
-                        t!(l, "share-cancel").into_owned(),
-                        ButtonKind::Secondary,
-                        true,
-                        &colors,
-                    )
-                    .debug_selector(|| "region-cancel".to_string()),
-                    move |_, cx| {
-                        cancel.update(cx, |_, cx| cx.emit(RegionOverlayEvent::Cancel));
-                    },
-                ))
-                .child(on_activate_app(
-                    button(
-                        "region-share",
-                        t!(l, "share-start-none").into_owned(),
-                        ButtonKind::Primary,
-                        true,
-                        &colors,
-                    )
-                    .debug_selector(|| "region-share".to_string()),
-                    move |_, cx| {
-                        confirm.update(cx, |this, cx| this.input(RegionInput::Confirm, cx));
-                    },
-                )),
-        )
+        // Inside the frame the toolbar also keeps off the handles at its sides.
+        let pad = |gap: u32| ptf((gap as f32 + if inside { handle_slop() } else { 0.0 }).max(side));
+        row = if right * 2 >= dw {
+            row.justify_end().pr(pad(dw - right))
+        } else {
+            row.justify_start().pl(pad(r.x))
+        };
+        root.child(row.child(toolbar))
     }
 }

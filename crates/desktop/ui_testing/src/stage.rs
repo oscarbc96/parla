@@ -1156,11 +1156,11 @@ impl Stage {
             .then(|| s.call.clone())
             .flatten()
             .map(|m| cx.new(|_| components::CallMini::new(m, None)));
-        let region = opts.region_overlay.then_some(s.region).flatten().map(|r| {
+        let region = opts.region_overlay.then(|| {
             cx.new(|cx| {
                 components::RegionOverlay::new(
                     (REGION_STAGE.0 as u32, REGION_STAGE.1 as u32),
-                    Some(r),
+                    s.region,
                     cx,
                 )
             })
@@ -1293,8 +1293,8 @@ impl Render for Stage {
                     let pill = self
                         .share
                         .as_ref()
-                        .and_then(|(sh, _)| sh.sharing)
-                        .map(|name| {
+                        .and_then(|(sh, _)| sh.sharing.map(|name| (name, sh.region)))
+                        .map(|(name, region)| {
                             div()
                                 .absolute()
                                 .top(themes::metrics::SPACE_5)
@@ -1303,7 +1303,11 @@ impl Render for Stage {
                                 .flex()
                                 .justify_center()
                                 .px(themes::metrics::SPACE_5)
-                                .child(components::share_pill(name, |_, _| {}, cx))
+                                .child(if region {
+                                    components::share_pill_region(name, |_, _| {}, |_, _| {}, cx)
+                                } else {
+                                    components::share_pill(name, |_, _| {}, cx)
+                                })
                         });
                     let picker = self.share.as_ref().and_then(|(sh, focus)| {
                         sh.picker

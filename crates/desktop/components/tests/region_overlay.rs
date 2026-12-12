@@ -372,3 +372,91 @@ fn arrows_move_and_the_buttons_confirm_and_cancel(cx: &mut TestAppContext) {
         ]
     );
 }
+
+#[test]
+fn a_small_rect_can_be_moved_from_its_centre() {
+    let mut s = sel(Some(r(100, 100, MIN_REGION_POINTS, MIN_REGION_POINTS)));
+    assert_eq!(s.handle_at(116.0, 116.0), None, "the centre is no handle");
+    s.apply(I::Down(116.0, 116.0));
+    assert_eq!(s.apply(I::Move(136.0, 126.0)), O::Changed);
+    assert_eq!(
+        s.rect(),
+        Some(r(120, 110, MIN_REGION_POINTS, MIN_REGION_POINTS))
+    );
+    // Its corners still resize.
+    let s = sel(Some(r(100, 100, MIN_REGION_POINTS, MIN_REGION_POINTS)));
+    assert_eq!(s.handle_at(100.0, 100.0), Some(Handle::NorthWest));
+    assert_eq!(s.handle_at(132.0, 132.0), Some(Handle::SouthEast));
+}
+
+#[test]
+fn a_selection_says_when_a_drag_is_on() {
+    let mut s = sel(Some(r(100, 100, 200, 100)));
+    assert!(!s.dragging());
+    s.apply(I::Down(200.0, 150.0));
+    assert!(s.dragging());
+    s.apply(I::Up);
+    assert!(!s.dragging());
+}
+
+fn viewport(vcx: &mut gpui::VisualTestContext) -> (u32, u32) {
+    let size = vcx.update(|window, _| window.viewport_size());
+    (f32::from(size.width) as u32, f32::from(size.height) as u32)
+}
+
+#[gpui::test]
+fn a_resize_drag_over_the_toolbar_keeps_going_and_the_toolbar_waits(cx: &mut TestAppContext) {
+    // A rect as tall as the display: the toolbar sits inside, at the bottom.
+    let (view, vcx, _) = open(cx, Some(r(100, 0, 600, 100_000)));
+    let (_, dh) = viewport(vcx);
+    assert!(vcx.debug_bounds("region-toolbar").is_some());
+    let at = |x: f32, y: f32| gpui::point(gpui::px(x), gpui::px(y));
+    // The south-east handle, pressed just inside the corner.
+    vcx.simulate_mouse_down(
+        at(699.0, dh as f32 - 1.0),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    for (x, y) in [(680.0, dh as f32 - 20.0), (650.0, dh as f32 - 50.0)] {
+        vcx.simulate_mouse_move(at(x, y), gpui::MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+    }
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.rect()),
+        Some(r(100, 0, 551, dh - 49))
+    );
+    assert!(
+        vcx.debug_bounds("region-toolbar").is_none(),
+        "the toolbar is hidden while dragging"
+    );
+    vcx.simulate_mouse_up(
+        at(650.0, dh as f32 - 50.0),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("region-toolbar").is_some());
+}
+
+#[gpui::test]
+fn the_toolbar_stays_on_the_display_wherever_the_rect_is(cx: &mut TestAppContext) {
+    for rect in [
+        r(0, 0, 40, 40),
+        r(100_000, 100_000, 40, 40),
+        r(0, 100_000, 40, 40),
+        r(100_000, 0, 40, 40),
+        r(0, 0, 100_000, 100_000),
+        r(0, 0, 100_000, 40),
+        r(100_000, 100_000, 100_000, 40),
+    ] {
+        let (_, vcx, _) = open(cx, Some(rect));
+        let (dw, dh) = viewport(vcx);
+        let b = vcx.debug_bounds("region-toolbar").expect("a toolbar");
+        let (l, t) = (f32::from(b.origin.x), f32::from(b.origin.y));
+        let (rr, bb) = (f32::from(b.right()), f32::from(b.bottom()));
+        assert!(
+            l >= 0.0 && t >= 0.0 && rr <= dw as f32 + 0.5 && bb <= dh as f32 + 0.5,
+            "{rect:?}: toolbar {l},{t}..{rr},{bb} on {dw}x{dh}"
+        );
+    }
+}

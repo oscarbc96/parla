@@ -724,6 +724,14 @@ fn call_share_picker_region() {
 }
 
 #[test]
+fn region_overlay_hint() {
+    run("region_overlay_hint", || StageOptions {
+        region_overlay: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn region_overlay_selection() {
     run("region_overlay_selection", || StageOptions {
         region_overlay: true,
@@ -734,6 +742,15 @@ fn region_overlay_selection() {
 #[test]
 fn call_share_presenting() {
     run("call_share_presenting", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_share_presenting_region() {
+    run("call_share_presenting_region", || StageOptions {
         call_window: true,
         call_min_size: true,
         ..Default::default()
