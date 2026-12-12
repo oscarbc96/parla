@@ -962,6 +962,9 @@ impl Workspaces {
     fn stop(&mut self, key: &WorkspaceKey, cx: &mut App) {
         self.bump_start_gen(key);
         self.entries.retain(|e| &e.key != key);
+        // Removed or signed out (a re-sign-in replaces the session without
+        // stopping it): its queued sends can never be told apart from sent.
+        self.send_ledger.forget_workspace(key);
         crate::media::remove(cx, key);
         self.deferred.retain(|(p, _)| p.workspace() != key);
         self.registry.set_running(key, false);

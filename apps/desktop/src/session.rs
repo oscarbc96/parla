@@ -1724,7 +1724,12 @@ impl WorkspaceSession {
                         )
                     })
                     .collect();
-                s.send_ledger.reconcile(&s.state.workspace, &rows);
+                // The stand-in knows nothing of the real outbox: reconciling
+                // against it would settle queued sends as lost. The real
+                // store loads the outbox again once it opens.
+                if s.real_store() {
+                    s.send_ledger.reconcile(&s.state.workspace, &rows);
+                }
             }
         });
     }
