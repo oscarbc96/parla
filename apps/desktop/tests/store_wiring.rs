@@ -1587,8 +1587,9 @@ async fn a_kind_that_failed_to_load_is_never_deleted_by_a_retry(cx: &mut TestApp
     settle_until(cx, |cx| {
         s.read_with(cx, |s, _| s.state().self_user.is_some())
     });
-    settle(cx);
-    s.read_with(cx, |s, _| assert!(!s.local_schedules_loaded()));
+    // The loader marks the kind loaded when it starts the read and clears it
+    // when the off-thread read fails, so wait for the failure to land.
+    settle_until(cx, |cx| s.read_with(cx, |s, _| !s.local_schedules_loaded()));
     block(db.write(&ws(), |c, _| {
         c.execute_batch("ALTER TABLE local_schedules_away RENAME TO local_schedules")
             .map_err(|e| store::StoreError::Other(e.to_string()))
@@ -1606,13 +1607,17 @@ async fn a_kind_that_failed_to_load_is_never_deleted_by_a_retry(cx: &mut TestApp
     settle_until(cx, |cx| {
         s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
     });
+    // The retry's reload lands first, so the disk check below sees any write
+    // it made.
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().local_schedules.len() == 1)
+    });
     settle(cx);
     assert_eq!(
         store_read(block(db.local_schedules(&ws()))).map(|r| r.len()),
         Some(1),
         "the unread schedules stay on disk"
     );
-    s.read_with(cx, |s, _| assert_eq!(s.state().local_schedules.len(), 1));
 }
 
 /// A sync whose counts are still in flight when the cache is cleared must not
