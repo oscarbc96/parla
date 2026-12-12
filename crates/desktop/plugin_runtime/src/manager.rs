@@ -1321,7 +1321,14 @@ impl PluginManager {
             }),
             CurrentIndex::Signed(index) => {
                 let app = semver::Version::parse(&self.state.config.app_version).ok()?;
-                let e = super::index::select(index, id, &app, parla_client_plugin_api::supports)?;
+                let e = super::index::select(
+                    index,
+                    id,
+                    &app,
+                    parla_client_plugin_api::supports,
+                    settings::PluginChannel::Stable,
+                    None,
+                )?;
                 Some(PackageMeta {
                     version: e.version.clone(),
                     file: e.file.clone(),
