@@ -1,6 +1,7 @@
 //! The open timeline is cached and reads the session untracked, so it draws
-//! again only when something it shows changed: a session notification about
-//! typing, presence or another conversation draws nothing, while a renamed
+//! again only when something it shows changed or its size moved: a session
+//! notification about presence or another conversation (typing or a post
+//! there) draws nothing, while a renamed
 //! member or channel, a custom emoji, the connection, a failed history page,
 //! a file notice, a live call, a thread opening and a link preview do draw.
 
@@ -149,8 +150,11 @@ async fn typing_presence_and_other_conversations_do_not_draw_the_open_timeline(
 ) {
     let (r, cx) = start(cx);
     assert!(renders(&r, cx) > 0);
+    // Typing in the open conversation grows the composer's "is typing" line
+    // and so resizes the timeline, which is a real draw; typing elsewhere
+    // still notifies the session and must draw nothing.
     let typing = ProviderEvent::Typing {
-        conversation: cid("C1"),
+        conversation: cid("C2"),
         user: uid("u2"),
         thread: None,
     };
