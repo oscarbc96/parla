@@ -48,6 +48,7 @@ fn init(cx: &mut TestAppContext) -> tempfile::TempDir {
         LinkPreviews::install(cx);
         let secrets = Arc::new(MemorySecrets::new());
         let config = ManagerConfig::new(dir.path().join("cache"), paths.settings.clone())
+            .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(paths.plugins_dir.clone());
         cx.set_global(PluginManager::with_parts(
             config,

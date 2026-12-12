@@ -303,6 +303,7 @@ fn build_manager_with(
 ) -> PluginManager {
     let index = signed_index(&[(ID, package)]);
     let mut config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_store(store.clone())
         .with_compiler_program(shared_compiler(&paths.root))

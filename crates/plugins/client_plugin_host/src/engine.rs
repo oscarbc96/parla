@@ -134,15 +134,35 @@ struct Parts {
 }
 
 /// Owns the lazily created wasmtime engine, the linker and the epoch ticker.
-#[derive(Default)]
 pub struct PluginEngine {
     parts: OnceLock<Result<Parts, String>>,
+    deadline_scale: u32,
+}
+
+impl Default for PluginEngine {
+    fn default() -> Self {
+        Self {
+            parts: OnceLock::new(),
+            deadline_scale: 1,
+        }
+    }
 }
 
 impl PluginEngine {
     /// Creates nothing: the engine comes with the first [`load`](Self::load).
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Multiplies every deadline (instantiation and calls). Tests on a loaded
+    /// machine use it; the app keeps 1.
+    pub fn with_deadline_scale(mut self, scale: u32) -> Self {
+        self.deadline_scale = scale.max(1);
+        self
+    }
+
+    fn scaled(&self, deadline: Duration) -> Duration {
+        deadline.saturating_mul(self.deadline_scale)
     }
 
     /// True once the wasmtime engine exists.
@@ -238,16 +258,17 @@ impl PluginEngine {
             None => Ok(wasmtime::UpdateDeadline::Continue(1)),
         });
         // Start functions run during instantiation: bound them too.
+        let instantiate_deadline = self.scaled(INSTANTIATE_DEADLINE);
         let guard = parts.ticker.enter();
         store
             .data()
             .clock()
-            .begin(INSTANTIATE_DEADLINE, Some(guard.pauser()));
-        store.set_epoch_deadline(ticks(INSTANTIATE_DEADLINE));
+            .begin(instantiate_deadline, Some(guard.pauser()));
+        store.set_epoch_deadline(ticks(instantiate_deadline));
         // Bounded in wall time too: a start function that sleeps in a host
         // call is not running guest code, so the epoch alone cannot stop it.
         let instance = match tokio::time::timeout(
-            wall_deadline(INSTANTIATE_DEADLINE),
+            wall_deadline(instantiate_deadline),
             parts.linker.instantiate_async(&mut store, component),
         )
         .await
@@ -288,6 +309,7 @@ impl PluginEngine {
         results: &mut [Val],
         deadline: Duration,
     ) -> Result<(), CallError> {
+        let deadline = self.scaled(deadline);
         if plugin.trapped {
             return Err(CallError::Trap("the instance trapped earlier".into()));
         }
@@ -336,6 +358,7 @@ impl PluginEngine {
         P: ComponentNamedList + Lower + Send + Sync,
         R: ComponentNamedList + Lift + Send + Sync + 'static,
     {
+        let deadline = self.scaled(deadline);
         if plugin.trapped {
             return Err(CallError::Trap("the instance trapped earlier".into()));
         }

@@ -62,6 +62,7 @@ fn enabled(paths: &ConfigPaths) -> Option<bool> {
 /// A manager over `d` with the loading marker, compiling with `compiler`.
 fn manager(d: &Dirs, store: &Arc<MemoryAppStore>, compiler: &Path) -> PluginManager {
     let config = ManagerConfig::new(d.root.join("cache"), d.paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(d.paths.plugins_dir.clone())
         .with_store(store.clone())
         .with_compiler_program(compiler.to_path_buf())

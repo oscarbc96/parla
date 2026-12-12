@@ -6,6 +6,9 @@ pub mod call_fake;
 pub mod mcp_env;
 pub mod plugin_index;
 
+/// Plugin deadlines on a loaded debug Pulley build; PAR-019.
+pub const TEST_DEADLINE_SCALE: u32 = 10;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

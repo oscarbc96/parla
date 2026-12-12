@@ -212,6 +212,7 @@ impl Harness {
             package.iter().map(|(id, b)| (*id, b.as_slice())).collect();
         let index = signed_index(&listed);
         let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+            .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(paths.plugins_dir.clone())
             .with_store(store.clone())
             // The precompile child is the app binary, not this test binary.
@@ -547,6 +548,7 @@ fn installed_after_restart_loads_from_the_plugins_folder() {
         .unwrap();
 
     let config = ManagerConfig::new(h.paths.root.join("cache2"), h.paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(h.plugins_dir.clone())
         .with_store(h.store.clone())
         .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
@@ -612,6 +614,7 @@ fn uninstall_removes_the_folder_rows_and_key() {
 fn no_package_in_the_catalog_is_unavailable() {
     let h = Harness::new();
     let config = ManagerConfig::new(h.paths.root.join("cache3"), h.paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(h.plugins_dir.clone())
         .with_store(Arc::new(MemoryAppStore::default()))
         .with_downloader(h.download.clone())

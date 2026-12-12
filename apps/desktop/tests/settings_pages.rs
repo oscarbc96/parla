@@ -70,6 +70,7 @@ pub(crate) fn reload(vcx: &mut VisualTestContext) {
 /// setting.
 fn empty_plugin_manager(cx: &mut TestAppContext, paths: &ConfigPaths) {
     let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_store(Arc::new(MemoryAppStore::default()));
     let manager = indexed_manager(config, &[], Vec::new());
@@ -312,6 +313,7 @@ fn giphy_manager(paths: &ConfigPaths) -> Option<PluginManager> {
         }
     };
     let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_store(Arc::new(store::MemoryAppStore::default()));
     Some(indexed_manager(config, &[("giphy", &bytes)], Vec::new()))

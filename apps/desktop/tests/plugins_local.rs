@@ -80,6 +80,7 @@ impl Harness {
 
     fn manager(paths: &ConfigPaths, store: &Arc<MemoryAppStore>, cache: &str) -> PluginManager {
         let config = ManagerConfig::new(paths.root.join(cache), paths.settings.clone())
+            .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(paths.plugins_dir.clone())
             .with_store(store.clone())
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")));
@@ -333,6 +334,7 @@ fn uninstall_tells_the_app_the_plugin_stopped() {
     let h = Harness::new();
     let stops = Arc::new(Stops::default());
     let config = ManagerConfig::new(h.paths.root.join("cache-stops"), h.paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
         .with_plugins_dir(h.paths.plugins_dir.clone())
         .with_store(h.store.clone())
         .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
