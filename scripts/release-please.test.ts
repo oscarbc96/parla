@@ -75,13 +75,15 @@ describe("release-please config", () => {
     expect(manifest["."]).toMatch(/^\d+\.\d+\.\d+$/);
     expect(cmp(manifest["."], "0.0.1")).toBeGreaterThanOrEqual(0);
     // A pin chooses the next version, and beats a commit's `Release-As:`
-    // footer. Once that version ships the pin is stale and must go, or every
-    // later release would propose it again.
+    // footer. The component's own Release PR sets the manifest to the pin, so
+    // equal is allowed there; once that version ships the pin is stale and
+    // must go in the next change, or every later release would propose it
+    // again. Lower is always stale.
     for (const [path, pkg] of Object.entries(config.packages) as [string, any][]) {
       const pin: string | undefined = pkg["release-as"];
       if (pin === undefined) continue;
       expect(pin, path).toMatch(/^\d+\.\d+\.\d+$/);
-      if (manifest[path] !== undefined) expect(cmp(pin, manifest[path]), path).toBeGreaterThan(0);
+      if (manifest[path] !== undefined) expect(cmp(pin, manifest[path]), path).toBeGreaterThanOrEqual(0);
     }
   });
   test("no bootstrap-sha: the repo has no earlier release history to skip", () => {
