@@ -138,7 +138,7 @@ pub const LOAD_ERROR_ROLE: gpui::Role = gpui::Role::Alert;
 
 /// What failed, one muted hint and a Retry button (a keyboard tab stop with
 /// the focus ring) that runs `retry` on `host`. The block is an assertive
-/// alert named by `title`; the hint and the button stay its children.
+/// alert named by `title` and described by `hint`, so both are announced.
 pub fn load_error<T: 'static>(
     key: &'static str,
     id: &'static str,
@@ -158,11 +158,13 @@ pub fn load_error<T: 'static>(
         retry,
     );
     let name = gpui::SharedString::from(title.clone());
+    let description = gpui::SharedString::from(hint.clone());
     crate::controls::empty_state(title, hint, &colors)
         .id(key)
         .debug_selector(move || key.into())
         .role(LOAD_ERROR_ROLE)
         .aria_label(name)
+        .aria_description(description)
         .a11y_synthetic_children(crate::a11y::assertive_live_region)
         .size_full()
         .justify_center()
