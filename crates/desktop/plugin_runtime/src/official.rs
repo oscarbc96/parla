@@ -26,6 +26,9 @@ pub struct PackageMeta {
     pub url: String,
     /// The plugin API the index lists (`None` for a local package).
     pub api: Option<(u16, u16)>,
+    /// The user's pin, when it no longer resolves to a runnable version and
+    /// this package is the channel's pick instead.
+    pub dropped_pin: Option<String>,
 }
 
 /// What the plugin contributes; the settings page shows a different card for

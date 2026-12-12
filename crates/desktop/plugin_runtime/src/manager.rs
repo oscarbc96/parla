@@ -435,9 +435,11 @@ struct State {
     /// The installed packages, from the last load or install.
     installed: Mutex<HashMap<String, InstalledPlugin>>,
     /// Staged packages waiting for the install dialog's answer, with the
-    /// grant it shows. At most one per catalog plugin; a cancel drops it,
-    /// which removes the staging folder.
-    pending: Mutex<HashMap<&'static str, (Staged, Grant)>>,
+    /// grant it shows, and whether the user asked for the channel's latest
+    /// (no explicit version, no pin followed): that choice never writes a
+    /// pin. At most one per catalog plugin; a cancel drops it, which removes
+    /// the staging folder.
+    pending: Mutex<HashMap<&'static str, (Staged, Grant, bool)>>,
     /// The package chosen with "Install from file…" waiting for the install
     /// dialog's answer, with the grant it shows. At most one.
     pending_file: Mutex<Option<(Staged, Grant)>>,
@@ -458,6 +460,21 @@ struct State {
     index: Mutex<Option<Arc<CurrentIndex>>>,
     /// Whether the on-disk index cache was read (once per launch).
     index_cache_read: AtomicBool,
+    /// Pins an automatic install dropped, waiting for the toast: one per
+    /// plugin id (the latest wins).
+    pin_notices: Mutex<HashMap<String, PinDropped>>,
+    /// The channel `set_channel` saved while a commit of that plugin ran
+    /// (the commit's reset of the entry must not undo it).
+    channel_saved: Mutex<HashMap<String, settings::PluginChannel>>,
+}
+
+/// A pin an automatic install could not keep: the plugin was installed at
+/// `installed` instead of `pinned`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinDropped {
+    pub id: String,
+    pub pinned: String,
+    pub installed: String,
 }
 
 /// Where official packages come from right now.
@@ -573,6 +590,8 @@ pub enum InstallFailure {
     GrantChanged,
     /// The plugin index blocks it.
     Blocked,
+    /// The chosen version is not a runnable entry of the plugin index.
+    VersionUnavailable,
     /// It is already installed.
     AlreadyInstalled,
     /// Nothing waits for the install dialog's answer.
@@ -651,6 +670,8 @@ impl PluginManager {
                 incompatible: Mutex::new(HashMap::new()),
                 index: Mutex::new(None),
                 index_cache_read: AtomicBool::new(false),
+                pin_notices: Mutex::new(HashMap::new()),
+                channel_saved: Mutex::new(HashMap::new()),
             }),
             secrets,
             secret_remover,
@@ -791,13 +812,18 @@ impl PluginManager {
     }
 
     async fn reinstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), String> {
-        let entry = plugins.entry(id).cloned().unwrap_or_default();
-        self.prepare_install(id)
+        let mut entry = plugins.entry(id).cloned().unwrap_or_default();
+        let package = self
+            .prepare_pick(id, &entry, None, true)
             .await
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| format!("{e:?}"))?
+            .1;
         self.commit_install(id, true)
             .await
             .map_err(|e| format!("{e:?}"))?;
+        if self.note_dropped_pin(id, &package) {
+            entry.pin = None;
+        }
         // The install wrote `{ "enabled": true }`; the user's entry wins.
         self.write_entry(id, &entry)?;
         if !entry.enabled {
@@ -846,15 +872,20 @@ impl PluginManager {
     }
 
     async fn migrate(&self, old: &str, new: &str, plugins: &PluginsSettings) -> Result<(), String> {
-        let entry = plugins.entry(old).cloned().unwrap_or_default();
+        let mut entry = plugins.entry(old).cloned().unwrap_or_default();
         // The new id resolves the user's program paths from its own entry.
         self.write_entry(new, &entry)?;
-        self.prepare_install(new)
+        let package = self
+            .prepare_pick(new, &entry, None, true)
             .await
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| format!("{e:?}"))?
+            .1;
         self.commit_install(new, true)
             .await
             .map_err(|e| format!("{e:?}"))?;
+        if self.note_dropped_pin(new, &package) {
+            entry.pin = None;
+        }
         // The install wrote `{ "enabled": true }`; the user's entry wins.
         self.write_entry(new, &entry)?;
         if !entry.enabled {
@@ -963,22 +994,121 @@ impl PluginManager {
     /// For a caller that cannot show the install dialog (the GIF picker).
     pub async fn install(&self, id: &str) -> Result<(), GifError> {
         let gif_error = |e: InstallFailure| GifError::Failed(format!("{e:?}"));
-        self.prepare_install(id).await.map_err(gif_error)?;
-        self.commit_install(id, true).await.map_err(gif_error)
+        let entry = self.entry_in_file(id);
+        let package = self
+            .prepare_pick(id, &entry, None, true)
+            .await
+            .map_err(gif_error)?
+            .1;
+        self.commit_install(id, true).await.map_err(gif_error)?;
+        // The pin was dropped by the commit; say so.
+        self.note_dropped_pin(id, &package);
+        Ok(())
+    }
+
+    /// The `plugins.<id>` entry in the settings file (default when absent).
+    fn entry_in_file(&self, id: &str) -> settings::PluginEntry {
+        settings::plugin_entry_in_file(&self.state.config.settings_file, id).unwrap_or_default()
+    }
+
+    /// Records that `package` replaced a pin that no longer resolves; true
+    /// when it did.
+    fn note_dropped_pin(&self, id: &str, package: &PackageMeta) -> bool {
+        let Some(pinned) = package.dropped_pin.clone() else {
+            return false;
+        };
+        self.state
+            .pin_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                id.to_owned(),
+                PinDropped {
+                    id: id.to_owned(),
+                    pinned,
+                    installed: package.version.to_string(),
+                },
+            );
+        // Whatever path ran this, the app shows it (one place).
+        self.state.config.ui.pin_notices();
+        true
+    }
+
+    /// The pins automatic installs dropped since the last call, one per
+    /// plugin, for the toast.
+    pub fn take_pin_notices(&self) -> Vec<PinDropped> {
+        let mut map = self
+            .state
+            .pin_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut notices: Vec<PinDropped> = map.drain().map(|(_, n)| n).collect();
+        notices.sort_by(|a, b| a.id.cmp(&b.id));
+        notices
+    }
+
+    /// Saves `id`'s channel. Nothing else in its entry changes; the caller
+    /// then installs the new channel's pick through consent.
+    pub fn set_channel(&self, id: &str, channel: settings::PluginChannel) -> Result<(), String> {
+        let file = &self.state.config.settings_file;
+        self.state
+            .channel_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.to_owned(), channel);
+        match channel {
+            settings::PluginChannel::Beta => {
+                settings::edit_file(file, &["plugins", id, "channel"], "\"beta\"").map(drop)
+            }
+            settings::PluginChannel::Stable => {
+                settings::remove_key_in_file(file, &["plugins", id, "channel"]).map(drop)
+            }
+        }
+        .map_err(|e| format!("cannot save the plugin setting: {e}"))
     }
 
     /// Downloads, verifies and stages official plugin `id`, and returns what
     /// the install dialog shows. Nothing is installed: the staged package
     /// waits for [`Self::commit_install`]. A second prepare for the same
     /// plugin replaces the first.
-    pub async fn prepare_install(&self, id: &str) -> Result<ConsentRequest, InstallFailure> {
+    ///
+    /// `version` is the exact version to stage (the version picker's
+    /// choice); without it the newest runnable one on the plugin's channel.
+    /// A version that is not a runnable, unblocked index entry is
+    /// [`InstallFailure::VersionUnavailable`].
+    pub async fn prepare_install(
+        &self,
+        id: &str,
+        version: Option<semver::Version>,
+    ) -> Result<ConsentRequest, InstallFailure> {
+        let entry = self.entry_in_file(id);
+        self.prepare_pick(id, &entry, version, false)
+            .await
+            .map(|(consent, _)| consent)
+    }
+
+    /// [`Self::prepare_install`] for `entry`'s channel. `follow_pin`: with no
+    /// `version`, the entry's pin picks the package (the automatic paths);
+    /// a pin that no longer resolves falls back to the channel's newest and
+    /// the package says so in `dropped_pin`.
+    async fn prepare_pick(
+        &self,
+        id: &str,
+        entry: &settings::PluginEntry,
+        version: Option<semver::Version>,
+        follow_pin: bool,
+    ) -> Result<(ConsentRequest, PackageMeta), InstallFailure> {
         let official = official::get(id).ok_or(InstallFailure::NotInBuild)?;
         if !self.state.config.packages {
             return Err(InstallFailure::NotInBuild);
         }
         // An install start reads the newest index (or keeps the cached one).
         self.refresh_index().await;
-        let Some(package) = self.package(id) else {
+        let Some(package) = self.package_for(id, entry, version.as_ref(), follow_pin) else {
+            if version.is_some() && !self.index_expected_but_missing() {
+                app_core::log::warn(&format!("plugin {id}: that version is not in the index"));
+                return Err(InstallFailure::VersionUnavailable);
+            }
             if self.index_expected_but_missing() {
                 app_core::log::warn(&format!("plugin {id}: the plugin index is not loaded"));
                 return Err(InstallFailure::IndexUnavailable);
@@ -1003,6 +1133,9 @@ impl PluginManager {
                 }
             }
         }
+        // "Latest" is what the user asked for here, whatever the index says
+        // by the time the commit runs.
+        let latest = version.is_none() && !(follow_pin && entry.pin.is_some());
         // An earlier staged package for this plugin goes first.
         self.drop_pending(official.id);
         let bytes = self.download(official.id, &package).await?;
@@ -1051,9 +1184,9 @@ impl PluginManager {
             .pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(official.id, (staged, consent.grant.clone()));
+            .insert(official.id, (staged, consent.grant.clone(), latest));
         drop(previous);
-        Ok(consent)
+        Ok((consent, package))
     }
 
     /// Whether a staged package of `id` waits for the install dialog.
@@ -1075,7 +1208,7 @@ impl PluginManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
-        let Some((staged, grant)) = pending else {
+        let Some((staged, grant, latest)) = pending else {
             return Err(InstallFailure::NotPending);
         };
         if !accepted {
@@ -1087,20 +1220,64 @@ impl PluginManager {
             return Err(InstallFailure::Failed);
         };
         let _loading = self.loading(id, &staged.manifest().name);
-        let replaces = self.state.is_installed(id);
+        let chosen = staged.manifest().version.clone();
+        let before = self.entry_in_file(id);
+        self.state
+            .channel_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        if self.state.is_installed(id) {
+            // The running instance goes first: its views and prompts belong
+            // to code that is about to be replaced, and the next call loads
+            // whichever version the commit leaves installed (the old one
+            // when it fails).
+            self.stop(id);
+            self.drop_slot(id);
+        }
         installer
             .commit(staged, grant)
             .await
             .map_err(|e| install_failure(id, e))?;
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
-        if replaces {
-            // The new package replaces the running one: its views and
-            // prompts belong to code that is gone.
-            self.stop(id);
-        }
         self.drop_slot(id);
+        drop(guard);
+        if let Err(e) = self.write_pin(id, &before, &chosen, latest) {
+            app_core::log::warn(&format!("plugin {id}: pin not saved: {e}"));
+        }
         Ok(())
+    }
+
+    /// After an install of `installed`: the entry keeps its channel and
+    /// carries no pin when `installed` is the channel's newest, else pins it.
+    fn write_pin(
+        &self,
+        id: &str,
+        before: &settings::PluginEntry,
+        installed: &semver::Version,
+        latest: bool,
+    ) -> Result<(), String> {
+        let current = self.entry_in_file(id);
+        let mut entry = current.clone();
+        // A channel saved during the commit beats the one it started with.
+        let channel = self
+            .state
+            .channel_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id)
+            .unwrap_or(before.channel);
+        entry.channel = channel;
+        entry.pin = self
+            .versions_for(id, channel)
+            .first()
+            .filter(|newest| !latest && newest.version != *installed)
+            .map(|_| installed.to_string());
+        if entry == current {
+            return Ok(());
+        }
+        self.write_entry(id, &entry)
     }
 
     /// Stages a `.parlaclientplugin` chosen with "Install from file…" and returns
@@ -1285,6 +1462,11 @@ impl PluginManager {
             .map_err(install_error)?;
         self.state.capture(installer);
         self.state.remove_installed(id);
+        self.state
+            .pin_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         self.forget_stop(id);
         self.drop_slot(id);
         // Its open panels and pending write prompts go with it.
@@ -1298,10 +1480,60 @@ impl PluginManager {
     }
 
     /// The package an install of official plugin `id` uses now: the signed
-    /// index's newest entry this app can run, or the local packer index's
-    /// row. `None` before an index was read, without a key, or when no entry
-    /// fits. Memory only: no disk or network.
-    pub fn package(&self, id: &str) -> Option<PackageMeta> {
+    /// index's entry for the plugin's channel and pin in `plugins`, or the
+    /// local packer index's row. A pin that no longer resolves (blocked, gone
+    /// or not runnable here) falls back to the channel's newest and is named
+    /// in `dropped_pin`. `None` before an index was read, without a key, or
+    /// when no entry fits. Memory only: no disk or network.
+    pub fn package(&self, id: &str, plugins: &PluginsSettings) -> Option<PackageMeta> {
+        let entry = plugins.entry(id).cloned().unwrap_or_default();
+        self.package_for(id, &entry, None, true)
+    }
+
+    /// The versions a picker offers for `id`, newest first, on its channel in
+    /// `plugins`. Empty without a signed index.
+    pub fn versions(&self, id: &str, plugins: &PluginsSettings) -> Vec<PackageMeta> {
+        let channel = plugins
+            .entry(id)
+            .map_or_else(Default::default, |e| e.channel);
+        self.versions_for(id, channel)
+    }
+
+    fn versions_for(&self, id: &str, channel: settings::PluginChannel) -> Vec<PackageMeta> {
+        if !self.state.config.packages {
+            return Vec::new();
+        }
+        let Some(current) = self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        else {
+            return Vec::new();
+        };
+        let CurrentIndex::Signed(index) = &*current else {
+            return Vec::new();
+        };
+        let Ok(app) = semver::Version::parse(&self.state.config.app_version) else {
+            return Vec::new();
+        };
+        super::index::versions(index, id, &app, parla_client_plugin_api::supports, channel)
+            .into_iter()
+            .map(|e| meta_of(e, None))
+            .collect()
+    }
+
+    /// [`Self::package`] for one entry. `version` asks for exactly that one
+    /// (no fallback); otherwise the entry's pin is followed when
+    /// `follow_pin`, and the channel's newest is picked when it is not.
+    fn package_for(
+        &self,
+        id: &str,
+        entry: &settings::PluginEntry,
+        version: Option<&semver::Version>,
+        follow_pin: bool,
+    ) -> Option<PackageMeta> {
         if !self.state.config.packages {
             return None;
         }
@@ -1312,23 +1544,39 @@ impl PluginManager {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()?;
         match &*current {
-            CurrentIndex::Local(rows) => rows.iter().find(|r| r.id == id).map(|r| PackageMeta {
-                version: r.version.clone(),
-                file: r.file.clone(),
-                sha256: r.sha256,
-                url: String::new(),
-                api: None,
-            }),
+            CurrentIndex::Local(rows) => rows
+                .iter()
+                .find(|r| r.id == id)
+                .filter(|r| version.is_none_or(|v| r.version == *v))
+                .map(|r| PackageMeta {
+                    version: r.version.clone(),
+                    file: r.file.clone(),
+                    sha256: r.sha256,
+                    url: String::new(),
+                    api: None,
+                    dropped_pin: None,
+                }),
             CurrentIndex::Signed(index) => {
                 let app = semver::Version::parse(&self.state.config.app_version).ok()?;
-                let e = super::index::select(index, id, &app, parla_client_plugin_api::supports)?;
-                Some(PackageMeta {
-                    version: e.version.clone(),
-                    file: e.file.clone(),
-                    sha256: e.sha256,
-                    url: e.url(),
-                    api: Some(e.api),
-                })
+                let pick = |pin: Option<&semver::Version>| {
+                    super::index::select(
+                        index,
+                        id,
+                        &app,
+                        parla_client_plugin_api::supports,
+                        entry.channel,
+                        pin,
+                    )
+                };
+                if let Some(version) = version {
+                    return pick(Some(version)).map(|e| meta_of(e, None));
+                }
+                let pin = entry.pin.as_deref().filter(|_| follow_pin);
+                let parsed = pin.and_then(|p| semver::Version::parse(p).ok());
+                if let Some(found) = parsed.as_ref().and_then(|p| pick(Some(p))) {
+                    return Some(meta_of(found, None));
+                }
+                pick(None).map(|e| meta_of(e, pin.map(str::to_owned)))
             }
         }
     }
@@ -1575,7 +1823,7 @@ impl PluginManager {
         }
         // An installed plugin runs whether or not the index is reachable.
         if !self.state.is_installed(official.id) {
-            return if self.package(official.id).is_some() {
+            return if self.package(official.id, plugins).is_some() {
                 ProviderState::NotInstalled
             } else {
                 ProviderState::Unavailable
@@ -2070,6 +2318,17 @@ pub struct PluginMessageAction {
 
 /// The name a plugin's manifest gives it (a key into its own strings shows
 /// the id).
+fn meta_of(e: &super::index::Entry, dropped_pin: Option<String>) -> PackageMeta {
+    PackageMeta {
+        version: e.version.clone(),
+        file: e.file.clone(),
+        sha256: e.sha256,
+        url: e.url(),
+        api: Some(e.api),
+        dropped_pin,
+    }
+}
+
 fn manifest_name(id: &str, manifest: &Manifest) -> String {
     literal_or(&manifest.name, id)
 }
@@ -2916,7 +3175,7 @@ impl GifSource for GifSourceHandle {
         let manager = self.manager.clone();
         let settings = current_settings(cx);
         let handle = app_core::runtime::handle(cx);
-        cx.spawn(async move |_| {
+        cx.spawn(async move |_cx| {
             let future = async move { manager.refresh(&settings.plugins).await };
             let _ = on_runtime(handle, future).await;
         })
@@ -2983,7 +3242,7 @@ impl GifSource for GifSourceHandle {
         let manager = self.manager.clone();
         let handle = app_core::runtime::handle(cx);
         let id = tab.to_owned();
-        cx.spawn(async move |_| {
+        cx.spawn(async move |_cx| {
             let future = async move { manager.install(&id).await };
             on_runtime(handle, future)
                 .await

@@ -143,6 +143,8 @@ enum Fault {
 struct FlakyStore {
     inner: MemoryAppStore,
     on: Mutex<Option<(&'static str, Fault)>>,
+    /// A second, persistent failure: `(method, calls that pass first)`.
+    extra: Mutex<Option<(&'static str, usize)>>,
     /// Calls of the trigger method that pass before the fault.
     pass: AtomicUsize,
 }
@@ -157,9 +159,19 @@ impl FlakyStore {
         self.set(method, fault);
     }
     fn clear(&self) {
+        *self.extra.lock().unwrap() = None;
         *self.on.lock().unwrap() = None;
     }
     fn hit(&self, method: &str) -> Result<(), StoreError> {
+        if let Some((m, pass)) = self.extra.lock().unwrap().as_mut()
+            && *m == method
+        {
+            if *pass > 0 {
+                *pass -= 1;
+            } else {
+                return Err(StoreError::Other("disk full".into()));
+            }
+        }
         let on = *self.on.lock().unwrap();
         if on.is_some_and(|(m, _)| m == method)
             && self
@@ -1450,4 +1462,442 @@ async fn the_same_file_over_a_broken_row_keeps_storage_but_not_secrets() {
 
     assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
     assert_eq!(*rig.secrets.removed.lock().unwrap(), ["hello-plugin"]);
+}
+
+impl Rig {
+    fn stage_registry(
+        &self,
+        inst: &Installer,
+        manifest: &str,
+    ) -> client_plugin_host::install::Staged {
+        let bytes = package(manifest);
+        inst.stage_from_bytes(&bytes, Sha256::digest(&bytes).into())
+            .unwrap()
+    }
+    async fn install_registry(&self, inst: &mut Installer, m: &str) -> Result<(), InstallError> {
+        let staged = self.stage_registry(inst, m);
+        let consent = inst.consent_request(&staged).await?;
+        inst.commit(staged, consent.grant).await
+    }
+}
+
+/// [`MANIFEST`] at `version`, with a second network host so its grant differs.
+fn manifest_at(version: &str) -> String {
+    MANIFEST
+        .replace("version = \"0.1.0\"", &format!("version = \"{version}\""))
+        .replace(
+            "network = [\"api.example.com\"]",
+            "network = [\"api.example.com\", \"cdn.example.com\"]",
+        )
+}
+
+fn version_dir_of(rig: &Rig, version: &str) -> PathBuf {
+    rig.plugins.join("hello-plugin").join(version)
+}
+
+#[tokio::test]
+async fn commit_replaces_a_live_plugin_with_a_newer_version() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+    let old_grant = inst.grant(&id()).unwrap().clone();
+
+    let staged = rig.stage_registry(&inst, &manifest_at("0.2.0"));
+    let consent = inst.consent_request(&staged).await.unwrap();
+    assert!(consent.reuses_data);
+    inst.commit(staged, consent.grant.clone()).await.unwrap();
+
+    let rows = rig.store.plugins().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(&*rows[0].version, "0.2.0");
+    assert_eq!(&*rows[0].state, "installed");
+    assert_eq!(rows[0].previous_version.as_deref(), Some("0.1.0"));
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 2, 0)));
+    assert_ne!(inst.grant(&id()).unwrap(), &old_grant);
+    assert_eq!(inst.grant(&id()).unwrap(), &consent.grant);
+    assert_eq!(inst.stored_grant(&id()).await.unwrap(), consent.grant);
+    assert_eq!(
+        inst.installed().get(&id()).unwrap().version,
+        Version::new(0, 2, 0)
+    );
+    assert!(inst.installed().is_registered(&id()));
+    assert!(version_dir_of(&rig, "0.2.0").is_dir());
+    assert!(!version_dir_of(&rig, "0.1.0").exists());
+    assert_eq!(entries(&rig.plugins), ["hello-plugin"]);
+    assert!(
+        rig.queue
+            .forgotten
+            .lock()
+            .unwrap()
+            .contains(&("hello-plugin".into(), "0.1.0".into()))
+    );
+    let queued = rig.queue.queued.lock().unwrap();
+    assert_eq!(queued.last().unwrap().1, "0.2.0");
+}
+
+#[tokio::test]
+async fn commit_replaces_a_live_plugin_with_an_older_version() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+
+    let rows = rig.store.plugins().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(&*rows[0].version, "0.1.0");
+    assert_eq!(rows[0].previous_version.as_deref(), Some("0.2.0"));
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+    assert!(rig.version_dir().is_dir());
+    assert!(!version_dir_of(&rig, "0.2.0").exists());
+}
+
+#[tokio::test]
+async fn replace_keeps_storage_secrets_and_settings_entry() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    rig.set_kv().await;
+    inst.set_enabled(&id(), false, Instant::now())
+        .await
+        .unwrap();
+    let writes = rig.settings.writes.lock().unwrap().len();
+    let resets = rig.settings.resets.lock().unwrap().len();
+
+    rig.install_registry(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap();
+
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    assert!(rig.secrets.removed.lock().unwrap().is_empty());
+    assert_eq!(rig.settings.writes.lock().unwrap().len(), writes);
+    assert_eq!(rig.settings.resets.lock().unwrap().len(), resets);
+    assert!(!inst.lifecycle(&id()).unwrap().enabled);
+    assert_eq!(inst.lifecycle(&id()).unwrap().state, PluginState::Disabled);
+    assert_eq!(&*plugin_rows(&rig).await[0].state, "disabled");
+}
+
+#[tokio::test]
+async fn failed_replace_keeps_the_old_version() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    rig.set_kv().await;
+    let jobs = rig.queue.events.lock().unwrap().len();
+    let old_row = rig.store.plugins().await.unwrap().remove(0);
+    let old_grants = rig.store.grants("hello-plugin").await.unwrap();
+    let old_grant = inst.grant(&id()).unwrap().clone();
+    let unchanged = |inst: &Installer| {
+        assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+        assert_eq!(inst.grant(&id()), Some(&old_grant));
+        assert_eq!(
+            inst.installed().get(&id()).unwrap().version,
+            Version::new(0, 1, 0)
+        );
+        assert!(inst.installed().is_registered(&id()));
+        assert!(rig.version_dir().is_dir());
+        assert_eq!(entries(&rig.plugins), ["hello-plugin"]);
+        // The recovery note may stay when the restore itself failed.
+        let versions: Vec<String> = entries(&rig.plugins.join("hello-plugin"))
+            .into_iter()
+            .filter(|n| !n.starts_with('.'))
+            .collect();
+        assert_eq!(versions, ["0.1.0"]);
+    };
+
+    // A leftover folder at the destination.
+    fs::create_dir_all(version_dir_of(&rig, "0.2.0")).unwrap();
+    let err = rig
+        .install_registry(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InstallError::FolderExists(_)), "{err:?}");
+    fs::remove_dir(version_dir_of(&rig, "0.2.0")).unwrap();
+    unchanged(&inst);
+    assert_eq!(
+        rig.store.plugins().await.unwrap(),
+        std::slice::from_ref(&old_row)
+    );
+
+    // The grant write fails after the folder moved and the row says 0.2.0.
+    for method in ["set_grants"] {
+        rig.store.set(method, Fault::Fail);
+        let err = rig
+            .install_registry(&mut inst, &manifest_at("0.2.0"))
+            .await
+            .unwrap_err();
+        rig.store.clear();
+        assert!(matches!(err, InstallError::Store(_)), "{method}: {err:?}");
+        unchanged(&inst);
+        assert_eq!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+        assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    }
+    assert_eq!(
+        rig.queue.events.lock().unwrap().len(),
+        jobs,
+        "no precompile job for a failed replace"
+    );
+    // The store was down for the restore too: the row stays `verified` with
+    // its note, and the next start puts the old version back.
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
+}
+
+#[tokio::test]
+async fn same_version_is_still_already_installed() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+    let err = rig.install_registry(&mut inst, MANIFEST).await.unwrap_err();
+    assert!(
+        matches!(err, InstallError::AlreadyInstalled { .. }),
+        "{err:?}"
+    );
+    assert!(rig.version_dir().is_dir());
+}
+
+#[tokio::test]
+async fn replace_from_a_file_over_registry_is_refused() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    let bytes = package(MANIFEST);
+    let staged = inst
+        .stage_from_bytes(&bytes, Sha256::digest(&bytes).into())
+        .unwrap();
+    let consent = inst.consent_request(&staged).await.unwrap();
+    inst.commit(staged, consent.grant).await.unwrap();
+
+    let err = rig
+        .install_manifest(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, InstallError::AlreadyInstalled { .. }),
+        "{err:?}"
+    );
+    let rows = rig.store.plugins().await.unwrap();
+    assert_eq!(&*rows[0].version, "0.1.0");
+    assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
+}
+
+/// Installs 0.1.0, then starts a replace by 0.2.0 whose process dies where
+/// `rig.store` is told to. Returns the old row, grants and accepted grant.
+async fn crashed_replace(
+    rig: &Rig,
+    method: &'static str,
+    pass: usize,
+) -> (PluginRow, Vec<GrantRow>, Grant) {
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    rig.set_kv().await;
+    let old_row = plugin_rows(rig).await.remove(0);
+    let old_grants = rig.store.grants("hello-plugin").await.unwrap();
+    let old_grant = inst.grant(&id()).unwrap().clone();
+    let staged = rig.stage_registry(&inst, &manifest_at("0.2.0"));
+    let grant = inst.consent_request(&staged).await.unwrap().grant;
+    rig.store.set_after(method, pass, Fault::Panic);
+    crash(async move {
+        let _ = inst.commit(staged, grant).await;
+    })
+    .await;
+    rig.store.clear();
+    (old_row, old_grants, old_grant)
+}
+
+async fn assert_old_version_back(
+    rig: &Rig,
+    old_row: &PluginRow,
+    old_grants: &[GrantRow],
+    old_grant: &Grant,
+) {
+    let mut fresh = rig.installer();
+    let out = fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            out.as_slice(),
+            [LoadOutcome::Loaded(_, PluginState::Installed)]
+        ),
+        "{out:?}"
+    );
+    assert_eq!(plugin_rows(rig).await, std::slice::from_ref(old_row));
+    assert_eq!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+    assert_eq!(fresh.grant(&id()), Some(old_grant));
+    assert_eq!(
+        fresh.installed().get(&id()).unwrap().version,
+        Version::new(0, 1, 0)
+    );
+    assert_eq!(entries(&rig.plugins), ["hello-plugin"]);
+    assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    assert!(rig.secrets.removed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn crash_after_row_before_folder_move_restores_old_on_load() {
+    let rig = Rig::new();
+    // Dies at the grant write: the `verified` row is written, the folder moved.
+    let (old_row, old_grants, old_grant) = crashed_replace(&rig, "set_grants", 0).await;
+    let rows = plugin_rows(&rig).await;
+    assert_eq!(&*rows[0].state, client_plugin_host::install::INSTALLING_ROW);
+    assert_eq!(rows[0].previous_version.as_deref(), Some("0.1.0"));
+    // The state of a process that died before the rename: no new folder.
+    fs::remove_dir_all(version_dir_of(&rig, "0.2.0")).unwrap();
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
+}
+
+#[tokio::test]
+async fn crash_after_set_grants_restores_old_version_and_grants_on_load() {
+    let rig = Rig::new();
+    // `verified` row, then the grant write goes through; dies on the final row.
+    let (old_row, old_grants, old_grant) = crashed_replace(&rig, "upsert_plugin", 1).await;
+    assert_ne!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+    assert!(version_dir_of(&rig, "0.2.0").is_dir());
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
+}
+
+#[tokio::test]
+async fn crash_with_a_lost_note_loads_the_old_version_as_broken() {
+    let rig = Rig::new();
+    crashed_replace(&rig, "upsert_plugin", 1).await;
+    fs::remove_file(rig.plugins.join("hello-plugin/.replacing.json")).unwrap();
+    let mut fresh = rig.installer();
+    let out = fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert!(
+        matches!(out.as_slice(), [LoadOutcome::ChangedOnDisk(_)]),
+        "{out:?}"
+    );
+    assert!(rig.version_dir().is_dir());
+    assert!(!version_dir_of(&rig, "0.2.0").exists());
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    // It can be installed over.
+    rig.install_registry(&mut fresh, &manifest_at("0.3.0"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn file_over_live_file_plugin_is_still_already_installed() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    let other = manifest_at("0.2.0").replace("authors = [\"Ada\"]", "authors = [\"Mallory\"]");
+    let err = rig.install_manifest(&mut inst, &other).await.unwrap_err();
+    assert!(
+        matches!(err, InstallError::AlreadyInstalled { .. }),
+        "{err:?}"
+    );
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+    assert!(rig.version_dir().is_dir());
+    assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
+}
+
+#[tokio::test]
+async fn failed_replace_with_failed_restore_keeps_note_and_recovers_on_load() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    rig.set_kv().await;
+    let old_row = plugin_rows(&rig).await.remove(0);
+    let old_grants = rig.store.grants("hello-plugin").await.unwrap();
+    let old_grant = inst.grant(&id()).unwrap().clone();
+    // The final row write fails, and so does the restore of the old row.
+    rig.store.set_after("upsert_plugin", 1, Fault::Fail);
+    let err = rig
+        .install_registry(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap_err();
+    rig.store.clear();
+    assert!(matches!(err, InstallError::Store(_)), "{err:?}");
+    assert!(rig.plugins.join("hello-plugin/.replacing.json").is_file());
+    assert_ne!(plugin_rows(&rig).await, std::slice::from_ref(&old_row));
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
+}
+
+#[tokio::test]
+async fn stray_old_version_folder_is_swept_on_load_and_downgrade_works() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    rig.install_registry(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap();
+    // What a crash after the final row write, or a failed delete, leaves.
+    fs::create_dir_all(rig.version_dir()).unwrap();
+    fs::write(rig.version_dir().join("plugin.toml"), "x").unwrap();
+
+    let mut fresh = rig.installer();
+    fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.2.0"]);
+    assert!(
+        rig.queue
+            .forgotten
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(i, v)| i == "hello-plugin" && v == "0.1.0")
+    );
+    rig.install_registry(&mut fresh, MANIFEST).await.unwrap();
+    assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
+}
+
+#[tokio::test]
+async fn tampered_note_loads_old_version_as_broken() {
+    let rig = Rig::new();
+    crashed_replace(&rig, "upsert_plugin", 1).await;
+    let note = rig.plugins.join("hello-plugin/.replacing.json");
+    let text = fs::read_to_string(&note).unwrap();
+    assert!(text.contains("api.example.com"));
+    fs::write(&note, text.replace("api.example.com", "evil.example.com")).unwrap();
+    let mut fresh = rig.installer();
+    let out = fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert!(
+        matches!(out.as_slice(), [LoadOutcome::ChangedOnDisk(_)]),
+        "{out:?}"
+    );
+    assert!(fresh.grant(&id()).is_none());
+    assert!(rig.version_dir().is_dir());
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+}
+
+#[tokio::test]
+async fn failed_replace_where_only_grant_restore_fails_recovers_old_grants_on_load() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    let old_row = plugin_rows(&rig).await.remove(0);
+    let old_grants = rig.store.grants("hello-plugin").await.unwrap();
+    let old_grant = inst.grant(&id()).unwrap().clone();
+    rig.set_kv().await;
+    // The new grants are written, the final row write fails, the restore of
+    // the row would work but the restore of the grants fails.
+    rig.store.set_after("upsert_plugin", 1, Fault::Fail);
+    *rig.store.extra.lock().unwrap() = Some(("set_grants", 1));
+    let err = rig
+        .install_registry(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InstallError::Store(_)), "{err:?}");
+    // The store is healthy again, but this session still has the note.
+    rig.store.clear();
+    let again = rig
+        .install_registry(&mut inst, &manifest_at("0.3.0"))
+        .await
+        .unwrap_err();
+    assert!(matches!(again, InstallError::Io(_)), "{again:?}");
+    assert_ne!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
 }

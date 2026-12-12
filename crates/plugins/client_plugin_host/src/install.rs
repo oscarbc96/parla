@@ -69,6 +69,9 @@ pub const INSTALLING_ROW: &str = "verified";
 const REMOVING_PREFIX: &str = ".removing-";
 /// Prefix of a staging folder ([`Package::open`]).
 const STAGING_PREFIX: &str = ".staging-";
+/// `plugins/<id>/.replacing.json`: the old row and grants of a replace in
+/// flight, so a crash can put the old version back ([`Installer::load`]).
+const REPLACING_NOTE: &str = ".replacing.json";
 
 /// Where an installed plugin came from (`plugins.source`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -403,6 +406,12 @@ enum Previous {
         row: PluginRow,
         broken: bool,
     },
+    /// A loaded registry plugin, a registry package of another version:
+    /// replaced in place (an update, or a rollback). Never from a file: a
+    /// file only claims its id and authors.
+    Live {
+        row: PluginRow,
+    },
 }
 
 /// The install pipeline and the installed plugins' state. Bounded by the
@@ -495,11 +504,12 @@ impl Installer {
         for e in &mut grant.exec {
             e.path = (self.cfg.resolve_exec)(&e.program).filter(|p| p.is_absolute());
         }
-        let reuses_data = match self.previous(&m.id).await? {
+        let reuses_data = match self.previous(&m.id, staged).await? {
             Previous::Replaceable { row, broken } => {
                 let digest = hex(&files_digest(staged.package.dir.path())?);
                 takes_over(&row, broken, staged, &digest)
             }
+            Previous::Live { .. } => true,
             Previous::None => false,
         };
         let cap_mb = m.limits.memory_mb;
@@ -531,8 +541,16 @@ impl Installer {
         })
     }
 
-    /// The earlier row for `id`; an installed one is an error.
-    async fn previous(&self, id: &PluginId) -> Result<Previous, InstallError> {
+    /// The version of the loaded plugin `id`, which a commit of another
+    /// version from the same source replaces. `None` when it is not loaded.
+    pub fn replacing(&self, id: &PluginId) -> Option<Version> {
+        Version::parse(&self.plugins.get(id)?.row.version).ok()
+    }
+
+    /// The earlier row for `id`. An installed one is an error, except a
+    /// loaded plugin of the same source at another version than `staged`,
+    /// which a commit replaces.
+    async fn previous(&self, id: &PluginId, staged: &Staged) -> Result<Previous, InstallError> {
         let row = self
             .cfg
             .store
@@ -548,6 +566,14 @@ impl Installer {
             None => Ok(Previous::None),
             Some(row) if !self.plugins.contains_key(id) && (broken || is_kept_data(&row)) => {
                 Ok(Previous::Replaceable { row, broken })
+            }
+            Some(row)
+                if self.plugins.contains_key(id)
+                    && staged.source == InstallSource::Registry
+                    && *row.source == *InstallSource::Registry.as_row()
+                    && *row.version != *staged.package.manifest.version.to_string() =>
+            {
+                Ok(Previous::Live { row })
             }
             Some(_) => Err(InstallError::AlreadyInstalled { id: id.clone() }),
         }
@@ -596,8 +622,31 @@ impl Installer {
             return Err(InstallError::Blocked(entry));
         }
         let store = self.cfg.store.clone();
-        let (restore, broken, reuse) = match self.previous(&id).await? {
+        let mut live = None;
+        let (restore, broken, reuse) = match self.previous(&id, &staged).await? {
             Previous::None => (None, false, false),
+            Previous::Live { row: prev } => {
+                // Storage, secrets and settings stay, and so do the write
+                // allowances (they are the user's, keyed by plugin id):
+                // that is only sound because a live replace is always
+                // Registry over Registry, so the same publisher. Only the
+                // grant is replaced, and the old one comes back on failure.
+                if self
+                    .cfg
+                    .plugins_dir
+                    .join(id.as_str())
+                    .join(REPLACING_NOTE)
+                    .exists()
+                {
+                    return Err(InstallError::Io(io::Error::other(
+                        "an earlier update did not finish; restart Parla first",
+                    )));
+                }
+                let grants = store.grants(&prev.id).await?;
+                row.previous_version = Some(prev.version.clone());
+                live = Some(prev.version.to_string());
+                (Some((prev, grants)), false, true)
+            }
             Previous::Replaceable { row: prev, broken } => {
                 let reuse = reuses(&prev, broken);
                 // A broken row was live, so its secrets may still be in the
@@ -638,14 +687,35 @@ impl Installer {
             return Err(InstallError::FolderExists(dest));
         }
 
+        let created_id_dir = !id_dir.exists();
+        let note = id_dir.join(REPLACING_NOTE);
+        if let (Some(_), Some((prev, grants))) = (&live, &restore) {
+            // The old row and grants outlive a crash in this file.
+            let write = fs::create_dir_all(&id_dir)
+                .and_then(|()| fs::write(&note, replacing_note(prev, grants)));
+            if let Err(e) = write {
+                let _ = fs::remove_file(&note);
+                return Err(e.into());
+            }
+        }
         // The `verified` row first: a crash from here on leaves a row the
         // next load rolls back.
         if let Err(e) = store.upsert_plugin(row.clone()).await {
+            let _ = fs::remove_file(&note);
             put_aside_back(&aside);
             return Err(e.into());
         }
-        let created_id_dir = !id_dir.exists();
         let mut moved = false;
+        let enabled = self
+            .plugins
+            .get(&id)
+            .filter(|_| live.is_some())
+            .is_none_or(|p| p.lifecycle.enabled);
+        let (lifecycle, _) = transition(
+            &Lifecycle::new(PluginState::Verified, enabled),
+            Event::Installed,
+            Instant::now(),
+        );
         let result = async {
             fs::create_dir_all(&id_dir)?;
             fs::rename(staged.package.dir.path(), &dest)?;
@@ -654,22 +724,28 @@ impl Installer {
                 .set_grants(id.as_str(), grant_rows(&grant, now))
                 .await?;
             let s = &self.cfg.settings;
-            if reuse {
+            if live.is_some() {
+                // The settings entry is the user's, untouched.
+                Ok(())
+            } else if reuse {
                 s.set_enabled(id.as_str(), true)
             } else {
                 s.reset(id.as_str())
             }
             .map_err(InstallError::Settings)?;
-            row.state = PluginState::Installed.as_row().into();
+            row.state = lifecycle.row_text().into();
             store.upsert_plugin(row.clone()).await?;
             Ok::<(), InstallError>(())
         }
         .await;
         if let Err(e) = result {
+            let mut restored = true;
             match &restore {
                 Some((prev, grants)) => {
-                    let _ = store.upsert_plugin(prev.clone()).await;
-                    let _ = store.set_grants(&prev.id, grants.clone()).await;
+                    // Grants first: the row stays `verified` (so a restart
+                    // restores from the note) until both are back.
+                    restored = store.set_grants(&prev.id, grants.clone()).await.is_ok()
+                        && store.upsert_plugin(prev.clone()).await.is_ok();
                 }
                 None => {
                     let _ = store.delete_plugin(id.as_str()).await;
@@ -678,28 +754,32 @@ impl Installer {
             if moved {
                 let _ = fs::remove_dir_all(&dest);
             }
+            if restored {
+                let _ = fs::remove_file(&note);
+            }
             if created_id_dir {
                 let _ = fs::remove_dir(&id_dir);
             }
             put_aside_back(&aside);
             return Err(e);
         }
+        let _ = fs::remove_file(&note);
         drop(staged);
         if let Some(a) = aside {
             let _ = fs::remove_dir_all(a);
         }
 
-        let (lifecycle, _) = transition(
-            &Lifecycle::new(PluginState::Verified, true),
-            Event::Installed,
-            Instant::now(),
-        );
         self.broken.remove(&id);
         self.set.insert(m.clone());
         self.set.register(&id);
         // Whatever was compiled for this id and version before (a broken
         // row's package, a leftover) is not this package's code.
         self.cfg.precompile.forget(&id, &version);
+        if let Some(old) = &live {
+            // The old version is gone for good: its files and `.cwasm`.
+            let _ = fs::remove_dir_all(id_dir.join(old));
+            self.cfg.precompile.forget(&id, old);
+        }
         if !m.is_data() {
             self.cfg
                 .precompile
@@ -866,10 +946,20 @@ impl Installer {
     ) -> Result<Vec<LoadOutcome>, InstallError> {
         self.broken.clear();
         let mut rows = self.cfg.store.plugins().await?;
+        let mut restored = Vec::new();
         for r in rows.iter().filter(|r| &*r.state == INSTALLING_ROW) {
-            self.roll_back(r).await?;
+            match self.restore_replaced(r).await? {
+                Some(old) => restored.push(old),
+                None => self.roll_back(r).await?,
+            }
         }
         rows.retain(|r| &*r.state != INSTALLING_ROW);
+        for r in &rows {
+            // A note left by a replace that died before its row was written.
+            let _ = fs::remove_file(self.cfg.plugins_dir.join(&*r.id).join(REPLACING_NOTE));
+        }
+        rows.extend(restored);
+        self.sweep_stray_versions(&rows);
         let live: HashSet<&str> = rows
             .iter()
             .filter(|r| !is_kept_data(r))
@@ -900,6 +990,81 @@ impl Installer {
             }
         }
         Ok(out)
+    }
+
+    /// Removes version folders of a plugin that are not its row's version
+    /// (what a crash or a failed delete after a replace leaves), and their
+    /// `.cwasm`.
+    fn sweep_stray_versions(&self, rows: &[PluginRow]) {
+        for r in rows.iter().filter(|r| !is_kept_data(r)) {
+            let Some(id) = PluginId::parse(&r.id) else {
+                continue;
+            };
+            let Ok(entries) = fs::read_dir(self.cfg.plugins_dir.join(&*r.id)) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                let Ok(name) = e.file_name().into_string() else {
+                    continue;
+                };
+                if name.starts_with('.') || name == *r.version {
+                    continue;
+                }
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    let _ = fs::remove_dir_all(e.path());
+                    self.cfg.precompile.forget(&id, &name);
+                }
+            }
+        }
+    }
+
+    /// Undoes a replace that died: when the row says it replaced a version
+    /// whose folder is still there, that version is back (row and grants
+    /// from the note [`REPLACING_NOTE`]; without it the old folder loads as
+    /// a changed one, which can be reinstalled). The new folder goes;
+    /// storage and secrets are untouched. `None` for a fresh install.
+    async fn restore_replaced(&self, row: &PluginRow) -> Result<Option<PluginRow>, InstallError> {
+        let Some(old) = row.previous_version.clone() else {
+            return Ok(None);
+        };
+        let id_dir = self.cfg.plugins_dir.join(&*row.id);
+        let plain = |v: &str| Path::new(v).components().count() == 1 && !v.starts_with('.');
+        if !plain(&old) || !plain(&row.version) || !id_dir.join(&*old).is_dir() {
+            return Ok(None);
+        }
+        let note = id_dir.join(REPLACING_NOTE);
+        let (old_row, grants) = fs::read_to_string(&note)
+            .ok()
+            .and_then(|t| parse_replacing_note(&t))
+            .filter(|(r, g)| {
+                r.id == row.id
+                    && r.version == old
+                    && r.source == row.source
+                    && note_matches_folder(r, g, &id_dir.join(&*old))
+            })
+            .map_or_else(
+                || {
+                    // Old grants are lost: keep the folder, drop the digest so
+                    // it loads as broken and can be installed over.
+                    let mut r = row.clone();
+                    r.version = old.clone();
+                    r.previous_version = None;
+                    r.state = PluginState::Installed.as_row().into();
+                    r.files_digest = None;
+                    (r, None)
+                },
+                |(r, g)| (r, Some(g)),
+            );
+        if row.version != old {
+            let _ = fs::remove_dir_all(id_dir.join(&*row.version));
+        }
+        let store = &self.cfg.store;
+        if let Some(g) = grants {
+            store.set_grants(&row.id, g).await?;
+        }
+        store.upsert_plugin(old_row.clone()).await?;
+        let _ = fs::remove_file(&note);
+        Ok(Some(old_row))
     }
 
     /// Undoes a commit that died: its version folder goes, and the row is
@@ -1092,6 +1257,77 @@ async fn keep_only_data(store: &dyn AppStore, row: &PluginRow) -> Result<(), Sto
     kept.state = KEPT_DATA_ROW.into();
     kept.files_digest = None;
     store.upsert_plugin(kept).await
+}
+
+/// The note is trusted only when the old folder is the one it describes:
+/// the files hash to the row's digest and the grants are what the old
+/// manifest asks for (`exec` paths aside, as at commit).
+fn note_matches_folder(row: &PluginRow, grants: &[GrantRow], dir: &Path) -> bool {
+    let Some(digest) = row.files_digest.as_deref() else {
+        return false;
+    };
+    if files_digest(dir).ok().map(|d| hex(&d)).as_deref() != Some(digest) {
+        return false;
+    }
+    let Some(m) = fs::read_to_string(dir.join("plugin.toml"))
+        .ok()
+        .and_then(|t| manifest::parse(&t, ManifestSource::Package).ok())
+    else {
+        return false;
+    };
+    without_paths(&grant_from_rows(grants)) == without_paths(&Grant::from_manifest(&m))
+}
+
+/// The text of [`REPLACING_NOTE`].
+fn replacing_note(row: &PluginRow, grants: &[GrantRow]) -> String {
+    serde_json::json!({
+        "row": {
+            "id": &*row.id,
+            "version": &*row.version,
+            "source": &*row.source,
+            "sha256": &*row.sha256,
+            "installed_at_ms": row.installed_at_ms,
+            "state": &*row.state,
+            "previous_version": row.previous_version.as_deref(),
+            "files_digest": row.files_digest.as_deref(),
+            "authors": row.authors.as_deref(),
+        },
+        "grants": grants
+            .iter()
+            .map(|g| serde_json::json!([&*g.capability, &*g.value, g.granted_at_ms]))
+            .collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+fn parse_replacing_note(text: &str) -> Option<(PluginRow, Vec<GrantRow>)> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let r = v.get("row")?;
+    let s = |k: &str| r.get(k).and_then(|x| x.as_str());
+    let row = PluginRow {
+        id: s("id")?.into(),
+        version: s("version")?.into(),
+        source: s("source")?.into(),
+        sha256: s("sha256")?.into(),
+        installed_at_ms: r.get("installed_at_ms")?.as_i64()?,
+        state: s("state")?.into(),
+        previous_version: s("previous_version").map(Into::into),
+        files_digest: s("files_digest").map(Into::into),
+        authors: s("authors").map(Into::into),
+    };
+    let grants = v
+        .get("grants")?
+        .as_array()?
+        .iter()
+        .map(|g| {
+            Some(GrantRow {
+                capability: g.get(0)?.as_str()?.into(),
+                value: g.get(1)?.as_str()?.into(),
+                granted_at_ms: g.get(2)?.as_i64()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((row, grants))
 }
 
 fn unreadable(row: &PluginRow, why: String) -> LoadOutcome {
