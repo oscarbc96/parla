@@ -719,21 +719,33 @@ impl SettingsView {
         // The installed version and channel, read-only: the controls live
         // on the Settings plugin cards.
         let installed_line = listing.installed.as_ref().map(|version| {
-            let mut text =
-                t!(l, "plugin-browser-version", version = version.to_string()).into_owned();
-            if listing.pinned.as_ref() == Some(version) {
-                text = format!("{text} ({})", t!(l, "plugin-browser-pinned"));
-            }
             let channel = match listing.channel {
                 settings::PluginChannel::Stable => t!(l, "plugin-browser-channel-stable"),
                 settings::PluginChannel::Beta => t!(l, "plugin-browser-channel-beta"),
+            }
+            .into_owned();
+            let version_text = version.to_string();
+            let text = if listing.pinned.as_ref() == Some(version) {
+                t!(
+                    l,
+                    "plugin-browser-version-line-pinned",
+                    version = version_text,
+                    channel = channel
+                )
+            } else {
+                t!(
+                    l,
+                    "plugin-browser-version-line",
+                    version = version_text,
+                    channel = channel
+                )
             }
             .into_owned();
             div()
                 .text_size(metrics::FONT_SIZE_XS)
                 .text_color(tokens.text_subtle)
                 .debug_selector(move || format!("plugin-browser-{id}-version"))
-                .child(format!("{text} \u{b7} {channel}"))
+                .child(text)
         });
         let byline = match &listing.author {
             Some(author) => t!(l, "plugin-browser-byline", author = author.clone()).into_owned(),
