@@ -14,7 +14,7 @@ use ashpd::desktop::{CreateSessionOptions, PersistMode, ResponseError, Session};
 use ashpd::enumflags2::BitFlags;
 use ashpd::{Error, PortalError};
 
-use super::super::portal::{RestoreSlot, cursor_mode};
+use super::super::portal::{RestoreSlot, cursor_mode, window_offered};
 use super::super::{ScreenRequest, ScreenTarget, SystemPick};
 use crate::video::VideoError;
 
@@ -22,6 +22,21 @@ use crate::video::VideoError;
 /// same display skips the dialog where the portal supports it. In memory
 /// only.
 static RESTORE: Mutex<RestoreSlot> = Mutex::new(RestoreSlot::new());
+
+/// Keeps the token the portal gave for a region share of `display`, so the
+/// next one on it can skip the dialog.
+pub fn remember(display: u32, token: String) {
+    if let Ok(mut slot) = RESTORE.lock() {
+        slot.put(display, token);
+    }
+}
+
+/// Drops the kept token: it led to a stream the region did not fit.
+pub fn forget() {
+    if let Ok(mut slot) = RESTORE.lock() {
+        slot.clear();
+    }
+}
 
 /// What the dialog granted.
 pub struct Granted {
@@ -31,6 +46,9 @@ pub struct Granted {
     pub position: Option<(i32, i32)>,
     /// The stream's size in the compositor's logical units, when it says.
     pub logical: Option<(u32, u32)>,
+    /// The display and restore token a region share keeps once its region
+    /// fitted the stream (see [`remember`]).
+    pub restore: Option<(u32, String)>,
     pub session: Session<Screencast>,
 }
 
@@ -68,11 +86,12 @@ async fn run(request: &ScreenRequest, pick: SystemPick) -> Result<Granted, Video
         .await
         .map_err(map_error)?;
     match start(&screencast, &session, request, pick).await {
-        Ok((fd, node, position, logical)) => Ok(Granted {
-            fd,
-            node,
-            position,
-            logical,
+        Ok(started) => Ok(Granted {
+            fd: started.fd,
+            node: started.node,
+            position: started.position,
+            logical: started.logical,
+            restore: started.restore,
             session,
         }),
         Err(e) => {
@@ -82,7 +101,13 @@ async fn run(request: &ScreenRequest, pick: SystemPick) -> Result<Granted, Video
     }
 }
 
-type Started = (OwnedFd, u32, Option<(i32, i32)>, Option<(u32, u32)>);
+struct Started {
+    fd: OwnedFd,
+    node: u32,
+    position: Option<(i32, i32)>,
+    logical: Option<(u32, u32)>,
+    restore: Option<(u32, String)>,
+}
 
 async fn start(
     screencast: &Screencast,
@@ -99,9 +124,21 @@ async fn start(
         2 => CursorMode::Embedded,
         _ => CursorMode::Hidden,
     };
-    let source: BitFlags<SourceType> = match (pick, request.target) {
-        (SystemPick::Window, _) => SourceType::Window.into(),
-        _ => SourceType::Monitor.into(),
+    let source: BitFlags<SourceType> = match pick {
+        SystemPick::Window => {
+            // A portal that cannot share windows would show a dialog with
+            // nothing to pick (or the wrong kind); say so before it opens.
+            // An unreadable property is left to the portal to answer.
+            if let Ok(types) = screencast.available_source_types().await
+                && !window_offered(types.bits())
+            {
+                return Err(VideoError::Unsupported(
+                    "this desktop's screen share portal cannot share a single window".into(),
+                ));
+            }
+            SourceType::Window.into()
+        }
+        SystemPick::Display => SourceType::Monitor.into(),
     };
     let display = region_display(request);
     let token = display.and_then(|d| RESTORE.lock().ok().and_then(|mut slot| slot.take_for(d)));
@@ -123,11 +160,11 @@ async fn start(
         .map_err(map_error)?
         .response()
         .map_err(map_error)?;
-    if let (Some(display), Some(token)) = (display, streams.restore_token())
-        && let Ok(mut slot) = RESTORE.lock()
-    {
-        slot.put(display, token.to_owned());
-    }
+    // Kept only once the stream's first format fitted the region (see
+    // `Granted::restore`); a token for a stream that does not is never stored.
+    let restore = display
+        .zip(streams.restore_token())
+        .map(|(display, token)| (display, token.to_owned()));
     let stream = streams
         .streams()
         .first()
@@ -139,7 +176,13 @@ async fn start(
     let logical = stream
         .size()
         .and_then(|(w, h)| Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?)));
-    Ok((fd, stream.pipe_wire_node_id(), stream.position(), logical))
+    Ok(Started {
+        fd,
+        node: stream.pipe_wire_node_id(),
+        position: stream.position(),
+        logical,
+        restore,
+    })
 }
 
 /// Closes the session (which stops the portal's share indicator).

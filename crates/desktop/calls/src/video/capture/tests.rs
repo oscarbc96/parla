@@ -310,6 +310,66 @@ fn a_screen_request_carries_no_display_size_by_default() {
     );
 }
 
+#[test]
+fn a_screen_request_carries_no_display_origin_by_default() {
+    assert_eq!(
+        ScreenRequest::new(ScreenTarget::Display(1)).display_origin,
+        None
+    );
+}
+
+// ------------------------------------------------------------ pending opens
+
+/// Opens that block until released, with their cancel hook registered.
+fn blocked_open(hook: std::sync::mpsc::Sender<()>) -> (Pending<()>, std::sync::mpsc::Sender<()>) {
+    let (registered_tx, registered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let pending = spawn_open_cancellable("test-open", move |cancel| {
+        cancel.on_cancel(move || {
+            let _ = hook.send(());
+        });
+        registered_tx.send(()).unwrap();
+        let _ = release_rx.recv();
+        Ok(())
+    })
+    .unwrap();
+    registered_rx.recv().unwrap();
+    (pending, release_tx)
+}
+
+#[test]
+fn dropping_a_pending_open_runs_its_cancel_hook() {
+    let (hook_tx, hook_rx) = std::sync::mpsc::channel();
+    let (pending, release) = blocked_open(hook_tx);
+    drop(pending);
+    hook_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the hook ran");
+    release.send(()).unwrap();
+}
+
+#[test]
+fn a_resolved_open_is_not_cancelled_by_dropping_its_handle() {
+    let (hook_tx, hook_rx) = std::sync::mpsc::channel();
+    let (mut pending, release) = blocked_open(hook_tx);
+    release.send(()).unwrap();
+    futures::executor::block_on(pending.wait()).unwrap();
+    drop(pending);
+    assert!(
+        hook_rx.try_recv().is_err(),
+        "the share is owned by its result now"
+    );
+}
+
+#[test]
+fn a_hook_registered_after_the_cancel_runs_at_once() {
+    let cancel = OpenCancel::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    cancel.cancel();
+    cancel.on_cancel(move || tx.send(()).unwrap());
+    assert!(rx.try_recv().is_ok());
+}
+
 // ------------------------------------------------------------ requests and events
 
 #[test]
@@ -775,7 +835,7 @@ mod hardware {
             .expect("at least one window to share");
         assert!(window.id != 0 && !window.app_name.is_empty(), "{window:?}");
         let (started, frames) = run(
-            VideoInput::screen(ScreenTarget::Window(window.id), true, false, None),
+            VideoInput::screen(ScreenTarget::Window(window.id), true, false, None, None),
             2,
         );
         let (w, h) = started.expect("window share started");

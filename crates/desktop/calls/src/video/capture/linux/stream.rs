@@ -11,8 +11,8 @@
 use std::cell::RefCell;
 use std::io::Cursor;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
 
 use pipewire as pw;
 use pw::context::ContextRc;
@@ -24,16 +24,19 @@ use pw::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use pw::spa::param::video::{VideoFormat, VideoInfoRaw};
 use pw::spa::pod::serialize::PodSerializer;
 use pw::spa::pod::{Pod, Property, Value};
-use pw::spa::sys::{SPA_META_Header, SPA_PARAM_META_size, SPA_PARAM_META_type};
+use pw::spa::sys::{SPA_META_Header, SPA_META_VideoCrop, SPA_PARAM_META_size, SPA_PARAM_META_type};
 use pw::spa::utils::{Direction, SpaTypes};
 use pw::stream::{Stream, StreamFlags, StreamRc, StreamState};
 
 use super::super::convert::{PixelOrder, crop_scale_rgb32_to_i420, fit_within, i420_len};
 use super::super::portal::{
-    RegionMismatch, StreamGeometry, frame_layout, pixel_order, portal_region_crop,
+    RegionMismatch, Stamper, StreamGeometry, frame_layout, intersect_video_crop, pixel_order,
+    portal_region_crop, region_display,
 };
 use super::super::slot::{FramePacer, FrameSlot};
-use super::super::{CaptureEvent, CaptureEvents, RegionRect, ScreenRequest, ScreenTarget};
+use super::super::{
+    CaptureEvent, CaptureEvents, OpenCancel, RegionRect, ScreenRequest, ScreenTarget,
+};
 use super::portal::{self, Granted};
 use crate::video::{I420Frame, VideoError};
 
@@ -65,19 +68,38 @@ const CORE_ID: u32 = 0;
 const EPIPE: i32 = 32;
 
 /// Starts the stream thread and waits until the first format has arrived (or
-/// the stream failed). No timer: a stream that never negotiates keeps the
-/// open thread waiting, and the person can still stop the share.
+/// the stream failed). No timer. A stream that never negotiates keeps the
+/// open thread waiting, but dropping the pending handle runs `cancel`'s
+/// hook, which tells the stream thread to stop: it then closes the portal
+/// session and the wait ends.
 pub fn spawn(
     granted: Granted,
     request: ScreenRequest,
     events: CaptureEvents,
+    cancel: &OpenCancel,
 ) -> Result<Opened, VideoError> {
     let (reply_tx, reply_rx) = sync_channel(1);
     let (control_tx, control_rx) = pw::channel::channel::<Control>();
+    let stop = control_tx.clone();
+    cancel.on_cancel(move || {
+        let _ = stop.send(Control::Stop);
+    });
+    // The thread takes the grant out of the cell; if it never starts, the
+    // grant is still here and its portal session is closed.
+    let cell = Arc::new(Mutex::new(Some(granted)));
+    let for_thread = cell.clone();
     let spawned = std::thread::Builder::new()
         .name("parla-screen-pw".into())
-        .spawn(move || run(granted, request, events, control_rx, reply_tx));
+        .spawn(move || {
+            let granted = for_thread.lock().ok().and_then(|mut cell| cell.take());
+            if let Some(granted) = granted {
+                run(granted, request, events, control_rx, reply_tx);
+            }
+        });
     if let Err(e) = spawned {
+        if let Some(granted) = cell.lock().ok().and_then(|mut cell| cell.take()) {
+            portal::close(granted.session);
+        }
         return Err(VideoError::Thread(e.to_string()));
     }
     match reply_rx.recv() {
@@ -111,10 +133,11 @@ fn run(
         node,
         position,
         logical,
+        restore,
         session,
     } = granted;
     let result = pipewire_main(
-        fd, node, position, logical, request, events, control, &reply,
+        fd, node, position, logical, restore, request, events, control, &reply,
     );
     if let Err(e) = result {
         // Before the first format: the opener learns why. After it the
@@ -132,6 +155,7 @@ enum Plan {
     /// A rectangle of the display the dialog gave.
     Region {
         display: (u32, u32),
+        origin: (i32, i32),
         rect: RegionRect,
         position: Option<(i32, i32)>,
         logical: Option<(u32, u32)>,
@@ -154,6 +178,10 @@ struct State {
     /// The delivered size, fixed from the first format on.
     output: (u32, u32),
     pacer: FramePacer,
+    /// The clock the stamps come from, fixed by the first frame.
+    stamper: Stamper,
+    /// The restore token to keep once the first format fitted the region.
+    restore: Option<(u32, String)>,
     /// A failure was already reported; the stream is over.
     ended: bool,
 }
@@ -164,6 +192,7 @@ fn pipewire_main(
     node: u32,
     position: Option<(i32, i32)>,
     logical: Option<(u32, u32)>,
+    restore: Option<(u32, String)>,
     request: ScreenRequest,
     events: CaptureEvents,
     control: pw::channel::Receiver<Control>,
@@ -186,18 +215,14 @@ fn pipewire_main(
     )
     .map_err(source("PipeWire stream"))?;
 
-    let plan = match (request.target, request.display_points) {
-        (ScreenTarget::Region { rect, .. }, Some(display)) => Plan::Region {
+    let plan = match (request.target, region_display(&request)?) {
+        (ScreenTarget::Region { rect, .. }, Some((display, origin))) => Plan::Region {
             display,
+            origin,
             rect,
             position,
             logical,
         },
-        (ScreenTarget::Region { .. }, None) => {
-            return Err(VideoError::Source(
-                "the size of the display the region was drawn on is unknown".into(),
-            ));
-        }
         _ => Plan::Content,
     };
     let fps = request.fps.max(1);
@@ -214,6 +239,8 @@ fn pipewire_main(
         crop: (0, 0, 0, 0),
         output: (0, 0),
         pacer: FramePacer::new(fps),
+        stamper: Stamper::default(),
+        restore,
         ended: false,
     }));
     // The callbacks answer the opener through a clone; `run` keeps the
@@ -245,9 +272,16 @@ fn pipewire_main(
         .map_err(source("PipeWire listener"))?;
 
     let formats = enum_formats(fps)?;
-    let meta = header_meta()?;
+    let header = meta_param(
+        SPA_META_Header,
+        std::mem::size_of::<spa::sys::spa_meta_header>(),
+    )?;
+    let crop = meta_param(
+        SPA_META_VideoCrop,
+        std::mem::size_of::<spa::sys::spa_meta_region>(),
+    )?;
     let mut params: Vec<&Pod> = Vec::new();
-    for bytes in [&formats, &meta] {
+    for bytes in [&formats, &header, &crop] {
         params.push(Pod::from_bytes(bytes).ok_or_else(|| {
             VideoError::Source("PipeWire stream parameters did not serialize".into())
         })?);
@@ -263,9 +297,14 @@ fn pipewire_main(
 
     let loop_weak = mainloop.downgrade();
     let control_stream = stream.clone();
+    let control_state = state.clone();
     let attached = control.attach(mainloop.loop_(), move |message| match message {
         Control::Activate => {
-            let _ = control_stream.set_active(true);
+            if let Err(e) = control_stream.set_active(true)
+                && let Ok(mut state) = control_state.try_borrow_mut()
+            {
+                state.fail(format!("starting the screen share stream: {e}"));
+            }
         }
         Control::Stop => {
             if let Some(main) = loop_weak.upgrade() {
@@ -334,11 +373,13 @@ impl State {
             )),
             Plan::Region {
                 display,
+                origin,
                 rect,
                 position,
                 logical,
             } => portal_region_crop(
                 *display,
+                *origin,
                 *rect,
                 StreamGeometry {
                     position: *position,
@@ -348,12 +389,16 @@ impl State {
                 self.max,
             )
             .map(|c| (c.crop, c.output))
-            .map_err(|mismatch| match mismatch {
-                RegionMismatch::NotThisDisplay | RegionMismatch::OutsideStream => {
-                    "the screen picked is not the one the region is on".to_string()
-                }
-                RegionMismatch::TooSmall => {
-                    "the screen picked is too small to share a region".to_string()
+            .map_err(|mismatch| {
+                // The token led to a stream the region does not fit.
+                portal::forget();
+                match mismatch {
+                    RegionMismatch::NotThisDisplay | RegionMismatch::OutsideStream => {
+                        "the screen picked is not the one the region is on".to_string()
+                    }
+                    RegionMismatch::TooSmall => {
+                        "the screen picked is too small to share a region".to_string()
+                    }
                 }
             }),
         }
@@ -385,6 +430,10 @@ impl State {
             return;
         }
         self.output = output;
+        // The region fitted the stream: now the token is worth keeping.
+        if let Some((display, token)) = self.restore.take() {
+            portal::remember(display, token);
+        }
         let slot = Arc::new(FrameSlot::new(output.0, output.1, self.events.clone()));
         self.slot = Some(slot.clone());
         self.answer(Ok(Ready { slot, output }));
@@ -417,8 +466,12 @@ impl State {
             if chunk.flags & CHUNK_CORRUPTED != 0 {
                 return;
             }
-            let stamp = header_pts_us(spa_buffer)
-                .unwrap_or_else(|| slot.epoch.elapsed().as_micros() as u64);
+            let arrival = slot.epoch.elapsed().as_micros() as u64;
+            let Some(stamp) = self.stamper.stamp(header_pts_us(spa_buffer), arrival) else {
+                slot.rejected
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return;
+            };
             if !self.pacer.admit(stamp) {
                 return;
             }
@@ -435,6 +488,14 @@ impl State {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return;
             };
+            // The producer's own crop (the valid picture of the buffer)
+            // narrows what the share takes.
+            let Some(crop) = intersect_video_crop(self.crop, video_crop(spa_buffer), self.size)
+            else {
+                slot.rejected
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return;
+            };
             let mapped = std::slice::from_raw_parts(data.data as *const u8, data.maxsize as usize);
             let (out_w, out_h) = self.output;
             let mut out = vec![0u8; i420_len(out_w, out_h)];
@@ -442,7 +503,7 @@ impl State {
                 &mapped[offset..],
                 stride,
                 order,
-                self.crop,
+                crop,
                 out_w,
                 out_h,
                 &mut out,
@@ -476,6 +537,33 @@ unsafe fn header_pts_us(buffer: *mut spa::sys::spa_buffer) -> Option<u64> {
                     .ok()
                     .filter(|&p| p > 0)
                     .map(|p| p / 1000);
+            }
+        }
+    }
+    None
+}
+
+/// The valid picture of the buffer as `(x, y, width, height)`, from the
+/// video crop meta, when the producer attached one.
+///
+/// # Safety
+/// `buffer` points to a live `spa_buffer`.
+unsafe fn video_crop(buffer: *mut spa::sys::spa_buffer) -> Option<(i32, i32, u32, u32)> {
+    // SAFETY: the metas array has `n_metas` entries while the buffer lives.
+    unsafe {
+        for i in 0..(*buffer).n_metas as usize {
+            let meta = &*(*buffer).metas.add(i);
+            if meta.type_ == SPA_META_VideoCrop
+                && !meta.data.is_null()
+                && meta.size as usize >= std::mem::size_of::<spa::sys::spa_meta_region>()
+            {
+                let region = (*(meta.data as *const spa::sys::spa_meta_region)).region;
+                return Some((
+                    region.position.x,
+                    region.position.y,
+                    region.size.width,
+                    region.size.height,
+                ));
             }
         }
     }
@@ -567,6 +655,9 @@ fn enum_formats(fps: u32) -> Result<Vec<u8>, VideoError> {
             Choice,
             Enum,
             Id,
+            // The first value is the default and SPA's filter skips it, so
+            // BGRx is listed again among the alternatives.
+            VideoFormat::BGRx,
             VideoFormat::BGRx,
             VideoFormat::BGRA,
             VideoFormat::RGBx,
@@ -605,19 +696,14 @@ fn enum_formats(fps: u32) -> Result<Vec<u8>, VideoError> {
     ))
 }
 
-/// Asks the producer for the header meta, which carries the capture time.
-fn header_meta() -> Result<Vec<u8>, VideoError> {
+/// Asks the producer for a buffer meta of `type_` of `size` bytes: the
+/// header (the capture time) or the video crop.
+fn meta_param(type_: u32, size: usize) -> Result<Vec<u8>, VideoError> {
     serialize(spa::pod::object!(
         SpaTypes::ObjectParamMeta,
         ParamType::Meta,
-        Property::new(
-            SPA_PARAM_META_type,
-            Value::Id(spa::utils::Id(SPA_META_Header))
-        ),
-        Property::new(
-            SPA_PARAM_META_size,
-            Value::Int(std::mem::size_of::<spa::sys::spa_meta_header>() as i32)
-        ),
+        Property::new(SPA_PARAM_META_type, Value::Id(spa::utils::Id(type_))),
+        Property::new(SPA_PARAM_META_size, Value::Int(size as i32)),
     ))
 }
 
@@ -638,7 +724,49 @@ mod tests {
     fn the_stream_parameters_serialize() {
         let formats = enum_formats(30).unwrap();
         assert!(Pod::from_bytes(&formats).is_some());
-        let meta = header_meta().unwrap();
-        assert!(Pod::from_bytes(&meta).is_some());
+        for (type_, size) in [
+            (
+                SPA_META_Header,
+                std::mem::size_of::<spa::sys::spa_meta_header>(),
+            ),
+            (
+                SPA_META_VideoCrop,
+                std::mem::size_of::<spa::sys::spa_meta_region>(),
+            ),
+        ] {
+            let meta = meta_param(type_, size).unwrap();
+            assert!(Pod::from_bytes(&meta).is_some());
+        }
+    }
+
+    #[test]
+    fn bgrx_is_among_the_alternatives_of_the_format_choice() {
+        use pw::spa::pod::deserialize::PodDeserializer;
+        use pw::spa::pod::{ChoiceValue, Value};
+        use pw::spa::utils::{Choice, ChoiceEnum, Id};
+        let bytes = enum_formats(30).unwrap();
+        let (_, value) = PodDeserializer::deserialize_any_from(&bytes).unwrap();
+        let Value::Object(object) = value else {
+            panic!("the format is an object");
+        };
+        let key = FormatProperties::VideoFormat.as_raw();
+        let property = object.properties.iter().find(|p| p.key == key).unwrap();
+        let Value::Choice(ChoiceValue::Id(Choice(
+            _,
+            ChoiceEnum::Enum {
+                default,
+                alternatives,
+            },
+        ))) = &property.value
+        else {
+            panic!("the video format is an enum choice of ids");
+        };
+        // SPA's filter skips the default: only the alternatives are matched.
+        let bgrx = Id(VideoFormat::BGRx.as_raw());
+        assert_eq!(*default, bgrx);
+        assert!(alternatives.contains(&bgrx), "{alternatives:?}");
+        for other in [VideoFormat::BGRA, VideoFormat::RGBx, VideoFormat::RGBA] {
+            assert!(alternatives.contains(&Id(other.as_raw())));
+        }
     }
 }

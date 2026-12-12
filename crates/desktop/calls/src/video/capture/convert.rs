@@ -182,15 +182,10 @@ pub enum PixelOrder {
     Rgbx,
 }
 
-impl PixelOrder {
-    /// The byte positions of red and blue within a pixel.
-    fn red_blue(self) -> (usize, usize) {
-        match self {
-            PixelOrder::Bgrx => (2, 0),
-            PixelOrder::Rgbx => (0, 2),
-        }
-    }
-}
+/// The byte positions of red and blue within a pixel of [`PixelOrder::Bgrx`].
+const BGRX: (usize, usize) = (2, 0);
+/// The byte positions of red and blue within a pixel of [`PixelOrder::Rgbx`].
+const RGBX: (usize, usize) = (0, 2);
 
 /// Converts 32-bit BGRA (byte order B, G, R, A) into packed I420 of the even
 /// `width` x `height`, BT.601 limited range; chroma is the mean of each 2x2
@@ -202,18 +197,19 @@ pub fn bgra_to_i420(
     height: u32,
     out: &mut [u8],
 ) -> Result<(), VideoError> {
-    rgb32_to_i420(src, stride, PixelOrder::Bgrx, width, height, out)
+    rgb32_to_i420::<{ BGRX.0 }, { BGRX.1 }>(src, stride, width, height, out)
 }
 
-fn rgb32_to_i420(
+/// The conversion with the red and blue byte positions as constants, so each
+/// byte order compiles to its own loop (no per-pixel lookup on the hot path).
+fn rgb32_to_i420<const RI: usize, const BI: usize>(
     src: &[u8],
     stride: usize,
-    order: PixelOrder,
     width: u32,
     height: u32,
     out: &mut [u8],
 ) -> Result<(), VideoError> {
-    let (ri, bi) = order.red_blue();
+    let (ri, bi) = (RI, BI);
     let (w, h) = check_output(width, height, out.len())?;
     if stride < w * 4 || src.len() < (h - 1) * stride + w * 4 {
         return Err(VideoError::Frame(format!(
@@ -265,7 +261,7 @@ pub fn crop_scale_bgra_to_i420(
     out_h: u32,
     out: &mut [u8],
 ) -> Result<(), VideoError> {
-    crop_scale_rgb32_to_i420(src, stride, PixelOrder::Bgrx, crop, out_w, out_h, out)
+    crop_scale_rgb32::<{ BGRX.0 }, { BGRX.1 }>(src, stride, crop, out_w, out_h, out)
 }
 
 /// [`crop_scale_bgra_to_i420`] for either byte order of a 32-bit pixel.
@@ -278,7 +274,25 @@ pub fn crop_scale_rgb32_to_i420(
     out_h: u32,
     out: &mut [u8],
 ) -> Result<(), VideoError> {
-    let (ri, bi) = order.red_blue();
+    match order {
+        PixelOrder::Bgrx => {
+            crop_scale_rgb32::<{ BGRX.0 }, { BGRX.1 }>(src, stride, crop, out_w, out_h, out)
+        }
+        PixelOrder::Rgbx => {
+            crop_scale_rgb32::<{ RGBX.0 }, { RGBX.1 }>(src, stride, crop, out_w, out_h, out)
+        }
+    }
+}
+
+fn crop_scale_rgb32<const RI: usize, const BI: usize>(
+    src: &[u8],
+    stride: usize,
+    crop: (u32, u32, u32, u32),
+    out_w: u32,
+    out_h: u32,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (ri, bi) = (RI, BI);
     let (w, h) = check_output(out_w, out_h, out.len())?;
     let (cx, cy, cw, ch) = (
         crop.0 as usize,
@@ -297,7 +311,7 @@ pub fn crop_scale_rgb32_to_i420(
     }
     let crop_src = &src[cy * stride + cx * 4..];
     if cw == w && ch == h {
-        return rgb32_to_i420(crop_src, stride, order, out_w, out_h, out);
+        return rgb32_to_i420::<RI, BI>(crop_src, stride, out_w, out_h, out);
     }
     let (dw, dh) = fit_within(crop.2, crop.3, out_w, out_h);
     let (dw, dh) = (dw as usize, dh as usize);

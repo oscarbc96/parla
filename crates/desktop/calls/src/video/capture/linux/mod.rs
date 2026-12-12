@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use super::slot::FrameSlot;
 use super::{
-    CaptureEvents, Pending, Permission, ScreenRequest, ScreenSource, ScreenTarget,
-    ShareableContent, spawn_open,
+    CaptureEvents, OpenCancel, Pending, Permission, ScreenRequest, ScreenSource, ScreenTarget,
+    ShareableContent, spawn_open_cancellable,
 };
 use crate::video::{FrameTx, VideoError};
 use stream::Control;
@@ -64,8 +64,8 @@ impl Screen {
         request: ScreenRequest,
         events: CaptureEvents,
     ) -> Result<Pending<ScreenSource>, VideoError> {
-        spawn_open("parla-screen-open", move || {
-            open(request, events).map(|inner| ScreenSource { inner })
+        spawn_open_cancellable("parla-screen-open", move |cancel| {
+            open(request, events, cancel).map(|inner| ScreenSource { inner })
         })
     }
 
@@ -91,7 +91,11 @@ impl Drop for Screen {
 }
 
 /// Shows the dialog and starts the stream. Runs on the open thread.
-fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoError> {
+fn open(
+    request: ScreenRequest,
+    events: CaptureEvents,
+    cancel: &OpenCancel,
+) -> Result<Screen, VideoError> {
     let pick = match request.target {
         ScreenTarget::System(pick) => pick,
         // Parla's own picker does not exist here: a region is cut from the
@@ -103,13 +107,16 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
             ));
         }
     };
+    // A region needs its display's size and position: found out before the
+    // dialog, not after the person has picked.
+    super::portal::region_display(&request)?;
     if screen_permission() == Permission::Unsupported {
         return Err(VideoError::Unsupported(
             "no desktop session bus, so no screen share portal".into(),
         ));
     }
     let granted = portal::open(&request, pick)?;
-    let opened = stream::spawn(granted, request, events)?;
+    let opened = stream::spawn(granted, request, events, cancel)?;
     Ok(Screen {
         slot: opened.slot,
         control: opened.control,
