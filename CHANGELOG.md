@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.0.9](https://github.com/oscarbc96/parla/compare/desktop-v0.0.8...desktop-v0.0.9) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugins:** plugin API 0.2 with header actions, file trees, split diffs and plugin windows ([#503](https://github.com/oscarbc96/parla/issues/503))
+
+### Features
+
+* **components:** animate the typing indicator above the composer ([#544](https://github.com/oscarbc96/parla/issues/544)) ([1f33783](https://github.com/oscarbc96/parla/commit/1f3378333642ac57529670b2bbf380aeaac8c2a9))
+* **components:** blinking text caret that stops when idle ([#543](https://github.com/oscarbc96/parla/issues/543)) ([e39b9e1](https://github.com/oscarbc96/parla/commit/e39b9e14e33cbb4e7cf8b860e37562699dd21994))
+* **components:** copy buttons show a check and "Copied", then go back ([#498](https://github.com/oscarbc96/parla/issues/498)) ([0982e3d](https://github.com/oscarbc96/parla/commit/0982e3d8ea403dd9a33c18f32900a137011cf5ea))
+* **composer:** create and edit links in a popover with text and URL ([#512](https://github.com/oscarbc96/parla/issues/512)) ([a6f246d](https://github.com/oscarbc96/parla/commit/a6f246d1aa3a2df401564e5b8bd963fd547fc68c))
+* **composer:** Up edits your last message in the composer, with an Editing strip and Save ([#510](https://github.com/oscarbc96/parla/issues/510)) ([9a8fa8b](https://github.com/oscarbc96/parla/commit/9a8fa8b35dc4f07ce59a72326f80d3ba9697a0d0))
+* **github:** redesigned pull request panel and pull request window ([#529](https://github.com/oscarbc96/parla/issues/529)) ([1e1031d](https://github.com/oscarbc96/parla/commit/1e1031d5210a5dca5bebb244603bf47af3db8e5c))
+* **plugins:** plugin API 0.2 with header actions, file trees, split diffs and plugin windows ([#503](https://github.com/oscarbc96/parla/issues/503)) ([71b14de](https://github.com/oscarbc96/parla/commit/71b14de3193c5375bdc233a1c20886098dea25ef))
+* **plugins:** show a loading spinner while a plugin starts, loads or installs ([#505](https://github.com/oscarbc96/parla/issues/505)) ([2546033](https://github.com/oscarbc96/parla/commit/25460335797b1508900b0472841fbf962b9d9389))
+* **plugins:** show what a plugin is doing and open GitHub pull requests faster ([#497](https://github.com/oscarbc96/parla/issues/497)) ([82af820](https://github.com/oscarbc96/parla/commit/82af8205b903bee259963d811eb3140af6601016))
+* **plugins:** the plugin panel's status row and busy buttons show the animated spinner ([#540](https://github.com/oscarbc96/parla/issues/540)) ([7555ac1](https://github.com/oscarbc96/parla/commit/7555ac10eb0dbb08b27d53b430709700ff53b66c))
+* **popout:** show the conversation header in a conversation's pop-out window ([#506](https://github.com/oscarbc96/parla/issues/506)) ([2db1452](https://github.com/oscarbc96/parla/commit/2db145233f991659cbd1418d322bf55499a49e0b))
+* **release:** android and ios betas only when their own code changed ([#548](https://github.com/oscarbc96/parla/issues/548)) ([0687bb9](https://github.com/oscarbc96/parla/commit/0687bb92829d8cff8532c040a80be92cf72d55ff))
+* **release:** betas for the server, web app and client plugins ([#538](https://github.com/oscarbc96/parla/issues/538)) ([8d9830d](https://github.com/oscarbc96/parla/commit/8d9830d986d42decc8775af37677cf44c783f681))
+* **sidebar:** resize the sidebar by dragging its edge, and close it by dragging it narrow ([#501](https://github.com/oscarbc96/parla/issues/501)) ([bab4969](https://github.com/oscarbc96/parla/commit/bab49693d7aecd270ca1f22aa8c037b807e4a27a))
+* **sidebar:** sync custom sections with the provider ([#547](https://github.com/oscarbc96/parla/issues/547)) ([76ea882](https://github.com/oscarbc96/parla/commit/76ea882ab71e95f5d34675832d0f597ee43227a6))
+* **site:** add a mobile navigation menu on small screens ([#527](https://github.com/oscarbc96/parla/issues/527)) ([aae15c1](https://github.com/oscarbc96/parla/commit/aae15c1718779d89b52228d18418a9dca08a2b7b))
+* **site:** give each docs section its own version line ([#525](https://github.com/oscarbc96/parla/issues/525)) ([8bbf870](https://github.com/oscarbc96/parla/commit/8bbf870e94996b8e079e4265cf218d2ea4f1b772))
+* **slack:** sync sidebar sections with Slack ([#549](https://github.com/oscarbc96/parla/issues/549)) ([30c6b8a](https://github.com/oscarbc96/parla/commit/30c6b8a7d66ef1465b8831659acc741c3da3ab17))
+* **threads:** mark replies also sent to the channel ([#539](https://github.com/oscarbc96/parla/issues/539)) ([7d02d4b](https://github.com/oscarbc96/parla/commit/7d02d4b8c976b31bb460c7e50f5c0937e52d0ccc))
+* **updates:** add a Beta update channel to get prereleases early ([#528](https://github.com/oscarbc96/parla/issues/528)) ([a48709c](https://github.com/oscarbc96/parla/commit/a48709c4e82a67e801edef2da099817be5b2ec3b))
+* **views:** open Drafts, People, Reminders and Scheduled full size in the centre ([#502](https://github.com/oscarbc96/parla/issues/502)) ([670358b](https://github.com/oscarbc96/parla/commit/670358b1462dec051c31d6f63300904fa5f9394c))
+
+
+### Fixes
+
+* **calls:** a long window name no longer squeezes the share picker ([#546](https://github.com/oscarbc96/parla/issues/546)) ([02a7b88](https://github.com/oscarbc96/parla/commit/02a7b88fc1cce92693481170c3f62f0dab49e67d))
+* **calls:** sharing the screen from the call window no longer quits the app ([#499](https://github.com/oscarbc96/parla/issues/499)) ([e3dd3e7](https://github.com/oscarbc96/parla/commit/e3dd3e784c66cf233c2e5e7cdd84bf984d909317))
+* **calls:** show the screen and window cards in the share picker of a small call window ([#541](https://github.com/oscarbc96/parla/issues/541)) ([61b1076](https://github.com/oscarbc96/parla/commit/61b1076b582c8be21958c9583350a5949151ff3b))
+* **calls:** start a new call from the call button when none is running ([#500](https://github.com/oscarbc96/parla/issues/500)) ([6e09db9](https://github.com/oscarbc96/parla/commit/6e09db9476dc9a8255fbf30f386fdfb4f6a12b7f))
+* **components:** end long quick switcher matches in an ellipsis ([#537](https://github.com/oscarbc96/parla/issues/537)) ([f7c4d2f](https://github.com/oscarbc96/parla/commit/f7c4d2f18d0e7340233ddb404ee8b29dfb6280fb))
+* **components:** keep the setup window's Back button its own width ([#507](https://github.com/oscarbc96/parla/issues/507)) ([c98ecb7](https://github.com/oscarbc96/parla/commit/c98ecb77a1146b9c42d8e89f1dbeab941181d9f3))
+* **components:** make the audio clip progress bar work ([#536](https://github.com/oscarbc96/parla/issues/536)) ([4eecd19](https://github.com/oscarbc96/parla/commit/4eecd19b205fa8ed6549099f39862aa250900277))
+* **components:** open nested choices as submenus in every menu ([#495](https://github.com/oscarbc96/parla/issues/495)) ([6a178f7](https://github.com/oscarbc96/parla/commit/6a178f7a5f915dadd8921bae0e0d2c23f1ba1a4a))
+* **components:** show audio clips as a compact audio player, not a video box ([#496](https://github.com/oscarbc96/parla/issues/496)) ([38c18de](https://github.com/oscarbc96/parla/commit/38c18dea3ffdb21d4968de39815b9b17ece3d300))
+* **components:** truncate long names and labels instead of overflowing ([#493](https://github.com/oscarbc96/parla/issues/493)) ([7fd08bc](https://github.com/oscarbc96/parla/commit/7fd08bc31a99ea767a2de9d4b119d1cc2e3e3fdc))
+* **dev:** check the local signing identity without a pipefail race ([#513](https://github.com/oscarbc96/parla/issues/513)) ([b702943](https://github.com/oscarbc96/parla/commit/b7029433c0e010d6fbd4fc31364251ea8d8b201b))
+* **profile:** the profile picture fills the whole cover ([#494](https://github.com/oscarbc96/parla/issues/494)) ([d31fc72](https://github.com/oscarbc96/parla/commit/d31fc7269b605500493a7d09e064eb5dde1fe15b))
+* **sidebar:** create sections from Organise sidebar again ([#514](https://github.com/oscarbc96/parla/issues/514)) ([b7e091d](https://github.com/oscarbc96/parla/commit/b7e091ddd1c9e8264964c52c0993551083680e99))
+* **site:** keep the site stylesheet within its size budget ([#530](https://github.com/oscarbc96/parla/issues/530)) ([9834020](https://github.com/oscarbc96/parla/commit/9834020ecaa0f990b794ea159605fd8cf0893a7c))
+* **site:** show Desktop in the docs section switcher and let it switch back ([#516](https://github.com/oscarbc96/parla/issues/516)) ([316abe9](https://github.com/oscarbc96/parla/commit/316abe9a110e5139c9c11712eee8288c05f8c65d))
+* **site:** show icons, not their names, in the docs section switcher ([#508](https://github.com/oscarbc96/parla/issues/508)) ([5676a61](https://github.com/oscarbc96/parla/commit/5676a61749905c5067311b75980797d7b8c719e9))
+* **site:** tighten the space under docs page descriptions ([#504](https://github.com/oscarbc96/parla/issues/504)) ([409b61d](https://github.com/oscarbc96/parla/commit/409b61da3813bcef84b7009b629f98ccfe653b34))
+
+
+### Docs
+
+* **site:** add Mobile and Plugins sections to the docs and keep the version selector on the matching page ([#517](https://github.com/oscarbc96/parla/issues/517)) ([40e67d8](https://github.com/oscarbc96/parla/commit/40e67d841d7bf9a2c39fd23bad23fd29a9403355))
+
 ## [0.0.8](https://github.com/oscarbc96/parla/compare/desktop-v0.0.7...desktop-v0.0.8) (2026-12-10)
 
 
