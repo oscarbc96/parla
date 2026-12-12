@@ -105,8 +105,22 @@ fn start(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
                 .is_some_and(|w| w.messages().len() == 1)
         })
     });
-    settle(cxv);
+    // The connection lands on the provider's thread, so wait for it, then
+    // for the timeline to stop drawing: a late setup draw must not count
+    // against the first event a test pushes.
+    settle_until(cxv, |cx| {
+        session.read_with(cx, |s, _| !components::TimelineSource::offline(s))
+    });
     let timeline = view.read_with(cxv, |v, _| v.timeline().unwrap().clone());
+    let mut last = timeline.read_with(cxv, |t, _| t.renders());
+    loop {
+        settle(cxv);
+        let now = timeline.read_with(cxv, |t, _| t.renders());
+        if now == last {
+            break;
+        }
+        last = now;
+    }
     (
         Rig {
             env: e,
