@@ -1,6 +1,6 @@
 id = "github"
 name = "GitHub"
-version = "0.1.1"
+version = "0.0.9"
 api = "0.2"
 description = "Previews github.com links over the GitHub API, with GitHub device-flow sign-in. Can comment on and review pull requests, and create an issue from a message, when you ask."
 license = "Apache-2.0 OR MIT"

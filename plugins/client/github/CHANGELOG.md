@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.0.9](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.1.1...client-plugin-github-v0.0.9) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugins:** plugin API 0.2 with header actions, file trees, split diffs and plugin windows ([#503](https://github.com/oscarbc96/parla/issues/503))
+
+### Features
+
+* **github:** redesigned pull request panel and pull request window ([#529](https://github.com/oscarbc96/parla/issues/529)) ([1e1031d](https://github.com/oscarbc96/parla/commit/1e1031d5210a5dca5bebb244603bf47af3db8e5c))
+* **plugins:** plugin API 0.2 with header actions, file trees, split diffs and plugin windows ([#503](https://github.com/oscarbc96/parla/issues/503)) ([71b14de](https://github.com/oscarbc96/parla/commit/71b14de3193c5375bdc233a1c20886098dea25ef))
+* **plugins:** show what a plugin is doing and open GitHub pull requests faster ([#497](https://github.com/oscarbc96/parla/issues/497)) ([82af820](https://github.com/oscarbc96/parla/commit/82af8205b903bee259963d811eb3140af6601016))
+
+
+### Chores
+
+* **release:** keep desktop on 0.0.x ([4df2824](https://github.com/oscarbc96/parla/commit/4df282433ba8d6facdf9d9ec348704ebcd860198))
+
 ## [0.1.1](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.1.0...client-plugin-github-v0.1.1) (2026-12-10)
 
 
