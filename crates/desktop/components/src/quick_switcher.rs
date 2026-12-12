@@ -5,14 +5,16 @@ use std::ops::Range;
 
 use crate::truncate::Ellipsize as _;
 use domain::{ConversationId, FileId, FileKind, FileRef, ImageRef, Member, MessageId, UserId};
-use gpui::{AnyElement, App, SharedString, Window, actions, div, prelude::*};
+use gpui::{
+    AnyElement, App, HighlightStyle, SharedString, StyledText, Window, actions, div, prelude::*,
+};
 use i18n::Localizer;
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 use themes::metrics::{
     FONT_SIZE_2XS, FONT_SIZE_MD, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
-    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_MD, LAYOUT_AVATAR_XS, RADIUS_XS, SPACE_3, SPACE_4, SPACE_5,
-    SPACE_7, SPACE_9,
+    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_MD, LAYOUT_AVATAR_XS, SPACE_3, SPACE_4, SPACE_5, SPACE_7,
+    SPACE_9,
 };
 
 use crate::emoji_picker::fuzzy_score;
@@ -320,6 +322,21 @@ fn meta(it: &SwitchItem, not_joined: &str, cx: &App) -> SharedString {
     parts.join(" \u{b7} ").into()
 }
 
+/// The style of each matched range of a switcher label: bold, in the signal
+/// text colour on the soft signal ground.
+pub fn label_highlights(
+    highlights: &[Range<usize>],
+    tokens: &themes::ParlaTokens,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let style = HighlightStyle {
+        font_weight: Some(FONT_WEIGHT_BOLD),
+        color: Some(tokens.signal_text),
+        background_color: Some(tokens.signal_soft),
+        ..Default::default()
+    };
+    highlights.iter().map(|r| (r.clone(), style)).collect()
+}
+
 /// Byte ranges of `label` whose characters match `query`, in order. Empty when
 /// nothing matches (the row would not be listed). Compares like
 /// [`crate::emoji_picker::fuzzy_score`], which ranked the row: the trimmed
@@ -504,33 +521,20 @@ impl SwitchDelegate {
         }
     }
 
-    /// The label with the query's matches marked (bold on the soft signal ground).
+    /// The label with the query's matches marked (bold on the soft signal
+    /// ground). One text run with styled ranges, so a long label ends in an
+    /// ellipsis like a plain one.
     fn label(&self, it: &SwitchItem, tokens: &themes::ParlaTokens) -> AnyElement {
         if it.highlights.is_empty() {
             return div().ellipsize().child(it.label.clone()).into_any_element();
         }
-        // Highlighted runs are separate children: the row clips at its edge.
-        let mut row = div().flex().items_center().min_w_0().overflow_hidden();
-        let label: &str = it.label.as_ref();
-        let mut at = 0usize;
-        for range in &it.highlights {
-            if range.start > at {
-                row = row.child(SharedString::from(label[at..range.start].to_string()));
-            }
-            row = row.child(
-                div()
-                    .font_weight(FONT_WEIGHT_BOLD)
-                    .text_color(tokens.signal_text)
-                    .bg(tokens.signal_soft)
-                    .rounded(RADIUS_XS)
-                    .child(SharedString::from(label[range.clone()].to_string())),
-            );
-            at = range.end;
-        }
-        if at < label.len() {
-            row = row.child(SharedString::from(label[at..].to_string()));
-        }
-        row.into_any_element()
+        div()
+            .ellipsize()
+            .child(
+                StyledText::new(it.label.clone())
+                    .with_highlights(label_highlights(&it.highlights, tokens)),
+            )
+            .into_any_element()
     }
 
     /// Channels the provider found for the query (not in `items`); replaces
