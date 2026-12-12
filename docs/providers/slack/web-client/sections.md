@@ -1,6 +1,6 @@
 # Sidebar sections (`users.channelSections.*`)
 
-Captured live on 2026-12-11 (redacted, `recon:check` clean) except the list
+Captured live on 2026-12-11, move-to-last on 2026-12-12 (redacted, `recon:check` clean) except the list
 call, which is hand-built. Fixtures:
 `crates/providers/slack/api/tests/fixtures/sections/` (HTTP) and
 `crates/providers/slack/realtime/tests/fixtures/sections/` (frames).
@@ -18,7 +18,8 @@ The neutral `before` is "the next custom section", so Parla maps:
   the custom ones) sends the section that follows the last custom one in the
   list (its own current next when it already is the last), or, with no custom
   section yet, the direct messages section. When no such section exists the
-  field is left out (UNVERIFIED: that last-in-list case was not captured).
+  field is left out (never seen: a hidden system section always follows Direct
+  messages, see below).
 - frames: the provider keeps the order of the last list read (one entry per
   section, with its emoji; a section's `next` is the entry after it; replaced
   on each read), moves the upserted section above its `next` there, and
@@ -30,8 +31,13 @@ The neutral `before` is "the next custom section", so Parla maps:
 - writes read the list only when the cache is empty, stale or lacks the
   section; a rename on a warm cache is one `set`. Naming a custom section
   (`before = Some`) needs no list.
-- UNVERIFIED: when the last custom section is also last in the whole list, the
-  `next_channel_section_id` field is omitted (not captured).
+- Verified 2026-12-12 (fixtures `0007`, `ws-0007`): a custom section dragged to
+  the bottom of the visible sidebar, below Direct messages, still sent a
+  non-empty `next_channel_section_id`, and the frame carried a non-empty next.
+  A hidden system section always follows Direct messages, so "last" always has
+  a next and the "field omitted when last" case did not happen. Parla's
+  move-to-last sends the trailing system section id from the cached list,
+  which matches the capture.
 
 ## Methods
 
@@ -45,7 +51,7 @@ resent after a timeout or 5xx.
 |---|---|---|---|
 | `users.channelSections.create` | `name`, `emoji` (empty), `next_channel_section_id`; answers `{ok, channel_section_id}` | `channel-section-modal-submit` | `create_channel_section` (0001) |
 | `users.channelSections.set` (rename) | `channel_section_id`, `name`, `emoji`, `next_channel_section_id`: the whole section | `channel-section-modal-submit` | `rename_channel_section`; keeps the emoji and next read from the list (0003) |
-| `users.channelSections.set` (reorder) | `channel_section_id`, `next_channel_section_id` only | `channel-sidebar-section-drop` | `move_channel_section` (0004) |
+| `users.channelSections.set` (reorder) | `channel_section_id`, `next_channel_section_id` only | `channel-sidebar-section-drop` | `move_channel_section` (0004; to last 0007) |
 | `users.channelSections.delete` | `channel_section_id` | `section-heading-delete` | `delete_channel_section` (0006) |
 | `users.channelSections.channels.bulkUpdate` | `insert` and `remove`, both always sent, JSON strings `[{"channel_ids":[..],"channel_section_id":".."}]` (`[]` when empty) | `add-conversations-to-newly-created-channel-section` (insert), `channel-sidebar-channel-drop` (remove) | `update_section_channels`: `add-conversations-to-newly-created-channel-section` for the first fill of a section this client just created (the provider remembers the id until then), `channel-sidebar-channel-drop` otherwise (0002, 0005) |
 | `users.channelSections.list` | UNVERIFIED, hand-built: only the tail | none seen | `channel_sections` |
@@ -80,5 +86,5 @@ calls in conversations.md).
 | `channel_sections_channels_removed` | `channel_section_id`, `channel_ids` | `ConversationsRemoved` |
 
 Fixtures: `ws-0001` and `ws-0003` upserts (create, rename, next is a system
-section), `ws-0004` (reorder), `ws-0002`, `ws-0005`, `ws-0006`.
+section), `ws-0004` (reorder), `ws-0007` (move to last, next is the hidden section after Direct messages), `ws-0002`, `ws-0005`, `ws-0006`.
 Own writes echo back as frames.

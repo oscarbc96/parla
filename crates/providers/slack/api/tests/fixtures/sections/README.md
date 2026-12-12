@@ -1,6 +1,7 @@
 # Sections fixtures
 
-- `0001` to `0006`: redacted web-client captures (2026-12-11), see
+- `0001` to `0007`: redacted web-client captures (2026-12-11; `0007`, a move to
+  last, 2026-12-12; synthetic ids are per capture), see
   `docs/providers/slack/web-client/sections.md`.
 - `hand-built-list.json`: HAND-BUILT, shapes only, UNVERIFIED. The
   `users.channelSections.list` call was not captured (a direct call answered

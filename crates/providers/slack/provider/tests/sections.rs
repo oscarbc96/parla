@@ -178,6 +178,85 @@ async fn moving_to_last_goes_above_the_section_after_the_last_custom_one() {
     p.move_section(&sid("L0000002"), None).await.unwrap();
 }
 
+/// A list shaped like the 2026-12-12 capture: a custom section below Direct
+/// messages, and a hidden system section after it, so "last" is never empty.
+fn capture_shaped_list() -> String {
+    let section = |id: &str, kind: &str, name: &str, next: &str| {
+        format!(
+            r#"{{"channel_section_id":"{id}","channel_section_type":"{kind}","name":"{name}","emoji":"","next_channel_section_id":"{next}","channel_ids_page":{{"channel_ids":[],"count":0}}}}"#
+        )
+    };
+    format!(
+        r#"{{"ok":true,"channel_sections":[{},{},{},{}]}}"#,
+        section("L0000001", "standard", "Name 3", "L0000003"),
+        section("L0000003", "direct_messages", "", "L0000002"),
+        section("L0000002", "standard", "Name 2", "L0000004"),
+        section("L0000004", "recent_apps", "", ""),
+    )
+}
+
+fn captured_next() -> String {
+    let t = api_fixture("0007-users.channelSections.set.json");
+    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+    v["request"]["body"]["form"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p[0] == "next_channel_section_id")
+        .map(|p| p[1].as_str().unwrap().to_string())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn moving_to_last_names_the_hidden_section_that_follows_the_dms_like_the_capture() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.list"))
+        .respond_with(json(capture_shaped_list()))
+        .mount(&server)
+        .await;
+    let next = captured_next();
+    assert_eq!(next, "L0000004");
+    write_mock(
+        &server,
+        "users.channelSections.set",
+        vec![
+            Field("channel_section_id", "L0000001"),
+            // Not a literal here: it is what the web client sent.
+            Field("next_channel_section_id", Box::leak(next.into_boxed_str())),
+        ],
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    p.move_section(&sid("L0000001"), None).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_capture_frame_with_a_hidden_next_is_announced_last() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.list"))
+        .respond_with(json(capture_shaped_list()))
+        .mount(&server)
+        .await;
+    let (p, _ws, gate) = provider(
+        &server,
+        vec![frame("ws-0007-channel_section_upserted.json")],
+    )
+    .await;
+    let mut ev = p.events();
+    p.sidebar_sections().await.unwrap();
+    gate.notify_one();
+    assert_eq!(
+        next_section(&mut ev).await,
+        SectionChange::Upserted {
+            id: sid("L0000001"),
+            name: "Name 3".into(),
+            before: None,
+        }
+    );
+}
+
 #[tokio::test]
 async fn moving_above_a_custom_section_names_it() {
     let server = MockServer::start().await;

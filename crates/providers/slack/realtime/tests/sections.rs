@@ -70,3 +70,13 @@ fn an_empty_next_means_last() {
     .unwrap();
     assert!(matches!(e, SlackEvent::SectionUpserted { next: None, .. }));
 }
+
+#[test]
+fn a_move_to_the_end_still_names_the_hidden_section_below() {
+    // 2026-12-12 capture: dragged below Direct messages, next is not empty.
+    assert!(matches!(
+        frame("ws-0007-channel_section_upserted.json"),
+        SlackEvent::SectionUpserted { id, next: Some(n), .. }
+            if id == "L0000001" && n == "L0000004"
+    ));
+}

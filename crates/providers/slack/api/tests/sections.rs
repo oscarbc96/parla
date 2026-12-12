@@ -141,6 +141,27 @@ async fn move_sends_only_id_and_next() {
 }
 
 #[tokio::test]
+async fn moving_to_the_end_still_names_the_hidden_section_below_the_dms() {
+    // 2026-12-12 capture: a section dragged below Direct messages still sent a
+    // non-empty next (a hidden system section always follows).
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.channelSections.set",
+        "0007-users.channelSections.set.json",
+        &[],
+        answer("0007-users.channelSections.set.json"),
+    )
+    .await;
+    let next = sent_form("0007-users.channelSections.set.json")["next_channel_section_id"].clone();
+    assert!(!next.is_empty());
+    client(&server)
+        .move_channel_section("L0000001", Some(&next))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn delete_sends_the_id() {
     let server = MockServer::start().await;
     mount(
