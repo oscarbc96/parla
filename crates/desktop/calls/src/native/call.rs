@@ -22,6 +22,7 @@
 //! one subscribe at a time. The camera sender, the video receiver and a screen
 //! share's own call are the only extra threads.
 
+use super::events::{self, EventSender};
 use super::pipeline::{
     EncodedFrame, EventOut, MediaPipeline, PacketOut, PendingPipeline, PipelineEvent, RtpPacket,
     SinkFactory, SourceFactory,
@@ -33,7 +34,6 @@ use crate::video::{
 };
 use chime_signal::{Config, Event as SignalEvent, Input, Machine, Output};
 use domain::NativeCallJoin;
-use futures::channel::mpsc as events_mpsc;
 use futures::{SinkExt, StreamExt};
 use std::future::Future;
 use std::net::SocketAddr;
@@ -54,9 +54,6 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest, http::HeaderValue};
 use zeroize::Zeroize;
 
-/// Events queued for the consumer; beyond this new ones are dropped, except
-/// the final one, which waits briefly.
-const EVENT_QUEUE: usize = 64;
 /// Encoded frames queued from the media thread to the engine.
 const FRAME_QUEUE: usize = 32;
 /// The signalling websocket must be up this soon.
@@ -82,8 +79,6 @@ const LEAVE_WAIT: Duration = Duration::from_secs(1);
 const CLOSE_WAIT: Duration = Duration::from_millis(300);
 /// How long the handle waits for the engine thread after a leave request.
 const JOIN_WITHIN: Duration = Duration::from_secs(2);
-/// How long the final event may wait for room in a full queue.
-const FINAL_EVENT_WAIT: Duration = Duration::from_millis(500);
 /// A received sequence number this far from the last one is not the same
 /// stream (a new SSRC starts anywhere); jitter and reordering stay well below.
 const SEQ_JUMP: u16 = 3_000;
@@ -176,9 +171,7 @@ pub enum CallEvent {
     Left,
 }
 
-/// Receives [`CallEvent`]s; the last one is `Failed` or `Left`, then the
-/// stream ends.
-pub type CallEvents = events_mpsc::Receiver<CallEvent>;
+pub use super::events::CallEvents;
 
 /// A device reopen the owner asked for: the new microphone, speaker or both.
 type Reopen = (Option<SourceFactory>, Option<SinkFactory>);
@@ -368,7 +361,7 @@ pub struct NativeCall {
     frames: Arc<VideoFrames>,
     /// The call can send and receive video (codecs were given).
     video: bool,
-    events: events_mpsc::Sender<CallEvent>,
+    events: EventSender,
     done: std::sync::mpsc::Receiver<()>,
     thread: Option<JoinHandle<()>>,
 }
@@ -387,7 +380,7 @@ impl NativeCall {
         role: Role,
         initial_camera: Option<VideoInput>,
     ) -> (Self, CallEvents) {
-        let (mut events_tx, events_rx) = events_mpsc::channel(EVENT_QUEUE);
+        let (events_tx, events_rx) = events::channel();
         let (done_tx, done) = std::sync::mpsc::sync_channel(1);
         let shared = Arc::new(Shared::default());
         let frames = Arc::new(VideoFrames::default());
@@ -421,7 +414,7 @@ impl NativeCall {
                 {
                     Ok(rt) => rt.block_on(engine.run()),
                     Err(e) => {
-                        let _ = engine.events.clone().try_send(CallEvent::Failed {
+                        engine.events.send(CallEvent::Failed {
                             before_media: true,
                             reason: format!("runtime: {e}"),
                         });
@@ -432,7 +425,7 @@ impl NativeCall {
         let thread = match spawned {
             Ok(t) => Some(t),
             Err(e) => {
-                let _ = events_tx.try_send(CallEvent::Failed {
+                events_tx.send(CallEvent::Failed {
                     before_media: true,
                     reason: format!("call thread: {e}"),
                 });
@@ -468,7 +461,7 @@ impl NativeCall {
     /// request for the same kind replaces one not yet run.
     pub fn set_video(&self, kind: VideoKind, input: Option<VideoInput>) {
         if !self.video {
-            let _ = self.events.clone().try_send(CallEvent::LocalVideo {
+            self.events.send(CallEvent::LocalVideo {
                 kind,
                 state: LocalVideoState::Failed("video is not available".into()),
             });
@@ -563,7 +556,7 @@ struct Engine {
     devices: Option<Devices>,
     shared: Arc<Shared>,
     frames: Arc<VideoFrames>,
-    events: events_mpsc::Sender<CallEvent>,
+    events: EventSender,
     /// Media came up (the failure is then not "before media").
     live: bool,
     /// Status of the last error frame the server sent, for the failure text.
@@ -578,9 +571,9 @@ struct Engine {
 
 impl Engine {
     fn emit(&mut self, event: CallEvent) {
-        // A consumer that is behind loses state updates; the next one
-        // carries the whole state anyway.
-        let _ = self.events.try_send(event);
+        // A consumer that is behind gets the latest state per kind; one-shot
+        // events are never dropped (see `events`).
+        self.events.send(event);
     }
 
     async fn run(mut self) {
@@ -599,7 +592,7 @@ impl Engine {
                 },
             },
         };
-        let _ = tokio::time::timeout(FINAL_EVENT_WAIT, self.events.send(last)).await;
+        self.events.send(last);
     }
 
     /// Runs a pending device reopen: on the running pipeline, or on the
@@ -879,9 +872,9 @@ impl Engine {
                                         let packet_out: PacketOut = Box::new(move |f| {
                                             let _ = packets.try_send(f);
                                         });
-                                        let mut events = self.events.clone();
+                                        let events = self.events.clone();
                                         let event_out: EventOut = Box::new(move |e| {
-                                            let _ = events.try_send(match e {
+                                            events.send(match e {
                                                 PipelineEvent::CaptureUnavailable(m) => {
                                                     CallEvent::CaptureUnavailable(m)
                                                 }

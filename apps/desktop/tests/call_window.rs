@@ -12,7 +12,6 @@ use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, Participant, RemoteVideo};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{Capabilities, ChatProvider, LiveCall, LiveCallId, NativeCallJoin};
-use futures::channel::mpsc;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::call_manager::{
     CallDevices, CallManager, CallManagerHandle, NativeEngine, NativeHandle,
@@ -35,7 +34,7 @@ fn native_caps() -> Capabilities {
 
 #[derive(Default)]
 struct EngineState {
-    tx: Mutex<Option<mpsc::Sender<CallEvent>>>,
+    tx: Mutex<Option<calls::native::EventSender>>,
     frames: Mutex<Option<Arc<VideoFrames>>>,
     joins: AtomicUsize,
     /// Each camera or screen start (true) or stop asked of the engine.
@@ -71,7 +70,7 @@ impl NativeHandle for FakeHandle {
 impl NativeEngine for FakeEngine {
     fn join(&self, _: NativeCallJoin, _: &CallDevices) -> (Box<dyn NativeHandle>, CallEvents) {
         self.0.joins.fetch_add(1, Ordering::SeqCst);
-        let (tx, rx) = mpsc::channel(16);
+        let (tx, rx) = calls::native::call_events();
         *self.0.tx.lock().unwrap() = Some(tx);
         *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
         (Box::new(FakeHandle(self.0.clone())), rx)
@@ -104,14 +103,7 @@ impl NativeEngine for FakeEngine {
 
 impl FakeEngine {
     fn say(&self, e: CallEvent) {
-        self.0
-            .tx
-            .lock()
-            .unwrap()
-            .as_mut()
-            .unwrap()
-            .try_send(e)
-            .unwrap();
+        self.0.tx.lock().unwrap().as_ref().unwrap().send(e);
     }
 
     fn frames(&self) -> Arc<VideoFrames> {

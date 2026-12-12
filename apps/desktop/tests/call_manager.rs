@@ -14,7 +14,6 @@ use domain::{
     CallSurface, Capabilities, ChatProvider, ConversationKind, LiveCall, LiveCallId, ProviderEvent,
     SecretText,
 };
-use futures::channel::mpsc;
 use gpui::{AppContext as _, Entity, SharedString, TestAppContext};
 use parla::call_manager::{CallManager, CallManagerHandle};
 use parla::notifications::{GpuiNotifier, Notifications};
@@ -361,7 +360,7 @@ use parla::call_manager::{CallDevices, NativeEngine, NativeHandle};
 
 #[derive(Default)]
 struct EngineState {
-    tx: Mutex<Option<mpsc::Sender<CallEvent>>>,
+    tx: Mutex<Option<calls::native::EventSender>>,
     mutes: Mutex<Vec<bool>>,
     joins: AtomicUsize,
     leaves: AtomicUsize,
@@ -432,7 +431,7 @@ impl NativeEngine for FakeEngine {
     ) -> (Box<dyn NativeHandle>, CallEvents) {
         self.0.joins.fetch_add(1, Ordering::SeqCst);
         self.0.joined_with.lock().unwrap().push(devices.clone());
-        let (tx, rx) = mpsc::channel(16);
+        let (tx, rx) = calls::native::call_events();
         *self.0.tx.lock().unwrap() = Some(tx);
         *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
         (Box::new(FakeHandle(self.0.clone())), rx)
@@ -477,14 +476,7 @@ impl FakeEngine {
     }
 
     fn say(&self, e: CallEvent) {
-        self.0
-            .tx
-            .lock()
-            .unwrap()
-            .as_mut()
-            .unwrap()
-            .try_send(e)
-            .unwrap();
+        self.0.tx.lock().unwrap().as_ref().unwrap().send(e);
     }
 }
 
