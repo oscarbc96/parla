@@ -110,6 +110,19 @@ impl Order {
         self.standard_after(at)
     }
 
+    /// Our own move: puts the known section above `next` (last for `None`),
+    /// as the echo frame will. A frame that follows finds it already there.
+    fn moved(&mut self, id: &str, next: Option<&str>) {
+        if let Some(e) = self.pos(id).map(|at| self.list[at].clone()) {
+            self.upsert(id, e.standard, &e.kind, &e.emoji, next);
+        }
+    }
+
+    /// Our own create: a custom section above `next` (last for `None`).
+    fn created(&mut self, id: &str, next: Option<&str>) {
+        self.upsert(id, true, "standard", "", next);
+    }
+
     pub(crate) fn remove(&mut self, id: &str) {
         self.list.retain(|e| e.id != id);
     }
@@ -210,6 +223,15 @@ impl SlackProvider {
         Ok(list)
     }
 
+    /// Applies our own successful write to the cached order, so the next write
+    /// builds on it before the echo frame arrives (the frame then finds the
+    /// same place and changes nothing). Nothing to do before the first read.
+    fn note(&self, f: impl FnOnce(&mut Order)) {
+        if let Some(o) = self.sh.section_order.lock().unwrap().as_mut() {
+            f(o);
+        }
+    }
+
     /// Runs `f` on the cached order, reading the list first only when the
     /// cache is empty, stale, or lacks the section `need`.
     async fn with_order<T>(
@@ -265,8 +287,7 @@ impl SlackProvider {
                 .create_channel_section(&name, next.as_deref())
                 .await
                 .or_fail(&self.sh)?;
-            // The core fills the new section next: tag that call as the web client does.
-            *self.sh.new_section.lock().unwrap() = Some(id.clone());
+            self.note(|o| o.created(&id, next.as_deref()));
             Ok(RemoteSectionId(id))
         })
     }
@@ -284,7 +305,10 @@ impl SlackProvider {
                 .client
                 .rename_channel_section(&id.0, &name, &emoji, next.as_deref())
                 .await
-                .or_fail(&self.sh)
+                .or_fail(&self.sh)?;
+            // The cache keeps no names and the rename sent the place it
+            // already holds, so there is nothing to change.
+            Ok(())
         })
     }
 
@@ -300,7 +324,9 @@ impl SlackProvider {
                 .client
                 .move_channel_section(&id.0, next.as_deref())
                 .await
-                .or_fail(&self.sh)
+                .or_fail(&self.sh)?;
+            self.note(|o| o.moved(&id.0, next.as_deref()));
+            Ok(())
         })
     }
 
@@ -326,7 +352,9 @@ impl SlackProvider {
                 .client
                 .delete_channel_section(&id.0)
                 .await
-                .or_fail(&self.sh)
+                .or_fail(&self.sh)?;
+            self.note(|o| o.remove(&id.0));
+            Ok(())
         })
     }
 
@@ -338,21 +366,12 @@ impl SlackProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (c, from, to) = (c.clone(), from.cloned(), to.cloned());
         Box::pin(async move {
-            let fills_new = {
-                let mut new = self.sh.new_section.lock().unwrap();
-                let hit = from.is_none() && to.as_ref().is_some_and(|t| Some(&t.0) == new.as_ref());
-                if hit {
-                    new.take();
-                }
-                hit
-            };
             self.sh
                 .client
                 .update_section_channels(
                     &[&c.0],
                     from.as_ref().map(|f| f.0.as_str()),
                     to.as_ref().map(|t| t.0.as_str()),
-                    fills_new,
                 )
                 .await
                 .or_fail(&self.sh)

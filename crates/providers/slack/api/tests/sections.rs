@@ -185,12 +185,15 @@ async fn adding_channels_sends_insert_and_an_empty_remove() {
         &server,
         "users.channelSections.channels.bulkUpdate",
         "0002-users.channelSections.channels.bulkUpdate.json",
-        &[],
+        // Parla always sends `channel-sidebar-channel-drop`; the capture's
+        // `add-conversations-to-newly-created-channel-section` is a telemetry
+        // tag it does not replay (docs/providers/slack/web-client/sections.md).
+        &["_x_reason"],
         answer("0002-users.channelSections.channels.bulkUpdate.json"),
     )
     .await;
     client(&server)
-        .update_section_channels(&["C0000001"], None, Some("L0000002"), true)
+        .update_section_channels(&["C0000001"], None, Some("L0000002"))
         .await
         .unwrap();
 }
@@ -207,7 +210,7 @@ async fn removing_channels_sends_remove_and_an_empty_insert() {
     )
     .await;
     client(&server)
-        .update_section_channels(&["C0000001"], Some("L0000002"), None, false)
+        .update_section_channels(&["C0000001"], Some("L0000002"), None)
         .await
         .unwrap();
 }
@@ -242,6 +245,19 @@ async fn the_list_comes_back_in_link_order_with_system_sections() {
     assert_eq!(list[5].next, None);
 }
 
+async fn list_with_page(page: &str) -> Result<Vec<slack_api::ChannelSection>, slack_api::ApiError> {
+    let server = MockServer::start().await;
+    let body = format!(
+        r#"{{"ok":true,"channel_sections":[{{"channel_section_id":"L1","channel_section_type":"standard","name":"A","emoji":"","next_channel_section_id":"","channel_ids_page":{page}}}]}}"#
+    );
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.list"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+        .mount(&server)
+        .await;
+    client(&server).channel_sections().await
+}
+
 #[tokio::test]
 async fn a_list_page_that_says_more_follows_fails_the_read() {
     // A cursor (or a count above what came) means channels are missing; the
@@ -250,16 +266,27 @@ async fn a_list_page_that_says_more_follows_fails_the_read() {
         r#"{"channel_ids":["C0000001"],"count":1,"cursor":"abc"}"#,
         r#"{"channel_ids":["C0000001"],"count":1,"next_cursor":"abc"}"#,
         r#"{"channel_ids":["C0000001"],"count":5}"#,
+        // Both names at once, one of them empty or null.
+        r#"{"channel_ids":["C0000001"],"cursor":"","next_cursor":"abc"}"#,
+        r#"{"channel_ids":["C0000001"],"cursor":"abc","next_cursor":null}"#,
+        r#"{"channel_ids":["C0000001"],"cursor":"abc","next_cursor":"def"}"#,
     ] {
-        let server = MockServer::start().await;
-        let body = format!(
-            r#"{{"ok":true,"channel_sections":[{{"channel_section_id":"L1","channel_section_type":"standard","name":"A","emoji":"","next_channel_section_id":"","channel_ids_page":{page}}}]}}"#
-        );
-        Mock::given(method("POST"))
-            .and(path("/api/users.channelSections.list"))
-            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
-            .mount(&server)
-            .await;
-        assert!(client(&server).channel_sections().await.is_err(), "{page}");
+        assert!(list_with_page(page).await.is_err(), "{page}");
+    }
+}
+
+#[tokio::test]
+async fn a_list_page_with_no_more_to_come_reads() {
+    // A null or empty cursor is "no more", not a parse failure.
+    for page in [
+        r#"{"channel_ids":["C0000001"],"count":1,"cursor":null}"#,
+        r#"{"channel_ids":["C0000001"],"cursor":""}"#,
+        r#"{"channel_ids":["C0000001"],"cursor":"","next_cursor":""}"#,
+        r#"{"channel_ids":["C0000001"],"cursor":null,"next_cursor":null,"count":1}"#,
+    ] {
+        let list = list_with_page(page)
+            .await
+            .unwrap_or_else(|e| panic!("{page}: {e}"));
+        assert_eq!(list[0].channel_ids, ["C0000001"], "{page}");
     }
 }

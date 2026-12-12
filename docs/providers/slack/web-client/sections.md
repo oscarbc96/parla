@@ -28,16 +28,23 @@ The neutral `before` is "the next custom section", so Parla maps:
   does not know leaves the section where it was (last when new) and marks the
   cache stale: no reorder is reported and the next write reads the list again.
   A list read that lands after a frame overwrites it (self-healing).
+- our own successful writes update the cache too, before their echo frame
+  arrives: a move or create puts the section at its place, a delete removes it
+  (a rename changes no place; the cache keeps no names). The echo then finds
+  the same place and changes nothing, so a rename right after a move does not
+  send the old `next` and undo the move.
 - writes read the list only when the cache is empty, stale or lacks the
   section; a rename on a warm cache is one `set`. Naming a custom section
   (`before = Some`) needs no list.
 - Verified 2026-12-12 (fixtures `0007`, `ws-0007`): a custom section dragged to
   the bottom of the visible sidebar, below Direct messages, still sent a
   non-empty `next_channel_section_id`, and the frame carried a non-empty next.
-  A hidden system section always follows Direct messages, so "last" always has
-  a next and the "field omitted when last" case did not happen. Parla's
-  move-to-last sends the trailing system section id from the cached list,
-  which matches the capture.
+  Whether a hidden system section always follows Direct messages is not
+  established, so "last" may have no next. Parla's move-to-last sends the
+  section after the last custom section from the cached list. That is the
+  trailing hidden system section only when the last custom section sits below
+  Direct messages (as in the capture); otherwise it is the section that
+  follows it (for example Direct messages or Slack Connect).
 
 ## Methods
 
@@ -53,8 +60,14 @@ resent after a timeout or 5xx.
 | `users.channelSections.set` (rename) | `channel_section_id`, `name`, `emoji`, `next_channel_section_id`: the whole section | `channel-section-modal-submit` | `rename_channel_section`; keeps the emoji and next read from the list (0003) |
 | `users.channelSections.set` (reorder) | `channel_section_id`, `next_channel_section_id` only | `channel-sidebar-section-drop` | `move_channel_section` (0004; to last 0007) |
 | `users.channelSections.delete` | `channel_section_id` | `section-heading-delete` | `delete_channel_section` (0006) |
-| `users.channelSections.channels.bulkUpdate` | `insert` and `remove`, both always sent, JSON strings `[{"channel_ids":[..],"channel_section_id":".."}]` (`[]` when empty) | `add-conversations-to-newly-created-channel-section` (insert), `channel-sidebar-channel-drop` (remove) | `update_section_channels`: `add-conversations-to-newly-created-channel-section` for the first fill of a section this client just created (the provider remembers the id until then), `channel-sidebar-channel-drop` otherwise (0002, 0005) |
+| `users.channelSections.channels.bulkUpdate` | `insert` and `remove`, both always sent, JSON strings `[{"channel_ids":[..],"channel_section_id":".."}]` (`[]` when empty) | `add-conversations-to-newly-created-channel-section` (insert), `channel-sidebar-channel-drop` (remove) | `update_section_channels`: always `channel-sidebar-channel-drop` (0002, 0005); see the deviation below |
 | `users.channelSections.list` | UNVERIFIED, hand-built: only the tail | none seen | `channel_sections` |
+
+Deliberate deviation: the web client tags the first fill of a section it just
+created with `add-conversations-to-newly-created-channel-section` (0002).
+Parla does not: `_x_reason` is a telemetry tag only, and tracking "the next
+fill" per create leaked onto unrelated drags and broke with two creates in
+flight. The replay test for 0002 skips `_x_reason` for that reason.
 
 ## `users.channelSections.list` (hand-built, unverified)
 
@@ -69,8 +82,10 @@ points at; unreachable ones follow in the given order) and drops nothing.
 Errors: an auth error from this call (it is unverified, so `invalid_auth`
 may only mean a wrong guess) fails the read without ending the session; the
 core merges nothing after a failed read. Paging: `channel_ids_page` may carry
-a continuation (`cursor` or `next_cursor`) or a `count` above the ids that
-came. The call that fetches the rest is unknown (a guess would be wrong), so
+a continuation (`cursor` and `next_cursor`, each independent, each possibly
+null or empty; a page is truncated when either is non-empty) or a `count`
+above the ids that came (checked only when `count` is present and larger than
+the ids; a missing or smaller count is ignored). The call that fetches the rest is unknown (a guess would be wrong), so
 such a section fails the whole read with `channel_ids_truncated` rather than
 return a truncated list that would drop conversations from the section.
 Replace the fixture with a capture when one exists (same precedent as the stars

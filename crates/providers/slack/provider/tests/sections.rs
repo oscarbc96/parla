@@ -503,7 +503,8 @@ async fn a_frame_with_an_unknown_next_makes_the_next_write_read_the_list() {
 }
 
 #[tokio::test]
-async fn filling_a_new_section_sends_the_creation_reason() {
+async fn a_fill_after_a_create_is_tagged_like_any_drop() {
+    // The creation tag was a guess at one call's state; it is not sent.
     let server = MockServer::start().await;
     list_mock(&server).await;
     Mock::given(method("POST"))
@@ -516,10 +517,7 @@ async fn filling_a_new_section_sends_the_creation_reason() {
     write_mock(
         &server,
         "users.channelSections.channels.bulkUpdate",
-        vec![Field(
-            "_x_reason",
-            "add-conversations-to-newly-created-channel-section",
-        )],
+        vec![Field("_x_reason", "channel-sidebar-channel-drop")],
     )
     .await;
     let (p, _ws, _gate) = provider(&server, vec![]).await;
@@ -527,4 +525,86 @@ async fn filling_a_new_section_sends_the_creation_reason() {
     p.move_section_conversation(&ConversationId("C0000001".into()), None, Some(&id))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_rename_right_after_a_move_sends_the_place_the_move_made() {
+    let server = MockServer::start().await;
+    list_mock(&server).await;
+    // Later goes above Work; no echo frame arrives before the rename.
+    write_mock(
+        &server,
+        "users.channelSections.set",
+        vec![
+            Field("channel_section_id", "L0000004"),
+            Field("_x_reason", "channel-sidebar-section-drop"),
+            Field("next_channel_section_id", "L0000002"),
+        ],
+    )
+    .await;
+    write_mock(
+        &server,
+        "users.channelSections.set",
+        vec![
+            Field("channel_section_id", "L0000004"),
+            Field("name", "Soon"),
+            Field("next_channel_section_id", "L0000002"),
+        ],
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    p.sidebar_sections().await.unwrap();
+    p.move_section(&sid("L0000004"), Some(&sid("L0000002")))
+        .await
+        .unwrap();
+    p.rename_section(&sid("L0000004"), "Soon").await.unwrap();
+    assert_eq!(count(&server, "users.channelSections.list").await, 1);
+}
+
+#[tokio::test]
+async fn a_create_then_a_delete_keep_the_cached_places_right() {
+    let server = MockServer::start().await;
+    list_mock(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.create"))
+        .respond_with(json(
+            r#"{"ok":true,"channel_section_id":"L0000009"}"#.into(),
+        ))
+        .mount(&server)
+        .await;
+    write_mock(
+        &server,
+        "users.channelSections.delete",
+        vec![Field("channel_section_id", "L0000004")],
+    )
+    .await;
+    // New is created last (above L5), so Later's next is the new section; once
+    // Later is deleted, last means above the section after New (the connect one).
+    write_mock(
+        &server,
+        "users.channelSections.set",
+        vec![
+            Field("channel_section_id", "L0000004"),
+            Field("name", "Soon"),
+            Field("next_channel_section_id", "L0000009"),
+        ],
+    )
+    .await;
+    write_mock(
+        &server,
+        "users.channelSections.set",
+        vec![
+            Field("channel_section_id", "L0000002"),
+            Field("_x_reason", "channel-sidebar-section-drop"),
+            Field("next_channel_section_id", "L0000005"),
+        ],
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    p.sidebar_sections().await.unwrap();
+    p.create_section("New", None).await.unwrap();
+    p.rename_section(&sid("L0000004"), "Soon").await.unwrap();
+    p.delete_section(&sid("L0000004")).await.unwrap();
+    p.move_section(&sid("L0000002"), None).await.unwrap();
+    assert_eq!(count(&server, "users.channelSections.list").await, 1);
 }
