@@ -219,6 +219,81 @@ export async function latestBetaRelease(
   }
 }
 
+/** A non-desktop component that ships betas: `server`, `web` or a client plugin's id. */
+export type BetaComponent = string;
+
+/** Server and web first, then the client plugins by id. */
+function compareComponents(a: string, b: string): number {
+  const rank = (c: string) => (c === "server" ? 0 : c === "web" ? 1 : 2);
+  return rank(a) - rank(b) || a.localeCompare(b);
+}
+
+/** The newest beta of one component: a GitHub prerelease `<tag-prefix>-vX.Y.Z-beta.N`. */
+export interface ComponentBeta {
+  component: BetaComponent;
+  /** `v1.2.3-beta.4`. */
+  version: string;
+  /** The prerelease page on GitHub. */
+  url: string;
+  date: string;
+}
+
+const componentTag =
+  /^(server|web|client-plugin-([a-z0-9]+(?:-[a-z0-9]+)*))-v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/;
+
+/**
+ * The newest beta of the server, the web app and each client plugin, by version
+ * number, the server and web first, then the plugins by id. Components without a beta are left out.
+ * Drafts, stable releases and the desktop app (see `latestBetaRelease`) are
+ * ignored. Empty for a missing or unreadable file.
+ */
+export async function latestComponentBetas(
+  path?: string,
+): Promise<ComponentBeta[]> {
+  const file =
+    path ??
+    process.env.PARLA_RELEASES_FILE ??
+    join(process.cwd(), ".releases.json");
+  try {
+    const raw = JSON.parse(await readFile(file, "utf8")) as unknown;
+    if (!Array.isArray(raw)) return [];
+    const best = new Map<
+      BetaComponent,
+      { key: number[]; entry: HistoryPayload }
+    >();
+    for (const entry of raw.flat() as HistoryPayload[]) {
+      if (!entry || entry.draft || !entry.prerelease) continue;
+      const match = componentTag.exec(entry.tag_name ?? "");
+      if (!match) continue;
+      const component = (match[2] ?? match[1]) as BetaComponent;
+      const key = match.slice(3).map(Number);
+      const current = best.get(component);
+      if (!current || compareKeys(key, current.key) > 0) {
+        best.set(component, { key, entry });
+      }
+    }
+    return [...best.keys()].sort(compareComponents).flatMap((component) => {
+      const found = best.get(component);
+      if (!found) return [];
+      const tag = found.entry.tag_name as string;
+      return [
+        {
+          component,
+          version: tag.replace(/^.*?-(v\d)/, "$1"),
+          url:
+            found.entry.html_url ??
+            `https://github.com/oscarbc96/parla/releases/tag/${tag}`,
+          date: found.entry.published_at ?? found.entry.created_at ?? "",
+        },
+      ];
+    });
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code !== "ENOENT") warn("could not read the beta release data", error);
+    return [];
+  }
+}
+
 function compareKeys(a: number[], b: number[]): number {
   for (let i = 0; i < a.length; i++) {
     if (a[i] !== b[i]) return a[i] - b[i];

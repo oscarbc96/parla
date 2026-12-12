@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DESKTOP_IGNORE } from "./release-beta";
 
 const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -172,22 +173,58 @@ describe("beta channel", () => {
   const ignored: string[] = beta.on.push["paths-ignore"];
   const MOBILE = ["apps/ios", "apps/android", "crates/mobile", "mise-tasks/mobile"];
 
-  test("beta.yml ignores every desktop exclude-path that no beta build uses, and none that the mobile betas build from", () => {
-    for (const p of config.packages["."]["exclude-paths"] as string[]) {
-      const covered = ignored.some((g) => g === `${p}/**` || (g.endsWith("/**") && p.startsWith(g.slice(0, -2))));
-      if (MOBILE.includes(p)) expect(covered, p).toBe(false);
-      else expect(covered, p).toBe(true);
-    }
+  test("beta.yml's coarse paths-ignore holds only what no component builds from; the fine rules are in the script", () => {
+    expect([...ignored].sort()).toEqual([".github/**", "**/*.md", "LICENSE*", "docs/**", "site/**"].sort());
     for (const g of ignored) for (const m of MOBILE) expect(g.startsWith(m), g).toBe(false);
   });
 
-  test("beta.yml runs on main only, one non-cancelling group, skips the release PR merge, in the app token environment", () => {
+  test("the desktop ignore constant covers every exclude-path that no beta builds from, and none that the mobile betas build from", () => {
+    for (const p of config.packages["."]["exclude-paths"] as string[]) {
+      const covered = DESKTOP_IGNORE.includes(`${p}/**`);
+      if (MOBILE.includes(p)) expect(covered, p).toBe(false);
+      else expect(covered, p).toBe(true);
+    }
+    for (const g of DESKTOP_IGNORE) for (const m of MOBILE) expect(g.startsWith(m), g).toBe(false);
+  });
+
+  test("beta.yml runs on main only: detect reads, tag runs per changed component in its own non-cancelling group, in the app token environment", () => {
     expect(beta.on.push.branches).toEqual(["main"]);
     expect(beta.on.push.tags).toBeUndefined();
-    expect(beta.concurrency).toEqual({ group: "beta", "cancel-in-progress": false });
-    expect(beta.jobs.tag.if).toContain("github.repository == 'oscarbc96/parla'");
-    expect(beta.jobs.tag.if).toContain("!startsWith(github.event.head_commit.message, 'chore(main): release ')");
-    expect(beta.jobs.tag.environment).toBe("ci-app");
+    expect(beta.concurrency).toBeUndefined();
+    expect(Object.keys(beta.jobs)).toEqual(["detect", "tag", "mobile"]);
+    const { detect, tag } = beta.jobs;
+    expect(detect.if).toContain("github.repository == 'oscarbc96/parla'");
+    expect(detect.if).toContain("!startsWith(github.event.head_commit.message, 'chore(main): release ')");
+    expect(detect.environment).toBeUndefined();
+    expect(detect.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(detect)).not.toContain("secrets.");
+    expect(detect.outputs.components).toBe("${{ steps.changed.outputs.components }}");
+    // Event values reach the script through env, never inline.
+    const changed = detect.steps.find((st: any) => st.id === "changed");
+    expect(changed.env.BEFORE).toBe("${{ github.event.before }}");
+    expect(changed.run).not.toContain("github.event");
+    expect(changed.run).toContain("release:beta-changed");
+    expect(tag.needs).toBe("detect");
+    expect(tag.if).toBe("needs.detect.outputs.components != '[]'");
+    expect(tag.strategy["fail-fast"]).toBe(false);
+    expect(tag.strategy.matrix.component).toBe("${{ fromJSON(needs.detect.outputs.components) }}");
+    expect(tag.concurrency).toEqual({ group: "beta-${{ matrix.component }}", "cancel-in-progress": false });
+    expect(tag.environment).toBe("ci-app");
+    expect(tag.permissions).toEqual({ contents: "read" });
+    // The task's re-check uses the same base as detect, from env.
+    expect(tag.env.BEFORE).toBe("${{ github.event.before }}");
+    expect(read("mise-tasks/release/beta")).toContain('--before "${BEFORE:-}"');
+  });
+
+  test("the tag job ends with a notice, not a failure, when the app key is missing, and runs nothing else then", () => {
+    const steps = beta.jobs.tag.steps;
+    expect(steps[0].id).toBe("secrets");
+    expect(steps[0].run).toContain("::notice::");
+    expect(steps[0].run).not.toContain("exit 1");
+    for (const st of steps.slice(1)) expect(st.if, st.name).toBe("steps.secrets.outputs.ready == 'true'");
+    const run = steps.find((st: any) => st.id === "beta");
+    expect(run.env.GH_TOKEN).toBe("${{ steps.app.outputs.token }}");
+    expect(run.run).toBe('mise run release:beta -- "$COMPONENT"');
   });
 
   test("beta tags never reach release-please: it reads the manifest and the beta task never touches main or the manifest", () => {
@@ -201,7 +238,11 @@ describe("beta channel", () => {
   });
 
   test("the mobile betas run after the tag job through mobile-beta.yml, with read permission only, in their own environments", () => {
-    expect(beta.jobs.mobile.needs).toBe("tag");
+    expect(beta.jobs.mobile.needs).toEqual(["detect", "tag"]);
+    // Only after a successful desktop-changing run, under an explicit !cancelled().
+    expect(beta.jobs.mobile.if).toContain("!cancelled()");
+    expect(beta.jobs.mobile.if).toContain("needs.tag.result == 'success'");
+    expect(beta.jobs.mobile.if).toContain("contains(fromJSON(needs.detect.outputs.components), 'desktop')");
     expect(beta.jobs.mobile.uses).toBe("./.github/workflows/mobile-beta.yml");
     expect(beta.jobs.mobile.permissions).toEqual({ contents: "read" });
     const mobile = Bun.YAML.parse(read(".github/workflows/mobile-beta.yml")) as any;
@@ -232,8 +273,10 @@ describe("beta channel", () => {
   });
 
   test("the tag job installs no tools on mise run and the token may read pull requests", () => {
-    expect(beta.jobs.tag.env.MISE_TASK_RUN_AUTO_INSTALL).toBe("false");
-    expect(beta.jobs.tag.env.MISE_AUTO_INSTALL).toBe("false");
+    for (const j of [beta.jobs.detect, beta.jobs.tag]) {
+      expect(j.env.MISE_TASK_RUN_AUTO_INSTALL).toBe("false");
+      expect(j.env.MISE_AUTO_INSTALL).toBe("false");
+    }
     const mint = beta.jobs.tag.steps.find((st: any) => (st.uses ?? "").startsWith("actions/create-github-app-token@"));
     expect(mint.with["permission-pull-requests"]).toBe("read");
   });
@@ -242,7 +285,53 @@ describe("beta channel", () => {
     const task = read("mise-tasks/release/beta");
     expect(task.indexOf("gh release create")).toBeLessThan(task.indexOf("refs/tags/$tag"));
     expect(task).toContain('--current "$tag"');
-    expect(task).toContain("matching-refs/heads/beta/");
+    // Only this component's tags, releases' runs and temporary branches are listed.
+    expect(task).toContain('matching-refs/heads/beta/$component-v');
+    expect(task).toContain('matching-refs/tags/$component-v');
+    expect(task).not.toContain("matching-refs/heads/beta/\"");
+    expect(task).toContain('--component "$component"');
+    expect(task).toContain('--title "$component: v$version"');
+    // It re-checks what changed before cutting anything.
+    expect(task.indexOf("release:beta-changed")).toBeLessThan(task.indexOf("release:beta-plan"));
+    // Each component's builds come from its own stable workflow.
+    for (const [c, w] of [["desktop", "release-build.yml"], ["server", "release-server.yml"], ["web", "release-web.yml"], ["client-plugin-*", "release-client-plugin.yml"]]) {
+      expect(task).toMatch(new RegExp(`${c.replace("*", "\\*")}\\) workflow=${w.replace(".", "\\.")} ;;`));
+    }
+  });
+
+  test("every stable workflow publishes a beta tag as a prerelease and never as latest; beta groups never cancel", () => {
+    const wf = (f: string) => read(`.github/workflows/${f}`);
+    for (const f of ["release-server.yml", "release-web.yml", "release-client-plugin.yml"]) {
+      const t = wf(f);
+      const w = Bun.YAML.parse(t) as any;
+      expect(t, f).toContain("--prerelease");
+      expect(t, f).not.toMatch(/--latest(?!=false)/);
+      for (const line of t.split("\n").filter((l) => /gh release (edit|create)/.test(l))) expect(line, f).toContain("--latest=false");
+      // Only a pull request run is ever cancelled (or nothing), never a beta tag.
+      expect(["false", "${{ github.event_name == 'pull_request' }}"], f).toContain(String(w.concurrency["cancel-in-progress"]));
+    }
+    for (const [f, g] of [["release-server.yml", "release-server-beta"], ["release-web.yml", "release-web-beta"]]) {
+      expect((Bun.YAML.parse(wf(f)) as any).concurrency.group, f).toContain(`contains(github.ref_name, '-beta.') && '${g}'`);
+    }
+  });
+
+  test("a plugin beta skips the changelog notes and the index, and drops itself without the signing key", () => {
+    const w = Bun.YAML.parse(read(".github/workflows/release-client-plugin.yml")) as any;
+    expect(w.jobs["update-index"].if).toContain("!contains(github.ref_name, '-beta.')");
+    const notesStep = w.jobs.publish.steps.find((st: any) => st.name === "Release notes");
+    expect(notesStep.if).toContain("!contains(github.ref_name, '-beta.')");
+    const key = w.jobs.publish.steps.find((st: any) => st.id === "key");
+    expect(key.run).toContain("gh release delete");
+    expect(key.run).toContain("::notice::");
+    const after = w.jobs.publish.steps.slice(w.jobs.publish.steps.indexOf(key) + 1);
+    for (const st of after) expect(st.if, st.name).toContain("steps.key.outputs.ready == 'true'");
+  });
+
+  test("the mobile release workflows never start on a beta tag", () => {
+    for (const [f, p] of [["android-release.yml", "android"], ["ios-release.yml", "ios"]]) {
+      const w = Bun.YAML.parse(read(`.github/workflows/${f}`)) as any;
+      expect(w.on.push.tags, f).toEqual([`${p}-v*`, `!${p}-v*-beta.*`]);
+    }
   });
 
   test("stable and beta store builds number from the minutes since the epoch, so they grow together", () => {

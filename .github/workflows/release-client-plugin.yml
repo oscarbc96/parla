@@ -17,6 +17,11 @@
 # plugin release the index is missing, so a cancelled update heals on the
 # next run. The app still installs official plugins from the client release
 # until it reads the index (PAR-020).
+# A beta tag `client-plugin-<id>-vX.Y.Z-beta.N` (beta.yml) is built, signed and
+# published as a prerelease with the notes beta.yml wrote. It never reaches
+# the index: stable users never see it, and update-index skips it. When the
+# signing key is missing a beta deletes its draft and tag and ends with a
+# notice; a stable release still fails.
 # On a branch dispatch it only builds and tests: no environment, no secrets,
 # no release.
 name: Release plugin
@@ -29,6 +34,11 @@ on:
 permissions: {}
 
 concurrency:
+  # One group per tag, betas included: the plugin id sits in the middle of the
+  # tag name and an expression cannot strip the version, so one plugin's betas
+  # cannot share a group. They are cheap Linux builds that touch no shared
+  # state (a beta never updates the index), so they run side by side, and none
+  # is ever cancelled.
   group: release-client-plugin-${{ github.ref }}
   cancel-in-progress: false
 
@@ -126,52 +136,80 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # A plugin release is never published unsigned: stop before any work.
+      # A plugin release is never published unsigned: stop before any work. A
+      # beta without the key is dropped (its draft and tag) with a notice; the
+      # steps below then skip.
       - name: Require the plugin index key
+        id: key
         env:
           PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}
         run: |
           if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY:-}" ]; then
+            case "$TAG" in
+              *-beta.*)
+                gh release delete "$TAG" --cleanup-tag --yes || gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" || true
+                echo "::notice::PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY is empty; $TAG is not published (its draft and tag are deleted)."
+                echo "ready=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
             echo "::error::PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY is empty; a plugin release is never published unsigned"
             exit 1
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Set up tools
+        if: steps.key.outputs.ready == 'true'
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: aqua:jedisct1/minisign
           cache: false
       - name: Download plugin package
+        if: steps.key.outputs.ready == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-client-plugin
           path: target/release-assets
       - name: Sign package
+        if: steps.key.outputs.ready == 'true'
         env:
           PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}
           PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
         run: mise run release:client-plugin-sign -- "target/release-assets/$ID-$VERSION.parlaclientplugin" "$ID" "$VERSION"
       - name: Attest build provenance
+        if: steps.key.outputs.ready == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: target/release-assets/${{ env.ID }}-${{ env.VERSION }}.parlaclientplugin
+      # A beta keeps the draft's notes (beta.yml wrote them); the CHANGELOG has
+      # no section for a prerelease.
       - name: Release notes
+        if: steps.key.outputs.ready == 'true' && !contains(github.ref_name, '-beta.')
         env:
           RUNNER_TEMP: ${{ runner.temp }}
         run: mise run release:changelog-section -- "plugins/client/$ID/CHANGELOG.md" "$VERSION" > "$RUNNER_TEMP/notes.md"
       # release-please already made a draft release on the tag: fill it in and
       # publish it. Create it when there is none (a re-tagged or hand-made
-      # release).
+      # release). A beta is a prerelease and is never latest.
       - name: Publish release
+        if: steps.key.outputs.ready == 'true'
         env:
           RUNNER_TEMP: ${{ runner.temp }}
         run: |
           pkg="target/release-assets/$ID-$VERSION.parlaclientplugin"
+          case "$TAG" in
+            *-beta.*) kind=(--prerelease); notes=(--notes "Beta build of the $ID plugin. It may be unstable; stable releases are on the latest plugin release.") ;;
+            *) kind=(); notes=(--notes-file "$RUNNER_TEMP/notes.md") ;;
+          esac
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$pkg" "$pkg.minisig" --clobber
-            gh release edit "$TAG" --draft=false --latest=false --notes-file "$RUNNER_TEMP/notes.md"
+            if [ "${#kind[@]}" -gt 0 ]; then
+              gh release edit "$TAG" --draft=false --prerelease --latest=false
+            else
+              gh release edit "$TAG" --draft=false --latest=false "${notes[@]}"
+            fi
           else
-            gh release create "$TAG" "$pkg" "$pkg.minisig" --verify-tag --latest=false \
-              --title "$ID plugin $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" "$pkg" "$pkg.minisig" --verify-tag --latest=false "${kind[@]}" \
+              --title "$ID plugin $VERSION" "${notes[@]}"
           fi
 
   # Dispatches Pages on main (a `release` event would run it on the tag, which
@@ -190,10 +228,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
 
+  # Stable releases only: the signed index never lists a beta.
   update-index:
     name: update-index
     needs: [build, publish]
-    if: startsWith(github.ref, 'refs/tags/client-plugin-')
+    if: startsWith(github.ref, 'refs/tags/client-plugin-') && !contains(github.ref_name, '-beta.')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The index key lives in the plugin's environment.

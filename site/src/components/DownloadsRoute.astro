@@ -9,7 +9,7 @@ import SiteFooter from "@/components/SiteFooter.astro";
 import SiteHeader from "@/components/SiteHeader.astro";
 import { absoluteUrl, repoUrl, siteName } from "@/lib/seo";
 import { getReleasePages, getStars } from "@/lib/github";
-import { dmgFileName, latestBetaRelease, latestRelease, macVariants, releaseChecksum, releaseHistory } from "@/lib/release";
+import { dmgFileName, latestBetaRelease, latestComponentBetas, latestRelease, macVariants, releaseChecksum, releaseHistory } from "@/lib/release";
 import { getUi, localePath } from "@/i18n";
 
 interface Props {
@@ -23,6 +23,7 @@ const stars = await getStars();
 const release = await latestRelease();
 const history = await releaseHistory();
 const beta = await latestBetaRelease();
+const otherBetas = await latestComponentBetas();
 const prereleasesUrl = `${repoUrl}/releases?q=prerelease%3Atrue`;
 const card = "card p-6 sm:p-[26px]";
 const heading = "text-[clamp(32px,4vw,44px)] leading-[1.1] font-extrabold tracking-[-0.03em]";
@@ -291,6 +292,25 @@ mise run build</code></pre>
             <p class="text-sm text-parla-muted">{t.betaNone}</p>
           )
         }
+        <div id="beta-components" class="flex flex-col gap-2 border-t border-parla-line pt-3">
+          <h3 class="text-sm font-semibold">{t.betaOthersTitle}</h3>
+          <p class="text-sm text-parla-muted">{t.betaOthersText}</p>
+          {
+            otherBetas.length > 0 && (
+              <ul class="flex flex-col text-sm">
+                {otherBetas.map((entry) => (
+                  <li class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-parla-line-subtle py-2 last:border-0">
+                    <span class="min-w-[120px] font-semibold">{t.betaComponentNames[entry.component] ?? entry.component}</span>
+                    <span class="font-mono text-[13px]">{entry.version}</span>
+                    <span class="text-parla-subtle">{formatDate(entry.date)}</span>
+                    <a class={link} href={entry.url}>{t.betaOthersOpen}</a>
+                  </li>
+                ))}
+              </ul>
+            )
+          }
+          <p class="text-sm text-parla-muted">{t.betaMobileText}</p>
+        </div>
         <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           <a class={link} href={beta?.url ?? prereleasesUrl}>{t.betaReleasesLink}</a>
           <a class={link} href={localePath(locale, "/docs/updates/")}>{t.betaDocsLink}</a>

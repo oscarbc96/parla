@@ -165,8 +165,8 @@ describe("release-please components", () => {
     expect(workflow("ios.yml")).not.toContain('"apps/android/**"');
     expect(workflow("android.yml")).toContain('"apps/android/**"');
     expect(workflow("android.yml")).not.toContain('"apps/ios/**"');
-    expect(workflow("ios-release.yml")).toContain('tags: ["ios-v*"]');
-    expect(workflow("android-release.yml")).toContain('tags: ["android-v*"]');
+    expect(workflow("ios-release.yml")).toContain('tags: ["ios-v*", "!ios-v*-beta.*"]');
+    expect(workflow("android-release.yml")).toContain('tags: ["android-v*", "!android-v*-beta.*"]');
     expect(existsSync(join(root, ".github/workflows/mobile.yml"))).toBe(false);
     expect(existsSync(join(root, ".github/workflows/mobile-release.yml"))).toBe(false);
   });
@@ -283,7 +283,9 @@ describe("release.yml", () => {
     };
     for (const [file, tag] of Object.entries(tags)) {
       const wf = Bun.YAML.parse(workflow(file)) as any;
-      expect(wf.on.push.tags, file).toEqual([tag]);
+      // The mobile releases refuse their own beta tags.
+      const mobile = file === "ios-release.yml" || file === "android-release.yml";
+      expect(wf.on.push.tags, file).toEqual(mobile ? [tag, `!${tag.replace("*", "*-beta.*")}`] : [tag]);
       expect(wf.on.push.branches, file).toBeUndefined();
       expect(wf.on, file).toHaveProperty("workflow_dispatch");
     }
@@ -324,13 +326,26 @@ describe("release-client-plugin.yml", () => {
     expect(guard).toBe(1);
     const step = steps[guard];
     expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY).toBe("${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}");
-    const empty = Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: process.env.PATH ?? "" } });
+    const dir = mkdtempSync(join(tmpdir(), "key-guard-"));
+    const out = join(dir, "out");
+    // A fake gh records what a beta without the key deletes; the real one is never reached.
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\necho "gh $*" >> "${dir}/gh.log"\n`, { mode: 0o755 });
+    const run = (env: Record<string, string>) =>
+      Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: `${dir}:${process.env.PATH ?? ""}`, GITHUB_OUTPUT: out, ...env } });
+    const empty = run({ TAG: "client-plugin-giphy-v0.2.0" });
     expect(empty.exitCode).not.toBe(0);
-    const set = Bun.spawnSync(["bash", "-c", step.run], {
-      env: { PATH: process.env.PATH ?? "", PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: "secret" },
-    });
+    const set = run({ TAG: "client-plugin-giphy-v0.2.0", PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: "secret" });
     expect(set.exitCode).toBe(0);
     expect(set.stdout.toString() + set.stderr.toString()).not.toContain("secret");
+    expect(readFileSync(out, "utf8")).toBe("ready=true\n");
+    expect(existsSync(join(dir, "gh.log"))).toBe(false);
+    // A beta without the key drops its draft and tag and ends with a notice, not a failure.
+    writeFileSync(out, "");
+    const beta = run({ TAG: "client-plugin-giphy-v0.2.0-beta.1", GITHUB_REPOSITORY: "o/r" });
+    expect(beta.exitCode).toBe(0);
+    expect(beta.stdout.toString()).toContain("::notice::");
+    expect(readFileSync(out, "utf8")).toBe("ready=false\n");
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("release delete client-plugin-giphy-v0.2.0-beta.1 --cleanup-tag --yes");
   });
 
   test("runs on its tag or a dispatch, derives the plugin id and version from a client-plugin tag", () => {

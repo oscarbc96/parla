@@ -8,6 +8,9 @@
 # a CycloneDX SBOM per binary, SHA256SUMS and build provenance and
 # SBOM attestations; the draft release is published, never as latest (only
 # the client's releases are latest: the in-app updater asks for it).
+# A beta tag `server-vX.Y.Z-beta.N` (beta.yml) builds the same way and is
+# published as a prerelease, never latest. No container image is built or
+# published here, so there is no `beta` image tag.
 # On pull requests that touch its inputs and on branch dispatches it only
 # builds: no environment, no secrets, no release upload.
 name: Release server
@@ -35,8 +38,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-server-${{ github.ref }}
-  # A superseded pull request run is cancelled; a tag or dispatch run never is.
+  # Beta tags (beta.yml) share one group: one beta builds at a time, then the
+  # newest pending; the next beta.yml prune deletes the drafts that never built.
+  group: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-beta.') && 'release-server-beta' || format('release-server-{0}', github.ref) }}
+  # A superseded pull request run is cancelled; a tag or dispatch run, a beta
+  # included, never is.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -169,8 +175,13 @@ jobs:
           sbom-path: apps/server/target/release-assets/parla-server-${{ env.VERSION }}-aarch64-unknown-linux-gnu.cdx.json
       - name: Upload release assets
         run: gh release upload "$TAG" apps/server/target/release-assets/parla-server-* apps/server/target/release-assets/SHA256SUMS --clobber
+      # A beta tag (beta.yml) is a prerelease; no release is ever latest.
       - name: Publish release
-        run: gh release edit "$TAG" --draft=false --latest=false
+        run: |
+          case "$TAG" in
+            *-beta.*) gh release edit "$TAG" --draft=false --prerelease --latest=false ;;
+            *) gh release edit "$TAG" --draft=false --latest=false ;;
+          esac
 
   # Dispatches Pages on main (a `release` event would run it on the tag, which
   # the github-pages environment does not admit). Its own job so that

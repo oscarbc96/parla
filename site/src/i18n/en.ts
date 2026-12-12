@@ -240,6 +240,19 @@ export const en: Ui = {
     betaNone: "No beta is published right now.",
     betaReleasesLink: "Beta releases on GitHub",
     betaDocsLink: "How to join the beta channel",
+    betaOthersTitle: "Other components",
+    betaOthersText:
+      "Server, web app and plugin betas are GitHub pre-releases too, built only when that component changed. Plugin betas are not in the plugin index: install them by hand from the pre-release.",
+    betaOthersOpen: "Pre-release",
+    betaComponentNames: {
+      server: "Server",
+      web: "Web app",
+      github: "GitHub plugin",
+      giphy: "GIPHY plugin",
+      klipy: "KLIPY plugin",
+    },
+    betaMobileText:
+      "Android betas go to the Play beta track and iOS betas to TestFlight.",
   },
   notFound: {
     title: "Page not found | Parla",

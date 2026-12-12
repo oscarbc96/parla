@@ -1,8 +1,26 @@
 // Covers scripts/release-beta.ts: the beta channel's version, tag, pruning and notes.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deadDrafts, nextBase, nextBeta, notes, previousTag, pruneList, setVersion } from "./release-beta";
+import {
+  DESKTOP_IGNORE,
+  betaComponents,
+  betaRegex,
+  changedFiles,
+  belongsTo,
+  deadDrafts,
+  getComponent,
+  newestBeta,
+  nextBase,
+  nextBeta,
+  notes,
+  previousTag,
+  pruneList,
+  rewriteFile,
+  setVersion,
+  versionFiles,
+} from "./release-beta";
 
 const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -225,5 +243,200 @@ describe("deadDrafts", () => {
     // and a stable draft is never touched.
     expect(deadDrafts(releases, runs, "desktop-v0.1.0-beta.5")).toEqual(["desktop-v0.1.0-beta.1"]);
     expect(deadDrafts(releases, runs)).toEqual(["desktop-v0.1.0-beta.1", "desktop-v0.1.0-beta.5"]);
+  });
+});
+
+const config = JSON.parse(read("release-please-config.json"));
+const comps = betaComponents(config);
+const comp = (n: string) => getComponent(config, n);
+
+describe("components", () => {
+  test("every release-please component but ios and android is in scope, plugins included", () => {
+    expect(comps.map((c) => c.name)).toEqual([
+      "desktop",
+      "client-plugin-giphy",
+      "client-plugin-klipy",
+      "client-plugin-github",
+      "server",
+      "web",
+    ]);
+    expect(() => comp("ios")).toThrow(/not supported/);
+    expect(() => comp("android")).toThrow(/not supported/);
+    expect(() => comp("nope")).toThrow(/unknown/);
+  });
+  test("a new plugin package is picked up from the config", () => {
+    const cfg = structuredClone(config);
+    cfg.packages["plugins/client/new"] = { component: "client-plugin-new", "package-name": "client-plugin-new" };
+    expect(getComponent(cfg, "client-plugin-new").path).toBe("plugins/client/new");
+  });
+});
+
+describe("tags per component", () => {
+  test("the beta regex is anchored per component, plugin names included", () => {
+    expect(betaRegex("server").test("server-v0.0.2-beta.3")).toBe(true);
+    expect(betaRegex("server").test("desktop-v0.0.2-beta.3")).toBe(false);
+    expect(betaRegex("server").test("server-v0.0.2")).toBe(false);
+    expect(betaRegex("client-plugin-giphy").test("client-plugin-giphy-v0.2.0-beta.1")).toBe(true);
+    expect(betaRegex("client-plugin-giphy").test("client-plugin-klipy-v0.2.0-beta.1")).toBe(false);
+    expect(betaRegex("web").test("web-v1.0.0-beta.1.2")).toBe(false);
+  });
+  test("nextBeta counts per component and base", () => {
+    const tags = ["server-v0.0.2-beta.4", "desktop-v0.0.2-beta.9", "client-plugin-giphy-v0.0.2-beta.7"];
+    expect(nextBeta("0.0.2", tags, "server")).toBe("server-v0.0.2-beta.5");
+    expect(nextBeta("0.0.2", tags, "web")).toBe("web-v0.0.2-beta.1");
+    expect(nextBeta("0.0.2", tags, "client-plugin-giphy")).toBe("client-plugin-giphy-v0.0.2-beta.8");
+    expect(nextBeta("0.0.2", tags)).toBe("desktop-v0.0.2-beta.10");
+  });
+  test("nextBase reads the release PR title of its own component only", () => {
+    expect(nextBase("0.0.1", "chore(main): release server 0.1.0", "server")).toBe("0.1.0");
+    expect(nextBase("0.0.1", "chore(main): release web 0.1.0", "server")).toBe("0.0.2");
+    expect(nextBase("0.1.1", "chore(main): release client-plugin-giphy 0.2.0", "client-plugin-giphy")).toBe("0.2.0");
+    expect(nextBase("0.1.1", "chore(main): release client-plugin-giphy-extra 0.2.0", "client-plugin-giphy")).toBe("0.1.2");
+  });
+  test("previousTag and newestBeta are per component", () => {
+    const tags = ["server-v0.0.1", "server-v0.0.2-beta.1", "web-v0.0.9-beta.5", "web-v0.0.6"];
+    expect(previousTag(tags, "server")).toBe("server-v0.0.2-beta.1");
+    expect(previousTag(tags, "web")).toBe("web-v0.0.9-beta.5");
+    expect(previousTag(["server-v0.0.1", "server-v0.0.3"], "server")).toBe("server-v0.0.3");
+    expect(previousTag(tags, "desktop")).toBeUndefined();
+    expect(newestBeta(tags, "server")).toBe("server-v0.0.2-beta.1");
+    expect(newestBeta(["server-v0.0.1"], "server")).toBeUndefined();
+  });
+  test("prune never touches another component's tags", () => {
+    const rel = (tag_name: string) => ({ tag_name, created_at: "", draft: false, prerelease: true });
+    const releases = [
+      rel("server-v0.0.2-beta.1"),
+      rel("server-v0.0.2-beta.2"),
+      rel("desktop-v0.0.9-beta.1"),
+      rel("client-plugin-giphy-v0.2.0-beta.1"),
+    ];
+    expect(pruneList(releases, 0, [], undefined, "server").sort()).toEqual(["server-v0.0.2-beta.1", "server-v0.0.2-beta.2"]);
+    expect(pruneList(releases, 0, [], undefined, "client-plugin-giphy")).toEqual(["client-plugin-giphy-v0.2.0-beta.1"]);
+    expect(pruneList(releases, 1, [], undefined, "server")).toEqual(["server-v0.0.2-beta.1"]);
+  });
+  test("dead drafts are judged per component", () => {
+    const rel = (tag_name: string) => ({ tag_name, created_at: "", draft: true, prerelease: true });
+    const runs = [
+      { head_branch: "server-v0.0.2-beta.1", status: "completed", conclusion: "cancelled" },
+      { head_branch: "web-v0.0.2-beta.1", status: "completed", conclusion: "cancelled" },
+    ];
+    const releases = [rel("server-v0.0.2-beta.1"), rel("web-v0.0.2-beta.1")];
+    expect(deadDrafts(releases, runs, undefined, "server")).toEqual(["server-v0.0.2-beta.1"]);
+    expect(deadDrafts(releases, runs, undefined, "web")).toEqual(["web-v0.0.2-beta.1"]);
+  });
+});
+
+describe("version files per component", () => {
+  test("lists exactly the files release-please updates, repo-relative", () => {
+    expect(versionFiles(comp("server")).map((f) => f.path)).toEqual(["apps/server/version.txt", "apps/server/Cargo.toml", "apps/server/Cargo.lock"]);
+    expect(versionFiles(comp("web")).map((f) => f.path)).toEqual(["apps/web/version.txt"]);
+    expect(versionFiles(comp("desktop")).map((f) => f.path)).toEqual(["Cargo.toml", "Cargo.lock"]);
+    expect(versionFiles(comp("client-plugin-giphy")).map((f) => f.path)).toEqual([
+      "plugins/client/giphy/Cargo.toml",
+      "plugins/client/giphy/plugin.toml",
+      "plugins/client/Cargo.lock",
+    ]);
+  });
+  test("rewrites version.txt keeping its newline", () => {
+    expect(rewriteFile(versionFiles(comp("web"))[0]!, "0.0.6\n", "0.0.7-beta.1")).toBe("0.0.7-beta.1\n");
+  });
+  test("rewrites a package version, a top-level version and a named lock entry", () => {
+    const [cargo, manifest, lockf] = versionFiles(comp("client-plugin-giphy")) as [any, any, any];
+    const ct = `[package]\nname = "giphy"\nversion = "0.1.1"\n\n[dependencies]\nx = { version = "0.1.1" }\n`;
+    expect(rewriteFile(cargo, ct, "0.2.0-beta.1")).toBe(ct.replace('version = "0.1.1"\n\n', 'version = "0.2.0-beta.1"\n\n'));
+    const pt = `id = "giphy"\nversion = "0.1.1"\napi = "0.2"\n\n[x]\nversion = "9"\n`;
+    expect(rewriteFile(manifest, pt, "0.2.0-beta.1")).toBe(pt.replace('version = "0.1.1"', 'version = "0.2.0-beta.1"'));
+    const lt = `[[package]]\nname = "giphy"\nversion = "0.1.1"\n\n[[package]]\nname = "klipy"\nversion = "0.1.1"\n`;
+    expect(rewriteFile(lockf, lt, "0.2.0-beta.1")).toBe(lt.replace('"giphy"\nversion = "0.1.1"', '"giphy"\nversion = "0.2.0-beta.1"'));
+    expect(() => rewriteFile(lockf, `[[package]]\nname = "other"\nversion = "1.0.0"\n`, "0.2.0-beta.1")).toThrow();
+  });
+  test("the server lock filter has no gpui exception and skips 0.0.0 and registry crates", () => {
+    const lockf = versionFiles(comp("server"))[2]!;
+    const lt = `[[package]]\nname = "a"\nversion = "0.0.1"\n\n[[package]]\nname = "protocol"\nversion = "0.0.0"\n\n[[package]]\nname = "serde"\nversion = "1.0.0"\nsource = "registry+x"\n`;
+    expect(rewriteFile(lockf, lt, "0.0.2-beta.1")).toBe(lt.replace('name = "a"\nversion = "0.0.1"', 'name = "a"\nversion = "0.0.2-beta.1"'));
+  });
+  test("a jsonpath shape it does not know throws", () => {
+    expect(() => rewriteFile({ path: "x.toml", kind: "toml", jsonpath: "$.tool.version" }, "[tool]\nversion = \"1\"\n", "1.0.0")).toThrow(/jsonpath/);
+    expect(() => rewriteFile({ path: "Cargo.lock", kind: "toml", jsonpath: "$.package[?(@.foo.value == 'x')].version" }, "[[package]]\n", "1.0.0")).toThrow(/jsonpath/);
+  });
+  test("on the real files every component's rewrite changes only version lines", () => {
+    for (const c of comps) {
+      for (const f of versionFiles(c)) {
+        const before = read(f.path);
+        const after = rewriteFile(f, before, "9.9.9-beta.1");
+        const a = before.split("\n");
+        const b = after.split("\n");
+        expect(b.length, f.path).toBe(a.length);
+        const diff = a.flatMap((l, i) => (l === b[i] ? [] : [i]));
+        expect(diff.length, f.path).toBeGreaterThan(0);
+        for (const i of diff) expect(b[i], f.path).toMatch(f.path.endsWith("version.txt") ? /^9\.9\.9-beta\.1$/ : /^version = "9\.9\.9-beta\.1"$/);
+      }
+    }
+  });
+});
+
+describe("changed paths", () => {
+  test("a file belongs to the component whose path holds it and no exclude-path", () => {
+    expect(belongsTo("apps/server/src/main.rs", comp("server"))).toBe(true);
+    expect(belongsTo("apps/server/src/main.rs", comp("desktop"))).toBe(false);
+    expect(belongsTo("apps/web/src/lib.rs", comp("web"))).toBe(true);
+    expect(belongsTo("plugins/client/giphy/src/lib.rs", comp("client-plugin-giphy"))).toBe(true);
+    expect(belongsTo("plugins/client/giphy/src/lib.rs", comp("client-plugin-klipy"))).toBe(false);
+    expect(belongsTo("plugins/client/giphy/src/lib.rs", comp("desktop"))).toBe(false);
+    expect(belongsTo("crates/core/domain/src/lib.rs", comp("desktop"))).toBe(true);
+    expect(belongsTo("crates/core/domain/src/lib.rs", comp("server"))).toBe(false);
+  });
+  test("markdown and licences never count", () => {
+    for (const n of ["desktop", "server", "web", "client-plugin-giphy"]) {
+      const c = comp(n);
+      expect(belongsTo(`${c.path === "." ? "" : c.path + "/"}README.md`, c)).toBe(false);
+      expect(belongsTo(`${c.path === "." ? "" : c.path + "/"}docs/a.md`, c)).toBe(false);
+      expect(belongsTo(`${c.path === "." ? "" : c.path + "/"}LICENSE-MIT`, c)).toBe(false);
+    }
+    expect(belongsTo("apps/server/CHANGELOG.md", comp("server"))).toBe(false);
+  });
+  test("desktop also ignores site, docs, workflows and the non-mobile exclude-paths, but mobile counts", () => {
+    const d = comp("desktop");
+    for (const f of ["site/src/a.ts", "docs/design/a.json", ".github/workflows/x.yml", "plugins/client/giphy/src/lib.rs", "apps/server/a.rs", "docs/server/a.txt", "mise-tasks/web/build", "apps/web/src/a.rs"]) {
+      expect(belongsTo(f, d), f).toBe(false);
+    }
+    for (const f of ["apps/ios/a.swift", "apps/android/a.kt", "crates/mobile/ffi/src/lib.rs", "mise-tasks/mobile/check", "apps/desktop/src/main.rs", "Cargo.toml"]) {
+      expect(belongsTo(f, d), f).toBe(true);
+    }
+  });
+  test("the desktop ignore constant covers every non-mobile exclude-path and no mobile one", () => {
+    const MOBILE = ["apps/ios", "apps/android", "crates/mobile", "mise-tasks/mobile"];
+    for (const p of config.packages["."]["exclude-paths"] as string[]) {
+      const covered = DESKTOP_IGNORE.some((g) => g === `${p}/**`);
+      expect(covered, p).toBe(!MOBILE.includes(p));
+    }
+    for (const g of DESKTOP_IGNORE) for (const m of MOBILE) expect(g.startsWith(m), g).toBe(false);
+  });
+});
+
+describe("changedFiles", () => {
+  test("drops the files of release-please merge commits, keeps the rest of the range", () => {
+    const dir = mkdtempSync(join(tmpdir(), "beta-range-"));
+    const sh = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+      return r.stdout.toString().trim();
+    };
+    const commit = (subject: string, file: string) => {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), `${subject}\n`);
+      sh("add", ".");
+      sh("commit", "-q", "-m", subject);
+    };
+    sh("init", "-q");
+    commit("chore: start", "README.txt");
+    const base = sh("rev-parse", "HEAD");
+    commit("chore(main): release desktop 0.1.0", "Cargo.toml");
+    commit("chore(main): release server 0.0.2", "apps/server/version.txt");
+    commit("fix(server): a real change", "apps/server/src/a.rs");
+    const head = sh("rev-parse", "HEAD");
+    expect(changedFiles(dir, base, head).sort()).toEqual(["apps/server/src/a.rs"]);
+    // Only the release commits in range: nothing left.
+    expect(changedFiles(dir, base, sh("rev-parse", "HEAD~1"))).toEqual([]);
   });
 });

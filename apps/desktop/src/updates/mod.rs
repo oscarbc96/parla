@@ -57,9 +57,11 @@ struct Offer {
 }
 
 pub const RELEASES_API: &str = "https://api.github.com/repos/oscarbc96/parla/releases/latest";
-/// How many recent releases the Beta channel reads (the list endpoint pages
-/// newest first; betas are pruned, so one page covers every candidate).
-const BETA_PAGE_SIZE: u32 = 30;
+/// How many recent releases the Beta channel reads: GitHub's maximum page. The
+/// list is newest first and shared with the betas of the other components
+/// (server, web, plugins; up to 10 each, pruned), so a smaller page could be
+/// filled by them and leave no desktop release on it.
+const BETA_PAGE_SIZE: u32 = 100;
 
 pub const RELEASES_PAGE_PREFIX: &str = "https://github.com/oscarbc96/parla/releases/";
 
@@ -966,4 +968,18 @@ pub fn skip_version(tag: &str, cx: &mut App) {
         cx.refresh_windows();
     }
     settings_changed(cx);
+}
+
+#[cfg(test)]
+mod list_url_tests {
+    use super::*;
+
+    #[test]
+    fn beta_list_reads_the_largest_page() {
+        let base = Url::parse("https://api.github.com/repos/o/r/releases/latest").unwrap();
+        assert_eq!(
+            list_url(&base).as_str(),
+            "https://api.github.com/repos/o/r/releases?per_page=100"
+        );
+    }
 }

@@ -99,6 +99,30 @@ antes, descarga la versión estable de la [página de descargas](/parla/download
 e instálala sobre la beta. El canal aparece en la ventana Acerca de junto a la
 versión, por ejemplo `0.0.9-beta.2 (Beta)`.
 
+### Betas de otros componentes
+
+El servidor, la app web y los plugins de cliente (GitHub, GIPHY y KLIPY)
+también publican betas, como versiones preliminares de GitHub con la etiqueta
+`<componente>-vX.Y.Z-beta.N` (por ejemplo `server-v0.3.0-beta.2`). Un
+componente solo recibe una beta cuando sus propios archivos cambiaron desde su
+última beta, y se conservan las 10 más recientes de cada componente. La
+[página de descargas](/parla/downloads/) muestra la última de cada una. Las
+betas de escritorio, servidor y web se compilan una a la vez, y solo se
+conserva la compilación en espera más reciente; las de plugins se compilan en
+paralelo. Ninguna compilación en curso se cancela.
+
+- **Servidor**: `parla-server-<versión>-<destino>.tar.gz` para Linux x86_64 y
+  aarch64, con `SHA256SUMS`. No hay imagen de contenedor beta.
+- **App web**: `parla-web-<versión>.tar.gz`.
+- **Plugins**: `<id>-<versión>.parlaclientplugin` y su `.minisig`. Las betas de
+  plugins no están en el índice firmado de plugins, así que ni la instalación
+  de plugins ni el canal de actualizaciones Beta las ofrecen; instala una a
+  mano desde su versión preliminar.
+- **Android e iOS**: las betas van a la pista beta de Play y a TestFlight.
+
+El canal de actualizaciones **Beta** de arriba solo cambia lo que ofrece la app
+de escritorio.
+
 ## Desactivar las comprobaciones
 
 Las comprobaciones automáticas están activadas por defecto. Desactiva **Buscar

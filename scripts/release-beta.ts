@@ -1,22 +1,30 @@
 /**
  * The beta channel's helpers (.github/workflows/beta.yml, CONTRIBUTING.md "Releases").
+ * One beta per release-please component (release-please-config.json), except
+ * ios and android, which still chain on the desktop beta (mobile-beta.yml).
  *
- *   bun scripts/release-beta.ts plan [--pr-title <t>]   print version= and tag= for the next beta
- *   bun scripts/release-beta.ts version <x.y.z-beta.n>  rewrite Cargo.toml and Cargo.lock in place
- *   bun scripts/release-beta.ts prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>] [--runs <json>]
+ *   bun scripts/release-beta.ts plan --component <c> [--pr-title <t>]   print version= and tag= for the next beta
+ *   bun scripts/release-beta.ts version --component <c> <x.y.z-beta.n>  rewrite the component's version files, print their paths
+ *   bun scripts/release-beta.ts changed --sha <sha> [--before <sha>] [--component <c>]
+ *                                                       print the components whose files changed, one per line
+ *   bun scripts/release-beta.ts prune --component <c> --releases <json> [--tags <file>] [--keep 10] [--current <tag>] [--runs <json>]
  *                                                       print the beta tags to delete, one per line
- *   bun scripts/release-beta.ts notes [--sha <sha>]     print the release notes for the next beta
+ *   bun scripts/release-beta.ts notes --component <c> [--sha <sha>]     print the release notes for the next beta
  *
- * Beta tags are `desktop-v<X.Y.Z>-beta.<N>`, X.Y.Z being the version
- * release-please is about to cut (its open release PR) or the manifest version
- * plus a patch bump.
+ * Beta tags are `<component>-v<X.Y.Z>-beta.<N>`, X.Y.Z being the version
+ * release-please is about to cut (its open release PR, titled
+ * `chore(main): release <component> X.Y.Z`) or the manifest version plus a
+ * patch bump.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { arg, git, repoRoot } from "./lib";
 
-export const BETA_TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/;
-const STABLE_TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
-const PR_TITLE = /^chore(?:\([^)]*\))?: release desktop (\d+)\.(\d+)\.(\d+)$/;
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** `<component>-v<X.Y.Z>-beta.<N>`, groups 1 to 4. */
+export const betaRegex = (component: string) => new RegExp(`^${esc(component)}-v(\\d+)\\.(\\d+)\\.(\\d+)-beta\\.(\\d+)$`);
+const stableRegex = (component: string) => new RegExp(`^${esc(component)}-v(\\d+)\\.(\\d+)\\.(\\d+)$`);
+const prTitleRegex = (component: string) => new RegExp(`^chore(?:\\([^)]*\\))?: release ${esc(component)} (\\d+)\\.(\\d+)\\.(\\d+)$`);
+export const BETA_TAG = betaRegex("desktop");
 
 type Triple = [number, number, number];
 const cmp = (a: number[], b: number[]) => {
@@ -28,11 +36,55 @@ const cmp = (a: number[], b: number[]) => {
 };
 const triple = (v: string): Triple => v.split(".").map(Number) as Triple;
 
-/** X.Y.Z of the next beta: the open desktop release PR's version, else the manifest version plus a patch bump. */
-export function nextBase(manifestVersion: string, releasePrTitle?: string): string {
+// ---------------------------------------------------------------------------
+// Components, read from release-please-config.json
+
+export interface ExtraFile {
+  type: string;
+  path: string;
+  jsonpath?: string;
+}
+export interface Component {
+  name: string;
+  /** The package path, also the key in .release-please-manifest.json. */
+  path: string;
+  excludes: string[];
+  versionFile?: string;
+  extraFiles: ExtraFile[];
+}
+
+/** Components with no GitHub beta of their own: they follow the desktop beta (mobile-beta.yml). */
+const CHAINED = new Set(["ios", "android"]);
+
+function toComponent(path: string, pkg: any): Component {
+  return {
+    name: pkg.component,
+    path,
+    excludes: pkg["exclude-paths"] ?? [],
+    versionFile: pkg["version-file"],
+    extraFiles: pkg["extra-files"] ?? [],
+  };
+}
+
+/** Every component that gets a beta of its own, in config order. */
+export function betaComponents(config: any): Component[] {
+  return Object.entries<any>(config.packages)
+    .map(([path, pkg]) => toComponent(path, pkg))
+    .filter((c) => !CHAINED.has(c.name));
+}
+
+export function getComponent(config: any, name: string): Component {
+  if (CHAINED.has(name)) throw new Error(`component ${name} is not supported: its beta chains on the desktop beta`);
+  const c = betaComponents(config).find((x) => x.name === name);
+  if (!c) throw new Error(`unknown component ${name}`);
+  return c;
+}
+
+/** X.Y.Z of the next beta: the open release PR's version of this component, else the manifest version plus a patch bump. */
+export function nextBase(manifestVersion: string, releasePrTitle?: string, component = "desktop"): string {
   const current = triple(manifestVersion);
   const bumped: Triple = [current[0], current[1], current[2] + 1];
-  const m = (releasePrTitle ?? "").trim().match(PR_TITLE);
+  const m = (releasePrTitle ?? "").trim().match(prTitleRegex(component));
   if (m) {
     const fromPr: Triple = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (cmp(fromPr, current) > 0) return fromPr.join(".");
@@ -40,36 +92,76 @@ export function nextBase(manifestVersion: string, releasePrTitle?: string): stri
   return bumped.join(".");
 }
 
-/** `desktop-v<base>-beta.<N>`, N one above the highest existing for that base (malformed tags ignored). */
-export function nextBeta(base: string, existingTags: string[]): string {
+/** `<component>-v<base>-beta.<N>`, N one above the highest existing for that base (malformed tags ignored). */
+export function nextBeta(base: string, existingTags: string[], component = "desktop"): string {
+  const re = betaRegex(component);
   let max = 0;
   for (const t of existingTags) {
-    const m = t.match(BETA_TAG);
+    const m = t.match(re);
     if (m && `${m[1]}.${m[2]}.${m[3]}` === base) max = Math.max(max, Number(m[4]));
   }
-  return `desktop-v${base}-beta.${max + 1}`;
+  return `${component}-v${base}-beta.${max + 1}`;
 }
 
-/**
- * Mirrors release-please-config.json for ".": `[workspace.package] version` in
- * Cargo.toml and every source-less `[[package]]` in Cargo.lock whose version is
- * not 0.0.0, except gpui-fast and gpui-fast-web. Everything else is byte-identical.
- */
-export function setVersion(cargoToml: string, cargoLock: string, version: string): { cargoToml: string; cargoLock: string } {
-  const tl = cargoToml.split("\n");
-  let inSection = false;
-  let done = false;
-  for (let i = 0; i < tl.length && !done; i++) {
-    const line = tl[i]!;
-    if (/^\[.*\]\s*$/.test(line)) inSection = line.trim() === "[workspace.package]";
-    else if (inSection && /^version\s*=\s*"[^"]*"/.test(line)) {
-      tl[i] = line.replace(/^(version\s*=\s*)"[^"]*"/, `$1"${version}"`);
-      done = true;
+// ---------------------------------------------------------------------------
+// Version rewrite
+
+export interface VersionFile {
+  path: string;
+  kind: "text" | "toml";
+  jsonpath?: string;
+}
+
+/** The files release-please updates for a component, repo-relative: its version-file, then each extra-file. */
+export function versionFiles(c: Component): VersionFile[] {
+  const rel = (p: string) => (p.startsWith("/") ? p.slice(1) : c.path === "." ? p : `${c.path}/${p}`);
+  const out: VersionFile[] = [];
+  if (c.versionFile) out.push({ path: rel(c.versionFile), kind: "text" });
+  for (const f of c.extraFiles) {
+    if (f.type !== "toml") throw new Error(`${c.name}: extra-file type ${f.type} is not supported`);
+    out.push({ path: rel(f.path), kind: "toml", jsonpath: f.jsonpath });
+  }
+  return out;
+}
+
+/** Sets `version = "..."` in `[section]` (null: the top level, before any table). */
+function setTomlKey(toml: string, section: string | null, version: string): string {
+  const lines = toml.split("\n");
+  let inSection = section === null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^\[.*\]\s*$/.test(line)) {
+      inSection = section !== null && line.trim() === `[${section}]`;
+      if (section === null) break;
+    } else if (inSection && /^version\s*=\s*"[^"]*"/.test(line)) {
+      lines[i] = line.replace(/^(version\s*=\s*)"[^"]*"/, `$1"${version}"`);
+      return lines.join("\n");
     }
   }
-  if (!done) throw new Error("no [workspace.package] version in Cargo.toml");
+  throw new Error(`no ${section ? `[${section}]` : "top-level"} version in the toml file`);
+}
 
-  const ll = cargoLock.split("\n");
+type LockCond = (p: { name: string; version: string; source: boolean }) => boolean;
+
+/** The conditions of `$.package[?(<a> && <b>)].version` that release-please configs here use. */
+function parseLockFilter(jsonpath: string): LockCond {
+  const m = jsonpath.match(/^\$\.package\[\?\((.*)\)\]\.version$/);
+  if (!m) throw new Error(`unsupported jsonpath ${jsonpath}`);
+  const conds = m[1]!.split("&&").map((raw) => {
+    const c = raw.trim();
+    if (c === "!@.source") return ((p) => !p.source) as LockCond;
+    const q = c.match(/^@\.(version|name)\.value (==|!=) '([^']*)'$/);
+    if (!q) throw new Error(`unsupported jsonpath condition ${c} in ${jsonpath}`);
+    const [, field, op, value] = q as unknown as [string, "version" | "name", string, string];
+    return ((p) => (op === "==" ? p[field] === value : p[field] !== value)) as LockCond;
+  });
+  return (p) => conds.every((f) => f(p));
+}
+
+/** Sets the version of every `[[package]]` of a Cargo.lock the filter selects; throws when none matches. */
+function setLockVersions(lock: string, match: LockCond, version: string): string {
+  const ll = lock.split("\n");
+  let hits = 0;
   const flush = (start: number, end: number) => {
     let name = "";
     let vi = -1;
@@ -84,8 +176,9 @@ export function setVersion(cargoToml: string, cargoLock: string, version: string
         ver = m[1]!;
       } else if (l.startsWith("source = ")) source = true;
     }
-    if (vi >= 0 && !source && ver !== "0.0.0" && name !== "gpui-fast" && name !== "gpui-fast-web") {
+    if (vi >= 0 && match({ name, version: ver, source })) {
       ll[vi] = `version = "${version}"`;
+      hits++;
     }
   };
   let start = -1;
@@ -96,7 +189,92 @@ export function setVersion(cargoToml: string, cargoLock: string, version: string
     }
   }
   if (start >= 0) flush(start, ll.length);
-  return { cargoToml: tl.join("\n"), cargoLock: ll.join("\n") };
+  if (hits === 0) throw new Error("no [[package]] in the lock file matches the jsonpath filter");
+  return ll.join("\n");
+}
+
+/** The new text of one version file. Unknown jsonpath shapes throw. */
+export function rewriteFile(f: VersionFile, text: string, version: string): string {
+  if (f.kind === "text") return version + (text.endsWith("\n") ? "\n" : "");
+  const jp = f.jsonpath ?? "";
+  switch (jp) {
+    case "$.workspace.package.version":
+      return setTomlKey(text, "workspace.package", version);
+    case "$.package.version":
+      return setTomlKey(text, "package", version);
+    case "$.version":
+      return setTomlKey(text, null, version);
+  }
+  if (jp.startsWith("$.package[?(")) return setLockVersions(text, parseLockFilter(jp), version);
+  throw new Error(`unsupported jsonpath ${jp} for ${f.path}`);
+}
+
+/**
+ * The desktop's workspace version in Cargo.toml and every source-less
+ * `[[package]]` in Cargo.lock whose version is not 0.0.0, except gpui-fast and
+ * gpui-fast-web (release-please-config.json for "."). Everything else is byte-identical.
+ */
+export function setVersion(cargoToml: string, cargoLock: string, version: string): { cargoToml: string; cargoLock: string } {
+  const filter = "$.package[?(!@.source && @.version.value != '0.0.0' && @.name.value != 'gpui-fast' && @.name.value != 'gpui-fast-web')].version";
+  return {
+    cargoToml: rewriteFile({ path: "Cargo.toml", kind: "toml", jsonpath: "$.workspace.package.version" }, cargoToml, version),
+    cargoLock: rewriteFile({ path: "Cargo.lock", kind: "toml", jsonpath: filter }, cargoLock, version),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Which components a push changed
+
+/** Paths no desktop or mobile beta builds from; the desktop component ignores them (mobile paths still count: mobile chains on the desktop beta). */
+export const DESKTOP_IGNORE = [
+  "site/**",
+  "docs/**",
+  ".github/**",
+  "plugins/**",
+  "apps/server/**",
+  "crates/server/**",
+  "docs/server/**",
+  "mise-tasks/server/**",
+  "mise-tasks/web/**",
+  "apps/web/**",
+];
+
+/**
+ * The files changed in `base..sha`, except those of release-please merge commits
+ * (`chore(main): release <component> X.Y.Z`): a stable release's version bump must not
+ * cut a beta of a component that did not otherwise change.
+ */
+export function changedFiles(cwd: string, base: string, sha: string): string[] {
+  const marker = "\u0001";
+  const out = git(["log", `--format=${marker}%s`, "--name-only", `${base}..${sha}`], { cwd });
+  const files: string[] = [];
+  let skip = false;
+  for (const line of out.split("\n")) {
+    if (line.startsWith(marker)) skip = /^chore(\([^)]*\))?: release /.test(line.slice(1));
+    else if (line && !skip) files.push(line);
+  }
+  return files;
+}
+
+const under = (file: string, dir: string) => dir === "." || file === dir || file.startsWith(`${dir}/`);
+
+/** Whether a changed file can change the component's build. Markdown and licences never do. */
+export function belongsTo(file: string, c: Component): boolean {
+  const base = file.slice(file.lastIndexOf("/") + 1);
+  if (file.endsWith(".md") || base.startsWith("LICENSE")) return false;
+  if (!under(file, c.path)) return false;
+  const ignored = c.name === "desktop" ? DESKTOP_IGNORE.map((g) => g.slice(0, -3)) : c.excludes;
+  return !ignored.some((d) => under(file, d));
+}
+
+/** The newest beta tag of the component by semver, or undefined. */
+export function newestBeta(tags: string[], component: string): string | undefined {
+  const re = betaRegex(component);
+  const key = (t: string) => t.match(re)!.slice(1).map(Number);
+  return tags
+    .filter((t) => re.test(t))
+    .sort((a, b) => cmp(key(a), key(b)))
+    .pop();
 }
 
 export interface ReleaseRef {
@@ -107,14 +285,16 @@ export interface ReleaseRef {
 }
 
 /**
- * The beta tags to delete: every beta (from the releases and from `tags`, the
+ * The component's beta tags to delete: every beta (from the releases and from `tags`, the
  * orphans a failed run left without a release) except the newest `keep` by semver
  * and `current`, the tag just created, which is never pruned even if it sorts low.
+ * Other components' tags are never listed.
  */
-export function pruneList(releases: ReleaseRef[], keep = 10, tags: string[] = [], current?: string): string[] {
+export function pruneList(releases: ReleaseRef[], keep = 10, tags: string[] = [], current?: string, component = "desktop"): string[] {
+  const re = betaRegex(component);
   const betas = new Set<string>();
-  for (const t of [...releases.map((r) => r.tag_name), ...tags]) if (BETA_TAG.test(t)) betas.add(t);
-  const key = (t: string) => t.match(BETA_TAG)!.slice(1).map(Number);
+  for (const t of [...releases.map((r) => r.tag_name), ...tags]) if (re.test(t)) betas.add(t);
+  const key = (t: string) => t.match(re)!.slice(1).map(Number);
   return [...betas]
     .sort((a, b) => cmp(key(b), key(a)))
     .slice(Math.max(0, keep))
@@ -128,13 +308,14 @@ export interface BuildRun {
 }
 
 /**
- * Draft betas that will never publish: every release-build run of the tag
- * finished, none succeeded (a superseded pending run ends cancelled). A draft
- * with no run yet or a run still going is kept, and so is `current`.
+ * Draft betas of the component that will never publish: every build run of the tag
+ * (from the component's own workflow) finished, none succeeded (a superseded pending
+ * run ends cancelled). A draft with no run yet or a run still going is kept, and so is `current`.
  */
-export function deadDrafts(releases: ReleaseRef[], runs: BuildRun[], current?: string): string[] {
+export function deadDrafts(releases: ReleaseRef[], runs: BuildRun[], current?: string, component = "desktop"): string[] {
+  const re = betaRegex(component);
   return releases
-    .filter((r) => r.draft && BETA_TAG.test(r.tag_name) && r.tag_name !== current)
+    .filter((r) => r.draft && re.test(r.tag_name) && r.tag_name !== current)
     .map((r) => r.tag_name)
     .filter((tag) => {
       const mine = runs.filter((run) => run.head_branch === tag);
@@ -142,12 +323,14 @@ export function deadDrafts(releases: ReleaseRef[], runs: BuildRun[], current?: s
     });
 }
 
-/** The tag the next beta's notes start from: the newest beta, else the newest stable desktop tag. */
-export function previousTag(tags: string[]): string | undefined {
-  const betas = tags.filter((t) => BETA_TAG.test(t));
-  const pick = (list: string[], re: RegExp) =>
-    list.sort((a, b) => cmp(a.match(re)!.slice(1).map(Number), b.match(re)!.slice(1).map(Number))).pop();
-  return pick(betas, BETA_TAG) ?? pick(tags.filter((t) => STABLE_TAG.test(t)), STABLE_TAG);
+/** The tag the next beta's notes start from: the component's newest beta, else its newest stable tag. */
+export function previousTag(tags: string[], component = "desktop"): string | undefined {
+  const re = stableRegex(component);
+  const stable = tags
+    .filter((t) => re.test(t))
+    .sort((a, b) => cmp(a.match(re)!.slice(1).map(Number), b.match(re)!.slice(1).map(Number)))
+    .pop();
+  return newestBeta(tags, component) ?? stable;
 }
 
 export function notes(subjects: string[], since: string | undefined): string {
@@ -160,49 +343,85 @@ export function notes(subjects: string[], since: string | undefined): string {
 function main(argv: string[]) {
   const [cmd, ...rest] = argv;
   const root = repoRoot();
-  const tags = () => git(["tag", "--list", "desktop-v*"], { cwd: root }).split("\n").filter(Boolean);
+  const config = JSON.parse(readFileSync(`${root}/release-please-config.json`, "utf8"));
+  const need = () => {
+    const name = arg(rest, "--component");
+    if (!name) throw new Error(`usage: ${cmd} --component <c> ...`);
+    return getComponent(config, name);
+  };
+  const tags = (c: Component) => git(["tag", "--list", `${c.name}-v*`], { cwd: root }).split("\n").filter(Boolean);
+  const ok = (args: string[]) => Bun.spawnSync(["git", ...args], { cwd: root, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
   switch (cmd) {
     case "plan": {
+      const c = need();
       const manifest = JSON.parse(readFileSync(`${root}/.release-please-manifest.json`, "utf8"));
-      const base = nextBase(manifest["."], arg(rest, "--pr-title"));
-      const tag = nextBeta(base, tags());
-      console.log(`version=${tag.replace(/^desktop-v/, "")}`);
+      const base = nextBase(manifest[c.path], arg(rest, "--pr-title"), c.name);
+      const tag = nextBeta(base, tags(c), c.name);
+      console.log(`version=${tag.slice(c.name.length + 2)}`);
       console.log(`tag=${tag}`);
       return;
     }
     case "version": {
-      const v = rest[0];
-      if (!v || !/^\d+\.\d+\.\d+-beta\.\d+$/.test(v)) throw new Error("usage: version <x.y.z-beta.n>");
-      const t = `${root}/Cargo.toml`;
-      const l = `${root}/Cargo.lock`;
-      const out = setVersion(readFileSync(t, "utf8"), readFileSync(l, "utf8"), v);
-      writeFileSync(t, out.cargoToml);
-      writeFileSync(l, out.cargoLock);
+      const c = need();
+      const v = rest.filter((a, i) => a !== "--" && a !== "--component" && rest[i - 1] !== "--component")[0];
+      if (!v || !/^\d+\.\d+\.\d+-beta\.\d+$/.test(v)) throw new Error("usage: version --component <c> <x.y.z-beta.n>");
+      for (const f of versionFiles(c)) {
+        const before = readFileSync(`${root}/${f.path}`, "utf8");
+        const after = rewriteFile(f, before, v);
+        if (after === before) continue;
+        writeFileSync(`${root}/${f.path}`, after);
+        console.log(f.path);
+      }
+      return;
+    }
+    case "changed": {
+      const sha = arg(rest, "--sha");
+      if (!sha) throw new Error("usage: changed --sha <sha> [--before <sha>] [--component <c>]");
+      const only = arg(rest, "--component");
+      const before = arg(rest, "--before");
+      for (const c of only ? [need()] : betaComponents(config)) {
+        const beta = newestBeta(tags(c), c.name);
+        let base: string;
+        if (beta) {
+          const subject = git(["log", "-1", "--format=%s", beta], { cwd: root }).trim();
+          base = git(["rev-parse", subject.startsWith("chore(beta): version") ? `${beta}^` : `${beta}^{commit}`], { cwd: root }).trim();
+          // A newer beta already covers this sha (a concurrent run cut it).
+          if (base === sha || ok(["merge-base", "--is-ancestor", sha, base])) continue;
+        } else if (before && !/^0+$/.test(before) && ok(["cat-file", "-e", `${before}^{commit}`])) {
+          base = before;
+        } else {
+          base = `${sha}^`;
+        }
+        const files = changedFiles(root, base, sha);
+        if (files.some((f) => belongsTo(f, c))) console.log(c.name);
+      }
       return;
     }
     case "prune": {
+      const c = need();
       const file = arg(rest, "--releases");
-      if (!file) throw new Error("usage: prune --releases <json> [--tags <file>] [--keep 10] [--current <tag>] [--runs <json>]");
+      if (!file) throw new Error("usage: prune --component <c> --releases <json> [--tags <file>] [--keep 10] [--current <tag>] [--runs <json>]");
       const releases = JSON.parse(readFileSync(file, "utf8")) as ReleaseRef[];
       const tf = arg(rest, "--tags");
       const orphans = tf ? readFileSync(tf, "utf8").split("\n").filter(Boolean) : [];
       const rf = arg(rest, "--runs");
       const runs = rf ? (JSON.parse(readFileSync(rf, "utf8")) as BuildRun[]) : [];
       const current = arg(rest, "--current");
-      const old = pruneList(releases, Number(arg(rest, "--keep") ?? 10), orphans, current);
-      for (const t of new Set([...old, ...deadDrafts(releases, runs, current)])) console.log(t);
+      const old = pruneList(releases, Number(arg(rest, "--keep") ?? 10), orphans, current, c.name);
+      for (const t of new Set([...old, ...deadDrafts(releases, runs, current, c.name)])) console.log(t);
       return;
     }
     case "notes": {
-      const prev = previousTag(tags());
+      const c = need();
+      const prev = previousTag(tags(c), c.name);
       const sha = arg(rest, "--sha") ?? "HEAD";
       const range = prev ? [`${prev}..${sha}`] : ["-n", "20", sha];
-      const subjects = git(["log", "--no-merges", "--format=%s", ...range], { cwd: root }).split("\n");
+      const subjects = git(["log", "--no-merges", "--format=%s", ...range, "--", c.path, ...c.excludes.map((e) => `:(exclude)${e}`)], { cwd: root }).split("\n");
       process.stdout.write(notes(subjects, prev));
       return;
     }
     default:
-      throw new Error("usage: release-beta.ts plan|version|prune|notes");
+      throw new Error("usage: release-beta.ts plan|version|changed|prune|notes");
   }
 }
 

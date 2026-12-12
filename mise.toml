@@ -194,19 +194,23 @@ description = "Check a PR body against the template: lint:pr-body -- --body-file
 run = "bun scripts/pr-body.ts"
 
 [tasks."release:beta-plan"]
-description = "Print version= and tag= for the next desktop beta: release:beta-plan -- [--pr-title <open release PR title>]"
+description = "Print version= and tag= for a component's next beta: release:beta-plan -- --component <c> [--pr-title <open release PR title>]"
 run = "bun scripts/release-beta.ts plan"
 
 [tasks."release:beta-version"]
-description = "Set the workspace version in Cargo.toml and Cargo.lock for a beta: release:beta-version -- <x.y.z-beta.n>"
+description = "Set a component's version in the files release-please updates for a beta and print their paths: release:beta-version -- --component <c> <x.y.z-beta.n>"
 run = "bun scripts/release-beta.ts version"
 
+[tasks."release:beta-changed"]
+description = "Print the components whose files changed since their last beta, one per line: release:beta-changed -- --sha <sha> [--before <sha>] [--component <c>]"
+run = "bun scripts/release-beta.ts changed"
+
 [tasks."release:beta-prune"]
-description = "Print the beta tags to delete, keeping the newest 10: release:beta-prune -- --releases <json> [--tags <file>] [--keep 10]"
+description = "Print a component's beta tags to delete, keeping the newest 10: release:beta-prune -- --component <c> --releases <json> [--tags <file>] [--keep 10]"
 run = "bun scripts/release-beta.ts prune"
 
 [tasks."release:beta-notes"]
-description = "Print the release notes of the next beta (commits since the previous beta or stable tag): release:beta-notes -- [--sha <sha>]"
+description = "Print the release notes of a component's next beta (commits since its previous beta or stable tag): release:beta-notes -- --component <c> [--sha <sha>]"
 run = "bun scripts/release-beta.ts notes"
 
 [tasks."lint:renovate"]

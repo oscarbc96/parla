@@ -99,6 +99,30 @@ Per tornar abans, descarrega la versió estable de la
 canal apareix a la finestra Quant a al costat de la versió, per exemple
 `0.0.9-beta.2 (Beta)`.
 
+### Betes d'altres components
+
+El servidor, l'app web i els plugins de client (GitHub, GIPHY i KLIPY)
+també publiquen betes, com a versions preliminars de GitHub amb l'etiqueta
+`<component>-vX.Y.Z-beta.N` (per exemple `server-v0.3.0-beta.2`). Un
+component només rep una beta quan els seus propis fitxers han canviat des de la
+darrera beta, i es conserven les 10 més recents de cada component. La
+[pàgina de baixades](/parla/downloads/) mostra la darrera de cadascun. Les
+betes d'escriptori, servidor i web es compilen una a la vegada, i només es
+conserva la compilació en espera més recent; les dels plugins es compilen en
+paral·lel. Cap compilació en curs es cancel·la.
+
+- **Servidor**: `parla-server-<versió>-<destí>.tar.gz` per a Linux x86_64 i
+  aarch64, amb `SHA256SUMS`. No hi ha imatge de contenidor beta.
+- **App web**: `parla-web-<versió>.tar.gz`.
+- **Plugins**: `<id>-<versió>.parlaclientplugin` i el seu `.minisig`. Les betes
+  de plugins no són a l'índex signat de plugins, així que ni la instal·lació de
+  plugins ni el canal d'actualitzacions Beta les ofereixen; instal·la'n una a
+  mà des de la seva versió preliminar.
+- **Android i iOS**: les betes van a la pista beta de Play i a TestFlight.
+
+El canal d'actualitzacions **Beta** de dalt només canvia el que ofereix l'app
+d'escriptori.
+
 ## Desactivar les comprovacions
 
 Les comprovacions automàtiques estan activades per defecte. Desactiva **Comprova si

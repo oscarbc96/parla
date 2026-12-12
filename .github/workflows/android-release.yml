@@ -25,7 +25,8 @@ on:
         options: [internal, alpha, beta, production]
         default: internal
   push:
-    tags: ["android-v*"]
+    # A beta tag (a future android-vX.Y.Z-beta.N) must never start a stable build.
+    tags: ["android-v*", "!android-v*-beta.*"]
 
 env:
   # Only the tools installed above are needed; do not let `mise ls` install
