@@ -1,0 +1,222 @@
+//! Section calls replay the 2026-12-11 web-client capture
+//! (fixtures/sections, docs/providers/slack/web-client/sections.md): Parla
+//! sends the params the web client sent. The list fixture is hand-built.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde_json::Value;
+use slack_api::{ClientConfig, SessionCookie, WebClient, XoxcToken};
+use url::Url;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+fn text(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/tests/fixtures/sections/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+fn exchange(name: &str) -> Value {
+    serde_json::from_str(&text(name)).unwrap()
+}
+
+/// The form the web client sent, without the token.
+fn sent_form(name: &str) -> BTreeMap<String, String> {
+    exchange(name)["request"]["body"]["form"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p[0].as_str().unwrap().to_string(),
+                p[1].as_str().unwrap().to_string(),
+            )
+        })
+        .filter(|(k, _)| k != "token")
+        .collect()
+}
+
+fn client(server: &MockServer) -> WebClient {
+    let mut cfg = ClientConfig::for_workspace(&Url::parse(&server.uri()).unwrap());
+    cfg.timeout = Duration::from_secs(5);
+    cfg.retry_base_delay = Duration::from_millis(10);
+    WebClient::new(
+        cfg,
+        XoxcToken::parse("xoxc-1-2-3-abcdef").unwrap(),
+        SessionCookie::parse("xoxd-secretcookie%2Fvalue").unwrap(),
+    )
+    .unwrap()
+}
+
+/// Whether the request carries exactly the fixture's form (plus the token);
+/// `skip` names fields not compared.
+fn matches(req: &Request, want: &BTreeMap<String, String>, skip: &[&str]) -> bool {
+    let body = String::from_utf8_lossy(&req.body);
+    let names = body.matches("name=\"").count();
+    let all = want.iter().filter(|(k, _)| !skip.contains(&k.as_str()));
+    let hit = all
+        .clone()
+        .all(|(k, v)| body.contains(&format!("name=\"{k}\"\r\n\r\n{v}\r\n")));
+    let extra = skip
+        .iter()
+        .filter(|k| body.contains(&format!("name=\"{k}\"")))
+        .count();
+    hit && names == all.count() + extra + 1
+}
+
+async fn mount(
+    server: &MockServer,
+    m: &str,
+    fixture: &str,
+    skip: &'static [&'static str],
+    body: String,
+) {
+    let want = sent_form(fixture);
+    Mock::given(method("POST"))
+        .and(path(format!("/api/{m}")))
+        .and(move |r: &Request| matches(r, &want, skip))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+fn answer(name: &str) -> String {
+    exchange(name)["response"]["body"]["json"].to_string()
+}
+
+#[tokio::test]
+async fn create_sends_name_emoji_and_next() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.channelSections.create",
+        "0001-users.channelSections.create.json",
+        &[],
+        answer("0001-users.channelSections.create.json"),
+    )
+    .await;
+    let id = client(&server)
+        .create_channel_section("Name 1", Some("L0000001"))
+        .await
+        .unwrap();
+    assert_eq!(id, "L0000002");
+}
+
+#[tokio::test]
+async fn rename_sends_id_name_emoji_and_next() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.channelSections.set",
+        "0003-users.channelSections.set.json",
+        &[],
+        answer("0003-users.channelSections.set.json"),
+    )
+    .await;
+    client(&server)
+        .rename_channel_section("L0000002", "Name 2", "", Some("L0000001"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn move_sends_only_id_and_next() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.channelSections.set",
+        "0004-users.channelSections.set.json",
+        &[],
+        answer("0004-users.channelSections.set.json"),
+    )
+    .await;
+    client(&server)
+        .move_channel_section("L0000002", Some("L0000003"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn delete_sends_the_id() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.channelSections.delete",
+        "0006-users.channelSections.delete.json",
+        &[],
+        answer("0006-users.channelSections.delete.json"),
+    )
+    .await;
+    client(&server)
+        .delete_channel_section("L0000002")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn adding_channels_sends_insert_and_an_empty_remove() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.channelSections.channels.bulkUpdate",
+        "0002-users.channelSections.channels.bulkUpdate.json",
+        &["_x_reason"],
+        answer("0002-users.channelSections.channels.bulkUpdate.json"),
+    )
+    .await;
+    client(&server)
+        .update_section_channels(&["C0000001"], None, Some("L0000002"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn removing_channels_sends_remove_and_an_empty_insert() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "users.channelSections.channels.bulkUpdate",
+        "0005-users.channelSections.channels.bulkUpdate.json",
+        &[],
+        answer("0005-users.channelSections.channels.bulkUpdate.json"),
+    )
+    .await;
+    client(&server)
+        .update_section_channels(&["C0000001"], Some("L0000002"), None)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_list_comes_back_in_link_order_with_system_sections() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.list"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(text("hand-built-list.json"), "application/json"),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let list = client(&server).channel_sections().await.unwrap();
+    let ids: Vec<_> = list.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "L0000010", "L0000001", "L0000002", "L0000003", "L0000004", "L0000005"
+        ]
+    );
+    let work = &list[2];
+    assert_eq!(work.name, "Work");
+    assert_eq!(work.emoji, "briefcase");
+    assert!(work.is_standard());
+    assert!(!list[0].is_standard());
+    assert_eq!(work.channel_ids, ["C0000001", "D0000001"]);
+    assert_eq!(work.next.as_deref(), Some("L0000003"));
+    assert_eq!(list[5].next, None);
+}

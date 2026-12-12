@@ -104,6 +104,28 @@ pub enum SlackEvent {
     },
     /// A message was saved or unsaved (`star_added`, `star_removed`; UNVERIFIED).
     SavedChanged,
+    /// `channel_section_upserted` (captured 2026-12-11): a sidebar section was
+    /// created, renamed or moved. `next` is the section below it in the whole
+    /// list, system sections included; `kind` is `standard` for the user's own.
+    SectionUpserted {
+        id: String,
+        name: String,
+        kind: String,
+        next: Option<String>,
+    },
+    SectionDeleted {
+        id: String,
+    },
+    /// `channel_sections_channels_upserted`: conversations put in a section.
+    SectionChannelsAdded {
+        id: String,
+        channels: Vec<String>,
+    },
+    /// `channel_sections_channels_removed`.
+    SectionChannelsRemoved {
+        id: String,
+        channels: Vec<String>,
+    },
     /// A `thread_subscribed` without its subscription: the Threads view is stale.
     ThreadInboxChanged,
     /// `update_global_thread_state` (captured): the whole unread thread state, per
@@ -377,6 +399,34 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             Some(_) => SlackEvent::SavedChanged,
             None => unknown()?,
         },
+        "channel_section_upserted" => SlackEvent::SectionUpserted {
+            id: str_of(&v, kind, "channel_section_id")?,
+            name: str_of(&v, kind, "name")?,
+            kind: str_of(&v, kind, "channel_section_type")?,
+            next: v
+                .get("next_channel_section_id")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string),
+        },
+        "channel_section_deleted" => SlackEvent::SectionDeleted {
+            id: str_of(&v, kind, "channel_section_id")?,
+        },
+        "channel_sections_channels_upserted" | "channel_sections_channels_removed" => {
+            let id = str_of(&v, kind, "channel_section_id")?;
+            let channels = v
+                .get("channel_ids")
+                .and_then(Value::as_array)
+                .ok_or_else(field(kind, "channel_ids"))?
+                .iter()
+                .filter_map(|c| c.as_str().map(str::to_string))
+                .collect();
+            if kind == "channel_sections_channels_upserted" {
+                SlackEvent::SectionChannelsAdded { id, channels }
+            } else {
+                SlackEvent::SectionChannelsRemoved { id, channels }
+            }
+        }
         "thread_subscribed" => match v.get("subscription") {
             Some(sub) => SlackEvent::ThreadSubscribed {
                 channel: str_of(sub, kind, "channel")?,

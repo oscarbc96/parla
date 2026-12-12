@@ -14,6 +14,7 @@ mod map;
 mod permalink;
 mod provider;
 mod search;
+mod sections;
 pub mod sign_in;
 
 pub use ext::{SlackCodec, SlackConversationExt, SlackMessageExt, SlackParser};

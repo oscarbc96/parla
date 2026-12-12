@@ -596,6 +596,12 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
             ConversationId(Arc::from(channel.as_str())),
         )],
         SlackEvent::SavedChanged => vec![ProviderEvent::SavedChanged],
+        // Section frames need the order of the whole list (system sections included), which
+        // only the provider holds: the pump maps them (`sections::change_of`).
+        SlackEvent::SectionUpserted { .. }
+        | SlackEvent::SectionDeleted { .. }
+        | SlackEvent::SectionChannelsAdded { .. }
+        | SlackEvent::SectionChannelsRemoved { .. } => vec![],
         SlackEvent::ThreadInboxChanged => vec![ProviderEvent::ThreadInboxChanged],
         SlackEvent::ThreadState(t) => vec![
             ProviderEvent::ThreadMentionCounts(thread_mentions_by(&t)),

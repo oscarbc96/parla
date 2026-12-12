@@ -1,0 +1,10 @@
+# Sections fixtures
+
+- `0001` to `0006`: redacted web-client captures (2026-12-11), see
+  `docs/providers/slack/web-client/sections.md`.
+- `hand-built-list.json`: HAND-BUILT, shapes only, UNVERIFIED. The
+  `users.channelSections.list` call was not captured (a direct call answered
+  `invalid_auth`), so this body is assembled from the event shapes
+  (`channel_section_upserted`) and the public shape of channel sections. It is
+  deliberately shuffled (not in list order) and mixes system section types
+  with `standard` ones. Replace it with a capture when one exists.

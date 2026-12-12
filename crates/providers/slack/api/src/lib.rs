@@ -25,6 +25,7 @@ mod saved;
 mod scheduled;
 mod search;
 mod secret;
+mod sections;
 mod signin;
 mod team;
 mod threads;
@@ -51,6 +52,7 @@ pub use saved::{SavedPage, SavedRaw};
 pub use scheduled::ScheduledRaw;
 pub use search::{SearchFile, SearchMessage, SearchResults};
 pub use secret::{CredentialError, Secret, SessionCookie, XoxcToken};
+pub use sections::ChannelSection;
 pub use signin::{SigninWorkspace, find_workspaces};
 pub use team::TeamInfo;
 pub use types::{

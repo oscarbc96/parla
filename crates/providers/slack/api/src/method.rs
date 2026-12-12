@@ -81,6 +81,18 @@ method!(CONVERSATIONS_MEMBERS, "conversations.members", T4);
 method!(STARS_ADD, "stars.add", T2);
 method!(STARS_REMOVE, "stars.remove", T2);
 
+// Sidebar sections, recorded live on 2026-12-11 (sections.md); the list call is
+// UNVERIFIED (not captured). Tiers are assumed.
+method!(CHANNEL_SECTIONS_LIST, "users.channelSections.list", T2);
+method!(CHANNEL_SECTIONS_CREATE, "users.channelSections.create", T2);
+method!(CHANNEL_SECTIONS_SET, "users.channelSections.set", T2);
+method!(CHANNEL_SECTIONS_DELETE, "users.channelSections.delete", T2);
+method!(
+    CHANNEL_SECTIONS_CHANNELS_BULK_UPDATE,
+    "users.channelSections.channels.bulkUpdate",
+    T2
+);
+
 method!(CONVERSATIONS_REPLIES, "conversations.replies", T3);
 method!(REACTIONS_ADD, "reactions.add", T3);
 method!(REACTIONS_REMOVE, "reactions.remove", T3);
