@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.9](https://github.com/oscarbc96/parla/compare/android-v0.0.1...android-v0.0.9) (2026-12-12)
+
+
+### Features
+
+* **android:** add a Beta update channel to get prereleases early ([#528](https://github.com/oscarbc96/parla/issues/528)) ([3802c2c](https://github.com/oscarbc96/parla/commit/3802c2ccdec172cff1a5c389b976cfc2451aac9d))
+* **android:** apply formatting live and show mentions as atomic pills ([#515](https://github.com/oscarbc96/parla/issues/515)) ([1f83d87](https://github.com/oscarbc96/parla/commit/1f83d870eaeb028278220e3e8d895f6b45d977be))
+* **android:** resize the sidebar by dragging its edge, and close it by dragging it narrow ([#501](https://github.com/oscarbc96/parla/issues/501)) ([a352c73](https://github.com/oscarbc96/parla/commit/a352c73849c2aad3ff19f9257962b33f6830a1f0))
+* **android:** sync custom sections with the provider ([#547](https://github.com/oscarbc96/parla/issues/547)) ([7f33e79](https://github.com/oscarbc96/parla/commit/7f33e79bf67dc653baa6714d3e19608b55220e9c))
+
+
+### Chores
+
+* **release:** keep desktop on 0.0.x ([4df2824](https://github.com/oscarbc96/parla/commit/4df282433ba8d6facdf9d9ec348704ebcd860198))
+
 ## 0.0.1 (2026-12-10)
 
 
