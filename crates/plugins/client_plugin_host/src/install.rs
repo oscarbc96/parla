@@ -406,8 +406,9 @@ enum Previous {
         row: PluginRow,
         broken: bool,
     },
-    /// A loaded plugin, same source, another version: replaced in place
-    /// (an update, or a rollback to an older version).
+    /// A loaded registry plugin, a registry package of another version:
+    /// replaced in place (an update, or a rollback). Never from a file: a
+    /// file only claims its id and authors.
     Live {
         row: PluginRow,
     },
@@ -568,7 +569,8 @@ impl Installer {
             }
             Some(row)
                 if self.plugins.contains_key(id)
-                    && *row.source == *staged.source.as_row()
+                    && staged.source == InstallSource::Registry
+                    && *row.source == *InstallSource::Registry.as_row()
                     && *row.version != *staged.package.manifest.version.to_string() =>
             {
                 Ok(Previous::Live { row })
@@ -690,6 +692,16 @@ impl Installer {
             return Err(e.into());
         }
         let mut moved = false;
+        let enabled = self
+            .plugins
+            .get(&id)
+            .filter(|_| live.is_some())
+            .is_none_or(|p| p.lifecycle.enabled);
+        let (lifecycle, _) = transition(
+            &Lifecycle::new(PluginState::Verified, enabled),
+            Event::Installed,
+            Instant::now(),
+        );
         let result = async {
             fs::create_dir_all(&id_dir)?;
             fs::rename(staged.package.dir.path(), &dest)?;
@@ -707,16 +719,17 @@ impl Installer {
                 s.reset(id.as_str())
             }
             .map_err(InstallError::Settings)?;
-            row.state = PluginState::Installed.as_row().into();
+            row.state = lifecycle.row_text().into();
             store.upsert_plugin(row.clone()).await?;
             Ok::<(), InstallError>(())
         }
         .await;
         if let Err(e) = result {
+            let mut restored = true;
             match &restore {
                 Some((prev, grants)) => {
-                    let _ = store.upsert_plugin(prev.clone()).await;
-                    let _ = store.set_grants(&prev.id, grants.clone()).await;
+                    restored &= store.upsert_plugin(prev.clone()).await.is_ok();
+                    restored &= store.set_grants(&prev.id, grants.clone()).await.is_ok();
                 }
                 None => {
                     let _ = store.delete_plugin(id.as_str()).await;
@@ -725,7 +738,9 @@ impl Installer {
             if moved {
                 let _ = fs::remove_dir_all(&dest);
             }
-            let _ = fs::remove_file(&note);
+            if restored {
+                let _ = fs::remove_file(&note);
+            }
             if created_id_dir {
                 let _ = fs::remove_dir(&id_dir);
             }
@@ -738,16 +753,6 @@ impl Installer {
             let _ = fs::remove_dir_all(a);
         }
 
-        let enabled = self
-            .plugins
-            .get(&id)
-            .filter(|_| live.is_some())
-            .is_none_or(|p| p.lifecycle.enabled);
-        let (lifecycle, _) = transition(
-            &Lifecycle::new(PluginState::Verified, enabled),
-            Event::Installed,
-            Instant::now(),
-        );
         self.broken.remove(&id);
         self.set.insert(m.clone());
         self.set.register(&id);
@@ -938,6 +943,7 @@ impl Installer {
             let _ = fs::remove_file(self.cfg.plugins_dir.join(&*r.id).join(REPLACING_NOTE));
         }
         rows.extend(restored);
+        self.sweep_stray_versions(&rows);
         let live: HashSet<&str> = rows
             .iter()
             .filter(|r| !is_kept_data(r))
@@ -970,6 +976,32 @@ impl Installer {
         Ok(out)
     }
 
+    /// Removes version folders of a plugin that are not its row's version
+    /// (what a crash or a failed delete after a replace leaves), and their
+    /// `.cwasm`.
+    fn sweep_stray_versions(&self, rows: &[PluginRow]) {
+        for r in rows.iter().filter(|r| !is_kept_data(r)) {
+            let Some(id) = PluginId::parse(&r.id) else {
+                continue;
+            };
+            let Ok(entries) = fs::read_dir(self.cfg.plugins_dir.join(&*r.id)) else {
+                continue;
+            };
+            for e in entries.flatten() {
+                let Ok(name) = e.file_name().into_string() else {
+                    continue;
+                };
+                if name.starts_with('.') || name == *r.version {
+                    continue;
+                }
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    let _ = fs::remove_dir_all(e.path());
+                    self.cfg.precompile.forget(&id, &name);
+                }
+            }
+        }
+    }
+
     /// Undoes a replace that died: when the row says it replaced a version
     /// whose folder is still there, that version is back (row and grants
     /// from the note [`REPLACING_NOTE`]; without it the old folder loads as
@@ -988,7 +1020,12 @@ impl Installer {
         let (old_row, grants) = fs::read_to_string(&note)
             .ok()
             .and_then(|t| parse_replacing_note(&t))
-            .filter(|(r, _)| r.id == row.id && r.version == old)
+            .filter(|(r, g)| {
+                r.id == row.id
+                    && r.version == old
+                    && r.source == row.source
+                    && note_matches_folder(r, g, &id_dir.join(&*old))
+            })
             .map_or_else(
                 || {
                     // Old grants are lost: keep the folder, drop the digest so
@@ -1204,6 +1241,25 @@ async fn keep_only_data(store: &dyn AppStore, row: &PluginRow) -> Result<(), Sto
     kept.state = KEPT_DATA_ROW.into();
     kept.files_digest = None;
     store.upsert_plugin(kept).await
+}
+
+/// The note is trusted only when the old folder is the one it describes:
+/// the files hash to the row's digest and the grants are what the old
+/// manifest asks for (`exec` paths aside, as at commit).
+fn note_matches_folder(row: &PluginRow, grants: &[GrantRow], dir: &Path) -> bool {
+    let Some(digest) = row.files_digest.as_deref() else {
+        return false;
+    };
+    if files_digest(dir).ok().map(|d| hex(&d)).as_deref() != Some(digest) {
+        return false;
+    }
+    let Some(m) = fs::read_to_string(dir.join("plugin.toml"))
+        .ok()
+        .and_then(|t| manifest::parse(&t, ManifestSource::Package).ok())
+    else {
+        return false;
+    };
+    without_paths(&grant_from_rows(grants)) == without_paths(&Grant::from_manifest(&m))
 }
 
 /// The text of [`REPLACING_NOTE`].
