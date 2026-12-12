@@ -363,12 +363,34 @@ pub fn avatar_with_presence<D: Into<gpui::ElementId>>(
     theme: &Theme,
     size: Pixels,
     presence: Option<bool>,
+    dot: (D, gpui::Hsla),
+    image: Option<&ImageRef>,
+) -> gpui::Div {
+    avatar_with_presence_shared(
+        SharedString::from(name.to_string()),
+        initials,
+        theme,
+        size,
+        presence,
+        dot,
+        image,
+    )
+}
+
+/// [`avatar_with_presence`] with the name already shared: a caller that keeps
+/// the name as a `SharedString` copies nothing per frame.
+pub fn avatar_with_presence_shared<D: Into<gpui::ElementId>>(
+    name: SharedString,
+    initials: SharedString,
+    theme: &Theme,
+    size: Pixels,
+    presence: Option<bool>,
     (dot_id, ring): (D, gpui::Hsla),
     image: Option<&ImageRef>,
 ) -> gpui::Div {
     let tokens = parla_tokens(theme);
     avatar_box_with(
-        SharedString::from(name.to_string()),
+        name,
         initials,
         theme,
         size,

@@ -1,4 +1,5 @@
 // Modified by Longbridge for gpui-fast.
+// Modified by the Parla contributors: untracked entity reads.
 use crate::{App, AppContext, GpuiBorrow, VisualContext, Window, seal::Sealed};
 use anyhow::{Context as _, Result};
 use derive_more::{Deref, DerefMut};
@@ -184,6 +185,19 @@ impl EntityMap {
     pub fn read<T: 'static>(&self, entity: &Entity<T>) -> &T {
         self.assert_valid_context(entity);
         self.read_inner(entity.entity_id)
+            .and_then(|entity| entity.downcast_ref())
+            .unwrap_or_else(|| double_lease_panic("read", type_name::<T>()))
+    }
+
+    /// Reads an entity without recording it as accessed. The caller takes
+    /// over invalidation: it must notify its own view when what it read
+    /// changes.
+    #[inline(always)]
+    pub fn read_untracked<T: 'static>(&self, entity: &Entity<T>) -> &T {
+        self.assert_valid_context(entity);
+        self.entities
+            .get(entity.entity_id)
+            .map(Box::as_ref)
             .and_then(|entity| entity.downcast_ref())
             .unwrap_or_else(|| double_lease_panic("read", type_name::<T>()))
     }
@@ -571,6 +585,15 @@ impl<T: 'static> Entity<T> {
     #[inline]
     pub fn read<'a>(&self, cx: &'a App) -> &'a T {
         cx.entities.read(self)
+    }
+
+    /// Grab a reference to this entity without recording it as read by the
+    /// view being drawn, so the entity notifying does not invalidate that
+    /// view's cached paint. The caller takes over invalidation: it must
+    /// notify its own view whenever what it read here changes.
+    #[inline]
+    pub fn read_untracked<'a>(&self, cx: &'a App) -> &'a T {
+        cx.entities.read_untracked(self)
     }
 
     /// Read the entity referenced by this handle with the given function.

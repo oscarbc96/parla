@@ -167,6 +167,8 @@ struct Src {
     expired: bool,
     /// What the source reports as its members revision (`None`: not tracked).
     members_rev: Option<u64>,
+    /// What the source reports as its shown revision (`None`: not tracked).
+    shown_rev: Option<u64>,
 }
 
 impl Src {
@@ -197,6 +199,9 @@ impl TimelineSource for Src {
     }
     fn members_rev(&self) -> Option<u64> {
         self.members_rev
+    }
+    fn shown_rev(&self) -> Option<u64> {
+        self.shown_rev
     }
     fn capabilities(&self) -> &Capabilities {
         &self.caps
@@ -325,6 +330,7 @@ fn setup_with(
         history_retries: vec![],
         expired: false,
         members_rev: None,
+        shown_rev: None,
     };
     if let Some(c) = conversation {
         s.state.conversations.insert(c.id.clone(), c);
@@ -1154,6 +1160,7 @@ fn open_with_marker_at(
         history_retries: vec![],
         expired: false,
         members_rev: None,
+        shown_rev: None,
     };
     s.load(ms, more);
     let src = cx.new(|_| s);
@@ -1559,6 +1566,93 @@ fn status_expiries_are_scanned_only_when_the_window_or_a_member_changed(cx: &mut
     assert!(vcx.debug_bounds("message-row-status").is_none(), "gone");
 }
 
+/// "Last reply 1 minute ago" moves on by itself: one timer at the next
+/// relative-time step repaints a quiet conversation (no session
+/// notification, no polling), and only once the step is really due.
+#[gpui::test]
+fn a_thread_summary_time_moves_on_without_any_session_event(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let (src, view, vcx) = setup(
+        cx,
+        n_msgs(3),
+        false,
+        Capabilities {
+            threads: true,
+            ..all_caps()
+        },
+    );
+    let clock = Arc::new(Tick(std::sync::atomic::AtomicI64::new(1_000_010)));
+    let now: Arc<dyn domain::Now> = clock.clone();
+    vcx.update(|_, cx| {
+        components::set_time_zone(cx, TimeZone::UTC);
+        cx.set_global(components::NowGlobal(now));
+    });
+    let mut root = m("1000020.000001", "u2");
+    root.reply_count = 2;
+    root.latest_reply = Some(domain::MessageTs(Arc::from("1000005.000000")));
+    let id = root.id.clone();
+    src.update(vcx, |s, cx| {
+        reduce(
+            &mut s.state,
+            Input::Provider(domain::ProviderEvent::MessagePosted(root)),
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let text = |vcx: &mut gpui::VisualTestContext| {
+        view.read_with(vcx, |v, cx| {
+            v.thread_summary(&id, cx).unwrap().latest.to_string()
+        })
+    };
+    let before = text(vcx);
+    let renders = view.read_with(vcx, |v, _| v.renders());
+    // Not yet at the step: the timer firing early draws nothing.
+    vcx.executor().advance_clock(Duration::from_secs(30));
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders);
+    clock.0.store(1_000_066, Ordering::SeqCst);
+    vcx.executor().advance_clock(Duration::from_secs(30));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_ne!(text(vcx), before, "the words moved on");
+    assert!(view.read_with(vcx, |v, _| v.renders()) > renders, "drawn");
+}
+
+/// The "Today" divider turns "Yesterday" at local midnight by itself: one
+/// timer at the next midnight redraws a quiet conversation.
+#[gpui::test]
+fn the_day_dividers_roll_at_midnight_without_any_session_event(cx: &mut TestAppContext) {
+    use components::timeline_dividers::DayLabel;
+    use std::sync::atomic::Ordering;
+    // 1_036_800 is a UTC midnight; the messages are on the day before it.
+    let clock = Arc::new(Tick(std::sync::atomic::AtomicI64::new(1_036_790)));
+    let now: Arc<dyn domain::Now> = clock.clone();
+    cx.update(|cx| {
+        components::set_time_zone(cx, TimeZone::UTC);
+        cx.set_global(components::NowGlobal(now));
+    });
+    let (src, view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+    src.update(vcx, |s, cx| {
+        s.members_rev = Some(7);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let first = |vcx: &mut gpui::VisualTestContext| view.read_with(vcx, |v, _| v.leads()[0].day);
+    assert_eq!(first(vcx), Some(DayLabel::Today));
+    let renders = view.read_with(vcx, |v, _| v.renders());
+    // Not at midnight yet: nothing draws.
+    vcx.executor().advance_clock(Duration::from_secs(5));
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders);
+    clock.0.store(1_036_801, Ordering::SeqCst);
+    vcx.executor().advance_clock(Duration::from_secs(10));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_eq!(first(vcx), Some(DayLabel::Yesterday));
+    assert!(view.read_with(vcx, |v, _| v.renders()) > renders, "drawn");
+}
+
 /// Enter on a selected message opens its actions menu (the keyboard's way to
 /// the hover bar), and the selected row says so while the timeline has the
 /// focus (board A11yFocus).
@@ -1716,4 +1810,55 @@ fn set_editing_marks_the_row_without_selecting_it(cx: &mut TestAppContext) {
     view.update(vcx, |v, cx| v.set_editing(None, cx));
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("message-editing-chip").is_none());
+}
+
+/// Lets the notifications settle and the frames the window asked for run.
+fn draw(vcx: &mut gpui::VisualTestContext) {
+    vcx.run_until_parked();
+}
+
+/// With a source that tracks what the timeline shows, a notification that
+/// changed neither that nor the window draws nothing; a bump draws once.
+#[gpui::test]
+fn a_notification_that_changed_nothing_shown_does_not_repaint(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+    src.update(vcx, |s, cx| {
+        s.shown_rev = Some(1);
+        cx.notify();
+    });
+    draw(vcx);
+    let renders = view.read_with(vcx, |v, _| v.renders());
+    for _ in 0..5 {
+        src.update(vcx, |_, cx| cx.notify());
+        draw(vcx);
+    }
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders);
+
+    src.update(vcx, |s, cx| {
+        s.shown_rev = Some(2);
+        cx.notify();
+    });
+    draw(vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders + 1);
+
+    src.update(vcx, |s, cx| {
+        s.load(n_msgs(4), false);
+        cx.notify();
+    });
+    draw(vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders + 2);
+}
+
+/// A source that does not track the revision keeps drawing on every
+/// notification.
+#[gpui::test]
+fn an_untracked_source_repaints_on_every_notification(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+    draw(vcx);
+    let renders = view.read_with(vcx, |v, _| v.renders());
+    for _ in 0..3 {
+        src.update(vcx, |_, cx| cx.notify());
+        draw(vcx);
+    }
+    assert_eq!(view.read_with(vcx, |v, _| v.renders()), renders + 3);
 }

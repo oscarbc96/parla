@@ -220,6 +220,14 @@ pub trait TimelineSource {
     fn members_rev(&self) -> Option<u64> {
         None
     }
+    /// A revision the source bumps whenever anything a timeline may show
+    /// changes, other than the window itself (covered by
+    /// [`MessageWindow::revision`]): members, names, call state, notices,
+    /// link previews. `None` means unknown: the timeline then draws again on
+    /// every notification.
+    fn shown_rev(&self) -> Option<u64> {
+        None
+    }
     fn self_user(&self) -> Option<&UserId>;
     fn capabilities(&self) -> &Capabilities;
     /// The workspace session ended: dropped files are not uploaded.
@@ -631,6 +639,12 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// Times [`Self::sync`] mirrored the window, and times the status
     /// expiries were looked for (for tests).
     sync_passes: usize,
+    /// The `(shown_rev, window revision, has_more_before)` the timeline last
+    /// drew for or was notified with; a notification that leaves it alone
+    /// does not draw again.
+    notified: Option<(u64, Option<u64>, bool)>,
+    /// Times the timeline was drawn (for tests).
+    renders: usize,
     remeasured_rows: std::cell::Cell<usize>,
     status_scans: usize,
     /// Clips the user started; at most one holds a decoder.
@@ -712,11 +726,28 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&session, |this, _, cx| {
+            let passes = this.sync_passes;
             this.sync(cx);
             this.arm_status_wake(cx);
             this.apply_jump(cx);
             this.apply_reveal(cx);
-            cx.notify();
+            // Draw only when something this timeline shows changed; the
+            // helpers above notify themselves for their own state.
+            let key = {
+                let s = this.session.read(cx);
+                let w = s.window(&this.conversation);
+                s.shown_rev().map(|r| {
+                    (
+                        r,
+                        w.map(MessageWindow::revision),
+                        w.is_some_and(|w| w.has_more_before()),
+                    )
+                })
+            };
+            if key.is_none() || key != this.notified || this.sync_passes != passes {
+                this.notified = key;
+                cx.notify();
+            }
         })
         .detach();
         // A language switch changes text widths: lay rows out again.
@@ -813,6 +844,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             snippet_cards: HashMap::new(),
             snippet_card_builds: 0,
             sync_passes: 0,
+            notified: None,
+            renders: 0,
             remeasured_rows: std::cell::Cell::new(0),
             status_scans: 0,
             clips: HashMap::new(),
@@ -930,8 +963,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// True while the view shows a window detached from the newest messages.
     pub fn is_detached(&self, cx: &App) -> bool {
-        self.session
-            .read(cx)
+        self.src(cx)
             .window(&self.conversation)
             .is_some_and(|w| !w.is_live())
     }
@@ -978,18 +1010,41 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
     }
 
-    /// The earliest future status expiry among the authors in the window.
+    /// The earliest future moment a clock-derived text of the window changes:
+    /// a status expiry among its authors, a thread summary's next relative time
+    /// step or the next local midnight.
     fn next_status_expiry(&self, cx: &App) -> Option<i64> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let now = crate::now_secs(cx);
         let w = s.window(&self.conversation)?;
-        w.messages()
+        let status = w
+            .messages()
             .iter()
             .filter_map(|m| m.author.as_ref())
             .filter_map(|u| s.member(u))
             .filter_map(|mem| mem.status.as_ref()?.expires)
             .filter(|e| *e > now)
-            .min()
+            .min();
+        // "Last reply 5 minutes ago" moves on at the next minute, hour or
+        // day step of the summaries shown.
+        let summary = if s.capabilities().threads {
+            w.messages()
+                .iter()
+                .filter(|m| crate::thread_summary::has_summary(m))
+                .filter_map(|m| crate::thread_summary::next_latest_change(m, now))
+                .filter(|at| *at > now)
+                .min()
+        } else {
+            None
+        };
+        // The day dividers say "Today" and "Yesterday": they move at the next
+        // local midnight (only with messages, so an empty pane sets no timer).
+        let midnight = if w.messages().is_empty() {
+            None
+        } else {
+            timeline_dividers::next_midnight(now, &self.tz)
+        };
+        status.into_iter().chain(summary).chain(midnight).min()
     }
 
     /// Keeps one timer on the earliest status expiry: when it fires the rows
@@ -999,7 +1054,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     fn arm_status_wake(&mut self, cx: &mut Context<Self>) {
         let frozen = crate::motion(cx) == crate::Motion::Frozen;
         let seen = {
-            let s = self.session.read(cx);
+            let s = self.src(cx);
             let rev = s.window(&self.conversation).map(MessageWindow::revision);
             s.members_rev().map(|members| (rev, members))
         };
@@ -1027,9 +1082,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     this.update(cx, |t, cx| {
                         t.status_wake = None;
                         t.status_seen = None;
-                        t.remeasure_all();
-                        t.arm_status_wake(cx);
-                        cx.notify();
+                        // Draw only when the deadline really passed.
+                        if at <= crate::now_secs(cx) {
+                            // A new day: dividers and their labels again.
+                            t.sync(cx);
+                            t.remeasure_all();
+                            t.arm_status_wake(cx);
+                            cx.notify();
+                        } else {
+                            t.arm_status_wake(cx);
+                        }
                     })
                     .ok();
                 }),
@@ -1039,7 +1101,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Scrolls to a new jump target of this conversation and highlights it once.
     fn apply_jump(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.session.read(cx).jump().cloned() else {
+        let Some(id) = self.src(cx).jump().cloned() else {
             return;
         };
         if id.conversation != self.conversation || self.handled_jump.as_ref() == Some(&id) {
@@ -1085,8 +1147,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         let more = self
-            .session
-            .read(cx)
+            .src(cx)
             .window(&self.conversation)
             .is_some_and(|w| w.has_more_before());
         if more {
@@ -1103,7 +1164,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     pub fn mark_unread(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.menu = None;
         // The "New" divider moves to the marked message.
-        if let Some(w) = self.session.read(cx).window(&self.conversation) {
+        if let Some(w) = self.src(cx).window(&self.conversation) {
             let before = w
                 .messages()
                 .iter()
@@ -1142,7 +1203,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Attaches dropped files (or the paths of any other attach route) to this conversation's draft.
     /// Files over 1 GB are refused; the reason is kept in [`Self::upload_notice`].
     pub fn drop_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if self.session.read(cx).session_expired() {
+        if self.src(cx).session_expired() {
             return;
         }
         let planned = crate::upload::plan(&paths);
@@ -1212,7 +1273,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         match ctl.click() {
             ClipAction::None => {}
             ClipAction::OpenInBrowser => {
-                if let Some(url) = self.session.read(cx).web_url(&msg)
+                if let Some(url) = self.src(cx).web_url(&msg)
                     && let crate::links::LinkAction::OpenExternal(u) = crate::links::open_link(&url)
                 {
                     cx.open_url(&u);
@@ -1492,7 +1553,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return None;
         }
         let l = i18n::gpui::localizer(cx);
-        let src = self.session.read(cx);
+        let src = self.src(cx);
         let window = src.window(&self.conversation)?;
         let g = crate::media_viewer::Gallery::from_window(window, msg, &f.id, |u| {
             crate::message_row::author_name(u.and_then(|u| src.member(u)), &l)
@@ -1512,7 +1573,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     fn single(&self, f: FileRef, msg: MessageId, cx: &App) -> crate::media_viewer::Gallery {
         let sender = {
             let l = i18n::gpui::localizer(cx);
-            let src = self.session.read(cx);
+            let src = self.src(cx);
             let author = src
                 .window(&self.conversation)
                 .and_then(|w| w.messages().iter().find(|m| m.id == msg))
@@ -1554,7 +1615,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         let sender = {
             let l = i18n::gpui::localizer(cx);
-            let src = self.session.read(cx);
+            let src = self.src(cx);
             let author = src
                 .window(&self.conversation)
                 .and_then(|w| w.messages().iter().find(|m| m.id == msg))
@@ -1574,7 +1635,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// `g` with the conversation's name and the clock settings.
     fn placed(&self, g: crate::media_viewer::Gallery, cx: &App) -> crate::media_viewer::Gallery {
         let l = i18n::gpui::localizer(cx);
-        let src = self.session.read(cx);
+        let src = self.src(cx);
         let place = match (src.workspace_state(), src.conversation(&self.conversation)) {
             (Some(state), Some(c)) => Some(crate::media_viewer::place_label(
                 &c.kind,
@@ -1637,6 +1698,27 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     #[doc(hidden)]
     pub fn sync_passes(&self) -> usize {
         self.sync_passes
+    }
+
+    /// The session for a read while drawing. A source that reports
+    /// [`TimelineSource::shown_rev`] is read untracked: the cached view is not
+    /// invalidated by every session notification, and the observer in
+    /// [`Self::new`] draws again when the revision, the window or the older
+    /// pages change. A source without a revision stays a tracked read.
+    fn src<'a>(&self, cx: &'a App) -> &'a S {
+        let s = self.session.read_untracked(cx);
+        if s.shown_rev().is_some() {
+            s
+        } else {
+            self.session.read(cx)
+        }
+    }
+
+    /// Times the timeline was drawn; a notification that changed nothing it
+    /// shows adds none.
+    #[doc(hidden)]
+    pub fn renders(&self) -> usize {
+        self.renders
     }
 
     /// Rows marked for a new measure so far; moving the selection adds none
@@ -1758,7 +1840,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         l: &i18n::Localizer,
         cx: &App,
     ) -> Option<crate::channel_admin::DeletePreview> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let m = s
             .window(&id.conversation)?
             .messages()
@@ -1785,7 +1867,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Summary row data for a thread root; `None` without the threads capability or replies.
     pub fn thread_summary(&self, id: &MessageId, cx: &App) -> Option<ThreadSummary> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         if !s.capabilities().threads {
             return None;
         }
@@ -1799,7 +1881,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// [`Self::thread_summary`] for a message the caller already holds.
     fn thread_summary_of(&self, m: &domain::Message, cx: &App) -> Option<ThreadSummary> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         if !s.capabilities().threads {
             return None;
         }
@@ -1812,7 +1894,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// ("Replied to a thread: <root snippet>"); `None` for any other message.
     /// Built fresh (nothing is kept): render reads the kept line.
     pub fn broadcast_context(&self, id: &MessageId, cx: &App) -> Option<String> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let w = s.window(&self.conversation)?;
         let m = w.messages().iter().find(|m| &m.id == id)?;
         BroadcastCache::new()
@@ -1829,7 +1911,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Asks the host to open the thread panel for `root`.
     pub fn open_thread(&mut self, root: MessageId, cx: &mut Context<Self>) {
-        if self.session.read(cx).capabilities().threads {
+        if self.src(cx).capabilities().threads {
             cx.emit(TimelineEvent::OpenThread(root));
         }
     }
@@ -1846,7 +1928,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Pills of message `id`, in provider order.
     pub fn reaction_pills(&self, id: &MessageId, cx: &App) -> Vec<Pill> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let Some(m) = s
             .window(&self.conversation)
             .and_then(|w| w.messages().iter().find(|m| &m.id == id))
@@ -1858,7 +1940,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// [`Self::reaction_pills`] for a message the caller already holds.
     fn reaction_pills_of(&self, m: &domain::Message, cx: &App) -> Vec<Pill> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         crate::reactions::pills_of(m, |c| s.custom_emoji_image(c))
     }
 
@@ -1874,7 +1956,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Tooltip text of a pill, built when its tooltip opens.
     fn reaction_names(&self, users: &[domain::UserId], cx: &App) -> String {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         crate::reactions::tooltip_for(users, |u| s.member(u), cx.localizer())
     }
 
@@ -1890,7 +1972,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Opens the emoji picker for message `id`.
     pub fn open_picker(&mut self, id: MessageId, window: &mut Window, cx: &mut Context<Self>) {
         let (custom, enabled, recent) = {
-            let s = self.session.read(cx);
+            let s = self.src(cx);
             (
                 s.custom_emoji(),
                 s.capabilities().custom_emoji,
@@ -1980,7 +2062,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The preview of `m` for the delete dialog: plain text, one line.
     fn delete_preview(&self, m: &Message, cx: &App) -> String {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let none = domain::UserGroups::default();
         let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
         crate::message_row::preview_text(s.content().as_ref(), m, groups)
@@ -1988,7 +2070,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     fn selected_own(&self, cx: &App) -> Option<Message> {
         let id = self.selected.as_ref()?;
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let m = s
             .window(&self.conversation)?
             .messages()
@@ -2007,7 +2089,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     fn edit_message(&mut self, _: &EditMessage, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.session.read(cx).capabilities().edit {
+        if !self.src(cx).capabilities().edit {
             return;
         }
         if let Some(m) = self.selected_own(cx) {
@@ -2019,7 +2101,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     fn delete_message(&mut self, _: &DeleteMessage, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.session.read(cx).capabilities().delete {
+        if !self.src(cx).capabilities().delete {
             return;
         }
         if let Some(m) = self.selected_own(cx) {
@@ -2032,8 +2114,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     fn find(&self, id: &MessageId, cx: &App) -> Option<Message> {
-        self.session
-            .read(cx)
+        self.src(cx)
             .window(&self.conversation)?
             .messages()
             .iter()
@@ -2043,7 +2124,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The actions the menu of message `id` offers (see [`actions_for`]).
     pub fn actions(&self, id: &MessageId, cx: &App) -> Vec<MessageAction> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let Some(m) = self.find(id, cx) else {
             return Vec::new();
         };
@@ -2097,8 +2178,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The zone the "Remind me" presets are read and labelled in.
     fn remind_zone(&self, cx: &App) -> TimeZone {
-        self.session
-            .read(cx)
+        self.src(cx)
             .reminder_zone(cx)
             .unwrap_or_else(|| self.tz.clone())
     }
@@ -2231,7 +2311,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Puts the provider's link to message `id` on the clipboard; false when
     /// the provider has none.
     pub fn copy_link(&mut self, id: &MessageId, cx: &mut Context<Self>) -> bool {
-        match self.session.read(cx).web_url(id) {
+        match self.src(cx).web_url(id) {
             Some(url) => {
                 crate::toast_stack::Toasts::copy_link(url, cx);
                 true
@@ -2287,8 +2367,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         let more = self
-            .session
-            .read(cx)
+            .src(cx)
             .window(&self.conversation)
             .is_some_and(|w| w.has_more_before());
         if !more {
@@ -2317,7 +2396,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // Most session notifications leave the window alone: nothing to
         // mirror then, unless midnight passed and the day labels moved.
         let seen = {
-            let w = self.session.read(cx).window(&self.conversation);
+            let w = self.src(cx).window(&self.conversation);
             (
                 w.map(MessageWindow::revision),
                 w.is_some_and(|w| w.has_more_before()),
@@ -2336,7 +2415,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.synced = Some((self.conversation.clone(), seen.0, seen.1));
         self.sync_passes += 1;
         let (new, new_keys, sig) = {
-            let session = self.session.read(cx);
+            let session = self.src(cx);
             match session.window(&self.conversation) {
                 Some(w) => (
                     w.messages().iter().map(|m| m.id.clone()).collect(),
@@ -2372,8 +2451,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
         };
         let more_before = self
-            .session
-            .read(cx)
+            .src(cx)
             .window(&self.conversation)
             .is_some_and(|w| w.has_more_before());
         // The start of history shows or hides the intro above the first row.
@@ -2467,7 +2545,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if self.open_marker.is_some() || self.ids.is_empty() {
             return;
         }
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         if let Some(m) = s.opened_marker(&self.conversation) {
             self.open_marker = Some(m);
             return;
@@ -2484,7 +2562,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // Also without a window, so an empty pane is not mirrored on every
         // notification for a day that never matches.
         self.leads_day = timeline_dividers::local_day(now, &self.tz);
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let Some(w) = s.window(&self.conversation) else {
             self.leads.clear();
             return;
@@ -2517,7 +2595,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     ) -> AnyElement {
         let colors = theme.colors();
         let (threads, can_save) = {
-            let session = self.session.read(cx);
+            let session = self.src(cx);
             let caps = session.capabilities();
             (caps.threads, caps.saved)
         };
@@ -2607,7 +2685,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The plugins that add entries to message `id`'s plugins group.
     fn plugin_entries(&self, id: &MessageId, cx: &App) -> PluginEntries {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         match self.find(id, cx) {
             Some(m) => PluginEntries {
                 preview: s.preview_offer(&m, cx),
@@ -2794,7 +2872,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // A read of the session: a write while drawing would rebuild every
         // view that reads it.
         let (id, previews, starter) = {
-            let session = self.session.read(cx);
+            let session = self.src(cx);
             let m = session.window(&self.conversation)?.messages().get(ix)?;
             let previews = session.link_previews(m, cx);
             let starter = if self.start_pending.get() {
@@ -2933,8 +3011,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // Only the hovered or menu-open row clones its id; every other row
         // reads the message by reference and allocates nothing here.
         let pre = self
-            .session
-            .read(cx)
+            .src(cx)
             .window(&self.conversation)
             .and_then(|w| w.messages().get(ix))
             .and_then(|m| {
@@ -2950,8 +3027,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             && self.menu.is_none()
             && self.focus.is_focused(window)
             && self
-                .session
-                .read(cx)
+                .src(cx)
                 .window(&self.conversation)
                 .and_then(|w| w.messages().get(ix))
                 .is_some_and(|m| self.selected.as_ref() == Some(&m.id)))
@@ -2992,7 +3068,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             None => (None, None),
         };
-        let session = self.session.read(cx);
+        let session = self.src(cx);
         let Some(msgs) = session.window(&self.conversation).map(|w| w.messages()) else {
             return div().into_any_element();
         };
@@ -3638,8 +3714,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let intro = if ix == 0
             && !self.more_before
             && self
-                .session
-                .read(cx)
+                .src(cx)
                 .window(&self.conversation)
                 .is_some_and(|w| w.is_loaded())
         {
@@ -3778,7 +3853,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// start of its history only when `channels` is set (its empty pane, not
     /// the top of a long one); a direct message or group always does.
     fn intro_subject(&self, channels: bool, cx: &App) -> Option<IntroSubject> {
-        let s = self.session.read(cx);
+        let s = self.src(cx);
         let c = s.conversation(&self.conversation)?;
         let channel = match c.kind {
             domain::ConversationKind::Channel => Some(false),
@@ -3835,7 +3910,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         } = subject;
         let picture = peer
             .as_ref()
-            .and_then(|u| self.session.read(cx).member(u))
+            .and_then(|u| self.src(cx).member(u))
             .and_then(|m| {
                 m.avatar_for(themes::metrics::LAYOUT_AVATAR_LG.as_f32())
                     .cloned()
@@ -3843,7 +3918,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // A group shows the others' avatars stacked and how many people it
         // holds (board DirectMessages: "3 people and you").
         let group: Option<Vec<(SharedString, Option<domain::ImageRef>)>> = {
-            let s = self.session.read(cx);
+            let s = self.src(cx);
             s.conversation(&self.conversation)
                 .filter(|c| c.kind == domain::ConversationKind::Group)
                 .map(|c| {
@@ -3866,7 +3941,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 })
                 .filter(|others: &Vec<_>| !others.is_empty())
         };
-        let expired = self.session.read(cx).session_expired();
+        let expired = self.src(cx).session_expired();
         let l = i18n::gpui::localizer(cx);
         let button = |id: &'static str, label: String| {
             crate::controls::no_focus_on_click(
@@ -3988,7 +4063,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let colors = *theme.colors();
         let tokens = parla_tokens(theme);
         let l = i18n::gpui::localizer(cx);
-        let expired = self.session.read(cx).session_expired();
+        let expired = self.src(cx).session_expired();
         let hover = colors.element_hover;
         let card = |id: &'static str,
                     icon: crate::icon::IconName,
@@ -4137,7 +4212,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let colors = *cx.theme().colors();
         let error = cx.theme().status().error;
         let l = i18n::gpui::localizer(cx);
-        let notice = self.session.read(cx).file_notice();
+        let notice = self.src(cx).file_notice();
         // In flow under the list (not an overlay) so it never covers the last row.
         let mut col = div()
             .debug_selector(|| "timeline-footer".into())
@@ -4232,6 +4307,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             window.focus(&self.focus, cx);
         }
         self.rendered = 0;
+        self.renders += 1;
         self.sweep_clips();
         // The board's timeline ground is `bg.app`: the header and tabs keep the
         // surface, so the two planes read apart (Main board).
@@ -4244,8 +4320,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         // (a direct message or group shows its intro). Still loading, the pane
         // stays blank.
         let loaded_empty = self
-            .session
-            .read(cx)
+            .src(cx)
             .window(&self.conversation)
             .is_some_and(|w| w.is_loaded() && w.is_empty() && !w.has_more_before());
         let empty_intro = if loaded_empty {
@@ -4255,8 +4330,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         };
         let empty = (empty_intro.is_none()
             && self
-                .session
-                .read(cx)
+                .src(cx)
                 .window(&self.conversation)
                 .is_some_and(|w| w.is_loaded() && w.is_empty()))
         .then(|| {
@@ -4269,12 +4343,12 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         // The first page is still in flight (a skeleton) or failed (Retry);
         // either way the pane says so instead of staying blank.
         let first_page_pending = {
-            let src = self.session.read(cx);
+            let src = self.src(cx);
             src.window(&self.conversation)
                 .is_none_or(|w| !w.is_loaded() && w.is_empty())
         };
         let pending = first_page_pending.then(|| {
-            let failed = self.session.read(cx).history_failed(&self.conversation);
+            let failed = self.src(cx).history_failed(&self.conversation);
             let l = i18n::gpui::localizer(cx);
             if failed {
                 let conv = self.conversation.clone();

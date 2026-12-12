@@ -55,6 +55,21 @@ pub fn latest_step(m: &Message, now: i64) -> Option<(&'static str, i64)> {
     }
 }
 
+/// The Unix second at which the relative time of the latest reply of `m`
+/// next reads differently (the next minute, hour or day step after `now`).
+/// `None` without a readable latest reply.
+pub fn next_latest_change(m: &Message, now: i64) -> Option<i64> {
+    let then = m.latest_reply.as_ref().and_then(secs)?;
+    let elapsed = now.saturating_sub(then).max(0);
+    let step = match elapsed {
+        ..60 => 60,
+        60..3600 => 3600.min((elapsed / 60 + 1) * 60),
+        3600..86400 => 86400.min((elapsed / 3600 + 1) * 3600),
+        _ => (elapsed / 86400 + 1) * 86400,
+    };
+    Some(then.saturating_add(step))
+}
+
 /// Whether `m` shows a summary row: a thread root with replies.
 pub fn has_summary(m: &Message) -> bool {
     m.thread_root.is_none() && m.reply_count > 0
@@ -304,6 +319,30 @@ mod tests {
         assert_eq!(first.summary.authors[0].initials, "BS");
         assert_eq!(first.last_reply, "Last reply just now");
         assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn the_next_change_is_the_next_step_of_the_latest_reply() {
+        let m = root();
+        let then = T0 + 60;
+        for (now, step) in [
+            (then, 60),
+            (then + 59, 60),
+            (then + 60, 120),
+            (then + 3599, 3600),
+            (then + 3600, 7200),
+            (then + 86399, 86400),
+            (then + 86400, 2 * 86400),
+        ] {
+            let at = next_latest_change(&m, now).expect("readable");
+            assert_eq!(at - then, step, "now = then + {}", now - then);
+            let l = en();
+            assert_ne!(
+                relative_time(then, at - 1, &l),
+                relative_time(then, at, &l),
+                "the words change at the deadline"
+            );
+        }
     }
 
     #[test]

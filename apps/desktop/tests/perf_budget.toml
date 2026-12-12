@@ -37,8 +37,10 @@
 alloc_per_event = 17
 # alloc.redraw_long_alerts: measured 9083 allocations per forced full redraw of a screen of long bot-alert messages (debug test build).
 alloc_per_long_alert_redraw = 10900
-# alloc.redraw_thread_rows: measured 3473 allocations per forced full redraw of a screen of ungrouped thread roots with summaries (debug test build); 3876 when each redraw rebuilt the avatar names, initials and thread summaries.
-alloc_per_thread_row_redraw = 3650
+# alloc.redraw_thread_rows: measured 3473 allocations per forced full redraw of a screen of ungrouped thread roots with summaries (debug test build); 3876 when each redraw rebuilt the avatar names, initials and thread summaries. The cached timeline of the chat pane adds about 17 to a forced redraw (3663 measured, 3646 without it) and saves every redraw the timeline does not need.
+alloc_per_thread_row_redraw = 3690
+# alloc.redraw_sidebar_rows: measured 3125 allocations per forced full redraw of a sidebar of channels with mentions, DMs, groups and a live call (debug test build); 3159 when each row rebuilt its avatar initials and badge strings on every redraw.
+alloc_per_sidebar_redraw = 3140
 # alloc.event on a lean workspace: measured 14 allocations per live MessagePosted (debug test build).
 alloc_per_lean_event = 17
 # alloc.mention: measured 163 allocations for one `@` completion over 30,000 members (worst of the empty and the one-letter query, debug test build); 180017 when every member was lowercased and formatted and the whole list sorted.

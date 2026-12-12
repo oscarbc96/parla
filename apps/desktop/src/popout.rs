@@ -732,9 +732,15 @@ impl Render for PopoutView {
                 if let Some(h) = live_call {
                     col = col.child(h.clone());
                 }
-                col.child(div().flex_1().min_h_0().child(timeline.clone()))
-                    .child(composer.clone())
-                    .into_any_element()
+                col.child(
+                    div().flex_1().min_h_0().child(
+                        timeline
+                            .clone()
+                            .cached(gpui::StyleRefinement::default().size_full()),
+                    ),
+                )
+                .child(composer.clone())
+                .into_any_element()
             }
             PopoutKind::Thread { panel, .. } => div()
                 .flex_1()

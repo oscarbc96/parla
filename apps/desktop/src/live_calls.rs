@@ -105,7 +105,7 @@ impl WorkspaceSession {
             text
         };
         self.files.notice = Some(FileNotice::Error(text));
-        cx.notify();
+        self.touch_timeline(cx);
     }
 
     /// The workspace's live_calls changed: lets the call manager end a call whose
