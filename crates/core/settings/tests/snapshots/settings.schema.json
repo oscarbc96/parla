@@ -993,6 +993,17 @@
             "type": "string"
           }
         },
+        "channel": {
+          "description": "Release line the plugin follows: `stable` (default) or `beta`.",
+          "$ref": "#/$defs/PluginChannel"
+        },
+        "pin": {
+          "description": "Exact version to stay on; absent means follow the channel.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "config": {
           "description": "Values of the plugin's own `[[settings]]`. Settings of type `secret`\nlive in the keychain, never here.",
           "type": "object",
@@ -1006,6 +1017,21 @@
           }
         }
       }
+    },
+    "PluginChannel": {
+      "description": "Which release line a plugin follows.",
+      "oneOf": [
+        {
+          "description": "Stable releases only.",
+          "type": "string",
+          "const": "stable"
+        },
+        {
+          "description": "Stable and prerelease versions.",
+          "type": "string",
+          "const": "beta"
+        }
+      ]
     }
   }
 }

@@ -437,7 +437,7 @@ impl LinkPreviews {
         }
         if let Some((manager, settings)) = refresh {
             let handle = app_core::runtime::handle(cx);
-            cx.spawn(async move |_| {
+            cx.spawn(async move |_cx| {
                 // A failed refresh is logged there; the next draw asks again.
                 let _ = on_runtime(handle, async move { manager.refresh(&settings).await }).await;
             })

@@ -372,7 +372,7 @@ impl Harness {
         runtime().block_on(self.manager.refresh_index());
         let meta = self
             .manager
-            .package(ID)
+            .package(ID, &settings::PluginsSettings::default())
             .expect("the index lists the plugin");
         let digest: [u8; 32] = Sha256::digest(&self.package).into();
         assert_eq!(digest, meta.sha256);
@@ -599,7 +599,12 @@ impl client_plugin_host::install::PrecompileQueue for NoPrecompile {
 }
 
 /// Installs `package` as an earlier app did, under its own id, with `gh`.
-fn install_as_before(paths: &ConfigPaths, store: &Arc<MemoryAppStore>, package: &[u8], gh: &Path) {
+pub fn install_as_before(
+    paths: &ConfigPaths,
+    store: &Arc<MemoryAppStore>,
+    package: &[u8],
+    gh: &Path,
+) {
     use client_plugin_host::install::{Installer, InstallerConfig, NoBlocklist, SettingsFile};
     let gh = gh.to_path_buf();
     let mut installer = Installer::new(InstallerConfig {
@@ -838,4 +843,34 @@ fn a_quarantined_old_install_is_left_as_is() {
     assert_eq!(row_ids(&h), [OLD_ID], "nothing is installed or removed");
     assert!(h.manager.installed_manifest(ID).is_none());
     assert_eq!(settings_json(&h), before);
+}
+
+/// A pin that no longer resolves is dropped when an install under the old id
+/// moves to the new one, and the move says so.
+#[test]
+fn a_move_from_the_old_id_drops_a_pin_that_no_longer_resolves() {
+    let (Some(package), Some(legacy)) = (packaged(), legacy_package()) else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr-rest.json");
+    let h = Harness::new(package, &gh);
+    install_as_before(&h.paths, &h.store, &legacy, &gh);
+    let before = serde_json::json!({
+        "plugins": {
+            OLD_ID: { "pin": "0.0.1", "exec": { "gh": gh.to_string_lossy() } }
+        }
+    });
+    std::fs::write(&h.paths.settings, before.to_string()).unwrap();
+
+    runtime().block_on(h.manager.refresh(&h.plugins()));
+
+    assert!(h.manager.installed_manifest(ID).is_some());
+    assert!(settings_json(&h)["plugins"][ID].get("pin").is_none());
+    let notices = h.manager.take_pin_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        (notices[0].id.as_str(), notices[0].pinned.as_str()),
+        (ID, "0.0.1")
+    );
 }

@@ -397,7 +397,7 @@ fn prepare_then_cancel_writes_nothing() {
     needs_packages!(h);
     h.uses_package("giphy");
     runtime().block_on(async {
-        let consent = h.manager.prepare_install("giphy").await.unwrap();
+        let consent = h.manager.prepare_install("giphy", None).await.unwrap();
         assert_eq!(consent.summary.id.as_str(), "giphy");
         assert!(
             consent.rows.iter().any(|r| r.id == "plugin-cap-network"),
@@ -428,7 +428,7 @@ fn prepare_then_accept_installs() {
     needs_packages!(h);
     h.uses_package("giphy");
     runtime().block_on(async {
-        let consent = h.manager.prepare_install("giphy").await.unwrap();
+        let consent = h.manager.prepare_install("giphy", None).await.unwrap();
         // Staging alone installs nothing.
         assert!(!h.version_dir("giphy").exists());
         h.manager.commit_install("giphy", true).await.unwrap();
@@ -460,8 +460,8 @@ fn one_pending_install_per_plugin() {
     needs_packages!(h);
     h.uses_package("giphy");
     runtime().block_on(async {
-        h.manager.prepare_install("giphy").await.unwrap();
-        h.manager.prepare_install("giphy").await.unwrap();
+        h.manager.prepare_install("giphy", None).await.unwrap();
+        h.manager.prepare_install("giphy", None).await.unwrap();
     });
     let staging: Vec<String> = entries(&h.plugins_dir)
         .into_iter()

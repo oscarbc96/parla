@@ -198,6 +198,7 @@ plugin-install-error-verification = El complemento descargado no ha superado la 
 plugin-install-error-newer-app = Este complemento necesita una versión más reciente de Parla.
 plugin-install-error-grant-changed = Los permisos del complemento o la ubicación de su programa han cambiado antes de Instalar. Inténtalo de nuevo.
 plugin-install-error-blocked = Este complemento está bloqueado y no se puede instalar.
+plugin-install-error-version-unavailable = Esa versión no está disponible.
 plugin-install-error-already-installed = Este complemento ya está instalado.
 plugin-browser-empty-title = Ningún complemento coincide
 plugin-browser-empty-hint = Prueba con otra palabra o categoría.
@@ -236,6 +237,7 @@ plugin-stopped-restart = Reiniciar
 plugin-denied = { $name } intentó usar { $capability }: { $detail } (no permitido)
 plugin-denied-bare = { $name } intentó usar { $capability } (no permitido)
 plugin-denied-review = Revisar
+plugin-pin-dropped = { $name } { $pinned } ya no está disponible; se instaló { $installed }.
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)

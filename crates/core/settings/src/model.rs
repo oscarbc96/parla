@@ -884,6 +884,23 @@ impl PluginsSettings {
     }
 }
 
+/// Which release line a plugin follows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginChannel {
+    /// Stable releases only.
+    #[default]
+    Stable,
+    /// Stable and prerelease versions.
+    Beta,
+}
+
+impl PluginChannel {
+    fn is_stable(&self) -> bool {
+        *self == Self::Stable
+    }
+}
+
 /// One plugin's preferences under `plugins.<id>`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -894,6 +911,12 @@ pub struct PluginEntry {
     /// Workspace keys (`<provider>/<id>`) the plugin runs in; absent means all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspaces: Option<Vec<String>>,
+    /// Release line the plugin follows: `stable` (default) or `beta`.
+    #[serde(skip_serializing_if = "PluginChannel::is_stable")]
+    pub channel: PluginChannel,
+    /// Exact version to stay on; absent means follow the channel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin: Option<String>,
     /// Values of the plugin's own `[[settings]]`. Settings of type `secret`
     /// live in the keychain, never here.
     #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
@@ -911,6 +934,8 @@ impl Default for PluginEntry {
         Self {
             enabled: true,
             workspaces: None,
+            channel: PluginChannel::Stable,
+            pin: None,
             config: serde_json::Map::new(),
             exec: BTreeMap::new(),
         }

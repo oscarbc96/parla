@@ -99,7 +99,8 @@
   "plugins": {
     "auto_update": false, // apply updates that ask for no new permissions at start
     "dev_paths": [] // folders loaded as dev plugins
-    // "<plugin-id>": { "enabled": true, "workspaces": ["<provider>/<id>"], "config": {} }
-    // workspaces is optional (absent: every workspace); secret settings live in the keychain
+    // "<plugin-id>": { "enabled": true, "workspaces": ["<provider>/<id>"], "channel": "stable", "pin": null, "config": {} }
+    // workspaces is optional (absent: every workspace); channel is "stable" or "beta";
+    // pin is an exact version (absent: follow the channel); secret settings live in the keychain
   }
 }
