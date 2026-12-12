@@ -19,6 +19,8 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 pub enum Step {
     Send(String),
     Sleep(Duration),
+    /// Hold the script until the test calls `notify_one` (no timing guess).
+    Wait(Arc<tokio::sync::Notify>),
     Close(u16, &'static str),
     /// Drop the TCP connection without a close frame.
     Drop,
@@ -95,6 +97,7 @@ impl FakeServer {
                                 let _ = ws.send(Message::text(t.clone())).await;
                             }
                             Step::Sleep(d) => tokio::time::sleep(*d).await,
+                            Step::Wait(n) => n.notified().await,
                             Step::Close(code, reason) => {
                                 let _ = ws
                                     .send(Message::Close(Some(CloseFrame {

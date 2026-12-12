@@ -1,0 +1,16 @@
+{
+  "data": {
+    "json": {
+      "channel_ids": [
+        "C0000001"
+      ],
+      "channel_section_id": "L0000002",
+      "event_ts": "1797016622.000500",
+      "last_update": 1797016622,
+      "type": "channel_sections_channels_removed"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/"
+}

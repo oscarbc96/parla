@@ -18,6 +18,7 @@ mod reminders;
 mod scheduled;
 mod search;
 mod secret;
+mod sections;
 mod signin;
 mod team;
 mod threads;

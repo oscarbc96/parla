@@ -1,0 +1,18 @@
+{
+  "data": {
+    "json": {
+      "channel_section_id": "L0000002",
+      "channel_section_type": "standard",
+      "emoji": "",
+      "event_ts": "1797016618.000400",
+      "is_redacted": false,
+      "last_update": 1797016618,
+      "name": "Name 2",
+      "next_channel_section_id": "L0000003",
+      "type": "channel_section_upserted"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/"
+}

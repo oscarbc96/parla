@@ -6,8 +6,9 @@ with Slack Technologies, LLC.
 
 One page per area: [auth](auth.md), [boot](boot.md),
 [conversations](conversations.md), [messages](messages.md), [people](people.md),
-[realtime](realtime.md), [huddles](huddles.md), [files](files.md). The index of
-every method and event is the [catalogue](catalogue.md).
+[realtime](realtime.md), [huddles](huddles.md), [files](files.md),
+[sections](sections.md). The index of every method and event is the
+[catalogue](catalogue.md).
 
 ## Page format
 

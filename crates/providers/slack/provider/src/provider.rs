@@ -117,6 +117,9 @@ pub(crate) struct Shared {
     pub(crate) conversations: Mutex<HashMap<String, CachedConversation>>,
     /// Display name by user id or group handle, cached at bootstrap.
     pub(crate) member_names: Mutex<HashMap<String, Arc<str>>>,
+    /// The whole section list in order, from the last read of it; live section
+    /// frames are read against it. One entry per section, replaced on each read.
+    pub(crate) section_order: Mutex<Option<crate::sections::Order>>,
 }
 
 impl Shared {
@@ -464,6 +467,8 @@ impl SlackProvider {
             // `conversations.info`, for a live change to a channel not held yet.
             conversation_lookup: true,
             conversation_stars: true,
+            // Recorded live on 2026-12-11 (sections.md); the list read is hand-built.
+            sidebar_sections: true,
             // Recorded live on 2026-11-24 (messages.md "Thread follow").
             thread_follow: true,
             files: true,
@@ -505,6 +510,7 @@ impl SlackProvider {
             bots_seen: Mutex::new(HashSet::new()),
             conversations: Mutex::new(HashMap::new()),
             member_names: Mutex::new(HashMap::new()),
+            section_order: Mutex::new(None),
         });
         let provider = SlackProvider {
             ws: creds.workspace.clone(),
@@ -613,6 +619,13 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
                     {
                         let sh = sh.clone();
                         tokio::spawn(async move { sh.refresh_notify_prefs().await });
+                    }
+                    continue;
+                }
+                let section = crate::sections::change_of(&mut sh.section_order.lock().unwrap(), &e);
+                if let Some(change) = section {
+                    if let Some(c) = change {
+                        sh.emit(ProviderEvent::SectionChanged(c));
                     }
                     continue;
                 }
@@ -2076,6 +2089,50 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let c = c.clone();
         Box::pin(async move { self.do_admin(AdminOp::Star(&c.0, starred)).await })
+    }
+
+    fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<domain::RemoteSection>, ProviderError>> {
+        self.do_sidebar_sections()
+    }
+
+    fn create_section(
+        &self,
+        name: &str,
+        before: Option<&domain::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<domain::RemoteSectionId, ProviderError>> {
+        self.do_create_section(name, before)
+    }
+
+    fn rename_section(
+        &self,
+        id: &domain::RemoteSectionId,
+        name: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.do_rename_section(id, name)
+    }
+
+    fn move_section(
+        &self,
+        id: &domain::RemoteSectionId,
+        before: Option<&domain::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.do_move_section(id, before)
+    }
+
+    fn delete_section(
+        &self,
+        id: &domain::RemoteSectionId,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.do_delete_section(id)
+    }
+
+    fn move_section_conversation(
+        &self,
+        c: &ConversationId,
+        from: Option<&domain::RemoteSectionId>,
+        to: Option<&domain::RemoteSectionId>,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        self.do_move_section_conversation(c, from, to)
     }
 
     fn live_calls(&self) -> BoxFuture<'_, Result<Vec<LiveCall>, ProviderError>> {

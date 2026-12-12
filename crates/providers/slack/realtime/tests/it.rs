@@ -12,3 +12,4 @@ mod conn;
 mod event;
 mod huddle;
 mod record;
+mod sections;

@@ -20,5 +20,6 @@ mod presence_dm;
 mod provider;
 mod reminders;
 mod search;
+mod sections;
 mod sign_in;
 mod user_groups;
