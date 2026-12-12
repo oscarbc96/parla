@@ -295,13 +295,7 @@ fn spawn_io<T: Send + 'static>(
     fut: impl std::future::Future<Output = Result<T, ProviderError>> + Send + 'static,
 ) -> gpui::Task<Result<T, ProviderError>> {
     let handle = crate::runtime::handle(cx);
-    cx.spawn(async move |_| match handle {
-        Some(h) => h
-            .spawn(fut)
-            .await
-            .unwrap_or_else(|e| Err(ProviderError::Other(e.to_string()))),
-        None => fut.await,
-    })
+    cx.spawn(async move |_| crate::runtime::on_io(handle, fut).await)
 }
 
 /// `impl Backend` over the workspace sessions.

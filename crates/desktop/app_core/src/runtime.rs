@@ -2,6 +2,7 @@
 //! oneshot-style join: the session awaits the `JoinHandle` on GPUI's foreground
 //! executor, so results land back on the main thread.
 
+use domain::ProviderError;
 use gpui::{App, Global};
 use tokio::runtime::{Builder, Handle, Runtime};
 
@@ -35,4 +36,21 @@ pub fn init_runtime(cx: &mut App) -> Handle {
 /// provider futures directly on GPUI's executor.
 pub fn handle(cx: &App) -> Option<Handle> {
     cx.try_global::<TokioRuntime>().map(|r| r.handle.clone())
+}
+
+/// Runs a provider future on the Tokio runtime `handle` (directly, on the
+/// caller's executor, when there is none: tests that start no runtime) and
+/// answers its result. Provider I/O needs a Tokio context; GPUI's executor has
+/// none. A task that panicked or was cancelled is a `ProviderError::Other`.
+pub async fn on_io<T: Send + 'static>(
+    handle: Option<Handle>,
+    fut: impl std::future::Future<Output = Result<T, ProviderError>> + Send + 'static,
+) -> Result<T, ProviderError> {
+    match handle {
+        Some(h) => h
+            .spawn(fut)
+            .await
+            .unwrap_or_else(|e| Err(ProviderError::Other(e.to_string()))),
+        None => fut.await,
+    }
 }

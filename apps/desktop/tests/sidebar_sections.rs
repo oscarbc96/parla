@@ -360,12 +360,12 @@ mod app {
         cx.update(|cx| {
             parla::runtime::init_runtime(cx);
         });
-        let p = Arc::new(
-            FakeProvider::new("w1", uid("u1")).with_capabilities(domain::Capabilities {
+        let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(
+            domain::Capabilities {
                 sidebar_sections: true,
                 ..Default::default()
-            }),
-        );
+            },
+        ));
         p.add_conversation(conv("C1", "general"));
         p.add_member(member("u1", "Me"));
         p.set_sections(vec![domain::RemoteSection {
@@ -401,7 +401,12 @@ mod app {
         wait(cx, &|| names(&paths) == ["Remote"]).await;
         assert_eq!(names(&paths), ["Remote"], "the connect sync merged");
         session.update(cx, |s, cx| {
-            s.section_op_now(components::SectionOp::Create { name: "Focus".into() }, cx)
+            s.section_op_now(
+                components::SectionOp::Create {
+                    name: "Focus".into(),
+                },
+                cx,
+            )
         });
         wait(cx, &|| p.sections().len() == 2).await;
         let sent: Vec<String> = p.sections().into_iter().map(|s| s.name).collect();
