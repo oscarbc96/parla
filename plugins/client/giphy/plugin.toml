@@ -1,7 +1,7 @@
 id = "giphy"
 name = "GIF search: Giphy"
 namespace = "giphy"
-version = "0.1.1"
+version = "0.0.9"
 api = "0.2"
 description = "Search and share GIFs from Giphy in the media picker."
 license = "Apache-2.0 OR MIT"

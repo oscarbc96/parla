@@ -1,6 +1,6 @@
 {
   ".": "0.0.8",
-  "plugins/client/giphy": "0.1.1",
+  "plugins/client/giphy": "0.0.9",
   "plugins/client/klipy": "0.1.1",
   "plugins/client/github": "0.0.9",
   "apps/web": "0.0.6",
