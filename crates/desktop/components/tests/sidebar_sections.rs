@@ -3,8 +3,9 @@
 
 use components::{
     ChangeContext, DirtyPush, RemoteCall, SectionJob, SectionOp, SectionPush,
-    apply_section_change_with, apply_section_op, deleted_remote, mark_dirty,
-    merge_remote_sections_with, resolve_job, section_jobs, section_of,
+    apply_section_change_flagged, apply_section_change_with, apply_section_op,
+    apply_section_op_with, deleted_remote, mark_dirty, merge_remote_sections_from,
+    merge_remote_sections_with, next_section_id, resolve_job, section_jobs, section_of,
 };
 use domain::{ConversationId, RemoteSection, RemoteSectionId, SectionChange};
 use settings::CustomSection;
@@ -239,20 +240,20 @@ fn merge_pushes_what_is_only_local_but_remote_conversations_win() {
 }
 
 #[test]
-fn merge_with_nothing_remote_unlinks_the_stale_ids_and_pushes_every_section() {
-    // A read that worked and found no section: the ids are stale, so each
-    // linked section is unlinked and dirty and pushed once.
-    let local = vec![sec(1, "A", &["c1"]), linked(2, "Kept", &["c2"], "Z")];
+fn merge_with_nothing_remote_is_a_list_like_any_other() {
+    // A read that worked and found no section: linked sections missing from
+    // it are removed (the provider wins), edited here or not; the unlinked
+    // ones are pushed.
+    let local = vec![
+        sec(1, "A", &["c1"]),
+        linked(2, "Kept", &["c2"], "Z"),
+        dirty(linked(3, "Mine", &["c3"], "Y")),
+    ];
     let m = merge_remote_sections_with(&local, &[], &[]);
-    assert_eq!(
-        m.sections,
-        vec![sec(1, "A", &["c1"]), dirty(sec(2, "Kept", &["c2"]))]
-    );
+    assert_eq!(m.sections, vec![sec(1, "A", &["c1"])]);
     let pushed: Vec<u32> = m.pushes.iter().map(|p| p.local).collect();
-    assert_eq!(pushed, [1, 2]);
-    assert_eq!(m.pushes[1].conversations, ["c2"]);
+    assert_eq!(pushed, [1]);
     assert!(m.deletes.is_empty() && m.dirty_pushes.is_empty());
-    // With nothing linked, an empty answer just pushes everything.
     let m = merge_remote_sections_with(&[sec(1, "A", &[])], &[], &[]);
     assert_eq!(m.sections, vec![sec(1, "A", &[])]);
     assert_eq!(m.pushes.len(), 1);
@@ -434,6 +435,7 @@ fn change_ignores_a_deleted_section_and_a_create_in_flight() {
     let ctx = ChangeContext {
         deleted: &deleted,
         pending_creates: &[],
+        ..Default::default()
     };
     assert!(!apply_section_change_with(&mut s, &up, ctx));
     assert_eq!(s.len(), 1);
@@ -449,6 +451,7 @@ fn change_ignores_a_deleted_section_and_a_create_in_flight() {
     let ctx = ChangeContext {
         deleted: &[],
         pending_creates: &pending,
+        ..Default::default()
     };
     assert!(!apply_section_change_with(&mut s, &echo, ctx));
     assert_eq!(s.len(), 2);
@@ -781,6 +784,7 @@ fn an_unknown_upsert_is_applied_unless_it_is_a_pending_creates_echo() {
     let ctx = ChangeContext {
         deleted: &[],
         pending_creates: &pending,
+        ..Default::default()
     };
     let mut s = vec![sec(1, "Mine", &[])];
     let theirs = SectionChange::Upserted {
@@ -827,4 +831,92 @@ fn every_edit_counts_in_the_sections_it_touches_linked_or_not() {
     assert!(apply_section_op(&mut renamed, op.clone()));
     mark_dirty(&made, &mut renamed, &op);
     assert_eq!(renamed[0].edit_gen, 2);
+}
+
+#[test]
+fn a_new_section_never_takes_an_id_at_or_below_the_high_water_mark() {
+    // Foo was 1 and is deleted; the mark remembers it.
+    let mut s = Vec::new();
+    let mut mark = 2;
+    assert!(apply_section_op_with(
+        &mut s,
+        SectionOp::Create {
+            name: "Food".into()
+        },
+        &mut mark
+    ));
+    assert_eq!(names(&s), [(2, "Food")]);
+    assert_eq!(mark, 3);
+    // Without a mark the highest id in use still decides.
+    let mut mark = 0;
+    apply_section_op_with(&mut s, SectionOp::Create { name: "B".into() }, &mut mark);
+    assert_eq!(names(&s), [(2, "Food"), (3, "B")]);
+    assert_eq!(mark, 4);
+    assert_eq!(next_section_id(&s, 9), 9);
+    assert_eq!(next_section_id(&s, 0), 4);
+}
+
+#[test]
+fn a_section_the_provider_adds_takes_an_id_from_the_mark_up() {
+    let mut s = vec![linked(1, "A", &[], "A")];
+    let ctx = ChangeContext {
+        next_id: 5,
+        ..Default::default()
+    };
+    let up = SectionChange::Upserted {
+        id: rid("N"),
+        name: "N".into(),
+        before: None,
+    };
+    assert!(apply_section_change_with(&mut s, &up, ctx));
+    assert_eq!(names(&s), [(1, "A"), (5, "N")]);
+    let m = merge_remote_sections_from(&[], &[rs("R", "R", &[])], &[], 7);
+    assert_eq!(names(&m.sections), [(7, "R")]);
+}
+
+#[test]
+fn a_change_ignored_for_an_edited_section_asks_for_a_refetch() {
+    let mut s = vec![dirty(linked(1, "A", &[], "A"))];
+    let added = SectionChange::ConversationsAdded {
+        id: rid("A"),
+        conversations: cvs(&["c9"]),
+    };
+    let r = apply_section_change_flagged(&mut s, &added, ChangeContext::default());
+    assert!(!r.changed && r.refetch);
+    let rename = SectionChange::Upserted {
+        id: rid("A"),
+        name: "Z".into(),
+        before: None,
+    };
+    let r = apply_section_change_flagged(&mut s, &rename, ChangeContext::default());
+    assert!(!r.changed && r.refetch);
+    let removed = SectionChange::ConversationsRemoved {
+        id: rid("A"),
+        conversations: cvs(&["c9"]),
+    };
+    let r = apply_section_change_flagged(&mut s, &removed, ChangeContext::default());
+    assert!(!r.changed && r.refetch);
+    assert_eq!(s, vec![dirty(linked(1, "A", &[], "A"))]);
+    // A clean section applies at once and asks for nothing.
+    let mut s = vec![linked(1, "A", &[], "A")];
+    let r = apply_section_change_flagged(&mut s, &added, ChangeContext::default());
+    assert!(r.changed && !r.refetch);
+}
+
+#[test]
+fn a_conversation_a_clean_section_gets_is_not_taken_from_an_edited_one() {
+    let mut s = vec![
+        linked(1, "Clean", &[], "A"),
+        dirty(linked(2, "Mine", &["c9"], "B")),
+    ];
+    let added = SectionChange::ConversationsAdded {
+        id: rid("A"),
+        conversations: cvs(&["c9", "c8"]),
+    };
+    let r = apply_section_change_flagged(&mut s, &added, ChangeContext::default());
+    // c8 is taken; c9 stays in the edited section, only once, and the
+    // refetch settles it.
+    assert!(r.changed && r.refetch);
+    assert_eq!(s[0].conversations, ["c8"]);
+    assert_eq!(s[1].conversations, ["c9"]);
 }

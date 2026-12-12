@@ -125,3 +125,15 @@ fn a_section_change_reaches_the_event_stream_and_the_reducer_ignores_it() {
     );
     assert!(fx.is_empty());
 }
+
+#[test]
+fn moving_a_conversation_to_or_from_an_unknown_section_is_refused() {
+    let f = with_sections();
+    f.set_sections(vec![section("A", "Alpha", &["c1"])]);
+    assert!(block_on(f.move_section_conversation(&cid("c2"), None, Some(&rid("Z")))).is_err());
+    assert!(block_on(f.move_section_conversation(&cid("c1"), Some(&rid("Z")), None)).is_err());
+    assert_eq!(f.sections()[0].conversations, vec![cid("c1")]);
+    assert!(f.calls().is_empty());
+    block_on(f.move_section_conversation(&cid("c1"), Some(&rid("A")), None)).unwrap();
+    assert!(f.sections()[0].conversations.is_empty());
+}

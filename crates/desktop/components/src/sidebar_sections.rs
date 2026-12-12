@@ -51,14 +51,29 @@ fn clean_name(name: &str) -> Option<String> {
 
 /// Applies `op` to `sections`. False when nothing changed (an empty name, an
 /// unknown section, a move to where it already is), so the host writes
-/// nothing.
+/// nothing. A new section's id may reuse a deleted one's; the host uses
+/// [`apply_section_op_with`] to keep ids unique.
 pub fn apply_section_op(sections: &mut Vec<CustomSection>, op: SectionOp) -> bool {
+    apply_section_op_with(sections, op, &mut 0)
+}
+
+/// [`apply_section_op`] with the high-water mark of ids ever handed out
+/// (`SidebarSettings::next_section_id`): a new section takes the larger of
+/// the mark and the highest id in use plus one, and the mark moves past it,
+/// so an id is never reused, not even after its section was deleted while a
+/// provider call about it is still queued or in flight.
+pub fn apply_section_op_with(
+    sections: &mut Vec<CustomSection>,
+    op: SectionOp,
+    next_id: &mut u32,
+) -> bool {
     match op {
         SectionOp::Create { name } => {
             let Some(name) = clean_name(&name) else {
                 return false;
             };
-            let id = sections.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+            let id = fresh_id(sections, *next_id);
+            *next_id = id.wrapping_add(1);
             sections.push(CustomSection {
                 id,
                 name,
@@ -167,8 +182,16 @@ fn same_name(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
-fn next_id(sections: &[CustomSection]) -> u32 {
-    sections.iter().map(|s| s.id).max().unwrap_or(0) + 1
+/// The id a new section takes: past every id in use and past `mark`, the
+/// high-water mark of ids handed out.
+fn fresh_id(sections: &[CustomSection], mark: u32) -> u32 {
+    (sections.iter().map(|s| s.id).max().unwrap_or(0) + 1).max(mark)
+}
+
+/// The high-water mark that covers `sections`: the id after the highest in
+/// use, or `mark` when that is higher.
+pub fn next_section_id(sections: &[CustomSection], mark: u32) -> u32 {
+    fresh_id(sections, mark)
 }
 
 /// Merges the provider's sections into the local ones; the provider wins,
@@ -183,33 +206,26 @@ fn next_id(sections: &[CustomSection]) -> u32 {
 /// the unlinked local sections left over are kept after the provider's and
 /// returned as pushes, so nothing made here is lost. A conversation the
 /// provider files in a section stays there, not in a left-over local one.
-/// An empty answer is a successful read of a provider that holds no sections
-/// (a failed read never reaches this function): the linked sections lost
-/// their provider ids, so each is unlinked and `dirty` and returned in
-/// `pushes`, and the next push creates it there once.
+/// An empty answer is a list like any other (a failed read never reaches this
+/// function): linked sections missing from it are dropped, edited or not, and
+/// the unlinked ones are pushed.
 pub fn merge_remote_sections_with(
     local: &[CustomSection],
     remote: &[RemoteSection],
     deleted: &[String],
 ) -> SectionMerge {
+    merge_remote_sections_from(local, remote, deleted, 0)
+}
+
+/// [`merge_remote_sections_with`] where new sections take ids from `mark` up
+/// (`SidebarSettings::next_section_id`), so no id is reused.
+pub fn merge_remote_sections_from(
+    local: &[CustomSection],
+    remote: &[RemoteSection],
+    deleted: &[String],
+    mark: u32,
+) -> SectionMerge {
     let is_deleted = |id: &str| deleted.iter().any(|d| d == id);
-    let emptied: Vec<CustomSection>;
-    let local = if remote.is_empty() && local.iter().any(|s| s.remote.is_some()) {
-        emptied = local
-            .iter()
-            .map(|s| match s.remote {
-                Some(_) => CustomSection {
-                    remote: None,
-                    dirty: true,
-                    ..s.clone()
-                },
-                None => s.clone(),
-            })
-            .collect();
-        &emptied[..]
-    } else {
-        local
-    };
     let push_of = |s: &CustomSection, held: &std::collections::HashSet<String>| SectionPush {
         local: s.id,
         name: s.name.clone(),
@@ -227,7 +243,7 @@ pub fn merge_remote_sections_with(
         .map(|r| r.id.0.clone())
         .collect();
     let mut used = vec![false; local.len()];
-    let mut next = next_id(local);
+    let mut next = fresh_id(local, mark);
     let mut sections = Vec::with_capacity(live.len());
     for r in &live {
         let linked = local
@@ -400,6 +416,21 @@ pub struct ChangeContext<'a> {
     /// the answer links, so it adds nothing. Any other unknown upsert is
     /// another client's section and is added.
     pub pending_creates: &'a [String],
+    /// The high-water mark of section ids (`SidebarSettings::next_section_id`):
+    /// a section the change adds takes an id from here up.
+    pub next_id: u32,
+}
+
+/// What [`apply_section_change_flagged`] did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SectionApplied {
+    /// The sections changed: the host writes them.
+    pub changed: bool,
+    /// Part of the change was ignored because a section it is about was
+    /// edited here and not yet accepted (`dirty`, or a job queued for it): the
+    /// host asks for one sync, which runs once the queue is empty, so the
+    /// change is not lost.
+    pub refetch: bool,
 }
 
 /// Where a new section the provider put above `before` (`None`: last) goes
@@ -475,26 +506,44 @@ pub fn apply_section_change_with(
     change: &SectionChange,
     ctx: ChangeContext<'_>,
 ) -> bool {
+    apply_section_change_flagged(sections, change, ctx).changed
+}
+
+/// [`apply_section_change_with`] that also says whether a change was ignored
+/// for a section edited here ([`SectionApplied::refetch`]).
+pub fn apply_section_change_flagged(
+    sections: &mut Vec<CustomSection>,
+    change: &SectionChange,
+    ctx: ChangeContext<'_>,
+) -> SectionApplied {
     let linked = |sections: &[CustomSection], id: &domain::RemoteSectionId| {
         sections
             .iter()
             .position(|s| s.remote.as_deref() == Some(id.0.as_str()))
     };
+    let done = |changed| SectionApplied {
+        changed,
+        refetch: false,
+    };
+    let ignored = SectionApplied {
+        changed: false,
+        refetch: true,
+    };
     match change {
         SectionChange::Upserted { id, name, before } => {
             if ctx.deleted.contains(&id.0) {
-                return false;
+                return done(false);
             }
             let Some(name) = clean_name(name) else {
-                return false;
+                return done(false);
             };
             let mut changed = false;
             let at = match linked(sections, id) {
-                Some(i) if sections[i].dirty => return false,
+                Some(i) if sections[i].dirty => return ignored,
                 Some(i) => i,
                 None => {
                     if ctx.pending_creates.iter().any(|n| same_name(n, &name)) {
-                        return false;
+                        return done(false);
                     }
                     let adopt = sections
                         .iter()
@@ -508,7 +557,7 @@ pub fn apply_section_change_with(
                         None => {
                             let at = position_before(sections, before.as_ref());
                             let new = CustomSection {
-                                id: next_id(sections),
+                                id: fresh_id(sections, ctx.next_id),
                                 name,
                                 conversations: Vec::new(),
                                 remote: Some(id.0.clone()),
@@ -516,7 +565,7 @@ pub fn apply_section_change_with(
                                 edit_gen: 0,
                             };
                             sections.insert(at, new);
-                            return true;
+                            return done(true);
                         }
                     }
                 }
@@ -526,24 +575,38 @@ pub fn apply_section_change_with(
                 changed = true;
             }
             changed |= place_among_linked(sections, at, before.as_ref());
-            changed
+            done(changed)
         }
         SectionChange::Deleted { id } => match linked(sections, id) {
             Some(i) => {
                 sections.remove(i);
-                true
+                done(true)
             }
-            None => false,
+            None => done(false),
         },
         SectionChange::ConversationsAdded { id, conversations } => {
-            let Some(i) = linked(sections, id).filter(|&i| !sections[i].dirty) else {
-                return false;
+            let Some(i) = linked(sections, id) else {
+                return done(false);
             };
+            if sections[i].dirty {
+                return ignored;
+            }
             let mut changed = false;
+            let mut refetch = false;
             for c in conversations {
                 let c = c.0.to_string();
+                // What a section edited here holds stays there; the sync
+                // that follows reconciles it with the provider.
+                if sections
+                    .iter()
+                    .enumerate()
+                    .any(|(j, s)| j != i && s.dirty && s.conversations.contains(&c))
+                {
+                    refetch = true;
+                    continue;
+                }
                 for (j, s) in sections.iter_mut().enumerate() {
-                    if j != i && !s.dirty {
+                    if j != i {
                         let n = s.conversations.len();
                         s.conversations.retain(|x| *x != c);
                         changed |= s.conversations.len() != n;
@@ -554,17 +617,20 @@ pub fn apply_section_change_with(
                     changed = true;
                 }
             }
-            changed
+            SectionApplied { changed, refetch }
         }
         SectionChange::ConversationsRemoved { id, conversations } => {
-            let Some(i) = linked(sections, id).filter(|&i| !sections[i].dirty) else {
-                return false;
+            let Some(i) = linked(sections, id) else {
+                return done(false);
             };
+            if sections[i].dirty {
+                return ignored;
+            }
             let n = sections[i].conversations.len();
             sections[i]
                 .conversations
                 .retain(|x| !conversations.iter().any(|c| *c.0 == **x));
-            sections[i].conversations.len() != n
+            done(sections[i].conversations.len() != n)
         }
     }
 }

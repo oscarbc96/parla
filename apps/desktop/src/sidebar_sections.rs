@@ -19,8 +19,8 @@ use std::path::Path;
 
 use components::{
     ChangeContext, RemoteCall, SectionJob, SectionMerge, SectionOp, SidebarOption,
-    apply_section_change_with, apply_section_op, deleted_remote, mark_dirty,
-    merge_remote_sections_with, resolve_job, section_jobs,
+    apply_section_change_flagged, apply_section_op_with, deleted_remote, mark_dirty,
+    merge_remote_sections_from, next_section_id, resolve_job, section_jobs,
 };
 use domain::{ChatProvider, ConversationId, RemoteSectionId};
 use gpui::Context;
@@ -124,6 +124,14 @@ pub fn workspace_deleted(paths: &ConfigPaths, key: &WorkspaceKey) -> Vec<String>
         .unwrap_or_default()
 }
 
+/// The high-water mark of section ids the workspace's own file keeps (0 when
+/// it sets none): no new section takes an id below it.
+pub fn workspace_next_id(paths: &ConfigPaths, key: &WorkspaceKey) -> u32 {
+    settings::layer_value(&paths.workspace_file(key), &["sidebar", "next_section_id"])
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or(0)
+}
+
 fn json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "null".into())
 }
@@ -176,7 +184,8 @@ impl WorkspaceSession {
         };
         let before = workspace_sections(&paths, &key);
         let mut sections = before.clone();
-        if !apply_section_op(&mut sections, op.clone()) {
+        let mut next_id = workspace_next_id(&paths, &key);
+        if !apply_section_op_with(&mut sections, op.clone(), &mut next_id) {
             return;
         }
         if let Some(id) = deleted {
@@ -256,25 +265,6 @@ impl WorkspaceSession {
         None
     }
 
-    /// Takes out of the queue the moves of a conversation `held` by `local`
-    /// into it from no section (a fill of the new section sends them) and
-    /// answers their `(local, edit_gen)`, to clear once the fill worked.
-    fn supersede_moves_into(&mut self, local: u32, held: &[String]) -> Vec<(u32, u32)> {
-        let mut gens = Vec::new();
-        self.sections_sync.queue.retain(|q| {
-            let superseded = matches!(
-                &q.job,
-                SectionJob::MoveConversation { conversation, from: None, to: Some(t) }
-                    if *t == local && held.contains(conversation)
-            );
-            if superseded {
-                gens.extend(q.gens.iter().copied());
-            }
-            !superseded
-        });
-        gens
-    }
-
     /// Records that a send for the local sections `locals` failed (or could
     /// not be queued): they are not marked clean by a later success, and one
     /// sync runs behind the queue to send them again, unless this already is
@@ -307,6 +297,12 @@ impl WorkspaceSession {
     ) -> Option<RemoteCall> {
         let paths = crate::app_state::config_paths(cx)?;
         let key = self.state().workspace.clone();
+        if let SectionJob::Delete { remote } = job
+            && !workspace_deleted(&paths, &key).contains(remote)
+        {
+            // A sync already deleted it and forgot it.
+            return None;
+        }
         let call = resolve_job(&workspace_sections(&paths, &key), job)?;
         if let RemoteCall::Create { local, name, .. } = &call {
             self.sections_sync.creating.insert(*local, name.clone());
@@ -342,8 +338,8 @@ impl WorkspaceSession {
     }
 
     /// Clears `dirty` on each `(local, gen)` section that is still at that
-    /// `edit_gen` (no edit since the send started) and has no failure
-    /// recorded.
+    /// `edit_gen` (no edit since the send started), has no failure recorded
+    /// and no queued job about it: the last job of its edits clears it.
     fn mark_synced(&mut self, gens: &[(u32, u32)], cx: &mut Context<Self>) {
         let Some(paths) = crate::app_state::config_paths(cx) else {
             return;
@@ -352,7 +348,8 @@ impl WorkspaceSession {
         let mut sections = workspace_sections(&paths, &key);
         let mut changed = false;
         for (local, gen_) in gens {
-            if self.sections_sync.failed.contains(local) {
+            let q = &self.sections_sync;
+            if q.failed.contains(local) || q.queue.iter().any(|j| j.job.touches(*local)) {
                 continue;
             }
             if let Some(s) = sections
@@ -405,7 +402,8 @@ impl WorkspaceSession {
         let key = self.state().workspace.clone();
         let before = workspace_sections(&paths, &key);
         let deleted = workspace_deleted(&paths, &key);
-        let merged = merge_remote_sections_with(&before, remote, &deleted);
+        let merged =
+            merge_remote_sections_from(&before, remote, &deleted, workspace_next_id(&paths, &key));
         if merged.deleted != deleted {
             write_deleted(&paths, &key, &merged.deleted).ok();
         }
@@ -441,10 +439,18 @@ impl WorkspaceSession {
         let ctx = ChangeContext {
             deleted: &deleted,
             pending_creates: &pending,
+            next_id: workspace_next_id(&paths, &key),
         };
-        if apply_section_change_with(&mut sections, change, ctx) {
+        let applied = apply_section_change_flagged(&mut sections, change, ctx);
+        if applied.changed {
             self.forget_gone_folds(&before, &sections, cx);
             save_sections(&paths, &key, &sections, cx);
+        }
+        if applied.refetch {
+            // The change was ignored for an edit here that is not accepted
+            // yet: one sync, behind the queue, brings it in.
+            self.sections_sync.sync_wanted = true;
+            self.pump_sections(cx);
         }
     }
 
@@ -503,6 +509,14 @@ fn save_sections(
     sections: &[CustomSection],
     cx: &mut gpui::App,
 ) -> bool {
+    // The high-water mark covers every id in the file now and the ones about
+    // to leave it, so a deleted section's id is never handed out again.
+    let prior = workspace_sections(paths, key);
+    let stored = workspace_next_id(paths, key);
+    let mark = next_section_id(&prior, next_section_id(sections, stored));
+    if mark != stored && (!prior.is_empty() || !sections.is_empty()) {
+        write_key(paths, key, &["sidebar", "next_section_id"], &json(&mark)).ok();
+    }
     match write_sections(paths, key, sections) {
         Ok(true) => {
             let key = key.clone();
@@ -580,9 +594,7 @@ async fn run_job(
             let before = before.map(RemoteSectionId);
             match p.create_section(&name, before.as_ref()).await {
                 // The conversations moved in meanwhile have jobs queued.
-                Ok(id) => link_and_fill(p, this, cx, local, id, false)
-                    .await
-                    .map(|_| ()),
+                Ok(id) => link_and_fill(p, this, cx, local, id, false).await,
                 Err(e) => {
                     this.update(cx, |s, _| s.sections_sync.creating.remove(&local))
                         .ok();
@@ -675,13 +687,9 @@ async fn run_sync(
             }
         };
         match sent {
-            Ok(superseded) => {
-                this.update(cx, |s, cx| {
-                    let mut gens = vec![(local, gen_of(local))];
-                    gens.extend(superseded);
-                    s.mark_synced(&gens, cx)
-                })
-                .ok();
+            Ok(()) => {
+                this.update(cx, |s, cx| s.mark_synced(&[(local, gen_of(local))], cx))
+                    .ok();
             }
             Err(e) => {
                 crate::log::error(&format!("sidebar sections: push failed: {e}"));
@@ -710,35 +718,32 @@ async fn link_and_fill(
     local: u32,
     id: RemoteSectionId,
     fill: bool,
-) -> Result<Vec<(u32, u32)>, domain::ProviderError> {
-    let Ok((linked, superseded)) = this.update(cx, |s, cx| {
+) -> Result<(), domain::ProviderError> {
+    let Ok(linked) = this.update(cx, |s, cx| {
         s.sections_sync.creating.remove(&local);
         let linked = s.link_section(local, &id, cx);
         if matches!(linked, Linked::Gone) {
             s.add_deleted(&id.0, cx);
         }
-        // The fill sends what a queued move into the section would send.
-        let superseded = match &linked {
-            Linked::Held(held) if fill => s.supersede_moves_into(local, held),
-            _ => Vec::new(),
-        };
-        (linked, superseded)
+        linked
     }) else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     match linked {
+        // A queued move into the section may send the same conversation
+        // again: that is idempotent, and its own job clears the mark.
         Linked::Held(held) if fill => {
             for c in held {
                 p.move_section_conversation(&ConversationId(c.as_str().into()), None, Some(&id))
                     .await?;
             }
-            Ok(superseded)
+            Ok(())
         }
-        Linked::Held(_) | Linked::Taken => Ok(Vec::new()),
+        Linked::Held(_) | Linked::Taken => Ok(()),
         Linked::Gone => {
             p.delete_section(&id).await?;
             this.update(cx, |s, cx| s.clear_deleted(&id.0, cx)).ok();
-            Ok(Vec::new())
+            Ok(())
         }
     }
 }

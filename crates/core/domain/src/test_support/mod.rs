@@ -1953,7 +1953,14 @@ impl ChatProvider for FakeProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (conversation, from, to) = (c.clone(), from.cloned(), to.cloned());
         self.lock().section_attempts += 1;
-        self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+        Self::rejecting(self.m3(self.caps.sidebar_sections, Op::Sections, move |g| {
+            if let Some(id) = [&from, &to]
+                .into_iter()
+                .flatten()
+                .find(|id| !g.sections.iter().any(|s| s.id == **id))
+            {
+                return Err(unknown_section(id));
+            }
             if let Some(s) = g.sections.iter_mut().find(|s| Some(&s.id) == from.as_ref()) {
                 s.conversations.retain(|x| *x != conversation);
             }
@@ -1983,7 +1990,8 @@ impl ChatProvider for FakeProvider {
                 from,
                 to,
             });
-        })
+            Ok(())
+        }))
     }
 
     fn dnd(&self) -> BoxFuture<'_, Result<DndStatus, ProviderError>> {

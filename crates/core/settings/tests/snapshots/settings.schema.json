@@ -324,6 +324,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "next_section_id": {
+          "description": "The id the next new section takes at least: past every id ever given\nto one of this workspace's sections, so an id is never reused (a\nprovider call about a deleted section may still name it). The app\nkeeps it in the workspace's file; 0 (unset) is written as nothing.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       }
     },

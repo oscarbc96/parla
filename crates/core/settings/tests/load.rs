@@ -521,3 +521,19 @@ fn dirty_sections_and_deleted_ids_round_trip_and_are_not_written_when_empty() {
             .contains("deleted_sections")
     );
 }
+
+#[test]
+fn the_section_id_high_water_mark_round_trips_and_is_not_written_when_unset() {
+    let s: settings::SidebarSettings = serde_json::from_str(r#"{ "next_section_id": 7 }"#).unwrap();
+    assert_eq!(s.next_section_id, 7);
+    assert!(
+        serde_json::to_string(&s)
+            .unwrap()
+            .contains(r#""next_section_id":7"#)
+    );
+    assert!(
+        !serde_json::to_string(&settings::SidebarSettings::default())
+            .unwrap()
+            .contains("next_section_id")
+    );
+}

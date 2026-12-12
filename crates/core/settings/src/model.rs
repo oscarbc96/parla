@@ -190,6 +190,12 @@ pub struct SidebarSettings {
     /// next connect and the section is not brought back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub deleted_sections: Vec<String>,
+    /// The id the next new section takes at least: past every id ever given
+    /// to one of this workspace's sections, so an id is never reused (a
+    /// provider call about a deleted section may still name it). The app
+    /// keeps it in the workspace's file; 0 (unset) is written as nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub next_section_id: u32,
 }
 
 impl Default for SidebarSettings {
@@ -199,6 +205,7 @@ impl Default for SidebarSettings {
             sort: SidebarSort::Alphabetical,
             sections: Vec::new(),
             deleted_sections: Vec::new(),
+            next_section_id: 0,
         }
     }
 }
