@@ -5,7 +5,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use components::media::{ImageCache, MediaError, MediaFetcher};
+use ::media::{ImageCache, MediaError, MediaFetcher};
 use components::message_row::avatar_sized;
 use domain::ImageRef;
 use futures::future::{BoxFuture, ready};

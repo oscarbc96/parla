@@ -3579,34 +3579,32 @@ struct ViewerFetcher;
 /// The originals never arrive (the loading state).
 struct StalledFetcher;
 
-impl components::media::MediaFetcher for StalledFetcher {
+impl ::media::MediaFetcher for StalledFetcher {
     fn fetch(
         &self,
         src: &domain::ImageRef,
         max: u64,
-    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, components::media::MediaError>> {
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
         if matches!(src, domain::ImageRef::Provider(u) if u.0.ends_with("/dl")) {
             return Box::pin(futures::future::pending());
         }
-        components::media::MediaFetcher::fetch(&ViewerFetcher, src, max)
+        ::media::MediaFetcher::fetch(&ViewerFetcher, src, max)
     }
 }
 
 /// The originals fail (the failed card).
 struct FailingFetcher;
 
-impl components::media::MediaFetcher for FailingFetcher {
+impl ::media::MediaFetcher for FailingFetcher {
     fn fetch(
         &self,
         src: &domain::ImageRef,
         max: u64,
-    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, components::media::MediaError>> {
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
         if matches!(src, domain::ImageRef::Provider(u) if u.0.ends_with("/dl")) {
-            return Box::pin(futures::future::ready(Err(
-                components::media::MediaError::Refused,
-            )));
+            return Box::pin(futures::future::ready(Err(::media::MediaError::Refused)));
         }
-        components::media::MediaFetcher::fetch(&ViewerFetcher, src, max)
+        ::media::MediaFetcher::fetch(&ViewerFetcher, src, max)
     }
 }
 
@@ -3658,16 +3656,14 @@ fn mock_screenshot() -> image::RgbaImage {
     })
 }
 
-impl components::media::MediaFetcher for ViewerFetcher {
+impl ::media::MediaFetcher for ViewerFetcher {
     fn fetch(
         &self,
         src: &domain::ImageRef,
         _: u64,
-    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, components::media::MediaError>> {
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
         let domain::ImageRef::Provider(u) = src else {
-            return Box::pin(futures::future::ready(Err(
-                components::media::MediaError::Refused,
-            )));
+            return Box::pin(futures::future::ready(Err(::media::MediaError::Refused)));
         };
         let u = u.0.to_string();
         let bytes = if u.ends_with("/dl") {
@@ -3757,7 +3753,7 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
             themes::metrics::LAYOUT_WINDOW_MEDIA_HEIGHT.into(),
             move |_, app| {
                 app.new(|cx| {
-                    let fetcher: std::sync::Arc<dyn components::media::MediaFetcher> = match shot {
+                    let fetcher: std::sync::Arc<dyn ::media::MediaFetcher> = match shot {
                         ViewerShot::Loading => std::sync::Arc::new(StalledFetcher),
                         ViewerShot::Failed => std::sync::Arc::new(FailingFetcher),
                         _ => std::sync::Arc::new(ViewerFetcher),
@@ -3769,7 +3765,7 @@ fn media_viewer_capture(name: &str, shot: ViewerShot) {
                     };
                     parla::media_viewer::MediaViewer::new(
                         gallery,
-                        components::media::ViewerCache::new(fetcher, disk.join("viewer")),
+                        ::media::ViewerCache::new(fetcher, disk.join("viewer")),
                         std::rc::Rc::new(NoHost),
                         cx,
                     )
@@ -3888,7 +3884,7 @@ fn media_viewer_clip() {
                 app.new(|cx| {
                     let mut viewer = parla::media_viewer::MediaViewer::new(
                         gallery,
-                        components::media::ViewerCache::new(
+                        ::media::ViewerCache::new(
                             std::sync::Arc::new(ViewerFetcher),
                             disk.join("viewer"),
                         ),
@@ -4413,7 +4409,7 @@ fn picture_avatar_corners_are_rounded() {
     use std::io::Cursor;
     use std::sync::Arc;
 
-    use components::media::{ImageCache, MediaError, MediaFetcher};
+    use ::media::{ImageCache, MediaError, MediaFetcher};
     use domain::ImageRef;
     use futures::future::{BoxFuture, ready};
     use gpui::{Context, Render, Window};

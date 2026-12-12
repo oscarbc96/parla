@@ -3026,17 +3026,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.replaced_cards = &replaced_cards;
         // Emoji and images are leaves that ignore the text colour; their own
         // opacity dims them like main's group opacity, and nothing overlaps.
-        let dimmed_image =
-            |src: &ImageRef, alt: &str| crate::media::image_hook_dimmed(src, alt, strength);
-        let dimmed_emoji =
-            |src: &ImageRef, alt: &str| crate::media::emoji_hook_dimmed(src, alt, strength);
-        if crate::media::has_image_cache(cx) {
+        let dimmed_image = |src: &ImageRef, alt: &str| media::image_hook_dimmed(src, alt, strength);
+        let dimmed_emoji = |src: &ImageRef, alt: &str| media::emoji_hook_dimmed(src, alt, strength);
+        if media::has_image_cache(cx) {
             if strength < 1.0 {
                 rcx.image = Some(&dimmed_image);
                 rcx.emoji = Some(&dimmed_emoji);
             } else {
-                rcx.image = Some(&crate::media::image_hook);
-                rcx.emoji = Some(&crate::media::emoji_hook);
+                rcx.image = Some(&media::image_hook);
+                rcx.emoji = Some(&media::emoji_hook);
             }
         }
         let for_user = session_entity.clone();

@@ -28,15 +28,15 @@ fn setup(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext)
 
 struct FailFetch;
 
-impl components::media::MediaFetcher for FailFetch {
+impl ::media::MediaFetcher for FailFetch {
     fn fetch(
         &self,
         _: &domain::ImageRef,
         _: u64,
-    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, components::media::MediaError>> {
-        Box::pin(std::future::ready(Err(
-            components::media::MediaError::Network("offline".into()),
-        )))
+    ) -> futures::future::BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
+        Box::pin(std::future::ready(Err(::media::MediaError::Network(
+            "offline".into(),
+        ))))
     }
 }
 
@@ -61,7 +61,7 @@ fn setup_with_images(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut Visual
         themes::init_default(cx);
         components::init(cx);
         let dir = std::env::temp_dir().join(format!("parla-text-input-{}", std::process::id()));
-        cx.set_global(components::media::ImageCache::new(
+        cx.set_global(::media::ImageCache::new(
             std::sync::Arc::new(FailFetch),
             dir,
             1 << 20,

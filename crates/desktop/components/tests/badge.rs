@@ -4,7 +4,7 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use components::media::{ImageCache, MediaError, MediaFetcher};
+use ::media::{ImageCache, MediaError, MediaFetcher};
 use components::workspace_badge;
 use domain::ImageRef;
 use futures::future::{BoxFuture, ready};

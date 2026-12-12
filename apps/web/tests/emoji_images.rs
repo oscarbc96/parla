@@ -108,7 +108,7 @@ fn fetches(r: &Rig) -> usize {
 
 fn held(cx: &mut VisualTestContext) -> usize {
     cx.update(|_, cx| {
-        components::media::image_cache(None, cx)
+        ::media::image_cache(None, cx)
             .map(|c| c.used_bytes())
             .unwrap_or(0)
     })

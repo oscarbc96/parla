@@ -11,9 +11,9 @@ use gpui::{
 use settings::GifAutoplay;
 use themes::{ActiveTheme, metrics};
 
-use crate::media::MediaImage;
 use crate::spinner::Spinner;
 use crate::text_input::{TextInput, TextInputEvent};
+use media::MediaImage;
 
 use super::{GifError, GifItem, GifPage, GifSources, GifTab, GifTabState};
 

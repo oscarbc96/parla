@@ -95,9 +95,9 @@ impl UiHarness {
     }
 
     /// As [`UiHarness::new`], with the message catalogs of more crates (the
-    /// components catalog is always loaded) in the source language.
+    /// components and media catalogs are always loaded) in the source language.
     pub fn with_catalogs(variant: Variant, extra: &[&'static i18n::Catalog]) -> Result<Self> {
-        let mut catalogs = vec![components::catalog()];
+        let mut catalogs = vec![components::catalog(), ::media::catalog()];
         catalogs.extend_from_slice(extra);
         let cx = HeadlessAppContext::with_platform(text_system(), Arc::new(()), headless_renderer);
         cx.text_system().add_fonts(vec![

@@ -21,8 +21,8 @@ use themes::metrics::{
 };
 
 use crate::icon::{Icon, IconName};
-use crate::media::MediaImage;
 use crate::media_viewer::{Gallery, ViewerItem, viewable};
+use media::MediaImage;
 
 /// Files asked for per page.
 pub const FILES_PAGE: usize = 50;
@@ -420,7 +420,7 @@ impl<S: FilesSource> FilesTab<S> {
             InlineImages::Always => true,
             InlineImages::Never => false,
             InlineImages::OnClick => *self.cached_thumbs.entry(f.id.clone()).or_insert_with(|| {
-                crate::media::image_cache(Some(window), cx).is_some_and(|c| c.on_disk(&src))
+                media::image_cache(Some(window), cx).is_some_and(|c| c.on_disk(&src))
             }),
         };
         show.then_some(src)

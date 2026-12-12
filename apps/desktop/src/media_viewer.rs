@@ -12,13 +12,13 @@
 //!
 //! The window is always dark (the `viewer.*` tokens, the MediaViewer board);
 //! only the PDF and failed cards follow the theme. Only the current image and
-//! its next neighbour stay decoded ([`components::media::ViewerCache`]).
+//! its next neighbour stay decoded ([`::media::ViewerCache`]).
 
 use std::rc::Rc;
 
+use ::media::{ViewerCache, ViewerState, clipboard_image};
 use components::clip::{ClipControl, ClipController, ClipHandoff, ClipKey, PlayerFactory};
 use components::controls::{ButtonKind, button_frame, icon_button, on_activate_app};
-use components::media::{ViewerCache, ViewerState, clipboard_image};
 use components::media_viewer::{Gallery, ViewState, ViewerItem, source};
 use components::{Icon, IconName};
 use domain::{FileKind, FileRef, MessageId};
@@ -104,7 +104,7 @@ impl ViewerHost for gpui::WeakEntity<crate::session::WorkspaceSession> {
 }
 
 /// Thumbnails shown in the footer strip at once (centred on the current one).
-const STRIP_MAX: usize = components::media::VIEWER_THUMBS;
+const STRIP_MAX: usize = ::media::VIEWER_THUMBS;
 
 /// Opacity of the strip's other thumbnails (board `.thumb { opacity: .6 }`).
 const THUMB_DIM_OPACITY: f32 = 0.6;
@@ -609,7 +609,7 @@ impl Render for MediaViewer {
         let src = item.as_ref().and_then(|it| source(&it.file));
         let state = src.as_ref().and_then(|s| self.images.state(s));
         // A GIF plays here as it does in a message (`gifs.autoplay_in_messages`).
-        let autoplay = components::media::autoplay_setting(cx);
+        let autoplay = ::media::autoplay_setting(cx);
         let anim = src
             .as_ref()
             .filter(|_| {
@@ -1021,7 +1021,7 @@ impl Render for MediaViewer {
                     // The frame carries the shadow; the picture (still, or an
                     // animation painted frame by frame) fills it.
                     let picture = match anim {
-                        Some(anim) => components::media::animation_canvas(anim, autoplay, n, false)
+                        Some(anim) => ::media::animation_canvas(anim, autoplay, n, false)
                             .size_full()
                             .into_any_element(),
                         None => img(i.image.clone())
@@ -1288,7 +1288,7 @@ pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
 }
 
 /// Opens the viewer on `gallery`, or shows it in the viewer already open.
-/// Images load through the [`components::media::ImageCache`] of the host's
+/// Images load through the [`::media::ImageCache`] of the host's
 /// workspace (its fetcher and disk cache); without one nothing opens.
 pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
     show(gallery, host, cx, |_, _| {});
@@ -1310,8 +1310,8 @@ fn show(
     let ws = host.workspace(cx);
     let images = |cx: &App| {
         match &ws {
-            Some(ws) => components::media::image_cache_of(ws, cx),
-            None => components::media::image_cache(None, cx),
+            Some(ws) => ::media::image_cache_of(ws, cx),
+            None => ::media::image_cache(None, cx),
         }
         .map(|c| ViewerCache::with_budget(c.fetcher(), c.disk_dir().to_path_buf(), c.disk_budget()))
     };

@@ -1,4 +1,4 @@
-//! The element that shows an image from its workspace's [`super::ImageCache`].
+//! The element that shows an image from its workspace's [`super::ImageCache`.
 
 use domain::ImageRef;
 use gpui::prelude::*;
@@ -248,7 +248,7 @@ fn wake_after(cx: &mut App, d: Duration) {
     .detach();
 }
 
-/// Hook for [`crate::rich_text::RichTextCx::image`].
+/// Hook for `RichTextCx::image`.
 pub fn image_hook(src: &ImageRef, alt: &str) -> AnyElement {
     MediaImage::new(src.clone(), alt).into_any_element()
 }
@@ -260,7 +260,7 @@ pub fn image_hook_dimmed(src: &ImageRef, alt: &str, strength: f32) -> AnyElement
         .into_any_element()
 }
 
-/// Hook for [`crate::rich_text::RichTextCx::emoji`]: `alt` is the shortcode.
+/// Hook for `RichTextCx::emoji`: `alt` is the shortcode.
 pub fn emoji_hook(src: &ImageRef, alt: &str) -> AnyElement {
     MediaImage::new(src.clone(), alt)
         .max_size(
@@ -293,7 +293,7 @@ pub fn animation_for(
     scale: f32,
     autoplay: GifAutoplay,
 ) -> Option<Rc<RefCell<Animation>>> {
-    if autoplay == GifAutoplay::Never || crate::motion(cx) == crate::Motion::Frozen {
+    if autoplay == GifAutoplay::Never || crate::clock::motion(cx) == crate::clock::Motion::Frozen {
         return None;
     }
     with_image_cache(window, cx, |c, _| c.animation(src, boxed, scale)).flatten()

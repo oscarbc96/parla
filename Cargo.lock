@@ -1576,6 +1576,7 @@ dependencies = [
  "jiff 1.1.1",
  "lru",
  "mcp",
+ "media",
  "notify",
  "objc2 0.6.5",
  "objc2-av-foundation",
@@ -6522,6 +6523,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "media"
+version = "0.0.8"
+dependencies = [
+ "domain",
+ "futures",
+ "gpui-fast",
+ "i18n",
+ "image",
+ "jiff 1.1.1",
+ "lru",
+ "settings",
+ "tempfile",
+ "themes",
+ "web-time",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8102,6 +8120,7 @@ dependencies = [
  "libc",
  "log",
  "mcp",
+ "media",
  "minisign",
  "minisign-verify",
  "native",
@@ -8172,6 +8191,7 @@ dependencies = [
  "jiff 1.1.1",
  "js-sys",
  "log",
+ "media",
  "native",
  "native_call_member",
  "native_web",
@@ -11879,6 +11899,7 @@ dependencies = [
  "image",
  "jiff 1.1.1",
  "mcp",
+ "media",
  "oxipng",
  "parla",
  "parley",

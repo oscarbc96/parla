@@ -19,6 +19,7 @@ path = "tests/it.rs"
 
 [dependencies]
 components = { path = "../../crates/desktop/components", default-features = false }
+media = { path = "../../crates/desktop/media", default-features = false }
 themes.path = "../../crates/desktop/themes"
 i18n = { path = "../../crates/core/i18n", features = ["gpui"] }
 settings = { path = "../../crates/core/settings", default-features = false }

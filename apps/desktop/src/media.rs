@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use components::media::{
+use ::media::{
     DISK_CAP_BYTES, ImageCache, ImageCaches, MediaError, MediaFetcher, prune_disk_cache,
 };
 use domain::{ChatProvider, ImageRef, ProviderError};
@@ -83,7 +83,7 @@ async fn fetch_web(c: reqwest::Client, url: String, max_bytes: u64) -> Result<Ve
 pub(crate) async fn fetch_web_bytes(
     url: &str,
     max_bytes: u64,
-) -> Result<Vec<u8>, components::media::MediaError> {
+) -> Result<Vec<u8>, ::media::MediaError> {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     let client = CLIENT.get_or_init(|| client(true)).clone();
     fetch_web(client, url.to_owned(), max_bytes).await

@@ -21,11 +21,11 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ::media::{MediaError, MediaFetcher};
 use components::code_viewer::{
     CodeDoc, Find, Indent, LineEnding, MAX_CODE_BYTES, merge_styles, whole_preview,
 };
 use components::controls::{on_activate_app, ring};
-use components::media::{MediaError, MediaFetcher};
 use components::media_viewer::{Gallery, ViewerItem};
 use components::snippet_highlight::Class;
 use components::text_input::{TextInput, TextInputEvent};

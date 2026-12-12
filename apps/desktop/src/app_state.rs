@@ -60,7 +60,7 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     let store = SettingsStore::load(paths.clone());
     // Core catalogs join this list as their crates gain one; providers and
     // client plugins add theirs through their own crates.
-    let mut catalogs = vec![components::catalog(), crate::catalog()];
+    let mut catalogs = vec![components::catalog(), ::media::catalog(), crate::catalog()];
     catalogs.extend_from_slice(client_plugin_host::i18n::catalogs());
     i18n::gpui::init(cx, &catalogs, store.current().locale.pref());
     // The real app follows the OS "Increase contrast" switch; tests (no

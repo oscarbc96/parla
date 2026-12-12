@@ -223,7 +223,7 @@ glob = "crates/desktop/components/src/{channel_details,header}.rs"
 scenarios = ["channel_details_*", "profile_pictures", "presence_dots", "profile_panel", "profile_load_error", "timeline_*", "thread_open", "empty_conversation"]
 
 [[map]]
-glob = "{apps/desktop/src/media_viewer,crates/desktop/components/src/media_viewer,crates/desktop/components/src/media/viewer}.rs"
+glob = "{apps/desktop/src/media_viewer,crates/desktop/components/src/media_viewer,crates/desktop/media/src/viewer}.rs"
 scenarios = ["media_viewer_*"]
 
 [[map]]

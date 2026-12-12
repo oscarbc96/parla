@@ -344,8 +344,8 @@ impl ImageCache {
             // A local file is read again rather than copied into the cache.
             let keep_on_disk = path.is_some() && !matches!(src, ImageRef::Local(_));
             let k = key;
-            let now =
-                SystemTime::UNIX_EPOCH + Duration::from_secs(crate::now_secs(cx).max(0) as u64);
+            let now = SystemTime::UNIX_EPOCH
+                + Duration::from_secs(crate::clock::now_secs(cx).max(0) as u64);
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let bg = cx.background_executor().clone();
                 let cached = match path.clone() {

@@ -8,7 +8,7 @@ use gpui::{
 
 use themes::{ActiveTheme as _, parla_tokens};
 
-use crate::media::{ImageState, with_image_cache};
+use media::{ImageState, with_image_cache};
 
 /// Side of the square badge.
 pub const SIZE: gpui::Pixels = themes::metrics::LAYOUT_WORKSPACE_BADGE;

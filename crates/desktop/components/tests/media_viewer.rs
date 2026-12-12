@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::media::{MediaError, MediaFetcher, VIEWER_KEEP, ViewerCache, ViewerState};
+use ::media::{MediaError, MediaFetcher, VIEWER_KEEP, ViewerCache, ViewerState};
 use components::media_viewer::{Gallery, ViewState, Zoom, source};
 use components::{Timeline, TimelineSource};
 use domain::test_support::{cid, member, msg, uid};
@@ -475,7 +475,7 @@ fn png_header(w: u32, h: u32) -> Vec<u8> {
 
 #[test]
 fn camera_photos_display_downscaled_to_the_viewer_cap() {
-    use components::media::{VIEWER_MAX_PX, decode_viewer};
+    use ::media::{VIEWER_MAX_PX, decode_viewer};
     for (w, h, format) in [
         (6000, 4000, ImageFormat::Jpeg),
         (5000, 5000, ImageFormat::Png),
@@ -500,7 +500,7 @@ fn camera_photos_display_downscaled_to_the_viewer_cap() {
 
 #[test]
 fn images_above_the_decode_cap_are_refused_from_the_header() {
-    use components::media::decode_viewer;
+    use ::media::decode_viewer;
     assert_eq!(
         decode_viewer(&png_header(20_000, 20_000)).err(),
         Some(MediaError::TooLarge)
@@ -518,7 +518,7 @@ fn a_cache_without_a_folder_builds_no_disk_path() {
 
 #[test]
 fn a_smaller_decode_bound_refuses_what_the_desktop_default_takes() {
-    use components::media::{DecodeBounds, decode_viewer_bounded};
+    use ::media::{DecodeBounds, decode_viewer_bounded};
     // 20 MP: within the desktop bound (50 MP), over a small one.
     let big = encoded(5000, 4000, ImageFormat::Png);
     let small = DecodeBounds {
@@ -580,7 +580,7 @@ fn a_large_next_image_is_not_preloaded(cx: &mut TestAppContext) {
 
 #[test]
 fn the_disk_cache_is_pruned_when_a_write_passes_its_budget() {
-    use components::media::DiskBudget;
+    use ::media::DiskBudget;
     let dir = tempfile::tempdir().unwrap();
     let budget = DiskBudget::new(dir.path().to_path_buf(), 250);
     for (i, name) in ["a", "b", "c"].iter().enumerate() {

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::media::{MediaError, MediaFetcher, ViewerCache, ViewerImage};
+use ::media::{MediaError, MediaFetcher, ViewerCache, ViewerImage};
 use components::media_viewer::{Gallery, ViewerItem, Zoom, source};
 use domain::test_support::msg;
 use domain::{FileId, FileKind, FileRef, ImageRef, ProviderExt, RemoteUrl, Rendition};
@@ -214,7 +214,7 @@ fn a_deleted_message_leaves_the_viewer_and_the_last_one_closes_it(cx: &mut TestA
 
 #[gpui::test]
 fn two_opens_in_one_turn_make_one_viewer_and_close_cancels_a_pending_open(cx: &mut TestAppContext) {
-    use components::media::ImageCache;
+    use ::media::ImageCache;
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -259,7 +259,7 @@ fn two_opens_in_one_turn_make_one_viewer_and_close_cancels_a_pending_open(cx: &m
 fn reopening_from_another_workspace_swaps_its_images_and_host_and_close_shuts_it(
     cx: &mut TestAppContext,
 ) {
-    use components::media::ImageCache;
+    use ::media::ImageCache;
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -535,11 +535,7 @@ fn open_clip_reports_the_viewer_it_opened(cx: &mut TestAppContext) {
     let h = handoff(dir.path());
     let d = dir.path().to_path_buf();
     let opened = cx.update(|cx| {
-        cx.set_global(components::media::ImageCache::new(
-            Arc::new(Pending),
-            d,
-            1 << 20,
-        ));
+        cx.set_global(::media::ImageCache::new(Arc::new(Pending), d, 1 << 20));
         parla::media_viewer::open_clip(
             clip_gallery(),
             h,

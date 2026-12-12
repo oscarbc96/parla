@@ -4,8 +4,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ::media::{ImageCache, MediaError, MediaFetcher};
 use anyhow::Result;
-use components::media::{ImageCache, MediaError, MediaFetcher};
 use components::sign_in::{
     SignIn, SignInError, SignInOption, SignInResult, SignInScreen, SignInText,
 };

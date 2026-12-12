@@ -23,7 +23,7 @@ path = "tests/icon_alloc.rs"
 default = ["native"]
 # What needs the OS: the external editor (processes, threads, a file watch and a
 # temp folder) and the platform cache dir. The web build turns it off.
-native = ["dep:dirs", "dep:notify", "dep:tempfile"]
+native = ["dep:dirs", "dep:notify", "dep:tempfile", "media/native"]
 # A scripted `GifSource` for tests and visual scenarios.
 test-support = []
 
@@ -33,6 +33,7 @@ client_plugin_view.path = "../../plugins/client_plugin_view"
 zeroize.workspace = true
 web-time.workspace = true
 themes.path = "../themes"
+media = { path = "../media", default-features = false }
 sign_in_api.path = "../sign_in_api"
 gpui.workspace = true
 gpui_base.workspace = true

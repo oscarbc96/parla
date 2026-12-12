@@ -3,10 +3,10 @@
 //! belongs to the shell (it closes the overlay and gives the keyboard back to
 //! where it was); the arrow keys step and Tab stays inside the viewer.
 
+use ::media::{DecodeBounds, ViewerCache, ViewerState};
 use components::FileNotice;
 use components::controls::{ButtonKind, button, icon_button, on_activate_app};
 use components::icon::{Icon, IconName};
-use components::media::{DecodeBounds, ViewerCache, ViewerState};
 use components::media_viewer::Gallery;
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ObjectFit, Render,

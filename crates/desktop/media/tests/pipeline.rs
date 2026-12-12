@@ -3,14 +3,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use components::media::{
-    Animation, DiskBudget, ImageCache, ImageState, MediaError, MediaFetcher, decode, key_hash,
-    prune_disk_cache, should_play,
-};
 use domain::ImageRef;
 use futures::future::{BoxFuture, ready};
 use gpui::{BorrowAppContext, TestAppContext, px, size};
 use image::{Frame, ImageFormat, Rgba, RgbaImage};
+use media::{
+    Animation, DiskBudget, ImageCache, ImageState, MediaError, MediaFetcher, decode, key_hash,
+    prune_disk_cache, should_play,
+};
 use settings::GifAutoplay;
 
 fn png(w: u32, h: u32) -> Vec<u8> {
@@ -372,8 +372,8 @@ fn decode_rejects_garbage() {
 
 #[gpui::test]
 fn frozen_motion_keeps_gif_on_frame_zero(cx: &mut TestAppContext) {
-    use components::Motion;
-    use components::media::animation_for;
+    use media::Motion;
+    use media::animation_for;
 
     let dir = tempfile::tempdir().unwrap();
     cache(cx, dir.path(), gif(3), 64 * 1024 * 1024);
@@ -390,7 +390,7 @@ fn frozen_motion_keeps_gif_on_frame_zero(cx: &mut TestAppContext) {
         assert!(animation_for(None, cx, &src, boxed, 1.0, GifAutoplay::Visible).is_some());
     });
     // Frozen: none is handed out, whatever the clock does; nothing ticks.
-    cx.update(|cx| components::set_motion(cx, Motion::Frozen));
+    cx.update(|cx| media::set_motion(cx, Motion::Frozen));
     cx.executor().advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
     cx.update(|cx| {
@@ -413,7 +413,7 @@ impl gpui::Render for Gifs {
         use gpui::{ParentElement, Styled, div};
         self.renders.fetch_add(1, Ordering::SeqCst);
         div().flex().children(self.srcs.iter().map(|s| {
-            components::media::MediaImage::new(s.clone(), "e")
+            media::MediaImage::new(s.clone(), "e")
                 .max_size(20.0, 20.0)
                 .fixed()
         }))
@@ -606,7 +606,7 @@ fn a_good_picture_reports_nothing(cx: &mut TestAppContext) {
 
 mod per_workspace {
     use super::*;
-    use components::media::{ImageCaches, image_cache, with_image_cache};
+    use media::{ImageCaches, image_cache, with_image_cache};
     use settings::WorkspaceKey;
 
     fn counting(bytes: Vec<u8>) -> Arc<Counting> {

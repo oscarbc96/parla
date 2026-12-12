@@ -459,12 +459,12 @@ async fn the_settings_window_is_covered_and_enter_unlocks(cx: &mut TestAppContex
 /// Never answers: the viewer shows the preview it was opened with.
 struct NoFetch;
 
-impl components::media::MediaFetcher for NoFetch {
+impl ::media::MediaFetcher for NoFetch {
     fn fetch(
         &self,
         _: &domain::ImageRef,
         _: u64,
-    ) -> BoxFuture<'static, Result<Vec<u8>, components::media::MediaError>> {
+    ) -> BoxFuture<'static, Result<Vec<u8>, ::media::MediaError>> {
         Box::pin(futures::future::pending())
     }
 }
@@ -473,7 +473,7 @@ struct NoHost;
 
 impl parla::code_viewer::CodeHost for NoHost {
     fn download(&self, _: &domain::FileRef, _: &mut gpui::App) {}
-    fn fetcher(&self, _: &gpui::App) -> Option<Arc<dyn components::media::MediaFetcher>> {
+    fn fetcher(&self, _: &gpui::App) -> Option<Arc<dyn ::media::MediaFetcher>> {
         Some(Arc::new(NoFetch))
     }
 }
@@ -486,11 +486,7 @@ async fn the_lock_closes_the_code_viewer(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path().to_path_buf();
     cx.update(|cx| {
-        cx.set_global(components::media::ImageCache::new(
-            Arc::new(NoFetch),
-            d,
-            1 << 20,
-        ));
+        cx.set_global(::media::ImageCache::new(Arc::new(NoFetch), d, 1 << 20));
         let file = domain::FileRef {
             id: domain::FileId(Arc::from("F1")),
             name: Arc::from("a.rs"),

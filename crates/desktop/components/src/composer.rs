@@ -4291,10 +4291,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             );
         for (i, item) in p.items.iter().enumerate() {
             let selected = i == p.selected;
-            let image = item
-                .image
-                .clone()
-                .filter(|_| crate::media::has_image_cache(cx));
+            let image = item.image.clone().filter(|_| media::has_image_cache(cx));
             let alt = item.label.clone();
             let mut row = div()
                 .id(("completion", i))
@@ -4349,7 +4346,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             } else {
                 row = row
                     .when_some(image, |d, image| {
-                        d.child(crate::media::emoji_hook(&image, alt.trim_matches(':')))
+                        d.child(media::emoji_hook(&image, alt.trim_matches(':')))
                     })
                     .child(item.label.clone())
                     .when_some(item.detail.clone(), |d, t| {
