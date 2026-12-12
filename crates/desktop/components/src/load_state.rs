@@ -5,7 +5,7 @@
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
