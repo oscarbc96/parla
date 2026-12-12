@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.9](https://github.com/oscarbc96/parla/compare/server-v0.0.1...server-v0.0.9) (2026-12-12)
+
+
+### Fixes
+
+* **server:** serve the guest call page on videocall-client 7 ([735d3f8](https://github.com/oscarbc96/parla/commit/735d3f8a0e15f3677998ddbb0898fea2a326254d))
+
+
+### Chores
+
+* **release:** keep desktop on 0.0.x ([4df2824](https://github.com/oscarbc96/parla/commit/4df282433ba8d6facdf9d9ec348704ebcd860198))
+
 ## 0.0.1 (2026-12-09)
 
 
