@@ -587,6 +587,10 @@ fn miss_in(r: &Rig, cs: &[&str], last: u32) {
     r.provider.set_counts(all);
 }
 
+fn queued(cx: &mut TestAppContext, r: &Rig) -> usize {
+    r.session.read_with(cx, |s, _| s.catch_up_queued())
+}
+
 fn caught_up(r: &Rig, c: &str, last: u32) -> bool {
     (2..=last).all(|n| {
         block(r.store.message(&ws(), &cid(c), &ts(&t(n))))
@@ -604,9 +608,9 @@ async fn two_reconnects_never_fetch_at_once(cx: &mut TestAppContext) {
     r.provider.hold(Op::HistoryBetween);
     reconnect(&r);
     settle_until(cx, |_| history_calls(&r).len() == 1);
+    // The runner holds C2's job: the second sync's job waits in the queue.
     reconnect(&r);
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    settle(cx);
+    settle_until(cx, |cx| queued(cx, &r) == 1);
     assert_eq!(history_calls(&r).len(), 1, "one in flight at a time");
     r.provider.release();
     settle_until(cx, |_| caught_up(&r, "C2", 61));
@@ -621,16 +625,19 @@ async fn a_conversation_pending_from_two_syncs_is_fetched_once(cx: &mut TestAppC
     r.provider.hold(Op::HistoryBetween);
     reconnect(&r);
     settle_until(cx, |_| history_calls(&r).len() == 1);
+    // The runner holds C2's job and C3 waits from the first sync. The second
+    // sync plans both again in one step: C2 queues anew (the runner took the
+    // first), C3 merges into the pending one.
+    assert_eq!(queued(cx, &r), 1);
     reconnect(&r);
-    reconnect(&r);
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    settle(cx);
+    settle_until(cx, |cx| queued(cx, &r) == 2);
     assert_eq!(history_calls(&r).len(), 1);
     r.provider.release();
     // The first job was taken by the runner; each conversation is pending
     // once however many syncs planned it: 1 + 2 fetches, not 1 + 2 * 2.
-    settle_until(cx, |_| caught_up(&r, "C2", 61) && caught_up(&r, "C3", 61));
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    settle_until(cx, |cx| {
+        caught_up(&r, "C2", 61) && caught_up(&r, "C3", 61) && queued(cx, &r) == 0
+    });
     settle(cx);
     let calls = history_calls(&r);
     assert_eq!(calls.len(), 3, "{calls:?}");

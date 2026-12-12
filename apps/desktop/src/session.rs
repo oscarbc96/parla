@@ -1026,6 +1026,12 @@ impl WorkspaceSession {
         self.catch_up_from.get(c).cloned()
     }
 
+    /// How many catch-up jobs wait for the runner (tests).
+    #[doc(hidden)]
+    pub fn catch_up_queued(&self) -> usize {
+        self.catch_up_queue.len()
+    }
+
     /// Second half of [`sync`](Self::sync): the counts, and a catch-up from
     /// `local`, this sync's own starts. When the store was replaced since
     /// `generation` (the cache cleared or retried) the sync still plans from
