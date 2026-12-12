@@ -221,6 +221,15 @@ pub enum SidebarRow {
     },
 }
 
+/// The texts a conversation row draws besides its label, built once per
+/// rows change (see `Sidebar::rebuild_texts`).
+#[derive(Default)]
+struct RowBadges {
+    avatar: SharedString,
+    mentions: SharedString,
+    calls: SharedString,
+}
+
 /// What the sidebar needs from the session, so `components` does not depend on `parla`.
 pub trait SidebarSource {
     fn rows(&self, cx: &App) -> Vec<SidebarRow>;
@@ -876,6 +885,10 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     connection: Option<domain::Connection>,
     /// Each conversation row's text (prefix, name), by row.
     texts: Vec<SharedString>,
+    /// The avatar initials (or group size), the mention count and the live
+    /// call count of each conversation row, built with `texts` so a frame
+    /// allocates none of them.
+    badges: Vec<RowBadges>,
     /// The section header under the pointer: it shows its "+".
     hovered_section: Option<SidebarSection>,
     /// One focus handle per section header (a tab stop; its "+" shows while
@@ -1043,6 +1056,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             open_view: None,
             connection,
             texts: Vec::new(),
+            badges: Vec::new(),
             hovered_section: None,
             section_focus: SidebarSection::ALL
                 .iter()
@@ -1498,6 +1512,38 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             .map(|r| match r {
                 SidebarRow::Conversation { label, .. } => label.clone(),
                 _ => SharedString::default(),
+            })
+            .collect();
+        self.badges = self
+            .rows
+            .iter()
+            .map(|r| match r {
+                SidebarRow::Conversation {
+                    label,
+                    kind,
+                    mentions,
+                    members,
+                    live_call,
+                    ..
+                } => RowBadges {
+                    avatar: match kind {
+                        ConversationKind::Direct | ConversationKind::Group => {
+                            if *members > 0 {
+                                members.to_string().into()
+                            } else {
+                                crate::badge::initials_shared(label)
+                            }
+                        }
+                        _ => SharedString::default(),
+                    },
+                    mentions: if *mentions > 0 {
+                        mentions.to_string().into()
+                    } else {
+                        SharedString::default()
+                    },
+                    calls: live_call.map_or_else(SharedString::default, |n| n.to_string().into()),
+                },
+                _ => RowBadges::default(),
             })
             .collect();
     }
@@ -1963,7 +2009,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     draft,
                     level,
                     presence,
-                    members,
+                    members: _,
                     live_call,
                 } => {
                     let cursor = ring_ix == Some(ix);
@@ -2078,17 +2124,17 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                             matches!(kind, ConversationKind::Direct | ConversationKind::Group),
                             |d| {
                                 // A group shows how many people are in it.
-                                let initials: SharedString = if *members > 0 {
-                                    members.to_string().into()
-                                } else {
-                                    crate::badge::initials(label).into()
-                                };
+                                let initials = self
+                                    .badges
+                                    .get(ix)
+                                    .map(|b| b.avatar.clone())
+                                    .unwrap_or_default();
                                 d.child(
                                     div()
                                         .debug_selector(|| format!("sidebar-avatar-{ix}"))
                                         .flex_none()
-                                        .child(crate::message_row::avatar_with_presence(
-                                            label,
+                                        .child(crate::message_row::avatar_with_presence_shared(
+                                            label.clone(),
                                             initials,
                                             &theme,
                                             themes::metrics::LAYOUT_AVATAR_2XS,
@@ -2149,7 +2195,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                         .size(themes::metrics::ICON_SIZE_SM)
                                         .color(tokens.presence_active),
                                 )
-                                .child(n.to_string()),
+                                .child(
+                                    self.badges
+                                        .get(ix)
+                                        .map(|b| b.calls.clone())
+                                        .unwrap_or_else(|| n.to_string().into()),
+                                ),
                         );
                     }
                     if *mentions > 0 {
@@ -2167,7 +2218,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                 .text_color(tokens.danger_text)
                                 .text_size(themes::metrics::FONT_SIZE_XS)
                                 .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                                .child(mentions.to_string()),
+                                .child(
+                                    self.badges
+                                        .get(ix)
+                                        .map(|b| b.mentions.clone())
+                                        .unwrap_or_else(|| mentions.to_string().into()),
+                                ),
                         );
                     }
                     let (id, menu_id) = (id.clone(), id.clone());

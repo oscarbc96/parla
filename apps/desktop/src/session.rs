@@ -348,6 +348,12 @@ pub struct WorkspaceSession {
     directory_people: Vec<UserId>,
     /// Bumped whenever members change (the People directory's cache key).
     members_rev: u64,
+    /// Bumped whenever something a timeline shows changes besides its window
+    /// (see [`TimelineSource::shown_rev`]).
+    timeline_rev: u64,
+    /// [`conversations_digest`] when `timeline_rev` last moved for a
+    /// conversations change.
+    conversations_digest: u64,
     /// Single-member changes `(revision, id)` since `member_log_floor`, at
     /// most `MEMBER_LOG`, so the directory patches instead of rebuilding.
     member_log: std::collections::VecDeque<(u64, UserId)>,
@@ -407,15 +413,47 @@ impl Drop for WorkspaceSession {
 
 /// Wakes a session as an entity update that notifies (a bare notify by id
 /// stamps nothing in gpui-fast). Built once per session or window.
-pub(crate) fn session_notifier(
-    weak: WeakEntity<WorkspaceSession>,
-) -> crate::plugins::previews::Notify {
+#[doc(hidden)]
+pub fn session_notifier(weak: WeakEntity<WorkspaceSession>) -> crate::plugins::previews::Notify {
     Arc::new(move |cx| {
-        let _ = weak.update(cx, |_, cx| cx.notify());
+        let _ = weak.update(cx, |s, cx| s.touch_timeline(cx));
     })
 }
 
+/// A hash of what a timeline reads of the conversations: names (a channel
+/// link in a message shows any conversation's name), kind and peer, and for a
+/// group its participants and member ids (the intro and its title). Not the
+/// unread, mention or read counts, nor the people of a channel. One hasher
+/// runs over the conversations in order (a sorted map), so a changed sequence
+/// changes the hash and nothing is allocated.
+fn conversations_digest(state: &domain::WorkspaceState) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    for c in state.conversations.values() {
+        c.id.hash(&mut h);
+        std::mem::discriminant(&c.kind).hash(&mut h);
+        c.name.hash(&mut h);
+        c.peer.hash(&mut h);
+        if c.kind == domain::ConversationKind::Group {
+            c.participants.hash(&mut h);
+            c.member_ids.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 impl WorkspaceSession {
+    /// Something a timeline shows changed outside its window: draw it again.
+    pub(crate) fn touch_timeline(&mut self, cx: &mut Context<Self>) {
+        self.bump_timeline();
+        cx.notify();
+    }
+
+    /// [`Self::touch_timeline`] for a caller that notifies later itself.
+    pub(crate) fn bump_timeline(&mut self) {
+        self.timeline_rev += 1;
+    }
+
     /// The stored draft takes a late editor result while it is still the
     /// baseline (a missing draft counts as blank). `quit`: the editor is still
     /// open, so later saves of the draft that still hold the baseline keep the
@@ -627,6 +665,8 @@ impl WorkspaceSession {
             presence_desired: Vec::new(),
             directory_people: Vec::new(),
             members_rev: 0,
+            timeline_rev: 0,
+            conversations_digest: 0,
             member_log: std::collections::VecDeque::new(),
             member_log_floor: 0,
             member_touch: None,
@@ -1141,7 +1181,7 @@ impl WorkspaceSession {
                     s.health = StoreHealth::Ok;
                     s.sidebar_cache.borrow_mut().rows = None;
                     cx.emit(SessionEvent::Store);
-                    cx.notify();
+                    s.touch_timeline(cx);
                     s.start_bootstrap(cx);
                 }
             },
@@ -2185,7 +2225,7 @@ impl WorkspaceSession {
         }
         self.persist_opened(&c, cx);
         self.apply(Input::Open(c), cx);
-        cx.notify();
+        self.touch_timeline(cx);
     }
 
     /// Opens `c` for loading and read state without changing the main window's
@@ -2193,7 +2233,7 @@ impl WorkspaceSession {
     pub fn open_unfocused(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.persist_opened(&c, cx);
         self.apply(Input::Open(c), cx);
-        cx.notify();
+        self.touch_timeline(cx);
     }
 
     /// Shows the profile of `user` in the right panel (the window opens it).
@@ -2340,7 +2380,7 @@ impl WorkspaceSession {
             self.persist_opened(&id.conversation, cx);
         }
         self.apply(Input::JumpTo(id), cx);
-        cx.notify();
+        self.touch_timeline(cx);
     }
 
     /// Makes `c` the shown conversation (with its unread marker) and returns
@@ -2384,13 +2424,13 @@ impl WorkspaceSession {
     /// saved items, notification clicks).
     pub fn jump_to(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.apply(Input::JumpTo(id), cx);
-        cx.notify();
+        self.touch_timeline(cx);
     }
 
     /// Leaves a detached window for the newest messages.
     pub fn jump_to_latest(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         self.apply(Input::JumpToLatest(c), cx);
-        cx.notify();
+        self.touch_timeline(cx);
     }
 
     pub fn send(&mut self, c: ConversationId, text: String, cx: &mut Context<Self>) {
@@ -2633,7 +2673,7 @@ impl WorkspaceSession {
                 return;
             }
             self.history_failed.remove(&c);
-            cx.notify();
+            self.touch_timeline(cx);
         }
         if !first_page {
             // An older fetch (load more's, or the reducer asking again for a
@@ -2651,6 +2691,7 @@ impl WorkspaceSession {
                 match r {
                     Ok(page) => {
                         s.history_failed.remove(&c);
+                        s.bump_timeline();
                         // A page below a row is an older one, never the newest.
                         let input = match asked_below {
                             Some(before) => Input::OlderLoaded {
@@ -2672,7 +2713,7 @@ impl WorkspaceSession {
                         if first_page {
                             s.history_failed.insert(c.clone());
                             s.apply(Input::HistoryFailed(c), cx);
-                            cx.notify();
+                            s.touch_timeline(cx);
                         }
                     }
                 }
@@ -2861,7 +2902,7 @@ impl WorkspaceSession {
                     self.selected = None;
                     self.save_last_open(None, cx);
                     self.sidebar_cache.borrow_mut().rows = None;
-                    cx.notify();
+                    self.touch_timeline(cx);
                 }
             }
         }
@@ -3422,7 +3463,7 @@ impl WorkspaceSession {
                     return;
                 }
                 self.replies_failed.remove(&root);
-                cx.notify();
+                self.touch_timeline(cx);
                 let p = self.provider.clone();
                 let r = root.clone();
                 self.run(
@@ -3444,7 +3485,7 @@ impl WorkspaceSession {
                             if s.state.threads.contains_key(&root) {
                                 s.replies_failed.insert(root);
                             }
-                            cx.notify();
+                            s.touch_timeline(cx);
                         }
                     },
                 );
@@ -3587,6 +3628,30 @@ impl WorkspaceSession {
             } => self.stop_ring(&conversation, reason, cx),
             Effect::Changed(c) => {
                 self.invalidate_sidebar(&c);
+                // What a timeline reads: members, connection and session
+                // state, thread rows, emoji, the jump target, live calls and
+                // the conversations' names. Typing, presence, profiles, do
+                // not disturb, notify prefs, pins, bookmarks, saved items,
+                // the thread inbox, schedules, reminders, rings and lean
+                // mode are not read by it, and a window change is covered
+                // by the window's own revision.
+                match &c {
+                    Changed::Members
+                    | Changed::Connection
+                    | Changed::Session
+                    | Changed::Thread(_)
+                    | Changed::Emoji
+                    | Changed::Jump(_)
+                    | Changed::LiveCalls => self.timeline_rev += 1,
+                    Changed::Conversations => {
+                        let digest = conversations_digest(&self.state);
+                        if digest != self.conversations_digest {
+                            self.conversations_digest = digest;
+                            self.timeline_rev += 1;
+                        }
+                    }
+                    _ => {}
+                }
                 if matches!(c, Changed::Members | Changed::Session) {
                     self.log_member_change(c == Changed::Members);
                 }
@@ -4377,7 +4442,7 @@ impl TimelineSource for WorkspaceSession {
         let plugins = self.settings(cx).plugins.clone();
         service.request(&manager, &plugins, m, self.content.as_ref());
         // The conversation draws again and renders the new cards.
-        self.defer_to(cx, |_, cx| cx.notify());
+        self.defer_to(cx, |s, cx| s.touch_timeline(cx));
     }
 
     fn issue_offer(&self, _m: &Message, cx: &App) -> Option<gpui::SharedString> {
@@ -4470,7 +4535,7 @@ impl TimelineSource for WorkspaceSession {
             if let Ok(Err(e)) = out {
                 crate::log::warn(&format!("plugin message action: {e}"));
             }
-            this.update(cx, |_, cx| cx.notify()).ok();
+            this.update(cx, |s, cx| s.touch_timeline(cx)).ok();
         })
         .detach();
     }
@@ -4496,6 +4561,9 @@ impl TimelineSource for WorkspaceSession {
     }
     fn members_rev(&self) -> Option<u64> {
         Some(self.members_rev)
+    }
+    fn shown_rev(&self) -> Option<u64> {
+        Some(self.timeline_rev)
     }
 
     fn self_user(&self) -> Option<&UserId> {
@@ -4697,7 +4765,7 @@ impl TimelineSource for WorkspaceSession {
     fn dismiss_file_notice(&mut self, cx: &mut App) {
         self.defer_to(cx, |s, cx| {
             s.files.notice = None;
-            cx.notify();
+            s.touch_timeline(cx);
         });
     }
 
@@ -5792,6 +5860,41 @@ mod gif_upload_tests {
     #[test]
     fn the_upload_cap_is_twenty_megabytes() {
         assert_eq!(GIF_UPLOAD_MAX_BYTES, 20 * 1024 * 1024);
+    }
+}
+
+#[cfg(test)]
+mod conversations_digest_tests {
+    use super::*;
+    use domain::test_support::{cid, conv, uid};
+
+    fn state() -> domain::WorkspaceState {
+        let mut s = domain::WorkspaceState::new(settings::WorkspaceKey::new("fake", "w1"), 100);
+        for (id, name) in [("C1", "general"), ("G1", "group")] {
+            s.conversations.insert(cid(id), conv(id, name));
+        }
+        s.conversations.get_mut(&cid("G1")).unwrap().kind = domain::ConversationKind::Group;
+        s
+    }
+
+    #[test]
+    fn only_what_a_timeline_reads_moves_the_digest() {
+        let mut s = state();
+        let base = conversations_digest(&s);
+        // The people of a channel are not read by a timeline.
+        s.conversations.get_mut(&cid("C1")).unwrap().member_ids = Arc::from(vec![uid("u2")]);
+        assert_eq!(conversations_digest(&s), base);
+        // The people of a group are (its intro lists them), in order.
+        s.conversations.get_mut(&cid("G1")).unwrap().member_ids =
+            Arc::from(vec![uid("u2"), uid("u3")]);
+        let ab = conversations_digest(&s);
+        assert_ne!(ab, base);
+        s.conversations.get_mut(&cid("G1")).unwrap().member_ids =
+            Arc::from(vec![uid("u3"), uid("u2")]);
+        assert_ne!(conversations_digest(&s), ab, "the sequence counts");
+        // A name is read for every conversation.
+        s.conversations.get_mut(&cid("C1")).unwrap().name = Arc::from("renamed");
+        assert_ne!(conversations_digest(&s), ab);
     }
 }
 

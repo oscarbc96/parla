@@ -58,6 +58,13 @@ the cited names.
 - **Repaint only what changed.** Observe the narrowest entity and `notify`
   only the view that shows it. Test it: `components/tests/sidebar.rs`
   `unrelated_session_notification_does_not_repaint_the_sidebar` counts renders.
+- **A cached view rebuilds whenever any entity it read during render
+  notifies.** Why: gpui-fast records every `entity.read(cx)` in a draw. Fix:
+  copy what you show in the observer (the sidebar's `refresh`), or read with
+  `Entity::read_untracked` (vendored patch `0002`) and notify yourself when
+  what you read changes: the timeline's `src()` with the session's
+  `shown_rev`, tested in `apps/desktop/tests/timeline_repaints.rs`. Clock
+  text then needs its own single timer (`arm_status_wake`).
 
 ## Timers
 

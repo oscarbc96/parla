@@ -6049,7 +6049,13 @@ impl RootView {
                         .map(|col| match &chat.files {
                             Some(files) => col.child(div().flex_1().min_h_0().child(files.clone())),
                             None => col
-                                .child(div().flex_1().min_h_0().child(chat.timeline.clone()))
+                                .child(
+                                    div().flex_1().min_h_0().child(
+                                        chat.timeline
+                                            .clone()
+                                            .cached(gpui::StyleRefinement::default().size_full()),
+                                    ),
+                                )
                                 .children(offline)
                                 .child(chat.composer.clone()),
                         })

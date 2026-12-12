@@ -739,6 +739,102 @@ async fn thread_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
     );
 }
 
+/// A redraw of sidebar rows that changed nothing must not rebuild what the
+/// rows show: the avatar name and initials, the group size, the mention and
+/// the live call counts are built when the rows change, not per frame. The
+/// workspace has channels with mentions and a live call, direct messages and
+/// groups, so every row branch is drawn.
+#[gpui::test]
+async fn sidebar_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
+    use domain::ConversationKind;
+    let _dir = init(cx);
+    let p = FakeProvider::new("sidebar", uid("u0")).with_capabilities(domain::Capabilities {
+        live_calls: true,
+        ..domain::Capabilities::default()
+    });
+    p.set_workspace_name("Sidebar Fixture");
+    let names = [
+        "Me",
+        "Ana Reyes",
+        "Bob Stone",
+        "Carla Diaz",
+        "Dan",
+        "Eva Lopez",
+        "Fran Mora",
+        "Gus",
+    ];
+    for (i, name) in names.iter().enumerate() {
+        p.add_member(member(&format!("u{i}"), name));
+    }
+    for i in 0..4 {
+        let mut c = conv(&format!("C{i}"), &format!("channel-{i}"));
+        c.mentions = 3 + i as u32;
+        c.unread = i % 2 == 0;
+        p.add_conversation(c);
+    }
+    for i in 1..8 {
+        let mut c = conv(&format!("D{i}"), &format!("dm-{i}"));
+        c.kind = ConversationKind::Direct;
+        c.peer = Some(uid(&format!("u{i}")));
+        p.add_conversation(c);
+    }
+    for i in 0..6 {
+        let mut c = conv(&format!("G{i}"), &format!("group-{i}"));
+        c.kind = ConversationKind::Group;
+        let mut ids = vec![uid("u0")];
+        ids.extend((1..2 + i % 4).map(|k| uid(&format!("u{k}"))));
+        c.member_ids = Arc::from(ids);
+        p.add_conversation(c);
+    }
+    let p = Arc::new(p);
+    let st = CountingStore::new(true);
+    let (view, cx) = window(cx, p.clone(), st.clone()).await;
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid("C0"), cx));
+    cx.run_until_parked();
+    p.push_event(ProviderEvent::LiveCallUpdated(domain::LiveCall {
+        id: domain::LiveCallId(Arc::from("L1")),
+        conversation: cid("C1"),
+        participants: Arc::from([uid("u1"), uid("u2")]),
+        started: 1_800_000_000,
+        created_by: Some(uid("u1")),
+        is_dm: false,
+        webinar: None,
+    }));
+    cx.run_until_parked();
+    cx.update(|_, cx| cx.refresh_windows());
+    cx.run_until_parked();
+    let mut drawn = |prefix: &str| {
+        (0..40)
+            .filter(|i| {
+                let id: &'static str = Box::leak(format!("{prefix}-{i}").into_boxed_str());
+                cx.debug_bounds(id).is_some()
+            })
+            .count()
+    };
+    assert!(
+        drawn("sidebar-avatar") >= 10,
+        "direct messages and groups show avatars"
+    );
+    assert!(
+        drawn("sidebar-live-call") >= 1,
+        "a live call shows its count"
+    );
+    const REDRAWS: u64 = 20;
+    let before = allocations();
+    for _ in 0..REDRAWS {
+        cx.update(|_, cx| cx.refresh_windows());
+        cx.run_until_parked();
+    }
+    let per_redraw = (allocations() - before) / REDRAWS;
+    println!("alloc.redraw_sidebar_rows measured: {per_redraw} allocations/redraw");
+    assert!(
+        per_redraw <= ceiling("alloc_per_sidebar_redraw"),
+        "alloc.redraw_sidebar_rows: {per_redraw} > ceiling {}",
+        ceiling("alloc_per_sidebar_redraw")
+    );
+}
+
 #[gpui::test]
 async fn hidden_window_still_updates_state(cx: &mut TestAppContext) {
     let _dir = init(cx);

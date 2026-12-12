@@ -182,7 +182,7 @@ impl WorkspaceSession {
 
     pub(crate) fn file_error(&mut self, msg: i18n::LocalizedText, cx: &mut Context<Self>) {
         self.files.notice = Some(FileNotice::Error(msg));
-        cx.notify();
+        self.touch_timeline(cx);
     }
 
     /// Saves `file` into the downloads folder under a unique name. Never opens it.
@@ -258,7 +258,7 @@ impl WorkspaceSession {
                         ));
                     }
                 }
-                cx.notify();
+                s.touch_timeline(cx);
             },
         );
     }
@@ -340,6 +340,7 @@ impl WorkspaceSession {
             self.files.notice = Some(FileNotice::Error(
                 i18n::LocalizedText::new("parla", "file-error-refused").with("reasons", reasons),
             ));
+            self.bump_timeline();
         }
         if planned.accepted.is_empty() {
             cleanup_temp(&paths, &temp_dir);

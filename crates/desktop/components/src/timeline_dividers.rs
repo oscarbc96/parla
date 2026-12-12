@@ -32,6 +32,13 @@ pub fn local_day(secs: i64, tz: &TimeZone) -> Option<Date> {
     local_date(secs, tz)
 }
 
+/// The Unix second of the next local midnight after `secs` in `tz`, when the
+/// day labels ("Today", "Yesterday") move on.
+pub fn next_midnight(secs: i64, tz: &TimeZone) -> Option<i64> {
+    let next = local_date(secs, tz)?.tomorrow().ok()?;
+    Some(tz.to_timestamp(next.at(0, 0, 0, 0)).ok()?.as_second())
+}
+
 fn local_date(secs: i64, tz: &TimeZone) -> Option<Date> {
     Some(
         Timestamp::from_second(secs)
