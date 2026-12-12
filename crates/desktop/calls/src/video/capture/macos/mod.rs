@@ -14,9 +14,7 @@ mod screen;
 pub use camera::{Camera, list_cameras};
 pub use screen::{Screen, shareable_content};
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::atomic::Ordering;
 
 use objc2_core_media::CMSampleBuffer;
 use objc2_core_video::{
@@ -30,8 +28,9 @@ use objc2_core_video::{
 };
 
 use super::convert::{Range, bgra_to_i420, i420_len, nv12_to_i420};
-use super::{CaptureEvent, CaptureEvents, Permission, clock_us};
-use crate::video::{FrameTx, I420Frame, VideoError};
+use super::slot::FrameSlot;
+use super::{Permission, clock_us};
+use crate::video::{I420Frame, VideoError};
 
 /// Moves an Objective-C object to another thread.
 ///
@@ -51,54 +50,11 @@ impl<T> Sendable<T> {
     }
 }
 
-/// Where the capture callback hands frames. Shared by the delegate object
-/// (on the capture queue) and the source (on the video thread).
-pub(super) struct FrameSlot {
-    active: AtomicBool,
-    tx: Mutex<Option<FrameTx>>,
-    width: u32,
-    height: u32,
-    events: CaptureEvents,
-    /// Frames the converter refused (wrong size or format).
-    rejected: AtomicU64,
-    /// Fallback clock for a sample without a valid timestamp.
-    epoch: Instant,
-}
-
 impl FrameSlot {
-    pub(super) fn new(width: u32, height: u32, events: CaptureEvents) -> Self {
-        Self {
-            active: AtomicBool::new(false),
-            tx: Mutex::new(None),
-            width,
-            height,
-            events,
-            rejected: AtomicU64::new(0),
-            epoch: Instant::now(),
-        }
-    }
-
-    pub(super) fn attach(&self, tx: FrameTx) {
-        *self.tx.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
-        self.active.store(true, Ordering::Release);
-    }
-
-    pub(super) fn detach(&self) {
-        self.active.store(false, Ordering::Release);
-        self.tx
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-    }
-
-    pub(super) fn event(&self, event: CaptureEvent) {
-        (self.events)(event);
-    }
-
     /// Runs on the capture queue for every sample: converts to I420 into one
     /// new buffer and queues it. Never blocks beyond the slot's short mutex.
     pub(super) fn deliver(&self, sample: &CMSampleBuffer) {
-        if !self.active.load(Ordering::Acquire) {
+        if !self.is_active() {
             return;
         }
         // SAFETY: a live sample buffer handed to the delegate for this call.
@@ -121,15 +77,7 @@ impl FrameSlot {
         let Ok(frame) = I420Frame::new(self.width, self.height, timestamp_us, data) else {
             return;
         };
-        if let Some(tx) = self
-            .tx
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            // False once the pipeline is gone; the source is dropped next.
-            let _ = tx.send(frame);
-        }
+        self.send(frame);
     }
 }
 

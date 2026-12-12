@@ -1,8 +1,11 @@
 //! Camera and screen capture: the [`VideoSource`]s the send thread encodes.
 //!
-//! macOS only for now: the camera is AVFoundation (`AVCaptureSession` with an
+//! macOS: the camera is AVFoundation (`AVCaptureSession` with an
 //! `AVCaptureVideoDataOutput`), the screen is ScreenCaptureKit (`SCStream`).
-//! Elsewhere every entry point returns [`VideoError::Unsupported`].
+//! Windows: the screen is Windows.Graphics.Capture (displays, windows and
+//! regions); the camera and microphone stay unsupported until the H.264
+//! codecs land. Elsewhere every entry point returns
+//! [`VideoError::Unsupported`].
 //!
 //! Shape, shared by both sources:
 //!
@@ -28,16 +31,23 @@
 
 pub mod convert;
 mod region;
-pub use region::{MIN_REGION_POINTS, RegionRect};
+mod slot;
+pub use region::{MIN_REGION_POINTS, RegionCrop, RegionRect, region_crop};
+pub use slot::FramePacer;
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as imp;
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use self::windows as imp;
+
 #[cfg(not(target_os = "macos"))]
 mod unsupported;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 use unsupported as imp;
 
 #[cfg(test)]
@@ -199,7 +209,8 @@ pub async fn request_microphone_permission() -> Permission {
 }
 
 /// Screen recording permission now, without prompting. macOS reports only
-/// granted or not; "not" is [`Permission::Denied`].
+/// granted or not; "not" is [`Permission::Denied`]. Windows asks for none:
+/// it is [`Permission::Granted`] when the system can capture at all.
 pub fn screen_permission() -> Permission {
     imp::screen_permission()
 }
@@ -228,7 +239,11 @@ pub fn main_display_id() -> Option<u32> {
     {
         Some(objc2_core_graphics::CGMainDisplayID())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        Some(self::windows::primary_display_id())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         None
     }
@@ -264,7 +279,7 @@ impl<T> Pending<T> {
 /// Spawns the open thread for `open`; the result goes to the pending
 /// handle, or is dropped (closing the device) on that thread when the
 /// handle is gone.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn spawn_open<T: Send + 'static>(
     name: &str,
     open: impl FnOnce() -> Result<T, VideoError> + Send + 'static,

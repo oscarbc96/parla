@@ -273,7 +273,244 @@ fn timestamps_come_from_the_capture_clock() {
     assert_eq!(clock_us(-5, 600), None, "before the epoch");
 }
 
-#[cfg(not(target_os = "macos"))]
+// ------------------------------------------------ crop, scale and letterbox
+
+/// A `w` x `h` BGRA image with the pixel at (x, y) given by `f`.
+fn bgra_image(w: usize, h: usize, f: impl Fn(usize, usize) -> [u8; 3]) -> (Vec<u8>, usize) {
+    let stride = w * 4 + 8;
+    let mut src = vec![0x77u8; stride * h];
+    for y in 0..h {
+        for x in 0..w {
+            let [r, g, b] = f(x, y);
+            src[y * stride + x * 4..y * stride + x * 4 + 4].copy_from_slice(&[b, g, r, 255]);
+        }
+    }
+    (src, stride)
+}
+
+fn planes(out: &[u8], w: usize, h: usize) -> (&[u8], &[u8], &[u8]) {
+    let (y, rest) = out.split_at(w * h);
+    let (u, v) = rest.split_at(w * h / 4);
+    (y, u, v)
+}
+
+#[test]
+fn crop_scale_is_bgra_to_i420_when_nothing_changes() {
+    let (src, stride) = bgra_image(8, 6, |x, y| {
+        [(x * 30) as u8, (y * 40) as u8, ((x + y) * 17) as u8]
+    });
+    let mut expected = vec![0u8; i420_len(8, 6)];
+    bgra_to_i420(&src, stride, 8, 6, &mut expected).unwrap();
+    let mut got = vec![9u8; i420_len(8, 6)];
+    crop_scale_bgra_to_i420(&src, stride, (0, 0, 8, 6), 8, 6, &mut got).unwrap();
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn crop_picks_the_quadrant() {
+    // Four 4x4 quadrants: red, green / blue, white.
+    let (src, stride) = bgra_image(8, 8, |x, y| match (x >= 4, y >= 4) {
+        (false, false) => [255, 0, 0],
+        (true, false) => [0, 255, 0],
+        (false, true) => [0, 0, 255],
+        (true, true) => [255, 255, 255],
+    });
+    for (crop, rgb) in [
+        ((0, 0, 4, 4), [255, 0, 0]),
+        ((4, 0, 4, 4), [0, 255, 0]),
+        ((0, 4, 4, 4), [0, 0, 255]),
+        ((4, 4, 4, 4), [255, 255, 255]),
+    ] {
+        let (px, ps) = bgra_block([rgb[2], rgb[1], rgb[0], 255], 0);
+        let mut want = vec![0u8; i420_len(2, 2)];
+        bgra_to_i420(&px, ps, 2, 2, &mut want).unwrap();
+        let mut out = vec![0u8; i420_len(4, 4)];
+        crop_scale_bgra_to_i420(&src, stride, crop, 4, 4, &mut out).unwrap();
+        let (y, u, v) = planes(&out, 4, 4);
+        assert!(y.iter().all(|&p| p == want[0]), "{crop:?} luma {y:?}");
+        assert!(u.iter().all(|&p| p == want[4]), "{crop:?} u");
+        assert!(v.iter().all(|&p| p == want[5]), "{crop:?} v");
+    }
+}
+
+#[test]
+fn downscale_averages_the_source_box() {
+    // 4x2 -> 2x2 is not a fit (aspect 2:1 into 2x2 letterboxes); use 4x4 -> 2x2
+    // with alternating black and white columns: every box averages to grey.
+    let (src, stride) = bgra_image(4, 4, |x, _| {
+        if x % 2 == 0 {
+            [0, 0, 0]
+        } else {
+            [254, 254, 254]
+        }
+    });
+    let mut out = vec![0u8; i420_len(2, 2)];
+    crop_scale_bgra_to_i420(&src, stride, (0, 0, 4, 4), 2, 2, &mut out).unwrap();
+    let (grey, gs) = bgra_block([127, 127, 127, 255], 0);
+    let mut want = vec![0u8; i420_len(2, 2)];
+    bgra_to_i420(&grey, gs, 2, 2, &mut want).unwrap();
+    assert_eq!(out, want);
+}
+
+#[test]
+fn a_2_to_1_average_is_exact() {
+    let (src, stride) = bgra_image(4, 4, |x, y| [(x * 60 + y * 20) as u8, 10, 200]);
+    let mut out = vec![0u8; i420_len(2, 2)];
+    crop_scale_bgra_to_i420(&src, stride, (0, 0, 4, 4), 2, 2, &mut out).unwrap();
+    // Average each 2x2 box by hand, then convert the 2x2 result.
+    let mut small = vec![0u8; 2 * 2 * 4];
+    for by in 0..2 {
+        for bx in 0..2 {
+            let mut sum = [0u32; 3];
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let o = (by * 2 + dy) * stride + (bx * 2 + dx) * 4;
+                    for c in 0..3 {
+                        sum[c] += u32::from(src[o + c]);
+                    }
+                }
+            }
+            for c in 0..3 {
+                small[(by * 2 + bx) * 4 + c] = ((sum[c] + 2) / 4) as u8;
+            }
+            small[(by * 2 + bx) * 4 + 3] = 255;
+        }
+    }
+    let mut want = vec![0u8; i420_len(2, 2)];
+    bgra_to_i420(&small, 8, 2, 2, &mut want).unwrap();
+    assert_eq!(out, want);
+}
+
+#[test]
+fn letterbox_centres_the_content_between_black_bars() {
+    // A 4x4 white square into 8x4: 4x4 content, 2 black columns each side.
+    let (src, stride) = bgra_image(4, 4, |_, _| [255, 255, 255]);
+    let mut out = vec![1u8; i420_len(8, 4)];
+    crop_scale_bgra_to_i420(&src, stride, (0, 0, 4, 4), 8, 4, &mut out).unwrap();
+    let (y, u, v) = planes(&out, 8, 4);
+    for row in 0..4 {
+        for col in 0..8 {
+            let inside = (2..6).contains(&col);
+            assert_eq!(
+                y[row * 8 + col],
+                if inside { 235 } else { 16 },
+                "y {col},{row}"
+            );
+        }
+    }
+    for row in 0..2 {
+        for col in 0..4 {
+            assert_eq!((u[row * 4 + col], v[row * 4 + col]), (128, 128), "chroma");
+        }
+    }
+    // Tall content: bars above and below.
+    let (tall, ts) = bgra_image(4, 8, |_, _| [255, 255, 255]);
+    let mut out = vec![1u8; i420_len(4, 12)];
+    crop_scale_bgra_to_i420(&tall, ts, (0, 0, 4, 8), 4, 12, &mut out).unwrap();
+    let (y, _, _) = planes(&out, 4, 12);
+    for row in 0..12 {
+        let inside = (2..10).contains(&row);
+        assert_eq!(y[row * 4], if inside { 235 } else { 16 }, "row {row}");
+    }
+}
+
+#[test]
+fn content_is_never_scaled_up() {
+    let (src, stride) = bgra_image(4, 4, |_, _| [255, 255, 255]);
+    let mut out = vec![0u8; i420_len(16, 16)];
+    crop_scale_bgra_to_i420(&src, stride, (0, 0, 4, 4), 16, 16, &mut out).unwrap();
+    let (y, _, _) = planes(&out, 16, 16);
+    assert_eq!(y.iter().filter(|&&p| p == 235).count(), 16, "4x4 stays 4x4");
+}
+
+#[test]
+fn crop_scale_rejects_bad_input() {
+    let (src, stride) = bgra_image(8, 8, |_, _| [0, 0, 0]);
+    let mut out = vec![0u8; i420_len(4, 4)];
+    let run = |src: &[u8], stride, crop, out: &mut [u8]| {
+        crop_scale_bgra_to_i420(src, stride, crop, 4, 4, out)
+    };
+    assert!(
+        run(&src, stride, (7, 0, 4, 4), &mut out).is_err(),
+        "x past the row"
+    );
+    assert!(
+        run(&src, stride, (0, 6, 4, 4), &mut out).is_err(),
+        "y past the end"
+    );
+    assert!(
+        run(&src, stride, (0, 0, 0, 4), &mut out).is_err(),
+        "empty crop"
+    );
+    assert!(
+        run(&src[..src.len() - 40], stride, (0, 4, 4, 4), &mut out).is_err(),
+        "short buffer"
+    );
+    assert!(
+        run(&src, 8, (0, 0, 4, 4), &mut out).is_err(),
+        "stride under the row"
+    );
+    let mut short = vec![0u8; 5];
+    assert!(
+        run(&src, stride, (0, 0, 4, 4), &mut short).is_err(),
+        "short output"
+    );
+    let mut odd = vec![0u8; 100];
+    assert!(
+        crop_scale_bgra_to_i420(&src, stride, (0, 0, 4, 4), 5, 4, &mut odd).is_err(),
+        "odd output"
+    );
+}
+
+// ------------------------------------------------------- region and pacing
+
+#[test]
+fn region_crop_scales_points_to_pixels_and_fits_the_box() {
+    // A 3840x2160 display at 2x is 1920x1080 points; a 960x540-point rect
+    // is 1920x1080 pixels, shown in 1280x720.
+    let rect = RegionRect {
+        x: 100,
+        y: 50,
+        width: 960,
+        height: 540,
+    };
+    let c = region_crop((3840, 2160), 2.0, rect, (1280, 720)).unwrap();
+    assert_eq!(c.crop, (200, 100, 1920, 1080));
+    assert_eq!(c.output, (1280, 720));
+    // A rect outside the display is moved in; a tiny rect is raised to 32 points.
+    let c = region_crop(
+        (1920, 1080),
+        1.0,
+        RegionRect {
+            x: 5000,
+            y: 5000,
+            width: 1,
+            height: 1,
+        },
+        (1280, 720),
+    )
+    .unwrap();
+    assert_eq!(c.crop, (1888, 1048, 32, 32));
+    assert_eq!(c.output, (32, 32));
+    // A display smaller than the minimum region cannot share one.
+    assert!(region_crop((20, 20), 1.0, rect, (1280, 720)).is_none());
+}
+
+#[test]
+fn frame_pacer_drops_frames_that_arrive_too_soon() {
+    let mut pacer = FramePacer::new(30);
+    assert!(pacer.admit(1_000_000), "the first frame always passes");
+    assert!(!pacer.admit(1_016_000), "a 60 Hz neighbour is dropped");
+    assert!(pacer.admit(1_033_000), "one 30 fps interval later passes");
+    assert!(!pacer.admit(1_040_000));
+    assert!(pacer.admit(1_070_000));
+    assert!(
+        pacer.admit(500),
+        "a clock that went backwards restarts the gate"
+    );
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 #[test]
 fn other_systems_report_unsupported() {
     assert!(matches!(list_cameras(), Err(VideoError::Unsupported(_))));
@@ -290,6 +527,35 @@ fn other_systems_report_unsupported() {
     assert_eq!(screen_permission(), Permission::Unsupported);
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_permission_answers_without_prompting() {
+    // Windows asks for nothing: the screen is allowed when the system can
+    // capture, and the camera stays unsupported until the H.264 codecs land.
+    assert!(matches!(
+        screen_permission(),
+        Permission::Granted | Permission::Unsupported
+    ));
+    assert_eq!(request_screen_permission(), screen_permission());
+    assert_eq!(camera_permission(), Permission::Unsupported);
+    assert_eq!(microphone_permission(), Permission::Unsupported);
+    assert!(matches!(list_cameras(), Err(VideoError::Unsupported(_))));
+    let events: CaptureEvents = std::sync::Arc::new(|_| {});
+    assert!(matches!(
+        CameraSource::begin(CameraRequest::default(), events),
+        Err(VideoError::Unsupported(_))
+    ));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_main_display_is_a_listed_display() {
+    let main = main_display_id().expect("a primary monitor");
+    assert_ne!(main, 0);
+    let content = futures::executor::block_on(shareable_content(true)).expect("content");
+    assert!(content.displays.iter().any(|d| d.id == main));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn permission_queries_answer_without_prompting() {
@@ -302,10 +568,11 @@ fn permission_queries_answer_without_prompting() {
 // ------------------------------------------------------------ hardware (opt-in)
 
 mod hardware {
-    //! Need a real camera / display and the macOS permission. See the module
-    //! docs for the command.
+    //! Need a real camera / display and the macOS permission (Windows needs
+    //! only a display). See the module docs for the command.
 
     use super::super::*;
+    use crate::video::codec::FakeCodecs;
     use crate::video::{EncodedVideo, SenderEvent, VideoInput, VideoSender, system_codecs};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -321,10 +588,17 @@ mod hardware {
         on
     }
 
+    /// `asked`, and this system has a camera backend (Windows has none yet).
+    fn asked_camera() -> bool {
+        asked() && camera_permission() != Permission::Unsupported
+    }
+
     /// Runs a real source through the sender and returns the first encoded
     /// frames (and the size `Started` reported).
     fn run(input: VideoInput, frames_wanted: usize) -> (Option<(u32, u32)>, Vec<EncodedVideo>) {
-        let codecs = system_codecs().expect("VideoToolbox on macOS");
+        // VideoToolbox on macOS; Windows has no H.264 codec yet, and the
+        // capture path is what these tests are about.
+        let codecs = system_codecs().unwrap_or_else(|| std::sync::Arc::new(FakeCodecs));
         let (tx, rx) = mpsc::sync_channel(64);
         let sender = VideoSender::start(
             input,
@@ -353,7 +627,7 @@ mod hardware {
 
     #[test]
     fn lists_cameras_with_stable_ids() {
-        if !asked() {
+        if !asked_camera() {
             return;
         }
         let a = list_cameras().expect("cameras");
@@ -367,7 +641,7 @@ mod hardware {
 
     #[test]
     fn camera_open_capture_close() {
-        if !asked() {
+        if !asked_camera() {
             return;
         }
         let (started, frames) = run(VideoInput::default_camera(), 3);
