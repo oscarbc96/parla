@@ -18,10 +18,11 @@
 # next run. The app still installs official plugins from the client release
 # until it reads the index (PAR-020).
 # A beta tag `client-plugin-<id>-vX.Y.Z-beta.N` (beta.yml) is built, signed and
-# published as a prerelease with the notes beta.yml wrote. It never reaches
-# the index: stable users never see it, and update-index skips it. When the
-# signing key is missing a beta deletes its draft and tag and ends with a
-# notice; a stable release still fails.
+# published as a prerelease with the notes beta.yml wrote. update-index lists
+# it in the index's `prereleases` map (old apps ignore that key, so stable
+# users never see it), newest 10 per plugin. When the signing key is missing a
+# beta deletes its draft and tag and ends with a notice, and update-index
+# skips; a stable release still fails.
 # On a branch dispatch it only builds and tests: no environment, no secrets,
 # no release.
 name: Release plugin
@@ -37,8 +38,8 @@ concurrency:
   # One group per tag, betas included: the plugin id sits in the middle of the
   # tag name and an expression cannot strip the version, so one plugin's betas
   # cannot share a group. They are cheap Linux builds that touch no shared
-  # state (a beta never updates the index), so they run side by side, and none
-  # is ever cancelled.
+  # state (update-index serializes the index writes in its own group), so they
+  # run side by side, and none is ever cancelled.
   group: release-client-plugin-${{ github.ref }}
   cancel-in-progress: false
 
@@ -119,6 +120,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release-client-plugin-${{ needs.build.outputs.id }}
+    outputs:
+      ready: ${{ steps.key.outputs.ready }}
     permissions:
       contents: write
       id-token: write
@@ -228,11 +231,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
 
-  # Stable releases only: the signed index never lists a beta.
+  # Stable releases go to `plugins`, betas to `prereleases`. A beta dropped for
+  # a missing signing key published nothing: publish's `ready` is false.
   update-index:
     name: update-index
     needs: [build, publish]
-    if: startsWith(github.ref, 'refs/tags/client-plugin-') && !contains(github.ref_name, '-beta.')
+    if: startsWith(github.ref, 'refs/tags/client-plugin-') && needs.publish.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The index key lives in the plugin's environment.

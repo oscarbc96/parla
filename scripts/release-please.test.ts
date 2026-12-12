@@ -348,9 +348,11 @@ describe("beta channel", () => {
     }
   });
 
-  test("a plugin beta skips the changelog notes and the index, and drops itself without the signing key", () => {
+  test("a plugin beta skips the changelog notes, is indexed, and drops itself without the signing key", () => {
     const w = Bun.YAML.parse(read(".github/workflows/release-client-plugin.yml")) as any;
-    expect(w.jobs["update-index"].if).toContain("!contains(github.ref_name, '-beta.')");
+    expect(w.jobs["update-index"].if).not.toContain("-beta.");
+    expect(w.jobs["update-index"].if).toContain("needs.publish.outputs.ready == 'true'");
+    expect(w.jobs.publish.outputs.ready).toBe("${{ steps.key.outputs.ready }}");
     const notesStep = w.jobs.publish.steps.find((st: any) => st.name === "Release notes");
     expect(notesStep.if).toContain("!contains(github.ref_name, '-beta.')");
     const key = w.jobs.publish.steps.find((st: any) => st.id === "key");

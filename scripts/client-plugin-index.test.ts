@@ -127,10 +127,19 @@ describe("merge rules", () => {
     expect(isPrerelease("0.3.0+build-5")).toBe(false);
   });
 
-  test("updateIndex refuses a prerelease tag and uploads nothing", async () => {
-    const m = memoryIo({ index: indexWith(2), packages: [pkg("giphy", "0.3.0-beta.1")] });
-    await expect(updateIndex(m.io, "client-plugin-giphy-v0.3.0-beta.1", { now: NOW })).rejects.toThrow(/prerelease/);
-    expect(m.uploads).toHaveLength(0);
+  test("updateIndex lists a prerelease tag in prereleases, not plugins", async () => {
+    const m = memoryIo({ index: indexWith(2, pkg("giphy", "0.2.0")), packages: [pkg("giphy", "0.3.0-beta.1")] });
+    const out = await updateIndex(m.io, "client-plugin-giphy-v0.3.0-beta.1", { now: NOW });
+    expect(m.uploads).toHaveLength(1);
+    expect(out.prereleases.giphy.map((e) => e.version)).toEqual(["0.3.0-beta.1"]);
+    expect(out.plugins.giphy.map((e) => e.version)).toEqual(["0.2.0"]);
+  });
+
+  test("updateIndex still lists a stable tag in plugins and leaves prereleases", async () => {
+    const m = memoryIo({ index: indexWith(2, pkg("giphy", "0.3.0-beta.1")), packages: [pkg("giphy", "0.3.0")] });
+    const out = await updateIndex(m.io, "client-plugin-giphy-v0.3.0", { now: NOW });
+    expect(out.plugins.giphy.map((e) => e.version)).toEqual(["0.3.0"]);
+    expect(out.prereleases.giphy.map((e) => e.version)).toEqual(["0.3.0-beta.1"]);
   });
 
   test("parseIndex rejects a malformed index", () => {
