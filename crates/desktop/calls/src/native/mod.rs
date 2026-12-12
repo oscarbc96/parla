@@ -11,6 +11,7 @@ mod apm;
 mod call;
 mod codec;
 mod device;
+mod events;
 mod jitter;
 mod pipeline;
 mod resample;
@@ -19,6 +20,8 @@ mod watch;
 
 #[cfg(test)]
 mod call_tests;
+#[cfg(test)]
+mod events_tests;
 
 pub use apm::EchoProcessor;
 pub use call::{CallEvent, CallEvents, Devices, NativeCall, Participant, RemoteVideo};
