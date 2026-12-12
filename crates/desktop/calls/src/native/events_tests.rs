@@ -72,15 +72,15 @@ fn local_video_coalesces_per_kind() {
     let (tx, rx) = channel();
     tx.send(CallEvent::LocalVideo {
         kind: VideoKind::Camera,
-        state: LocalVideoState::Starting,
+        state: LocalVideoState::On,
     });
     tx.send(CallEvent::LocalVideo {
         kind: VideoKind::Screen,
-        state: LocalVideoState::Starting,
+        state: LocalVideoState::On,
     });
     tx.send(CallEvent::LocalVideo {
         kind: VideoKind::Camera,
-        state: LocalVideoState::Failed("busy".into()),
+        state: LocalVideoState::Off,
     });
     drop(tx);
 
@@ -90,11 +90,11 @@ fn local_video_coalesces_per_kind() {
         vec![
             CallEvent::LocalVideo {
                 kind: VideoKind::Camera,
-                state: LocalVideoState::Failed("busy".into()),
+                state: LocalVideoState::Off,
             },
             CallEvent::LocalVideo {
                 kind: VideoKind::Screen,
-                state: LocalVideoState::Starting,
+                state: LocalVideoState::On,
             },
         ]
     );
@@ -157,4 +157,98 @@ fn sends_after_the_receiver_is_gone_are_discarded() {
     tx.send(CallEvent::CaptureDenied);
     tx.send(CallEvent::Left);
     assert_eq!(tx.queued(), 0);
+}
+
+#[test]
+fn a_camera_failure_or_refusal_is_never_coalesced_away() {
+    let (tx, rx) = channel();
+    tx.send(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::Failed("capture stopped".into()),
+    });
+    tx.send(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    tx.send(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::Denied,
+    });
+    tx.send(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::Off,
+    });
+    drop(tx);
+
+    let got: Vec<CallEvent> = block_on(rx.collect());
+    assert_eq!(
+        got,
+        vec![
+            CallEvent::LocalVideo {
+                kind: VideoKind::Screen,
+                state: LocalVideoState::Failed("capture stopped".into()),
+            },
+            CallEvent::LocalVideo {
+                kind: VideoKind::Screen,
+                state: LocalVideoState::On,
+            },
+            CallEvent::LocalVideo {
+                kind: VideoKind::Camera,
+                state: LocalVideoState::Denied,
+            },
+            CallEvent::LocalVideo {
+                kind: VideoKind::Camera,
+                state: LocalVideoState::Off,
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_device_error_storm_queues_one_error_per_device() {
+    let (tx, rx) = channel();
+    for i in 0..10_000 {
+        tx.send(CallEvent::CaptureError(format!("mic {i}")));
+        tx.send(CallEvent::PlaybackError(format!("speaker {i}")));
+    }
+    assert_eq!(tx.queued(), 2);
+    drop(tx);
+    assert_eq!(
+        block_on(rx.collect::<Vec<_>>()),
+        vec![
+            CallEvent::CaptureError("mic 9999".into()),
+            CallEvent::PlaybackError("speaker 9999".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_waiting_receiver_is_woken_by_a_send() {
+    use futures::task::{ArcWake, waker};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll};
+
+    struct Count(AtomicUsize);
+    impl ArcWake for Count {
+        fn wake_by_ref(this: &Arc<Self>) {
+            this.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let count = Arc::new(Count(AtomicUsize::new(0)));
+    let waker = waker(count.clone());
+    let mut cx = Context::from_waker(&waker);
+    let (tx, mut rx) = channel();
+
+    assert_eq!(rx.poll_next_unpin(&mut cx), Poll::Pending);
+    tx.send(CallEvent::Live);
+    assert_eq!(count.0.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        rx.poll_next_unpin(&mut cx),
+        Poll::Ready(Some(CallEvent::Live))
+    );
+    assert_eq!(rx.poll_next_unpin(&mut cx), Poll::Pending);
+    drop(tx);
+    assert_eq!(count.0.load(Ordering::SeqCst), 2);
+    assert_eq!(rx.poll_next_unpin(&mut cx), Poll::Ready(None));
 }
