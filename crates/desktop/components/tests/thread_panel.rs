@@ -13,7 +13,7 @@ use domain::{
     Capabilities, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Input, Member, MessageId,
     MessageWindow, ThreadWindow, UserId, WorkspaceState, reduce,
 };
-use gpui::{App, AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext};
+use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualContext as _, VisualTestContext};
 use settings::{Clock, WorkspaceKey};
 
 struct Src {
@@ -838,11 +838,25 @@ fn clicking_the_context_line_opens_the_thread_on_its_root(cx: &mut TestAppContex
 
 #[gpui::test]
 fn enter_on_the_focused_context_line_opens_the_thread(cx: &mut TestAppContext) {
-    let (_src, view, vcx) = broadcast_timeline(cx, true);
+    // Root not loaded: no summary pill on the root, so the only control in
+    // the timeline that opens a thread is the context line.
+    let (_src, view, vcx) = broadcast_timeline(cx, false);
     let events = watch_events(&view, vcx);
-    // The line is a tab stop: Tab reaches it, Enter opens the thread.
-    vcx.simulate_keystrokes("tab");
-    vcx.simulate_keystrokes("enter");
+    // The line is a tab stop: the focus walk (what Tab does in the app; the
+    // test window binds no Tab) reaches it, and Enter opens the thread. Walk
+    // the tab order until Enter does something; that must be opening it.
+    vcx.update(|w, cx| {
+        let f = view.read(cx).focus_handle(cx);
+        w.focus(&f, cx);
+    });
+    for _ in 0..8 {
+        vcx.update(|w, cx| w.focus_next(cx));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        if !events.borrow().is_empty() {
+            break;
+        }
+    }
     assert_eq!(*events.borrow(), vec![TimelineEvent::OpenThread(root_id())]);
 }
 
