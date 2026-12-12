@@ -376,7 +376,19 @@ mod app {
         p.set_needs_runtime(true);
         let ws = domain::ChatProvider::workspace(&*p).clone();
         let (view, cx, _) = start(cx, &paths, p.clone()).await;
-        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        // The runtime opens the session off the test executor: wait for it.
+        let mut session = None;
+        for _ in 0..200 {
+            session = view.read_with(cx, |v, _| v.session().cloned());
+            if session.is_some() {
+                break;
+            }
+            cx.executor()
+                .timer(std::time::Duration::from_millis(10))
+                .await;
+            cx.run_until_parked();
+        }
+        let session = session.expect("the session did not open");
         let names = |paths: &ConfigPaths| -> Vec<String> {
             SettingsStore::load(paths.clone())
                 .for_workspace(&ws)
