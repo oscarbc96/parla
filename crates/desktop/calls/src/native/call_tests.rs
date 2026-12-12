@@ -12,9 +12,9 @@ use crate::frames::{LocalVideoState, TileKey, VideoKind};
 use crate::video::{FakeCodecs, VideoCodecs, VideoError, VideoInput};
 use chime_signal::proto::sdk_signal_frame::Type;
 use chime_signal::proto::{
-    SdkAudioStreamIdInfo, SdkAudioStreamIdInfoFrame, SdkIndexFrame, SdkJoinAckFrame,
-    SdkSignalFrame, SdkStreamDescriptor, SdkStreamMediaType, SdkStreamServiceType,
-    SdkSubscribeAckFrame,
+    SdkAudioStatusFrame, SdkAudioStreamIdInfo, SdkAudioStreamIdInfoFrame, SdkErrorFrame,
+    SdkIndexFrame, SdkJoinAckFrame, SdkSignalFrame, SdkStreamDescriptor, SdkStreamMediaType,
+    SdkStreamServiceType, SdkSubscribeAckFrame,
 };
 use chime_signal::{decode, encode};
 use domain::{MediaCapability, NativeCallJoin, SecretText};
@@ -458,6 +458,15 @@ struct Seen {
     close_normal: tokio::sync::Notify,
     /// Makes the server drop the connection without a close frame.
     drop_now: tokio::sync::Notify,
+    /// Makes the server close the socket with code 1001 (going away).
+    close_away: tokio::sync::Notify,
+    /// Makes the server send an error frame (a refusal), then drop.
+    error_then_drop: tokio::sync::Notify,
+    /// Makes the server send an AUDIO_STATUS frame, then drop.
+    audio_status_then_drop: tokio::sync::Notify,
+    /// Makes the server close the socket with the code in `close_code`.
+    close_other: tokio::sync::Notify,
+    close_code: Mutex<Option<CloseCode>>,
     /// Every SUBSCRIBE, in order, across connections.
     subscribes: Mutex<Vec<SubscribeSeen>>,
     /// JOIN tokens (their subprotocol), in connection order.
@@ -579,6 +588,36 @@ async fn serve_connection(
                 return;
             }
             () = seen.drop_now.notified() => return,
+            () = seen.close_away.notified() => {
+                let _ = tx.send(Message::Close(Some(CloseFrame {
+                    code: CloseCode::Away,
+                    reason: "".into(),
+                }))).await;
+                return;
+            }
+            () = seen.close_other.notified() => {
+                let code = seen.close_code.lock().unwrap().take().unwrap_or(CloseCode::Normal);
+                let _ = tx.send(Message::Close(Some(CloseFrame {
+                    code,
+                    reason: "".into(),
+                }))).await;
+                return;
+            }
+            () = seen.audio_status_then_drop.notified() => {
+                let mut f = frame(Type::AudioStatus);
+                f.audio_status = Some(SdkAudioStatusFrame { audio_status: Some(1) });
+                let _ = tx.send(bin(&f)).await;
+                return;
+            }
+            () = seen.error_then_drop.notified() => {
+                let mut f = frame(Type::Notification);
+                f.error = Some(SdkErrorFrame {
+                    status: Some(403),
+                    description: Some("removed".into()),
+                });
+                let _ = tx.send(bin(&f)).await;
+                return;
+            }
             Some(sources) = index_rx.recv() => {
                 let mut index = frame(Type::Index);
                 index.index = Some(SdkIndexFrame {
@@ -1089,7 +1128,7 @@ async fn a_clean_server_close_while_joined_ends_with_left() {
 }
 
 #[tokio::test]
-async fn a_failure_after_live_is_not_before_media() {
+async fn a_drop_after_live_is_reported_as_dropped() {
     let Live {
         call,
         mut events,
@@ -1097,14 +1136,178 @@ async fn a_failure_after_live_is_not_before_media() {
         ..
     } = live_call().await;
     seen.drop_now.notify_one();
-    let failed = until(&mut events, |e| matches!(e, CallEvent::Failed { .. })).await;
+    let end = until(&mut events, |e| {
+        matches!(
+            e,
+            CallEvent::Failed { .. } | CallEvent::Dropped { .. } | CallEvent::Left
+        )
+    })
+    .await;
+    assert!(matches!(end, CallEvent::Dropped { .. }), "{end:?}");
+    drop(call);
+}
+
+#[tokio::test]
+async fn a_going_away_close_after_live_is_reported_as_dropped() {
+    let Live {
+        call,
+        mut events,
+        seen,
+        ..
+    } = live_call().await;
+    seen.close_away.notify_one();
+    let end = until(&mut events, |e| {
+        matches!(
+            e,
+            CallEvent::Failed { .. } | CallEvent::Dropped { .. } | CallEvent::Left
+        )
+    })
+    .await;
+    assert!(matches!(end, CallEvent::Dropped { .. }), "{end:?}");
+    drop(call);
+}
+
+#[tokio::test]
+async fn a_server_error_before_the_drop_is_a_failure_not_a_drop() {
+    let Live {
+        call,
+        mut events,
+        seen,
+        ..
+    } = live_call().await;
+    seen.error_then_drop.notify_one();
+    let end = until(&mut events, |e| {
+        matches!(
+            e,
+            CallEvent::Failed { .. } | CallEvent::Dropped { .. } | CallEvent::Left
+        )
+    })
+    .await;
+    assert!(
+        matches!(
+            end,
+            CallEvent::Failed {
+                before_media: false,
+                ..
+            }
+        ),
+        "{end:?}"
+    );
+    drop(call);
+}
+
+/// The call's final event. The real `NativeCall` still holds its own event
+/// sender here, so the stream never ends: the owner must act on this event.
+async fn the_end(events: &mut CallEvents) -> CallEvent {
+    until(events, |e| {
+        matches!(
+            e,
+            CallEvent::Failed { .. } | CallEvent::Dropped { .. } | CallEvent::Left
+        )
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_drop_carries_the_wall_clock_time_of_the_last_frame_received() {
+    let Live {
+        call,
+        mut events,
+        seen,
+        ..
+    } = live_call().await;
+    seen.drop_now.notify_one();
+    let CallEvent::Dropped { last_rx, .. } = the_end(&mut events).await else {
+        panic!("not a drop");
+    };
+    let age = std::time::SystemTime::now()
+        .duration_since(last_rx)
+        .expect("the last frame is not in the future");
+    assert!(age < Duration::from_secs(10), "{age:?}");
+    drop(call);
+}
+
+#[tokio::test]
+async fn the_event_stream_stays_open_after_a_drop_while_the_handle_lives() {
+    let Live {
+        call,
+        mut events,
+        seen,
+        ..
+    } = live_call().await;
+    seen.drop_now.notify_one();
     assert!(matches!(
-        failed,
-        CallEvent::Failed {
-            before_media: false,
-            ..
-        }
+        the_end(&mut events).await,
+        CallEvent::Dropped { .. }
     ));
+    // The handle's own sender keeps the stream open: an owner that waits for
+    // its end instead of reacting to `Dropped` would wait for ever.
+    let more = tokio::time::timeout(Duration::from_millis(300), events.next()).await;
+    assert!(more.is_err(), "the stream ended or sent more: {more:?}");
+    drop(call);
+}
+
+#[tokio::test]
+async fn only_the_listed_close_codes_are_drops_on_the_wire() {
+    for (code, dropped) in [
+        (CloseCode::Away, true),
+        (CloseCode::Error, true),
+        (CloseCode::Restart, true),
+        (CloseCode::Again, true),
+        (CloseCode::Policy, false),
+        (CloseCode::Library(4000), false),
+        (CloseCode::Library(4403), false),
+    ] {
+        let Live {
+            call,
+            mut events,
+            seen,
+            ..
+        } = live_call().await;
+        *seen.close_code.lock().unwrap() = Some(code);
+        seen.close_other.notify_one();
+        let end = the_end(&mut events).await;
+        if dropped {
+            assert!(
+                matches!(end, CallEvent::Dropped { .. }),
+                "{code:?}: {end:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    end,
+                    CallEvent::Failed {
+                        before_media: false,
+                        ..
+                    }
+                ),
+                "{code:?}: {end:?}"
+            );
+        }
+        drop(call);
+    }
+}
+
+#[tokio::test]
+async fn an_audio_status_frame_before_the_drop_is_a_failure_not_a_drop() {
+    let Live {
+        call,
+        mut events,
+        seen,
+        ..
+    } = live_call().await;
+    seen.audio_status_then_drop.notify_one();
+    let end = the_end(&mut events).await;
+    assert!(
+        matches!(
+            &end,
+            CallEvent::Failed {
+                before_media: false,
+                reason,
+            } if reason.contains("audio status")
+        ),
+        "{end:?}"
+    );
     drop(call);
 }
 

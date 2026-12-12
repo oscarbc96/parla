@@ -155,6 +155,22 @@ library is deleted the next time Parla starts.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
+### If the connection drops
+
+If Parla loses the connection to a call you are in (a network change, the
+server restarting), it rejoins by itself, with fresh credentials, and the call
+bar shows its connecting state until you are back. A rejoin always starts
+muted, whatever your state was before; press the microphone button once the
+call is live to unmute. Your chosen microphone and speaker are kept. Your
+camera and screen share stay off: turn them on again if you want them. A call
+rejoins at most twice: the third drop ends it, and so does a rejoin that
+fails, both with a notice.
+
+Parla rejoins only when the connection was lost less than 30 seconds ago, the
+workspace is connected, the call is still going and you are put back in the
+same call. It does not rejoin a call that ended, one you left (from another
+device too), or a call the server ended, refused or closed on purpose.
+
 ### Limits
 
 - Camera video is sent from macOS and Linux. Screen sharing is sent from macOS,

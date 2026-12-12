@@ -166,6 +166,24 @@ es talla; la biblioteca s'esborra la propera vegada que arrenqui Parla.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
+### Si es cau la connexió
+
+Si Parla perd la connexió amb una trucada en què ets (un canvi de xarxa, el
+servidor que es reinicia), es torna a unir sola, amb credencials noves, i la
+barra de trucada mostra l'estat de connexió fins que hi tornes. Tornar-se a unir
+sempre comença en silenci, sigui quin sigui el teu estat anterior; prem el botó
+del micròfon quan la trucada sigui activa per treure el silenci. Es mantenen el
+micròfon i l'altaveu triats. La càmera i la compartició de pantalla queden
+apagades: torna-les a encendre si les vols. Una trucada es torna a unir com a
+màxim dues vegades: la tercera caiguda l'acaba, i també un reingrés que falla,
+tots dos amb un avís.
+
+Parla només es torna a unir si la connexió es va perdre fa menys de 30
+segons, l'espai de treball és connectat, la trucada continua activa i et
+retorna a la mateixa trucada. No es torna a unir a una trucada que ha acabat,
+que has deixat (també des d'un altre dispositiu) ni a una trucada que el
+servidor ha acabat, rebutjat o tancat a propòsit.
+
 ### Límits
 
 - La càmera s'envia des de macOS i Linux. La pantalla es comparteix des de macOS,

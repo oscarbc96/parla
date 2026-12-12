@@ -16,7 +16,8 @@ unknown-type input with an `Error`, and never panics.
 `next_deadline()`; the caller owns the socket and the clock. Inputs: `Opened`,
 `Frame(bytes)`, `Tick`, `LocalOffer { sdp }`, `Subscribe(Subscription)`,
 `SetVideoPaused { stream_ids, paused }`, `SetMuted(bool)`, `Leave`, `Closed`,
-`ClosedNormally` (a normal close code: a clean `Left` once joined).
+`ClosedNormally` (close code 1000 only: a clean `Left` once joined; 1001 and
+every other code is `Closed`).
 `LocalOffer { sdp }` is exactly
 `Subscribe(Subscription { sdp, video_send: None, receive_stream_ids: vec![] })`.
 Outputs: `Send(bytes)` to write to the socket, and `Event`s: `TurnCredentials`
@@ -24,7 +25,8 @@ Outputs: `Send(bytes)` to write to the socket, and `Event`s: `TurnCredentials`
 the allocated send stream id and the track mappings), `Participants`, `Index`
 (participant count, video sources, the stream ids paused at their source and
 the at-capacity flag), `ResubscribeFailed` (a joined call survives it),
-`Speaking`, `Error`, `Left`, `Failed`. `Tick` carries no payload: every input
+`Speaking`, `Error`, `AudioStatus` (the raw value, unexplained by the proto),
+`Left`, `Failed`. `Tick` carries no payload: every input
 takes the current `Instant` as the first argument of `handle`, so a deadline is
 never judged against a stale time.
 
