@@ -389,6 +389,8 @@ mod app {
             cx.run_until_parked();
         }
         let session = session.expect("the session did not open");
+        // The sections sync runs on connect.
+        p.push_event(domain::ProviderEvent::Connected { reconnect: false });
         let names = |paths: &ConfigPaths| -> Vec<String> {
             SettingsStore::load(paths.clone())
                 .for_workspace(&ws)
