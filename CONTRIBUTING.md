@@ -448,10 +448,18 @@ publish a plugin release before a desktop app release that offers it ships.
 
 ### Beta channel
 
-Every merge to `main` that can change the desktop app cuts a beta
-(`.github/workflows/beta.yml`, `scripts/release-beta.ts`). It skips merges that
-only touch `site/`, `docs/`, the server, the browser app, plugins, `.github/` or
-Markdown, and the Release PR's own merge commit. A running beta is never
+Every merge to `main` that can change an app cuts a beta of it
+(`.github/workflows/beta.yml`, `scripts/release-beta.ts`). Desktop, Android and
+iOS follow an allowlist of build inputs: the crates the app links, its assets,
+the workspace manifests and its release or mobile tasks. Tests, benches, visual
+baselines, `*.test.ts`, Markdown, licences, `scripts/`, CI and release config,
+docs and the site never count, and `mise.toml` counts only when a build tool of
+that app changed (`rust`, the packaging tools, Java, the Android SDK, Gradle,
+XcodeGen). A reviewed crate list (`DESKTOP_CRATES`, `FFI_CRATES`) has a test
+that fails when a newly linked crate is not listed. The desktop package's
+release-please `exclude-paths` follow the same rule, so a Release PR opens only
+for a real app change. A merge that touches nothing an app builds from, and the
+Release PR's own merge commit, cuts nothing. A running beta is never
 cancelled (a macOS build takes up to 80 minutes); while one runs, only the
 newest waiting merge is kept.
 

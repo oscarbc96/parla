@@ -175,19 +175,10 @@ describe("release-please components", () => {
     const app = config.packages["."];
     expect(app.component).toBe("desktop");
     expect(app["include-component-in-tag"]).toBe(true);
-    expect(app["exclude-paths"]).toEqual([
-      "plugins",
-      "apps/ios",
-      "apps/android",
-      "crates/mobile",
-      "mise-tasks/mobile",
-      "apps/server",
-      "crates/server",
-      "docs/server",
-      "mise-tasks/server",
-      "mise-tasks/web",
-      "apps/web",
-    ]);
+    // The full list (every directory with no desktop input) is checked in release-please.test.ts.
+    for (const p of ["plugins", "apps/ios", "apps/android", "crates/mobile", "mise-tasks/mobile", "apps/server", "crates/server", "docs", "mise-tasks/server", "mise-tasks/web", "apps/web"]) {
+      expect(app["exclude-paths"], p).toContain(p);
+    }
     // release-please matches exclude-paths as directory prefixes, so a single
     // file entry would do nothing.
     for (const p of app["exclude-paths"]) expect(statSync(join(root, p)).isDirectory(), p).toBe(true);

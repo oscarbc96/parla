@@ -39,6 +39,7 @@ on:
       - "mise-tasks/mobile/icons"
       - ".github/actions/setup/**"
       - ".github/workflows/android.yml"
+      - "!**/tests/**"
   workflow_dispatch:
 
 env:

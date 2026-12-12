@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DESKTOP_IGNORE,
+  DESKTOP_CRATES,
+  FFI_CRATES,
+  changedTools,
   betaComponents,
   betaRegex,
   changedFiles,
@@ -404,53 +406,75 @@ describe("changed paths", () => {
     }
     expect(belongsTo("apps/server/CHANGELOG.md", comp("server"))).toBe(false);
   });
-  test("desktop also ignores site, docs, workflows and every exclude-path, mobile included", () => {
-    const d = comp("desktop");
-    for (const f of ["site/src/a.ts", "docs/design/a.json", ".github/workflows/x.yml", "plugins/client/giphy/src/lib.rs", "apps/server/a.rs", "docs/server/a.txt", "mise-tasks/web/build", "apps/web/src/a.rs", "apps/ios/a.swift", "apps/android/a.kt", "crates/mobile/ffi/src/lib.rs", "mise-tasks/mobile/check"]) {
-      expect(belongsTo(f, d), f).toBe(false);
-    }
-    for (const f of ["apps/desktop/src/main.rs", "Cargo.toml", "crates/core/settings/src/lib.rs"]) {
-      expect(belongsTo(f, d), f).toBe(true);
-    }
-  });
-  test("android and ios build from their own path and the shared mobile inputs, and from nothing else", () => {
-    const a = comp("android");
-    const i = comp("ios");
-    for (const f of ["apps/android/app/src/Main.kt", "apps/android/version.txt"]) {
-      expect(belongsTo(f, a), f).toBe(true);
-      expect(belongsTo(f, i), f).toBe(false);
-    }
-    for (const f of ["apps/ios/Parla/App.swift"]) {
-      expect(belongsTo(f, i), f).toBe(true);
-      expect(belongsTo(f, a), f).toBe(false);
-    }
+  const cuts = (f: string) => ["desktop", "android", "ios"].filter((n) => belongsTo(f, comp(n)));
+  test("changes that cannot alter an app cut nothing (the real false triggers of PAR-054)", () => {
     for (const f of [
-      "crates/mobile/ffi/src/lib.rs",
-      "crates/core/settings/src/lib.rs",
-      "crates/core/i18n/src/lib.rs",
-      "assets/settings/a.toml",
-      "i18n/locales.toml",
-      "Cargo.toml",
-      "Cargo.lock",
-      "mise-tasks/mobile/android",
+      "scripts/anything.ts",
+      "scripts/x.test.ts",
+      "release-please-config.json",
+      ".release-please-manifest.json",
+      "renovate.json",
+      "hk.pkl",
+      ".config/nextest.toml",
+      "mise.toml#npm:renovate",
+      "mise.toml#bun",
+      "crates/core/settings/tests/keymap.rs",
+      "crates/desktop/ui_testing/baselines/macos/x.png",
+      "crates/desktop/components/tests/it.rs",
+      "crates/desktop/components/benches/b.rs",
+      "apps/ios/ParlaCoreTests/A.swift",
+      "apps/android/app/src/test/A.kt",
+      "apps/android/app/src/androidTest/A.kt",
+      "apps/ios/bridge.sha256",
+      "apps/android/bridge.sha256",
+      "site/src/a.ts",
+      "docs/design/a.json",
+      ".github/workflows/x.yml",
+      "crates/mobile/ffi/README.md",
     ]) {
-      expect(belongsTo(f, a), f).toBe(true);
-      expect(belongsTo(f, i), f).toBe(true);
+      expect(cuts(f), f).toEqual([]);
     }
-    for (const f of ["crates/core/domain/src/lib.rs", "apps/desktop/src/main.rs", "apps/server/a.rs", "site/src/a.ts", "crates/mobile/ffi/README.md", "apps/android/README.md"]) {
-      expect(belongsTo(f, a), f).toBe(false);
-      expect(belongsTo(f, i), f).toBe(false);
+    expect(cuts("mise-tasks/mobile/ios-store")).toEqual(["ios"]);
+  });
+  test("an app's own build inputs cut it, and only the apps that build from them", () => {
+    const table: [string, string[]][] = [
+      ["crates/desktop/components/src/lib.rs", ["desktop"]],
+      ["apps/desktop/src/main.rs", ["desktop"]],
+      ["third_party/gpui/gpui-fast/src/platform/test/window.rs", ["desktop", "android", "ios"]],
+      ["assets/themes/parla.json", ["desktop"]],
+      ["mise-tasks/release/app", ["desktop"]],
+      ["crates/mobile/ffi/src/lib.rs", ["android", "ios"]],
+      ["mise-tasks/mobile/ios-store", ["ios"]],
+      ["mise-tasks/mobile/android-release", ["android"]],
+      ["apps/android/app/src/Main.kt", ["android"]],
+      ["apps/ios/ParlaApp/App.swift", ["ios"]],
+      ["crates/core/settings/src/load.rs", ["desktop", "android", "ios"]],
+      ["assets/settings/default.json", ["desktop", "android", "ios"]],
+      ["i18n/locales.toml", ["desktop", "android", "ios"]],
+      ["Cargo.lock", ["desktop", "android", "ios"]],
+      ["Cargo.toml", ["desktop", "android", "ios"]],
+      ["mise.toml#rust", ["desktop", "android", "ios"]],
+      ["mise.toml#java", ["android"]],
+      ["mise.toml#aqua:yonaskolb/XcodeGen", ["ios"]],
+      ["mise.toml#aqua:Kitware/CMake", ["desktop"]],
+    ];
+    for (const [f, want] of table) expect(cuts(f), f).toEqual(want);
+    for (const f of ["crates/core/domain/src/lib.rs", "apps/server/a.rs", "plugins/client/giphy/src/lib.rs", "apps/web/src/a.rs", "crates/server/base/src/a.rs"]) {
+      expect(belongsTo(f, comp("android")), f).toBe(false);
+      expect(belongsTo(f, comp("ios")), f).toBe(false);
     }
+    expect(belongsTo("apps/web/a11y_dom/src/lib.rs", comp("desktop"))).toBe(true);
+    expect(belongsTo("apps/web/src/lib.rs", comp("desktop"))).toBe(false);
+  });
+  test("server, web and plugins keep their path rule and get the global exclusions too", () => {
+    expect(belongsTo("apps/server/tests/it.rs", comp("server"))).toBe(false);
+    expect(belongsTo("apps/server/src/a.test.ts", comp("server"))).toBe(false);
+    expect(belongsTo("apps/server/src/lib.rs", comp("server"))).toBe(true);
   });
   test("one settings change detects desktop, android and ios", () => {
     const f = "crates/core/settings/src/lib.rs";
     expect(["desktop", "android", "ios"].filter((n) => belongsTo(f, comp(n)))).toEqual(["desktop", "android", "ios"]);
     expect(["server", "web"].some((n) => belongsTo(f, comp(n)))).toBe(false);
-  });
-  test("the desktop ignore constant covers every exclude-path of the desktop package", () => {
-    for (const p of config.packages["."]["exclude-paths"] as string[]) {
-      expect(DESKTOP_IGNORE.includes(`${p}/**`), p).toBe(true);
-    }
   });
 });
 
@@ -478,5 +502,68 @@ describe("changedFiles", () => {
     expect(changedFiles(dir, base, head).sort()).toEqual(["apps/server/src/a.rs"]);
     // Only the release commits in range: nothing left.
     expect(changedFiles(dir, base, sh("rev-parse", "HEAD~1"))).toEqual([]);
+  });
+});
+
+describe("changedTools", () => {
+  const before = `[tools]\nrust = { version = "1.0" }\nbun = "1"\n"npm:renovate" = "45.0"\n[settings]\nx = 1\n`;
+  test("lists the [tools] entries whose value changed, were added or removed", () => {
+    expect(changedTools(before, before)).toEqual([]);
+    expect(changedTools(before, before.replace('"45.0"', '"46.0"'))).toEqual(["npm:renovate"]);
+    expect(changedTools(before, before.replace("1.0", "1.1").replace('bun = "1"', 'bun = "2"'))).toEqual(["bun", "rust"]);
+    expect(changedTools(before, before + `[env]\nA = "b"\n`)).toEqual([]);
+    expect(changedTools(before, before.replace('bun = "1"\n', ""))).toEqual(["bun"]);
+    expect(changedTools(before, before.replace("[settings]", 'java = "25"\n[settings]'))).toEqual(["java"]);
+    expect(changedTools("", before)).toEqual(["bun", "npm:renovate", "rust"]);
+  });
+  test("a change outside [tools] names no tool", () => {
+    expect(changedTools(before, before.replace("x = 1", "x = 2"))).toEqual([]);
+  });
+});
+
+describe("linked crate lists", () => {
+  const rootToml = Bun.TOML.parse(read("Cargo.toml")) as any;
+  const wsDeps = (rootToml.workspace?.dependencies ?? {}) as Record<string, any>;
+  const patches = (rootToml.patch?.["crates-io"] ?? {}) as Record<string, any>;
+  const norm = (p: string) => join("/", p).slice(1);
+  /**
+   * Local crates a crate links: [dependencies], [build-dependencies] and their [target.*] forms, never
+   * dev-dependencies. A registry dependency (by key or `package`) that the root [patch.crates-io] points
+   * at a path counts as that path.
+   */
+  function linked(dir: string): string[] {
+    const m = Bun.TOML.parse(read(`${dir}/Cargo.toml`)) as any;
+    const tables = [m.dependencies, m["build-dependencies"]];
+    for (const t of Object.values<any>(m.target ?? {})) tables.push(t.dependencies, t["build-dependencies"]);
+    const out: string[] = [];
+    for (const t of tables) {
+      for (const [name, raw] of Object.entries<any>(t ?? {})) {
+        const spec = typeof raw === "object" ? raw : {};
+        const ws = spec.workspace ? wsDeps[name] : undefined;
+        const path = spec.path ? norm(`${dir}/${spec.path}`) : ws?.path ? norm(ws.path) : undefined;
+        const pkg = spec.package ?? ws?.package ?? name;
+        if (path) out.push(path);
+        else if (patches[pkg]?.path) out.push(norm(patches[pkg].path));
+      }
+    }
+    return out;
+  }
+  /** The crates reachable from `start`; `extra` are linked through registry crates, so no manifest names them. */
+  function closure(start: string[], extra: string[] = []): string[] {
+    const seen = new Set<string>();
+    const todo = [...start, ...extra];
+    while (todo.length) {
+      const d = todo.pop()!;
+      if (seen.has(d)) continue;
+      seen.add(d);
+      todo.push(...linked(d));
+    }
+    return [...seen].sort();
+  }
+  test("DESKTOP_CRATES is exactly what the parla binary links", () => {
+    expect([...DESKTOP_CRATES].sort()).toEqual(closure(["apps/desktop"], Object.values<any>(patches).map((p) => norm(p.path))));
+  });
+  test("FFI_CRATES is exactly what the mobile ffi crate links", () => {
+    expect([...FFI_CRATES].sort()).toEqual(closure(["crates/mobile/ffi"]));
   });
 });

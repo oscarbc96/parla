@@ -39,6 +39,7 @@ on:
       - "mise-tasks/mobile/icons"
       - ".github/actions/setup/**"
       - ".github/workflows/ios.yml"
+      - "!**/tests/**"
   workflow_dispatch:
 
 env:

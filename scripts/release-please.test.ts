@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DESKTOP_IGNORE } from "./release-beta";
+import { belongsTo, getComponent } from "./release-beta";
 
 const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -194,13 +194,13 @@ describe("beta channel", () => {
   const MOBILE = ["apps/ios", "apps/android", "crates/mobile", "mise-tasks/mobile"];
 
   test("beta.yml's coarse paths-ignore holds only what no component builds from; the fine rules are in the script", () => {
-    expect([...ignored].sort()).toEqual([".github/**", "**/*.md", "LICENSE*", "docs/**", "site/**"].sort());
+    for (const g of [".github/**", "**/*.md", "LICENSE*", "docs/**", "site/**"]) expect(ignored, g).toContain(g);
     for (const g of ignored) for (const m of MOBILE) expect(g.startsWith(m), g).toBe(false);
   });
 
-  test("the desktop ignore constant covers every exclude-path of the desktop package, the mobile ones included", () => {
-    for (const p of config.packages["."]["exclude-paths"] as string[]) {
-      expect(DESKTOP_IGNORE.includes(`${p}/**`), p).toBe(true);
+  test("beta.yml's paths-ignore also skips tooling, CI config, tests and baselines", () => {
+    for (const g of ["scripts/**", ".config/**", ".agents/**", ".claude/**", "hk.pkl", "renovate.json", "release-please-config.json", ".release-please-manifest.json", "**/tests/**", "**/*.test.ts", "crates/desktop/ui_testing/**"]) {
+      expect(ignored, g).toContain(g);
     }
   });
 
@@ -392,5 +392,37 @@ describe("beta channel", () => {
       expect(t).not.toContain("github.run_number");
       expect(t.match(/PARLA_BUILD_NUMBER=\$\(\( \$\(date \+%s\) \/ 60 \)\)/g)!.length, f).toBe(n);
     }
+  });
+});
+
+describe("stable release scope of the desktop package", () => {
+  // release-please exclude-paths are directory prefixes (`file.indexOf(path + "/") === 0`), so a file
+  // cannot be excluded. Every directory that holds no desktop build input must be excluded, so a
+  // change there opens no desktop Release PR; no exclude-path may hide a desktop input.
+  const desktop = getComponent(config, "desktop");
+  const excludes: string[] = config.packages["."]["exclude-paths"];
+  const files = Bun.spawnSync(["git", "ls-files"], { cwd: root }).stdout.toString().split("\n").filter(Boolean);
+  const under = (d: string, e: string) => d === e || d.startsWith(`${e}/`);
+  const inputs = files.filter((f) => belongsTo(f, desktop));
+  const holdsInput = (d: string) => inputs.some((f) => f.startsWith(`${d}/`));
+  /** Known exception: apps/web is excluded, yet apps/web/a11y_dom (linked through gpui-fast-web) is a desktop input. */
+  const KNOWN = ["apps/web"];
+
+  test("every directory with no desktop input is excluded", () => {
+    const dirs = new Set<string>();
+    for (const f of files) {
+      const parts = f.split("/");
+      if (parts.length > 1) dirs.add(parts[0]!);
+      if (parts.length > 2 && ["apps", "mise-tasks"].includes(parts[0]!)) dirs.add(parts.slice(0, 2).join("/"));
+      if (parts.length > 3 && parts[0] === "third_party") dirs.add(parts.slice(0, 3).join("/"));
+      if (parts[parts.length - 1] === "Cargo.toml" && parts.length > 1) dirs.add(parts.slice(0, -1).join("/"));
+    }
+    const missing = [...dirs].filter((d) => !holdsInput(d) && !excludes.some((e) => under(d, e))).sort();
+    expect(missing).toEqual([]);
+  });
+  test("no exclude-path hides a desktop input, except the known apps/web", () => {
+    const hidden = inputs.filter((f) => excludes.some((e) => under(f, e) && !KNOWN.includes(e)));
+    expect(hidden).toEqual([]);
+    expect(inputs.filter((f) => excludes.some((e) => under(f, e))).every((f) => f.startsWith("apps/web/a11y_dom/"))).toBe(true);
   });
 });
