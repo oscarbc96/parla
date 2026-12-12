@@ -90,6 +90,16 @@ fn codec_error(what: &str, error: windows::core::Error) -> VideoError {
     VideoError::Codec(format!("{what}: {error}"))
 }
 
+/// Runs an optional setting; a transform that refuses it still encodes, so a
+/// failure is only noted.
+fn best_effort(what: &str, result: windows::core::Result<()>) {
+    if let Err(error) = result {
+        tracing::warn!("Media Foundation {what} failed: {error}");
+        #[cfg(test)]
+        eprintln!("Media Foundation {what} failed: {error}");
+    }
+}
+
 fn create_transform(clsid: &GUID) -> Result<IMFTransform, VideoError> {
     // SAFETY: COM is initialised by the caller; the CLSID names an in-process
     // Media Foundation transform.
@@ -310,17 +320,29 @@ impl MfEncoder {
         // Low latency, no B-frames, CBR, and a keyframe only when asked. The
         // optional ones are best effort: a transform that lacks one still
         // encodes correctly, only less tightly.
-        let _ = set_codec_value(&codec_api, &CODECAPI_AVLowLatencyMode, true);
-        let _ = set_codec_value(&codec_api, &CODECAPI_AVEncMPVDefaultBPictureCount, 0u32);
-        let _ = set_codec_value(
-            &codec_api,
-            &CODECAPI_AVEncCommonRateControlMode,
-            eAVEncCommonRateControlMode_CBR.0 as u32,
+        best_effort(
+            "low latency",
+            set_codec_value(&codec_api, &CODECAPI_AVLowLatencyMode, true),
         );
-        let _ = set_codec_value(
-            &codec_api,
-            &CODECAPI_AVEncMPVGOPSize,
-            fps.saturating_mul(3600),
+        best_effort(
+            "B-frame count",
+            set_codec_value(&codec_api, &CODECAPI_AVEncMPVDefaultBPictureCount, 0u32),
+        );
+        best_effort(
+            "rate control",
+            set_codec_value(
+                &codec_api,
+                &CODECAPI_AVEncCommonRateControlMode,
+                eAVEncCommonRateControlMode_CBR.0 as u32,
+            ),
+        );
+        best_effort(
+            "GOP size",
+            set_codec_value(
+                &codec_api,
+                &CODECAPI_AVEncMPVGOPSize,
+                fps.saturating_mul(3600),
+            ),
         );
         set_codec_value(
             &codec_api,
@@ -361,6 +383,21 @@ impl MfEncoder {
         }
     }
 
+    /// Everything the transform has ready, as one Annex B frame.
+    fn collect_output(&mut self) -> Result<Vec<u8>, VideoError> {
+        let mut data = Vec::new();
+        for _ in 0..8 {
+            match process_output(&self.transform).map_err(|e| codec_error("encode output", e))? {
+                Pulled::Sample(sample) => {
+                    data.extend(read_sample(&sample).map_err(|e| codec_error("encoded sample", e))?)
+                }
+                Pulled::NeedMoreInput => break,
+                Pulled::StreamChange => {}
+            }
+        }
+        Ok(data)
+    }
+
     /// Keeps the parameter sets of `annexb` for frames that lack them.
     fn remember(&mut self, annexb: &[u8]) {
         let (sps, pps) = h264::parameter_sets_each(annexb);
@@ -395,15 +432,14 @@ impl VideoEncoder for MfEncoder {
             .map_err(|e| codec_error("input sample", e))?;
         process_input(&self.transform, &sample).map_err(|e| codec_error("encode", e))?;
 
-        let mut data = Vec::new();
-        for _ in 0..8 {
-            match process_output(&self.transform).map_err(|e| codec_error("encode output", e))? {
-                Pulled::Sample(sample) => {
-                    data.extend(read_sample(&sample).map_err(|e| codec_error("encoded sample", e))?)
-                }
-                Pulled::NeedMoreInput => break,
-                Pulled::StreamChange => {}
-            }
+        let mut data = self.collect_output()?;
+        if data.is_empty() {
+            // The transform kept the picture (it can hold a frame back even
+            // in low latency mode): drain it so one frame in is one frame out.
+            // SAFETY: a framework message to a live transform.
+            unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
+                .map_err(|e| codec_error("drain", e))?;
+            data = self.collect_output()?;
         }
         if data.is_empty() {
             return Ok(None);
@@ -567,12 +603,8 @@ impl MfDecoder {
         I420Frame::new(width, height, 0, out)
     }
 
-    /// Feeds one Annex B frame and returns the last picture that came out.
-    fn feed(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
-        self.clock += 333_333;
-        let sample = make_sample(annexb, (self.clock / 10) as u64, 33_333)
-            .map_err(|e| codec_error("input sample", e))?;
-        process_input(&self.transform, &sample).map_err(|e| codec_error("decode", e))?;
+    /// The last picture the transform has ready, following stream changes.
+    fn collect_pictures(&mut self) -> Result<Option<I420Frame>, VideoError> {
         let mut last = None;
         for _ in 0..16 {
             match process_output(&self.transform).map_err(|e| codec_error("decode output", e))? {
@@ -580,6 +612,24 @@ impl MfDecoder {
                 Pulled::NeedMoreInput => break,
                 Pulled::StreamChange => self.select_output_type()?,
             }
+        }
+        Ok(last)
+    }
+
+    /// Feeds one Annex B frame and returns the last picture that came out.
+    fn feed(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
+        self.clock += 333_333;
+        let sample = make_sample(annexb, (self.clock / 10) as u64, 33_333)
+            .map_err(|e| codec_error("input sample", e))?;
+        process_input(&self.transform, &sample).map_err(|e| codec_error("decode", e))?;
+        let mut last = self.collect_pictures()?;
+        if last.is_none() {
+            // The decoder kept the picture back (reordering delay): drain it
+            // so one frame in is one picture out, as the stream has no B-frames.
+            // SAFETY: a framework message to a live transform.
+            unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
+                .map_err(|e| codec_error("drain", e))?;
+            last = self.collect_pictures()?;
         }
         Ok(last)
     }
