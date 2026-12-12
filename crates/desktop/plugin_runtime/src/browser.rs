@@ -192,6 +192,10 @@ pub struct Listing {
     pub author: Option<String>,
     /// Its own glyph (the catalog's).
     pub glyph: IconName,
+    /// The version the user pinned it to, if any.
+    pub pinned: Option<Version>,
+    /// The release line it follows.
+    pub channel: settings::PluginChannel,
 }
 
 impl Listing {

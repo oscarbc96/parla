@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use semver::Version;
 use serde::Deserialize;
+use settings::PluginChannel;
 
 /// The release that holds the index.
 pub const INDEX_TAG: &str = "client-plugins-index";
@@ -113,6 +114,8 @@ pub struct Index {
     pub sequence: u64,
     /// Valid entries per plugin id; a malformed entry is dropped.
     pub plugins: BTreeMap<String, Vec<Entry>>,
+    /// Valid prerelease entries per plugin id (`X.Y.Z-<pre>` only).
+    pub prereleases: BTreeMap<String, Vec<Entry>>,
     pub blocked: Vec<Blocked>,
 }
 
@@ -122,6 +125,8 @@ struct RawIndex {
     sequence: u64,
     #[serde(default)]
     plugins: BTreeMap<String, Vec<serde_json::Value>>,
+    #[serde(default)]
+    prereleases: BTreeMap<String, Vec<serde_json::Value>>,
     #[serde(default)]
     blocked: Vec<serde_json::Value>,
 }
@@ -156,18 +161,8 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
     if raw.schema != SCHEMA {
         return Err(IndexError::Schema);
     }
-    let plugins = raw
-        .plugins
-        .into_iter()
-        .map(|(id, entries)| {
-            let valid = entries
-                .into_iter()
-                .filter_map(|v| serde_json::from_value::<RawEntry>(v).ok())
-                .filter_map(|e| entry(&id, e))
-                .collect();
-            (id, valid)
-        })
-        .collect();
+    let plugins = entries(raw.plugins, false);
+    let prereleases = entries(raw.prereleases, true);
     let blocked = raw
         .blocked
         .into_iter()
@@ -183,8 +178,29 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
     Ok(Index {
         sequence: raw.sequence,
         plugins,
+        prereleases,
         blocked,
     })
+}
+
+/// Valid entries per id. `prerelease` says which map this is: a version of
+/// the other kind is dropped, so a mis-indexed beta never reaches stable
+/// users.
+fn entries(
+    raw: BTreeMap<String, Vec<serde_json::Value>>,
+    prerelease: bool,
+) -> BTreeMap<String, Vec<Entry>> {
+    raw.into_iter()
+        .map(|(id, rows)| {
+            let valid = rows
+                .into_iter()
+                .filter_map(|v| serde_json::from_value::<RawEntry>(v).ok())
+                .filter_map(|e| entry(&id, e))
+                .filter(|e| e.version.pre.is_empty() != prerelease)
+                .collect();
+            (id, valid)
+        })
+        .collect()
 }
 
 fn entry(id: &str, e: RawEntry) -> Option<Entry> {
@@ -289,18 +305,24 @@ pub fn accept(index: &Index, last_sequence: Option<u64>) -> Result<(), IndexErro
     }
 }
 
-/// The entry to install for `id`: the newest whose plugin API this host
-/// supports, whose `min_app` this app meets and that is not blocked.
-pub fn select<'a>(
+/// The entries of `id` this app can run and that are not blocked: stable
+/// ones, plus prereleases when `with_prereleases`. Unordered.
+fn candidates<'a>(
     index: &'a Index,
     id: &str,
     app_version: &Version,
     supports: impl Fn((u16, u16)) -> bool,
-) -> Option<&'a Entry> {
-    index
-        .plugins
-        .get(id)?
-        .iter()
+    with_prereleases: bool,
+) -> Vec<&'a Entry> {
+    let stable = index.plugins.get(id).into_iter().flatten();
+    let betas = index
+        .prereleases
+        .get(id)
+        .filter(|_| with_prereleases)
+        .into_iter()
+        .flatten();
+    stable
+        .chain(betas)
         .filter(|e| supports(e.api))
         .filter(|e| e.min_app.as_ref().is_none_or(|min| min <= app_version))
         .filter(|e| {
@@ -309,7 +331,48 @@ pub fn select<'a>(
                 .iter()
                 .any(|b| b.id == id && b.version.as_ref().is_none_or(|v| *v == e.version))
         })
-        .max_by(|a, b| a.version.cmp(&b.version))
+        .collect()
+}
+
+/// The entry to install for `id`. Candidates are its stable entries, plus
+/// its prereleases on the beta channel; those the host cannot run, whose
+/// `min_app` this app does not meet or that are blocked are left out. With a
+/// `pin` (whatever the channel, prereleases included) only that exact
+/// version qualifies; without, the newest does.
+pub fn select<'a>(
+    index: &'a Index,
+    id: &str,
+    app_version: &Version,
+    supports: impl Fn((u16, u16)) -> bool,
+    channel: PluginChannel,
+    pin: Option<&Version>,
+) -> Option<&'a Entry> {
+    let with_prereleases = channel == PluginChannel::Beta || pin.is_some();
+    let mut found = candidates(index, id, app_version, supports, with_prereleases).into_iter();
+    match pin {
+        Some(pin) => found.find(|e| e.version == *pin),
+        None => found.max_by(|a, b| a.version.cmp(&b.version)),
+    }
+}
+
+/// What the version picker lists for `id`: the runnable, unblocked entries
+/// of `channel`, newest first.
+pub fn versions<'a>(
+    index: &'a Index,
+    id: &str,
+    app_version: &Version,
+    supports: impl Fn((u16, u16)) -> bool,
+    channel: PluginChannel,
+) -> Vec<&'a Entry> {
+    let mut list = candidates(
+        index,
+        id,
+        app_version,
+        supports,
+        channel == PluginChannel::Beta,
+    );
+    list.sort_by(|a, b| b.version.cmp(&a.version));
+    list
 }
 
 /// One package of the packer's local, unsigned `index.json`
@@ -528,12 +591,243 @@ mod tests {
         let index = parse(&bytes).unwrap();
         let supports = |api: (u16, u16)| api == (0, 2);
         // 1.0.0: api 1.0 unsupported; 0.3.0: needs app 9; 0.2.1: blocked.
-        let e = select(&index, "giphy", &v("0.0.7"), supports).unwrap();
+        let e = select(
+            &index,
+            "giphy",
+            &v("0.0.7"),
+            supports,
+            PluginChannel::Stable,
+            None,
+        )
+        .unwrap();
         assert_eq!(e.version, v("0.2.0"));
         // A newer app meets 0.3.0's min_app.
-        let e = select(&index, "giphy", &v("9.0.0"), supports).unwrap();
+        let e = select(
+            &index,
+            "giphy",
+            &v("9.0.0"),
+            supports,
+            PluginChannel::Stable,
+            None,
+        )
+        .unwrap();
         assert_eq!(e.version, v("0.3.0"));
-        assert!(select(&index, "klipy", &v("9.0.0"), supports).is_none());
+        assert!(
+            select(
+                &index,
+                "klipy",
+                &v("9.0.0"),
+                supports,
+                PluginChannel::Stable,
+                None
+            )
+            .is_none()
+        );
+    }
+
+    fn history_index(blocked: serde_json::Value) -> Index {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "schema": 1,
+            "sequence": 1,
+            "plugins": { "giphy": [
+                entry_json("giphy", "0.2.0", "0.2", None),
+                entry_json("giphy", "0.1.0", "0.2", None),
+            ] },
+            "prereleases": { "giphy": [
+                entry_json("giphy", "0.3.0-beta.2", "0.2", None),
+                entry_json("giphy", "0.3.0-beta.1", "0.2", None),
+            ] },
+            "blocked": blocked,
+        }))
+        .unwrap();
+        parse(&bytes).unwrap()
+    }
+
+    fn all(_: (u16, u16)) -> bool {
+        true
+    }
+
+    fn picked(e: Option<&Entry>) -> Option<Version> {
+        e.map(|e| e.version.clone())
+    }
+
+    #[test]
+    fn parse_reads_prereleases() {
+        let index = history_index(serde_json::json!([]));
+        assert_eq!(index.plugins["giphy"].len(), 2);
+        let betas: Vec<_> = index.prereleases["giphy"]
+            .iter()
+            .map(|e| e.version.clone())
+            .collect();
+        assert_eq!(betas, vec![v("0.3.0-beta.2"), v("0.3.0-beta.1")]);
+        // A missing key is an empty map.
+        assert!(parse(&simple(1)).unwrap().prereleases.is_empty());
+    }
+
+    #[test]
+    fn parse_drops_prerelease_in_plugins_and_stable_in_prereleases() {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "schema": 1,
+            "sequence": 1,
+            "plugins": { "giphy": [
+                entry_json("giphy", "0.3.0-beta.1", "0.2", None),
+                entry_json("giphy", "0.2.0", "0.2", None),
+            ] },
+            "prereleases": { "giphy": [
+                entry_json("giphy", "0.2.0", "0.2", None),
+                entry_json("giphy", "0.3.0-beta.1", "0.2", None),
+            ] },
+        }))
+        .unwrap();
+        let index = parse(&bytes).unwrap();
+        assert_eq!(index.plugins["giphy"].len(), 1);
+        assert_eq!(index.plugins["giphy"][0].version, v("0.2.0"));
+        assert_eq!(index.prereleases["giphy"].len(), 1);
+        assert_eq!(index.prereleases["giphy"][0].version, v("0.3.0-beta.1"));
+    }
+
+    #[test]
+    fn select_stable_ignores_prereleases() {
+        let index = history_index(serde_json::json!([]));
+        let e = select(
+            &index,
+            "giphy",
+            &v("1.0.0"),
+            all,
+            PluginChannel::Stable,
+            None,
+        );
+        assert_eq!(picked(e), Some(v("0.2.0")));
+    }
+
+    #[test]
+    fn select_beta_takes_newest_of_both() {
+        let index = history_index(serde_json::json!([]));
+        let e = select(&index, "giphy", &v("1.0.0"), all, PluginChannel::Beta, None);
+        assert_eq!(picked(e), Some(v("0.3.0-beta.2")));
+        // When a stable is newer than every beta, it wins.
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "schema": 1,
+            "sequence": 1,
+            "plugins": { "giphy": [entry_json("giphy", "0.3.0", "0.2", None)] },
+            "prereleases": { "giphy": [entry_json("giphy", "0.3.0-beta.9", "0.2", None)] },
+        }))
+        .unwrap();
+        let index = parse(&bytes).unwrap();
+        let e = select(&index, "giphy", &v("1.0.0"), all, PluginChannel::Beta, None);
+        assert_eq!(picked(e), Some(v("0.3.0")));
+    }
+
+    #[test]
+    fn select_pin_finds_beta_entry_on_stable_channel() {
+        let index = history_index(serde_json::json!([]));
+        let pin = v("0.3.0-beta.1");
+        let e = select(
+            &index,
+            "giphy",
+            &v("1.0.0"),
+            all,
+            PluginChannel::Stable,
+            Some(&pin),
+        );
+        assert_eq!(picked(e), Some(pin));
+        let old = v("0.1.0");
+        let e = select(
+            &index,
+            "giphy",
+            &v("1.0.0"),
+            all,
+            PluginChannel::Beta,
+            Some(&old),
+        );
+        assert_eq!(picked(e), Some(old));
+    }
+
+    #[test]
+    fn select_pin_missing_is_none() {
+        let index = history_index(serde_json::json!([]));
+        let pin = v("9.9.9");
+        let e = select(
+            &index,
+            "giphy",
+            &v("1.0.0"),
+            all,
+            PluginChannel::Stable,
+            Some(&pin),
+        );
+        assert!(e.is_none());
+    }
+
+    #[test]
+    fn select_pin_blocked_is_none() {
+        let index = history_index(serde_json::json!([{ "id": "giphy", "version": "0.1.0" }]));
+        let pin = v("0.1.0");
+        let e = select(
+            &index,
+            "giphy",
+            &v("1.0.0"),
+            all,
+            PluginChannel::Stable,
+            Some(&pin),
+        );
+        assert!(e.is_none());
+        let whole = history_index(serde_json::json!([{ "id": "giphy" }]));
+        let e = select(
+            &whole,
+            "giphy",
+            &v("1.0.0"),
+            all,
+            PluginChannel::Beta,
+            Some(&pin),
+        );
+        assert!(e.is_none());
+    }
+
+    #[test]
+    fn select_pin_unsupported_api_is_none() {
+        let index = history_index(serde_json::json!([]));
+        let pin = v("0.2.0");
+        let e = select(
+            &index,
+            "giphy",
+            &v("1.0.0"),
+            |api| api == (1, 0),
+            PluginChannel::Stable,
+            Some(&pin),
+        );
+        assert!(e.is_none());
+    }
+
+    #[test]
+    fn versions_newest_first_without_unrunnable_or_blocked() {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "schema": 1,
+            "sequence": 1,
+            "plugins": { "giphy": [
+                entry_json("giphy", "1.0.0", "1.0", None),
+                entry_json("giphy", "0.4.0", "0.2", Some("9.0.0")),
+                entry_json("giphy", "0.3.0", "0.2", None),
+                entry_json("giphy", "0.2.0", "0.2", None),
+                entry_json("giphy", "0.1.0", "0.2", None),
+            ] },
+            "prereleases": { "giphy": [entry_json("giphy", "0.3.1-beta.1", "0.2", None)] },
+            "blocked": [{ "id": "giphy", "version": "0.2.0" }],
+        }))
+        .unwrap();
+        let index = parse(&bytes).unwrap();
+        let supports = |api: (u16, u16)| api == (0, 2);
+        let list = |channel| -> Vec<Version> {
+            versions(&index, "giphy", &v("0.0.7"), supports, channel)
+                .into_iter()
+                .map(|e| e.version.clone())
+                .collect()
+        };
+        assert_eq!(list(PluginChannel::Stable), vec![v("0.3.0"), v("0.1.0")]);
+        assert_eq!(
+            list(PluginChannel::Beta),
+            vec![v("0.3.1-beta.1"), v("0.3.0"), v("0.1.0")]
+        );
+        assert!(versions(&index, "klipy", &v("0.0.7"), supports, PluginChannel::Beta).is_empty());
     }
 
     #[test]
@@ -544,7 +838,17 @@ mod tests {
             serde_json::json!([{ "id": "giphy" }, "not an object"]),
         );
         let index = parse(&bytes).unwrap();
-        assert!(select(&index, "giphy", &v("1.0.0"), |_| true).is_none());
+        assert!(
+            select(
+                &index,
+                "giphy",
+                &v("1.0.0"),
+                |_| true,
+                PluginChannel::Stable,
+                None
+            )
+            .is_none()
+        );
     }
 
     #[test]

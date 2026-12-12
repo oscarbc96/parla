@@ -29,6 +29,8 @@ fn listing(
         missing_programs: Vec::new(),
         author: None,
         glyph: IconName::Plug,
+        pinned: None,
+        channel: settings::PluginChannel::Stable,
     }
 }
 

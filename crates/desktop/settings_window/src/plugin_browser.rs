@@ -96,9 +96,14 @@ pub(super) fn listings(
     let manager = cx.try_global::<PluginManager>();
     let pinned = cx.try_global::<GithubExecState>();
     let packaged = cx.has_global::<PinnedCatalogPackaged>();
+    let plugins = cx
+        .try_global::<settings::SettingsStore>()
+        .map(|s| s.current().plugins.clone())
+        .unwrap_or_default();
     official::all()
         .map(|o| {
-            let package = manager.and_then(|m| m.package(o.id));
+            let package = manager.and_then(|m| m.package(o.id, &plugins));
+            let entry = plugins.entry(o.id).cloned().unwrap_or_default();
             let available = package.is_some() || packaged;
             let latest = package
                 .map(|p| p.version)
@@ -126,6 +131,8 @@ pub(super) fn listings(
                 chips: manifest.map(|m| browser::chips(&m)).unwrap_or_default(),
                 author,
                 glyph: o.glyph,
+                pinned: entry.pin.as_deref().and_then(|p| p.parse().ok()),
+                channel: entry.channel,
                 missing_programs: missing_programs(o.id, o.kind, settings_file, pinned),
             }
         })

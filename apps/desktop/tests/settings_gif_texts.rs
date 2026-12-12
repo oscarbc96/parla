@@ -37,6 +37,7 @@ fn install_failures_say_why() {
         InstallFailure::NeedsNewerApp,
         InstallFailure::GrantChanged,
         InstallFailure::Blocked,
+        InstallFailure::VersionUnavailable,
         InstallFailure::AlreadyInstalled,
     ] {
         let text = install_failure_text(&l, InstallCard::Github, &f)
