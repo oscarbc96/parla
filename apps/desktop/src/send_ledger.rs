@@ -211,6 +211,28 @@ impl SendLedger {
         }
     }
 
+    /// `ws` was removed or signed out: its unsettled sends are `Unknown`
+    /// (they may have been sent), so waiters get an answer and the entries
+    /// become evictable. Not for a session replaced by a re-sign-in.
+    pub fn forget_workspace(&self, ws: &WorkspaceKey) {
+        let mut g = self.lock();
+        g.loaded.remove(ws);
+        let ids: Vec<ClientMsgId> = g
+            .entries
+            .iter()
+            .filter(|e| {
+                &e.request.workspace == ws && matches!(e.state, State::Pending | State::Failed)
+            })
+            .map(|e| e.id.clone())
+            .collect();
+        for id in ids {
+            if let Some(e) = g.entries.iter_mut().find(|e| e.id == id) {
+                e.ambiguous = true;
+            }
+            g.settle(&id, State::Unknown, Err(SendError::Lost), true);
+        }
+    }
+
     pub fn knows(&self, key: &Key) -> bool {
         self.lock()
             .entries
@@ -562,5 +584,40 @@ mod tests {
             l.lookup(&key(3), &request("w1", 3)),
             Lookup::Answer(Err(SendError::Lost))
         ));
+    }
+
+    #[test]
+    fn removing_a_workspace_makes_its_entries_evictable() {
+        let l = SendLedger::default();
+        let w = ws("w1");
+        let owner = l.attach(&w);
+        l.begin(id("p"), Some(key(1)), request("w1", 1));
+        l.begin(id("f"), Some(key(2)), request("w1", 2));
+        l.begin(id("other"), Some(key(3)), request("w2", 3));
+        l.failed(&id("f"), &ProviderError::Other("net".into()));
+        let (tx, mut rx) = oneshot::channel();
+        l.wait(owner, &id("p"), tx);
+        l.reconcile(&w, &[(id("p"), false), (id("f"), true)]);
+        assert!(l.is_loaded(&w));
+        l.forget_workspace(&w);
+        assert!(matches!(rx.try_recv(), Ok(Some(Err(SendError::Lost)))));
+        assert!(!l.is_loaded(&w));
+        assert!(l.unsettled(&w).is_empty());
+        assert!(matches!(
+            l.lookup(&key(1), &request("w1", 1)),
+            Lookup::Answer(Err(SendError::Lost))
+        ));
+        assert!(matches!(
+            l.lookup(&key(2), &request("w1", 2)),
+            Lookup::Answer(Err(SendError::Lost))
+        ));
+        // Another workspace is untouched.
+        assert!(matches!(
+            l.lookup(&key(3), &request("w2", 3)),
+            Lookup::Pending(_)
+        ));
+        // The settled entries count towards eviction now.
+        let g = l.lock();
+        assert_eq!(g.entries.iter().filter(|e| e.evictable()).count(), 2);
     }
 }

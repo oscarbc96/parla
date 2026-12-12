@@ -1105,9 +1105,7 @@ impl KeySource for FlakyKeys {
 }
 
 #[gpui::test]
-async fn a_replay_after_a_stand_in_outbox_load_gets_the_delivered_message(
-    cx: &mut TestAppContext,
-) {
+async fn a_replay_after_a_stand_in_outbox_load_gets_the_delivered_message(cx: &mut TestAppContext) {
     let mut e = support::env(cx, &settings_json(true, ""));
     // The same data dir, opened through a key source that can refuse.
     let keys = Arc::new(FlakyKeys::default());
