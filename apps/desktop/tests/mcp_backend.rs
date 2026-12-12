@@ -7,7 +7,7 @@ use crate::support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::support::mcp_env::{settings_json, start};
+use crate::support::mcp_env::{settings_json, start, start_with};
 use crate::support::{key, settle_until};
 use domain::test_support::{cid, conv, member, msg};
 use domain::{DeliveryState, ProviderEvent};
@@ -377,7 +377,8 @@ use domain::{ClientMsgId, Message, MessageTs, ProviderError};
 use gpui::Entity;
 use mcp::backend::{BackendError, SendRequest};
 use parla::send_ledger::{Answer, Keyed, Lookup, Request, SETTLED_HARD, SendError, SendLedger};
-use parla::session::WorkspaceSession;
+use parla::session::{StoreHealth, WorkspaceSession};
+use store_sqlite::{DbId, Key, KeySource, MemoryKeySource, SqliteConfig, SqliteStore};
 
 type Slot = Rc<RefCell<Option<Answer>>>;
 type SendCall = tokio::task::JoinHandle<Result<Message, BackendError>>;
@@ -1075,4 +1076,126 @@ async fn a_replay_never_joins_a_send_before_the_outbox_has_loaded(cx: &mut TestA
     m.env.providers[0].release();
     assert!(answer(cx, &first).is_ok());
     assert_eq!(sends_of(&m, "before load"), 1);
+}
+
+/// A key source that refuses on demand: the cache of a session opening then
+/// fails and the session runs on the memory stand-in.
+#[derive(Default)]
+struct FlakyKeys {
+    inner: MemoryKeySource,
+    fail: std::sync::atomic::AtomicBool,
+}
+
+impl KeySource for FlakyKeys {
+    fn get_or_create(
+        &self,
+        ws: &DbId,
+    ) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
+        if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async { Err(store::StoreError::Other("keychain: denied".into())) });
+        }
+        self.inner.get_or_create(ws)
+    }
+    fn replace(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
+        self.inner.replace(ws)
+    }
+    fn delete(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<(), store::StoreError>> {
+        self.inner.delete(ws)
+    }
+}
+
+#[gpui::test]
+async fn a_replay_after_a_stand_in_outbox_load_gets_the_delivered_message(
+    cx: &mut TestAppContext,
+) {
+    let mut e = support::env(cx, &settings_json(true, ""));
+    // The same data dir, opened through a key source that can refuse.
+    let keys = Arc::new(FlakyKeys::default());
+    e.sqlite.shutdown();
+    e.sqlite = SqliteStore::start(
+        SqliteConfig {
+            dir: e.data.join("store"),
+            cache_mb: 8,
+        },
+        keys.clone(),
+    );
+    let db = e.sqlite.clone();
+    cx.update(|cx| cx.set_global(parla::root_view::SqliteHandle(db)));
+    let m = start_with(cx, e);
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    go_offline(&m, cx);
+    let first = call(&s, cx, "stand in", "k1");
+    assert_eq!(
+        answer(cx, &first).err(),
+        Some(SendError::Queued { offline: true })
+    );
+    // The session is replaced while the cache cannot open: the new one runs
+    // on the memory stand-in and its outbox load there is empty.
+    m.rt.block_on(m.env.sqlite.close(&key("w1"))).unwrap();
+    keys.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let old = s.entity_id();
+    m.w.update(cx, |w, cx| w.adopt(key("w1"), cx));
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, _| {
+            w.session(&key("w1")).is_some_and(|n| n.entity_id() != old)
+        })
+    });
+    let s2 = session(&m, cx);
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    // The cache opens later and the real outbox loads: the queued row is back.
+    keys.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    s2.update(cx, |s, cx| s.retry_store(cx));
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| !s.state().outbox().is_empty())
+    });
+    m.env.providers[0].push(ProviderEvent::Connected { reconnect: true });
+    settle_until(cx, |_| sends_of(&m, "stand in") >= 1);
+    nothing_in_flight(&m, cx);
+    let again = call(&s2, cx, "stand in", "k1");
+    assert!(answer(cx, &again).is_ok(), "the delivered message");
+    assert_eq!(sends_of(&m, "stand in"), 1, "posted once");
+}
+
+#[gpui::test]
+async fn an_old_sessions_late_success_is_settled_by_the_echo(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let p = &m.env.providers[0];
+    p.hold(Op::Send);
+    let _first = call(&s, cx, "late success", "k1");
+    cx.run_until_parked();
+    let id = outbox_ids(&m, cx).remove(0);
+    let old = s.entity_id();
+    m.w.update(cx, |w, cx| w.adopt(key("w1"), cx));
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, _| {
+            w.session(&key("w1")).is_some_and(|n| n.entity_id() != old)
+        })
+    });
+    let s2 = session(&m, cx);
+    // The new session found the row in flight: failed, may have been sent.
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| {
+            s.state().outbox().iter().any(|i| {
+                matches!(&i.state, domain::OutboxState::Failed(r) if r == domain::RESTART_REASON)
+            })
+        })
+    });
+    // The old session's own result never reaches it; the echo does.
+    let mut e = echo(&m, cx, "late success");
+    e.client_msg_id = Some(id);
+    p.push(ProviderEvent::MessagePosted(e));
+    outbox_drained(&m, cx);
+    let again = call(&s2, cx, "late success", "k1");
+    assert!(answer(cx, &again).is_ok(), "the delivered message");
+    p.release();
+    cx.run_until_parked();
+    assert_eq!(sends_of(&m, "late success"), 1, "posted once");
 }
