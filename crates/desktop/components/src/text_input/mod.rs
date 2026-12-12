@@ -4,6 +4,7 @@
 //! text system, the text model lives in [`Buffer`].
 
 mod buffer;
+mod caret_view;
 mod element;
 mod history;
 
@@ -19,9 +20,11 @@ use themes::ActiveTheme;
 
 use crate::keys::binding;
 use crate::live_format::{self, StyleKind, StyleSet, Styles};
+use crate::{Motion, motion};
 
 use buffer::utf16_to_utf8_offset;
 pub use buffer::{Buffer, Selection};
+use caret_view::Caret;
 use element::{Laid, TextElement};
 use history::{History, Snapshot};
 
@@ -208,6 +211,16 @@ pub struct TextInput {
     span_images: Option<SpanImages>,
     /// A span drawn as a token (a typed slash command), when the host marks one.
     token: Option<InputToken>,
+    /// The caret, a view of its own so a blink repaints only it.
+    caret: Entity<Caret>,
+    /// Where the text element hands the caret its bounds.
+    caret_slot: caret_view::Slot,
+    /// Bumped on every text change; with the selection and composition it
+    /// tells `render` that the user acted, so the caret restarts solid.
+    rev: u64,
+    seen: Option<(Selection, Option<Range<usize>>, u64)>,
+    caret_subs: Vec<gpui::Subscription>,
+    renders: usize,
     /// Live formatting (composer): typed markers become styles, painted in place.
     live_format: bool,
     /// The live-format looks and text runs of the last frame, reused while unchanged.
@@ -243,10 +256,12 @@ enum Edit {
 
 impl TextInput {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        let (caret, caret_slot) = caret_view::new(focus.clone(), cx);
         Self {
             buf: Buffer::default(),
             history: History::default(),
-            focus: cx.focus_handle(),
+            focus,
             placeholder: SharedString::default(),
             placeholder_color: None,
             laid: None,
@@ -262,6 +277,12 @@ impl TextInput {
             last_typed: None,
             span_images: None,
             token: None,
+            caret,
+            caret_slot,
+            rev: 0,
+            seen: None,
+            caret_subs: Vec::new(),
+            renders: 0,
             live_format: false,
             format_cache: Default::default(),
             _settings: cx.observe_global::<settings::SettingsStore>(|this, cx| {
@@ -339,6 +360,55 @@ impl TextInput {
     /// The text with its styles written back as markers, and the spans moved to match.
     pub fn composed_markup(&self) -> (String, Vec<domain::ComposedSpan>) {
         live_format::serialize(self.buf.text(), self.buf.styles(), self.buf.spans())
+    }
+
+    fn restart_caret(&self, cx: &mut App) {
+        self.caret.update(cx, |c, cx| c.restart(cx));
+    }
+
+    /// Draws the input again once this draw is done, restarting the caret or
+    /// stopping its timer.
+    fn redraw_after_draw(&self, restart: bool, cx: &mut Context<Self>) {
+        if !restart {
+            self.caret.update(cx, |c, _| c.stop());
+        }
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |t, cx| {
+                cx.notify();
+                if restart {
+                    t.restart_caret(cx);
+                }
+            })
+        })
+        .detach();
+    }
+
+    /// [`Self::restart_caret`] from inside a draw (render, focus events),
+    /// where a notify schedules no frame: it runs once the draw is done.
+    fn restart_caret_after_draw(&self, cx: &mut App) {
+        let caret = self.caret.clone();
+        cx.spawn(async move |cx| caret.update(cx, |c, cx| c.restart(cx)))
+            .detach();
+    }
+
+    #[doc(hidden)]
+    pub fn caret_opacity_for_test(&self, cx: &App) -> f32 {
+        self.caret.read(cx).opacity()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_timer_armed_for_test(&self, cx: &App) -> bool {
+        self.caret.read(cx).timer_armed()
+    }
+
+    #[doc(hidden)]
+    pub fn caret_renders_for_test(&self, cx: &App) -> usize {
+        self.caret.read(cx).renders()
+    }
+
+    #[doc(hidden)]
+    pub fn renders_for_test(&self) -> usize {
+        self.renders
     }
 
     /// Whether the last text change was the user's own edit (typing, paste,
@@ -518,6 +588,7 @@ impl TextInput {
         self.upstream_at = None;
         self.user_edit = false;
         self.last_typed = None;
+        self.rev += 1;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -535,6 +606,7 @@ impl TextInput {
         self.upstream_at = None;
         self.user_edit = false;
         self.last_typed = None;
+        self.rev += 1;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -621,6 +693,7 @@ impl TextInput {
         self.upstream_at = None;
         self.user_edit = true;
         self.last_typed = typed;
+        self.rev += 1;
         if convert && self.live_format && !self.is_composing() {
             self.convert_typed();
         }
@@ -953,6 +1026,7 @@ impl TextInput {
         self.vertical_x = None;
         self.upstream_at = None;
         self.last_typed = None;
+        self.rev += 1;
         cx.emit(TextInputEvent::Changed);
         cx.notify();
     }
@@ -980,6 +1054,7 @@ impl TextInput {
         shift: bool,
         cx: &mut Context<Self>,
     ) {
+        self.restart_caret(cx);
         let Some(l) = self.fresh_layout() else {
             return;
         };
@@ -1138,13 +1213,55 @@ impl EntityInputHandler for TextInput {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        if self.caret_subs.is_empty() {
+            // Focus and activation decide whether the caret blinks, so the
+            // input draws again; they are reported while drawing.
+            self.caret_subs
+                .push(cx.on_focus_in(&self.focus, window, |t, _, cx| {
+                    t.redraw_after_draw(true, cx)
+                }));
+            self.caret_subs
+                .push(cx.on_blur(&self.focus, window, |t, _, cx| {
+                    t.redraw_after_draw(false, cx)
+                }));
+            self.caret_subs
+                .push(cx.observe_window_activation(window, |t, window, cx| {
+                    t.redraw_after_draw(window.is_window_active(), cx)
+                }));
+            // Any key shows the caret solid, also one an action consumes.
+            let focus = self.focus.clone();
+            let caret = self.caret.downgrade();
+            self.caret_subs
+                .push(cx.intercept_keystrokes(move |_, window, cx| {
+                    if focus.is_focused(window) {
+                        caret.update(cx, |c, cx| c.restart(cx)).ok();
+                    }
+                }));
+        }
+        // The caret view exists only while it can blink; otherwise the text
+        // element paints a solid caret and an idle redraw costs nothing more.
+        let blinking = self.focus.is_focused(window)
+            && window.is_window_active()
+            && motion(cx) != Motion::Frozen
+            && !cx.reduce_motion()
+            && crate::caret::caret_blink(cx).is_some();
+        let acted = (self.buf.selection(), self.buf.marked(), self.rev);
+        if self.seen.as_ref() != Some(&acted) {
+            self.seen = Some(acted);
+            if self.buf.selection().is_empty() {
+                self.restart_caret_after_draw(cx);
+            }
+            // A selection places no caret, so its view drops the timer.
+        }
         let colors = cx.theme().colors();
         let me = cx.entity();
         let mut root = div()
             .id("text-input")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            .relative()
             .w_full()
             .text_color(colors.text)
             .debug_selector(|| "text-input".into());
@@ -1200,7 +1317,12 @@ impl Render for TextInput {
             Undo => |t, cx| t.undo(cx),
             Redo => |t, cx| t.redo(cx),
         );
-        root.child(TextElement::new(me, MAX_ROWS))
+        let root = root.child(TextElement::new(me, MAX_ROWS, blinking));
+        if blinking {
+            root.child(self.caret.clone())
+        } else {
+            root
+        }
     }
 }
 
