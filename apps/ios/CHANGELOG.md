@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.10](https://github.com/oscarbc96/parla/compare/ios-v0.0.9...ios-v0.0.10) (2026-12-12)
+
+
+### Features
+
+* **ios:** choose a plugin version and channel ([#552](https://github.com/oscarbc96/parla/issues/552)) ([615f60a](https://github.com/oscarbc96/parla/commit/615f60ae264af69ce99782c87ef8eec186e8ff71))
+
 ## [0.0.9](https://github.com/oscarbc96/parla/compare/ios-v0.0.1...ios-v0.0.9) (2026-12-12)
 
 
