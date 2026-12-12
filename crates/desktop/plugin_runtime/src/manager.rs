@@ -435,9 +435,11 @@ struct State {
     /// The installed packages, from the last load or install.
     installed: Mutex<HashMap<String, InstalledPlugin>>,
     /// Staged packages waiting for the install dialog's answer, with the
-    /// grant it shows. At most one per catalog plugin; a cancel drops it,
-    /// which removes the staging folder.
-    pending: Mutex<HashMap<&'static str, (Staged, Grant)>>,
+    /// grant it shows, and whether the user asked for the channel's latest
+    /// (no explicit version, no pin followed): that choice never writes a
+    /// pin. At most one per catalog plugin; a cancel drops it, which removes
+    /// the staging folder.
+    pending: Mutex<HashMap<&'static str, (Staged, Grant, bool)>>,
     /// The package chosen with "Install from file…" waiting for the install
     /// dialog's answer, with the grant it shows. At most one.
     pending_file: Mutex<Option<(Staged, Grant)>>,
@@ -461,6 +463,9 @@ struct State {
     /// Pins an automatic install dropped, waiting for the toast: one per
     /// plugin id (the latest wins).
     pin_notices: Mutex<HashMap<String, PinDropped>>,
+    /// The channel `set_channel` saved while a commit of that plugin ran
+    /// (the commit's reset of the entry must not undo it).
+    channel_saved: Mutex<HashMap<String, settings::PluginChannel>>,
 }
 
 /// A pin an automatic install could not keep: the plugin was installed at
@@ -666,6 +671,7 @@ impl PluginManager {
                 index: Mutex::new(None),
                 index_cache_read: AtomicBool::new(false),
                 pin_notices: Mutex::new(HashMap::new()),
+                channel_saved: Mutex::new(HashMap::new()),
             }),
             secrets,
             secret_remover,
@@ -1023,6 +1029,8 @@ impl PluginManager {
                     installed: package.version.to_string(),
                 },
             );
+        // Whatever path ran this, the app shows it (one place).
+        self.state.config.ui.pin_notices();
         true
     }
 
@@ -1043,6 +1051,11 @@ impl PluginManager {
     /// then installs the new channel's pick through consent.
     pub fn set_channel(&self, id: &str, channel: settings::PluginChannel) -> Result<(), String> {
         let file = &self.state.config.settings_file;
+        self.state
+            .channel_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.to_owned(), channel);
         match channel {
             settings::PluginChannel::Beta => {
                 settings::edit_file(file, &["plugins", id, "channel"], "\"beta\"").map(drop)
@@ -1120,6 +1133,9 @@ impl PluginManager {
                 }
             }
         }
+        // "Latest" is what the user asked for here, whatever the index says
+        // by the time the commit runs.
+        let latest = version.is_none() && !(follow_pin && entry.pin.is_some());
         // An earlier staged package for this plugin goes first.
         self.drop_pending(official.id);
         let bytes = self.download(official.id, &package).await?;
@@ -1168,7 +1184,7 @@ impl PluginManager {
             .pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(official.id, (staged, consent.grant.clone()));
+            .insert(official.id, (staged, consent.grant.clone(), latest));
         drop(previous);
         Ok((consent, package))
     }
@@ -1192,7 +1208,7 @@ impl PluginManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
-        let Some((staged, grant)) = pending else {
+        let Some((staged, grant, latest)) = pending else {
             return Err(InstallFailure::NotPending);
         };
         if !accepted {
@@ -1206,6 +1222,11 @@ impl PluginManager {
         let _loading = self.loading(id, &staged.manifest().name);
         let chosen = staged.manifest().version.clone();
         let before = self.entry_in_file(id);
+        self.state
+            .channel_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         if self.state.is_installed(id) {
             // The running instance goes first: its views and prompts belong
             // to code that is about to be replaced, and the next call loads
@@ -1222,7 +1243,7 @@ impl PluginManager {
         self.state.loaded.store(true, Ordering::Relaxed);
         self.drop_slot(id);
         drop(guard);
-        if let Err(e) = self.write_pin(id, &before, &chosen) {
+        if let Err(e) = self.write_pin(id, &before, &chosen, latest) {
             app_core::log::warn(&format!("plugin {id}: pin not saved: {e}"));
         }
         Ok(())
@@ -1235,14 +1256,23 @@ impl PluginManager {
         id: &str,
         before: &settings::PluginEntry,
         installed: &semver::Version,
+        latest: bool,
     ) -> Result<(), String> {
         let current = self.entry_in_file(id);
         let mut entry = current.clone();
-        entry.channel = before.channel;
+        // A channel saved during the commit beats the one it started with.
+        let channel = self
+            .state
+            .channel_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id)
+            .unwrap_or(before.channel);
+        entry.channel = channel;
         entry.pin = self
-            .versions_for(id, before.channel)
+            .versions_for(id, channel)
             .first()
-            .filter(|newest| newest.version != *installed)
+            .filter(|newest| !latest && newest.version != *installed)
             .map(|_| installed.to_string());
         if entry == current {
             return Ok(());
@@ -1432,6 +1462,11 @@ impl PluginManager {
             .map_err(install_error)?;
         self.state.capture(installer);
         self.state.remove_installed(id);
+        self.state
+            .pin_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         self.forget_stop(id);
         self.drop_slot(id);
         // Its open panels and pending write prompts go with it.
@@ -3140,11 +3175,9 @@ impl GifSource for GifSourceHandle {
         let manager = self.manager.clone();
         let settings = current_settings(cx);
         let handle = app_core::runtime::handle(cx);
-        cx.spawn(async move |cx| {
-            let notices = manager.clone();
+        cx.spawn(async move |_cx| {
             let future = async move { manager.refresh(&settings.plugins).await };
             let _ = on_runtime(handle, future).await;
-            cx.update(|cx| super::pin_notice::show_pending(&notices, cx));
         })
     }
 
@@ -3209,14 +3242,11 @@ impl GifSource for GifSourceHandle {
         let manager = self.manager.clone();
         let handle = app_core::runtime::handle(cx);
         let id = tab.to_owned();
-        cx.spawn(async move |cx| {
-            let notices = manager.clone();
+        cx.spawn(async move |_cx| {
             let future = async move { manager.install(&id).await };
-            let done = on_runtime(handle, future)
+            on_runtime(handle, future)
                 .await
-                .unwrap_or_else(|e| Err(GifError::Failed(e.to_string())));
-            cx.update(|cx| super::pin_notice::show_pending(&notices, cx));
-            done
+                .unwrap_or_else(|e| Err(GifError::Failed(e.to_string())))
         })
     }
 

@@ -112,6 +112,11 @@ pub trait UiSink: Send + Sync {
     /// its panels (the new instance does not know them) and declines the
     /// write prompts of the old instance. The default does nothing.
     fn reloaded(&self, _plugin: &str) {}
+
+    /// The manager queued a pin notice (an automatic install could not keep
+    /// a plugin's pin): the app shows the pending ones as toasts, whichever
+    /// operation ran. The default does nothing.
+    fn pin_notices(&self) {}
 }
 
 /// The hosts a plugin may open from a button: the hosts of its renderer
@@ -230,6 +235,10 @@ impl UiSink for ScopedUi {
 
     fn reloaded(&self, plugin: &str) {
         self.inner.reloaded(plugin);
+    }
+
+    fn pin_notices(&self) {
+        self.inner.pin_notices();
     }
 }
 
@@ -491,6 +500,8 @@ enum UiJob {
     Denied(String, String),
     /// [`UiSink::stopped`] or [`UiSink::reloaded`].
     Stopped(String),
+    /// [`UiSink::pin_notices`].
+    PinNotices,
 }
 
 /// Carries UI calls to the main thread. Installed once, lazily, at startup.
@@ -532,6 +543,10 @@ impl UiSink for UiBridge {
 
     fn reloaded(&self, plugin: &str) {
         let _ = self.tx.unbounded_send(UiJob::Stopped(plugin.to_owned()));
+    }
+
+    fn pin_notices(&self) {
+        let _ = self.tx.unbounded_send(UiJob::PinNotices);
     }
 }
 
@@ -590,6 +605,12 @@ pub fn install(cx: &mut App) {
                     cx.update(|cx| super::denied::notify(&plugin, &what, cx))
                 }
                 UiJob::Stopped(plugin) => cx.update(|cx| stop_plugin(&plugin, cx)),
+                UiJob::PinNotices => cx.update(|cx| {
+                    if let Some(manager) = cx.try_global::<super::manager::PluginManager>().cloned()
+                    {
+                        super::pin_notice::show_pending(&manager, cx);
+                    }
+                }),
             }
         }
     })

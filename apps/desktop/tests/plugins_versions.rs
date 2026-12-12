@@ -10,12 +10,14 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use client_plugin_host::backend::{ApiError, UiReply, UiRequest};
 use client_plugin_host::package::pack;
 use futures::future::BoxFuture;
 use parla::plugins::download::{DownloadError, Downloader};
 use parla::plugins::index::{INDEX_FILE, SIG_FILE, index_url, trusted_comment};
 use parla::plugins::manager::{InstallFailure, ManagerConfig, PinDropped, PluginManager};
 use parla::plugins::secrets::MemorySecrets;
+use parla::plugins::ui::{NoUi, UiSink};
 use semver::Version;
 use settings::{ConfigPaths, PluginChannel, PluginEntry, PluginsSettings};
 use sha2::{Digest, Sha256};
@@ -127,6 +129,43 @@ impl Downloader for Net {
     }
 }
 
+/// Signs and serves an index with `stable` versions of giphy, the beta
+/// `0.2.0-beta.3` and `blocked` versions.
+fn publish(net: &Net, k: &Keys, sequence: u64, stable: &[&str], blocked: &[&str]) {
+    let mut rows = Vec::new();
+    let mut betas = Vec::new();
+    for version in stable.iter().chain(["0.2.0-beta.3"].iter()) {
+        let pkg = package(version);
+        let target = if version.contains('-') {
+            &mut betas
+        } else {
+            &mut rows
+        };
+        target.push(row(version, &pkg));
+        net.answers
+            .lock()
+            .unwrap()
+            .insert(package_url(version), pkg);
+    }
+    let blocked: Vec<_> = blocked
+        .iter()
+        .map(|b| serde_json::json!({ "id": "giphy", "version": b }))
+        .collect();
+    let bytes = serde_json::to_vec_pretty(&serde_json::json!({
+        "schema": 1,
+        "sequence": sequence,
+        "generated_at": "2026-12-11T00:00:00Z",
+        "plugins": { "giphy": rows },
+        "prereleases": { "giphy": betas },
+        "blocked": blocked,
+    }))
+    .unwrap();
+    let sig = sign(k, &bytes, &trusted_comment(sequence));
+    let mut answers = net.answers.lock().unwrap();
+    answers.insert(index_url(INDEX_FILE), bytes);
+    answers.insert(index_url(SIG_FILE), sig.into_bytes());
+}
+
 struct Harness {
     _dir: tempfile::TempDir,
     paths: ConfigPaths,
@@ -146,40 +185,7 @@ impl Harness {
         std::fs::write(&paths.settings, "{}\n").unwrap();
         let net = Arc::new(Net::default());
         let k = keys();
-        let mut stable = Vec::new();
-        let mut betas = Vec::new();
-        for version in ["0.1.1", "0.1.0", "0.2.0-beta.3"] {
-            let pkg = package(version);
-            let target = if version.contains('-') {
-                &mut betas
-            } else {
-                &mut stable
-            };
-            target.push(row(version, &pkg));
-            net.answers
-                .lock()
-                .unwrap()
-                .insert(package_url(version), pkg);
-        }
-        let blocked: Vec<_> = blocked
-            .iter()
-            .map(|b| serde_json::json!({ "id": "giphy", "version": b }))
-            .collect();
-        let bytes = serde_json::to_vec_pretty(&serde_json::json!({
-            "schema": 1,
-            "sequence": 1,
-            "generated_at": "2026-12-11T00:00:00Z",
-            "plugins": { "giphy": stable },
-            "prereleases": { "giphy": betas },
-            "blocked": blocked,
-        }))
-        .unwrap();
-        let sig = sign(&k, &bytes, &trusted_comment(1));
-        {
-            let mut answers = net.answers.lock().unwrap();
-            answers.insert(index_url(INDEX_FILE), bytes);
-            answers.insert(index_url(SIG_FILE), sig.into_bytes());
-        }
+        publish(&net, &k, 1, &["0.1.1", "0.1.0"], blocked);
         let data = dir.path().join("data");
         Self {
             _dir: dir,
@@ -202,13 +208,18 @@ impl Harness {
     }
 
     fn manager(&self) -> PluginManager {
+        self.manager_with(Arc::new(NoUi))
+    }
+
+    fn manager_with(&self, ui: Arc<dyn UiSink>) -> PluginManager {
         let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
             .with_plugins_dir(self.paths.plugins_dir.clone())
             .with_store(self.store.clone())
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
             .with_downloader(self.net.clone())
             .with_index_keys(vec![self.keys.pk.clone()])
-            .with_index_cache_dir(self.data.clone());
+            .with_index_cache_dir(self.data.clone())
+            .with_ui(ui);
         let secrets = Arc::new(MemorySecrets::new());
         PluginManager::with_parts(
             config,
@@ -365,4 +376,126 @@ fn update_over_live_plugin_replaces_it() {
     install(&m, Some("0.1.1"));
     assert_eq!(installed(&m), Some(v("0.1.1")));
     assert!(!h.paths.plugins_dir.join("giphy").join("0.1.0").exists());
+}
+
+/// Counts the "pin notices are waiting" hints and runs `on_stop` when a
+/// plugin stops (a commit over a live plugin stops it first).
+#[derive(Default)]
+struct HintUi {
+    hints: Mutex<u32>,
+    on_stop: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+
+impl UiSink for HintUi {
+    fn call(&self, _plugin: &str, _request: UiRequest) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
+
+    fn pin_notices(&self) {
+        *self.hints.lock().unwrap() += 1;
+    }
+
+    fn stopped(&self, _plugin: &str) {
+        if let Some(f) = self.on_stop.lock().unwrap().as_ref() {
+            f();
+        }
+    }
+}
+
+/// giphy `0.1.0` as an earlier app installed it: built for the old plugin
+/// API, so the next load cannot run it.
+fn install_old_api_giphy(h: &Harness) {
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("plugin.toml"), manifest("0.1.0")).unwrap();
+    std::fs::write(
+        src.path().join("plugin.wasm"),
+        crate::plugins_github::pre_rename_component(),
+    )
+    .unwrap();
+    std::fs::write(src.path().join("LICENSE"), "MIT").unwrap();
+    std::fs::write(src.path().join("icon.svg"), "<svg/>").unwrap();
+    let package = pack(src.path()).unwrap();
+    crate::plugins_github::install_as_before(
+        &h.paths,
+        &h.store,
+        &package,
+        std::path::Path::new("/nonexistent"),
+    );
+}
+
+const PINNED_GONE: &str = r#"{ "plugins": { "giphy": { "pin": "0.0.9" } } }"#;
+
+/// The first load reinstalls a plugin built for the old plugin API, drops a
+/// pin that no longer resolves and tells the app to show the notice.
+#[test]
+fn reinstall_incompatible_drops_the_pin_and_hints_the_app() {
+    let h = Harness::new(&[]);
+    install_old_api_giphy(&h);
+    h.settings(PINNED_GONE);
+    let ui = Arc::new(HintUi::default());
+    let m = h.manager_with(ui.clone());
+    let settings = plugins(PluginChannel::Stable, Some("0.0.9"));
+
+    runtime().block_on(m.refresh(&settings));
+
+    assert_eq!(installed(&m), Some(v("0.1.1")));
+    assert!(h.entry().get("pin").is_none(), "{}", h.entry());
+    assert!(*ui.hints.lock().unwrap() >= 1, "the app was told");
+    assert_eq!(
+        m.take_pin_notices(),
+        vec![PinDropped {
+            id: "giphy".to_owned(),
+            pinned: "0.0.9".to_owned(),
+            installed: "0.1.1".to_owned(),
+        }]
+    );
+}
+
+/// A plugin that is uninstalled takes its queued notice with it.
+#[test]
+fn uninstall_drops_the_queued_notice() {
+    let h = Harness::new(&[]);
+    install_old_api_giphy(&h);
+    h.settings(PINNED_GONE);
+    let m = h.manager();
+    let settings = plugins(PluginChannel::Stable, Some("0.0.9"));
+    runtime().block_on(m.refresh(&settings));
+
+    runtime()
+        .block_on(m.uninstall("giphy", &PluginsSettings::default()))
+        .unwrap();
+
+    assert!(m.take_pin_notices().is_empty());
+}
+
+/// "Latest" is the user's choice at prepare time: an index that moved on
+/// before the commit does not turn it into a pin.
+#[test]
+fn latest_install_stays_unpinned_when_the_index_moves_before_commit() {
+    let h = Harness::new(&[]);
+    let m = h.manager();
+    let rt = runtime();
+    rt.block_on(m.prepare_install("giphy", None)).unwrap();
+    publish(&h.net, &h.keys, 2, &["0.1.2", "0.1.1", "0.1.0"], &[]);
+    rt.block_on(m.refresh_index());
+    rt.block_on(m.commit_install("giphy", true)).unwrap();
+    assert_eq!(installed(&m), Some(v("0.1.1")));
+    assert!(h.entry().get("pin").is_none(), "{}", h.entry());
+}
+
+/// A channel saved while the commit runs wins over the one it started with.
+#[test]
+fn set_channel_during_a_commit_is_kept() {
+    let h = Harness::new(&[]);
+    let ui = Arc::new(HintUi::default());
+    let m = h.manager_with(ui.clone());
+    install(&m, Some("0.1.0"));
+    let later = m.clone();
+    *ui.on_stop.lock().unwrap() = Some(Box::new(move || {
+        later.set_channel("giphy", PluginChannel::Beta).unwrap();
+    }));
+    let rt = runtime();
+    rt.block_on(m.prepare_install("giphy", None)).unwrap();
+    rt.block_on(m.commit_install("giphy", true)).unwrap();
+    assert_eq!(h.entry()["channel"], "beta", "{}", h.entry());
 }
