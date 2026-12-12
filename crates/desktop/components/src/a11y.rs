@@ -2,7 +2,7 @@
 //! there is no `aria_disabled`, so a disabled control says "unavailable" in
 //! its accessible name or description instead, and no `aria_live`, so a live
 //! region sets AccessKit's `live` on its node through the synthetic-children
-//! hook ([`polite_live_region`]).
+//! hook ([`polite_live_region`], [`assertive_live_region`]).
 
 use gpui::SharedString;
 use i18n::Localizer;
@@ -38,4 +38,17 @@ pub fn set_polite(node: &mut gpui::accesskit::Node) {
 /// becomes a polite live region.
 pub fn polite_live_region(builder: &mut gpui::A11ySubtreeBuilder) {
     set_polite(builder.parent_node());
+}
+
+/// Marks `node` an assertive live region: assistive technology announces its
+/// changes at once. AccessKit leaves `live` off, and `Role::Alert` alone does
+/// not set it.
+pub fn set_assertive(node: &mut gpui::accesskit::Node) {
+    node.set_live(gpui::accesskit::Live::Assertive);
+}
+
+/// [`polite_live_region`] for an alert: the element's own node becomes an
+/// assertive live region.
+pub fn assertive_live_region(builder: &mut gpui::A11ySubtreeBuilder) {
+    set_assertive(builder.parent_node());
 }
