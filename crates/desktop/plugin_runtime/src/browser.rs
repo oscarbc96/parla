@@ -184,6 +184,9 @@ pub struct Listing {
     pub installed: Option<Version>,
     /// The catalog's (this build's package) version.
     pub latest: Option<Version>,
+    /// The newest version on its channel, whatever it is pinned to; `None`
+    /// without a signed index.
+    pub newest: Option<Version>,
     pub chips: Vec<Chip>,
     /// Programs its manifest declares that do not resolve on this machine
     /// (the same check the manager makes before it downloads a package).

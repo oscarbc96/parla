@@ -128,6 +128,9 @@ pub(super) fn listings(
                 available,
                 installed,
                 latest,
+                newest: super::plugin_versions::channel_versions(o.id, &plugins, cx)
+                    .into_iter()
+                    .next(),
                 chips: manifest.map(|m| browser::chips(&m)).unwrap_or_default(),
                 author,
                 glyph: o.glyph,

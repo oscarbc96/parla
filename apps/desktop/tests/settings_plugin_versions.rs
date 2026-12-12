@@ -215,6 +215,24 @@ fn version_picker_offline_shows_installed_only(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn closed_label_of_pinned_rollback_is_not_marked_latest(cx: &mut TestAppContext) {
+    let h = Harness::new(&[]);
+    h.settings(r#"{ "plugins": { "giphy": { "enabled": true } } }"#);
+    let m = manager_with(&h, "0.1.1");
+    let (view, vcx) = open(cx, &h, m.clone());
+    click(vcx, "settings-gif-giphy-version-select");
+    draw(vcx);
+    click(vcx, "settings-gif-giphy-version-option-0.1.0");
+    wait_dialog(vcx, &view);
+    confirm(vcx, &h, &m, "0.1.0");
+    draw(vcx);
+    let text = vcx.update(|_, cx| view.read(cx).version_select_text("giphy", cx));
+    let text = text.unwrap();
+    assert!(text.contains("0.1.0"), "{text}");
+    assert!(!text.contains("latest"), "{text}");
+}
+
+#[gpui::test]
 fn browser_shows_channel_and_version_read_only(cx: &mut TestAppContext) {
     let h = Harness::new(&[]);
     h.settings(r#"{ "plugins": { "giphy": { "enabled": true } } }"#);
@@ -293,13 +311,20 @@ fn controls_stay_laid_out_but_do_nothing_while_an_install_runs(cx: &mut TestAppC
     h.settings(r#"{ "plugins": { "giphy": { "enabled": true } } }"#);
     let m = manager_with(&h, "0.1.1");
     let (_view, vcx) = open(cx, &h, m);
-    let before = vcx.debug_bounds("settings-gif-giphy-version-select").unwrap();
+    let before = vcx
+        .debug_bounds("settings-gif-giphy-version-select")
+        .unwrap();
     // The Update-less card still starts an install from a channel switch.
     click(vcx, "settings-gif-giphy-channel-beta");
     draw(vcx);
-    let after = vcx.debug_bounds("settings-gif-giphy-version-select").unwrap();
+    let after = vcx
+        .debug_bounds("settings-gif-giphy-version-select")
+        .unwrap();
     // The label may change (marks follow the channel); the row must not move.
-    assert_eq!(before.origin.y, after.origin.y, "the row does not jump while busy");
+    assert_eq!(
+        before.origin.y, after.origin.y,
+        "the row does not jump while busy"
+    );
     assert_eq!(before.size.height, after.size.height);
     assert_eq!(before.right(), after.right());
     click(vcx, "settings-gif-giphy-version-select");

@@ -25,6 +25,7 @@ fn listing(
         available: latest.is_some(),
         installed: installed.map(|v| semver::Version::parse(v).unwrap()),
         latest: latest.map(|v| semver::Version::parse(v).unwrap()),
+        newest: None,
         chips: Vec::new(),
         missing_programs: Vec::new(),
         author: None,

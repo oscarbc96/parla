@@ -2526,6 +2526,13 @@ fn settings_plugin_versions_menu() {
     plugin_versions_capture("settings_plugin_versions_menu", true);
 }
 
+/// The open Version menu with a pinned version list: the latest beta, the
+/// installed version and an older one, with their marks.
+#[test]
+fn settings_plugin_versions_menu_versions() {
+    plugin_versions_capture("settings_plugin_versions_menu_versions", true);
+}
+
 fn plugin_versions_capture(name: &str, open_menu: bool) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -2538,6 +2545,13 @@ fn plugin_versions_capture(name: &str, open_menu: bool) {
                 enabled: true,
             });
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
+            if name.ends_with("_versions") {
+                cx.set_global(parla::settings_window::PinnedPluginVersions(
+                    ["0.1.0-beta.1", "0.0.9", "0.0.8"]
+                        .map(|v| v.parse().unwrap())
+                        .to_vec(),
+                ));
+            }
         });
         let dir = tempfile::tempdir().unwrap();
         let paths = settings::ConfigPaths::at(dir.path());
@@ -2594,13 +2608,7 @@ fn plugin_versions_capture(name: &str, open_menu: bool) {
             h.settle();
         }
         let img = h.capture(w.into()).unwrap();
-        assert_matches(
-            SUITE,
-            name,
-            &v,
-            &img,
-            Tolerance::default(),
-        );
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
 }
 
