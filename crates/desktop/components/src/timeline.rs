@@ -18,6 +18,7 @@ use settings::{Clock, InlineImages};
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
+use crate::broadcast_context::BroadcastCache;
 use crate::clip::{self, ClipAction, ClipControl, ClipController, ClipKey, ClipState};
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::files::{self, FileNotice};
@@ -608,6 +609,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     cache: RenderCache,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
+    /// Context lines of the drawn broadcast replies (bounded).
+    broadcasts: BroadcastCache,
     code_font: SharedString,
     picker: Option<Entity<EmojiPicker>>,
     picker_target: Option<MessageId>,
@@ -798,6 +801,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             rendered: 0,
             cache: RenderCache::new(),
             summaries: SummaryCache::new(),
+            broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
             picker: None,
             picker_target: None,
@@ -1806,27 +1810,21 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The muted line above a thread reply that was also sent to the channel
     /// ("Replied to a thread: <root snippet>"); `None` for any other message.
+    /// Built fresh (nothing is kept): render reads the kept line.
     pub fn broadcast_context(&self, id: &MessageId, cx: &App) -> Option<String> {
         let s = self.session.read(cx);
-        let m = s
-            .window(&self.conversation)?
-            .messages()
-            .iter()
-            .find(|m| &m.id == id)?;
-        broadcast_context_of(s, &self.conversation, m, cx.localizer()).map(|(_, label)| label)
-    }
-
-    /// Opens the thread of the broadcast reply `id` on its root.
-    pub fn open_broadcast_context(&mut self, id: &MessageId, cx: &mut Context<Self>) {
-        let root = {
-            let s = self.session.read(cx);
-            s.window(&self.conversation)
-                .and_then(|w| w.messages().iter().find(|m| &m.id == id))
-                .and_then(|m| broadcast_root(&self.conversation, m))
-        };
-        if let Some(root) = root {
-            self.open_thread(root, cx);
-        }
+        let w = s.window(&self.conversation)?;
+        let m = w.messages().iter().find(|m| &m.id == id)?;
+        BroadcastCache::new()
+            .get_or_build(
+                &self.conversation,
+                m,
+                w.revision(),
+                cx.localizer(),
+                || w.messages(),
+                |r| root_snippet(s, r),
+            )
+            .map(|line| line.label.to_string())
     }
 
     /// Asks the host to open the thread panel for `root`.
@@ -3168,13 +3166,22 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let editing = self.editing.as_ref() == Some(&m.id);
         let hover_ground =
             (!selected && !mention && !editing && hovered).then_some(colors.element_hover);
-        let broadcast_line = if session.capabilities().threads {
-            broadcast_context_of(session, &self.conversation, m, &l)
+        let broadcast_line = if session.capabilities().threads && m.broadcast {
+            let w = session.window(&self.conversation);
+            self.broadcasts.get_or_build(
+                &self.conversation,
+                m,
+                w.map_or(0, |w| w.revision()),
+                &l,
+                || w.map_or(&[][..], |w| w.messages()),
+                |r| root_snippet(session, r),
+            )
         } else {
             None
         }
-        .map(|(root, label)| {
-            let label: SharedString = label.into();
+        .map(|line| {
+            let root = line.root.clone();
+            let label = line.label.clone();
             let line = div()
                 .id(("timeline-broadcast", ix))
                 .debug_selector(|| "thread-broadcast-context".into())
@@ -3659,40 +3666,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 }
 
-/// The root of the thread a broadcast reply belongs to.
-fn broadcast_root(conversation: &ConversationId, m: &Message) -> Option<MessageId> {
-    if !m.broadcast {
-        return None;
-    }
-    Some(MessageId {
-        conversation: conversation.clone(),
-        ts: m.thread_root.clone()?,
-    })
-}
-
-/// The root a broadcast reply answers and its context line: "Replied to a
-/// thread: <root text>" (one line, cut), or without the text when the root is
-/// not in the loaded window.
-fn broadcast_context_of<S: TimelineSource>(
-    s: &S,
-    conversation: &ConversationId,
-    m: &Message,
-    l: &i18n::Localizer,
-) -> Option<(MessageId, String)> {
-    let root = broadcast_root(conversation, m)?;
-    let loaded = s
-        .window(conversation)
-        .and_then(|w| w.messages().iter().find(|r| r.id == root));
-    let snippet = loaded.map(|r| {
-        let none = domain::UserGroups::default();
-        let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
-        crate::message_row::preview_text(s.content().as_ref(), r, groups)
-    });
-    let label = match snippet.filter(|t| !t.is_empty()) {
-        Some(snippet) => t!(l, "timeline-broadcast-context", snippet = snippet).into_owned(),
-        None => t!(l, "timeline-broadcast-context-bare").into_owned(),
-    };
-    Some((root, label))
+/// The one-line text of a thread root, for the context line of its broadcast
+/// replies.
+fn root_snippet<S: TimelineSource>(s: &S, root: &Message) -> String {
+    let none = domain::UserGroups::default();
+    let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
+    crate::message_row::preview_text(s.content().as_ref(), root, groups)
 }
 
 /// One icon button of the message hover bar: a tab stop with the focus ring,

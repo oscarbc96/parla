@@ -810,20 +810,39 @@ fn broadcast_reply_without_loaded_root_has_no_snippet(cx: &mut TestAppContext) {
     assert_eq!(label.as_deref(), Some("Replied to a thread"));
 }
 
-#[gpui::test]
-fn broadcast_context_opens_the_thread_on_its_root(cx: &mut TestAppContext) {
-    let (_src, view, vcx) = broadcast_timeline(cx, false);
+fn watch_events(
+    view: &Entity<Timeline<Src>>,
+    vcx: &mut VisualTestContext,
+) -> Rc<RefCell<Vec<TimelineEvent>>> {
     let events = Rc::new(RefCell::new(vec![]));
     let e2 = events.clone();
     vcx.update(|_, cx| {
-        cx.subscribe(&view, move |_, ev: &TimelineEvent, _| {
+        cx.subscribe(view, move |_, ev: &TimelineEvent, _| {
             e2.borrow_mut().push(ev.clone())
         })
         .detach()
     });
-    view.update(vcx, |v, cx| {
-        v.open_broadcast_context(&mid("C1", "1100.000001"), cx)
-    });
+    events
+}
+
+#[gpui::test]
+fn clicking_the_context_line_opens_the_thread_on_its_root(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = broadcast_timeline(cx, false);
+    let events = watch_events(&view, vcx);
+    let line = vcx
+        .debug_bounds("thread-broadcast-context")
+        .expect("context line");
+    vcx.simulate_click(line.center(), gpui::Modifiers::none());
+    assert_eq!(*events.borrow(), vec![TimelineEvent::OpenThread(root_id())]);
+}
+
+#[gpui::test]
+fn enter_on_the_focused_context_line_opens_the_thread(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = broadcast_timeline(cx, true);
+    let events = watch_events(&view, vcx);
+    // The line is a tab stop: Tab reaches it, Enter opens the thread.
+    vcx.simulate_keystrokes("tab");
+    vcx.simulate_keystrokes("enter");
     assert_eq!(*events.borrow(), vec![TimelineEvent::OpenThread(root_id())]);
 }
 

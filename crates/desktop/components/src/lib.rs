@@ -10,6 +10,7 @@ pub mod ask;
 pub mod audit_log;
 pub mod badge;
 pub mod bookmarks_bar;
+mod broadcast_context;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
