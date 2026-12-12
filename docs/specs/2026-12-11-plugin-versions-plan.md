@@ -173,7 +173,7 @@ Load the `design-system` and `gpui-pitfalls` skills first.
 **Interfaces:**
 - Consumes: `PluginManager::versions`, `prepare_install(id, Some(v))`, `set_channel`, the `Listing.pinned`/`channel` fields (Task 5).
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `outdated_is_false_when_pinned_to_installed`
   - `channel_switch_runs_consent_for_new_pick`
   - `picking_older_version_runs_consent_with_that_version`
@@ -181,10 +181,10 @@ Load the `design-system` and `gpui-pitfalls` skills first.
   - `file_installed_plugin_shows_version_read_only`
   - `version_picker_offline_shows_installed_only`
   - `browser_shows_channel_and_version_read_only`
-- [ ] **Step 2:** `buildlock mise exec -- cargo nextest run -p settings_window -p plugin_runtime` fails.
-- [ ] **Step 3:** Build the card rows as in the spec sketch: segmented Stable/Beta, a version dropdown marking latest / beta / installed, and Unpin when pinned. Use theme colours and `themes::metrics` only. Keyboard: every control is a tab stop and activates on Enter/Space (`controls::on_activate`). Write the docs in all three locales.
-- [ ] **Step 4:** Run the tests, `mise run lint`, `mise run i18n:check` and `mise run site:check-translations`, then `bun run format` in `site/`. Run `mise run test:visual:update -- settings_plugin_versions` (macOS), read both PNGs, and render Linux and Windows with the `Visual baselines` workflow, adding only that scenario. Also run `mise run test:perf`.
-- [ ] **Step 5:** Commit `feat(settings): choose a plugin's channel and version`. Run the `design-reviewer` subagent, then open PR 3 with light/dark screenshots.
+- [x] **Step 2:** `buildlock mise exec -- cargo nextest run -p settings_window -p plugin_runtime` fails.
+- [x] **Step 3:** Build the card rows as in the spec sketch: segmented Stable/Beta, a version dropdown marking latest / beta / installed, and Unpin when pinned. Use theme colours and `themes::metrics` only. Keyboard: every control is a tab stop and activates on Enter/Space (`controls::on_activate`). Write the docs in all three locales.
+- [x] **Step 4:** Run the tests, `mise run lint`, `mise run i18n:check` and `mise run site:check-translations`, then `bun run format` in `site/`. Run `mise run test:visual:update -- settings_plugin_versions` (macOS), read both PNGs, and render Linux and Windows with the `Visual baselines` workflow, adding only that scenario. Also run `mise run test:perf`.
+- [x] **Step 5:** Commit `feat(settings): choose a plugin's channel and version`. Run the `design-reviewer` subagent, then open PR 3 with light/dark screenshots.
 
 ---
 
