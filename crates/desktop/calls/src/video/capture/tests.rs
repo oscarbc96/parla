@@ -745,7 +745,8 @@ mod hardware {
     fn run(input: VideoInput, frames_wanted: usize) -> (Option<(u32, u32)>, Vec<EncodedVideo>) {
         // VideoToolbox on macOS; Windows has no H.264 codec yet, and the
         // capture path is what these tests are about.
-        let codecs = system_codecs().unwrap_or_else(|| std::sync::Arc::new(FakeCodecs));
+        let codecs = system_codecs(std::path::Path::new(""), false)
+            .unwrap_or_else(|| std::sync::Arc::new(FakeCodecs));
         let (tx, rx) = mpsc::sync_channel(64);
         let sender = VideoSender::start(
             input,

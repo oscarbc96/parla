@@ -18,6 +18,7 @@
 pub mod capture;
 pub mod frame;
 pub mod h264;
+pub mod openh264_fetch;
 
 mod codec;
 mod recv;
@@ -26,6 +27,8 @@ mod source;
 
 #[cfg(target_os = "windows")]
 mod mf;
+#[cfg(target_os = "linux")]
+mod openh264;
 #[cfg(target_os = "macos")]
 mod vt;
 

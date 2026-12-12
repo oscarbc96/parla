@@ -905,6 +905,7 @@ fn devices(input: Option<&str>, output: Option<&str>) -> CallDevices {
         input: input.map(Into::into),
         output: output.map(Into::into),
         camera: None,
+        openh264: true,
     }
 }
 

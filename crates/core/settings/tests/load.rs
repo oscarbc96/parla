@@ -35,6 +35,19 @@ fn defaults_match_spec() {
 }
 
 #[test]
+fn openh264_defaults_on_and_old_files_keep_working() {
+    let s = parse_layers(&[default_layer()]).unwrap();
+    assert!(s.calls.openh264, "Cisco OpenH264 video is on by default");
+    // A user file written before the key existed still loads, with it on.
+    let old = user(r#"{"calls":{"ring":false}}"#);
+    let s = parse_layers(&[default_layer(), old]).unwrap();
+    assert!(s.calls.openh264 && !s.calls.ring);
+    let off = user(r#"{"calls":{"openh264":false}}"#);
+    let s = parse_layers(&[default_layer(), off]).unwrap();
+    assert!(!s.calls.openh264);
+}
+
+#[test]
 fn links_open_in_parla_round_trips() {
     let u = user(r#"{"links":{"open_in_parla":true}}"#);
     let s = parse_layers(&[default_layer(), u]).unwrap();

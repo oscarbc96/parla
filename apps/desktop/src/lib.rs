@@ -75,6 +75,7 @@ pub use app_core::shortcuts;
 pub mod sidebar_sections;
 pub mod sign_in_window;
 pub mod store_banner;
+pub mod video_codecs;
 pub use app_core::store_keys;
 pub mod store_usage;
 pub use app_core::titlebar;

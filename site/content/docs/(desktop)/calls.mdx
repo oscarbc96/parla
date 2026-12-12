@@ -138,6 +138,17 @@ after you restart Parla.
 If macOS blocks the **Microphone**, Parla stays in the call, muted and
 listen-only, and shows a notice; allow it under Microphone, then rejoin.
 
+### Video on Linux
+
+On Linux, video uses Cisco's OpenH264. Parla does not ship it: the first time it
+starts (and whenever you turn the setting back on) it downloads the library
+(about 0.7 MB) from Cisco and keeps it in its data folder. Until it arrives, and
+if you turn **Use OpenH264 for video** off in Settings > Calls, calls are audio
+only on this computer; turning it off also deletes the library. The next call
+you join picks the change up.
+
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+
 ### Limits
 
 - Video and screen sharing need macOS; other platforms join with audio only.

@@ -27,6 +27,8 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   "blessing",
   "BSL-1.0",
+  # libbz2-rs-sys, the pure Rust bzip2 decoder for Cisco's OpenH264 download.
+  "bzip2-1.0.6",
   # libtomcrypt inside sqlcipher-src (bundled SQLCipher).
   "WTFPL",
 ]
