@@ -188,7 +188,40 @@ enum Pulled {
     StreamChange,
 }
 
-fn process_output(transform: &IMFTransform) -> windows::core::Result<Pulled> {
+/// The output sample a transform fills, kept between calls and replaced only
+/// when the transform asks for a bigger buffer.
+#[derive(Default)]
+struct OutputPool {
+    sample: Option<IMFSample>,
+    capacity: u32,
+}
+
+impl OutputPool {
+    /// A sample with room for `need` bytes, reused when it is big enough.
+    fn sample(&mut self, need: u32) -> windows::core::Result<IMFSample> {
+        match &self.sample {
+            Some(sample) if self.capacity >= need => return Ok(sample.clone()),
+            _ => {}
+        }
+        // SAFETY: plain allocations; the buffer is owned by the sample.
+        let sample = unsafe {
+            let buffer = MFCreateMemoryBuffer(need)?;
+            let sample = MFCreateSample()?;
+            sample.AddBuffer(&buffer)?;
+            sample
+        };
+        self.capacity = need;
+        self.sample = Some(sample.clone());
+        Ok(sample)
+    }
+}
+
+/// Pulls one output. The returned sample can be the pool's own: read it before
+/// the next call.
+fn process_output(
+    transform: &IMFTransform,
+    pool: &mut OutputPool,
+) -> windows::core::Result<Pulled> {
     // SAFETY: the output buffer array lives across the call; the sample the
     // transform leaves in it is taken back out so it is released exactly once.
     unsafe {
@@ -197,10 +230,7 @@ fn process_output(transform: &IMFTransform) -> windows::core::Result<Pulled> {
         let own = if provides {
             None
         } else {
-            let buffer = MFCreateMemoryBuffer(info.cbSize.max(1))?;
-            let sample = MFCreateSample()?;
-            sample.AddBuffer(&buffer)?;
-            Some(sample)
+            Some(pool.sample(info.cbSize.max(1))?)
         };
         let mut buffers = [MFT_OUTPUT_DATA_BUFFER {
             dwStreamID: 0,
@@ -221,21 +251,29 @@ fn process_output(transform: &IMFTransform) -> windows::core::Result<Pulled> {
     }
 }
 
-/// Feeds one sample; when the transform is full, drops what it still holds
-/// and tries once more.
-fn process_input(transform: &IMFTransform, sample: &IMFSample) -> windows::core::Result<()> {
+/// Feeds one sample. When the transform is full it holds output it will not
+/// release until read: that output is returned (oldest first, as raw sample
+/// bytes) so the caller keeps it, then the input is retried.
+fn process_input(
+    transform: &IMFTransform,
+    pool: &mut OutputPool,
+    sample: &IMFSample,
+) -> windows::core::Result<Vec<Vec<u8>>> {
+    let mut held = Vec::new();
     // SAFETY: a live transform and sample.
     match unsafe { transform.ProcessInput(0, sample, 0) } {
         Err(e) if e.code() == MF_E_NOTACCEPTING => {
             for _ in 0..8 {
-                if !matches!(process_output(transform)?, Pulled::Sample(_)) {
-                    break;
+                match process_output(transform, pool)? {
+                    Pulled::Sample(out) => held.push(read_sample(&out)?),
+                    Pulled::NeedMoreInput | Pulled::StreamChange => break,
                 }
             }
             // SAFETY: as above.
-            unsafe { transform.ProcessInput(0, sample, 0) }
+            unsafe { transform.ProcessInput(0, sample, 0) }?;
+            Ok(held)
         }
-        result => result,
+        result => result.map(|()| held),
     }
 }
 
@@ -262,6 +300,9 @@ pub struct MfEncoder {
     fps: u32,
     sps: Option<Vec<u8>>,
     pps: Option<Vec<u8>>,
+    out: OutputPool,
+    /// How often the fallback drain was needed (low latency should make it 0).
+    drains: u32,
     // Last: COM is released after the transform.
     _com: ComGuard,
 }
@@ -290,6 +331,43 @@ impl MfEncoder {
             .cast()
             .map_err(|e| codec_error("encoder codec API", e))?;
 
+        // Low latency, no B-frames, CBR, and a keyframe only when asked. Set
+        // before the media types (the transform honours some only then). Best
+        // effort: a transform that lacks one still
+        // encodes correctly, only less tightly.
+        best_effort(
+            "low latency",
+            set_codec_value(&codec_api, &CODECAPI_AVLowLatencyMode, true),
+        );
+        best_effort(
+            "B-frame count",
+            set_codec_value(&codec_api, &CODECAPI_AVEncMPVDefaultBPictureCount, 0u32),
+        );
+        best_effort(
+            "rate control",
+            set_codec_value(
+                &codec_api,
+                &CODECAPI_AVEncCommonRateControlMode,
+                eAVEncCommonRateControlMode_CBR.0 as u32,
+            ),
+        );
+        best_effort(
+            "GOP size",
+            set_codec_value(
+                &codec_api,
+                &CODECAPI_AVEncMPVGOPSize,
+                fps.saturating_mul(3600),
+            ),
+        );
+        best_effort(
+            "mean bitrate",
+            set_codec_value(
+                &codec_api,
+                &CODECAPI_AVEncCommonMeanBitRate,
+                kbps.saturating_mul(1000),
+            ),
+        );
+
         // SAFETY: framework keys and values on live objects.
         unsafe {
             let output = video_type(&MFVideoFormat_H264, width, height)
@@ -317,40 +395,6 @@ impl MfEncoder {
                 .map_err(|e| codec_error("set I420 input type", e))?;
         }
 
-        // Low latency, no B-frames, CBR, and a keyframe only when asked. The
-        // optional ones are best effort: a transform that lacks one still
-        // encodes correctly, only less tightly.
-        best_effort(
-            "low latency",
-            set_codec_value(&codec_api, &CODECAPI_AVLowLatencyMode, true),
-        );
-        best_effort(
-            "B-frame count",
-            set_codec_value(&codec_api, &CODECAPI_AVEncMPVDefaultBPictureCount, 0u32),
-        );
-        best_effort(
-            "rate control",
-            set_codec_value(
-                &codec_api,
-                &CODECAPI_AVEncCommonRateControlMode,
-                eAVEncCommonRateControlMode_CBR.0 as u32,
-            ),
-        );
-        best_effort(
-            "GOP size",
-            set_codec_value(
-                &codec_api,
-                &CODECAPI_AVEncMPVGOPSize,
-                fps.saturating_mul(3600),
-            ),
-        );
-        set_codec_value(
-            &codec_api,
-            &CODECAPI_AVEncCommonMeanBitRate,
-            kbps.saturating_mul(1000),
-        )
-        .map_err(|e| codec_error("set bitrate", e))?;
-
         start_streaming(&transform)?;
         let mut encoder = Self {
             transform,
@@ -360,6 +404,8 @@ impl MfEncoder {
             fps,
             sps: None,
             pps: None,
+            out: OutputPool::default(),
+            drains: 0,
             _com: com,
         };
         encoder.learn_header();
@@ -384,10 +430,11 @@ impl MfEncoder {
     }
 
     /// Everything the transform has ready, as one Annex B frame.
-    fn collect_output(&mut self) -> Result<Vec<u8>, VideoError> {
-        let mut data = Vec::new();
+    fn collect_output(&mut self, mut data: Vec<u8>) -> Result<Vec<u8>, VideoError> {
         for _ in 0..8 {
-            match process_output(&self.transform).map_err(|e| codec_error("encode output", e))? {
+            match process_output(&self.transform, &mut self.out)
+                .map_err(|e| codec_error("encode output", e))?
+            {
                 Pulled::Sample(sample) => {
                     data.extend(read_sample(&sample).map_err(|e| codec_error("encoded sample", e))?)
                 }
@@ -430,16 +477,18 @@ impl VideoEncoder for MfEncoder {
         let duration_us = 1_000_000 / u64::from(self.fps);
         let sample = make_sample(&frame.data, timestamp_us, duration_us)
             .map_err(|e| codec_error("input sample", e))?;
-        process_input(&self.transform, &sample).map_err(|e| codec_error("encode", e))?;
-
-        let mut data = self.collect_output()?;
+        // Output the transform made us read to take this input stays in front.
+        let held = process_input(&self.transform, &mut self.out, &sample)
+            .map_err(|e| codec_error("encode", e))?;
+        let mut data = self.collect_output(held.concat())?;
         if data.is_empty() {
-            // The transform kept the picture (it can hold a frame back even
-            // in low latency mode): drain it so one frame in is one frame out.
+            // Low latency should give one output per input; this is the
+            // fallback for a transform that holds the picture back anyway.
+            self.drains += 1;
             // SAFETY: a framework message to a live transform.
             unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
                 .map_err(|e| codec_error("drain", e))?;
-            data = self.collect_output()?;
+            data = self.collect_output(data)?;
         }
         if data.is_empty() {
             return Ok(None);
@@ -489,6 +538,7 @@ pub struct MfDecoder {
     picture_height: u32,
     stride: usize,
     clock: i64,
+    out: OutputPool,
     // Last: COM is released after the transform.
     _com: ComGuard,
 }
@@ -527,6 +577,7 @@ impl MfDecoder {
             picture_height: 0,
             stride: 0,
             clock: 0,
+            out: OutputPool::default(),
             _com: com,
         };
         // Usually too early (the size is unknown until the first keyframe);
@@ -594,6 +645,11 @@ impl MfDecoder {
     /// An NV12 sample as packed I420.
     fn to_i420(&self, sample: &IMFSample) -> Result<I420Frame, VideoError> {
         let data = read_sample(sample).map_err(|e| codec_error("decoded sample", e))?;
+        self.bytes_to_i420(&data)
+    }
+
+    /// The bytes of an NV12 sample as packed I420.
+    fn bytes_to_i420(&self, data: &[u8]) -> Result<I420Frame, VideoError> {
         let (width, height) = even_size(self.picture_width, self.picture_height);
         if width == 0 || height == 0 || self.stride == 0 {
             return Err(VideoError::Codec("decoded picture has no size".into()));
@@ -624,10 +680,14 @@ impl MfDecoder {
     }
 
     /// The last picture the transform has ready, following stream changes.
-    fn collect_pictures(&mut self) -> Result<Option<I420Frame>, VideoError> {
-        let mut last = None;
+    fn collect_pictures(
+        &mut self,
+        mut last: Option<I420Frame>,
+    ) -> Result<Option<I420Frame>, VideoError> {
         for _ in 0..16 {
-            match process_output(&self.transform).map_err(|e| codec_error("decode output", e))? {
+            match process_output(&self.transform, &mut self.out)
+                .map_err(|e| codec_error("decode output", e))?
+            {
                 Pulled::Sample(sample) => last = Some(self.to_i420(&sample)?),
                 Pulled::NeedMoreInput => break,
                 Pulled::StreamChange => self.select_output_type()?,
@@ -641,15 +701,21 @@ impl MfDecoder {
         self.clock += 333_333;
         let sample = make_sample(annexb, (self.clock / 10) as u64, 33_333)
             .map_err(|e| codec_error("input sample", e))?;
-        process_input(&self.transform, &sample).map_err(|e| codec_error("decode", e))?;
-        let mut last = self.collect_pictures()?;
+        let held = process_input(&self.transform, &mut self.out, &sample)
+            .map_err(|e| codec_error("decode", e))?;
+        // Pictures the transform made us read to take this input: the newest wins.
+        let mut last = None;
+        for bytes in &held {
+            last = Some(self.bytes_to_i420(bytes)?);
+        }
+        let mut last = self.collect_pictures(last)?;
         if last.is_none() {
             // The decoder kept the picture back (reordering delay): drain it
             // so one frame in is one picture out, as the stream has no B-frames.
             // SAFETY: a framework message to a live transform.
             unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
                 .map_err(|e| codec_error("drain", e))?;
-            last = self.collect_pictures()?;
+            last = self.collect_pictures(None)?;
         }
         Ok(last)
     }
@@ -738,6 +804,64 @@ mod tests {
                     .unwrap_or_else(|| panic!("frame {index} was dropped"))
             })
             .collect()
+    }
+
+    #[test]
+    fn low_latency_needs_no_drain_and_keeps_one_output_per_input() {
+        if codecs().is_none() {
+            return;
+        }
+        let mut encoder = MfEncoder::new(settings(320, 180)).expect("encoder");
+        for index in 0..10 {
+            let frame = test_pattern(320, 180, index);
+            encoder
+                .encode(&frame, frame.timestamp_us, index == 0)
+                .expect("encode")
+                .unwrap_or_else(|| panic!("frame {index} was dropped"));
+        }
+        eprintln!("encoder fallback drains: {}", encoder.drains);
+        assert_eq!(encoder.drains, 0, "low latency should need no drain");
+    }
+
+    #[test]
+    fn input_the_transform_refuses_keeps_the_output_it_held() {
+        if codecs().is_none() {
+            return;
+        }
+        let mut encoder = MfEncoder::new(settings(320, 180)).expect("encoder");
+        let mut kept = Vec::new();
+        let inputs = 6u64;
+        for index in 0..inputs {
+            let frame = test_pattern(320, 180, index);
+            let sample = make_sample(&frame.data, frame.timestamp_us, 66_666).expect("sample");
+            // Output is never pulled between inputs, so the transform refuses
+            // the next one while it holds the last.
+            kept.extend(
+                process_input(&encoder.transform, &mut encoder.out, &sample).expect("input"),
+            );
+        }
+        let rest = encoder.collect_output(Vec::new()).expect("rest");
+        eprintln!("held while feeding: {} of {inputs}", kept.len());
+        let mut all: Vec<u8> = kept.concat();
+        all.extend(rest);
+        assert!(h264::is_keyframe(&all), "the first picture must survive");
+        let pictures = h264::nal_units(&all)
+            .filter(|nal| matches!(h264::nal_type(nal), 1 | 5))
+            .count();
+        assert_eq!(pictures as u64, inputs, "no picture may be lost");
+    }
+
+    #[test]
+    fn the_output_sample_is_reused_until_it_must_grow() {
+        if codecs().is_none() {
+            return;
+        }
+        let _com = ComGuard::new();
+        let mut pool = OutputPool::default();
+        let first = pool.sample(1000).expect("sample").as_raw();
+        assert_eq!(pool.sample(500).expect("sample").as_raw(), first);
+        assert_eq!(pool.sample(1000).expect("sample").as_raw(), first);
+        assert_ne!(pool.sample(4000).expect("sample").as_raw(), first);
     }
 
     #[test]
