@@ -125,6 +125,7 @@ search-remote-error = The server search failed, showing results stored on device
 search-remote-error-server = The server search failed.
 search-more-error = Couldn't load more results. Showing the ones already loaded; use "Show more results" to try again.
 search-more = Show more results
+search-more-loading = Loading more results…
 search-clear = Clear search
 search-copy-link = Copy link
 search-filter-in = Filter by conversation
