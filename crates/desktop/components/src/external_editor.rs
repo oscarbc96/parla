@@ -138,13 +138,18 @@ const GUI_EDITORS: &[(&str, &[&str], &str)] = &[
     ("gvim", &["-f", "--nofork"], "-f"),
     ("mvim", &["-f", "--nofork"], "-f"),
     ("kate", &["-b", "--block"], "-b"),
-    ("gedit", &["--wait"], "--wait"),
+    ("gedit", &["--wait", "-w"], "--wait"),
+    ("code-oss", &["--wait", "-w"], "--wait"),
+    ("vscodium", &["--wait", "-w"], "--wait"),
+    ("zeditor", &["--wait", "-w"], "--wait"),
+    ("nvim-qt", &["--nofork"], "--nofork"),
+    ("neovide", &["--no-fork"], "--no-fork"),
 ];
 
-/// The argv for a GUI editor named in the environment, with its wait flag;
-/// `None` for anything else (a terminal editor cannot run without one).
-fn gui_editor(command: &str) -> Option<Vec<String>> {
-    let mut argv = split_command(command).ok()?;
+/// Adds the wait flag to `argv` when its program is a known GUI editor
+/// without one; an unknown program is left as written. `None` when the
+/// program is not a known GUI editor.
+fn with_wait_flag(mut argv: Vec<String>) -> Option<Vec<String>> {
     let program = Path::new(argv.first()?).file_stem()?.to_string_lossy();
     let program = program.to_ascii_lowercase();
     let (_, waits, add) = GUI_EDITORS.iter().find(|(name, _, _)| *name == program)?;
@@ -154,12 +159,19 @@ fn gui_editor(command: &str) -> Option<Vec<String>> {
     Some(argv)
 }
 
-/// Picks the editor: the `setting` as written when it is set, else a GUI
+/// The argv for a GUI editor named in the environment, with its wait flag;
+/// `None` for anything else (a terminal editor cannot run without one).
+fn gui_editor(command: &str) -> Option<Vec<String>> {
+    with_wait_flag(split_command(command).ok()?)
+}
+
+/// Picks the editor: the `setting` when it is set (a known GUI editor gets
+/// its wait flag if missing, anything else runs as written), else a GUI
 /// editor from `$VISUAL` then `$EDITOR` (read through `var`), else the
 /// default app.
 pub fn resolve(setting: &str, var: &dyn Fn(&str) -> Option<String>) -> Launch {
     if let Ok(argv) = split_command(setting) {
-        return Launch::Wait(argv);
+        return Launch::Wait(with_wait_flag(argv.clone()).unwrap_or(argv));
     }
     ["VISUAL", "EDITOR"]
         .iter()

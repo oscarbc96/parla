@@ -81,6 +81,41 @@ fn the_setting_wins_and_runs_as_written() {
 }
 
 #[test]
+fn a_known_gui_editor_in_the_setting_gets_its_wait_flag() {
+    let none = env(None, None);
+    let cases: &[(&str, &[&str])] = &[
+        ("code", &["code", "--wait"]),
+        ("subl -w", &["subl", "-w"]),
+        ("/usr/bin/zeditor", &["/usr/bin/zeditor", "--wait"]),
+        ("my-wrapper", &["my-wrapper"]),
+        ("open -a TextEdit", &["open", "-a", "TextEdit"]),
+        ("vim", &["vim"]),
+        ("gedit -w", &["gedit", "-w"]),
+        ("gedit", &["gedit", "--wait"]),
+        ("nvim-qt", &["nvim-qt", "--nofork"]),
+        ("neovide", &["neovide", "--no-fork"]),
+        ("code-oss", &["code-oss", "--wait"]),
+        ("vscodium", &["vscodium", "--wait"]),
+        ("code --reuse-window", &["code", "--wait", "--reuse-window"]),
+    ];
+    for (setting, want) in cases {
+        assert_eq!(
+            resolve(setting, &none),
+            Launch::Wait(argv(want)),
+            "{setting}"
+        );
+    }
+}
+
+#[test]
+fn gedit_w_from_the_environment_is_not_doubled() {
+    assert_eq!(
+        resolve("", &env(Some("gedit -w"), None)),
+        Launch::Wait(argv(&["gedit", "-w"]))
+    );
+}
+
+#[test]
 fn a_gui_editor_from_the_environment_gets_its_wait_flag() {
     assert_eq!(
         resolve("", &env(Some("code"), None)),

@@ -475,8 +475,10 @@ de paràmetres; configura-la a `settings.json`:
 { "composer": { "external_editor": "zed --wait" } }
 ```
 
-Fes servir l'opció del teu editor que espera fins que es tanca el fitxer, com
-`code --wait`, `zed --wait` o `subl -w`. Parla divideix l'ordre en paraules ell
+Per a un editor gràfic que Parla coneix (com `code`, `zed`, `subl` o
+`gedit`), afegeix l'opció que espera fins que es tanca el fitxer si l'ordre no
+la té, i amb `"code"` n'hi ha prou. Per a qualsevol altre editor, afegeix-hi
+tu aquesta opció, com `--wait` o `-w`. Parla divideix l'ordre en paraules ell
 mateix, amb cometes per agrupar-les (`"/Applications/My Editor.app/bin/ed"`), i
 l'executa directament, mai a través d'un shell. Buida (el valor predeterminat),
 Parla fa servir `$VISUAL` o `$EDITOR` quan anomena un editor gràfic que coneix,
