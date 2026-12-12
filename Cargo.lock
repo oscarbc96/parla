@@ -1159,6 +1159,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "url",
+ "windows 0.62.2",
  "wry",
  "zeroize",
 ]
@@ -8161,6 +8162,7 @@ dependencies = [
  "uuid",
  "wasm-encoder",
  "wasmparser",
+ "windows 0.62.2",
  "wiremock",
  "write_confirm",
  "zeroize",

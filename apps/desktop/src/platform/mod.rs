@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
 
 /// Whether this process runs from an app bundle that has an identifier. On
 /// macOS the system notification centre needs one (`cargo run` has none, so
@@ -90,11 +92,14 @@ pub fn set_dock_visible(visible: bool) {
 }
 
 /// Makes `window` ignore the mouse and stay out of screen captures (macOS
-/// only; a no-op elsewhere and in tests): the border around a shared region.
+/// and Windows; a no-op elsewhere and in tests): the border around a shared
+/// region.
 pub fn set_window_click_through(window: &gpui::Window) {
     #[cfg(target_os = "macos")]
     macos::set_window_click_through(window);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    self::windows::set_window_click_through(window);
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = window;
 }
 

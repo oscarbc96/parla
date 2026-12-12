@@ -80,6 +80,37 @@ impl RegionRect {
     }
 }
 
+/// A region as pixels of its display: where to cut and how big to deliver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionCrop {
+    /// `(x, y, width, height)` in the display's pixels (even size).
+    pub crop: (u32, u32, u32, u32),
+    /// The delivered frame size: the crop fitted into the request's box.
+    pub output: (u32, u32),
+}
+
+/// Turns a region request into the pixel crop of a display that is
+/// `display_px` pixels at `scale` pixels per point, and the output size
+/// within `max` (aspect kept, never scaled up). `None` when the display is
+/// too small to hold a region ([`MIN_REGION_POINTS`]).
+pub fn region_crop(
+    display_px: (u32, u32),
+    scale: f64,
+    rect: RegionRect,
+    max: (u32, u32),
+) -> Option<RegionCrop> {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let points = |px: u32| (f64::from(px) / scale).round() as u32;
+    let rect = rect.clamp_to(points(display_px.0), points(display_px.1))?;
+    let crop = rect.to_pixels(scale, display_px);
+    let output = super::convert::fit_within(crop.2, crop.3, max.0, max.1);
+    Some(RegionCrop { crop, output })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

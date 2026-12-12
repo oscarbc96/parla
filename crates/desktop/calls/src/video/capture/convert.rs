@@ -216,3 +216,96 @@ pub fn bgra_to_i420(
     }
     Ok(())
 }
+
+/// Crops `crop` (`x, y, width, height`, in pixels) out of 32-bit BGRA and
+/// writes it as packed I420 of the even `out_w` x `out_h`: the content is
+/// fitted inside that box with its aspect kept (never scaled up), reduced by
+/// area averaging (each output pixel is the rounded mean of the source box it
+/// covers), centred, and the rest is black (Y 16, U and V 128).
+///
+/// With a crop the size of the output this is [`bgra_to_i420`] on the crop.
+/// Allocation-free: everything is written into `out`.
+pub fn crop_scale_bgra_to_i420(
+    src: &[u8],
+    stride: usize,
+    crop: (u32, u32, u32, u32),
+    out_w: u32,
+    out_h: u32,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (w, h) = check_output(out_w, out_h, out.len())?;
+    let (cx, cy, cw, ch) = (
+        crop.0 as usize,
+        crop.1 as usize,
+        crop.2 as usize,
+        crop.3 as usize,
+    );
+    if cw == 0 || ch == 0 {
+        return Err(VideoError::Frame("empty crop".into()));
+    }
+    if stride < (cx + cw) * 4 || src.len() < (cy + ch - 1) * stride + (cx + cw) * 4 {
+        return Err(VideoError::Frame(format!(
+            "crop {cw}x{ch} at {cx},{cy} is outside a BGRA of {} bytes with stride {stride}",
+            src.len()
+        )));
+    }
+    let crop_src = &src[cy * stride + cx * 4..];
+    if cw == w && ch == h {
+        return bgra_to_i420(crop_src, stride, out_w, out_h, out);
+    }
+    let (dw, dh) = fit_within(crop.2, crop.3, out_w, out_h);
+    let (dw, dh) = (dw as usize, dh as usize);
+    // Even offsets keep the content's 2x2 chroma blocks on the output's.
+    let (ox, oy) = (((w - dw) / 2) & !1, ((h - dh) / 2) & !1);
+    let (luma, chroma) = out.split_at_mut(w * h);
+    let (u_out, v_out) = chroma.split_at_mut(w * h / 4);
+    luma.fill(16);
+    u_out.fill(128);
+    v_out.fill(128);
+
+    // The source box of output pixel (x, y): [x*cw/dw, (x+1)*cw/dw), at least one.
+    let span = |i: usize, n: usize, total: usize| {
+        let lo = i * total / n;
+        (lo, ((i + 1) * total / n).max(lo + 1))
+    };
+    let mean = |dx: usize, dy: usize| -> (i32, i32, i32) {
+        let (x0, x1) = span(dx, dw, cw);
+        let (y0, y1) = span(dy, dh, ch);
+        let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
+        for sy in y0..y1 {
+            let row = &crop_src[sy * stride + x0 * 4..sy * stride + x1 * 4];
+            for px in row.as_chunks::<4>().0 {
+                b += u32::from(px[0]);
+                g += u32::from(px[1]);
+                r += u32::from(px[2]);
+            }
+        }
+        let n = ((x1 - x0) * (y1 - y0)) as u32;
+        (
+            ((r + n / 2) / n) as i32,
+            ((g + n / 2) / n) as i32,
+            ((b + n / 2) / n) as i32,
+        )
+    };
+    let cw_out = w / 2;
+    for by in (0..dh).step_by(2) {
+        for bx in (0..dw).step_by(2) {
+            let (mut r_sum, mut g_sum, mut b_sum) = (0i32, 0i32, 0i32);
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let (r, g, b) = mean(bx + dx, by + dy);
+                    luma[(oy + by + dy) * w + ox + bx + dx] =
+                        (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16) as u8;
+                    r_sum += r;
+                    g_sum += g;
+                    b_sum += b;
+                }
+            }
+            let (r, g, b) = ((r_sum + 2) >> 2, (g_sum + 2) >> 2, (b_sum + 2) >> 2);
+            let c = ((oy + by) / 2) * cw_out + (ox + bx) / 2;
+            u_out[c] = (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128) as u8;
+            v_out[c] = (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128) as u8;
+        }
+    }
+    Ok(())
+}
