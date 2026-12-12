@@ -117,6 +117,10 @@ pub(crate) fn counts_loaded(
     fx: &mut Vec<Effect>,
 ) {
     for k in all {
+        // The provider's thread count is the truth from here on.
+        state
+            .thread_reads
+            .retain(|r, _| r.conversation != k.conversation);
         let marked_here = state.read_marks.contains_key(&k.conversation);
         if let Some(c) = state.conversations.get_mut(&k.conversation) {
             // A snapshot older than a live post must not move `latest` back.
@@ -545,6 +549,7 @@ pub(crate) fn thread_read(
         return;
     }
     conv.thread_mentions = conv.thread_mentions.saturating_sub(n);
+    state.thread_reads.insert(root.clone(), ts.clone());
     fx.push(Effect::Changed(Changed::Conversations));
     fx.push(Effect::Persist(PersistOp::Conversations(vec![
         conv.clone(),
@@ -559,6 +564,7 @@ pub(crate) fn thread_mention_counts(
     by: std::collections::HashMap<ConversationId, u32>,
     fx: &mut Vec<Effect>,
 ) {
+    state.thread_reads.clear();
     let mut changed = Vec::new();
     for c in state.conversations.values_mut() {
         let n = by.get(&c.id).copied().unwrap_or(0);
