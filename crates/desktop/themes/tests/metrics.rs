@@ -464,6 +464,44 @@ fn font_weight_matches_tokens() {
 }
 
 #[test]
+fn easings_match_tokens() {
+    let root = tokens();
+    let table: &[(&str, [f32; 4])] = &[("standard", EASING_STANDARD), ("exit", EASING_EXIT)];
+    let path = ["motion", "easing"];
+    let have: BTreeSet<String> = table.iter().map(|(k, _)| k.to_string()).collect();
+    assert_eq!(group_keys(&root, &path), have);
+    for (key, points) in table {
+        let v = raw(&root, &path, key);
+        let got: Vec<f32> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_f64().unwrap() as f32)
+            .collect();
+        assert_eq!(&got[..], &points[..], "motion.easing.{key}");
+    }
+}
+
+#[test]
+fn cubic_bezier_runs_from_zero_to_one_along_its_curve() {
+    for e in [EASING_STANDARD, EASING_EXIT] {
+        assert!(cubic_bezier(e, 0.0).abs() < 1e-4);
+        assert!((cubic_bezier(e, 1.0) - 1.0).abs() < 1e-4);
+        let mut last = 0.0;
+        for i in 0..=20 {
+            let y = cubic_bezier(e, i as f32 / 20.0);
+            assert!(y >= last - 1e-4, "monotonic");
+            last = y;
+        }
+    }
+    // Standard starts fast, exit starts slow.
+    assert!(cubic_bezier(EASING_STANDARD, 0.25) > 0.25);
+    assert!(cubic_bezier(EASING_EXIT, 0.25) < 0.25);
+    // The linear curve is the identity.
+    assert!((cubic_bezier([0.0, 0.0, 1.0, 1.0], 0.3) - 0.3).abs() < 1e-3);
+}
+
+#[test]
 fn durations_match_tokens() {
     let root = tokens();
     let table: &[(&str, Duration)] = &[
@@ -473,6 +511,7 @@ fn durations_match_tokens() {
         ("feedback", DURATION_FEEDBACK),
         ("spinner-delay", DURATION_SPINNER_DELAY),
         ("spinner-turn", DURATION_SPINNER_TURN),
+        ("typing-pulse", DURATION_TYPING_PULSE),
     ];
     let path = ["motion", "duration"];
     let have: BTreeSet<String> = table.iter().map(|(k, _)| k.to_string()).collect();
