@@ -131,13 +131,26 @@ impl WebSession {
         if jobs.is_empty() {
             return;
         }
+        for job in jobs {
+            self.catch_up_queue.push(job, ());
+        }
+        if !self.catch_up_queue.start() {
+            return;
+        }
         let p = self.provider.clone();
         cx.spawn(async move |this, cx| {
-            for job in jobs {
+            loop {
                 // Signed out meanwhile: nothing more is fetched.
-                if this.read_with(cx, |s, _| s.closed).unwrap_or(true) {
+                let Ok(Some((job, ()))) = this.update(cx, |s, _| {
+                    if s.closed {
+                        s.catch_up_queue.clear();
+                        None
+                    } else {
+                        s.catch_up_queue.pop()
+                    }
+                }) else {
                     break;
-                }
+                };
                 let out = domain::sync::run(&*p, job.clone()).await;
                 let alive = this.update(cx, |s, cx| {
                     if !s.closed {

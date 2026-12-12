@@ -264,12 +264,34 @@ struct Rig {
 
 /// A session with C1 open and its first message stored, after the first sync.
 fn rig(cx: &mut TestAppContext) -> Rig {
+    rig_with(cx, &[])
+}
+
+/// `rig`, with more conversations (members, one message each, none open: the
+/// reconnect refetches only the open C1's newest page, which would move the
+/// start the next sync reads).
+fn rig_with(cx: &mut TestAppContext, more: &[&str]) -> Rig {
     cx.executor().allow_parking();
     let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
     provider.add_conversation(conv("C1", "general"));
+    for c in more {
+        provider.add_conversation(conv(c, c));
+        provider.add_message(msg(c, &t(1), "hi"));
+    }
     provider.add_member(member("u1", "Me"));
     provider.add_message(msg("C1", &t(1), "hi"));
     let store = GateStore::new();
+    for c in more {
+        // What the last run stored of it: where its catch-up starts.
+        block(store.apply(
+            &ws(),
+            PersistOp::Messages {
+                conversation: cid(c),
+                messages: vec![msg(c, &t(1), "hi")],
+            },
+        ))
+        .unwrap();
+    }
     let (p, st): (Arc<dyn ChatProvider>, Arc<dyn Store>) = (provider.clone(), store.clone());
     let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
     settle_until(cx, |cx| {
@@ -527,4 +549,100 @@ async fn a_start_whose_latest_is_unknown_survives(cx: &mut TestAppContext) {
     r.provider.set_counts(counts(61));
     reconnect(&r);
     settle_until(cx, |_| nothing_lost(&r, 61));
+}
+
+fn history_calls(r: &Rig) -> Vec<(ConversationId, MessageTs)> {
+    r.provider
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            domain::test_support::Call::HistoryBetween {
+                conversation,
+                after,
+                ..
+            } => Some((conversation, after)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `n` messages (2..=`last`) missed in each of `cs`, whose counts say so.
+fn miss_in(r: &Rig, cs: &[&str], last: u32) {
+    for c in cs {
+        for n in 2..=last {
+            r.provider.add_message(msg(c, &t(n), "missed"));
+        }
+    }
+    let all = cs
+        .iter()
+        .map(|c| ConversationCounts {
+            conversation: cid(c),
+            latest: Some(ts(&t(last))),
+            last_read: None,
+            unread: false,
+            mentions: 0,
+            thread_mentions: 0,
+        })
+        .collect();
+    r.provider.set_counts(all);
+}
+
+fn queued(cx: &mut TestAppContext, r: &Rig) -> usize {
+    r.session.read_with(cx, |s, _| s.catch_up_queued())
+}
+
+fn caught_up(r: &Rig, c: &str, last: u32) -> bool {
+    (2..=last).all(|n| {
+        block(r.store.message(&ws(), &cid(c), &ts(&t(n))))
+            .unwrap()
+            .is_some()
+    })
+}
+
+/// A flapping link: the second reconnect's job for the same conversation
+/// waits for the first catch-up, never two fetches in flight.
+#[gpui::test]
+async fn two_reconnects_never_fetch_at_once(cx: &mut TestAppContext) {
+    let r = rig_with(cx, &["C2"]);
+    miss_in(&r, &["C2"], 61);
+    r.provider.hold(Op::HistoryBetween);
+    reconnect(&r);
+    settle_until(cx, |_| history_calls(&r).len() == 1);
+    // The runner holds C2's job: the second sync's job waits in the queue.
+    reconnect(&r);
+    settle_until(cx, |cx| queued(cx, &r) == 1);
+    assert_eq!(history_calls(&r).len(), 1, "one in flight at a time");
+    r.provider.release();
+    settle_until(cx, |_| caught_up(&r, "C2", 61));
+}
+
+/// A conversation pending from two syncs is fetched once, from the older
+/// start, once the runner is free.
+#[gpui::test]
+async fn a_conversation_pending_from_two_syncs_is_fetched_once(cx: &mut TestAppContext) {
+    let r = rig_with(cx, &["C2", "C3"]);
+    miss_in(&r, &["C2", "C3"], 61);
+    r.provider.hold(Op::HistoryBetween);
+    reconnect(&r);
+    settle_until(cx, |_| history_calls(&r).len() == 1);
+    // The runner holds C2's job and C3 waits from the first sync. The second
+    // sync plans both again in one step: C2 queues anew (the runner took the
+    // first), C3 merges into the pending one.
+    assert_eq!(queued(cx, &r), 1);
+    reconnect(&r);
+    settle_until(cx, |cx| queued(cx, &r) == 2);
+    assert_eq!(history_calls(&r).len(), 1);
+    r.provider.release();
+    // The first job was taken by the runner; each conversation is pending
+    // once however many syncs planned it: 1 + 2 fetches, not 1 + 2 * 2.
+    settle_until(cx, |cx| {
+        caught_up(&r, "C2", 61) && caught_up(&r, "C3", 61) && queued(cx, &r) == 0
+    });
+    settle(cx);
+    let calls = history_calls(&r);
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert!(
+        calls.iter().all(|(_, after)| *after == ts(&t(1))),
+        "{calls:?}"
+    );
 }

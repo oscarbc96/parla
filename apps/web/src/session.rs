@@ -132,6 +132,8 @@ pub struct WebSession {
     /// Where each conversation's catch-up starts: the newest message the
     /// store held when this session began, min-merged (see `catch_up`).
     catch_up_from: HashMap<ConversationId, MessageTs>,
+    /// The planned jobs and their one runner (`closed` clears it).
+    catch_up_queue: ::effects::catch_up::CatchUpQueue,
     /// Reads of what is stored (the starts) not answered yet: the catch-up is
     /// planned once none is, so a start can never be missed.
     starts_pending: usize,
@@ -315,6 +317,7 @@ impl WebSession {
             kept_loaded: false,
             painted: HashSet::new(),
             catch_up_from: HashMap::new(),
+            catch_up_queue: Default::default(),
             starts_pending: 0,
             disconnect_read: false,
             counts_held: None,

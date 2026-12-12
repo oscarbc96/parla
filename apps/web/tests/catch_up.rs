@@ -1092,3 +1092,38 @@ fn a_scroll_while_the_reducer_asks_again_adds_no_second_page(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(texts(&s, cx).len(), 99, "exactly one page was added");
 }
+
+fn history_calls(fake: &FakeProvider) -> usize {
+    fake.calls()
+        .iter()
+        .filter(|c| matches!(c, Call::HistoryBetween { .. }))
+        .count()
+}
+
+/// A flapping link: a second reconnect while the first catch-up is still in
+/// flight queues behind it instead of starting a second runner.
+#[gpui::test]
+fn overlapping_reconnects_run_one_catch_up_at_a_time(cx: &mut TestAppContext) {
+    let store = Arc::new(MemoryStore::default());
+    keep(&*store, run(1, 3));
+    let fake = server(run(1, 3));
+    let _s = start(cx, &fake, &store);
+    connect(cx, &fake);
+    // Not open: an open conversation's refetched page would move the start.
+    fake.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    fake.add_messages(&cid("c1"), run(4, 20));
+    fake.set_counts(counts_at("23.000001"));
+    fake.hold(Op::HistoryBetween);
+    fake.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    fake.push_event(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    fake.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert_eq!(history_calls(&fake), 1, "one in flight: {:?}", fake.calls());
+    fake.release();
+    cx.run_until_parked();
+    assert_eq!(stored(&*store).len(), 23);
+    assert!(gaps(&*store).is_empty());
+}

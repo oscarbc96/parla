@@ -215,6 +215,31 @@ const PRESENCE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(
 /// How long the first bootstrap may take before the window says so.
 const BOOTSTRAP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
+/// What a queued catch-up job remembers: the store generation of the sync
+/// that planned it (a stale one still fills the open window but leaves the
+/// progress alone) and how many planned jobs it stands for (jobs of one
+/// generation merged into it).
+#[derive(Debug)]
+struct QueuedJob {
+    generation: u64,
+    credits: usize,
+}
+
+impl ::effects::catch_up::Tag for QueuedJob {
+    fn merge(self, newer: Self) -> Self {
+        if self.generation == newer.generation {
+            Self {
+                generation: newer.generation,
+                credits: self.credits + newer.credits,
+            }
+        } else if self.generation < newer.generation {
+            newer
+        } else {
+            self
+        }
+    }
+}
+
 pub struct WorkspaceSession {
     pub(crate) provider: Arc<dyn ChatProvider>,
     store: Arc<dyn Store>,
@@ -238,6 +263,11 @@ pub struct WorkspaceSession {
     /// leaves the old start for the next reconnect. Bounded by the
     /// conversations with stored messages; reset with the store.
     catch_up_from: HashMap<ConversationId, MessageTs>,
+    /// The jobs still to run and whether their one runner is active (see
+    /// `::effects::catch_up::CatchUpQueue`). Survives a store swap: a job
+    /// already planned still fills the open conversation, its tag tells it is
+    /// stale for the progress.
+    catch_up_queue: ::effects::catch_up::CatchUpQueue<QueuedJob>,
     /// Moves with every adopted store: an answer that began under an older
     /// one (a sync in flight when the cache was cleared) is dropped.
     store_gen: u64,
@@ -571,6 +601,7 @@ impl WorkspaceSession {
             persist_tx: None,
             sections_sync: Default::default(),
             catch_up_from: HashMap::new(),
+            catch_up_queue: Default::default(),
             store_gen: 0,
             disconnect_read: false,
             writes_tx: None,
@@ -995,6 +1026,12 @@ impl WorkspaceSession {
         self.catch_up_from.get(c).cloned()
     }
 
+    /// How many catch-up jobs wait for the runner (tests).
+    #[doc(hidden)]
+    pub fn catch_up_queued(&self) -> usize {
+        self.catch_up_queue.len()
+    }
+
     /// Second half of [`sync`](Self::sync): the counts, and a catch-up from
     /// `local`, this sync's own starts. When the store was replaced since
     /// `generation` (the cache cleared or retried) the sync still plans from
@@ -1048,40 +1085,63 @@ impl WorkspaceSession {
                 s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
             }
             s.apply(Input::CountsLoaded(counts), cx);
-            let p = s.provider.clone();
-            let handle = crate::runtime::handle(cx);
-            cx.spawn(async move |this, cx| {
-                for job in jobs {
-                    let p = p.clone();
-                    let started = job.clone();
-                    let fut = async move { sync::run(&*p, job).await };
-                    let out = match &handle {
-                        Some(h) => h.spawn(fut).await.ok(),
-                        None => Some(fut.await),
-                    };
-                    // Every job counts towards the first sync, a failed one too.
-                    // A dropped session stops the remaining jobs.
-                    let alive = this.update(cx, |s, cx| {
-                        s.apply(::effects::catch_up::settled(&started, out), cx);
-                        // The progress is the current generation's.
-                        if s.store_gen == generation {
-                            s.note_sync(
-                                |p| {
-                                    if let Some((done, _)) = &mut p.catch_up {
-                                        *done += 1;
-                                    }
-                                },
-                                cx,
-                            );
-                        }
-                    });
-                    if alive.is_err() {
-                        break;
-                    }
-                }
-            })
-            .detach();
+            for job in jobs {
+                s.catch_up_queue.push(
+                    job,
+                    QueuedJob {
+                        generation,
+                        credits: 1,
+                    },
+                );
+            }
+            s.start_catch_up_runner(cx);
         });
+    }
+
+    /// Spawns the one runner of the catch-up queue when none runs: it takes
+    /// jobs until the queue is empty. Every finished job (a failed one too)
+    /// is applied and, for the current generation, counted towards the first
+    /// sync. A dropped session stops it.
+    fn start_catch_up_runner(&mut self, cx: &mut Context<Self>) {
+        if !self.catch_up_queue.start() {
+            return;
+        }
+        let p = self.provider.clone();
+        let handle = crate::runtime::handle(cx);
+        cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(next) = this.update(cx, |s, _| s.catch_up_queue.pop()) else {
+                    break;
+                };
+                let Some((job, tag)) = next else { break };
+                let p = p.clone();
+                let started = job.clone();
+                let fut = async move { sync::run(&*p, job).await };
+                let out = match &handle {
+                    Some(h) => h.spawn(fut).await.ok(),
+                    None => Some(fut.await),
+                };
+                let alive = this.update(cx, |s, cx| {
+                    s.apply(::effects::catch_up::settled(&started, out), cx);
+                    // The progress is the current generation's, and never
+                    // beyond its total.
+                    if s.store_gen == tag.generation {
+                        s.note_sync(
+                            |p| {
+                                if let Some((done, total)) = &mut p.catch_up {
+                                    *done = (*done + tag.credits).min(*total);
+                                }
+                            },
+                            cx,
+                        );
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     /// The provider's display name, for banners.
