@@ -1139,6 +1139,9 @@ async fn a_replay_after_a_stand_in_outbox_load_gets_the_delivered_message(cx: &m
             w.session(&key("w1")).is_some_and(|n| n.entity_id() != old)
         })
     });
+    // The test's own handle would keep the replaced session (and its queued
+    // row) alive to send it again; the app drops it.
+    drop(s);
     let s2 = session(&m, cx);
     settle_until(cx, |cx| {
         s2.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
