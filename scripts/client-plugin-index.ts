@@ -12,7 +12,8 @@
  *    signature verified) and reconciles any published plugin release newer
  *    than what the index holds for that plugin, so a cancelled or lost
  *    update heals on the next run;
- * 3. keeps the newest entry per plugin and api line, never lowering one;
+ * 3. keeps release history per plugin (newest KEEP_STABLE plus the newest of
+ *    each api line) and betas in `prereleases` (newest KEEP_BETA);
  * 4. signs sequence + 1 with PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY (or the
  *    file PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY_FILE) and uploads it;
  * 5. re-fetches and checks the sequence and its entries; another writer in
@@ -27,6 +28,8 @@ import { join } from "node:path";
 export const INDEX_TAG = "client-plugins-index";
 export const SCHEMA = 1;
 export const ATTEMPTS = 5;
+export const KEEP_STABLE = 10;
+export const KEEP_BETA = 10;
 const INDEX_FILE = "index.json";
 const SIG_FILE = "index.json.minisig";
 const RELEASE_BODY =
@@ -54,6 +57,8 @@ export interface Index {
   sequence: number;
   generated_at: string;
   plugins: Record<string, Entry[]>;
+  /** Beta entries (`X.Y.Z-<pre>`), newest first; old apps ignore the key. */
+  prereleases: Record<string, Entry[]>;
   blocked: unknown[];
 }
 
@@ -81,7 +86,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const TAG = /^client-plugin-([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 export function emptyIndex(): Index {
-  return { schema: SCHEMA, sequence: 0, generated_at: "", plugins: {}, blocked: [] };
+  return { schema: SCHEMA, sequence: 0, generated_at: "", plugins: {}, prereleases: {}, blocked: [] };
 }
 
 export function trustedComment(sequence: number): string {
@@ -120,40 +125,60 @@ const ENTRY_KEYS = ["version", "tag", "file", "sha256", "size", "api", "min_app"
 const sameEntry = (a: Entry, b: Entry) => ENTRY_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null));
 
 /**
- * Adds `p` as its plugin's entry for its api line unless that line already
- * holds a newer version (never a downgrade) or the very same entry. Returns
- * a new index; the input is not changed.
+ * Newest first, cut to the keep rules: stable keeps the newest KEEP_STABLE
+ * entries across api lines plus the newest of every api line (so an old app
+ * keeps an entry it can run); prereleases keep the newest KEEP_BETA.
+ */
+export function trim(entries: Entry[], prerelease: boolean): Entry[] {
+  const sorted = [...entries].sort((a, b) => order(b.version, a.version));
+  if (prerelease) return sorted.slice(0, KEEP_BETA);
+  const lines = new Set<string>();
+  return sorted.filter((e, i) => {
+    const newestOfLine = !lines.has(e.api);
+    lines.add(e.api);
+    return i < KEEP_STABLE || newestOfLine;
+  });
+}
+
+/**
+ * Adds `p` to its plugin's stable list or, for a prerelease, to its
+ * prereleases list (replacing the same version), then trims. Unchanged when
+ * the very same entry is already there or the trim drops the new entry.
+ * Returns a new index; the input is not changed.
  */
 export function mergePackage(index: Index, p: Package): { index: Index; changed: boolean } {
-  const entries = index.plugins[p.id] ?? [];
-  const current = entries.find((e) => e.api === p.api);
-  if (current) {
-    const cmp = order(current.version, p.version);
-    if (cmp > 0) return { index, changed: false };
-    if (cmp === 0 && sameEntry(current, toEntry(p))) return { index, changed: false };
-  }
-  const next = [...entries.filter((e) => e.api !== p.api), toEntry(p)].sort((a, b) => order(b.version, a.version));
-  return { index: { ...index, plugins: { ...index.plugins, [p.id]: next } }, changed: true };
+  const key = isPrerelease(p.version) ? "prereleases" : "plugins";
+  const entries = index[key][p.id] ?? [];
+  const same = entries.find((e) => e.version === p.version);
+  if (same && sameEntry(same, toEntry(p))) return { index, changed: false };
+  const next = trim([...entries.filter((e) => e.version !== p.version), toEntry(p)], key === "prereleases");
+  if (!next.some((e) => e.version === p.version)) return { index, changed: false };
+  return { index: { ...index, [key]: { ...index[key], [p.id]: next } }, changed: true };
 }
 
 export function hasEntry(index: Index, p: Package): boolean {
   const want = toEntry(p);
-  return (index.plugins[p.id] ?? []).some((e) => sameEntry(e, want));
+  const map = isPrerelease(p.version) ? index.prereleases : index.plugins;
+  return (map[p.id] ?? []).some((e) => sameEntry(e, want));
 }
 
 /**
- * Published (non-draft) plugin releases newer than every entry the index
- * holds for that plugin, except `skip` (the release being indexed).
+ * Published (non-draft) plugin releases the index lacks and that trim would
+ * keep (the version ranks within the keep count of the map plus it), except
+ * `skip` (the release being indexed). An unloaded tag has no api line yet, so
+ * only the count rule is applied; the merge decides the rest.
  */
 export function reconcileTags(index: Index, releases: Release[], skip: string): string[] {
   const out: string[] = [];
   for (const r of releases) {
     if (r.isDraft || r.tagName === skip) continue;
     const t = parseTag(r.tagName);
-    if (!t || isPrerelease(t.version)) continue;
-    const entries = index.plugins[t.id] ?? [];
+    if (!t) continue;
+    const pre = isPrerelease(t.version);
+    const entries = (pre ? index.prereleases : index.plugins)[t.id] ?? [];
     if (entries.some((e) => e.tag === r.tagName)) continue;
-    if (entries.every((e) => order(t.version, e.version) > 0)) out.push(r.tagName);
+    const newer = entries.filter((e) => order(e.version, t.version) > 0).length;
+    if (newer < (pre ? KEEP_BETA : KEEP_STABLE)) out.push(r.tagName);
   }
   return out;
 }
@@ -166,19 +191,29 @@ export function parseIndex(text: string): Index {
   if (typeof v.plugins !== "object" || v.plugins === null || Array.isArray(v.plugins)) {
     throw new Error("index.json has no plugins map");
   }
-  for (const [id, entries] of Object.entries(v.plugins)) {
-    if (!Array.isArray(entries)) throw new Error(`index.json: plugins.${id} is not a list`);
-    for (const e of entries as Entry[]) {
-      if (typeof e?.version !== "string" || !SEMVER.test(e.version) || typeof e.api !== "string") {
-        throw new Error(`index.json: plugins.${id} has a malformed entry`);
+  const checkMap = (name: string, map: unknown, prerelease: boolean) => {
+    if (typeof map !== "object" || map === null || Array.isArray(map)) throw new Error(`index.json has no ${name} map`);
+    for (const [id, entries] of Object.entries(map)) {
+      if (!Array.isArray(entries)) throw new Error(`index.json: ${name}.${id} is not a list`);
+      for (const e of entries as Entry[]) {
+        if (typeof e?.version !== "string" || !SEMVER.test(e.version) || typeof e.api !== "string") {
+          throw new Error(`index.json: ${name}.${id} has a malformed entry`);
+        }
+        if (isPrerelease(e.version) !== prerelease) {
+          throw new Error(`index.json: ${name}.${id} has ${e.version}, a ${prerelease ? "stable" : "pre-release"} version`);
+        }
       }
     }
-  }
+  };
+  checkMap("plugins", v.plugins, false);
+  const prereleases = v.prereleases ?? {};
+  checkMap("prereleases", prereleases, true);
   return {
     schema: v.schema,
     sequence: v.sequence,
     generated_at: typeof v.generated_at === "string" ? v.generated_at : "",
     plugins: v.plugins,
+    prereleases,
     blocked: Array.isArray(v.blocked) ? v.blocked : [],
   };
 }
