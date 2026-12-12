@@ -191,6 +191,10 @@ pub struct ProfileStage {
     /// The profile failed to load: the panel shows the error and Retry, and
     /// `profile` is not cached.
     pub failed: bool,
+    /// How the cover shows the picture (`None`: the default, Fill).
+    pub picture_view: Option<components::PictureView>,
+    /// The cover's picture view menu is open.
+    pub picture_menu: bool,
 }
 
 /// A cross-workspace view (All unreads, mentions or scheduled) filling the
@@ -1424,6 +1428,8 @@ fn presence_dots() -> Scenario {
         dialog_custom: false,
         dialog_preset: None,
         failed: false,
+        picture_view: None,
+        picture_menu: false,
     });
     s.presence = vec![(uid("u2"), true), (uid("u3"), false)];
     s
@@ -4295,6 +4301,8 @@ fn profile_panel() -> Scenario {
         dialog_custom: false,
         dialog_preset: None,
         failed: false,
+        picture_view: None,
+        picture_menu: false,
     });
     s
 }
@@ -4307,6 +4315,70 @@ fn profile_panel_photo_wide() -> Scenario {
 /// The profile with a picture: it fills the whole cover, from a tall source.
 fn profile_panel_photo_tall() -> Scenario {
     profile_panel_photo("profile_panel_photo_tall", "tall-ana")
+}
+
+/// The wide picture shown whole inside the cover.
+fn profile_panel_photo_wide_fit() -> Scenario {
+    profile_panel_photo_view(
+        "profile_panel_photo_wide_fit",
+        "edge-wide-ana",
+        components::PictureView::Fit,
+        false,
+    )
+}
+
+/// The tall picture shown whole inside the cover.
+fn profile_panel_photo_tall_fit() -> Scenario {
+    profile_panel_photo_view(
+        "profile_panel_photo_tall_fit",
+        "tall-ana",
+        components::PictureView::Fit,
+        false,
+    )
+}
+
+/// The wide picture at its actual size, centred and clipped by the cover.
+fn profile_panel_photo_wide_actual() -> Scenario {
+    profile_panel_photo_view(
+        "profile_panel_photo_wide_actual",
+        "edge-wide-ana",
+        components::PictureView::Actual,
+        false,
+    )
+}
+
+/// The tall picture at its actual size, centred and clipped by the cover.
+fn profile_panel_photo_tall_actual() -> Scenario {
+    profile_panel_photo_view(
+        "profile_panel_photo_tall_actual",
+        "tall-ana",
+        components::PictureView::Actual,
+        false,
+    )
+}
+
+/// The picture view menu open over the cover (Fit chosen, ticked).
+fn profile_panel_photo_menu() -> Scenario {
+    profile_panel_photo_view(
+        "profile_panel_photo_menu",
+        "edge-wide-ana",
+        components::PictureView::Fit,
+        true,
+    )
+}
+
+fn profile_panel_photo_view(
+    name: &'static str,
+    picture: &str,
+    view: components::PictureView,
+    menu: bool,
+) -> Scenario {
+    let mut s = profile_panel_photo(name, picture);
+    if let Some(p) = s.profile.as_mut() {
+        p.picture_view = Some(view);
+        p.picture_menu = menu;
+    }
+    s
 }
 
 fn profile_panel_photo(name: &'static str, picture: &str) -> Scenario {
@@ -4439,6 +4511,8 @@ fn status_dialog(name: &'static str, custom: bool) -> Scenario {
         dialog_custom: custom,
         dialog_preset: None,
         failed: false,
+        picture_view: None,
+        picture_menu: false,
     });
     s
 }
@@ -5922,6 +5996,11 @@ pub fn all() -> Vec<Scenario> {
         profile_panel(),
         profile_panel_photo_wide(),
         profile_panel_photo_tall(),
+        profile_panel_photo_wide_fit(),
+        profile_panel_photo_tall_fit(),
+        profile_panel_photo_wide_actual(),
+        profile_panel_photo_tall_actual(),
+        profile_panel_photo_menu(),
         profile_load_error(),
         people_directory("people_directory", ""),
         people_directory("people_directory_empty_search", "zebra"),

@@ -107,6 +107,11 @@ profile-live-call-start = Llamada
 profile-edit-status = Editar estado
 profile-set-away = Ponerte como ausente
 profile-set-active = Ponerte como activo
+profile-picture-view = Vista de la imagen
+profile-picture-fill = Rellenar
+profile-picture-fit = Ajustar
+profile-picture-actual = Tamaño real
+profile-picture-open = Abrir en una ventana
 
 ## Status dialog
 status-title = Establecer tu estado

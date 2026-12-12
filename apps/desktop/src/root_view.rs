@@ -3715,6 +3715,11 @@ impl RootView {
                             this.open_status_dialog(s, window, cx);
                         }
                     }
+                    ProfilePanelEvent::OpenPicture(image) => {
+                        if let Some(s) = this.ready.as_ref().map(|r| r.session.clone()) {
+                            open_profile_picture(&s, image, cx);
+                        }
+                    }
                 },
             );
             ready.right = Some(RightPanel::Profile(ProfilePane { panel, _sub: sub }));
@@ -7272,6 +7277,59 @@ fn thread_snippet(
     let parser = components::CollectionsSource::content(s);
     let text = components::message_row::preview_text(&*parser, m, &state.user_groups);
     (!text.is_empty()).then(|| text.into())
+}
+
+/// Opens the open profile's picture in the media viewer, as a one-picture
+/// gallery under the person's name. Only a picture the workspace serves
+/// (`ImageRef::Provider`) loads in the viewer; others stay in the cover.
+fn open_profile_picture(
+    session: &Entity<WorkspaceSession>,
+    image: &domain::ImageRef,
+    cx: &mut App,
+) {
+    use components::ProfileSource as _;
+    let domain::ImageRef::Provider(url) = image else {
+        return;
+    };
+    let name: gpui::SharedString = {
+        let s = session.read(cx);
+        s.shown_profile()
+            .and_then(|u| s.profile(u))
+            .map(|p| p.display_name.to_string())
+            .unwrap_or_default()
+            .into()
+    };
+    let file = domain::FileRef {
+        id: domain::FileId(url.0.clone()),
+        name: std::sync::Arc::from(&*name),
+        title: None,
+        mime: std::sync::Arc::from("image/png"),
+        size: 0,
+        kind: domain::FileKind::Image,
+        thumbs: std::sync::Arc::from([]),
+        animated: std::sync::Arc::from([]),
+        download: Some(url.clone()),
+        preview: None,
+        lines: None,
+        video: None,
+        tombstone: false,
+        ext: domain::ProviderExt::none(),
+    };
+    let item = components::media_viewer::ViewerItem {
+        file,
+        // Belongs to no message: the viewer keeps it (nothing says it went away).
+        message: domain::MessageId {
+            conversation: domain::ConversationId(std::sync::Arc::from("")),
+            ts: domain::MessageTs(std::sync::Arc::from("")),
+        },
+        sender: name,
+    };
+    open_file_in_viewer(
+        session,
+        components::media_viewer::Gallery::new(vec![item], 0),
+        false,
+        cx,
+    );
 }
 
 /// Shows `gallery` in the code viewer (`code`) or the media viewer, as a click
