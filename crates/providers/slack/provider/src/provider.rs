@@ -120,6 +120,8 @@ pub(crate) struct Shared {
     /// The whole section list in order, from the last read of it; live section
     /// frames are read against it. One entry per section, replaced on each read.
     pub(crate) section_order: Mutex<Option<crate::sections::Order>>,
+    /// The section this client just created, until its first fill is sent.
+    pub(crate) new_section: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -511,6 +513,7 @@ impl SlackProvider {
             conversations: Mutex::new(HashMap::new()),
             member_names: Mutex::new(HashMap::new()),
             section_order: Mutex::new(None),
+            new_section: Mutex::new(None),
         });
         let provider = SlackProvider {
             ws: creds.workspace.clone(),

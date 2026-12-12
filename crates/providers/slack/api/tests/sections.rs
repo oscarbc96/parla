@@ -164,12 +164,12 @@ async fn adding_channels_sends_insert_and_an_empty_remove() {
         &server,
         "users.channelSections.channels.bulkUpdate",
         "0002-users.channelSections.channels.bulkUpdate.json",
-        &["_x_reason"],
+        &[],
         answer("0002-users.channelSections.channels.bulkUpdate.json"),
     )
     .await;
     client(&server)
-        .update_section_channels(&["C0000001"], None, Some("L0000002"))
+        .update_section_channels(&["C0000001"], None, Some("L0000002"), true)
         .await
         .unwrap();
 }
@@ -186,7 +186,7 @@ async fn removing_channels_sends_remove_and_an_empty_insert() {
     )
     .await;
     client(&server)
-        .update_section_channels(&["C0000001"], Some("L0000002"), None)
+        .update_section_channels(&["C0000001"], Some("L0000002"), None, false)
         .await
         .unwrap();
 }
@@ -219,4 +219,26 @@ async fn the_list_comes_back_in_link_order_with_system_sections() {
     assert_eq!(work.channel_ids, ["C0000001", "D0000001"]);
     assert_eq!(work.next.as_deref(), Some("L0000003"));
     assert_eq!(list[5].next, None);
+}
+
+#[tokio::test]
+async fn a_list_page_that_says_more_follows_fails_the_read() {
+    // A cursor (or a count above what came) means channels are missing; the
+    // paging call is unknown, so the whole read fails rather than truncate.
+    for page in [
+        r#"{"channel_ids":["C0000001"],"count":1,"cursor":"abc"}"#,
+        r#"{"channel_ids":["C0000001"],"count":1,"next_cursor":"abc"}"#,
+        r#"{"channel_ids":["C0000001"],"count":5}"#,
+    ] {
+        let server = MockServer::start().await;
+        let body = format!(
+            r#"{{"ok":true,"channel_sections":[{{"channel_section_id":"L1","channel_section_type":"standard","name":"A","emoji":"","next_channel_section_id":"","channel_ids_page":{page}}}]}}"#
+        );
+        Mock::given(method("POST"))
+            .and(path("/api/users.channelSections.list"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .mount(&server)
+            .await;
+        assert!(client(&server).channel_sections().await.is_err(), "{page}");
+    }
 }

@@ -18,9 +18,11 @@ fn an_upsert_carries_name_type_and_next() {
         SlackEvent::SectionUpserted {
             id,
             name,
+            emoji,
             kind,
             next,
         } => {
+            assert_eq!(emoji, "");
             assert_eq!(id, "L0000002");
             assert_eq!(name, "Name 1");
             assert_eq!(kind, "standard");

@@ -12,51 +12,106 @@ use futures::future::BoxFuture;
 use slack_api::ChannelSection;
 use slack_realtime::event::SlackEvent;
 
+use crate::map::map_error;
 use crate::provider::{OrFail, SlackProvider};
 
-/// The whole section list in order: id and whether it is one of the user's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Entry {
+    id: String,
+    standard: bool,
+    kind: String,
+    emoji: String,
+}
+
+/// The whole section list in order, from the last read and the frames since.
+/// Each section's `next` is the entry after it, so a frame moving one keeps
+/// every other link right.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Order(Vec<(String, bool, String)>);
+pub(crate) struct Order {
+    list: Vec<Entry>,
+    /// A frame named a position the cache cannot place; the next write reads
+    /// the list again before trusting it.
+    stale: bool,
+}
 
 impl Order {
     pub(crate) fn from_list(list: &[ChannelSection]) -> Self {
-        Self(
-            list.iter()
-                .map(|s| (s.id.clone(), s.is_standard(), s.kind.clone()))
+        Self {
+            list: list
+                .iter()
+                .map(|s| Entry {
+                    id: s.id.clone(),
+                    standard: s.is_standard(),
+                    kind: s.kind.clone(),
+                    emoji: s.emoji.clone(),
+                })
                 .collect(),
-        )
+            stale: false,
+        }
     }
 
     fn pos(&self, id: &str) -> Option<usize> {
-        self.0.iter().position(|(i, ..)| i == id)
+        self.list.iter().position(|e| e.id == id)
+    }
+
+    /// Whether writes can be built from the cache alone: it is not stale and
+    /// holds `id` (when one is needed).
+    fn serves(&self, id: Option<&str>) -> bool {
+        !self.stale && id.is_none_or(|i| self.pos(i).is_some())
+    }
+
+    /// The emoji and the section below `id`, as the rename modal sends them.
+    fn place_of(&self, id: &str) -> Option<(String, Option<String>)> {
+        let at = self.pos(id)?;
+        Some((
+            self.list[at].emoji.clone(),
+            self.list.get(at + 1).map(|e| e.id.clone()),
+        ))
     }
 
     /// The first custom section after position `at` (exclusive).
     fn standard_after(&self, at: usize) -> Option<String> {
-        self.0[at + 1..]
+        self.list[at + 1..]
             .iter()
-            .find(|(_, std, _)| *std)
-            .map(|(id, ..)| id.clone())
+            .find(|e| e.standard)
+            .map(|e| e.id.clone())
     }
 
     /// Where the upserted section now sits: removes it, puts it above `next`
-    /// (last when `next` is unknown) and answers the custom section below it.
+    /// (last when the frame names none) and answers the custom section below
+    /// it. A `next` the cache does not know leaves the section where it was
+    /// (last when new) and marks the cache stale, so no reorder is invented.
     pub(crate) fn upsert(
         &mut self,
         id: &str,
         standard: bool,
         kind: &str,
+        emoji: &str,
         next: Option<&str>,
     ) -> Option<String> {
-        self.0.retain(|(i, ..)| i != id);
-        let at = next.and_then(|n| self.pos(n)).unwrap_or(self.0.len());
-        self.0
-            .insert(at, (id.to_string(), standard, kind.to_string()));
+        let was = self.pos(id);
+        self.list.retain(|e| e.id != id);
+        let at = match next {
+            None => self.list.len(),
+            Some(n) => self.pos(n).unwrap_or_else(|| {
+                self.stale = true;
+                was.map_or(self.list.len(), |w| w.min(self.list.len()))
+            }),
+        };
+        self.list.insert(
+            at,
+            Entry {
+                id: id.to_string(),
+                standard,
+                kind: kind.to_string(),
+                emoji: emoji.to_string(),
+            },
+        );
         self.standard_after(at)
     }
 
     pub(crate) fn remove(&mut self, id: &str) {
-        self.0.retain(|(i, ..)| i != id);
+        self.list.retain(|e| e.id != id);
     }
 
     /// The Slack `next_channel_section_id` that puts a section above the
@@ -67,14 +122,14 @@ impl Order {
         if let Some(b) = before {
             return Some(b.to_string());
         }
-        match self.0.iter().rposition(|(_, std, _)| *std) {
-            Some(last) => self.0.get(last + 1).map(|(id, ..)| id.clone()),
+        match self.list.iter().rposition(|e| e.standard) {
+            Some(last) => self.list.get(last + 1).map(|e| e.id.clone()),
             // No custom section yet: just above the direct messages.
             None => self
-                .0
+                .list
                 .iter()
-                .find(|(_, _, kind)| kind == "direct_messages")
-                .map(|(id, ..)| id.clone()),
+                .find(|e| e.kind == "direct_messages")
+                .map(|e| e.id.clone()),
         }
     }
 }
@@ -89,12 +144,13 @@ pub(crate) fn change_of(
         SlackEvent::SectionUpserted {
             id,
             name,
+            emoji,
             kind,
             next,
         } => {
             let standard = kind == "standard";
             let before = match order {
-                Some(o) => o.upsert(id, standard, kind, next.as_deref()),
+                Some(o) => o.upsert(id, standard, kind, emoji, next.as_deref()),
                 // The list was never read: the next section is the best guess.
                 None => next.clone(),
             };
@@ -137,11 +193,44 @@ fn ids(channels: &[String]) -> Vec<ConversationId> {
 
 impl SlackProvider {
     /// The list as Slack answers it now; also refreshes the order the live
-    /// frames are read against.
+    /// frames are read against. A frame applied while the read was in flight is
+    /// overwritten here, which is self-healing: the list is the newer truth.
+    /// The list call is unverified, so even an auth error from it is a plain
+    /// failure: it must not end the session (the core merges nothing after a
+    /// failed read).
     async fn read_sections(&self) -> Result<Vec<ChannelSection>, ProviderError> {
-        let list = self.sh.client.channel_sections().await.or_fail(&self.sh)?;
+        let list = self.sh.client.channel_sections().await.map_err(|e| {
+            if e.is_auth() {
+                ProviderError::Other(e.to_string())
+            } else {
+                map_error(&e)
+            }
+        })?;
         *self.sh.section_order.lock().unwrap() = Some(Order::from_list(&list));
         Ok(list)
+    }
+
+    /// Runs `f` on the cached order, reading the list first only when the
+    /// cache is empty, stale, or lacks the section `need`.
+    async fn with_order<T>(
+        &self,
+        need: Option<&str>,
+        f: impl Fn(&Order) -> Option<T>,
+    ) -> Result<T, ProviderError> {
+        for _ in 0..2 {
+            let hit = self
+                .sh
+                .section_order
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|o| o.serves(need).then(|| f(o)).flatten());
+            if let Some(v) = hit {
+                return Ok(v);
+            }
+            self.read_sections().await?;
+        }
+        Err(ProviderError::Other("section not found".into()))
     }
 
     pub(crate) fn do_sidebar_sections(
@@ -169,14 +258,15 @@ impl SlackProvider {
     ) -> BoxFuture<'_, Result<RemoteSectionId, ProviderError>> {
         let (name, before) = (name.to_string(), before.cloned());
         Box::pin(async move {
-            let order = Order::from_list(&self.read_sections().await?);
-            let next = order.next_for(before.as_ref().map(|b| b.0.as_str()));
+            let next = self.next_for(before.as_ref()).await?;
             let id = self
                 .sh
                 .client
                 .create_channel_section(&name, next.as_deref())
                 .await
                 .or_fail(&self.sh)?;
+            // The core fills the new section next: tag that call as the web client does.
+            *self.sh.new_section.lock().unwrap() = Some(id.clone());
             Ok(RemoteSectionId(id))
         })
     }
@@ -189,14 +279,10 @@ impl SlackProvider {
         let (id, name) = (id.clone(), name.to_string());
         Box::pin(async move {
             // The web client sends the whole section, so keep its emoji and place.
-            let list = self.read_sections().await?;
-            let s = list
-                .iter()
-                .find(|s| s.id == id.0)
-                .ok_or(ProviderError::Other("section not found".into()))?;
+            let (emoji, next) = self.with_order(Some(&id.0), |o| o.place_of(&id.0)).await?;
             self.sh
                 .client
-                .rename_channel_section(&id.0, &name, &s.emoji, s.next.as_deref())
+                .rename_channel_section(&id.0, &name, &emoji, next.as_deref())
                 .await
                 .or_fail(&self.sh)
         })
@@ -209,14 +295,25 @@ impl SlackProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, before) = (id.clone(), before.cloned());
         Box::pin(async move {
-            let order = Order::from_list(&self.read_sections().await?);
-            let next = order.next_for(before.as_ref().map(|b| b.0.as_str()));
+            let next = self.next_for(before.as_ref()).await?;
             self.sh
                 .client
                 .move_channel_section(&id.0, next.as_deref())
                 .await
                 .or_fail(&self.sh)
         })
+    }
+
+    /// The Slack section a move or create goes above. Naming a custom section
+    /// needs no list; "last" does.
+    async fn next_for(
+        &self,
+        before: Option<&RemoteSectionId>,
+    ) -> Result<Option<String>, ProviderError> {
+        match before {
+            Some(b) => Ok(Some(b.0.clone())),
+            None => self.with_order(None, |o| Some(o.next_for(None))).await,
+        }
     }
 
     pub(crate) fn do_delete_section(
@@ -241,12 +338,21 @@ impl SlackProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (c, from, to) = (c.clone(), from.cloned(), to.cloned());
         Box::pin(async move {
+            let fills_new = {
+                let mut new = self.sh.new_section.lock().unwrap();
+                let hit = from.is_none() && to.as_ref().is_some_and(|t| Some(&t.0) == new.as_ref());
+                if hit {
+                    new.take();
+                }
+                hit
+            };
             self.sh
                 .client
                 .update_section_channels(
                     &[&c.0],
                     from.as_ref().map(|f| f.0.as_str()),
                     to.as_ref().map(|t| t.0.as_str()),
+                    fills_new,
                 )
                 .await
                 .or_fail(&self.sh)
@@ -260,25 +366,34 @@ mod tests {
 
     /// stars, channels, Work (custom), DMs, Later (custom), connect.
     fn order() -> Order {
-        let s = |id: &str, kind: &str| (id.to_string(), kind == "standard", kind.to_string());
-        Order(vec![
-            s("stars", "stars"),
-            s("chan", "channels"),
-            s("work", "standard"),
-            s("dm", "direct_messages"),
-            s("later", "standard"),
-            s("conn", "slack_connect"),
-        ])
+        let s = |id: &str, kind: &str| Entry {
+            id: id.to_string(),
+            standard: kind == "standard",
+            kind: kind.to_string(),
+            emoji: String::new(),
+        };
+        Order {
+            stale: false,
+            list: vec![
+                s("stars", "stars"),
+                s("chan", "channels"),
+                s("work", "standard"),
+                s("dm", "direct_messages"),
+                s("later", "standard"),
+                s("conn", "slack_connect"),
+            ],
+        }
     }
 
     #[test]
     fn a_move_above_a_system_section_reads_as_above_the_next_custom_one() {
         let mut o = order();
-        // Later now sits right above the DMs: Work is its only custom neighbour below? none.
-        assert_eq!(o.upsert("later", true, "standard", Some("dm")), None);
+        // Later moved right above the DMs: no custom section sits below it.
+        assert_eq!(o.upsert("later", true, "standard", "", Some("dm")), None);
         // Work moved above the channels: Later is the next custom section.
         assert_eq!(
-            o.upsert("work", true, "standard", Some("chan")).as_deref(),
+            o.upsert("work", true, "standard", "", Some("chan"))
+                .as_deref(),
             Some("later")
         );
     }
@@ -286,8 +401,8 @@ mod tests {
     #[test]
     fn a_new_section_without_a_next_is_last() {
         let mut o = order();
-        assert_eq!(o.upsert("new", true, "standard", None), None);
-        assert_eq!(o.0.last().unwrap().0, "new");
+        assert_eq!(o.upsert("new", true, "standard", "", None), None);
+        assert_eq!(o.list.last().unwrap().id, "new");
     }
 
     #[test]
@@ -312,6 +427,7 @@ mod tests {
         let e = SlackEvent::SectionUpserted {
             id: "chan".into(),
             name: String::new(),
+            emoji: String::new(),
             kind: "channels".into(),
             next: Some("later".into()),
         };
@@ -323,6 +439,7 @@ mod tests {
         let e = SlackEvent::SectionUpserted {
             id: "a".into(),
             name: "A".into(),
+            emoji: String::new(),
             kind: "standard".into(),
             next: Some("b".into()),
         };
@@ -330,5 +447,34 @@ mod tests {
             change_of(&mut None, &e),
             Some(Some(SectionChange::Upserted { before: Some(b), .. })) if b.0 == "b"
         ));
+    }
+
+    #[test]
+    fn an_unknown_next_keeps_the_place_and_marks_the_cache_stale() {
+        let mut o = order();
+        // Later renamed, its next is a section the cache never saw: no reorder.
+        assert_eq!(o.upsert("later", true, "standard", "", Some("zzz")), None);
+        let ids: Vec<_> = o.list.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["stars", "chan", "work", "dm", "later", "conn"]);
+        assert!(!o.serves(None));
+        // Work keeps its place too, still above Later.
+        let mut o = order();
+        assert_eq!(
+            o.upsert("work", true, "standard", "", Some("zzz"))
+                .as_deref(),
+            Some("later")
+        );
+    }
+
+    #[test]
+    fn the_place_of_a_section_is_its_emoji_and_the_section_below() {
+        let mut o = order();
+        o.upsert("work", true, "standard", "briefcase", Some("dm"));
+        assert_eq!(
+            o.place_of("work"),
+            Some(("briefcase".to_string(), Some("dm".to_string())))
+        );
+        assert_eq!(o.place_of("conn").unwrap().1, None);
+        assert_eq!(o.place_of("nope"), None);
     }
 }

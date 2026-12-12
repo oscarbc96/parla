@@ -61,6 +61,19 @@ struct RawSection {
 #[serde(default)]
 struct Page {
     channel_ids: Vec<String>,
+    /// How many channels the section holds in all (UNVERIFIED name).
+    count: Option<usize>,
+    /// A continuation token, under either name (UNVERIFIED).
+    #[serde(alias = "next_cursor")]
+    cursor: String,
+}
+
+impl Page {
+    /// Whether channels are missing from `channel_ids`: a cursor, or a count
+    /// above what came.
+    fn is_partial(&self) -> bool {
+        !self.cursor.is_empty() || self.count.is_some_and(|c| c > self.channel_ids.len())
+    }
 }
 
 #[derive(Deserialize)]
@@ -123,6 +136,19 @@ impl WebClient {
         let r: ListResp = self
             .call(method::CHANNEL_SECTIONS_LIST, &params, Priority::User)
             .await?;
+        // The paging call is unknown, so a truncated section fails the whole
+        // read: the core never merges a list it cannot trust (a truncated one
+        // would drop conversations from the section).
+        if r.channel_sections
+            .iter()
+            .any(|s| s.channel_ids_page.as_ref().is_some_and(Page::is_partial))
+        {
+            return Err(ApiError::Slack {
+                method: method::CHANNEL_SECTIONS_LIST.name,
+                error: "channel_ids_truncated".into(),
+                needed: None,
+            });
+        }
         Ok(linked_order(r.channel_sections))
     }
 
@@ -183,13 +209,21 @@ impl WebClient {
 
     /// `users.channelSections.channels.bulkUpdate`: takes `channels` out of the
     /// section `from` and puts them in `to` (`None` leaves that side empty).
-    /// Both fields are always sent, as the web client does.
+    /// Both fields are always sent, as the web client does. `fills_new` is the
+    /// fill right after a create, which the web client tags with its own
+    /// `_x_reason`.
     pub async fn update_section_channels(
         &self,
         channels: &[&str],
         from: Option<&str>,
         to: Option<&str>,
+        fills_new: bool,
     ) -> Result<(), ApiError> {
+        let reason = if fills_new {
+            "add-conversations-to-newly-created-channel-section"
+        } else {
+            "channel-sidebar-channel-drop"
+        };
         let side = |s: Option<&str>| match s {
             Some(id) => json!([{ "channel_ids": channels, "channel_section_id": id }]),
             None => json!([]),
@@ -198,7 +232,7 @@ impl WebClient {
         let mut params = vec![
             ("remove", remove.as_str()),
             ("insert", insert.as_str()),
-            ("_x_reason", "channel-sidebar-channel-drop"),
+            ("_x_reason", reason),
         ];
         params.extend(TAIL);
         self.section_write(method::CHANNEL_SECTIONS_CHANNELS_BULK_UPDATE, &params)

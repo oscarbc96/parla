@@ -3,6 +3,7 @@
 //! across system sections. The list fixture is hand-built (shapes only,
 //! unverified), see crates/providers/slack/api/tests/fixtures/sections/README.md.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{ChatProvider, ConversationId, ProviderEvent, RemoteSectionId, SectionChange};
@@ -12,6 +13,7 @@ use slack::{SlackProvider, WsOptions};
 use slack_api::{ClientConfig, SessionCookie, XoxcToken};
 use slack_auth::WorkspaceCredentials;
 use slack_realtime::fake_server::{FakeServer, Script, Step};
+use tokio::sync::Notify;
 use url::Url;
 use wiremock::matchers::{method, path};
 use wiremock::{Match, Mock, MockServer, Request, ResponseTemplate};
@@ -83,7 +85,12 @@ fn creds(server: &MockServer) -> WorkspaceCredentials {
     }
 }
 
-async fn provider(server: &MockServer, frames: Vec<String>) -> (SlackProvider, FakeServer) {
+/// The provider, its fake socket and the gate that releases `frames`: they
+/// are sent once the test calls `notify_one`, so no sleep guesses the timing.
+async fn provider(
+    server: &MockServer,
+    frames: Vec<String>,
+) -> (SlackProvider, FakeServer, Arc<Notify>) {
     for (p, body) in [
         (
             "client.shouldReload",
@@ -108,9 +115,10 @@ async fn provider(server: &MockServer, frames: Vec<String>) -> (SlackProvider, F
             .mount(server)
             .await;
     }
+    let gate = Arc::new(Notify::new());
     let ws = FakeServer::start(vec![Script {
         steps: std::iter::once(Step::Send(r#"{"type":"hello"}"#.into()))
-            .chain(std::iter::once(Step::Sleep(Duration::from_millis(700))))
+            .chain(std::iter::once(Step::Wait(gate.clone())))
             .chain(frames.into_iter().map(Step::Send))
             .chain(std::iter::once(Step::Sleep(Duration::from_millis(500))))
             .collect(),
@@ -129,13 +137,13 @@ async fn provider(server: &MockServer, frames: Vec<String>) -> (SlackProvider, F
         },
         &tokio::runtime::Handle::current(),
     );
-    (p, ws)
+    (p, ws, gate)
 }
 
 #[tokio::test]
 async fn slack_syncs_sections() {
     let server = MockServer::start().await;
-    let (p, _ws) = provider(&server, vec![]).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
     assert!(p.capabilities().sidebar_sections);
 }
 
@@ -143,7 +151,7 @@ async fn slack_syncs_sections() {
 async fn the_list_keeps_only_the_users_own_sections_in_order() {
     let server = MockServer::start().await;
     list_mock(&server).await;
-    let (p, _ws) = provider(&server, vec![]).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
     let s = p.sidebar_sections().await.unwrap();
     let names: Vec<_> = s.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Work", "Later"]);
@@ -166,7 +174,7 @@ async fn moving_to_last_goes_above_the_section_after_the_last_custom_one() {
         ],
     )
     .await;
-    let (p, _ws) = provider(&server, vec![]).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
     p.move_section(&sid("L0000002"), None).await.unwrap();
 }
 
@@ -183,7 +191,7 @@ async fn moving_above_a_custom_section_names_it() {
         ],
     )
     .await;
-    let (p, _ws) = provider(&server, vec![]).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
     p.move_section(&sid("L0000004"), Some(&sid("L0000002")))
         .await
         .unwrap();
@@ -204,7 +212,7 @@ async fn renaming_keeps_the_emoji_and_the_place() {
         ],
     )
     .await;
-    let (p, _ws) = provider(&server, vec![]).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
     p.rename_section(&sid("L0000002"), "Projects")
         .await
         .unwrap();
@@ -224,7 +232,7 @@ async fn creating_last_sits_above_the_section_after_the_last_custom_one() {
         .expect(1)
         .mount(&server)
         .await;
-    let (p, _ws) = provider(&server, vec![]).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
     assert_eq!(
         p.create_section("New", None).await.unwrap(),
         sid("L0000009")
@@ -255,7 +263,7 @@ async fn deleting_and_moving_a_conversation_reach_slack() {
         ],
     )
     .await;
-    let (p, _ws) = provider(&server, vec![]).await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
     p.delete_section(&sid("L0000002")).await.unwrap();
     p.move_section_conversation(
         &ConversationId("C0000001".into()),
@@ -288,7 +296,7 @@ async fn live_frames_become_changes_with_before_across_system_sections() {
     // that names a custom section keeps it.
     let work_above_dms = r#"{"type":"channel_section_upserted","channel_section_id":"L0000002","channel_section_type":"standard","emoji":"","name":"Work","next_channel_section_id":"L0000003"}"#;
     let later_above_work = r#"{"type":"channel_section_upserted","channel_section_id":"L0000004","channel_section_type":"standard","emoji":"","name":"Later","next_channel_section_id":"L0000002"}"#;
-    let (p, _ws) = provider(
+    let (p, _ws, gate) = provider(
         &server,
         vec![
             work_above_dms.into(),
@@ -301,6 +309,7 @@ async fn live_frames_become_changes_with_before_across_system_sections() {
     .await;
     let mut ev = p.events();
     p.sidebar_sections().await.unwrap();
+    gate.notify_one();
     assert_eq!(
         next_section(&mut ev).await,
         SectionChange::Upserted {
@@ -332,4 +341,111 @@ async fn live_frames_become_changes_with_before_across_system_sections() {
             id: sid("L0000002")
         }
     );
+}
+
+async fn count(server: &MockServer, m: &str) -> usize {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == format!("/api/{m}"))
+        .count()
+}
+
+#[tokio::test]
+async fn an_auth_error_on_the_list_does_not_expire_the_session() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.list"))
+        .respond_with(json(r#"{"ok":false,"error":"invalid_auth"}"#.into()))
+        .mount(&server)
+        .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    let mut ev = p.events();
+    let err = p.sidebar_sections().await.unwrap_err();
+    assert_ne!(err, domain::ProviderError::SessionExpired);
+    let expired = tokio::time::timeout(Duration::from_millis(300), async {
+        while let Some(e) = ev.next().await {
+            if matches!(e, ProviderEvent::SessionExpired) {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(expired.is_err(), "the session stays");
+}
+
+#[tokio::test]
+async fn renaming_on_a_warm_cache_sends_one_set_and_reads_no_list() {
+    let server = MockServer::start().await;
+    list_mock(&server).await;
+    write_mock(
+        &server,
+        "users.channelSections.set",
+        vec![Field("name", "Projects"), Field("emoji", "briefcase")],
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    p.sidebar_sections().await.unwrap();
+    p.rename_section(&sid("L0000002"), "Projects")
+        .await
+        .unwrap();
+    assert_eq!(count(&server, "users.channelSections.list").await, 1);
+    assert_eq!(count(&server, "users.channelSections.set").await, 1);
+}
+
+#[tokio::test]
+async fn a_frame_with_an_unknown_next_makes_the_next_write_read_the_list() {
+    let server = MockServer::start().await;
+    list_mock(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.set"))
+        .respond_with(json(r#"{"ok":true}"#.into()))
+        .mount(&server)
+        .await;
+    // Work renamed, its next is a section the cache never saw.
+    let renamed = r#"{"type":"channel_section_upserted","channel_section_id":"L0000002","channel_section_type":"standard","emoji":"briefcase","name":"Projects","next_channel_section_id":"L9999999"}"#;
+    let (p, _ws, gate) = provider(&server, vec![renamed.into()]).await;
+    let mut ev = p.events();
+    p.sidebar_sections().await.unwrap();
+    gate.notify_one();
+    // Work keeps its place: still above Later, not moved to last.
+    assert_eq!(
+        next_section(&mut ev).await,
+        SectionChange::Upserted {
+            id: sid("L0000002"),
+            name: "Projects".into(),
+            before: Some(sid("L0000004")),
+        }
+    );
+    p.rename_section(&sid("L0000002"), "Again").await.unwrap();
+    assert_eq!(count(&server, "users.channelSections.list").await, 2);
+}
+
+#[tokio::test]
+async fn filling_a_new_section_sends_the_creation_reason() {
+    let server = MockServer::start().await;
+    list_mock(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/users.channelSections.create"))
+        .respond_with(json(
+            r#"{"ok":true,"channel_section_id":"L0000009"}"#.into(),
+        ))
+        .mount(&server)
+        .await;
+    write_mock(
+        &server,
+        "users.channelSections.channels.bulkUpdate",
+        vec![Field(
+            "_x_reason",
+            "add-conversations-to-newly-created-channel-section",
+        )],
+    )
+    .await;
+    let (p, _ws, _gate) = provider(&server, vec![]).await;
+    let id = p.create_section("New", None).await.unwrap();
+    p.move_section_conversation(&ConversationId("C0000001".into()), None, Some(&id))
+        .await
+        .unwrap();
 }

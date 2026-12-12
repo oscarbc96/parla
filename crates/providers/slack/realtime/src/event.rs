@@ -110,6 +110,7 @@ pub enum SlackEvent {
     SectionUpserted {
         id: String,
         name: String,
+        emoji: String,
         kind: String,
         next: Option<String>,
     },
@@ -402,6 +403,11 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
         "channel_section_upserted" => SlackEvent::SectionUpserted {
             id: str_of(&v, kind, "channel_section_id")?,
             name: str_of(&v, kind, "name")?,
+            emoji: v
+                .get("emoji")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
             kind: str_of(&v, kind, "channel_section_type")?,
             next: v
                 .get("next_channel_section_id")

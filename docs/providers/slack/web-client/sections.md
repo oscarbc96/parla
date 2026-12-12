@@ -20,9 +20,18 @@ The neutral `before` is "the next custom section", so Parla maps:
   section yet, the direct messages section. When no such section exists the
   field is left out (UNVERIFIED: that last-in-list case was not captured).
 - frames: the provider keeps the order of the last list read (one entry per
-  section, replaced on each read), moves the upserted section above its `next`
-  there, and reports the first `standard` section below it as `before`.
-  Before the list was ever read the frame's `next` is passed through as is.
+  section, with its emoji; a section's `next` is the entry after it; replaced
+  on each read), moves the upserted section above its `next` there, and
+  reports the first `standard` section below it as `before`. Before the list
+  was ever read the frame's `next` is passed through as is. A `next` the cache
+  does not know leaves the section where it was (last when new) and marks the
+  cache stale: no reorder is reported and the next write reads the list again.
+  A list read that lands after a frame overwrites it (self-healing).
+- writes read the list only when the cache is empty, stale or lacks the
+  section; a rename on a warm cache is one `set`. Naming a custom section
+  (`before = Some`) needs no list.
+- UNVERIFIED: when the last custom section is also last in the whole list, the
+  `next_channel_section_id` field is omitted (not captured).
 
 ## Methods
 
@@ -38,7 +47,7 @@ resent after a timeout or 5xx.
 | `users.channelSections.set` (rename) | `channel_section_id`, `name`, `emoji`, `next_channel_section_id`: the whole section | `channel-section-modal-submit` | `rename_channel_section`; keeps the emoji and next read from the list (0003) |
 | `users.channelSections.set` (reorder) | `channel_section_id`, `next_channel_section_id` only | `channel-sidebar-section-drop` | `move_channel_section` (0004) |
 | `users.channelSections.delete` | `channel_section_id` | `section-heading-delete` | `delete_channel_section` (0006) |
-| `users.channelSections.channels.bulkUpdate` | `insert` and `remove`, both always sent, JSON strings `[{"channel_ids":[..],"channel_section_id":".."}]` (`[]` when empty) | `add-conversations-to-newly-created-channel-section` (insert), `channel-sidebar-channel-drop` (remove) | `update_section_channels`, reason `channel-sidebar-channel-drop` (0002, 0005) |
+| `users.channelSections.channels.bulkUpdate` | `insert` and `remove`, both always sent, JSON strings `[{"channel_ids":[..],"channel_section_id":".."}]` (`[]` when empty) | `add-conversations-to-newly-created-channel-section` (insert), `channel-sidebar-channel-drop` (remove) | `update_section_channels`: `add-conversations-to-newly-created-channel-section` for the first fill of a section this client just created (the provider remembers the id until then), `channel-sidebar-channel-drop` otherwise (0002, 0005) |
 | `users.channelSections.list` | UNVERIFIED, hand-built: only the tail | none seen | `channel_sections` |
 
 ## `users.channelSections.list` (hand-built, unverified)
@@ -51,6 +60,13 @@ emoji, next_channel_section_id, last_update, channel_ids_page: {channel_ids,
 count}}]}`. Parla also accepts `type` for the section type and a plain
 `channel_ids`, puts the sections in link order (heads are sections no other
 points at; unreachable ones follow in the given order) and drops nothing.
+Errors: an auth error from this call (it is unverified, so `invalid_auth`
+may only mean a wrong guess) fails the read without ending the session; the
+core merges nothing after a failed read. Paging: `channel_ids_page` may carry
+a continuation (`cursor` or `next_cursor`) or a `count` above the ids that
+came. The call that fetches the rest is unknown (a guess would be wrong), so
+such a section fails the whole read with `channel_ids_truncated` rather than
+return a truncated list that would drop conversations from the section.
 Replace the fixture with a capture when one exists (same precedent as the stars
 calls in conversations.md).
 
