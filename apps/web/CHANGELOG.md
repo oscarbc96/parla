@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.0.9](https://github.com/oscarbc96/parla/compare/web-v0.0.6...web-v0.0.9) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **web:** plugin API 0.2 with header actions, file trees, split diffs and plugin windows ([#503](https://github.com/oscarbc96/parla/issues/503))
+
+### Features
+
+* **composer:** Up edits your last message in the composer, with an Editing strip and Save ([#510](https://github.com/oscarbc96/parla/issues/510)) ([9a8fa8b](https://github.com/oscarbc96/parla/commit/9a8fa8b35dc4f07ce59a72326f80d3ba9697a0d0))
+* **web:** add a Beta update channel to get prereleases early ([#528](https://github.com/oscarbc96/parla/issues/528)) ([30decdc](https://github.com/oscarbc96/parla/commit/30decdc8057eebcdd10978bf1f4e841844ebc022))
+* **web:** animate the typing indicator above the composer ([#544](https://github.com/oscarbc96/parla/issues/544)) ([ec813bf](https://github.com/oscarbc96/parla/commit/ec813bf49ff7749f26399327a145c871b50afc7d))
+* **web:** apply formatting live and show mentions as atomic pills ([#515](https://github.com/oscarbc96/parla/issues/515)) ([26866b5](https://github.com/oscarbc96/parla/commit/26866b5fcb79c28fb8140a720a51b13464975dd3))
+* **web:** blinking text caret that stops when idle ([#543](https://github.com/oscarbc96/parla/issues/543)) ([89854ce](https://github.com/oscarbc96/parla/commit/89854cee3cb42aec0e38c1b1ad852e7736adc636))
+* **web:** copy buttons show a check and "Copied", then go back ([#498](https://github.com/oscarbc96/parla/issues/498)) ([2473108](https://github.com/oscarbc96/parla/commit/2473108a5604a8fe6984f04307d338e8f69b8e43))
+* **web:** create and edit links in a popover with text and URL ([#512](https://github.com/oscarbc96/parla/issues/512)) ([c560474](https://github.com/oscarbc96/parla/commit/c5604742f75be9d90bdfce519925e4c0e3720790))
+* **web:** mark replies also sent to the channel ([#539](https://github.com/oscarbc96/parla/issues/539)) ([b6f6a18](https://github.com/oscarbc96/parla/commit/b6f6a185f72675b514ce010a8d2837c1f585a432))
+* **web:** open Drafts, People, Reminders and Scheduled full size in the centre ([#502](https://github.com/oscarbc96/parla/issues/502)) ([44c1f5b](https://github.com/oscarbc96/parla/commit/44c1f5b557c7faaac5dfe082ed609f4efd3c9433))
+* **web:** plugin API 0.2 with header actions, file trees, split diffs and plugin windows ([#503](https://github.com/oscarbc96/parla/issues/503)) ([4823dce](https://github.com/oscarbc96/parla/commit/4823dceb82c30fdc08683f1dc4be279800795444))
+* **web:** redesigned pull request panel and pull request window ([#529](https://github.com/oscarbc96/parla/issues/529)) ([f027888](https://github.com/oscarbc96/parla/commit/f027888d83b39a304284d0e3556b8af58eae6fd5))
+* **web:** resize the sidebar by dragging its edge, and close it by dragging it narrow ([#501](https://github.com/oscarbc96/parla/issues/501)) ([86017de](https://github.com/oscarbc96/parla/commit/86017dee0730fa4daff96b76fca4bbb79ccb79ed))
+* **web:** show a loading spinner while a plugin starts, loads or installs ([#505](https://github.com/oscarbc96/parla/issues/505)) ([e7513be](https://github.com/oscarbc96/parla/commit/e7513befb371b4e58318e81bd1f8cf280ee80272))
+* **web:** show the conversation header in a conversation's pop-out window ([#506](https://github.com/oscarbc96/parla/issues/506)) ([2d2bcfa](https://github.com/oscarbc96/parla/commit/2d2bcfacaf8937ce5649b79a7fea2d00ba18600d))
+* **web:** show what a plugin is doing and open GitHub pull requests faster ([#497](https://github.com/oscarbc96/parla/issues/497)) ([9694419](https://github.com/oscarbc96/parla/commit/9694419e38ca64c25a4677845810ddc6b0bcb95c))
+* **web:** sync custom sections with the provider ([#547](https://github.com/oscarbc96/parla/issues/547)) ([6fecde1](https://github.com/oscarbc96/parla/commit/6fecde1eb277635afb3d3955c250bde2c7554b7a))
+* **web:** the plugin panel's status row and busy buttons show the animated spinner ([#540](https://github.com/oscarbc96/parla/issues/540)) ([b800154](https://github.com/oscarbc96/parla/commit/b800154fa0061824894b7cfe62c6a8f682dff41d))
+
+
+### Fixes
+
+* **web:** a long window name no longer squeezes the share picker ([#546](https://github.com/oscarbc96/parla/issues/546)) ([6e783ad](https://github.com/oscarbc96/parla/commit/6e783adcd4f2a0734ca644928e466fb65bb99caf))
+* **web:** end long quick switcher matches in an ellipsis ([#537](https://github.com/oscarbc96/parla/issues/537)) ([da86060](https://github.com/oscarbc96/parla/commit/da86060265b31edca54231afe58b25d2fe210727))
+* **web:** keep the setup window's Back button its own width ([#507](https://github.com/oscarbc96/parla/issues/507)) ([cccbbdf](https://github.com/oscarbc96/parla/commit/cccbbdfd68d72feed62dafba25fee3a0f22b5adc))
+* **web:** make the audio clip progress bar work ([#536](https://github.com/oscarbc96/parla/issues/536)) ([f4ffe8a](https://github.com/oscarbc96/parla/commit/f4ffe8ade5d742d36a6692d5440451ccdfb1238c))
+* **web:** open nested choices as submenus in every menu ([#495](https://github.com/oscarbc96/parla/issues/495)) ([b655041](https://github.com/oscarbc96/parla/commit/b6550416150f85aba562ea33493384f13824abdd))
+* **web:** pick up 2 changes from shared code ([6db8eec](https://github.com/oscarbc96/parla/commit/6db8eec83d7be72159b221f1e60fc5187706baff))
+* **web:** run browser calls on videocall-client 7 ([f06521a](https://github.com/oscarbc96/parla/commit/f06521af1cc54605df53dbd72a4fc3cefd400517))
+* **web:** show audio clips as a compact audio player, not a video box ([#496](https://github.com/oscarbc96/parla/issues/496)) ([48d4e3f](https://github.com/oscarbc96/parla/commit/48d4e3fc585132f28fdfa71a8902dfb0797ed3c5))
+* **web:** show the screen and window cards in the share picker of a small call window ([#541](https://github.com/oscarbc96/parla/issues/541)) ([f5ee5bf](https://github.com/oscarbc96/parla/commit/f5ee5bf528d6099dfd871beaba3529b785ddbac8))
+* **web:** start a new call from the call button when none is running ([#500](https://github.com/oscarbc96/parla/issues/500)) ([f9c752b](https://github.com/oscarbc96/parla/commit/f9c752baad7ca02d11b58e5b346f010fb9089b67))
+
+
+### Chores
+
+* **release:** keep desktop on 0.0.x ([4df2824](https://github.com/oscarbc96/parla/commit/4df282433ba8d6facdf9d9ec348704ebcd860198))
+
 ## [0.0.6](https://github.com/oscarbc96/parla/compare/web-v0.0.5...web-v0.0.6) (2026-12-09)
 
 
