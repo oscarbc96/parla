@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.10](https://github.com/oscarbc96/parla/compare/web-v0.0.9...web-v0.0.10) (2026-12-12)
+
+
+### Fixes
+
+* **sync:** run one catch-up at a time when the connection keeps dropping ([#574](https://github.com/oscarbc96/parla/issues/574)) ([f457790](https://github.com/oscarbc96/parla/commit/f457790c5a3ac77a2d6faa4e04d070650e5e8753))
+* **web:** keep a reopened thread's read mention off the badge once ([#564](https://github.com/oscarbc96/parla/issues/564)) ([31b2022](https://github.com/oscarbc96/parla/commit/31b2022f46bd87ea8f0b7f0449923f052091f660))
+* **web:** keep the keyboard focus on Show more results while a page loads ([#567](https://github.com/oscarbc96/parla/issues/567)) ([57b75be](https://github.com/oscarbc96/parla/commit/57b75be6a0bdd3d5970c3e187fd37e54f132f824))
+* **web:** screen readers announce a pane that failed to load ([#565](https://github.com/oscarbc96/parla/issues/565)) ([e505434](https://github.com/oscarbc96/parla/commit/e5054343fb623a6009dab46e8592a15cbccf727e))
+* **web:** show custom emoji changed while offline after reconnecting ([#571](https://github.com/oscarbc96/parla/issues/571)) ([8853e1c](https://github.com/oscarbc96/parla/commit/8853e1ca7362c79adc98ffaeb769dcc415095b15))
+* **web:** wait for your editor even when the setting leaves out its wait option ([#570](https://github.com/oscarbc96/parla/issues/570)) ([db7e86b](https://github.com/oscarbc96/parla/commit/db7e86beb7d7dba5c671d282c5f30309cfb57660))
+
 ## [0.0.9](https://github.com/oscarbc96/parla/compare/web-v0.0.6...web-v0.0.9) (2026-12-12)
 
 
