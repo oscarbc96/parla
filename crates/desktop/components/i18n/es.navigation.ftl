@@ -125,6 +125,7 @@ search-remote-error = La búsqueda en el servidor falló; se muestran los result
 search-remote-error-server = La búsqueda en el servidor falló.
 search-more-error = No se pudieron cargar más resultados. Se muestran los ya cargados; usa «Mostrar más resultados» para reintentar.
 search-more = Mostrar más resultados
+search-more-loading = Cargando más resultados…
 search-clear = Borrar la búsqueda
 search-copy-link = Copiar enlace
 search-filter-in = Filtrar por conversación

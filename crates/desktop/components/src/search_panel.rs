@@ -393,6 +393,11 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     seen: Arc<str>,
     /// "Show more results" was activated and has not answered yet.
     more_requested: bool,
+    /// The page asked for is loading (seen pending since the request).
+    more_loading: bool,
+    /// "Show more results": it keeps the keyboard focus while its page
+    /// loads, and hands it to the field when the last page arrives.
+    more_focus: FocusHandle,
     /// The last observed `more_error`, to act on its rising edge only.
     more_error_seen: bool,
     pending: Option<Task<()>>,
@@ -428,6 +433,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         cx.observe(&session, |this, _, cx| {
             this.reorder(cx);
             this.reveal_more_error(cx);
+            this.settle_more(cx);
             this.sync_selection(cx);
             this.refresh_preview(cx);
             cx.notify();
@@ -455,6 +461,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             selected: 0,
             seen: Arc::from(""),
             more_requested: false,
+            more_loading: false,
+            more_focus: cx.focus_handle().tab_stop(true),
             more_error_seen: false,
             pending: None,
             input,
@@ -619,8 +627,14 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
 
     /// "Show more results" was activated (click, Enter or Space).
     fn show_more(&mut self, cx: &mut Context<Self>) {
-        // Remember it, so a failed page scrolls the note into view.
+        // Pressed again while its page loads: that page is still coming.
+        if self.loading_more(cx) {
+            return;
+        }
+        // Remember it, so a failed page scrolls the note into view and the
+        // button stays (with the focus) while the page loads.
         self.more_requested = true;
+        self.more_loading = false;
         self.session.update(cx, |s, cx| s.more(cx));
     }
 
@@ -664,6 +678,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     }
 
     fn fire(&mut self, cx: &mut Context<Self>) {
+        // A new search: a page asked for earlier is not coming.
+        self.more_requested = false;
+        self.more_loading = false;
         let q = self.query.trim().to_string();
         let scope = self.scope;
         let sort = self.effective_sort();
@@ -683,6 +700,27 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             self.more_requested = false;
         }
         self.more_error_seen = err;
+    }
+
+    /// Whether the page "Show more results" asked for is loading: the
+    /// button then stays, inert, so the keyboard focus is not lost.
+    fn loading_more(&self, cx: &App) -> bool {
+        let r = self.session.read(cx).search_results();
+        self.more_requested && r.pending && !r.more
+    }
+
+    /// Ends a "Show more results" request once its page has answered.
+    fn settle_more(&mut self, cx: &App) {
+        if !self.more_requested {
+            return;
+        }
+        let pending = self.session.read(cx).search_results().pending;
+        if pending {
+            self.more_loading = true;
+        } else if self.more_loading {
+            self.more_requested = false;
+            self.more_loading = false;
+        }
     }
 
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
@@ -1021,28 +1059,45 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         .aria_label(text.clone()),
                 );
             }
-            if results.more {
-                let more_label = t!(cx, "search-more").into_owned();
+            let loading = self.loading_more(cx);
+            if results.more || loading {
+                // While its page loads the button stays, inert and saying
+                // so, so the keyboard focus on it is kept.
+                let more_label = if loading {
+                    t!(cx, "search-more-loading").into_owned()
+                } else {
+                    t!(cx, "search-more").into_owned()
+                };
                 body = body.child(crate::controls::on_activate(
                     div()
                         .id("search-more")
                         .debug_selector(|| "search-more".into())
                         .role(gpui::Role::Button)
                         .aria_label(more_label.clone())
-                        .tab_stop(true)
-                        .focusable()
+                        .track_focus(&self.more_focus)
                         .focus_visible(crate::controls::focus_style(colors))
+                        // The ring fits the label, not the panel's width.
+                        .self_start()
                         .rounded(m::RADIUS_SM)
                         .px(SPACE_6)
                         .py(SPACE_4)
                         .text_size(FONT_SIZE_XS)
                         .font_weight(FONT_WEIGHT_MEDIUM)
-                        .cursor_pointer()
-                        .text_color(colors.text_accent)
+                        .when(!loading, |d| d.cursor_pointer())
+                        .text_color(if loading {
+                            colors.text_muted
+                        } else {
+                            colors.text_accent
+                        })
                         .child(more_label),
                     cx,
                     |this, _, cx| this.show_more(cx),
                 ));
+            } else if self.more_focus.is_focused(window) {
+                // The last page arrived and took the button away: the field
+                // takes the focus, so Down walks on into the new hits.
+                let field = self.input.read(cx).focus_handle(cx);
+                window.defer(cx, move |w, cx| w.focus(&field, cx));
             }
         }
         let mut tabs = div()

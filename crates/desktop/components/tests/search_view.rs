@@ -203,6 +203,112 @@ fn show_more_is_a_labelled_tab_stop_that_enter_activates(cx: &mut TestAppContext
     );
 }
 
+/// One server hit, the next page offered (`more`), loading (`pending`) or done.
+fn paged(more: bool, pending: bool) -> SearchResults {
+    SearchResults {
+        query: "x".into(),
+        remote: vec![row("1.000001", "server")],
+        more,
+        pending,
+        ..Default::default()
+    }
+}
+
+/// Puts the keyboard focus on "Show more results" (Shift+Tab from the
+/// field) and activates it with Space; returns once the source was asked.
+fn tab_to_show_more_and_press_space(src: &Entity<Src>, vcx: &mut VisualTestContext) {
+    for _ in 0..30 {
+        vcx.update(|w, cx| w.focus_prev(cx));
+        vcx.simulate_keystrokes("space");
+        if src.read_with(vcx, |s, _| s.more_calls) > 0 {
+            return;
+        }
+    }
+    panic!("the button is not reachable with Tab");
+}
+
+#[gpui::test]
+fn show_more_keeps_the_keyboard_focus_while_the_page_loads(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    src.update(vcx, |s, _| s.results = paged(true, false));
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    tab_to_show_more_and_press_space(&src, vcx);
+    // The page loads: the server offers no further page until it answers.
+    src.update(vcx, |s, cx| {
+        s.results = paged(false, true);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-more").is_some(),
+        "the button left while its page loads, taking the focus with it"
+    );
+    // While it loads, pressing it again asks for nothing.
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(src.read_with(vcx, |s, _| s.more_calls), 1);
+    // The page arrives with another after it: the focus is still on the
+    // button, so Enter asks for the next one.
+    src.update(vcx, |s, cx| {
+        s.results = paged(true, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.more_calls),
+        2,
+        "the focus did not stay on the button"
+    );
+}
+
+#[gpui::test]
+fn the_last_page_hands_the_focus_back_to_the_field(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    src.update(vcx, |s, _| s.results = paged(true, false));
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    tab_to_show_more_and_press_space(&src, vcx);
+    src.update(vcx, |s, cx| {
+        s.results = paged(false, true);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // The last page: no button is left to hold the focus.
+    src.update(vcx, |s, cx| {
+        s.results = paged(false, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-more").is_none());
+    let field = vcx.update(|w, cx| view.read(cx).focus_handle(cx).is_focused(w));
+    assert!(field, "the focus was lost with the button");
+}
+
+#[gpui::test]
+fn a_loading_page_that_was_not_asked_for_shows_no_button(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    // A first search waits for the server: nothing to show more of.
+    src.update(vcx, |s, _| s.results = paged(false, true));
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-more").is_none());
+}
+
+#[gpui::test]
+fn the_show_more_focus_ring_fits_its_label(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    src.update(vcx, |s, _| s.results = paged(true, false));
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    let list = vcx.debug_bounds("search-results").expect("list drawn");
+    let button = vcx.debug_bounds("search-more").expect("button drawn");
+    assert!(
+        button.size.width < list.size.width / 2.,
+        "the button spans the panel: {button:?} in {list:?}"
+    );
+}
+
 #[gpui::test]
 fn a_failed_page_after_a_long_list_scrolls_the_note_into_view(cx: &mut TestAppContext) {
     let (src, view, vcx, _) = setup(cx, true, None);
@@ -230,7 +336,7 @@ fn a_failed_page_after_a_long_list_scrolls_the_note_into_view(cx: &mut TestAppCo
     assert!(button.bottom() <= list.bottom(), "{button:?} {list:?}");
     vcx.simulate_click(button.center(), gpui::Modifiers::none());
     assert_eq!(src.read_with(vcx, |s, _| s.more_calls), 1);
-    // The button goes while the page loads, then the page fails.
+    // The page answers with nothing further, then a retry fails.
     src.update(vcx, |s, cx| {
         s.results = many(false, false);
         cx.notify();

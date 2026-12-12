@@ -125,6 +125,7 @@ search-remote-error = La cerca al servidor ha fallat; es mostren els resultats d
 search-remote-error-server = La cerca al servidor ha fallat.
 search-more-error = No s'han pogut carregar més resultats. Es mostren els ja carregats; fes servir «Mostra més resultats» per tornar-ho a provar.
 search-more = Mostra més resultats
+search-more-loading = Carregant més resultats…
 search-clear = Esborra la cerca
 search-copy-link = Copia l'enllaç
 search-filter-in = Filtra per conversa
