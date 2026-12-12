@@ -1487,6 +1487,8 @@ impl Engine {
 fn failure_state(error: &crate::video::VideoError) -> LocalVideoState {
     match error {
         crate::video::VideoError::PermissionDenied(_) => LocalVideoState::Denied,
+        // A dismissed system dialog is the person changing their mind.
+        crate::video::VideoError::Cancelled => LocalVideoState::Off,
         other => LocalVideoState::Failed(other.to_string()),
     }
 }

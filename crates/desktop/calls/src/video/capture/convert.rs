@@ -172,6 +172,26 @@ fn check_output(width: u32, height: u32, out_len: usize) -> Result<(usize, usize
     Ok((width as usize, height as usize))
 }
 
+/// The byte order of a 32-bit screen pixel; the fourth byte (alpha or
+/// padding) is ignored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PixelOrder {
+    /// Bytes B, G, R, x (BGRA and BGRx, Windows and macOS captures).
+    Bgrx,
+    /// Bytes R, G, B, x (RGBA and RGBx).
+    Rgbx,
+}
+
+impl PixelOrder {
+    /// The byte positions of red and blue within a pixel.
+    fn red_blue(self) -> (usize, usize) {
+        match self {
+            PixelOrder::Bgrx => (2, 0),
+            PixelOrder::Rgbx => (0, 2),
+        }
+    }
+}
+
 /// Converts 32-bit BGRA (byte order B, G, R, A) into packed I420 of the even
 /// `width` x `height`, BT.601 limited range; chroma is the mean of each 2x2
 /// block. Alpha is ignored.
@@ -182,6 +202,18 @@ pub fn bgra_to_i420(
     height: u32,
     out: &mut [u8],
 ) -> Result<(), VideoError> {
+    rgb32_to_i420(src, stride, PixelOrder::Bgrx, width, height, out)
+}
+
+fn rgb32_to_i420(
+    src: &[u8],
+    stride: usize,
+    order: PixelOrder,
+    width: u32,
+    height: u32,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (ri, bi) = order.red_blue();
     let (w, h) = check_output(width, height, out.len())?;
     if stride < w * 4 || src.len() < (h - 1) * stride + w * 4 {
         return Err(VideoError::Frame(format!(
@@ -200,7 +232,7 @@ pub fn bgra_to_i420(
             for (line, dy) in [(top, 0), (bottom, 1)] {
                 for dx in 0..2 {
                     let px = &line[(col * 2 + dx) * 4..(col * 2 + dx) * 4 + 4];
-                    let (b, g, r) = (i32::from(px[0]), i32::from(px[1]), i32::from(px[2]));
+                    let (b, g, r) = (i32::from(px[bi]), i32::from(px[1]), i32::from(px[ri]));
                     luma[(row + dy) * w + col * 2 + dx] =
                         (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16) as u8;
                     r_sum += r;
@@ -233,6 +265,20 @@ pub fn crop_scale_bgra_to_i420(
     out_h: u32,
     out: &mut [u8],
 ) -> Result<(), VideoError> {
+    crop_scale_rgb32_to_i420(src, stride, PixelOrder::Bgrx, crop, out_w, out_h, out)
+}
+
+/// [`crop_scale_bgra_to_i420`] for either byte order of a 32-bit pixel.
+pub fn crop_scale_rgb32_to_i420(
+    src: &[u8],
+    stride: usize,
+    order: PixelOrder,
+    crop: (u32, u32, u32, u32),
+    out_w: u32,
+    out_h: u32,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (ri, bi) = order.red_blue();
     let (w, h) = check_output(out_w, out_h, out.len())?;
     let (cx, cy, cw, ch) = (
         crop.0 as usize,
@@ -251,7 +297,7 @@ pub fn crop_scale_bgra_to_i420(
     }
     let crop_src = &src[cy * stride + cx * 4..];
     if cw == w && ch == h {
-        return bgra_to_i420(crop_src, stride, out_w, out_h, out);
+        return rgb32_to_i420(crop_src, stride, order, out_w, out_h, out);
     }
     let (dw, dh) = fit_within(crop.2, crop.3, out_w, out_h);
     let (dw, dh) = (dw as usize, dh as usize);
@@ -275,9 +321,9 @@ pub fn crop_scale_bgra_to_i420(
         for sy in y0..y1 {
             let row = &crop_src[sy * stride + x0 * 4..sy * stride + x1 * 4];
             for px in row.as_chunks::<4>().0 {
-                b += u32::from(px[0]);
+                b += u32::from(px[bi]);
                 g += u32::from(px[1]);
-                r += u32::from(px[2]);
+                r += u32::from(px[ri]);
             }
         }
         let n = ((x1 - x0) * (y1 - y0)) as u32;

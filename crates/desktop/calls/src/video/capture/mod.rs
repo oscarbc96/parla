@@ -4,7 +4,10 @@
 //! `AVCaptureVideoDataOutput`), the screen is ScreenCaptureKit (`SCStream`).
 //! Windows: the screen is Windows.Graphics.Capture (displays, windows and
 //! regions); the camera and microphone stay unsupported until the H.264
-//! codecs land. Elsewhere every entry point returns
+//! codecs land. Linux: the screen is the xdg-desktop-portal ScreenCast
+//! dialog and the PipeWire stream it grants (the system picks the display or
+//! window; a region is cut from a display stream); camera and microphone are
+//! unsupported there too. Elsewhere every entry point returns
 //! [`VideoError::Unsupported`].
 //!
 //! Shape, shared by both sources:
@@ -34,6 +37,7 @@ mod region;
 mod slot;
 pub use region::{MIN_REGION_POINTS, RegionCrop, RegionRect, region_crop};
 pub use slot::FramePacer;
+mod portal;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -45,9 +49,14 @@ mod windows;
 #[cfg(windows)]
 use self::windows as imp;
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as imp;
+
 #[cfg(not(target_os = "macos"))]
 mod unsupported;
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 use unsupported as imp;
 
 #[cfg(test)]
@@ -157,6 +166,17 @@ pub enum ScreenTarget {
         display: u32,
         rect: RegionRect,
     },
+    /// What the system's own dialog lets the person pick (Linux: the
+    /// xdg-desktop-portal ScreenCast dialog). Other systems answer
+    /// [`VideoError::Unsupported`].
+    System(SystemPick),
+}
+
+/// What the system dialog offers to pick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemPick {
+    Display,
+    Window,
 }
 
 /// What to share and how.
@@ -170,6 +190,10 @@ pub struct ScreenRequest {
     /// Off by default: a display share leaves Parla's own windows out.
     pub include_own_windows: bool,
     pub show_cursor: bool,
+    /// The size in GPUI points of the display a [`ScreenTarget::Region`] was
+    /// drawn on, so a system-picked stream can be matched to it. `None` by
+    /// default; platforms that pick the display themselves ignore it.
+    pub display_points: Option<(u32, u32)>,
 }
 
 impl ScreenRequest {
@@ -182,6 +206,7 @@ impl ScreenRequest {
             max_height: SCREEN_HEIGHT,
             include_own_windows: false,
             show_cursor: true,
+            display_points: None,
         }
     }
 }
@@ -210,7 +235,9 @@ pub async fn request_microphone_permission() -> Permission {
 
 /// Screen recording permission now, without prompting. macOS reports only
 /// granted or not; "not" is [`Permission::Denied`]. Windows asks for none:
-/// it is [`Permission::Granted`] when the system can capture at all.
+/// it is [`Permission::Granted`] when the system can capture at all. Linux
+/// cannot tell before asking: [`Permission::NotDetermined`] (the portal asks
+/// when the share opens), or [`Permission::Unsupported`] with no session bus.
 pub fn screen_permission() -> Permission {
     imp::screen_permission()
 }
@@ -233,7 +260,15 @@ pub async fn shareable_content(include_own_windows: bool) -> Result<ShareableCon
     imp::shareable_content(include_own_windows).await
 }
 
-/// The system's main display (the one with the menu bar), when known.
+/// True where the system shows its own share dialog (Linux: the portal),
+/// so a share is started with [`ScreenTarget::System`] rather than from
+/// Parla's own picker.
+pub fn system_picker() -> bool {
+    cfg!(target_os = "linux")
+}
+
+/// The system's main display (the one with the menu bar), when known. Linux
+/// has none: the portal dialog picks.
 pub fn main_display_id() -> Option<u32> {
     #[cfg(target_os = "macos")]
     {
@@ -279,7 +314,10 @@ impl<T> Pending<T> {
 /// Spawns the open thread for `open`; the result goes to the pending
 /// handle, or is dropped (closing the device) on that thread when the
 /// handle is gone.
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
 fn spawn_open<T: Send + 'static>(
     name: &str,
     open: impl FnOnce() -> Result<T, VideoError> + Send + 'static,
@@ -343,6 +381,11 @@ impl ScreenSource {
         request: ScreenRequest,
         events: CaptureEvents,
     ) -> Result<PendingScreen, VideoError> {
+        if matches!(request.target, ScreenTarget::System(_)) && !system_picker() {
+            return Err(VideoError::Unsupported(
+                "this system has no system share dialog".into(),
+            ));
+        }
         imp::Screen::begin(request, events)
     }
 

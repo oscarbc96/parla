@@ -101,10 +101,11 @@ runs:
         if [ "$VULKAN" = "true" ]; then extra="mesa-vulkan-drivers"; fi
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
-          clang cmake lld pkg-config \
+          clang cmake libclang-dev lld pkg-config \
           libasound2-dev libfontconfig-dev libglib2.0-dev libssl-dev \
           libvulkan-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
           libxkbcommon-dev libxkbcommon-x11-dev libzstd-dev \
+          libpipewire-0.3-dev libspa-0.2-dev \
           libgtk-3-dev libwebkit2gtk-4.1-dev $extra
     # One place for the Cargo settings: rust-cache hashes every CARGO_* variable
     # into its key, so jobs that share a key must see the same values.

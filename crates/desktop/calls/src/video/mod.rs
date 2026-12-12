@@ -64,4 +64,7 @@ pub enum VideoError {
     PermissionDenied(String),
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// The person dismissed the system's share dialog: not a failure.
+    #[error("cancelled")]
+    Cancelled,
 }

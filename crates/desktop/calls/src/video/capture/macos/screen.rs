@@ -325,6 +325,11 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
 
     let mut region_rect = None;
     let (filter, source_size) = match request.target {
+        ScreenTarget::System(_) => {
+            return Err(VideoError::Unsupported(
+                "this system has no system share dialog".into(),
+            ));
+        }
         ScreenTarget::Display(id) => {
             let display = find_display(&content, id)?;
             (

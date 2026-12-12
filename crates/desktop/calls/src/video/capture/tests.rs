@@ -236,6 +236,80 @@ fn choose_format_drops_a_slow_format_for_a_fast_one() {
     assert_eq!(choose_format(&formats, 3840, 2160, 30), Some(1));
 }
 
+#[test]
+fn rgb32_with_swapped_channels_converts_like_bgra() {
+    // The same picture as BGRx and as RGBx (red and blue swapped in every
+    // pixel) must give the same I420, through the scaling crop too.
+    let (w, h) = (8usize, 6usize);
+    let stride = w * 4 + 8;
+    let mut bgrx = vec![0x55u8; stride * h];
+    let mut rgbx = bgrx.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let (r, g, b) = (
+                (x * 31 + y * 7) as u8,
+                (x * 5 + y * 53) as u8,
+                (x * 11 + y) as u8,
+            );
+            let o = y * stride + x * 4;
+            bgrx[o..o + 4].copy_from_slice(&[b, g, r, 0]);
+            rgbx[o..o + 4].copy_from_slice(&[r, g, b, 0]);
+        }
+    }
+    for (crop, out_w, out_h) in [((0, 0, 8, 6), 8, 6), ((1, 1, 6, 4), 4, 2)] {
+        let mut a = vec![0u8; i420_len(out_w, out_h)];
+        let mut b = vec![0u8; i420_len(out_w, out_h)];
+        crop_scale_rgb32_to_i420(&bgrx, stride, PixelOrder::Bgrx, crop, out_w, out_h, &mut a)
+            .unwrap();
+        crop_scale_rgb32_to_i420(&rgbx, stride, PixelOrder::Rgbx, crop, out_w, out_h, &mut b)
+            .unwrap();
+        assert_eq!(a, b, "crop {crop:?}");
+        let mut wrapper = vec![0u8; i420_len(out_w, out_h)];
+        crop_scale_bgra_to_i420(&bgrx, stride, crop, out_w, out_h, &mut wrapper).unwrap();
+        assert_eq!(a, wrapper, "the BGRA wrapper is the Bgrx order");
+    }
+}
+
+#[test]
+fn rgb32_red_is_red_in_either_order() {
+    let mut out = vec![0u8; i420_len(2, 2)];
+    crop_scale_rgb32_to_i420(
+        &[255, 0, 0, 0].repeat(4),
+        8,
+        PixelOrder::Rgbx,
+        (0, 0, 2, 2),
+        2,
+        2,
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(bgra_to_yuv(bgra(255, 0, 0)), (out[0], out[4], out[5]));
+}
+
+#[test]
+fn the_system_target_is_unsupported_where_the_system_does_not_pick() {
+    #[cfg(not(target_os = "linux"))]
+    {
+        assert!(!system_picker());
+        let events: CaptureEvents = std::sync::Arc::new(|_| {});
+        let request = ScreenRequest::new(ScreenTarget::System(SystemPick::Display));
+        assert!(matches!(
+            ScreenSource::begin(request, events),
+            Err(VideoError::Unsupported(_))
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    assert!(system_picker());
+}
+
+#[test]
+fn a_screen_request_carries_no_display_size_by_default() {
+    assert_eq!(
+        ScreenRequest::new(ScreenTarget::Display(1)).display_points,
+        None
+    );
+}
+
 // ------------------------------------------------------------ requests and events
 
 #[test]
@@ -510,7 +584,7 @@ fn frame_pacer_drops_frames_that_arrive_too_soon() {
     );
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 #[test]
 fn other_systems_report_unsupported() {
     assert!(matches!(list_cameras(), Err(VideoError::Unsupported(_))));
@@ -525,6 +599,19 @@ fn other_systems_report_unsupported() {
     ));
     assert_eq!(camera_permission(), Permission::Unsupported);
     assert_eq!(screen_permission(), Permission::Unsupported);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_has_no_camera_and_a_screen_only_through_the_system_dialog() {
+    assert!(matches!(list_cameras(), Err(VideoError::Unsupported(_))));
+    assert_eq!(camera_permission(), Permission::Unsupported);
+    assert_eq!(microphone_permission(), Permission::Unsupported);
+    assert!(system_picker());
+    assert!(matches!(
+        screen_permission(),
+        Permission::NotDetermined | Permission::Unsupported
+    ));
 }
 
 #[cfg(windows)]
@@ -688,7 +775,7 @@ mod hardware {
             .expect("at least one window to share");
         assert!(window.id != 0 && !window.app_name.is_empty(), "{window:?}");
         let (started, frames) = run(
-            VideoInput::screen(ScreenTarget::Window(window.id), true, false),
+            VideoInput::screen(ScreenTarget::Window(window.id), true, false, None),
             2,
         );
         let (w, h) = started.expect("window share started");

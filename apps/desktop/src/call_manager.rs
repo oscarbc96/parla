@@ -227,6 +227,7 @@ fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
         target,
         choice.show_cursor,
         !choice.hide_own,
+        None,
     ))
 }
 
