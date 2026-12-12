@@ -8,10 +8,17 @@
  *   bun scripts/release-beta.ts plan --component <c> [--pr-title <t>]   print version= and tag= for the next beta
  *   bun scripts/release-beta.ts version --component <c> <x.y.z-beta.n>  rewrite the component's version files, print their paths
  *   bun scripts/release-beta.ts changed --sha <sha> [--before <sha>] [--component <c>]
- *                                                       print the components whose files changed, one per line
+ *                                                       print the components whose build inputs changed, one per line
  *   bun scripts/release-beta.ts prune --component <c> --releases <json> [--tags <file>] [--keep 10] [--current <tag>] [--runs <json>]
  *                                                       print the beta tags to delete, one per line
  *   bun scripts/release-beta.ts notes --component <c> [--sha <sha>]     print the release notes for the next beta
+ *
+ * What counts as a build input (`belongsTo`): desktop, android and ios have an
+ * allowlist (their crates, assets, manifests, release or mobile tasks, and in
+ * mise.toml only the [tools] entries their build uses); every other component
+ * is its path minus its release-please exclude-paths. For all of them tests,
+ * benches, visual baselines, `*.test.ts`, Markdown and licences never count, so
+ * tooling, CI config, docs and test-only changes cut no beta.
  *
  * Beta tags are `<component>-v<X.Y.Z>-beta.<N>`, X.Y.Z being the version
  * release-please is about to cut (its open release PR, titled
@@ -61,22 +68,6 @@ export interface Component {
  * tag, prerelease or notes for them.
  */
 const UNTAGGED = new Set(["ios"]);
-
-/**
- * Paths the android and ios builds share on top of their own: the ffi crate and what it
- * depends on (settings, i18n and their assets), the workspace manifests and the mobile
- * tasks. Mirrors the paths of .github/workflows/mobile-bindings.yml.
- */
-export const MOBILE_SHARED = [
-  "crates/mobile",
-  "crates/core/settings",
-  "crates/core/i18n",
-  "assets/settings",
-  "i18n/locales.toml",
-  "Cargo.toml",
-  "Cargo.lock",
-  "mise-tasks/mobile",
-];
 
 function toComponent(path: string, pkg: any): Component {
   return {
@@ -250,23 +241,84 @@ export function setVersion(cargoToml: string, cargoLock: string, version: string
 // ---------------------------------------------------------------------------
 // Which components a push changed
 
-/** Paths the desktop beta does not build from; the desktop component ignores them (its release-please exclude-paths, plus site, docs and workflows). */
-export const DESKTOP_IGNORE = [
-  "site/**",
-  "docs/**",
-  ".github/**",
-  "plugins/**",
-  "apps/server/**",
-  "crates/server/**",
-  "docs/server/**",
-  "mise-tasks/server/**",
-  "mise-tasks/web/**",
-  "apps/web/**",
-  "apps/android/**",
-  "apps/ios/**",
-  "crates/mobile/**",
-  "mise-tasks/mobile/**",
+/**
+ * The local crates the `parla` binary links through [dependencies] and
+ * [build-dependencies] (never dev-dependencies), plus the patched gpui crates.
+ * Reviewed list: scripts/release-beta.test.ts derives it from the manifests and
+ * fails when a newly linked crate is missing.
+ */
+export const DESKTOP_CRATES = [
+  "apps/desktop",
+  "apps/web/a11y_dom",
+  "crates/core/ai",
+  "crates/core/call_crypto",
+  "crates/core/domain",
+  "crates/core/effects",
+  "crates/core/i18n",
+  "crates/core/protocol",
+  "crates/core/redact",
+  "crates/core/settings",
+  "crates/core/sign_in",
+  "crates/core/store",
+  "crates/core/store_sqlite",
+  "crates/core/write_confirm",
+  "crates/desktop/app_core",
+  "crates/desktop/calls",
+  "crates/desktop/chime_signal",
+  "crates/desktop/components",
+  "crates/desktop/mcp",
+  "crates/desktop/media",
+  "crates/desktop/plugin_runtime",
+  "crates/desktop/settings_window",
+  "crates/desktop/sign_in_api",
+  "crates/desktop/themes",
+  "crates/plugins/client_plugin_host",
+  "crates/plugins/client_plugin_view",
+  "crates/plugins/parla_client_plugin_api",
+  "crates/providers/native/call_member",
+  "crates/providers/native/provider",
+  "crates/providers/slack/api",
+  "crates/providers/slack/auth",
+  "crates/providers/slack/markup",
+  "crates/providers/slack/provider",
+  "crates/providers/slack/realtime",
+  "crates/providers/slack/redact",
+  "third_party/gpui/gpui-fast",
+  "third_party/gpui/gpui-fast-web",
 ];
+
+/** The crates the android and ios builds link: the ffi crate and what it depends on (derived like DESKTOP_CRATES). */
+export const FFI_CRATES = ["crates/mobile/ffi", "crates/core/settings", "crates/core/i18n", "third_party/gpui/gpui-fast"];
+
+interface Inputs {
+  /** Prefixes (a file or directory); a trailing `*` matches any path starting with the text before it. */
+  paths: string[];
+  /** The [tools] entries of mise.toml whose change counts. */
+  tools: string[];
+}
+
+const INPUTS: Record<string, Inputs> = {
+  desktop: {
+    paths: [...DESKTOP_CRATES, "assets", "i18n/locales.toml", "Cargo.toml", "Cargo.lock", "about.toml", "about.hbs", "NOTICE", "mise-tasks/release"],
+    tools: ["rust", "cargo:cargo-packager", "github:EmbarkStudios/cargo-about", "github:CycloneDX/cyclonedx-rust-cargo", "aqua:Kitware/CMake"],
+  },
+  android: {
+    paths: ["apps/android", ...FFI_CRATES, "assets/settings", "i18n/locales.toml", "Cargo.toml", "Cargo.lock", "mise-tasks/mobile/android*"],
+    tools: ["rust", "java", "android-sdk", "aqua:gradle/gradle"],
+  },
+  ios: {
+    paths: ["apps/ios", ...FFI_CRATES, "assets/settings", "i18n/locales.toml", "Cargo.toml", "Cargo.lock", "mise-tasks/mobile/ios*"],
+    tools: ["rust", "aqua:yonaskolb/XcodeGen"],
+  },
+};
+
+/** The [tools] keys of mise.toml whose value differs between the two texts (added, removed or edited), sorted. */
+export function changedTools(beforeToml: string, afterToml: string): string[] {
+  const tools = (t: string) => ((Bun.TOML.parse(t) as any).tools ?? {}) as Record<string, unknown>;
+  const a = tools(beforeToml);
+  const b = tools(afterToml);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
+}
 
 /**
  * The files changed in `base..sha`, except those of release-please merge commits
@@ -287,14 +339,36 @@ export function changedFiles(cwd: string, base: string, sha: string): string[] {
 
 const under = (file: string, dir: string) => dir === "." || file === dir || file.startsWith(`${dir}/`);
 
-/** Whether a changed file can change the component's build. Markdown and licences never do. */
+const TEST_DIRS = new Set(["tests", "benches", "examples", "androidTest"]);
+const NON_INPUT_FILES = ["crates/desktop/ui_testing", "apps/ios/bridge.sha256", "apps/android/bridge.sha256"];
+
+/** Files no build reads, for every component: Markdown, licences, tests, benches, examples, test targets, visual baselines, generated stamps. */
+function isNonInput(file: string): boolean {
+  const parts = file.split("/");
+  const base = parts[parts.length - 1]!;
+  if (file.endsWith(".md") || base.startsWith("LICENSE") || base.endsWith(".test.ts")) return true;
+  if (parts.slice(0, -1).some((s) => TEST_DIRS.has(s) || s.endsWith("Tests"))) return true;
+  // Gradle's unit tests (`src/test`); a bare `test` dir elsewhere can be source (gpui-fast's platform/test).
+  if (file.startsWith("apps/android/") && parts.some((s, i) => s === "test" && parts[i - 1] === "src")) return true;
+  return NON_INPUT_FILES.some((d) => under(file, d));
+}
+
+const prefixMatch = (file: string, p: string) => (p.endsWith("*") ? file.startsWith(p.slice(0, -1)) : under(file, p));
+
+/**
+ * Whether a changed file can change the component's build. `mise.toml#<tool>` stands for a
+ * change of that [tools] entry (the `changed` command expands mise.toml into these).
+ * Desktop, android and ios match an allowlist of inputs; other components their path minus excludes.
+ */
 export function belongsTo(file: string, c: Component): boolean {
-  const base = file.slice(file.lastIndexOf("/") + 1);
-  if (file.endsWith(".md") || base.startsWith("LICENSE")) return false;
-  const mobile = c.name === "android" || c.name === "ios";
-  if (!under(file, c.path) && !(mobile && MOBILE_SHARED.some((d) => under(file, d)))) return false;
-  const ignored = c.name === "desktop" ? DESKTOP_IGNORE.map((g) => g.slice(0, -3)) : c.excludes;
-  return !ignored.some((d) => under(file, d));
+  if (isNonInput(file)) return false;
+  const inputs = INPUTS[c.name];
+  if (inputs) {
+    if (file.startsWith("mise.toml#")) return inputs.tools.includes(file.slice("mise.toml#".length));
+    return inputs.paths.some((p) => prefixMatch(file, p));
+  }
+  if (file.startsWith("mise.toml#")) return false;
+  return under(file, c.path) && !c.excludes.some((d) => under(file, d));
 }
 
 /** The newest beta tag of the component by semver, or undefined. */
@@ -370,6 +444,16 @@ export function notes(subjects: string[], since: string | undefined): string {
   return [head, "", kept.length ? range : "No user-facing changes since the previous beta.", ...kept.map((s) => `- ${s}`), ""].join("\n");
 }
 
+/** Replaces mise.toml in `files` by one `mise.toml#<tool>` entry per [tools] entry that changed between base and sha. */
+function withTools(root: string, base: string, sha: string, files: string[]): string[] {
+  if (!files.includes("mise.toml")) return files;
+  const at = (rev: string) => {
+    const r = Bun.spawnSync(["git", "show", `${rev}:mise.toml`], { cwd: root, stdout: "pipe", stderr: "ignore" });
+    return r.exitCode === 0 ? r.stdout.toString() : "";
+  };
+  return [...files.filter((f) => f !== "mise.toml"), ...changedTools(at(base), at(sha)).map((t) => `mise.toml#${t}`)];
+}
+
 function main(argv: string[]) {
   const [cmd, ...rest] = argv;
   const root = repoRoot();
@@ -422,7 +506,7 @@ function main(argv: string[]) {
         } else {
           base = `${sha}^`;
         }
-        const files = changedFiles(root, base, sha);
+        const files = withTools(root, base, sha, changedFiles(root, base, sha));
         if (files.some((f) => belongsTo(f, c))) console.log(c.name);
       }
       return;

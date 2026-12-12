@@ -29,7 +29,9 @@
 # detect decides what changed, with no secrets and no environment: the
 # per-component path rules live in scripts/release-beta.ts (`changed`). The
 # coarse paths-ignore below only spares a run for pushes that touch nothing
-# any component builds from.
+# any component builds from (docs, CI and repo tooling, release config, tests,
+# visual baselines). The fine rule is an allowlist of build inputs per app
+# (desktop, android, ios; mise.toml only for a build tool).
 # tag runs once per changed component, in parallel, each in its own
 # non-cancelling concurrency group `beta-<component>`: a running beta tag job
 # is never cancelled and only the newest pending one waits. The release
@@ -55,6 +57,17 @@ on:
       - .github/**
       - "**/*.md"
       - LICENSE*
+      - scripts/**
+      - .config/**
+      - .agents/**
+      - .claude/**
+      - hk.pkl
+      - renovate.json
+      - release-please-config.json
+      - .release-please-manifest.json
+      - "**/tests/**"
+      - "**/*.test.ts"
+      - crates/desktop/ui_testing/**
 
 permissions: {}
 
