@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use settings::{
-    Layer, PluginChannel, PluginEntry, PluginsSettings, SecretSettingRejected, WorkspaceKey, default_layer,
-    parse_layers, settings_schema, unknown_keys, update_plugin_config,
+    Layer, PluginChannel, PluginEntry, PluginsSettings, SecretSettingRejected, WorkspaceKey,
+    default_layer, parse_layers, settings_schema, unknown_keys, update_plugin_config,
 };
 
 fn user(text: &str) -> Layer<'_> {
@@ -232,7 +232,9 @@ fn bad_entry_is_a_type_error_in_the_plugins_section() {
 #[test]
 fn entry_without_channel_is_stable_unpinned() {
     let text = r#"{"plugins":{"x-y":{"enabled":true}}}"#;
-    let s = parse_layers(&[default_layer(), user(text)]).unwrap().plugins;
+    let s = parse_layers(&[default_layer(), user(text)])
+        .unwrap()
+        .plugins;
     let entry = s.entry("x-y").expect("entry");
     assert_eq!(entry.channel, PluginChannel::Stable);
     assert_eq!(entry.pin, None);
@@ -241,7 +243,9 @@ fn entry_without_channel_is_stable_unpinned() {
 #[test]
 fn beta_channel_and_pin_round_trip() {
     let text = r#"{"plugins":{"x-y":{"enabled":true,"channel":"beta","pin":"0.2.0-beta.3"}}}"#;
-    let s = parse_layers(&[default_layer(), user(text)]).unwrap().plugins;
+    let s = parse_layers(&[default_layer(), user(text)])
+        .unwrap()
+        .plugins;
     let entry = s.entry("x-y").expect("entry");
     assert_eq!(entry.channel, PluginChannel::Beta);
     assert_eq!(entry.pin.as_deref(), Some("0.2.0-beta.3"));
