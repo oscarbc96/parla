@@ -4,7 +4,7 @@
 
 use crate::common;
 
-use components::a11y::{disabled_label, set_polite, unavailable};
+use components::a11y::{disabled_label, set_assertive, set_polite, unavailable};
 use gpui::accesskit::{Live, Node, Role};
 
 #[test]
@@ -51,4 +51,20 @@ fn a_live_region_is_polite() {
     assert_ne!(status.live(), Some(Live::Polite));
     set_polite(&mut status);
     assert_eq!(status.live(), Some(Live::Polite));
+}
+
+#[test]
+fn an_alert_is_assertive() {
+    let mut alert = Node::new(Role::Alert);
+    // `Role::Alert` alone does not set `live` either.
+    assert_ne!(alert.live(), Some(Live::Assertive));
+    set_assertive(&mut alert);
+    assert_eq!(alert.live(), Some(Live::Assertive));
+}
+
+#[test]
+fn a_load_error_is_an_alert() {
+    // A pane that failed to load is announced at once, not only when the
+    // reader moves onto it.
+    assert_eq!(components::load_state::LOAD_ERROR_ROLE, Role::Alert);
 }
