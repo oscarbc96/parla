@@ -199,10 +199,13 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// Installed, and the catalog has a newer version.
+    /// Installed, and the catalog has a newer version. A plugin pinned to
+    /// the version it has installed has nothing to update to.
     pub fn outdated(&self) -> bool {
         match (&self.installed, &self.latest) {
-            (Some(installed), Some(latest)) => self.available && latest > installed,
+            (Some(installed), Some(latest)) => {
+                self.available && latest > installed && self.pinned.as_ref() != Some(installed)
+            }
             _ => false,
         }
     }

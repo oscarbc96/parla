@@ -93,6 +93,7 @@ mod settings_ai;
 mod settings_devices;
 mod settings_gif_texts;
 mod settings_pages;
+mod settings_plugin_versions;
 mod settings_readout;
 mod settings_triggers;
 mod settings_window;

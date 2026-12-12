@@ -68,6 +68,32 @@ La targeta d'un connector instal·lat mostra la seva versió i, quan l'índex si
 diàleg d'instal·lació. **Actualitzacions** a la botiga de connectors els llista
 tots.
 
+## Triar canal i versió
+
+La targeta d'un connector oficial instal·lat té un selector de **Canal** i un
+menú de **Versió**.
+
+- **Estable** segueix les versions publicades. **Beta** ofereix també versions de
+  prova abans que es publiquin, i pot ser menys fiable. Canviar de canal
+  instal·la tot seguit la versió més nova d'aquest canal, després del diàleg
+  d'instal·lació, encara que sigui més antiga que la que tens (de Beta a Estable,
+  per exemple).
+- **Versió** llista les versions que Parla pot executar, de la més nova a la més
+  antiga, marcades **última**, **beta** i **instal·lada**. Triar-ne una obre el
+  diàleg d'instal·lació d'aquesta versió. Triar-ne una que no sigui la més nova
+  hi fixa el connector: Parla deixa d'oferir actualitzacions i la botiga de
+  connectors l'amaga a **Actualitzacions**. **Deixa de fixar** treu la fixació;
+  el botó **Actualitza a x.y.z** torna quan hi ha una versió més nova.
+- Sense connexió amb l'índex de connectors, el menú només llista la versió
+  instal·lada.
+
+Si una versió fixada ja no es pot executar (una Parla més nova necessita un
+connector més nou, o la versió s'ha retirat), Parla deixa de fixar el connector,
+instal·la la versió més nova que funciona i mostra un avís amb totes dues
+versions. La botiga de connectors mostra la versió i el canal de cada connector
+instal·lat sense poder-los canviar, i els connectors instal·lats des d'arxius
+només mostren la versió.
+
 ## Desactivar un connector
 
 Cada connector té els seus propis paràmetres i un interruptor a la targeta. Un

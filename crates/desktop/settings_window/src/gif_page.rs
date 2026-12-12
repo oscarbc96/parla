@@ -901,6 +901,16 @@ impl SettingsView {
                 .find(|x| x.id == id)
                 .filter(|x| r.installed && x.installed.is_some());
             let (version, update) = self.plugin_version(&id, listing, InstallCard::Gif, l, cx);
+            let versions = self.version_controls(
+                &id,
+                &r.title,
+                listing,
+                InstallCard::Gif,
+                "settings-gif",
+                window,
+                l,
+                cx,
+            );
             let chips = listing.filter(|x| !x.chips.is_empty()).map(|x| {
                 div().flex().flex_wrap().gap(metrics::SPACE_2).children(
                     x.chips.iter().enumerate().map(|(i, chip)| {
@@ -953,6 +963,7 @@ impl SettingsView {
                 )
                 .children(chips)
                 .children(stopped)
+                .children(versions)
                 .child(settings_row(
                     t!(l, "settings-gif-enabled").into_owned(),
                     None,
@@ -1233,7 +1244,7 @@ impl SettingsView {
                 if state == InstallState::Idle {
                     self.wire(chip, cx, move |v, window, cx| {
                         if cx.try_global::<PluginManager>().is_some() {
-                            v.ask_install(target.clone(), card, window, cx);
+                            v.ask_install(target.clone(), card, None, window, cx);
                         }
                     })
                 } else {
@@ -1535,6 +1546,7 @@ impl SettingsView {
             let id = p.id.clone();
             let card_selector = id.clone();
             let button_selector = id.clone();
+            let version_selector = id.clone();
             let uninstall = self.wire(
                 compact(button(
                     format!("settings-local-{id}-uninstall"),
@@ -1568,6 +1580,9 @@ impl SettingsView {
                     )
                     .child(
                         div()
+                            .debug_selector(move || {
+                                format!("settings-local-{version_selector}-version")
+                            })
                             .flex_none()
                             .text_size(metrics::FONT_SIZE_XS)
                             .text_color(tokens.text_subtle)
@@ -2442,6 +2457,17 @@ impl SettingsView {
             .filter(|x| installed && x.installed.is_some());
         let (gh_version, gh_update) =
             self.plugin_version(GH_PLUGIN, gh_listing, InstallCard::Github, l, cx);
+        let gh_title = gh_text(l, "settings-title");
+        let gh_versions = self.version_controls(
+            GH_PLUGIN,
+            &gh_title,
+            gh_listing,
+            InstallCard::Github,
+            "settings-plugin",
+            window,
+            l,
+            cx,
+        );
         let stopped = plugin_stop(GH_PLUGIN, cx)
             .filter(|_| installed)
             .map(|stop| {
@@ -2490,6 +2516,7 @@ impl SettingsView {
                     .child(gh_text(l, "settings-description")),
             )
             .children(stopped)
+            .children(gh_versions)
             .child(settings_row(
                 t!(l, "settings-plugin-enabled").into_owned(),
                 None,
@@ -2710,7 +2737,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        self.ask_install(id.to_owned(), InstallCard::Gif, window, cx);
+        self.ask_install(id.to_owned(), InstallCard::Gif, None, window, cx);
     }
 
     fn uninstall_gif(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -2758,7 +2785,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        self.ask_install(GH_PLUGIN.to_owned(), InstallCard::Github, window, cx);
+        self.ask_install(GH_PLUGIN.to_owned(), InstallCard::Github, None, window, cx);
     }
 
     /// Downloads and stages plugin `id`, then shows the install consent
@@ -2767,6 +2794,7 @@ impl SettingsView {
         &mut self,
         id: String,
         card: InstallCard,
+        version: Option<semver::Version>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2784,7 +2812,7 @@ impl SettingsView {
             let future = {
                 let manager = manager.clone();
                 let id = id.clone();
-                async move { manager.prepare_install(&id, None).await }
+                async move { manager.prepare_install(&id, version).await }
             };
             let result = match handle {
                 Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {

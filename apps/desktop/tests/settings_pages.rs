@@ -58,7 +58,7 @@ fn open_on<'a>(
 }
 
 /// Reloads the store from the file, as the file watcher does after a write.
-fn reload(vcx: &mut VisualTestContext) {
+pub(crate) fn reload(vcx: &mut VisualTestContext) {
     vcx.update(|_, cx| {
         cx.global_mut::<SettingsStore>().reload();
     });
@@ -113,7 +113,7 @@ fn indexed_manager(
     manager
 }
 
-fn click(vcx: &mut VisualTestContext, id: &str) {
+pub(crate) fn click(vcx: &mut VisualTestContext, id: &str) {
     let key = Box::leak(id.to_string().into_boxed_str());
     let mut b = vcx
         .debug_bounds(key)
@@ -154,14 +154,14 @@ fn answer(vcx: &mut VisualTestContext, confirm: bool) {
     draw(vcx);
 }
 
-fn draw(vcx: &mut VisualTestContext) {
+pub(crate) fn draw(vcx: &mut VisualTestContext) {
     vcx.update(|window, cx| {
         window.draw(cx).clear(cx);
     });
 }
 
 /// The settings the app reads now (the store after the watcher's reload).
-fn live(vcx: &mut VisualTestContext) -> settings::Settings {
+pub(crate) fn live(vcx: &mut VisualTestContext) -> settings::Settings {
     vcx.update(|_, cx| cx.global::<SettingsStore>().current().clone())
 }
 
