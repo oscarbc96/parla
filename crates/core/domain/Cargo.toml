@@ -12,7 +12,7 @@ path = "src/lib.rs"
 [features]
 default = []
 # In-memory `FakeProvider` and shared builders for tests of core crates.
-test-support = []
+test-support = ["dep:tokio"]
 
 # One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
 [[test]]
@@ -34,3 +34,7 @@ web-time.workspace = true
 [dev-dependencies]
 toml.workspace = true
 domain = { path = ".", features = ["test-support"] }
+
+# The fake's runtime guard (`set_needs_runtime`) looks for a Tokio context.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, optional = true }

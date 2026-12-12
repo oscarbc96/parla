@@ -436,6 +436,9 @@ struct Inner {
     call_media_full: std::collections::HashSet<crate::CallMedia>,
     /// Channel members for `conversation_members` and `invite`.
     channel_members: HashMap<ConversationId, Vec<UserId>>,
+    /// The M3 calls panic when polled outside a Tokio runtime, as a real
+    /// provider's I/O does (see [`FakeProvider::set_needs_runtime`]).
+    needs_runtime: bool,
     /// Bootstraps that never answer (see [`FakeProvider::hang_bootstrap`]).
     hang_bootstrap: bool,
     /// `open_direct` answers without membership (see
@@ -722,6 +725,13 @@ impl FakeProvider {
         self.lock().section_echo = on;
     }
 
+    /// Makes the M3 calls (sections among them) panic when polled outside a
+    /// Tokio runtime, like a real provider's I/O: a regression guard for
+    /// callers that must run provider futures on the runtime.
+    pub fn set_needs_runtime(&self, on: bool) {
+        self.lock().needs_runtime = on;
+    }
+
     /// The provider's sections as the calls so far left them.
     pub fn sections(&self) -> Vec<crate::RemoteSection> {
         self.lock().sections.clone()
@@ -884,15 +894,39 @@ impl FakeProvider {
                 None => Ok(f(&mut g)),
             }
         };
+        let needs = g.needs_runtime;
         if g.held.contains(&hold) {
             let (tx, rx) = futures::channel::oneshot::channel();
             g.waiting.push(tx);
-            return Box::pin(async move {
-                rx.await.ok();
-                r
-            });
+            return Self::in_runtime(
+                needs,
+                Box::pin(async move {
+                    rx.await.ok();
+                    r
+                }),
+            );
         }
-        Box::pin(ready(r))
+        Self::in_runtime(needs, Box::pin(ready(r)))
+    }
+
+    /// With `needs`, `fut` panics when first polled outside a Tokio runtime
+    /// ("there is no reactor running"), the crash a real provider's I/O gives
+    /// a caller that awaits it on the UI executor.
+    fn in_runtime<T: Send + 'static>(
+        needs: bool,
+        fut: BoxFuture<'static, T>,
+    ) -> BoxFuture<'static, T> {
+        if !needs {
+            return fut;
+        }
+        Box::pin(async move {
+            #[cfg(not(target_arch = "wasm32"))]
+            assert!(
+                tokio::runtime::Handle::try_current().is_ok(),
+                "there is no reactor running, must be called from the context of a Tokio 1.x runtime"
+            );
+            fut.await
+        })
     }
 
     /// `r` at once, or once [`release`](Self::release)d while `op` is held.
