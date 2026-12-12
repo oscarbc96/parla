@@ -143,6 +143,8 @@ enum Fault {
 struct FlakyStore {
     inner: MemoryAppStore,
     on: Mutex<Option<(&'static str, Fault)>>,
+    /// A second, persistent failure: `(method, calls that pass first)`.
+    extra: Mutex<Option<(&'static str, usize)>>,
     /// Calls of the trigger method that pass before the fault.
     pass: AtomicUsize,
 }
@@ -157,9 +159,19 @@ impl FlakyStore {
         self.set(method, fault);
     }
     fn clear(&self) {
+        *self.extra.lock().unwrap() = None;
         *self.on.lock().unwrap() = None;
     }
     fn hit(&self, method: &str) -> Result<(), StoreError> {
+        if let Some((m, pass)) = self.extra.lock().unwrap().as_mut()
+            && *m == method
+        {
+            if *pass > 0 {
+                *pass -= 1;
+            } else {
+                return Err(StoreError::Other("disk full".into()));
+            }
+        }
         let on = *self.on.lock().unwrap();
         if on.is_some_and(|(m, _)| m == method)
             && self
@@ -1619,10 +1631,6 @@ async fn failed_replace_keeps_the_old_version() {
         rig.store.clear();
         assert!(matches!(err, InstallError::Store(_)), "{method}: {err:?}");
         unchanged(&inst);
-        assert_eq!(
-            rig.store.plugins().await.unwrap(),
-            std::slice::from_ref(&old_row)
-        );
         assert_eq!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
         assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
     }
@@ -1631,6 +1639,9 @@ async fn failed_replace_keeps_the_old_version() {
         jobs,
         "no precompile job for a failed replace"
     );
+    // The store was down for the restore too: the row stays `verified` with
+    // its note, and the next start puts the old version back.
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
 }
 
 #[tokio::test]
@@ -1860,4 +1871,33 @@ async fn tampered_note_loads_old_version_as_broken() {
     assert!(fresh.grant(&id()).is_none());
     assert!(rig.version_dir().is_dir());
     assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+}
+
+#[tokio::test]
+async fn failed_replace_where_only_grant_restore_fails_recovers_old_grants_on_load() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_registry(&mut inst, MANIFEST).await.unwrap();
+    let old_row = plugin_rows(&rig).await.remove(0);
+    let old_grants = rig.store.grants("hello-plugin").await.unwrap();
+    let old_grant = inst.grant(&id()).unwrap().clone();
+    rig.set_kv().await;
+    // The new grants are written, the final row write fails, the restore of
+    // the row would work but the restore of the grants fails.
+    rig.store.set_after("upsert_plugin", 1, Fault::Fail);
+    *rig.store.extra.lock().unwrap() = Some(("set_grants", 1));
+    let err = rig
+        .install_registry(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InstallError::Store(_)), "{err:?}");
+    // The store is healthy again, but this session still has the note.
+    rig.store.clear();
+    let again = rig
+        .install_registry(&mut inst, &manifest_at("0.3.0"))
+        .await
+        .unwrap_err();
+    assert!(matches!(again, InstallError::Io(_)), "{again:?}");
+    assert_ne!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
 }

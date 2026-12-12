@@ -626,8 +626,22 @@ impl Installer {
         let (restore, broken, reuse) = match self.previous(&id, &staged).await? {
             Previous::None => (None, false, false),
             Previous::Live { row: prev } => {
-                // Storage, secrets and settings stay; only the grant is
-                // replaced, and the old one comes back on failure.
+                // Storage, secrets and settings stay, and so do the write
+                // allowances (they are the user's, keyed by plugin id):
+                // that is only sound because a live replace is always
+                // Registry over Registry, so the same publisher. Only the
+                // grant is replaced, and the old one comes back on failure.
+                if self
+                    .cfg
+                    .plugins_dir
+                    .join(id.as_str())
+                    .join(REPLACING_NOTE)
+                    .exists()
+                {
+                    return Err(InstallError::Io(io::Error::other(
+                        "an earlier update did not finish; restart Parla first",
+                    )));
+                }
                 let grants = store.grants(&prev.id).await?;
                 row.previous_version = Some(prev.version.clone());
                 live = Some(prev.version.to_string());
@@ -728,8 +742,10 @@ impl Installer {
             let mut restored = true;
             match &restore {
                 Some((prev, grants)) => {
-                    restored &= store.upsert_plugin(prev.clone()).await.is_ok();
-                    restored &= store.set_grants(&prev.id, grants.clone()).await.is_ok();
+                    // Grants first: the row stays `verified` (so a restart
+                    // restores from the note) until both are back.
+                    restored = store.set_grants(&prev.id, grants.clone()).await.is_ok()
+                        && store.upsert_plugin(prev.clone()).await.is_ok();
                 }
                 None => {
                     let _ = store.delete_plugin(id.as_str()).await;
