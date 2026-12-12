@@ -10,6 +10,9 @@ fn focus() -> CustomSection {
         id: 1,
         name: "Focus".into(),
         conversations: vec!["C1".into()],
+        remote: None,
+        dirty: false,
+        edit_gen: 0,
     }
 }
 
@@ -100,6 +103,9 @@ mod app {
                 id: 1,
                 name: "Focus".into(),
                 conversations: Vec::new(),
+                remote: None,
+                dirty: false,
+                edit_gen: 0,
             }],
         )
         .unwrap();
@@ -369,13 +375,15 @@ mod app {
         });
         cx.run_until_parked();
         assert!(store.sidebar_collapsed(&ws).await.unwrap().is_empty());
-        // A new section gets id 1 again and opens unfolded.
+        // A new section gets a fresh id (ids are never reused) and opens
+        // unfolded.
         session.update(cx, |s, cx| s.section_op_now(op("Clients"), cx));
         cx.run_until_parked();
         let rows = session.read_with(cx, SidebarSource::rows);
         assert!(rows.iter().any(|r: &SidebarRow| matches!(
             r,
-            SidebarRow::Header { section, collapsed: false, .. } if *section == folded
+            SidebarRow::Header { section, collapsed: false, .. }
+                if *section == components::SidebarSection::Custom(2)
         )));
     }
 
@@ -408,6 +416,9 @@ mod app {
                 id: 1,
                 name: "Mine".into(),
                 conversations: vec![],
+                remote: None,
+                dirty: false,
+                edit_gen: 0,
             }]
         );
     }
@@ -461,5 +472,1300 @@ mod app {
             Some(serde_json::json!("recent"))
         );
         assert_eq!(rows(cx), ["#Channels", "random", "general"]);
+    }
+
+    // ---- sync with a provider that keeps sections ------------------------
+
+    use domain::test_support::Call;
+    use domain::{
+        Capabilities, ConversationId, ProviderEvent, RemoteSection, RemoteSectionId, SectionChange,
+    };
+
+    fn rid(s: &str) -> RemoteSectionId {
+        RemoteSectionId(s.into())
+    }
+
+    fn remote(id: &str, name: &str, convs: &[&str]) -> RemoteSection {
+        RemoteSection {
+            id: rid(id),
+            name: name.into(),
+            conversations: convs.iter().map(|c| cid(c)).collect(),
+        }
+    }
+
+    fn local(id: u32, name: &str, convs: &[&str], link: Option<&str>) -> settings::CustomSection {
+        settings::CustomSection {
+            id,
+            name: name.into(),
+            conversations: convs.iter().map(|c| c.to_string()).collect(),
+            remote: link.map(String::from),
+            dirty: false,
+            edit_gen: 0,
+        }
+    }
+
+    /// A provider that keeps sections.
+    fn syncing() -> Arc<FakeProvider> {
+        let p = FakeProvider::new("w1", uid("u1")).with_capabilities(Capabilities {
+            sidebar_sections: true,
+            ..Default::default()
+        });
+        p.add_conversation(conv("C1", "general"));
+        p.add_conversation(conv("C2", "random"));
+        p.add_member(member("u1", "Me"));
+        Arc::new(p)
+    }
+
+    /// The sections in the file, without their edit counters.
+    fn file(paths: &ConfigPaths, p: &FakeProvider) -> Vec<settings::CustomSection> {
+        parla::sidebar_sections::workspace_sections(paths, domain::ChatProvider::workspace(p))
+            .into_iter()
+            .map(|s| settings::CustomSection { edit_gen: 0, ..s })
+            .collect()
+    }
+
+    #[gpui::test]
+    async fn connecting_merges_the_provider_sections_and_pushes_the_local_ones(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(
+            &paths,
+            &ws,
+            &[
+                local(1, "focus", &["C1"], None),
+                local(2, "Mine", &["C2"], None),
+            ],
+        )
+        .unwrap();
+        p.set_sections(vec![
+            remote("R1", "Focus", &["C2"]),
+            remote("R2", "Other", &[]),
+        ]);
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        // The provider wins: Focus (adopted, local id kept) holds C2 as it
+        // says; Mine is kept after the provider's and pushed. C2 is in Focus
+        // remotely, so Mine ends up empty.
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(1, "Focus", &["C2"], Some("R1")),
+                local(3, "Other", &[], Some("R2")),
+                local(2, "Mine", &[], Some("S1")),
+            ]
+        );
+        assert_eq!(
+            p.calls(),
+            vec![Call::CreateSection {
+                name: "Mine".into(),
+                before: None
+            }]
+        );
+        assert_eq!(p.sections().last().unwrap().name, "Mine");
+        // A reconnect finds everything linked and sends nothing more.
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+        cx.run_until_parked();
+        assert_eq!(p.calls().len(), 1);
+        assert_eq!(file(&paths, &p).len(), 3);
+    }
+
+    #[gpui::test]
+    async fn edits_are_sent_to_the_provider_and_the_new_id_is_kept(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        let op = |o: components::SectionOp, cx: &mut gpui::VisualTestContext| {
+            session.update(cx, |s, cx| s.section_op_now(o, cx));
+            cx.run_until_parked();
+        };
+        let create = |n: &str| components::SectionOp::Create { name: n.into() };
+        op(create("Focus"), cx);
+        op(create("Clients"), cx);
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(1, "Focus", &[], Some("S1")),
+                local(2, "Clients", &[], Some("S2")),
+            ]
+        );
+        op(
+            components::SectionOp::MoveConversation {
+                conversation: "C1".into(),
+                to: Some(1),
+            },
+            cx,
+        );
+        op(
+            components::SectionOp::Rename {
+                id: 2,
+                name: "Customers".into(),
+            },
+            cx,
+        );
+        op(components::SectionOp::Reorder { id: 2, to: 0 }, cx);
+        op(components::SectionOp::Delete { id: 1 }, cx);
+        assert_eq!(
+            p.calls(),
+            vec![
+                Call::CreateSection {
+                    name: "Focus".into(),
+                    before: None
+                },
+                Call::CreateSection {
+                    name: "Clients".into(),
+                    before: None
+                },
+                Call::MoveSectionConversation {
+                    conversation: cid("C1"),
+                    from: None,
+                    to: Some(rid("S1"))
+                },
+                Call::RenameSection {
+                    id: rid("S2"),
+                    name: "Customers".into()
+                },
+                Call::MoveSection {
+                    id: rid("S2"),
+                    before: Some(rid("S1"))
+                },
+                Call::DeleteSection(rid("S1")),
+            ]
+        );
+        assert_eq!(
+            p.sections()
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Customers"]
+        );
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(2, "Customers", &[], Some("S2"))]
+        );
+    }
+
+    #[gpui::test]
+    async fn a_refused_call_leaves_the_local_edit(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        // The create is refused, and so is the sync that retries it.
+        for _ in 0..2 {
+            p.fail_next(
+                domain::test_support::Op::Sections,
+                domain::ProviderError::Network("down".into()),
+            );
+        }
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::Create {
+                    name: "Focus".into(),
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(file(&paths, &p), vec![dirty_local(1, "Focus", &[], None)]);
+        assert!(p.calls().is_empty());
+    }
+
+    #[gpui::test]
+    async fn live_changes_from_the_provider_reach_the_file(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        let change = |c: SectionChange, cx: &mut gpui::VisualTestContext| {
+            p.push_event(ProviderEvent::SectionChanged(c));
+            cx.run_until_parked();
+        };
+        change(
+            SectionChange::Upserted {
+                id: rid("R2"),
+                name: "Clients".into(),
+                before: Some(rid("R1")),
+            },
+            cx,
+        );
+        change(
+            SectionChange::ConversationsAdded {
+                id: rid("R1"),
+                conversations: vec![ConversationId("C1".into())],
+            },
+            cx,
+        );
+        change(
+            SectionChange::Upserted {
+                id: rid("R1"),
+                name: "Deep work".into(),
+                before: None,
+            },
+            cx,
+        );
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(2, "Clients", &[], Some("R2")),
+                local(1, "Deep work", &["C1"], Some("R1")),
+            ]
+        );
+        change(SectionChange::Deleted { id: rid("R2") }, cx);
+        assert_eq!(file(&paths, &p).len(), 1);
+        // Nothing of this went back to the provider.
+        assert!(p.calls().is_empty());
+    }
+
+    #[gpui::test]
+    async fn without_the_capability_sections_stay_local(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = provider();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::Create {
+                    name: "Focus".into(),
+                },
+                cx,
+            )
+        });
+        p.push_event(ProviderEvent::SectionChanged(SectionChange::Deleted {
+            id: rid("S1"),
+        }));
+        cx.run_until_parked();
+        assert_eq!(file(&paths, &p), vec![local(1, "Focus", &[], None)]);
+        assert!(p.calls().is_empty());
+    }
+
+    // ---- offline edits, ordering, races ------------------------------------
+
+    use domain::test_support::Op;
+
+    fn deleted(paths: &ConfigPaths, p: &FakeProvider) -> Vec<String> {
+        parla::sidebar_sections::workspace_deleted(paths, domain::ChatProvider::workspace(p))
+    }
+
+    fn create(n: &str) -> components::SectionOp {
+        components::SectionOp::Create { name: n.into() }
+    }
+
+    fn net() -> domain::ProviderError {
+        domain::ProviderError::Network("down".into())
+    }
+
+    #[gpui::test]
+    async fn offline_edits_of_linked_sections_are_sent_on_reconnect(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        p.set_sections(vec![
+            remote("R1", "Focus", &[]),
+            remote("R2", "Clients", &[]),
+        ]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(1, "Focus", &[], Some("R1")),
+                local(2, "Clients", &[], Some("R2"))
+            ]
+        );
+        // Offline: the rename and the delete are refused, and so is the sync
+        // that retries each.
+        for _ in 0..4 {
+            p.fail_next(Op::Sections, net());
+        }
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::Rename {
+                    id: 1,
+                    name: "Deep".into(),
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.section_op_now(components::SectionOp::Delete { id: 2 }, cx)
+        });
+        cx.run_until_parked();
+        assert!(p.calls().is_empty());
+        let f = file(&paths, &p);
+        assert_eq!(f.len(), 1);
+        assert_eq!((f[0].name.as_str(), f[0].dirty), ("Deep", true), "{f:?}");
+        assert_eq!(deleted(&paths, &p), ["R2"]);
+        // Back online: the provider gets them; nothing is reverted or revived.
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+        cx.run_until_parked();
+        assert_eq!(file(&paths, &p), vec![local(1, "Deep", &[], Some("R1"))]);
+        assert!(deleted(&paths, &p).is_empty());
+        assert_eq!(
+            p.calls(),
+            vec![
+                Call::DeleteSection(rid("R2")),
+                Call::RenameSection {
+                    id: rid("R1"),
+                    name: "Deep".into()
+                },
+            ]
+        );
+        assert_eq!(p.sections(), vec![remote("R1", "Deep", &[])]);
+        // A third connect has nothing left to send.
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+        cx.run_until_parked();
+        assert_eq!(p.calls().len(), 2);
+    }
+
+    #[gpui::test]
+    async fn edits_made_while_a_create_is_in_flight_follow_it(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        p.hold(Op::SectionCreate);
+        session.update(cx, |s, cx| s.section_op_now(create("Focus"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::Rename {
+                    id: 1,
+                    name: "Deep".into(),
+                },
+                cx,
+            );
+            s.section_op_now(
+                components::SectionOp::MoveConversation {
+                    conversation: "C1".into(),
+                    to: Some(1),
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        // The provider's echo of the create, under the old name, arrives
+        // before the answer: it must not add a second section.
+        p.push_event(ProviderEvent::SectionChanged(SectionChange::Upserted {
+            id: rid("S1"),
+            name: "Focus".into(),
+            before: None,
+        }));
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![dirty_local(1, "Deep", &["C1"], None)]
+        );
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Deep", &["C1"], Some("S1"))]
+        );
+        assert_eq!(
+            p.calls(),
+            vec![
+                Call::CreateSection {
+                    name: "Focus".into(),
+                    before: None
+                },
+                Call::RenameSection {
+                    id: rid("S1"),
+                    name: "Deep".into()
+                },
+                Call::MoveSectionConversation {
+                    conversation: cid("C1"),
+                    from: None,
+                    to: Some(rid("S1"))
+                },
+            ]
+        );
+        assert_eq!(p.sections().len(), 1);
+    }
+
+    #[gpui::test]
+    async fn deleting_a_section_whose_create_is_in_flight_deletes_it_again(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        p.hold(Op::SectionCreate);
+        session.update(cx, |s, cx| s.section_op_now(create("Focus"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.section_op_now(components::SectionOp::Delete { id: 1 }, cx)
+        });
+        cx.run_until_parked();
+        // The answer lands for a section that is gone; the delete is refused,
+        // and so is the sync that retries it.
+        p.fail_next(Op::Sections, net());
+        p.fail_next(Op::Sections, net());
+        p.release();
+        cx.run_until_parked();
+        assert!(file(&paths, &p).is_empty());
+        assert_eq!(
+            deleted(&paths, &p),
+            ["S1"],
+            "kept until the provider agrees"
+        );
+        // Its echo does not bring it back.
+        p.push_event(ProviderEvent::SectionChanged(SectionChange::Upserted {
+            id: rid("S1"),
+            name: "Focus".into(),
+            before: None,
+        }));
+        cx.run_until_parked();
+        assert!(file(&paths, &p).is_empty());
+        // The next connect replays the delete.
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+        cx.run_until_parked();
+        assert!(deleted(&paths, &p).is_empty());
+        assert!(p.sections().is_empty());
+        assert!(file(&paths, &p).is_empty());
+        assert_eq!(p.calls().last(), Some(&Call::DeleteSection(rid("S1"))));
+    }
+
+    #[gpui::test]
+    async fn a_sync_while_one_runs_is_coalesced(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Mine", &[], None)]).unwrap();
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        p.hold(Op::SectionCreate);
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(
+            p.calls(),
+            vec![Call::CreateSection {
+                name: "Mine".into(),
+                before: None
+            }],
+            "one create, not one per connect"
+        );
+        assert_eq!(file(&paths, &p), vec![local(1, "Mine", &[], Some("S1"))]);
+    }
+
+    #[gpui::test]
+    async fn a_push_sends_the_conversations_the_section_holds_when_it_is_linked(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Mine", &["C1"], None)]).unwrap();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.hold(Op::SectionCreate);
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        // Moved in while the create is in flight.
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::MoveConversation {
+                    conversation: "C2".into(),
+                    to: Some(1),
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        let fill = |c: &str| Call::MoveSectionConversation {
+            conversation: cid(c),
+            from: None,
+            to: Some(rid("S1")),
+        };
+        assert_eq!(
+            p.calls(),
+            vec![
+                Call::CreateSection {
+                    name: "Mine".into(),
+                    before: None
+                },
+                fill("C1"),
+                fill("C2"),
+                // The queued move still runs: it is idempotent.
+                fill("C2"),
+            ]
+        );
+        assert_eq!(p.sections()[0].conversations, vec![cid("C1"), cid("C2")]);
+        assert!(!file(&paths, &p)[0].dirty);
+    }
+
+    #[gpui::test]
+    async fn an_empty_answer_is_a_list_like_any_other_and_a_failed_read_changes_nothing(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &["C1"], Some("R1"))]).unwrap();
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        // A failed read never merges: nothing is removed or created.
+        p.fail_next(Op::Sections, net());
+        p.fail_next(Op::Sections, net());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Focus", &["C1"], Some("R1"))]
+        );
+        assert!(p.calls().is_empty());
+        // The provider answers with none: the provider wins, the clean
+        // linked section is removed and nothing is created.
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        assert!(file(&paths, &p).is_empty());
+        assert!(p.calls().is_empty());
+    }
+
+    #[gpui::test]
+    async fn without_the_capability_a_linked_section_is_neither_sent_nor_changed(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = provider();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &["C1"], Some("R1"))]).unwrap();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        // Live changes do not touch it.
+        p.push_event(ProviderEvent::SectionChanged(SectionChange::Upserted {
+            id: rid("R1"),
+            name: "Theirs".into(),
+            before: None,
+        }));
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Focus", &["C1"], Some("R1"))]
+        );
+        // Edits are saved and sent nowhere, and nothing is marked or kept.
+        for op in [
+            components::SectionOp::Rename {
+                id: 1,
+                name: "Mine".into(),
+            },
+            components::SectionOp::MoveConversation {
+                conversation: "C1".into(),
+                to: None,
+            },
+            components::SectionOp::Delete { id: 1 },
+        ] {
+            session.update(cx, |s, cx| s.section_op_now(op, cx));
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            p.section_attempts(),
+            0,
+            "no section call without the capability"
+        );
+        assert!(deleted(&paths, &p).is_empty());
+        assert!(file(&paths, &p).is_empty());
+    }
+
+    // ---- local edits survive the provider's echoes and failures ----------
+
+    fn dirty_local(
+        id: u32,
+        name: &str,
+        convs: &[&str],
+        link: Option<&str>,
+    ) -> settings::CustomSection {
+        settings::CustomSection {
+            dirty: true,
+            ..local(id, name, convs, link)
+        }
+    }
+
+    fn rename(id: u32, name: &str) -> components::SectionOp {
+        components::SectionOp::Rename {
+            id,
+            name: name.into(),
+        }
+    }
+
+    fn put(id: u32, conversation: &str) -> components::SectionOp {
+        components::SectionOp::MoveConversation {
+            conversation: conversation.into(),
+            to: Some(id),
+        }
+    }
+
+    fn upsert(id: &str, name: &str, before: Option<&str>) -> ProviderEvent {
+        ProviderEvent::SectionChanged(SectionChange::Upserted {
+            id: rid(id),
+            name: name.into(),
+            before: before.map(rid),
+        })
+    }
+
+    fn connect(p: &FakeProvider) {
+        p.push_event(ProviderEvent::Connected { reconnect: true });
+    }
+
+    #[gpui::test]
+    async fn a_stale_echo_of_an_earlier_rename_does_not_undo_a_later_one(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        p.echo_section_writes(true);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        p.hold(Op::Sections);
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "X"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "Y"), cx));
+        cx.run_until_parked();
+        // The echo of the first rename arrives after the second edit.
+        p.push_event(upsert("R1", "X", None));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(file(&paths, &p), vec![local(1, "Y", &[], Some("R1"))]);
+        assert_eq!(p.sections(), vec![remote("R1", "Y", &[])]);
+    }
+
+    #[gpui::test]
+    async fn a_stale_echo_of_an_earlier_reorder_does_not_undo_a_later_one(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(
+            &paths,
+            &ws,
+            &[
+                local(1, "A", &[], Some("R1")),
+                local(2, "B", &[], Some("R2")),
+                local(3, "C", &[], Some("R3")),
+            ],
+        )
+        .unwrap();
+        p.set_sections(vec![
+            remote("R1", "A", &[]),
+            remote("R2", "B", &[]),
+            remote("R3", "C", &[]),
+        ]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        p.hold(Op::Sections);
+        let reorder = |to| components::SectionOp::Reorder { id: 1, to };
+        session.update(cx, |s, cx| s.section_op_now(reorder(2), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(reorder(1), cx));
+        cx.run_until_parked();
+        // The echo of the first reorder (A last) arrives late.
+        p.push_event(upsert("R1", "A", None));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        let ids = |v: Vec<settings::CustomSection>| v.into_iter().map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!(ids(file(&paths, &p)), [2, 1, 3]);
+        let order: Vec<_> = p.sections().into_iter().map(|s| s.id.0).collect();
+        assert_eq!(order, ["R2", "R1", "R3"]);
+        assert!(file(&paths, &p).iter().all(|s| !s.dirty));
+    }
+
+    #[gpui::test]
+    async fn a_failed_read_does_not_forget_what_failed_before(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        // The rename is refused, and the sync that follows cannot read.
+        p.fail_next(Op::Sections, net());
+        p.fail_next(Op::Sections, net());
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "Deep"), cx));
+        cx.run_until_parked();
+        connect(&p);
+        cx.run_until_parked();
+        // A later job succeeds for the same section.
+        session.update(cx, |s, cx| s.section_op_now(put(1, "C1"), cx));
+        cx.run_until_parked();
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(
+            p.sections(),
+            vec![remote("R1", "Deep", &["C1"])],
+            "{:?}",
+            p.calls()
+        );
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Deep", &["C1"], Some("R1"))]
+        );
+    }
+
+    #[gpui::test]
+    async fn a_failure_followed_by_a_job_that_works_still_sends_the_rest(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        // The rename is refused and so is the one retry sync's read.
+        p.fail_next(Op::Sections, net());
+        p.fail_next(Op::Sections, net());
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "Deep"), cx));
+        cx.run_until_parked();
+        assert!(p.calls().is_empty());
+        // A later job for the section works: the rename is still owed.
+        session.update(cx, |s, cx| s.section_op_now(put(1, "C2"), cx));
+        cx.run_until_parked();
+        assert!(file(&paths, &p)[0].dirty, "{:?}", file(&paths, &p));
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(p.sections(), vec![remote("R1", "Deep", &["C2"])]);
+        assert_eq!(
+            p.calls(),
+            vec![
+                Call::MoveSectionConversation {
+                    conversation: cid("C2"),
+                    from: None,
+                    to: Some(rid("R1"))
+                },
+                Call::RenameSection {
+                    id: rid("R1"),
+                    name: "Deep".into()
+                },
+            ]
+        );
+        assert!(!file(&paths, &p)[0].dirty);
+    }
+
+    #[gpui::test]
+    async fn a_failed_dirty_push_is_not_forgotten_by_a_later_job(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[dirty_local(1, "Deep", &["C1"], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        // The read and the rename go through, the conversation is refused,
+        // and so is the retry sync's read.
+        p.fail_after(Op::Sections, 2, net());
+        p.fail_next(Op::Sections, net());
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(p.sections(), vec![remote("R1", "Deep", &[])]);
+        // A later job for the same section works.
+        session.update(cx, |s, cx| s.section_op_now(put(1, "C2"), cx));
+        cx.run_until_parked();
+        connect(&p);
+        cx.run_until_parked();
+        let mut held = p.sections()[0].conversations.clone();
+        held.sort();
+        assert_eq!(held, vec![cid("C1"), cid("C2")], "{:?}", p.calls());
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Deep", &["C1", "C2"], Some("R1"))]
+        );
+    }
+
+    #[gpui::test]
+    async fn an_edit_made_during_a_push_is_kept_when_its_job_fails(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[dirty_local(1, "Deep", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        // The read is held; then the push is held once the read is let go.
+        p.hold(Op::Sections);
+        connect(&p);
+        cx.run_until_parked();
+        p.release();
+        p.hold(Op::Sections);
+        cx.run_until_parked();
+        // The user edits while the push is in flight; its job and the retry
+        // sync's read fail.
+        p.fail_next(Op::Sections, net());
+        p.fail_next(Op::Sections, net());
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "Deeper"), cx));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        let f = file(&paths, &p);
+        assert_eq!((f[0].name.as_str(), f[0].dirty), ("Deeper", true), "{f:?}");
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(p.sections(), vec![remote("R1", "Deeper", &[])]);
+        assert_eq!(file(&paths, &p), vec![local(1, "Deeper", &[], Some("R1"))]);
+    }
+
+    #[gpui::test]
+    async fn a_failed_move_after_a_create_keeps_the_conversation(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        p.hold(Op::SectionCreate);
+        session.update(cx, |s, cx| s.section_op_now(create("Focus"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(put(1, "C1"), cx));
+        cx.run_until_parked();
+        // The move is refused, and so is the retry sync's read.
+        p.fail_next(Op::Sections, net());
+        p.fail_next(Op::Sections, net());
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p)[0].conversations,
+            ["C1"],
+            "{:?}",
+            file(&paths, &p)
+        );
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Focus", &["C1"], Some("S1"))]
+        );
+        assert_eq!(p.sections(), vec![remote("S1", "Focus", &["C1"])]);
+    }
+
+    #[gpui::test]
+    async fn a_failed_fill_leaves_the_section_dirty_and_is_sent_next_time(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Mine", &["C1"], None)]).unwrap();
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        // Read and create go through, the fill is refused, and so is the
+        // retry sync's read.
+        p.fail_after(Op::Sections, 2, net());
+        p.fail_next(Op::Sections, net());
+        connect(&p);
+        cx.run_until_parked();
+        let f = file(&paths, &p);
+        assert_eq!(f.len(), 1);
+        assert_eq!((f[0].remote.as_deref(), f[0].dirty), (Some("S1"), true));
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(
+            p.calls(),
+            vec![
+                Call::CreateSection {
+                    name: "Mine".into(),
+                    before: None
+                },
+                Call::MoveSectionConversation {
+                    conversation: cid("C1"),
+                    from: None,
+                    to: Some(rid("S1"))
+                },
+            ]
+        );
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Mine", &["C1"], Some("S1"))]
+        );
+    }
+
+    #[gpui::test]
+    async fn an_empty_answer_removes_linked_sections_and_pushes_unlinked_ones(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(
+            &paths,
+            &ws,
+            &[
+                local(1, "Focus", &["C1"], Some("R1")),
+                local(2, "Mine", &[], None),
+            ],
+        )
+        .unwrap();
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        connect(&p);
+        cx.run_until_parked();
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(
+            p.calls(),
+            vec![Call::CreateSection {
+                name: "Mine".into(),
+                before: None
+            }]
+        );
+        assert_eq!(file(&paths, &p), vec![local(2, "Mine", &[], Some("S1"))]);
+    }
+
+    #[gpui::test]
+    async fn another_clients_new_section_during_our_create_is_applied(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        p.hold(Op::SectionCreate);
+        session.update(cx, |s, cx| s.section_op_now(create("Focus"), cx));
+        cx.run_until_parked();
+        p.push_event(upsert("X9", "Theirs", None));
+        cx.run_until_parked();
+        // Our own create's echo is still not added twice.
+        p.push_event(upsert("S1", "Focus", None));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![
+                local(1, "Focus", &[], Some("S1")),
+                local(2, "Theirs", &[], Some("X9"))
+            ]
+        );
+    }
+
+    #[gpui::test]
+    async fn a_create_answered_with_a_taken_id_merges_into_its_holder(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        p.hold(Op::SectionCreate);
+        session.update(cx, |s, cx| s.section_op_now(create("Focus"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(put(1, "C1"), cx));
+        cx.run_until_parked();
+        // Another section already holds the id the create will answer with.
+        p.push_event(upsert("S1", "Theirs", None));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(2, "Theirs", &["C1"], Some("S1"))]
+        );
+        connect(&p);
+        cx.run_until_parked();
+        let creates = p
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, Call::CreateSection { .. }))
+            .count();
+        assert_eq!(creates, 1, "not created again on every connect");
+    }
+
+    #[gpui::test]
+    async fn queued_jobs_run_before_a_sync_that_was_asked_for_meanwhile(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        p.hold(Op::Sections);
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "X"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "Y"), cx));
+        cx.run_until_parked();
+        connect(&p);
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        let rename_to = |n: &str| Call::RenameSection {
+            id: rid("R1"),
+            name: n.into(),
+        };
+        assert_eq!(p.calls(), vec![rename_to("X"), rename_to("Y")]);
+        assert_eq!(file(&paths, &p), vec![local(1, "Y", &[], Some("R1"))]);
+    }
+
+    #[gpui::test]
+    async fn a_conversation_put_in_taken_out_and_put_in_again_during_a_push_stays_in(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Mine", &["C1"], None)]).unwrap();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.hold(Op::SectionCreate);
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.section_op_now(put(1, "C2"), cx);
+            s.section_op_now(
+                components::SectionOp::MoveConversation {
+                    conversation: "C2".into(),
+                    to: None,
+                },
+                cx,
+            );
+            s.section_op_now(put(1, "C2"), cx);
+        });
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(
+            file(&paths, &p),
+            vec![local(1, "Mine", &["C1", "C2"], Some("S1"))]
+        );
+        assert_eq!(p.sections()[0].conversations, vec![cid("C1"), cid("C2")]);
+    }
+
+    #[gpui::test]
+    async fn a_section_id_is_never_reused_while_its_create_is_in_flight(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        p.hold(Op::SectionCreate);
+        session.update(cx, |s, cx| s.section_op_now(create("Foo"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.section_op_now(components::SectionOp::Delete { id: 1 }, cx);
+            s.section_op_now(create("Food"), cx);
+        });
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        let names: Vec<_> = p.sections().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["Food"], "the provider's Foo was deleted");
+        assert_eq!(file(&paths, &p), vec![local(2, "Food", &[], Some("S2"))]);
+    }
+
+    #[gpui::test]
+    async fn a_live_change_ignored_while_a_job_runs_is_fetched_after_it(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        p.hold(Op::Sections);
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "X"), cx));
+        cx.run_until_parked();
+        // Another client adds C9 meanwhile.
+        p.set_sections(vec![remote("R1", "X", &["C9"])]);
+        p.push_event(ProviderEvent::SectionChanged(
+            SectionChange::ConversationsAdded {
+                id: rid("R1"),
+                conversations: vec![cid("C9")],
+            },
+        ));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(file(&paths, &p), vec![local(1, "X", &["C9"], Some("R1"))]);
+    }
+
+    #[gpui::test]
+    async fn a_delete_job_whose_tombstone_a_sync_already_cleared_is_dropped(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        // A sync has read the provider's sections when the user deletes.
+        p.hold(Op::Sections);
+        connect(&p);
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.section_op_now(components::SectionOp::Delete { id: 1 }, cx)
+        });
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(p.calls(), vec![Call::DeleteSection(rid("R1"))]);
+        // One read and one delete: the queued job is not sent again.
+        assert_eq!(p.section_attempts(), 2);
+        assert!(deleted(&paths, &p).is_empty());
+        assert!(file(&paths, &p).is_empty());
+    }
+
+    #[gpui::test]
+    async fn a_fill_leaves_the_section_dirty_while_a_queued_move_still_touches_it(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Mine", &["C1"], None)]).unwrap();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        p.hold(Op::Sections);
+        p.hold(Op::SectionCreate);
+        p.push_event(ProviderEvent::Connected { reconnect: false });
+        cx.run_until_parked();
+        // The read, then the create, then each fill call, one at a time.
+        p.release_oldest();
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(put(1, "C2"), cx));
+        cx.run_until_parked();
+        for _ in 0..3 {
+            p.release_oldest();
+            cx.run_until_parked();
+        }
+        // The fill is done and the queued move waits for its answer: the
+        // section is still waiting for that move.
+        assert!(file(&paths, &p)[0].dirty);
+        p.release();
+        cx.run_until_parked();
+        assert!(!file(&paths, &p)[0].dirty);
+    }
+
+    #[gpui::test]
+    async fn a_live_adopt_of_a_queued_create_takes_the_providers_conversations(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        // A rename is in flight; the create of "Work" waits behind it.
+        p.hold(Op::Sections);
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "Home"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(create("Work"), cx));
+        cx.run_until_parked();
+        // Another client creates "Work" holding C1 and C2.
+        p.set_sections(vec![
+            remote("R1", "Home", &[]),
+            remote("R9", "Work", &["C1", "C2"]),
+        ]);
+        p.push_event(upsert("R9", "Work", None));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(
+            p.sections(),
+            vec![
+                remote("R1", "Home", &[]),
+                remote("R9", "Work", &["C1", "C2"])
+            ]
+        );
+        let f = file(&paths, &p);
+        assert_eq!(f[1], local(2, "Work", &["C1", "C2"], Some("R9")), "{f:?}");
+    }
+
+    #[gpui::test]
+    async fn refetches_do_not_start_a_new_failure_burst(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[dirty_local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        let before = p.section_attempts();
+        for _ in 0..12 {
+            p.fail_next(Op::Sections, net());
+        }
+        p.hold(Op::Sections);
+        connect(&p);
+        cx.run_until_parked();
+        // The first read fails and asks for one retry, which fails too.
+        p.release_oldest();
+        cx.run_until_parked();
+        // Each ignored echo of the dirty section asks for a refetch, which
+        // fails as well; none of them may earn another retry.
+        for _ in 0..3 {
+            p.push_event(upsert("R1", "Other", None));
+            cx.run_until_parked();
+            p.release_oldest();
+            cx.run_until_parked();
+        }
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(p.section_attempts() - before, 5);
     }
 }

@@ -312,11 +312,24 @@
           "default": "alphabetical"
         },
         "sections": {
-          "description": "The user's own sidebar sections, in order. Local to Parla (never sent to\nthe provider); the app keeps them in the workspace's file\n(`workspaces/<provider>/<id>.json`), as conversation ids are per workspace.",
+          "description": "The user's own sidebar sections, in order. The app keeps them in the\nworkspace's file (`workspaces/<provider>/<id>.json`), as conversation\nids are per workspace. Local to Parla, except for a provider that keeps\nits own sections: those sync both ways (`CustomSection::remote`).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/CustomSection"
           }
+        },
+        "deleted_sections": {
+          "description": "Provider ids of linked sections deleted here whose delete the provider\nhas not accepted yet (offline): kept so the delete is replayed on the\nnext connect and the section is not brought back.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "next_section_id": {
+          "description": "The id the next new section takes at least: past every id ever given\nto one of this workspace's sections, so an id is never reused (a\nprovider call about a deleted section may still name it). The app\nkeeps it in the workspace's file; 0 (unset) is written as nothing.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       }
     },
@@ -346,6 +359,23 @@
             "type": "string"
           },
           "default": []
+        },
+        "remote": {
+          "description": "The provider's id of the section this one is linked to, set by the app\nwhen the provider keeps sections too (`sidebar_sections`); absent for a\nsection that exists only here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dirty": {
+          "description": "A section edited here (name, place or conversations) whose provider\ncall has not succeeded yet: the provider's changes to it are ignored\nand on the next connect it gets this section's state instead of\noverwriting it. Cleared only by a send that saw the latest `edit_gen`.",
+          "type": "boolean"
+        },
+        "edit_gen": {
+          "description": "Counts the edits made here to this section (renames, moves, added or\nremoved conversations, its creation), wrapping. A send clears `dirty`\nonly when no edit was made since it started.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "required": [

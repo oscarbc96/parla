@@ -85,8 +85,17 @@ profile**. When Parla holds only the people who wrote in the channel recently,
 To move conversations into your own sections, choose **Organise sidebar** from
 the workspace menu. Drag conversations onto a section, or drag sections to
 reorder them, then choose **Done**. The field for a new section sits under the
-last section; type a name and press Enter. These sections stay on this computer and are
-not sent to the service.
+last section; type a name and press Enter. If your service keeps its own
+sections, yours sync with them both ways: Parla reads them when it connects, and
+a section you create, rename, reorder or delete, or a conversation you move, is
+sent to the service, while changes made there show up here. When the two differ,
+the service wins, except for what you changed here and the service has not
+accepted yet (while offline, or after a failed call): those edits and deletes
+are kept, the service's changes to that section are ignored meanwhile, and Parla
+sends them again on the next sync. An answer with no sections counts like any
+other list: the sections that came from the service are removed here. A section
+that exists only in Parla is added to the service so it is not lost. Otherwise
+these sections stay on this computer and are not sent to the service.
 
 The workspace menu at the top of the sidebar opens Settings, changes your status
 or presence, pauses notifications, switches workspace, signs out or removes the

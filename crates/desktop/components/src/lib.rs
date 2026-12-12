@@ -235,7 +235,13 @@ pub use sidebar::{
     build_rows, build_rows_indexed, build_rows_pinned, build_rows_sections, build_rows_with,
     conversation_label, header_chevron, next_unread,
 };
-pub use sidebar_sections::{SECTION_NAME_MAX, SectionOp, apply_section_op, section_of};
+pub use sidebar_sections::{
+    ChangeContext, DirtyPush, RemoteCall, SECTION_NAME_MAX, SectionApplied, SectionJob,
+    SectionMerge, SectionOp, SectionPush, apply_section_change_flagged, apply_section_change_with,
+    apply_section_op, apply_section_op_with, deleted_remote, mark_dirty,
+    merge_remote_sections_from, merge_remote_sections_with, next_section_id, resolve_job,
+    section_jobs, section_of,
+};
 pub use spinner::Spinner;
 pub use status_dialog::{
     ExpiryChoice, ExpiryRow, StatusDialog, StatusDialogEvent, StatusPreset, expiry_at, expiry_rows,

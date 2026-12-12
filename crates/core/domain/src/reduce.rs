@@ -1743,5 +1743,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 fx.push(Effect::Changed(Changed::Conversations));
             }
         }
+        // Sections are the host's own settings, not workspace state.
+        ProviderEvent::SectionChanged(_) => {}
     }
 }

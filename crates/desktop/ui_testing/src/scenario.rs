@@ -3759,6 +3759,9 @@ fn custom_section(id: u32, name: &str, convs: &[&str]) -> settings::CustomSectio
         id,
         name: name.into(),
         conversations: convs.iter().map(|c| c.to_string()).collect(),
+        remote: None,
+        dirty: false,
+        edit_gen: 0,
     }
 }
 

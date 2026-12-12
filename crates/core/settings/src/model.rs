@@ -179,11 +179,23 @@ pub enum SidebarSort {
 pub struct SidebarSettings {
     pub show_unreads_section: bool,
     pub sort: SidebarSort,
-    /// The user's own sidebar sections, in order. Local to Parla (never sent to
-    /// the provider); the app keeps them in the workspace's file
-    /// (`workspaces/<provider>/<id>.json`), as conversation ids are per workspace.
+    /// The user's own sidebar sections, in order. The app keeps them in the
+    /// workspace's file (`workspaces/<provider>/<id>.json`), as conversation
+    /// ids are per workspace. Local to Parla, except for a provider that keeps
+    /// its own sections: those sync both ways (`CustomSection::remote`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<CustomSection>,
+    /// Provider ids of linked sections deleted here whose delete the provider
+    /// has not accepted yet (offline): kept so the delete is replayed on the
+    /// next connect and the section is not brought back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deleted_sections: Vec<String>,
+    /// The id the next new section takes at least: past every id ever given
+    /// to one of this workspace's sections, so an id is never reused (a
+    /// provider call about a deleted section may still name it). The app
+    /// keeps it in the workspace's file; 0 (unset) is written as nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub next_section_id: u32,
 }
 
 impl Default for SidebarSettings {
@@ -192,6 +204,8 @@ impl Default for SidebarSettings {
             show_unreads_section: true,
             sort: SidebarSort::Alphabetical,
             sections: Vec::new(),
+            deleted_sections: Vec::new(),
+            next_section_id: 0,
         }
     }
 }
@@ -205,6 +219,26 @@ pub struct CustomSection {
     pub name: String,
     #[serde(default)]
     pub conversations: Vec<String>,
+    /// The provider's id of the section this one is linked to, set by the app
+    /// when the provider keeps sections too (`sidebar_sections`); absent for a
+    /// section that exists only here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    /// A section edited here (name, place or conversations) whose provider
+    /// call has not succeeded yet: the provider's changes to it are ignored
+    /// and on the next connect it gets this section's state instead of
+    /// overwriting it. Cleared only by a send that saw the latest `edit_gen`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dirty: bool,
+    /// Counts the edits made here to this section (renames, moves, added or
+    /// removed conversations, its creation), wrapping. A send clears `dirty`
+    /// only when no edit was made since it started.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub edit_gen: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

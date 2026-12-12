@@ -46,6 +46,7 @@ mod scheduling;
 mod search;
 mod search_query;
 mod secret;
+mod sections;
 mod slash;
 mod state;
 pub mod sync;
@@ -133,6 +134,7 @@ pub use search_query::{
     ParsedQuery, fold_diacritics, local_supported, merge_hits, parse_query, resolve_query,
 };
 pub use secret::SecretText;
+pub use sections::{RemoteSection, RemoteSectionId, SectionChange};
 pub use slash::{
     REMIND_USAGE, RemindTarget, SlashCommand, SlashError, parse_slash, slash_to_input,
 };

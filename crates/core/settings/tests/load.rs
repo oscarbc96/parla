@@ -297,11 +297,17 @@ fn sidebar_sections_parse_from_a_workspace_layer() {
                 id: 2,
                 name: "Focus".into(),
                 conversations: vec!["C1".into(), "D1".into()],
+                remote: None,
+                dirty: false,
+                edit_gen: 0,
             },
             CustomSection {
                 id: 5,
                 name: "Clients".into(),
                 conversations: vec![],
+                remote: None,
+                dirty: false,
+                edit_gen: 0,
             },
         ]
     );
@@ -468,5 +474,66 @@ fn update_channel_parses_lowercase_and_round_trips() {
             user(r#"{"updates":{"channel":"nightly"}}"#)
         ])
         .is_err()
+    );
+}
+
+#[test]
+fn a_section_link_round_trips_and_old_files_load_without_it() {
+    let old: CustomSection =
+        serde_json::from_str(r#"{ "id": 1, "name": "Focus", "conversations": ["C1"] }"#).unwrap();
+    assert_eq!(old.remote, None);
+    // Unlinked: the key is not written.
+    assert!(!serde_json::to_string(&old).unwrap().contains("remote"));
+    let linked = CustomSection {
+        remote: Some("Ls1".into()),
+        dirty: false,
+        edit_gen: 0,
+        ..old
+    };
+    let json = serde_json::to_string(&linked).unwrap();
+    assert!(json.contains(r#""remote":"Ls1""#), "{json}");
+    assert_eq!(
+        serde_json::from_str::<CustomSection>(&json).unwrap(),
+        linked
+    );
+}
+
+#[test]
+fn dirty_sections_and_deleted_ids_round_trip_and_are_not_written_when_empty() {
+    let clean: CustomSection = serde_json::from_str(r#"{ "id": 1, "name": "Focus" }"#).unwrap();
+    assert!(!clean.dirty);
+    assert!(!serde_json::to_string(&clean).unwrap().contains("dirty"));
+    let dirty = CustomSection {
+        dirty: true,
+        edit_gen: 0,
+        ..clean
+    };
+    let json = serde_json::to_string(&dirty).unwrap();
+    assert!(json.contains(r#""dirty":true"#), "{json}");
+    assert_eq!(serde_json::from_str::<CustomSection>(&json).unwrap(), dirty);
+    let s: settings::SidebarSettings =
+        serde_json::from_str(r#"{ "deleted_sections": ["R2"] }"#).unwrap();
+    assert_eq!(s.deleted_sections, ["R2"]);
+    let none = settings::SidebarSettings::default();
+    assert!(
+        !serde_json::to_string(&none)
+            .unwrap()
+            .contains("deleted_sections")
+    );
+}
+
+#[test]
+fn the_section_id_high_water_mark_round_trips_and_is_not_written_when_unset() {
+    let s: settings::SidebarSettings = serde_json::from_str(r#"{ "next_section_id": 7 }"#).unwrap();
+    assert_eq!(s.next_section_id, 7);
+    assert!(
+        serde_json::to_string(&s)
+            .unwrap()
+            .contains(r#""next_section_id":7"#)
+    );
+    assert!(
+        !serde_json::to_string(&settings::SidebarSettings::default())
+            .unwrap()
+            .contains("next_section_id")
     );
 }

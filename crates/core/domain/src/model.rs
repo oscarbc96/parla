@@ -351,6 +351,10 @@ pub enum ProviderEvent {
     WorkspaceRenamed {
         name: Arc<str>,
     },
+    /// The user's own sections changed on the provider
+    /// (`Capabilities::sidebar_sections`). The reducer ignores it; the host
+    /// applies it to its custom sections.
+    SectionChanged(crate::SectionChange),
 }
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
