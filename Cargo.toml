@@ -19,7 +19,7 @@ members = [
 exclude = ["third_party"]
 
 [workspace.package]
-version = "0.0.8"
+version = "0.0.9-beta.1"
 edition = "2024"
 license = "MPL-2.0"
 
