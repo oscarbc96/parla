@@ -148,6 +148,32 @@ pub fn parameter_sets(annexb: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     Some((sps?, pps?))
 }
 
+/// Makes a keyframe carry both parameter sets: whichever of the SPS and PPS
+/// the frame lacks is taken from `sps` and `pps` (NAL units without start
+/// codes) and placed first. A frame that has both comes back unchanged.
+pub fn ensure_parameter_sets(annexb: &[u8], sps: &[u8], pps: &[u8]) -> Vec<u8> {
+    let (own_sps, own_pps) = parameter_sets_each(annexb);
+    if own_sps.is_some() && own_pps.is_some() {
+        return annexb.to_vec();
+    }
+    const START: [u8; 4] = [0, 0, 0, 1];
+    let mut out = Vec::with_capacity(annexb.len() + sps.len() + pps.len() + 8);
+    for nal in [
+        own_sps.as_deref().unwrap_or(sps),
+        own_pps.as_deref().unwrap_or(pps),
+    ] {
+        out.extend_from_slice(&START);
+        out.extend_from_slice(nal);
+    }
+    for nal in nal_units(annexb) {
+        if !matches!(nal_type(nal), NAL_SPS | NAL_PPS) {
+            out.extend_from_slice(&START);
+            out.extend_from_slice(nal);
+        }
+    }
+    out
+}
+
 /// Converts Annex B to AVCC: every NAL prefixed by its length as a four-byte
 /// big-endian integer. With `skip_parameter_sets`, SPS, PPS and AUD are left
 /// out (VideoToolbox takes them from the format description).
@@ -213,6 +239,28 @@ mod tests {
             out.extend_from_slice(nal);
         }
         out
+    }
+
+    #[test]
+    fn ensure_parameter_sets_prepends_missing_sets_before_a_keyframe() {
+        let sps = vec![NAL_SPS, 0x42, 0x00, 0x1f];
+        let pps = vec![NAL_PPS, 0xce, 0x3c, 0x80];
+        let idr = [0, 0, 0, 1, NAL_IDR, 1, 2, 3];
+        let out = ensure_parameter_sets(&idr, &sps, &pps);
+        let kinds: Vec<u8> = nal_units(&out).map(nal_type).collect();
+        assert_eq!(kinds, [NAL_SPS, NAL_PPS, NAL_IDR]);
+        assert_eq!(parameter_sets(&out), Some((sps.clone(), pps.clone())));
+        // A frame that already has both is returned untouched.
+        let full = frame(NAL_IDR);
+        assert_eq!(ensure_parameter_sets(&full, &sps, &pps), full);
+        // A lone SPS gains the cached PPS, with the frame's own SPS kept first.
+        let own_sps = [0, 0, 0, 1, NAL_SPS, 9, 9, 9];
+        let mut lone = own_sps.to_vec();
+        lone.extend_from_slice(&idr);
+        let out = ensure_parameter_sets(&lone, &sps, &pps);
+        let kinds: Vec<u8> = nal_units(&out).map(nal_type).collect();
+        assert_eq!(kinds, [NAL_SPS, NAL_PPS, NAL_IDR]);
+        assert_eq!(parameter_sets_each(&out).0, Some(vec![NAL_SPS, 9, 9, 9]));
     }
 
     #[test]
