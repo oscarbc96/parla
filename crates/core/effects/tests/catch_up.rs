@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use domain::sync::{CatchUp, CatchUpResult};
 use domain::test_support::{cid, ts};
 use domain::{ConversationCounts, Input, ProviderError};
-use effects::catch_up::{merge_min, settled, take_planned};
+use effects::catch_up::{CatchUpQueue, Tag, merge_min, settled, take_planned};
 
 fn counts(c: &str, latest: Option<&str>) -> ConversationCounts {
     ConversationCounts {
@@ -65,4 +65,97 @@ fn a_job_that_did_not_answer_is_a_failure() {
             Input::CatchUpFailed { after, .. } if after == ts("1.000000")
         ));
     }
+}
+
+fn job(c: &str, after: &str) -> CatchUp {
+    CatchUp {
+        conversation: cid(c),
+        after: ts(after),
+    }
+}
+
+fn drain(q: &mut CatchUpQueue) -> Vec<CatchUp> {
+    std::iter::from_fn(|| q.pop().map(|(j, ())| j)).collect()
+}
+
+#[test]
+fn a_conversation_pending_twice_is_one_job_from_the_older_start() {
+    let mut q = CatchUpQueue::default();
+    q.push(job("a", "5.000000"), ());
+    q.push(job("b", "1.000000"), ());
+    q.push(job("a", "3.000000"), ());
+    q.push(job("a", "9.000000"), ());
+    assert_eq!(q.len(), 2);
+    assert_eq!(
+        drain(&mut q),
+        vec![job("a", "3.000000"), job("b", "1.000000")],
+        "FIFO by first push, older start kept"
+    );
+}
+
+#[test]
+fn a_job_the_runner_took_is_not_merged_with() {
+    let mut q = CatchUpQueue::default();
+    q.push(job("a", "5.000000"), ());
+    assert!(q.start());
+    assert_eq!(q.pop().map(|(j, ())| j), Some(job("a", "5.000000")));
+    q.push(job("a", "7.000000"), ());
+    assert_eq!(q.len(), 1);
+    assert_eq!(q.pop().map(|(j, ())| j), Some(job("a", "7.000000")));
+}
+
+#[test]
+fn one_runner_at_a_time() {
+    let mut q = CatchUpQueue::<()>::default();
+    assert!(!q.start(), "nothing pending, nothing to run");
+    q.push(job("a", "1.000000"), ());
+    assert!(q.start());
+    q.push(job("b", "1.000000"), ());
+    assert!(!q.start(), "a runner is running");
+    assert!(q.pop().is_some());
+    assert!(q.pop().is_some());
+    assert!(
+        q.is_running(),
+        "still running until the pop that finds it empty"
+    );
+    assert!(q.pop().is_none());
+    assert!(!q.is_running());
+    q.push(job("c", "1.000000"), ());
+    assert!(q.start(), "idle again");
+}
+
+#[test]
+fn clear_stops_the_runner_and_drops_the_jobs() {
+    let mut q = CatchUpQueue::<()>::default();
+    q.push(job("a", "1.000000"), ());
+    assert!(q.start());
+    q.clear();
+    assert!(q.is_empty() && !q.is_running());
+    assert!(q.pop().is_none());
+}
+
+#[test]
+fn tags_merge_with_their_jobs() {
+    #[derive(Debug, PartialEq)]
+    struct Sum(u32);
+    impl Tag for Sum {
+        fn merge(self, newer: Self) -> Self {
+            Sum(self.0 + newer.0)
+        }
+    }
+    let mut q = CatchUpQueue::default();
+    q.push(job("a", "2.000000"), Sum(1));
+    q.push(job("a", "1.000000"), Sum(2));
+    assert_eq!(q.pop(), Some((job("a", "1.000000"), Sum(3))));
+}
+
+#[test]
+fn the_queue_never_holds_more_than_one_job_per_conversation() {
+    let mut q = CatchUpQueue::default();
+    for round in 0..50 {
+        for c in ["a", "b", "c"] {
+            q.push(job(c, &format!("{}.000000", round + 1)), ());
+        }
+    }
+    assert_eq!(q.len(), 3);
 }
