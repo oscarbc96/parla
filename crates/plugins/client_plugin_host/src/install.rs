@@ -403,6 +403,11 @@ enum Previous {
         row: PluginRow,
         broken: bool,
     },
+    /// A loaded plugin, same source, another version: replaced in place
+    /// (an update, or a rollback to an older version).
+    Live {
+        row: PluginRow,
+    },
 }
 
 /// The install pipeline and the installed plugins' state. Bounded by the
@@ -495,11 +500,12 @@ impl Installer {
         for e in &mut grant.exec {
             e.path = (self.cfg.resolve_exec)(&e.program).filter(|p| p.is_absolute());
         }
-        let reuses_data = match self.previous(&m.id).await? {
+        let reuses_data = match self.previous(&m.id, staged).await? {
             Previous::Replaceable { row, broken } => {
                 let digest = hex(&files_digest(staged.package.dir.path())?);
                 takes_over(&row, broken, staged, &digest)
             }
+            Previous::Live { .. } => true,
             Previous::None => false,
         };
         let cap_mb = m.limits.memory_mb;
@@ -531,8 +537,16 @@ impl Installer {
         })
     }
 
-    /// The earlier row for `id`; an installed one is an error.
-    async fn previous(&self, id: &PluginId) -> Result<Previous, InstallError> {
+    /// The version of the loaded plugin `id`, which a commit of another
+    /// version from the same source replaces. `None` when it is not loaded.
+    pub fn replacing(&self, id: &PluginId) -> Option<Version> {
+        Version::parse(&self.plugins.get(id)?.row.version).ok()
+    }
+
+    /// The earlier row for `id`. An installed one is an error, except a
+    /// loaded plugin of the same source at another version than `staged`,
+    /// which a commit replaces.
+    async fn previous(&self, id: &PluginId, staged: &Staged) -> Result<Previous, InstallError> {
         let row = self
             .cfg
             .store
@@ -548,6 +562,13 @@ impl Installer {
             None => Ok(Previous::None),
             Some(row) if !self.plugins.contains_key(id) && (broken || is_kept_data(&row)) => {
                 Ok(Previous::Replaceable { row, broken })
+            }
+            Some(row)
+                if self.plugins.contains_key(id)
+                    && *row.source == *staged.source.as_row()
+                    && *row.version != *staged.package.manifest.version.to_string() =>
+            {
+                Ok(Previous::Live { row })
             }
             Some(_) => Err(InstallError::AlreadyInstalled { id: id.clone() }),
         }
@@ -596,8 +617,17 @@ impl Installer {
             return Err(InstallError::Blocked(entry));
         }
         let store = self.cfg.store.clone();
-        let (restore, broken, reuse) = match self.previous(&id).await? {
+        let mut live = None;
+        let (restore, broken, reuse) = match self.previous(&id, &staged).await? {
             Previous::None => (None, false, false),
+            Previous::Live { row: prev } => {
+                // Storage, secrets and settings stay; only the grant is
+                // replaced, and the old one comes back on failure.
+                let grants = store.grants(&prev.id).await?;
+                row.previous_version = Some(prev.version.clone());
+                live = Some(prev.version.to_string());
+                (Some((prev, grants)), false, true)
+            }
             Previous::Replaceable { row: prev, broken } => {
                 let reuse = reuses(&prev, broken);
                 // A broken row was live, so its secrets may still be in the
@@ -654,7 +684,10 @@ impl Installer {
                 .set_grants(id.as_str(), grant_rows(&grant, now))
                 .await?;
             let s = &self.cfg.settings;
-            if reuse {
+            if live.is_some() {
+                // The settings entry is the user's, untouched.
+                Ok(())
+            } else if reuse {
                 s.set_enabled(id.as_str(), true)
             } else {
                 s.reset(id.as_str())
@@ -689,8 +722,13 @@ impl Installer {
             let _ = fs::remove_dir_all(a);
         }
 
+        let enabled = self
+            .plugins
+            .get(&id)
+            .filter(|_| live.is_some())
+            .is_none_or(|p| p.lifecycle.enabled);
         let (lifecycle, _) = transition(
-            &Lifecycle::new(PluginState::Verified, true),
+            &Lifecycle::new(PluginState::Verified, enabled),
             Event::Installed,
             Instant::now(),
         );
@@ -700,6 +738,11 @@ impl Installer {
         // Whatever was compiled for this id and version before (a broken
         // row's package, a leftover) is not this package's code.
         self.cfg.precompile.forget(&id, &version);
+        if let Some(old) = &live {
+            // The old version is gone for good: its files and `.cwasm`.
+            let _ = fs::remove_dir_all(id_dir.join(old));
+            self.cfg.precompile.forget(&id, old);
+        }
         if !m.is_data() {
             self.cfg
                 .precompile

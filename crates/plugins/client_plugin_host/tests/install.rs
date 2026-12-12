@@ -1451,3 +1451,200 @@ async fn the_same_file_over_a_broken_row_keeps_storage_but_not_secrets() {
     assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
     assert_eq!(*rig.secrets.removed.lock().unwrap(), ["hello-plugin"]);
 }
+
+/// [`MANIFEST`] at `version`, with a second network host so its grant differs.
+fn manifest_at(version: &str) -> String {
+    MANIFEST
+        .replace("version = \"0.1.0\"", &format!("version = \"{version}\""))
+        .replace(
+            "network = [\"api.example.com\"]",
+            "network = [\"api.example.com\", \"cdn.example.com\"]",
+        )
+}
+
+fn version_dir_of(rig: &Rig, version: &str) -> PathBuf {
+    rig.plugins.join("hello-plugin").join(version)
+}
+
+#[tokio::test]
+async fn commit_replaces_a_live_plugin_with_a_newer_version() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+    let old_grant = inst.grant(&id()).unwrap().clone();
+
+    let staged = inst
+        .stage_from_file(&rig.file(&package(&manifest_at("0.2.0"))))
+        .unwrap();
+    let consent = inst.consent_request(&staged).await.unwrap();
+    assert!(consent.reuses_data);
+    inst.commit(staged, consent.grant.clone()).await.unwrap();
+
+    let rows = rig.store.plugins().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(&*rows[0].version, "0.2.0");
+    assert_eq!(&*rows[0].state, "installed");
+    assert_eq!(rows[0].previous_version.as_deref(), Some("0.1.0"));
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 2, 0)));
+    assert_ne!(inst.grant(&id()).unwrap(), &old_grant);
+    assert_eq!(inst.grant(&id()).unwrap(), &consent.grant);
+    assert_eq!(inst.stored_grant(&id()).await.unwrap(), consent.grant);
+    assert_eq!(
+        inst.installed().get(&id()).unwrap().version,
+        Version::new(0, 2, 0)
+    );
+    assert!(inst.installed().is_registered(&id()));
+    assert!(version_dir_of(&rig, "0.2.0").is_dir());
+    assert!(!version_dir_of(&rig, "0.1.0").exists());
+    assert_eq!(entries(&rig.plugins), ["hello-plugin"]);
+    assert!(
+        rig.queue
+            .forgotten
+            .lock()
+            .unwrap()
+            .contains(&("hello-plugin".into(), "0.1.0".into()))
+    );
+    let queued = rig.queue.queued.lock().unwrap();
+    assert_eq!(queued.last().unwrap().1, "0.2.0");
+}
+
+#[tokio::test]
+async fn commit_replaces_a_live_plugin_with_an_older_version() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install_manifest(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap();
+    rig.install_manifest(&mut inst, MANIFEST).await.unwrap();
+
+    let rows = rig.store.plugins().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(&*rows[0].version, "0.1.0");
+    assert_eq!(rows[0].previous_version.as_deref(), Some("0.2.0"));
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+    assert!(rig.version_dir().is_dir());
+    assert!(!version_dir_of(&rig, "0.2.0").exists());
+}
+
+#[tokio::test]
+async fn replace_keeps_storage_secrets_and_settings_entry() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    rig.set_kv().await;
+    inst.set_enabled(&id(), false, Instant::now())
+        .await
+        .unwrap();
+    let writes = rig.settings.writes.lock().unwrap().len();
+    let resets = rig.settings.resets.lock().unwrap().len();
+
+    rig.install_manifest(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap();
+
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    assert!(rig.secrets.removed.lock().unwrap().is_empty());
+    assert_eq!(rig.settings.writes.lock().unwrap().len(), writes);
+    assert_eq!(rig.settings.resets.lock().unwrap().len(), resets);
+    assert!(!inst.lifecycle(&id()).unwrap().enabled);
+}
+
+#[tokio::test]
+async fn failed_replace_keeps_the_old_version() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    rig.set_kv().await;
+    let jobs = rig.queue.events.lock().unwrap().len();
+    let old_row = rig.store.plugins().await.unwrap().remove(0);
+    let old_grants = rig.store.grants("hello-plugin").await.unwrap();
+    let old_grant = inst.grant(&id()).unwrap().clone();
+    let unchanged = |inst: &Installer| {
+        assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+        assert_eq!(inst.grant(&id()), Some(&old_grant));
+        assert_eq!(
+            inst.installed().get(&id()).unwrap().version,
+            Version::new(0, 1, 0)
+        );
+        assert!(inst.installed().is_registered(&id()));
+        assert!(rig.version_dir().is_dir());
+        assert_eq!(entries(&rig.plugins), ["hello-plugin"]);
+        assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
+    };
+
+    // A leftover folder at the destination.
+    fs::create_dir_all(version_dir_of(&rig, "0.2.0")).unwrap();
+    let err = rig
+        .install_manifest(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, InstallError::FolderExists(_)), "{err:?}");
+    fs::remove_dir(version_dir_of(&rig, "0.2.0")).unwrap();
+    unchanged(&inst);
+    assert_eq!(
+        rig.store.plugins().await.unwrap(),
+        std::slice::from_ref(&old_row)
+    );
+
+    // The grant write fails after the folder moved and the row says 0.2.0.
+    for method in ["set_grants"] {
+        rig.store.set(method, Fault::Fail);
+        let err = rig
+            .install_manifest(&mut inst, &manifest_at("0.2.0"))
+            .await
+            .unwrap_err();
+        rig.store.clear();
+        assert!(matches!(err, InstallError::Store(_)), "{method}: {err:?}");
+        unchanged(&inst);
+        assert_eq!(
+            rig.store.plugins().await.unwrap(),
+            std::slice::from_ref(&old_row)
+        );
+        assert_eq!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+        assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    }
+    assert_eq!(
+        rig.queue.events.lock().unwrap().len(),
+        jobs,
+        "no precompile job for a failed replace"
+    );
+}
+
+#[tokio::test]
+async fn same_version_is_still_already_installed() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    assert_eq!(inst.replacing(&id()), Some(Version::new(0, 1, 0)));
+    let err = rig.install_manifest(&mut inst, MANIFEST).await.unwrap_err();
+    assert!(
+        matches!(err, InstallError::AlreadyInstalled { .. }),
+        "{err:?}"
+    );
+    assert!(rig.version_dir().is_dir());
+}
+
+#[tokio::test]
+async fn replace_from_a_file_over_registry_is_refused() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    let bytes = package(MANIFEST);
+    let staged = inst
+        .stage_from_bytes(&bytes, Sha256::digest(&bytes).into())
+        .unwrap();
+    let consent = inst.consent_request(&staged).await.unwrap();
+    inst.commit(staged, consent.grant).await.unwrap();
+
+    let err = rig
+        .install_manifest(&mut inst, &manifest_at("0.2.0"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, InstallError::AlreadyInstalled { .. }),
+        "{err:?}"
+    );
+    let rows = rig.store.plugins().await.unwrap();
+    assert_eq!(&*rows[0].version, "0.1.0");
+    assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
+}
