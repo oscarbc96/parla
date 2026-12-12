@@ -494,7 +494,16 @@ mod tests {
         let mut size = |encoder: &mut Box<dyn VideoEncoder>, range: std::ops::Range<u64>| {
             let mut total = 0;
             for index in range {
-                let frame = test_pattern(W, H, index);
+                // Noise, so the rate control has real content to spend bits on
+                // (the colour bars cost almost nothing at any bitrate).
+                let mut frame = test_pattern(W, H, index);
+                let mut state = index.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+                for byte in frame.data.iter_mut() {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    *byte = (state >> 32) as u8;
+                }
                 let encoded = encoder
                     .encode(&frame, frame.timestamp_us, index == 0)
                     .expect("encode")

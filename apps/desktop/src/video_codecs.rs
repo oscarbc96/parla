@@ -115,7 +115,7 @@ async fn get(url: String) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         if bytes.len() + chunk.len() > MAX_DOWNLOAD_BYTES {
-            return Err("the download is larger than expected".into());
+            return Err("download_too_large".into());
         }
         bytes.extend_from_slice(&chunk);
     }
