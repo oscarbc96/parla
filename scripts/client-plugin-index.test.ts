@@ -15,6 +15,7 @@ import {
   hasEntry,
   isPrerelease,
   mergePackage,
+  trim,
   parseIndex,
   parseTag,
   reconcileTags,
@@ -65,18 +66,11 @@ describe("merge rules", () => {
     expect("id" in index.plugins.giphy[0]).toBe(false);
   });
 
-  test("keeps only the newest entry per api line, newest first", () => {
+  test("keeps history across api lines, newest first", () => {
     let i = indexWith(3, pkg("giphy", "0.2.0", "0.2"));
     i = mergePackage(i, pkg("giphy", "0.3.0", "0.2")).index;
     i = mergePackage(i, pkg("giphy", "1.0.0", "0.3")).index;
-    expect(i.plugins.giphy.map((e) => `${e.api}@${e.version}`)).toEqual(["0.3@1.0.0", "0.2@0.3.0"]);
-  });
-
-  test("never lowers a newer version already in the index", () => {
-    const i = indexWith(3, pkg("giphy", "0.3.0"));
-    const r = mergePackage(i, pkg("giphy", "0.2.9"));
-    expect(r.changed).toBe(false);
-    expect(r.index.plugins.giphy[0].version).toBe("0.3.0");
+    expect(i.plugins.giphy.map((e) => `${e.api}@${e.version}`)).toEqual(["0.3@1.0.0", "0.2@0.3.0", "0.2@0.2.0"]);
   });
 
   test("the same entry again changes nothing", () => {
@@ -91,6 +85,7 @@ describe("merge rules", () => {
     const before = JSON.stringify(i);
     mergePackage(i, pkg("giphy", "0.3.0"));
     mergePackage(i, pkg("klipy", "0.1.0"));
+    mergePackage(i, pkg("giphy", "0.3.0-beta.1"));
     expect(JSON.stringify(i)).toBe(before);
   });
 
@@ -102,7 +97,7 @@ describe("merge rules", () => {
     }
   });
 
-  test("reconcile picks published releases newer than the index holds for that plugin", () => {
+  test("reconcile picks published releases the index lacks and trim would keep", () => {
     const i = indexWith(4, pkg("giphy", "0.2.0"));
     const tags = reconcileTags(
       i,
@@ -118,19 +113,11 @@ describe("merge rules", () => {
       ],
       "client-plugin-github-v0.1.0",
     );
-    expect(tags.sort()).toEqual(["client-plugin-giphy-v0.2.1", "client-plugin-klipy-v0.1.0"]);
-  });
-
-  test("reconcile never picks a prerelease (a beta must not reach the stable index)", () => {
-    const tags = reconcileTags(
-      emptyIndex(),
-      [
-        { tagName: "client-plugin-giphy-v0.3.0-beta.1", isDraft: false },
-        { tagName: "client-plugin-giphy-v0.2.0", isDraft: false },
-      ],
+    expect(tags.sort()).toEqual([
+      "client-plugin-giphy-v0.1.0",
+      "client-plugin-giphy-v0.2.1",
       "client-plugin-klipy-v0.1.0",
-    );
-    expect(tags).toEqual(["client-plugin-giphy-v0.2.0"]);
+    ]);
   });
 
   test("isPrerelease sees a semver pre-release part only", () => {
@@ -158,6 +145,133 @@ describe("merge rules", () => {
     expect(trustedComment(7)).toBe("parla-client-plugin-index 7");
   });
 });
+
+describe("history", () => {
+  const vers = (es: { version: string }[] | undefined) => (es ?? []).map((e) => e.version);
+
+  test("mergePackage adds an older stable version as history", () => {
+    const i = indexWith(1, pkg("x", "1.2.0"));
+    const r = mergePackage(i, pkg("x", "1.1.0"));
+    expect(r.changed).toBe(true);
+    expect(vers(r.index.plugins.x)).toEqual(["1.2.0", "1.1.0"]);
+  });
+
+  test("prerelease goes to prereleases", () => {
+    const i = indexWith(1, pkg("x", "1.2.0"));
+    const r = mergePackage(i, pkg("x", "1.3.0-beta.1"));
+    expect(r.changed).toBe(true);
+    expect(vers(r.index.plugins.x)).toEqual(["1.2.0"]);
+    expect(r.index.prereleases.x[0].version).toBe("1.3.0-beta.1");
+  });
+
+  test("trim keeps 10 stable plus the newest per api line", () => {
+    const es = [];
+    for (let n = 12; n >= 1; n--) es.push(toEntryOf(pkg("x", `0.3.${n}`, "0.3")));
+    es.push(toEntryOf(pkg("x", "0.1.0", "0.2")));
+    const kept = trim(es, false);
+    expect(kept).toHaveLength(11);
+    expect(vers(kept)).toContain("0.1.0");
+    expect(vers(kept)).not.toContain("0.3.1");
+    expect(vers(kept)).not.toContain("0.3.2");
+    expect(vers(kept)[0]).toBe("0.3.12");
+  });
+
+  test("trim keeps 10 betas", () => {
+    const es = [];
+    for (let n = 12; n >= 1; n--) es.push(toEntryOf(pkg("x", `1.3.0-beta.${n}`)));
+    const kept = trim(es, true);
+    expect(vers(kept)).toEqual(es.slice(0, 10).map((e) => e.version));
+  });
+
+  test("same version, same entry is unchanged", () => {
+    const i = indexWith(1, pkg("x", "1.2.0"), pkg("x", "1.3.0-beta.1"));
+    expect(mergePackage(i, pkg("x", "1.2.0")).changed).toBe(false);
+    expect(mergePackage(i, pkg("x", "1.3.0-beta.1")).changed).toBe(false);
+  });
+
+  test("same version, different sha replaces", () => {
+    const i = indexWith(1, pkg("x", "1.2.0"), pkg("x", "1.1.0"));
+    const r = mergePackage(i, pkg("x", "1.1.0", "0.2", { sha256: "f".repeat(64) }));
+    expect(r.changed).toBe(true);
+    expect(vers(r.index.plugins.x)).toEqual(["1.2.0", "1.1.0"]);
+    expect(r.index.plugins.x[1].sha256).toBe("f".repeat(64));
+  });
+
+  test("old readers pick the same newest entry", () => {
+    // The old merge kept one entry per api line (the newest); an old reader
+    // picks the newest entry it supports. History must not change that.
+    const releases = [
+      pkg("x", "0.2.0", "0.2"),
+      pkg("x", "0.2.1", "0.2"),
+      pkg("x", "0.3.0", "0.3"),
+      pkg("x", "0.3.1", "0.3"),
+      pkg("x", "0.2.2", "0.2"),
+      pkg("x", "0.4.0-beta.1", "0.3"),
+    ];
+    const index = indexWith(1, ...releases);
+    for (const api of ["0.2", "0.3"]) {
+      const stable = releases.filter((p) => !isPrerelease(p.version) && p.api === api);
+      const oldPick = stable.map((p) => p.version).sort((a, b) => Bun.semver.order(b, a))[0];
+      const newPick = index.plugins.x.filter((e) => e.api === api).sort((a, b) => Bun.semver.order(b.version, a.version))[0];
+      expect(newPick.version).toBe(oldPick);
+    }
+  });
+
+  test("parseIndex accepts a missing prereleases key", () => {
+    const { prereleases: _drop, ...rest } = indexWith(2, pkg("x", "1.0.0"));
+    expect(parseIndex(JSON.stringify(rest)).prereleases).toEqual({});
+  });
+
+  test("parseIndex rejects a prerelease in plugins and a stable version in prereleases", () => {
+    const e = toEntryOf(pkg("x", "1.0.0-beta.1"));
+    const s = toEntryOf(pkg("x", "1.0.0"));
+    expect(() => parseIndex(JSON.stringify({ ...emptyIndex(), plugins: { x: [e] } }))).toThrow();
+    expect(() => parseIndex(JSON.stringify({ ...emptyIndex(), prereleases: { x: [s] } }))).toThrow();
+  });
+
+  test("reconcileTags heals a missing beta tag", () => {
+    const tags = reconcileTags(
+      emptyIndex(),
+      [
+        { tagName: "client-plugin-giphy-v0.3.0-beta.1", isDraft: false },
+        { tagName: "client-plugin-giphy-v0.2.0", isDraft: false },
+      ],
+      "client-plugin-klipy-v0.1.0",
+    );
+    expect(tags.sort()).toEqual(["client-plugin-giphy-v0.2.0", "client-plugin-giphy-v0.3.0-beta.1"]);
+  });
+
+  test("reconcileTags heals a missing stable tag that trim would keep", () => {
+    const i = indexWith(1, pkg("x", "1.2.0"));
+    const tags = reconcileTags(i, [{ tagName: "client-plugin-x-v1.1.0", isDraft: false }], "client-plugin-y-v1.0.0");
+    expect(tags).toEqual(["client-plugin-x-v1.1.0"]);
+  });
+
+  test("reconcileTags skips a tag trim would drop", () => {
+    const pk: Package[] = [];
+    for (let n = 12; n >= 3; n--) pk.push(pkg("x", `0.3.${n}`, "0.3"));
+    pk.push(pkg("x", "0.2.5", "0.2"));
+    const i = indexWith(1, ...pk);
+    expect(i.plugins.x).toHaveLength(11);
+    const tags = reconcileTags(i, [{ tagName: "client-plugin-x-v0.3.1", isDraft: false }], "client-plugin-y-v1.0.0");
+    expect(tags).toEqual([]);
+    const betas = indexWith(1, ...Array.from({ length: 10 }, (_, n) => pkg("x", `1.0.0-beta.${n + 5}`)));
+    expect(
+      reconcileTags(betas, [{ tagName: "client-plugin-x-v1.0.0-beta.1", isDraft: false }], "client-plugin-y-v1.0.0"),
+    ).toEqual([]);
+  });
+
+  test("hasEntry finds a prerelease entry", () => {
+    const i = indexWith(1, pkg("x", "1.3.0-beta.1"));
+    expect(hasEntry(i, pkg("x", "1.3.0-beta.1"))).toBe(true);
+    expect(hasEntry(i, pkg("x", "1.3.0-beta.2"))).toBe(false);
+  });
+});
+
+function toEntryOf(p: Package) {
+  const { id: _id, ...e } = p;
+  return e;
+}
 
 /** An in-memory release store; `onUpload` lets a test inject a racing writer. */
 function memoryIo(opts: {
@@ -425,7 +539,7 @@ describe("release:client-plugin-index CLI", () => {
     expect(r.code, r.stderr).toBe(0);
     const index = JSON.parse(readFileSync(join(indexDir(store), "index.json"), "utf8"));
     expect(index.sequence).toBe(2);
-    expect(index.plugins.giphy.map((e: any) => e.version)).toEqual(["0.3.0"]);
+    expect(index.plugins.giphy.map((e: any) => e.version)).toEqual(["0.3.0", "0.2.0"]);
     expect(index.plugins.klipy.map((e: any) => e.version)).toEqual(["0.1.0"]);
   });
 
