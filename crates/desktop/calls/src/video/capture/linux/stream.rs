@@ -616,7 +616,7 @@ fn on_process(stream: &Stream, state: &mut Rc<RefCell<State>>) {
     // back exactly once.
     unsafe {
         // Keep only the newest buffer: older ones are stale for live video.
-        let mut newest = std::ptr::null_mut();
+        let mut newest: *mut pw::sys::pw_buffer = std::ptr::null_mut();
         loop {
             let next = stream.dequeue_raw_buffer();
             if next.is_null() {
