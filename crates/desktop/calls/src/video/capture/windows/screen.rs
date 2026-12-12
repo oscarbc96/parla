@@ -144,7 +144,10 @@ impl Shared {
             && (content.Width, content.Height) != (state.pool_size.Width, state.pool_size.Height)
         {
             // The shared window or display changed size: later frames match.
-            if pool.Recreate(&self.device, FORMAT, BUFFERS, content).is_ok() {
+            if pool
+                .Recreate(&self.device, FORMAT, BUFFERS, content)
+                .is_ok()
+            {
                 state.pool_size = content;
             }
         }
