@@ -3,8 +3,7 @@
   "release-type": "simple",
   "include-v-in-tag": true,
   "separate-pull-requests": true,
-  "bump-minor-pre-major": true,
-  "bump-patch-for-minor-pre-major": true,
+  "versioning": "always-bump-patch",
   "draft": true,
   "force-tag-creation": true,
   "changelog-sections": [
@@ -114,6 +113,7 @@
     "plugins/client/klipy": {
       "package-name": "client-plugin-klipy",
       "component": "client-plugin-klipy",
+      "release-as": "0.1.2",
       "include-component-in-tag": true,
       "changelog-path": "CHANGELOG.md",
       "make-latest": false,
