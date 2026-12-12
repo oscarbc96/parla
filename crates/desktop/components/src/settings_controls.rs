@@ -25,6 +25,16 @@ pub fn focus_target(id: impl Into<SharedString>, colors: &ThemeColors) -> Statef
     focusable(&id.into(), colors)
 }
 
+/// [`focusable`] for a control that may be disabled: a disabled one keeps its
+/// id and `debug_selector` but is no tab stop and shows no pointer.
+fn focusable_if(id: &SharedString, enabled: bool, colors: &ThemeColors) -> Stateful<Div> {
+    if enabled {
+        return focusable(id, colors);
+    }
+    let selector = id.to_string();
+    div().id(id.clone()).debug_selector(move || selector.clone())
+}
+
 /// A control frame that takes the keyboard focus and shows the ring.
 fn focusable(id: &SharedString, colors: &ThemeColors) -> Stateful<Div> {
     let selector = id.to_string();
@@ -119,7 +129,19 @@ pub fn segment(
     selected: bool,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
-    segment_frame(id, selected, colors).child(label.into())
+    segment_enabled(id, label, selected, true, colors)
+}
+
+/// A [`segment`] that may be disabled: dimmed, no tab stop, no pointer. The
+/// caller wires nothing on it and says "unavailable" in its accessible name.
+pub fn segment_enabled(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    enabled: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
+    segment_frame(id, selected, enabled, colors).child(label.into())
 }
 
 /// A [`segment`] with an icon before its label (the Calls page's Join with,
@@ -136,7 +158,7 @@ pub fn segment_icon(
     } else {
         colors.text_muted
     };
-    segment_frame(id, selected, colors)
+    segment_frame(id, selected, true, colors)
         .gap(metrics::SPACE_3)
         .child(
             crate::icon::Icon::new(icon)
@@ -158,16 +180,22 @@ pub fn segment_keys(
     } else {
         colors.text_muted
     };
-    segment_frame(id, selected, colors).child(label.row(metrics::ICON_SIZE_SM, color))
+    segment_frame(id, selected, true, colors).child(label.row(metrics::ICON_SIZE_SM, color))
 }
 
 fn segment_frame(
     id: impl Into<SharedString>,
     selected: bool,
+    enabled: bool,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
     let id = id.into();
-    focusable(&id, colors)
+    let text = if selected {
+        colors.text
+    } else {
+        colors.text_muted
+    };
+    focusable_if(&id, enabled, colors)
         .flex()
         .items_center()
         .h(metrics::LAYOUT_ROW_COMPACT)
@@ -175,13 +203,22 @@ fn segment_frame(
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::FONT_SIZE_XS)
         .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-        .text_color(if selected {
-            colors.text
+        .text_color(if enabled {
+            text
         } else {
-            colors.text_muted
+            crate::controls::dimmed(text)
         })
-        .when(selected, |d| d.bg(colors.surface_background).shadow_sm())
-        .when(!selected, |d| d.hover(|h| h.bg(colors.element_hover)))
+        .when(selected, |d| {
+            d.bg(if enabled {
+                colors.surface_background
+            } else {
+                crate::controls::dimmed(colors.surface_background)
+            })
+            .when(enabled, |d| d.shadow_sm())
+        })
+        .when(!selected && enabled, |d| {
+            d.hover(|h| h.bg(colors.element_hover))
+        })
         .role(gpui::Role::RadioButton)
         .aria_selected(selected)
 }
@@ -333,6 +370,19 @@ pub fn select_trigger(
     select_trigger_with(id, None, value, open, colors)
 }
 
+/// A [`select_trigger`] that may be disabled: half-strength colours, no tab
+/// stop, no pointer, the same size. The caller wires nothing on it and says
+/// "unavailable" in its accessible name.
+pub fn select_trigger_enabled(
+    id: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    open: bool,
+    enabled: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
+    select_trigger_inner(id.into(), None, value.into(), open, enabled, colors)
+}
+
 /// [`select_trigger`] with an icon before the value (the onboarding language).
 pub fn select_trigger_with(
     id: impl Into<SharedString>,
@@ -341,8 +391,17 @@ pub fn select_trigger_with(
     open: bool,
     colors: &ThemeColors,
 ) -> Stateful<Div> {
-    let id = id.into();
-    let value: SharedString = value.into();
+    select_trigger_inner(id.into(), icon, value.into(), open, true, colors)
+}
+
+fn select_trigger_inner(
+    id: SharedString,
+    icon: Option<crate::icon::IconName>,
+    value: SharedString,
+    open: bool,
+    enabled: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
     let label = div()
         .flex()
         .items_center()
@@ -353,7 +412,8 @@ pub fn select_trigger_with(
                 .color(colors.text_muted)
         }))
         .child(value);
-    focusable(&id, colors)
+    let dim = |c: gpui::Hsla| if enabled { c } else { crate::controls::dimmed(c) };
+    focusable_if(&id, enabled, colors)
         .flex()
         .items_center()
         .justify_between()
@@ -363,19 +423,19 @@ pub fn select_trigger_with(
         .px(metrics::SPACE_5)
         .rounded(metrics::RADIUS_MD)
         .border_1()
-        .border_color(if open {
+        .border_color(dim(if open {
             colors.border_focused
         } else {
             colors.border_strong
-        })
-        .bg(colors.surface_background)
+        }))
+        .bg(dim(colors.surface_background))
         .text_size(metrics::FONT_SIZE_SM)
-        .text_color(colors.text)
+        .text_color(dim(colors.text))
         .child(label)
         .child(
             crate::icon::Icon::new(crate::icon::IconName::ChevDown)
                 .size(metrics::ICON_SIZE_SM)
-                .color(colors.text_muted),
+                .color(dim(colors.text_muted)),
         )
 }
 

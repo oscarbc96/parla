@@ -80,8 +80,13 @@ menu.
   offering updates, and the plugin store hides it from **Updates**. **Unpin**
   removes the pin; the **Update to x.y.z** chip returns when a newer version
   exists.
+- When the channel's newest version is already the one installed, changing the
+  channel installs nothing and only removes a pin. Cancelling the install
+  dialog puts the channel back as it was.
 - Without a connection to the plugin index the menu lists only the installed
-  version.
+  version, and changing the channel does nothing but show a note: the channel
+  and any pin stay as they were.
+- While an install runs, the channel switch and the version menu wait.
 
 If a pinned version can no longer run (a newer Parla needs a newer plugin, or the
 version was withdrawn), Parla unpins the plugin, installs the newest version that
