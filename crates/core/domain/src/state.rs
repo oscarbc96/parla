@@ -49,6 +49,12 @@ pub struct WorkspaceState {
     pub windows: HashMap<ConversationId, MessageWindow>,
     /// Open threads, keyed by root.
     pub threads: HashMap<MessageId, ThreadWindow>,
+    /// Where each thread was read here, since the provider's last thread
+    /// mention count, when that read took mentions off the badge: a thread
+    /// closed and opened again before the next count starts from it, so
+    /// those mentions do not leave twice. Every count clears it, so it holds
+    /// at most one entry per mention that count reported.
+    pub(crate) thread_reads: HashMap<MessageId, MessageTs>,
     /// Follow state per thread root, as the user or the provider last set it
     /// (at most `MAX_THREAD_FOLLOW`); see `thread_followed`.
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
@@ -241,6 +247,7 @@ impl WorkspaceState {
             members: HashMap::new(),
             windows: HashMap::new(),
             threads: HashMap::new(),
+            thread_reads: HashMap::new(),
             thread_follow: Default::default(),
             failed_catch_up: Default::default(),
             gone_candidates: HashSet::new(),

@@ -963,6 +963,25 @@ fn reopening_a_read_thread_with_the_providers_cursor_keeps_the_other_badge() {
 }
 
 #[test]
+fn reopening_before_the_provider_applied_our_mark_keeps_the_other_badge() {
+    for cursor in [None, Some("1.000000")] {
+        let mut s = state_with(vec![conv("c1", "g")]);
+        reduce(&mut s, thread_counts(&[("c1", 2)]));
+        open_thread_with_mention(&mut s);
+        assert_eq!(thread_badge(&s), 1);
+        // Closed and opened again while our mark is still on its way: the
+        // provider's cursor and count are from before it.
+        reopen(&mut s);
+        load_replies(&mut s, "1.000000", REPLIES, cursor);
+        assert_eq!(
+            thread_badge(&s),
+            1,
+            "cursor {cursor:?}: the read mention leaves only once"
+        );
+    }
+}
+
+#[test]
 fn the_first_open_after_a_restart_of_a_thread_read_elsewhere_keeps_the_badge() {
     let mut s = state_with(vec![conv("c1", "g")]);
     // The provider already counts the thread as read: one other mention left.

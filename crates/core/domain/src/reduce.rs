@@ -1252,6 +1252,7 @@ fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: 
         state.conversations.remove(&id);
         state.windows.remove(&id);
         state.threads.retain(|k, _| k.conversation != id);
+        state.thread_reads.retain(|k, _| k.conversation != id);
         state.conversation_pending.remove(&id);
         state.conversation_fetching.remove(&id);
         state.notify_prefs.remove(&id);

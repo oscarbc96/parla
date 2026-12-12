@@ -39,6 +39,7 @@ pub(crate) fn entry<'a>(state: &'a mut WorkspaceState, root: &MessageId) -> &'a 
             .get(&root.conversation)
             .and_then(|w| w.messages().iter().find(|m| m.id == *root).cloned());
         let cap = state.window_capacity;
+        let read_to = state.thread_reads.get(root).cloned();
         state.threads.insert(
             root.clone(),
             ThreadWindow {
@@ -46,7 +47,7 @@ pub(crate) fn entry<'a>(state: &'a mut WorkspaceState, root: &MessageId) -> &'a 
                 replies: MessageWindow::new(cap),
                 jump: None,
                 viewers: 0,
-                read_to: None,
+                read_to,
             },
         );
     }
