@@ -40,6 +40,8 @@ struct EngineState {
     joins: AtomicUsize,
     /// Each camera or screen start (true) or stop asked of the engine.
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
+    /// Each share started from the picker, with what was chosen.
+    shares: Mutex<Vec<components::ShareChoice>>,
 }
 
 #[derive(Clone, Default)]
@@ -59,6 +61,10 @@ impl NativeHandle for FakeHandle {
     }
     fn set_video(&self, kind: VideoKind, on: bool, _: &CallDevices) {
         self.0.video_asks.lock().unwrap().push((kind, on));
+    }
+    fn share_screen(&self, choice: components::ShareChoice) {
+        self.0.shares.lock().unwrap().push(choice);
+        self.set_video(VideoKind::Screen, true, &CallDevices::default());
     }
 }
 
@@ -80,7 +86,18 @@ impl NativeEngine for FakeEngine {
                 height: 1964,
                 main: true,
             }],
-            Vec::new(),
+            vec![
+                components::ShareWindow {
+                    id: 41,
+                    app: "Editor".into(),
+                    title: "theme.rs".into(),
+                },
+                components::ShareWindow {
+                    id: 42,
+                    app: "Browser".into(),
+                    title: "Docs".into(),
+                },
+            ],
         ))
     }
 }
@@ -686,6 +703,44 @@ async fn the_picker_shares_the_display_and_the_pill_stops_it(cx: &mut TestAppCon
         [(VideoKind::Screen, true), (VideoKind::Screen, false)]
     );
     assert!(vcx.debug_bounds("share-pill").is_none());
+}
+
+/// PAR-051: the Window tab lists the windows, one can be chosen, and Share
+/// starts that window's share.
+#[gpui::test]
+async fn the_window_tab_shares_the_chosen_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "share-tab-window");
+    assert!(
+        vcx.debug_bounds("share-display-0").is_none(),
+        "the Window tab shows windows, not displays"
+    );
+    for id in ["share-window-0", "share-window-1"] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
+    }
+    click(vcx, "share-window-1");
+    click(vcx, "share-start");
+    assert!(
+        vcx.debug_bounds("share-picker").is_none(),
+        "Share closes it"
+    );
+    assert_eq!(
+        *r.engine.0.shares.lock().unwrap(),
+        [components::ShareChoice {
+            source: components::ShareSource::Window(42),
+            show_cursor: true,
+            hide_own: true,
+        }]
+    );
+    assert_eq!(
+        cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).sharing()),
+        Some("Browser · Docs".into()),
+        "the pill names the window"
+    );
 }
 
 /// PAR-032: Share screen pressed in the call window's own bar reaches the

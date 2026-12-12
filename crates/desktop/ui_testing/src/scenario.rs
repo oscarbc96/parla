@@ -1060,6 +1060,36 @@ fn call_share_picker_window() -> Scenario {
     s
 }
 
+/// PAR-051: the share picker's Window tab in the call window at its minimum
+/// size: the window cards keep a visible row above the options and footer.
+fn call_share_picker_window_short() -> Scenario {
+    use components::{SharePickerEvent, ShareTab, ShareWindow};
+    let mut s = call_share_picker();
+    s.name = "call_share_picker_window_short";
+    if let Some(p) = s.share.as_mut().and_then(|st| st.picker.as_mut()) {
+        let displays = p.displays.clone();
+        p.set_sources(
+            displays,
+            [
+                (7, "Editor", "theme.rs"),
+                (8, "Browser", "Docs"),
+                (9, "Notes", ""),
+            ]
+            .into_iter()
+            .map(|(id, app, title)| ShareWindow {
+                id,
+                app: app.into(),
+                title: title.into(),
+            })
+            .collect(),
+        );
+        p.apply(SharePickerEvent::Tab(ShareTab::Window));
+        // A short name on Share: a long one squeezing the footer is PAR-050's.
+        p.apply(SharePickerEvent::Select(components::ShareSource::Window(9)));
+    }
+    s
+}
+
 /// The call window at its minimum size while you share Display 1 (the pill
 /// with Stop) and Cleo shares hers (the viewer's Fit / Actual size and Full
 /// screen over it).
@@ -5815,6 +5845,7 @@ pub fn all() -> Vec<Scenario> {
         call_mini_window(),
         call_share_picker(),
         call_share_picker_window(),
+        call_share_picker_window_short(),
         call_share_presenting(),
         live_call_start(),
         channel_admin(
