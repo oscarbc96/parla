@@ -365,6 +365,15 @@ under `plugins/client/` are not released: a change there releases nothing. A plu
 has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
 version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
+Every release is a patch release (`"versioning": "always-bump-patch"` in
+`release-please-config.json`): a `feat` or a breaking `!` commit bumps
+`X.Y.Z` to `X.Y.Z+1`, never the minor. Every component stays on 0.0.x, except
+`client-plugin-klipy`, which shipped 0.1.1 and continues on 0.1.x (owner
+decision, `scripts/release-please.test.ts` checks both). A `Release-As: X.Y.Z`
+commit footer still overrides this, but only for the components whose files that
+commit touches; a per-package `"release-as"` in the config beats a footer and
+must go once that version ships.
+
 ### Docs freeze
 
 A release that starts a new line freezes its docs by itself: the `Docs freeze`

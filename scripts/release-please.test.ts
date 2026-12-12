@@ -35,36 +35,53 @@ describe("release-please config", () => {
     expect(config.draft).toBe(true);
     expect(config["force-tag-creation"]).toBe(true);
   });
-  test("before 1.0 every release is a patch: a feat bumps 0.0.x, a breaking change bumps 0.x.0", () => {
-    // Owner decision 2026-12-02: release everything as patch 0.0.X until the
-    // final release.
-    expect(config["bump-minor-pre-major"]).toBe(true);
-    expect(config["bump-patch-for-minor-pre-major"]).toBe(true);
+  test("every release is a patch: no breaking change or feat bumps the minor", () => {
+    // Owner decisions 2026-12-02 and 2026-12-12 (PAR-052): release everything
+    // as a patch until the final release. `always-bump-patch` holds even for a
+    // `!` commit, which `bump-minor-pre-major` turned into 0.1.0 (#509).
+    expect(config.versioning).toBe("always-bump-patch");
+    expect(config["bump-minor-pre-major"]).toBeUndefined();
+    expect(config["bump-patch-for-minor-pre-major"]).toBeUndefined();
+    for (const [path, pkg] of Object.entries(config.packages) as [string, any][]) {
+      expect(pkg.versioning, path).toBeUndefined();
+    }
+  });
+  test("every component stays on 0.0.x, except klipy on 0.1.x", () => {
+    // Owner decision 2026-12-12 (PAR-052): klipy shipped 0.1.1 and continues
+    // on 0.1.x; every other component stays on 0.0.x.
+    const line: Record<string, string> = { "plugins/client/klipy": "0.1" };
+    for (const path of Object.keys(config.packages)) {
+      const want = line[path] ?? "0.0";
+      const shipped: string | undefined = manifest[path];
+      if (shipped !== undefined) expect(shipped.startsWith(`${want}.`), `${path} ${shipped}`).toBe(true);
+      const pin: string | undefined = config.packages[path]["release-as"];
+      if (pin !== undefined) expect(pin.startsWith(`${want}.`), `${path} release-as ${pin}`).toBe(true);
+    }
   });
   test("stable phase: no prerelease keys", () => {
-    for (const k of ["prerelease", "versioning", "prerelease-type", "release-as"]) {
+    for (const k of ["prerelease", "prerelease-type", "release-as"]) {
       expect(config[k]).toBeUndefined();
     }
   });
   test("a release-as pin is only ever for a version not shipped yet", () => {
     expect(config.packages["."]["initial-version"]).toBe("0.0.1");
-    // The manifest moves with every release: it holds a plain x.y.z version
-    // no lower than the initial one.
-    const shipped = (JSON.parse(readFileSync(join(root, ".release-please-manifest.json"), "utf8")) as any)["."];
-    expect(shipped).toMatch(/^\d+\.\d+\.\d+$/);
     const parts = (v: string) => v.split(".").map(Number);
     const cmp = (x: string, y: string) => {
       const [a, b] = [parts(x), parts(y)];
       return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
     };
-    expect(cmp(shipped, "0.0.1")).toBeGreaterThanOrEqual(0);
-    // A pin chooses the next version (pre-1.0 a feat would otherwise bump the
-    // minor). Once that version ships the pin is stale and must go, or every
+    // The manifest moves with every release: it holds a plain x.y.z version
+    // no lower than the initial one.
+    expect(manifest["."]).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(cmp(manifest["."], "0.0.1")).toBeGreaterThanOrEqual(0);
+    // A pin chooses the next version, and beats a commit's `Release-As:`
+    // footer. Once that version ships the pin is stale and must go, or every
     // later release would propose it again.
-    const pin = config.packages["."]["release-as"];
-    if (pin !== undefined) {
-      expect(pin).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(cmp(pin, shipped)).toBeGreaterThan(0);
+    for (const [path, pkg] of Object.entries(config.packages) as [string, any][]) {
+      const pin: string | undefined = pkg["release-as"];
+      if (pin === undefined) continue;
+      expect(pin, path).toMatch(/^\d+\.\d+\.\d+$/);
+      if (manifest[path] !== undefined) expect(cmp(pin, manifest[path]), path).toBeGreaterThan(0);
     }
   });
   test("no bootstrap-sha: the repo has no earlier release history to skip", () => {

@@ -104,7 +104,9 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - PR title becomes a release-note line; write it for users. It is a
   Conventional Commit, `type(scope): summary`, with type `feat`, `fix`,
   `perf`, `docs`, `refactor`, `test`, `ci`, `build`, `chore` or `revert`
-  (`!` before the colon for a breaking change). `docs` is for user docs;
+  (`!` before the colon for a breaking change; it still bumps only the
+  patch: every component stays on 0.0.x, klipy on 0.1.x, see CONTRIBUTING.md
+  "Releases"). `docs` is for user docs;
   research changes use `chore(research)`, ...
   Direct commits to `main` follow the same rule. release-please turns
   these into `CHANGELOG.md` and GitHub Releases.
