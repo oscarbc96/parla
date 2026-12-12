@@ -77,6 +77,7 @@ Parla has one design system. Its source of truth is
 | `border.control` (field and unticked check box borders, 3:1) | `parla_tokens(theme).border_control` |
 | `bg.sunken` (code block head) / `code.border` | `parla_tokens(theme).bg_sunken` / `code_border` |
 | `bg.overlay` (dim behind a tour spotlight) | `parla_tokens(theme).bg_overlay` |
+| `bg.broadcast` (a thread reply also sent to the channel) | `parla_tokens(theme).bg_broadcast` |
 | `code.keyword` / `string` / `function` / `comment` / `number` / `type` (syntax) | `parla_tokens(theme).code_keyword` ... `code_type` (theme `syntax` block) |
 | `success.soft` / `warning.soft` / `danger.soft` (banner and pill grounds) | `parla_tokens(theme).success_soft` / `warning_soft` / `danger_soft` |
 | `status.info` / `status.info-soft` (the update offer, the Scheduled server tag and explainer) | `parla_tokens(theme).info` / `info_soft` |

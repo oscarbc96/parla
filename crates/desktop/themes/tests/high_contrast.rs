@@ -107,6 +107,7 @@ fn high_contrast_themes_meet_their_ratios_on_every_ground(cx: &mut TestAppContex
             ("selected", c.element_selected),
             ("active", c.element_active),
             ("sunken", t.bg_sunken),
+            ("broadcast reply", t.bg_broadcast),
             ("mention row", t.message_mention_background),
             ("accent soft", over(c.accent_soft, c.surface_background)),
             (

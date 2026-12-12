@@ -365,3 +365,34 @@ fn a_pending_rows_rich_colours_are_faded_over_its_ground(cx: &mut TestAppContext
         }
     });
 }
+
+fn at(ts: &str) -> domain::Message {
+    domain::test_support::msg("C1", ts, "text")
+}
+
+fn broadcast_at(ts: &str) -> domain::Message {
+    let mut m = at(ts);
+    m.thread_root = Some(domain::test_support::ts("1000.000001"));
+    m.broadcast = true;
+    m
+}
+
+#[test]
+fn a_broadcast_reply_starts_a_new_group() {
+    use components::message_row::continues;
+    assert!(continues(&at("1000.000002"), &at("1000.000003")));
+    assert!(!continues(&at("1000.000002"), &broadcast_at("1000.000003")));
+}
+
+#[test]
+fn the_message_after_a_broadcast_reply_is_not_grouped_under_it() {
+    use components::message_row::{continues, group_flags};
+    assert!(!continues(&broadcast_at("1000.000002"), &at("1000.000003")));
+    let msgs = [
+        at("1000.000001"),
+        broadcast_at("1000.000002"),
+        at("1000.000003"),
+        at("1000.000004"),
+    ];
+    assert_eq!(group_flags(&msgs), [false, false, false, true]);
+}

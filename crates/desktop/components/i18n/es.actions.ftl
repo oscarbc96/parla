@@ -188,6 +188,11 @@ thread-replies =
     }
 thread-summary-last-reply = Última respuesta { $time }
 thread-summary-open = Abrir en el panel
+# Línea tenue sobre una respuesta de hilo enviada también al canal; abre el hilo.
+timeline-broadcast-context = Respondió en un hilo: { $snippet }
+timeline-broadcast-context-bare = Respondió en un hilo
+# Etiqueta tenue en esa respuesta dentro del panel del hilo; $name es la conversación, p. ej. "#general".
+thread-broadcast-label = También enviado a { $name }
 
 # The confirmation a copy button shows for a moment after it copies.
 copy-feedback-copied = Copiado

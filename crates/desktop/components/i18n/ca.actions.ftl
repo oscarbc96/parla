@@ -188,6 +188,11 @@ thread-replies =
     }
 thread-summary-last-reply = Última resposta { $time }
 thread-summary-open = Obre al tauler
+# Línia tènue sobre una resposta de fil enviada també al canal; obre el fil.
+timeline-broadcast-context = Ha respost en un fil: { $snippet }
+timeline-broadcast-context-bare = Ha respost en un fil
+# Etiqueta tènue en aquesta resposta dins del tauler del fil; $name és la conversa, p. ex. "#general".
+thread-broadcast-label = També enviat a { $name }
 
 # The confirmation a copy button shows for a moment after it copies.
 copy-feedback-copied = Copiat

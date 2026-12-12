@@ -18,6 +18,7 @@ use settings::{Clock, InlineImages};
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
+use crate::broadcast_context::BroadcastCache;
 use crate::clip::{self, ClipAction, ClipControl, ClipController, ClipKey, ClipState};
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::files::{self, FileNotice};
@@ -608,6 +609,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     cache: RenderCache,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
     summaries: SummaryCache,
+    /// Context lines of the drawn broadcast replies (bounded).
+    broadcasts: BroadcastCache,
     code_font: SharedString,
     picker: Option<Entity<EmojiPicker>>,
     picker_target: Option<MessageId>,
@@ -798,6 +801,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             rendered: 0,
             cache: RenderCache::new(),
             summaries: SummaryCache::new(),
+            broadcasts: BroadcastCache::new(),
             code_font: crate::live_settings::code_font(cx),
             picker: None,
             picker_target: None,
@@ -1802,6 +1806,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let l = cx.localizer();
         let authors = authors_of(m, |u| s.member(u), l);
         summary_for(m, authors, crate::now_secs(cx), l)
+    }
+
+    /// The muted line above a thread reply that was also sent to the channel
+    /// ("Replied to a thread: <root snippet>"); `None` for any other message.
+    /// Built fresh (nothing is kept): render reads the kept line.
+    pub fn broadcast_context(&self, id: &MessageId, cx: &App) -> Option<String> {
+        let s = self.session.read(cx);
+        let w = s.window(&self.conversation)?;
+        let m = w.messages().iter().find(|m| &m.id == id)?;
+        BroadcastCache::new()
+            .get_or_build(
+                &self.conversation,
+                m,
+                w.revision(),
+                cx.localizer(),
+                || w.messages(),
+                |r| root_snippet(s, r),
+            )
+            .map(|line| line.label.to_string())
     }
 
     /// Asks the host to open the thread panel for `root`.
@@ -3141,6 +3164,44 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let editing = self.editing.as_ref() == Some(&m.id);
         let hover_ground =
             (!selected && !mention && !editing && hovered).then_some(colors.element_hover);
+        let broadcast_line = if session.capabilities().threads && m.broadcast {
+            let w = session.window(&self.conversation);
+            self.broadcasts.get_or_build(
+                &self.conversation,
+                m,
+                w.map_or(0, |w| w.revision()),
+                &l,
+                || w.map_or(&[][..], |w| w.messages()),
+                |r| root_snippet(session, r),
+            )
+        } else {
+            None
+        }
+        .map(|line| {
+            let root = line.root.clone();
+            let label = line.label.clone();
+            let line = div()
+                .id(("timeline-broadcast", ix))
+                .debug_selector(|| "thread-broadcast-context".into())
+                .role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .min_w_0()
+                .truncate()
+                .cursor_pointer()
+                .pl(crate::message_row::body_indent())
+                .pr(themes::metrics::SPACE_7)
+                .pt(themes::metrics::SPACE_2)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(colors.text_muted)
+                .hover(|h| h.text_color(colors.text_accent))
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .child(label);
+            crate::controls::on_activate(line, cx, move |this, _, cx| {
+                this.open_thread(root.clone(), cx)
+            })
+        });
         let mut el = div()
             .id(("timeline-row", ix))
             // A message is an article in the list, named by its author and
@@ -3181,6 +3242,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .when_some(hover_ground, |d, c| d.bg(c))
             // The message being edited sits on the accent-soft ground.
             .when(editing, |d| d.bg(colors.accent_soft))
+            .children(broadcast_line)
             .child(row)
             .children(hover_bar)
             .children(enter_hint)
@@ -3600,6 +3662,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         col.child(el).into_any_element()
     }
+}
+
+/// The one-line text of a thread root, for the context line of its broadcast
+/// replies.
+fn root_snippet<S: TimelineSource>(s: &S, root: &Message) -> String {
+    let none = domain::UserGroups::default();
+    let groups = s.workspace_state().map_or(&none, |w| &w.user_groups);
+    crate::message_row::preview_text(s.content().as_ref(), root, groups)
 }
 
 /// One icon button of the message hover bar: a tab stop with the focus ring,

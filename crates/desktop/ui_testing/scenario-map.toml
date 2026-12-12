@@ -56,7 +56,7 @@ scenarios = ["gif_picker_*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
-scenarios = ["timeline_*", "plugin_link_previews", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "dm_header", "dm_intro", "dm_group_intro", "people_directory*"]
+scenarios = ["timeline_*", "plugin_link_previews", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "thread_broadcast_channel", "dm_header", "dm_intro", "dm_group_intro", "people_directory*"]
 
 [[map]]
 glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
@@ -64,7 +64,7 @@ scenarios = ["plugin_link_previews", "plugin_link_preview_loading", "plugin_pane
 
 [[map]]
 glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
-scenarios = ["thread_open", "thread_followed", "thread_load*", "threads_view", "popout_thread"]
+scenarios = ["thread_open", "thread_broadcast_panel", "thread_followed", "thread_load*", "threads_view", "popout_thread"]
 
 [[map]]
 glob = "crates/desktop/components/src/load_state.rs"
