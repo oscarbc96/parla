@@ -16,7 +16,9 @@ case "$component" in
   desktop) workflow=release-build.yml ;;
   server) workflow=release-server.yml ;;
   web) workflow=release-web.yml ;;
+  android) workflow=android-release.yml ;;
   client-plugin-*) workflow=release-client-plugin.yml ;;
+  ios) echo "no tagged beta for ios: its betas are TestFlight uploads only (ios-beta.yml)" >&2; exit 2 ;;
   *) echo "no beta for component $component" >&2; exit 2 ;;
 esac
 

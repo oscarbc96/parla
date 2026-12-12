@@ -1,7 +1,9 @@
 /**
  * The beta channel's helpers (.github/workflows/beta.yml, CONTRIBUTING.md "Releases").
- * One beta per release-please component (release-please-config.json), except
- * ios and android, which still chain on the desktop beta (mobile-beta.yml).
+ * One beta per release-please component (release-please-config.json), each cut
+ * only when its own build inputs changed since its last beta. ios is the one
+ * exception to the tag: its betas are TestFlight uploads (ios-beta.yml), with no
+ * tag or GitHub prerelease, so only `changed` knows it.
  *
  *   bun scripts/release-beta.ts plan --component <c> [--pr-title <t>]   print version= and tag= for the next beta
  *   bun scripts/release-beta.ts version --component <c> <x.y.z-beta.n>  rewrite the component's version files, print their paths
@@ -53,8 +55,28 @@ export interface Component {
   extraFiles: ExtraFile[];
 }
 
-/** Components with no GitHub beta of their own: they follow the desktop beta (mobile-beta.yml). */
-const CHAINED = new Set(["ios", "android"]);
+/**
+ * Components whose beta is not a tag: iOS betas are TestFlight uploads only (ios-beta.yml).
+ * An XCFramework or IPA attached to a GitHub release is not installable, so there is no
+ * tag, prerelease or notes for them.
+ */
+const UNTAGGED = new Set(["ios"]);
+
+/**
+ * Paths the android and ios builds share on top of their own: the ffi crate and what it
+ * depends on (settings, i18n and their assets), the workspace manifests and the mobile
+ * tasks. Mirrors the paths of .github/workflows/mobile-bindings.yml.
+ */
+export const MOBILE_SHARED = [
+  "crates/mobile",
+  "crates/core/settings",
+  "crates/core/i18n",
+  "assets/settings",
+  "i18n/locales.toml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "mise-tasks/mobile",
+];
 
 function toComponent(path: string, pkg: any): Component {
   return {
@@ -66,18 +88,21 @@ function toComponent(path: string, pkg: any): Component {
   };
 }
 
-/** Every component that gets a beta of its own, in config order. */
+/** Every component that gets a beta, in config order (ios included: see UNTAGGED). */
 export function betaComponents(config: any): Component[] {
-  return Object.entries<any>(config.packages)
-    .map(([path, pkg]) => toComponent(path, pkg))
-    .filter((c) => !CHAINED.has(c.name));
+  return Object.entries<any>(config.packages).map(([path, pkg]) => toComponent(path, pkg));
 }
 
 export function getComponent(config: any, name: string): Component {
-  if (CHAINED.has(name)) throw new Error(`component ${name} is not supported: its beta chains on the desktop beta`);
   const c = betaComponents(config).find((x) => x.name === name);
   if (!c) throw new Error(`unknown component ${name}`);
   return c;
+}
+
+/** A component with a beta tag (plan, version, notes, prune): everything but ios. */
+export function getTaggedComponent(config: any, name: string): Component {
+  if (UNTAGGED.has(name)) throw new Error(`component ${name} has no beta tag: its betas are TestFlight uploads only (ios-beta.yml), no tag or GitHub prerelease`);
+  return getComponent(config, name);
 }
 
 /** X.Y.Z of the next beta: the open release PR's version of this component, else the manifest version plus a patch bump. */
@@ -225,7 +250,7 @@ export function setVersion(cargoToml: string, cargoLock: string, version: string
 // ---------------------------------------------------------------------------
 // Which components a push changed
 
-/** Paths no desktop or mobile beta builds from; the desktop component ignores them (mobile paths still count: mobile chains on the desktop beta). */
+/** Paths the desktop beta does not build from; the desktop component ignores them (its release-please exclude-paths, plus site, docs and workflows). */
 export const DESKTOP_IGNORE = [
   "site/**",
   "docs/**",
@@ -237,6 +262,10 @@ export const DESKTOP_IGNORE = [
   "mise-tasks/server/**",
   "mise-tasks/web/**",
   "apps/web/**",
+  "apps/android/**",
+  "apps/ios/**",
+  "crates/mobile/**",
+  "mise-tasks/mobile/**",
 ];
 
 /**
@@ -262,7 +291,8 @@ const under = (file: string, dir: string) => dir === "." || file === dir || file
 export function belongsTo(file: string, c: Component): boolean {
   const base = file.slice(file.lastIndexOf("/") + 1);
   if (file.endsWith(".md") || base.startsWith("LICENSE")) return false;
-  if (!under(file, c.path)) return false;
+  const mobile = c.name === "android" || c.name === "ios";
+  if (!under(file, c.path) && !(mobile && MOBILE_SHARED.some((d) => under(file, d)))) return false;
   const ignored = c.name === "desktop" ? DESKTOP_IGNORE.map((g) => g.slice(0, -3)) : c.excludes;
   return !ignored.some((d) => under(file, d));
 }
@@ -344,10 +374,10 @@ function main(argv: string[]) {
   const [cmd, ...rest] = argv;
   const root = repoRoot();
   const config = JSON.parse(readFileSync(`${root}/release-please-config.json`, "utf8"));
-  const need = () => {
+  const need = (untagged = false) => {
     const name = arg(rest, "--component");
     if (!name) throw new Error(`usage: ${cmd} --component <c> ...`);
-    return getComponent(config, name);
+    return untagged ? getComponent(config, name) : getTaggedComponent(config, name);
   };
   const tags = (c: Component) => git(["tag", "--list", `${c.name}-v*`], { cwd: root }).split("\n").filter(Boolean);
   const ok = (args: string[]) => Bun.spawnSync(["git", ...args], { cwd: root, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
@@ -379,7 +409,7 @@ function main(argv: string[]) {
       if (!sha) throw new Error("usage: changed --sha <sha> [--before <sha>] [--component <c>]");
       const only = arg(rest, "--component");
       const before = arg(rest, "--before");
-      for (const c of only ? [need()] : betaComponents(config)) {
+      for (const c of only ? [need(true)] : betaComponents(config)) {
         const beta = newestBeta(tags(c), c.name);
         let base: string;
         if (beta) {

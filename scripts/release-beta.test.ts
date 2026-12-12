@@ -11,6 +11,7 @@ import {
   belongsTo,
   deadDrafts,
   getComponent,
+  getTaggedComponent,
   newestBeta,
   nextBase,
   nextBeta,
@@ -251,18 +252,25 @@ const comps = betaComponents(config);
 const comp = (n: string) => getComponent(config, n);
 
 describe("components", () => {
-  test("every release-please component but ios and android is in scope, plugins included", () => {
-    expect(comps.map((c) => c.name)).toEqual([
-      "desktop",
-      "client-plugin-giphy",
-      "client-plugin-klipy",
-      "client-plugin-github",
-      "server",
-      "web",
-    ]);
-    expect(() => comp("ios")).toThrow(/not supported/);
-    expect(() => comp("android")).toThrow(/not supported/);
+  test("every release-please component is in scope for changed, plugins and mobile included", () => {
+    expect(comps.map((c) => c.name).sort()).toEqual(
+      ["desktop", "client-plugin-giphy", "client-plugin-klipy", "client-plugin-github", "server", "web", "android", "ios"].sort(),
+    );
     expect(() => comp("nope")).toThrow(/unknown/);
+  });
+  test("ios is TestFlight only: plan, version, notes and prune reject it, android is supported", () => {
+    expect(() => getTaggedComponent(config, "ios")).toThrow(/TestFlight/);
+    expect(getTaggedComponent(config, "android").name).toBe("android");
+    expect(getTaggedComponent(config, "server").name).toBe("server");
+    const run = (args: string[]) => Bun.spawnSync(["bun", join(root, "scripts/release-beta.ts"), ...args], { cwd: root });
+    for (const cmd of ["plan", "version", "notes", "prune"]) {
+      const r = run([cmd, "--component", "ios", "9.9.9-beta.1"]);
+      expect(r.exitCode, cmd).toBe(1);
+      expect(r.stderr.toString(), cmd).toMatch(/TestFlight/);
+    }
+    const plan = run(["plan", "--component", "android"]).stdout.toString();
+    expect(plan).toMatch(/^version=\d+\.\d+\.\d+-beta\.\d+$/m);
+    expect(plan).toMatch(/^tag=android-v\d+\.\d+\.\d+-beta\.\d+$/m);
   });
   test("a new plugin package is picked up from the config", () => {
     const cfg = structuredClone(config);
@@ -330,6 +338,7 @@ describe("version files per component", () => {
   test("lists exactly the files release-please updates, repo-relative", () => {
     expect(versionFiles(comp("server")).map((f) => f.path)).toEqual(["apps/server/version.txt", "apps/server/Cargo.toml", "apps/server/Cargo.lock"]);
     expect(versionFiles(comp("web")).map((f) => f.path)).toEqual(["apps/web/version.txt"]);
+    expect(versionFiles(comp("android")).map((f) => f.path)).toEqual(["apps/android/version.txt"]);
     expect(versionFiles(comp("desktop")).map((f) => f.path)).toEqual(["Cargo.toml", "Cargo.lock"]);
     expect(versionFiles(comp("client-plugin-giphy")).map((f) => f.path)).toEqual([
       "plugins/client/giphy/Cargo.toml",
@@ -395,22 +404,53 @@ describe("changed paths", () => {
     }
     expect(belongsTo("apps/server/CHANGELOG.md", comp("server"))).toBe(false);
   });
-  test("desktop also ignores site, docs, workflows and the non-mobile exclude-paths, but mobile counts", () => {
+  test("desktop also ignores site, docs, workflows and every exclude-path, mobile included", () => {
     const d = comp("desktop");
-    for (const f of ["site/src/a.ts", "docs/design/a.json", ".github/workflows/x.yml", "plugins/client/giphy/src/lib.rs", "apps/server/a.rs", "docs/server/a.txt", "mise-tasks/web/build", "apps/web/src/a.rs"]) {
+    for (const f of ["site/src/a.ts", "docs/design/a.json", ".github/workflows/x.yml", "plugins/client/giphy/src/lib.rs", "apps/server/a.rs", "docs/server/a.txt", "mise-tasks/web/build", "apps/web/src/a.rs", "apps/ios/a.swift", "apps/android/a.kt", "crates/mobile/ffi/src/lib.rs", "mise-tasks/mobile/check"]) {
       expect(belongsTo(f, d), f).toBe(false);
     }
-    for (const f of ["apps/ios/a.swift", "apps/android/a.kt", "crates/mobile/ffi/src/lib.rs", "mise-tasks/mobile/check", "apps/desktop/src/main.rs", "Cargo.toml"]) {
+    for (const f of ["apps/desktop/src/main.rs", "Cargo.toml", "crates/core/settings/src/lib.rs"]) {
       expect(belongsTo(f, d), f).toBe(true);
     }
   });
-  test("the desktop ignore constant covers every non-mobile exclude-path and no mobile one", () => {
-    const MOBILE = ["apps/ios", "apps/android", "crates/mobile", "mise-tasks/mobile"];
-    for (const p of config.packages["."]["exclude-paths"] as string[]) {
-      const covered = DESKTOP_IGNORE.some((g) => g === `${p}/**`);
-      expect(covered, p).toBe(!MOBILE.includes(p));
+  test("android and ios build from their own path and the shared mobile inputs, and from nothing else", () => {
+    const a = comp("android");
+    const i = comp("ios");
+    for (const f of ["apps/android/app/src/Main.kt", "apps/android/version.txt"]) {
+      expect(belongsTo(f, a), f).toBe(true);
+      expect(belongsTo(f, i), f).toBe(false);
     }
-    for (const g of DESKTOP_IGNORE) for (const m of MOBILE) expect(g.startsWith(m), g).toBe(false);
+    for (const f of ["apps/ios/Parla/App.swift"]) {
+      expect(belongsTo(f, i), f).toBe(true);
+      expect(belongsTo(f, a), f).toBe(false);
+    }
+    for (const f of [
+      "crates/mobile/ffi/src/lib.rs",
+      "crates/core/settings/src/lib.rs",
+      "crates/core/i18n/src/lib.rs",
+      "assets/settings/a.toml",
+      "i18n/locales.toml",
+      "Cargo.toml",
+      "Cargo.lock",
+      "mise-tasks/mobile/android",
+    ]) {
+      expect(belongsTo(f, a), f).toBe(true);
+      expect(belongsTo(f, i), f).toBe(true);
+    }
+    for (const f of ["crates/core/domain/src/lib.rs", "apps/desktop/src/main.rs", "apps/server/a.rs", "site/src/a.ts", "crates/mobile/ffi/README.md", "apps/android/README.md"]) {
+      expect(belongsTo(f, a), f).toBe(false);
+      expect(belongsTo(f, i), f).toBe(false);
+    }
+  });
+  test("one settings change detects desktop, android and ios", () => {
+    const f = "crates/core/settings/src/lib.rs";
+    expect(["desktop", "android", "ios"].filter((n) => belongsTo(f, comp(n)))).toEqual(["desktop", "android", "ios"]);
+    expect(["server", "web"].some((n) => belongsTo(f, comp(n)))).toBe(false);
+  });
+  test("the desktop ignore constant covers every exclude-path of the desktop package", () => {
+    for (const p of config.packages["."]["exclude-paths"] as string[]) {
+      expect(DESKTOP_IGNORE.includes(`${p}/**`), p).toBe(true);
+    }
   });
 });
 

@@ -471,27 +471,39 @@ running one plus the newest.
   touched.
 - release-please ignores betas: it reads `.release-please-manifest.json`, not
   tags or prereleases, so a beta never moves a stable version.
-- Mobile: after the tag job, `mobile-beta.yml` (kept apart from the release
-  workflows, whose jobs need write permissions) uploads a signed build of the same commit to the Google
-  Play track in the `PARLA_ANDROID_BETA_TRACK` variable (default `internal`)
-  and to TestFlight. Create the GitHub environments `beta-android` (branch rule
-  `main`; secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`,
-  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`)
-  and `beta-ios` (branch rule `main`; secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`,
-  `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY`). They are separate from `release-android`
-  and `release-ios`, whose rules admit only their release tags. With a secret
-  missing the job ends with a notice and succeeds. Stable and beta store builds
+- Android: a beta is cut like the other components', only when Android's build
+  inputs changed since its last beta (`apps/android`, plus the shared mobile
+  inputs `MOBILE_SHARED` in `scripts/release-beta.ts`: `crates/mobile`,
+  `crates/core/settings`, `crates/core/i18n`, `assets/settings`,
+  `i18n/locales.toml`, `Cargo.toml`, `Cargo.lock`, `mise-tasks/mobile`). The tag
+  `android-vX.Y.Z-beta.N` starts `android-release.yml`, whose `android-beta`
+  job runs in the `release-android` environment (its tag rule `android-v*`
+  admits beta tags) and builds the signed APK and AAB with the beta version as
+  the Android versionName. It uploads the AAB to the Play track in the
+  `PARLA_ANDROID_BETA_TRACK` variable (default `internal`), and `publish`
+  (no secrets) attaches the APK as `parla-android-<version>.apk` to the
+  prerelease. Without the `release-android` secrets the beta is dropped (draft
+  and tag deleted) with a notice. The `beta-android` environment is no longer
+  used.
+- iOS: a beta is cut only when iOS's build inputs changed (`apps/ios` plus the
+  same shared inputs), and goes to TestFlight only (`ios-beta.yml`, environment
+  `beta-ios`: branch rule `main`; secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`,
+  `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY`). There is no tag and no GitHub
+  prerelease: an XCFramework or IPA attached to GitHub cannot be installed on a
+  device, only TestFlight can. With a secret missing the job ends with a notice
+  and succeeds. The iOS beta uploads under the next patch of
+  `apps/ios/version.txt` as its short version, since TestFlight rejects a build
+  under an already approved one.
+- Neither mobile beta waits for a desktop beta. Stable and beta store builds
   number from the minutes since the Unix epoch (`PARLA_BUILD_NUMBER`), so the
-  Play versionCode and the iOS build number grow across both. The iOS beta
-  uploads under the next patch of `apps/ios/version.txt` as its short version,
-  since TestFlight rejects a build under an already approved one.
+  Play versionCode and the iOS build number grow across both.
 
 #### Betas of the other components
 
-The server, the web app and the client plugins (github, giphy, klipy) cut betas
-the same way, tagged `<component>-vX.Y.Z-beta.N` (plugins:
+The server, the web app, Android and the client plugins (github, giphy, klipy)
+cut betas the same way, tagged `<component>-vX.Y.Z-beta.N` (plugins:
 `client-plugin-<id>-vX.Y.Z-beta.N`) and published as prereleases, never latest.
-Android and iOS keep the store tracks above.
+iOS has no tag: see its entry above.
 
 - Change detection: a component's beta is cut only when its own files changed
   since its last beta; unchanged components are skipped, so a merge that

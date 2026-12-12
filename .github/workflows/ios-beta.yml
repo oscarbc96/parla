@@ -1,0 +1,99 @@
+# The iOS beta channel, called by beta.yml when iOS's own build inputs changed
+# (apps/ios and what the ffi crate builds from, scripts/release-beta.ts): a signed
+# build of the same commit goes to TestFlight from the `beta-ios` environment (a
+# branch rule for main, while release-ios admits only its release tags). When the
+# environment's secrets are missing the job ends with a notice, not a failure.
+# iOS betas are TestFlight uploads only: there is no tag and no GitHub
+# prerelease, because an XCFramework or IPA attached to a GitHub release is not
+# installable (only TestFlight can install a build on a device). Kept apart from
+# ios-release.yml: that holds jobs that need `contents: write` and
+# `actions: write`, which a caller granting only `contents: read` cannot pass
+# down. Build numbers are minutes since the Unix epoch, as in the stable store
+# job, so they grow across both.
+name: iOS beta
+
+on:
+  workflow_call:
+
+env:
+  MISE_AUTO_INSTALL: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-ios
+  cancel-in-progress: false
+
+jobs:
+  # The TestFlight upload, built from the commit beta.yml calls us with.
+  # No release, no tag.
+  ios-store-beta:
+    name: ios-store-beta
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: beta-ios
+    steps:
+      # Missing secrets are not a failure: a fork or a fresh setup has none.
+      # Only presence is tested; no value is printed.
+      - name: Check the secrets
+        id: secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          missing=""
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::iOS beta upload skipped: the beta-ios environment lacks:$missing"
+            echo "iOS beta upload skipped, missing secrets:$missing" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Use the latest Xcode
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+      - name: Set up
+        if: steps.secrets.outputs.ready == 'true'
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
+          rust-cache-key: mobile-ios-${{ runner.os }}
+      - name: Install the App Store Connect key
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          mkdir -p "$(dirname "$key")"
+          printf '%s' "$ASC_PRIVATE_KEY" > "$key"
+          chmod 600 "$key"
+          echo "ASC_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Set the build number
+        if: steps.secrets.outputs.ready == 'true'
+        run: echo "PARLA_BUILD_NUMBER=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
+      - name: Archive, export and upload to TestFlight
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          # The next patch of apps/ios/version.txt as the short version:
+          # TestFlight rejects a build under an already approved one.
+          PARLA_IOS_BETA: "1"
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: mise run mobile:ios-store

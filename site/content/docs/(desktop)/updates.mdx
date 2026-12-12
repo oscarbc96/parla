@@ -95,8 +95,8 @@ example `0.0.9-beta.2 (Beta)`.
 
 ### Betas of other components
 
-The server, the web app and the client plugins (GitHub, GIPHY and KLIPY) ship
-betas too, as GitHub pre-releases tagged `<component>-vX.Y.Z-beta.N` (for
+The server, the web app, Android and the client plugins (GitHub, GIPHY and
+KLIPY) ship betas too, as GitHub pre-releases tagged `<component>-vX.Y.Z-beta.N` (for
 example `server-v0.3.0-beta.2`). A component gets a beta only when its own
 files changed since its last beta, and the newest 10 of each component are
 kept. Desktop, server and web betas build one at a time, and only the newest
@@ -111,7 +111,13 @@ each.
   betas are not in the signed plugin index, so neither the plugin install nor
   the Beta update channel offers them; install one by hand from its
   pre-release.
-- **Android and iOS**: betas go to the Play beta track and TestFlight.
+- **Android**: `parla-android-<version>.apk`, signed, on the pre-release
+  (`android-vX.Y.Z-beta.N`), and the same build on the Play beta track.
+- **iOS**: betas go to TestFlight only, with no GitHub pre-release, because an
+  iOS build attached to GitHub cannot be installed on a device.
+
+Android and iOS betas are cut only when the mobile app's own files, or the
+shared code it builds from, changed. Neither waits for a desktop beta.
 
 The **Beta** update channel above only changes what the desktop app offers.
 

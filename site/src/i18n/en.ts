@@ -242,17 +242,18 @@ export const en: Ui = {
     betaDocsLink: "How to join the beta channel",
     betaOthersTitle: "Other components",
     betaOthersText:
-      "Server, web app and plugin betas are GitHub pre-releases too, built only when that component changed. Plugin betas are not in the plugin index: install them by hand from the pre-release.",
+      "Server, web app, Android and plugin betas are GitHub pre-releases too, built only when that component changed. Plugin betas are not in the plugin index: install them by hand from the pre-release.",
     betaOthersOpen: "Pre-release",
     betaComponentNames: {
       server: "Server",
       web: "Web app",
+      android: "Android",
       github: "GitHub plugin",
       giphy: "GIPHY plugin",
       klipy: "KLIPY plugin",
     },
     betaMobileText:
-      "Android betas go to the Play beta track and iOS betas to TestFlight.",
+      "Android betas also go to the Play beta track. iOS betas go to TestFlight only.",
   },
   notFound: {
     title: "Page not found | Parla",

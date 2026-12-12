@@ -219,12 +219,13 @@ export async function latestBetaRelease(
   }
 }
 
-/** A non-desktop component that ships betas: `server`, `web` or a client plugin's id. */
+/** A non-desktop component that ships betas: `server`, `web`, `android` or a client plugin's id. */
 export type BetaComponent = string;
 
-/** Server and web first, then the client plugins by id. */
+/** Server, web and android first, then the client plugins by id. */
 function compareComponents(a: string, b: string): number {
-  const rank = (c: string) => (c === "server" ? 0 : c === "web" ? 1 : 2);
+  const rank = (c: string) =>
+    c === "server" ? 0 : c === "web" ? 1 : c === "android" ? 2 : 3;
   return rank(a) - rank(b) || a.localeCompare(b);
 }
 
@@ -239,11 +240,11 @@ export interface ComponentBeta {
 }
 
 const componentTag =
-  /^(server|web|client-plugin-([a-z0-9]+(?:-[a-z0-9]+)*))-v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/;
+  /^(server|web|android|client-plugin-([a-z0-9]+(?:-[a-z0-9]+)*))-v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/;
 
 /**
- * The newest beta of the server, the web app and each client plugin, by version
- * number, the server and web first, then the plugins by id. Components without a beta are left out.
+ * The newest beta of the server, the web app, Android and each client plugin, by
+ * version number, the server, web and Android first, then the plugins by id. Components without a beta are left out.
  * Drafts, stable releases and the desktop app (see `latestBetaRelease`) are
  * ignored. Empty for a missing or unreadable file.
  */
