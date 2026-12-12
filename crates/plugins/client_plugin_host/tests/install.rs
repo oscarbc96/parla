@@ -1648,3 +1648,106 @@ async fn replace_from_a_file_over_registry_is_refused() {
     assert_eq!(&*rows[0].version, "0.1.0");
     assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
 }
+
+/// Installs 0.1.0, then starts a replace by 0.2.0 whose process dies where
+/// `rig.store` is told to. Returns the old row, grants and accepted grant.
+async fn crashed_replace(
+    rig: &Rig,
+    method: &'static str,
+    pass: usize,
+) -> (PluginRow, Vec<GrantRow>, Grant) {
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    rig.set_kv().await;
+    let old_row = plugin_rows(rig).await.remove(0);
+    let old_grants = rig.store.grants("hello-plugin").await.unwrap();
+    let old_grant = inst.grant(&id()).unwrap().clone();
+    let staged = inst
+        .stage_from_file(&rig.file(&package(&manifest_at("0.2.0"))))
+        .unwrap();
+    let grant = inst.consent_request(&staged).await.unwrap().grant;
+    rig.store.set_after(method, pass, Fault::Panic);
+    crash(async move {
+        let _ = inst.commit(staged, grant).await;
+    })
+    .await;
+    rig.store.clear();
+    (old_row, old_grants, old_grant)
+}
+
+async fn assert_old_version_back(
+    rig: &Rig,
+    old_row: &PluginRow,
+    old_grants: &[GrantRow],
+    old_grant: &Grant,
+) {
+    let mut fresh = rig.installer();
+    let out = fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            out.as_slice(),
+            [LoadOutcome::Loaded(_, PluginState::Installed)]
+        ),
+        "{out:?}"
+    );
+    assert_eq!(plugin_rows(rig).await, std::slice::from_ref(old_row));
+    assert_eq!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+    assert_eq!(fresh.grant(&id()), Some(old_grant));
+    assert_eq!(
+        fresh.installed().get(&id()).unwrap().version,
+        Version::new(0, 1, 0)
+    );
+    assert_eq!(entries(&rig.plugins), ["hello-plugin"]);
+    assert_eq!(entries(&rig.plugins.join("hello-plugin")), ["0.1.0"]);
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    assert!(rig.secrets.removed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn crash_after_row_before_folder_move_restores_old_on_load() {
+    let rig = Rig::new();
+    // Dies at the grant write: the `verified` row is written, the folder moved.
+    let (old_row, old_grants, old_grant) = crashed_replace(&rig, "set_grants", 0).await;
+    let rows = plugin_rows(&rig).await;
+    assert_eq!(&*rows[0].state, client_plugin_host::install::INSTALLING_ROW);
+    assert_eq!(rows[0].previous_version.as_deref(), Some("0.1.0"));
+    // The state of a process that died before the rename: no new folder.
+    fs::remove_dir_all(version_dir_of(&rig, "0.2.0")).unwrap();
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
+}
+
+#[tokio::test]
+async fn crash_after_set_grants_restores_old_version_and_grants_on_load() {
+    let rig = Rig::new();
+    // `verified` row, then the grant write goes through; dies on the final row.
+    let (old_row, old_grants, old_grant) = crashed_replace(&rig, "upsert_plugin", 1).await;
+    assert_ne!(rig.store.grants("hello-plugin").await.unwrap(), old_grants);
+    assert!(version_dir_of(&rig, "0.2.0").is_dir());
+    assert_old_version_back(&rig, &old_row, &old_grants, &old_grant).await;
+}
+
+#[tokio::test]
+async fn crash_with_a_lost_note_loads_the_old_version_as_broken() {
+    let rig = Rig::new();
+    crashed_replace(&rig, "upsert_plugin", 1).await;
+    fs::remove_file(rig.plugins.join("hello-plugin/.replacing.json")).unwrap();
+    let mut fresh = rig.installer();
+    let out = fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert!(
+        matches!(out.as_slice(), [LoadOutcome::ChangedOnDisk(_)]),
+        "{out:?}"
+    );
+    assert!(rig.version_dir().is_dir());
+    assert!(!version_dir_of(&rig, "0.2.0").exists());
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    // It can be installed over.
+    rig.install_manifest(&mut fresh, &manifest_at("0.3.0"))
+        .await
+        .unwrap();
+}

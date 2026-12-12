@@ -69,6 +69,9 @@ pub const INSTALLING_ROW: &str = "verified";
 const REMOVING_PREFIX: &str = ".removing-";
 /// Prefix of a staging folder ([`Package::open`]).
 const STAGING_PREFIX: &str = ".staging-";
+/// `plugins/<id>/.replacing.json`: the old row and grants of a replace in
+/// flight, so a crash can put the old version back ([`Installer::load`]).
+const REPLACING_NOTE: &str = ".replacing.json";
 
 /// Where an installed plugin came from (`plugins.source`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -668,13 +671,24 @@ impl Installer {
             return Err(InstallError::FolderExists(dest));
         }
 
+        let created_id_dir = !id_dir.exists();
+        let note = id_dir.join(REPLACING_NOTE);
+        if let (Some(_), Some((prev, grants))) = (&live, &restore) {
+            // The old row and grants outlive a crash in this file.
+            let write = fs::create_dir_all(&id_dir)
+                .and_then(|()| fs::write(&note, replacing_note(prev, grants)));
+            if let Err(e) = write {
+                let _ = fs::remove_file(&note);
+                return Err(e.into());
+            }
+        }
         // The `verified` row first: a crash from here on leaves a row the
         // next load rolls back.
         if let Err(e) = store.upsert_plugin(row.clone()).await {
+            let _ = fs::remove_file(&note);
             put_aside_back(&aside);
             return Err(e.into());
         }
-        let created_id_dir = !id_dir.exists();
         let mut moved = false;
         let result = async {
             fs::create_dir_all(&id_dir)?;
@@ -711,12 +725,14 @@ impl Installer {
             if moved {
                 let _ = fs::remove_dir_all(&dest);
             }
+            let _ = fs::remove_file(&note);
             if created_id_dir {
                 let _ = fs::remove_dir(&id_dir);
             }
             put_aside_back(&aside);
             return Err(e);
         }
+        let _ = fs::remove_file(&note);
         drop(staged);
         if let Some(a) = aside {
             let _ = fs::remove_dir_all(a);
@@ -909,10 +925,19 @@ impl Installer {
     ) -> Result<Vec<LoadOutcome>, InstallError> {
         self.broken.clear();
         let mut rows = self.cfg.store.plugins().await?;
+        let mut restored = Vec::new();
         for r in rows.iter().filter(|r| &*r.state == INSTALLING_ROW) {
-            self.roll_back(r).await?;
+            match self.restore_replaced(r).await? {
+                Some(old) => restored.push(old),
+                None => self.roll_back(r).await?,
+            }
         }
         rows.retain(|r| &*r.state != INSTALLING_ROW);
+        for r in &rows {
+            // A note left by a replace that died before its row was written.
+            let _ = fs::remove_file(self.cfg.plugins_dir.join(&*r.id).join(REPLACING_NOTE));
+        }
+        rows.extend(restored);
         let live: HashSet<&str> = rows
             .iter()
             .filter(|r| !is_kept_data(r))
@@ -943,6 +968,50 @@ impl Installer {
             }
         }
         Ok(out)
+    }
+
+    /// Undoes a replace that died: when the row says it replaced a version
+    /// whose folder is still there, that version is back (row and grants
+    /// from the note [`REPLACING_NOTE`]; without it the old folder loads as
+    /// a changed one, which can be reinstalled). The new folder goes;
+    /// storage and secrets are untouched. `None` for a fresh install.
+    async fn restore_replaced(&self, row: &PluginRow) -> Result<Option<PluginRow>, InstallError> {
+        let Some(old) = row.previous_version.clone() else {
+            return Ok(None);
+        };
+        let id_dir = self.cfg.plugins_dir.join(&*row.id);
+        let plain = |v: &str| Path::new(v).components().count() == 1 && !v.starts_with('.');
+        if !plain(&old) || !plain(&row.version) || !id_dir.join(&*old).is_dir() {
+            return Ok(None);
+        }
+        let note = id_dir.join(REPLACING_NOTE);
+        let (old_row, grants) = fs::read_to_string(&note)
+            .ok()
+            .and_then(|t| parse_replacing_note(&t))
+            .filter(|(r, _)| r.id == row.id && r.version == old)
+            .map_or_else(
+                || {
+                    // Old grants are lost: keep the folder, drop the digest so
+                    // it loads as broken and can be installed over.
+                    let mut r = row.clone();
+                    r.version = old.clone();
+                    r.previous_version = None;
+                    r.state = PluginState::Installed.as_row().into();
+                    r.files_digest = None;
+                    (r, None)
+                },
+                |(r, g)| (r, Some(g)),
+            );
+        if row.version != old {
+            let _ = fs::remove_dir_all(id_dir.join(&*row.version));
+        }
+        let store = &self.cfg.store;
+        if let Some(g) = grants {
+            store.set_grants(&row.id, g).await?;
+        }
+        store.upsert_plugin(old_row.clone()).await?;
+        let _ = fs::remove_file(&note);
+        Ok(Some(old_row))
     }
 
     /// Undoes a commit that died: its version folder goes, and the row is
@@ -1135,6 +1204,58 @@ async fn keep_only_data(store: &dyn AppStore, row: &PluginRow) -> Result<(), Sto
     kept.state = KEPT_DATA_ROW.into();
     kept.files_digest = None;
     store.upsert_plugin(kept).await
+}
+
+/// The text of [`REPLACING_NOTE`].
+fn replacing_note(row: &PluginRow, grants: &[GrantRow]) -> String {
+    serde_json::json!({
+        "row": {
+            "id": &*row.id,
+            "version": &*row.version,
+            "source": &*row.source,
+            "sha256": &*row.sha256,
+            "installed_at_ms": row.installed_at_ms,
+            "state": &*row.state,
+            "previous_version": row.previous_version.as_deref(),
+            "files_digest": row.files_digest.as_deref(),
+            "authors": row.authors.as_deref(),
+        },
+        "grants": grants
+            .iter()
+            .map(|g| serde_json::json!([&*g.capability, &*g.value, g.granted_at_ms]))
+            .collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+fn parse_replacing_note(text: &str) -> Option<(PluginRow, Vec<GrantRow>)> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let r = v.get("row")?;
+    let s = |k: &str| r.get(k).and_then(|x| x.as_str());
+    let row = PluginRow {
+        id: s("id")?.into(),
+        version: s("version")?.into(),
+        source: s("source")?.into(),
+        sha256: s("sha256")?.into(),
+        installed_at_ms: r.get("installed_at_ms")?.as_i64()?,
+        state: s("state")?.into(),
+        previous_version: s("previous_version").map(Into::into),
+        files_digest: s("files_digest").map(Into::into),
+        authors: s("authors").map(Into::into),
+    };
+    let grants = v
+        .get("grants")?
+        .as_array()?
+        .iter()
+        .map(|g| {
+            Some(GrantRow {
+                capability: g.get(0)?.as_str()?.into(),
+                value: g.get(1)?.as_str()?.into(),
+                granted_at_ms: g.get(2)?.as_i64()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((row, grants))
 }
 
 fn unreadable(row: &PluginRow, why: String) -> LoadOutcome {
