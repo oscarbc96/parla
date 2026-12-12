@@ -623,20 +623,90 @@ pub async fn e2ee_group(
     let device = auth.principal.device_id.clone();
     let user = auth.user().to_owned();
     let identity = device_identity(&st, &auth).await?;
-    st.e2ee
+    let created = st
+        .e2ee
         .create(
             &auth.org.org_id,
             &id,
             &req.group_id,
+            req.replaces.as_deref(),
             &user,
             &device,
             identity,
         )
         .map_err(e2ee_err)?;
+    if let Some(reset) = created.reset {
+        announce_reset(&st, &auth, &w, &id, &req.group_id, &user, &device, reset).await;
+    }
     let call = id.clone();
     st.commit(&auth.org, move |s| sql(s).touch_call(&call))
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// After a group reset (P 9.5.3): tells the other member devices the new
+/// group, hands the claimant the key packages that stayed pending (the new
+/// creator Welcomes them), and sends every admitted guest a fresh `admitted`
+/// frame so it starts a new session on the new group.
+#[allow(clippy::too_many_arguments)]
+async fn announce_reset(
+    st: &Arc<AppState>,
+    auth: &Authed,
+    w: &str,
+    id: &str,
+    group_id: &str,
+    user: &str,
+    device: &str,
+    reset: e2ee::Reset,
+) {
+    let key = WsKey {
+        org: auth.org.org_id.clone(),
+        ws: w.to_owned(),
+    };
+    st.fanout.send_to_devices(
+        &key,
+        &reset.devices,
+        &Ephemeral::CallE2eeGroupReset {
+            call: id.to_owned(),
+            group_id: group_id.to_owned(),
+        },
+    );
+    let me = [(user.to_owned(), device.to_owned())];
+    for kp in reset.key_packages {
+        // As `e2ee_key_packages`: only an attendee's package carries its key.
+        let identity_key = st
+            .e2ee
+            .is_attendee(&auth.org.org_id, id, &kp.user)
+            .then_some(kp.identity)
+            .flatten();
+        st.fanout.send_to_devices(
+            &key,
+            &me,
+            &Ephemeral::CallE2eeKeyPackage {
+                call: id.to_owned(),
+                device: kp.device,
+                user: kp.user,
+                key_package: e2ee::b64(&kp.bytes),
+                identity_key,
+            },
+        );
+    }
+    if reset.guests.is_empty() {
+        return;
+    }
+    let ws = w.to_owned();
+    let screen = st
+        .read(&auth.org, move |s| {
+            sql(s).call_guest_policy(&ws).map(|p| p.screen)
+        })
+        .await
+        .unwrap_or(true);
+    for guest in reset.guests {
+        if let Some(frame) = super::call_guests::tickets(st, &auth.org, id, &guest, screen).await {
+            st.guests
+                .admitted(&auth.org.org_id, id, &guest, crate::guests::frame(&frame));
+        }
+    }
 }
 
 /// `POST /v1/workspaces/{w}/calls/{id}/e2ee/key-packages` (D 6.2).

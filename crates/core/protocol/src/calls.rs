@@ -205,6 +205,10 @@ pub struct CallJoinRequest {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CallE2eeGroup {
     pub group_id: String,
+    /// The group id this claim replaces (base64url), to reset a group no
+    /// device can apply the commits of (P§9.5.3). Absent for a first claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
 }
 
 /// `POST /calls/{id}/e2ee/key-packages`.
@@ -240,6 +244,10 @@ pub struct CallE2eeCommitEntry {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CallE2eeCommits {
     pub commits: Vec<CallE2eeCommitEntry>,
+    /// The group's current id (base64url). A device that missed the
+    /// `call_e2ee_group` event learns a reset from it. Older servers omit it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group_id: String,
 }
 
 /// Re-export so `CallFlags` is documented next to [`Call`].

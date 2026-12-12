@@ -1204,6 +1204,77 @@ async fn attendees_are_passive_members_of_the_group() {
     .expect(204);
 }
 
+#[tokio::test]
+async fn a_reset_hands_the_claimant_an_attendees_key_package_with_its_identity_key() {
+    let clk = common::convs_people::clock();
+    let srv =
+        TestServer::start_with_clock(clk.clone(), opts_with(RelayConfig::default())).await;
+    let (a, b, c) = trio(&srv).await;
+    identity(&a, 1).await;
+    let kb = identity(&b, 2).await;
+    let kc = identity(&c, 3).await;
+    let g = a.conversation("general").await;
+    let e2ee = json!({ "suite": SUITE, "create": true });
+    let r = a
+        .call_start(
+            &g.id,
+            &json!({ "webinar": { "panelists": [b.user_id] }, "e2ee": e2ee }),
+        )
+        .await;
+    r.expect(201);
+    let call = id_of(&r.json());
+    let old = r.json()["join"]["e2ee"]["group_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let group = unb64(&old);
+    joined_e2ee(&b, &call).await;
+    joined_e2ee(&c, &call).await;
+    // Alice commits an epoch nobody applies; bob and carol wait.
+    a.wpost(
+        &format!("/calls/{call}/e2ee/commits"),
+        &json!({ "epoch": 0, "commit": b64(&mls_commit(&group, 0)) }),
+    )
+    .await
+    .expect(204);
+    let path = format!("/calls/{call}/e2ee/key-packages");
+    let bd = device_id(&b).await;
+    let cd = device_id(&c).await;
+    let kp_b = key_package(&format!("{}/{bd}", b.user_id), &unb64(&kb));
+    let kp_c = key_package(&format!("{}/{cd}", c.user_id), &unb64(&kc));
+    b.wpost(&path, &json!({ "key_package": b64(&kp_b) }))
+        .await
+        .expect(202);
+    c.wpost(&path, &json!({ "key_package": b64(&kp_c) }))
+        .await
+        .expect(202);
+    srv.advance(&clk, 11);
+    let mut live_b = b.live().await;
+    // An attendee cannot claim a reset.
+    c.wpost(
+        &format!("/calls/{call}/e2ee/group"),
+        &json!({ "group_id": b64(&[9u8; 16]), "replaces": old }),
+    )
+    .await
+    .expect(409);
+    b.wpost(
+        &format!("/calls/{call}/e2ee/group"),
+        &json!({ "group_id": b64(&[9u8; 16]), "replaces": old }),
+    )
+    .await
+    .expect(204);
+    let f = frame_where(&mut live_b, "call_e2ee_key_package", |f| {
+        f["user"] == c.user_id.as_str()
+    })
+    .await;
+    assert_eq!(f["key_package"], b64(&kp_c));
+    assert_eq!(
+        f["identity_key"],
+        kc.as_str(),
+        "an attendee's package carries its key, as the live one did"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_webinar_conformance_checks_pass_on_the_relay() {
     use server_conformance::{Outcome, Settings, run};

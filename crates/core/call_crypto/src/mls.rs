@@ -94,6 +94,15 @@ impl std::fmt::Debug for DeviceKey {
     }
 }
 
+/// A fresh random group id (sixteen bytes), from the same random source as
+/// [`DeviceKey::generate`]: what a device claims when it replaces a call's orphaned group.
+pub fn random_group_id() -> Result<[u8; 16], MlsError> {
+    OpenMlsRustCrypto::default()
+        .rand()
+        .random_array::<16>()
+        .map_err(lib)
+}
+
 /// The content of the `parla_call` extension.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallContext {

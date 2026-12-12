@@ -256,7 +256,7 @@ pub async fn admit(
 
 /// The admitted frame: relay tickets for `guest:<id>`, with the rights of
 /// the guest's role (a webinar attendee sends nothing, P 9.5.5).
-async fn tickets(
+pub(super) async fn tickets(
     st: &AppState,
     ctx: &crate::http::extract::Org,
     call: &str,

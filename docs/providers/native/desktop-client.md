@@ -104,9 +104,17 @@ nothing below that names them is built. What is built, and where:
   drops its frame keys on `ClearKeys`, which comes whenever the device holds
   keys and is no longer `Active` (rejoining, removed, failed, left); that
   reset must let a newer epoch install again (`FrameKeys::reset`, not the
-  terminal `clear`). Known limit: a commit the server accepts but no device can
-  apply leaves the call unable to recover without re-creating the group (ticket
-  PAR-021). Its `wire` module
+  terminal `clear`). A commit the server accepts but no device can
+  apply orphans the group (ticket PAR-021). A device that is still `Joining`
+  after `RESET_AFTER` (12 s; the server wants 10 s of quiet and a key package that waited 10 s) claims a fresh random group id with `replaces` set
+  to the current one, once per join. The server accepts it only when the group
+  is orphaned (every other non-guest device but the last commit's author has a
+  live key package) and answers 204, or 409 with the epoch when it was taken or
+  moved (a webinar attendee always gets 409; a refused claim drops the key packages the engine kept, a transient failure posts the same claim again with the usual back-off until the join times out). A commits page names the current group id, and a page that names another group than the device holds (it missed `call_e2ee_group`) resets it like the frame; a `Joining` device fetches once per resync to learn it. The server sends `call_e2ee_group` to the other devices and re-delivers
+  the pending key packages to the claimant, which the engine keeps while its
+  claim is out. The driver gets `NewGroup` and restarts its frame keys
+  (`FrameKeys::restart`, which also drops the epoch floor because the new
+  group's epochs begin at 0; `clear` still wins). Its `wire` module
   maps the protocol's key frames and bodies, and the HTTP answers, to its
   inputs. Webinars are not covered yet: the engine adds an attendee's key
   package only when `Config::webinar` is set, and without a roster entry for the

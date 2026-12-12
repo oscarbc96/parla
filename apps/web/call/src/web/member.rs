@@ -411,6 +411,12 @@ impl MemberCall {
         self.0.frame(frame);
     }
 
+    /// A `call_e2ee_group` frame: the call's orphaned group was replaced by a new one.
+    #[wasm_bindgen(js_name = groupReset)]
+    pub fn group_reset(&self, frame: &str) {
+        self.0.frame(frame);
+    }
+
     /// The event socket came back: frames may have been missed.
     pub fn resync(&self) {
         self.0.feed(Host::Resync);
@@ -493,6 +499,7 @@ impl Member {
             match c {
                 Cmd::Ask { id, req } => self.request(id, req),
                 Cmd::ResetKeys => self.keys.reset(),
+                Cmd::NewGroup => self.keys.restart(),
                 Cmd::InstallKeys(k) => {
                     let ok = match self.keys.install(*k) {
                         Ok(packets) => {
@@ -564,9 +571,10 @@ impl Member {
         let host = self.host.clone();
         spawn_local(async move {
             let (name, arg) = match &r {
-                Request::ClaimGroup { group_id } => {
-                    ("claimGroup", json_arg(&wire::group_body(group_id)))
-                }
+                Request::ClaimGroup { group_id, replaces } => (
+                    "claimGroup",
+                    json_arg(&wire::group_body(group_id, replaces.as_deref())),
+                ),
                 Request::SendKeyPackage(kp) => {
                     ("sendKeyPackage", json_arg(&wire::key_package_body(kp)))
                 }

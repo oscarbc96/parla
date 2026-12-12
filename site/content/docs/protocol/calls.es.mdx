@@ -391,6 +391,33 @@ servidor.
   en él), y `409 conflict` con `detail.epoch` (la época actual) cuando otro
   dispositivo ganó la carrera. El perdedor envía un paquete de claves en su
   lugar y lo añade el commit de un miembro.
+- **Reiniciar un grupo huérfano.** La misma ruta con `{ group_id, replaces }`,
+  donde `replaces` es el id del grupo que tiene quien llama y `group_id` uno
+  nuevo, sustituye un grupo cuyos commits ningún dispositivo puede aplicar (el
+  servidor aceptó un commit que nadie aplicó, así que todos esperan un Welcome
+  que no puede llegar). Es `204` solo cuando el grupo está huérfano: `replaces`
+  es el id actual, `group_id` es otro id, y quien llama y cada otro
+  dispositivo miembro (un asistente de un webinar no cuenta), salvo el autor
+  del último commit aceptado, tienen un paquete de claves pendiente que no ha
+  caducado. Si no, es `409 conflict` con `detail.epoch`, como en una carrera
+  perdida. El reinicio convierte a quien llama en creador del grupo nuevo en la
+  época 0, descarta los commits guardados y su propio paquete de claves
+  pendiente, conserva la lista de miembros y los paquetes pendientes de los
+  demás, y envía `call_e2ee_group` a cada otro dispositivo miembro y una trama
+  `admitted` nueva (con el `e2ee` nuevo) a cada invitado admitido, cuyo paquete
+  pendiente se descarta; quien llama recibe de nuevo los paquetes conservados
+  como tramas `call_e2ee_key_package` y da la bienvenida a los dispositivos en
+  un commit. Repetir la petición con el mismo `group_id` es `204`; una segunda
+  petición sobre el grupo antiguo es `409`. Un asistente de un webinar nunca
+  reinicia: su petición es `409`. El servidor también exige un grupo quieto:
+  un reinicio es `409` salvo que el grupo no haya aceptado ningún commit (ni se
+  haya creado) en los últimos 10 segundos y que el paquete de claves pendiente
+  de quien llama lleve esperando al menos 10 segundos (un paquete sustituido
+  por otro nuevo conserva su primera hora de llegada; sus sesenta segundos
+  cuentan desde el más nuevo). Los paquetes caducados, también los de invitados,
+  se descartan antes de comprobar la regla, y un dispositivo que envía un commit
+  aceptado pierde su propio paquete pendiente. Los clientes esperan un poco más
+  (el cliente de escritorio espera 12 s) antes de reclamar.
 - **Paquetes de claves.** `POST /v1/workspaces/{w}/calls/{id}/e2ee/key-packages`
   con `{ key_package }` (un KeyPackage MLS dentro de un `MLSMessage`, formato de
   cable `mls_key_package` (`5`), serializado y en base64url; un KeyPackage
@@ -428,13 +455,20 @@ commits: [{ epoch, commit }] }` desde memoria: los commits aceptados hechos en
   `after` pueda aplicarlos en orden. Cuando `after` es más antiguo que los que se
   guardan (los últimos dieciséis por llamada), es `410 gone`; el dispositivo se
   une de nuevo con un paquete de claves nuevo. Solo un dispositivo del grupo
-  puede preguntar.
-- **Tramas en el socket de eventos.** Tres tramas efímeras, dirigidas a los
+  puede preguntar. La página incluye también `group_id` (el id actual del
+  grupo, en base64url; un servidor antiguo lo omite), así que un dispositivo que
+  perdió `call_e2ee_group` conoce el grupo nuevo con una consulta: una página
+  que nombra otro grupo distinto del que tiene el dispositivo significa que el
+  grupo se reinició. Un `after` posterior a la época del grupo devuelve una
+  página vacía que sigue nombrando el grupo.
+- **Tramas en el socket de eventos.** Cuatro tramas efímeras, dirigidas a los
   sockets de eventos de los dispositivos nombrados, sin `seq` y nunca repetidas:
   `call_e2ee_key_package` (`call`, `user`, `device`, `key_package`) a los demás
   dispositivos miembros del grupo, `call_e2ee_commit` (`call`, `epoch`,
   `commit`) a cada dispositivo del grupo excepto a su autor, y
-  `call_e2ee_welcome` (`call`, `epoch`, `welcome`) a los dispositivos que nombra.
+  `call_e2ee_welcome` (`call`, `epoch`, `welcome`) a los dispositivos que nombra,
+  y `call_e2ee_group` (`call`, `group_id`) a los dispositivos miembros que no
+  reclamaron un grupo reiniciado.
   Un dispositivo sin socket abierto pierde la trama; el estado del grupo y la
   obtención de commits lo cubren. Los clientes que no conocen estos tipos los
   ignoran (R5).

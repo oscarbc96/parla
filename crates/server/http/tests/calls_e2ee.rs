@@ -1323,3 +1323,128 @@ mod real {
         assert!(page["commits"].as_array().unwrap().is_empty(), "{page}");
     }
 }
+
+/// Posts a member's key package (its credential and registered key).
+async fn post_key_package(c: &Client, call: &str, key: &str) -> Vec<u8> {
+    let d = device_id(c).await;
+    let kp = key_package(&format!("{}/{d}", c.user_id), &unb64(key));
+    c.wpost(
+        &format!("/calls/{call}/e2ee/key-packages"),
+        &json!({ "key_package": b64(&kp) }),
+    )
+    .await
+    .expect(202);
+    kp
+}
+
+#[tokio::test]
+async fn an_orphaned_group_is_reset_and_every_device_is_told() {
+    let clk = clock();
+    let srv = TestServer::start_with_clock(clk.clone(), relay_opts()).await;
+    let a = srv.client("alice").await;
+    let b = srv.client("bob").await;
+    let c = srv.client("carol").await;
+    let conv = a
+        .create_channel("e2ee", "channel", &[&b.user_id, &c.user_id])
+        .await;
+    identity(&a, 1).await;
+    let kb = identity(&b, 2).await;
+    let kc = identity(&c, 3).await;
+    let (call, started) = start_call(&a, &conv.id).await;
+    join_call(&b, &call).await;
+    join_call(&c, &call).await;
+    let old = started["join"]["e2ee"]["group_id"].as_str().unwrap();
+    let group = unb64(old);
+
+    let link: Value = a.wpost(&guest_link_path(&call), &json!({})).await.json();
+    let code = link["url"].as_str().unwrap().rsplit('/').next().unwrap();
+    let (guest, secret) = a_guest(&srv, code, "Kit").await;
+    let mut ws = open_guest(&srv, &secret).await;
+    guest_of_type(&mut ws, "waiting").await;
+    a.wpost(&guest_action(&call, &guest, "admit"), &json!({}))
+        .await
+        .expect(204);
+    guest_of_type(&mut ws, "admitted").await;
+
+    // Alice commits an epoch the others never apply.
+    a.wpost(
+        &format!("/calls/{call}/e2ee/commits"),
+        &json!({ "epoch": 0, "commit": b64(&mls_commit(&group, 0)) }),
+    )
+    .await
+    .expect(204);
+
+    let path = format!("/calls/{call}/e2ee/group");
+    let fresh = b64(&[9u8; 16]);
+    // Bob waits, but carol has no package yet: not orphaned.
+    post_key_package(&b, &call, &kb).await;
+    let e = b
+        .wpost(&path, &json!({ "group_id": fresh, "replaces": old }))
+        .await
+        .expect_error(409, protocol::ErrorCode::Conflict);
+    assert_eq!(e.error.detail["epoch"], 1, "{e:?}");
+    let kp_c = post_key_package(&c, &call, &kc).await;
+    // The server holds the claim back until the group sat quiet for ten
+    // seconds and the claimant's package waited as long.
+    b.wpost(&path, &json!({ "group_id": fresh, "replaces": old }))
+        .await
+        .expect_error(409, protocol::ErrorCode::Conflict);
+    srv.advance(&clk, 11);
+
+    let mut live_a = a.live().await;
+    let mut live_b = b.live().await;
+    let mut live_c = c.live().await;
+    // A claim naming another group does not reset.
+    b.wpost(
+        &path,
+        &json!({ "group_id": fresh, "replaces": b64(&[1u8; 16]) }),
+    )
+    .await
+    .expect_error(409, protocol::ErrorCode::Conflict);
+    b.wpost(&path, &json!({ "group_id": fresh, "replaces": old }))
+        .await
+        .expect(204);
+
+    for live in [&mut live_a, &mut live_c] {
+        let f = ephemeral(live, "call_e2ee_group")
+            .await
+            .expect("the other devices learn the new group");
+        assert_eq!(f["call"], call.as_str());
+        assert_eq!(f["group_id"], fresh.as_str());
+    }
+    let f = ephemeral(&mut live_b, "call_e2ee_key_package")
+        .await
+        .expect("the claimant gets the pending key package back");
+    assert_eq!(f["user"], c.user_id.as_str());
+    assert_eq!(f["key_package"], b64(&kp_c));
+    assert!(
+        !gets(&mut live_b, "call_e2ee_group", Duration::from_millis(300)).await,
+        "the claimant is not told"
+    );
+    let admitted = guest_of_type(&mut ws, "admitted").await;
+    assert_eq!(admitted["e2ee"]["group_id"], fresh.as_str());
+    assert_eq!(admitted["e2ee"]["epoch"], 0);
+
+    // The commits page names the group, so a device that missed the event
+    // learns the reset from it.
+    let page: Value = c
+        .wget(&format!("/calls/{call}/e2ee/commits?after=0"))
+        .await
+        .expect(200)
+        .json();
+    assert_eq!(page["group_id"], fresh.as_str(), "{page}");
+    // The group is new: epoch 0, its creator is bob.
+    let joined = join_call(&c, &call).await;
+    assert_eq!(joined["join"]["e2ee"]["group_id"], fresh.as_str());
+    assert_eq!(joined["join"]["e2ee"]["epoch"], 0);
+    // Repeating the claim is idempotent; a second claimant gets 409.
+    b.wpost(&path, &json!({ "group_id": fresh, "replaces": old }))
+        .await
+        .expect(204);
+    c.wpost(
+        &path,
+        &json!({ "group_id": b64(&[8u8; 16]), "replaces": fresh }),
+    )
+    .await
+    .expect_error(409, protocol::ErrorCode::Conflict);
+}

@@ -130,7 +130,7 @@ fn a_taken_claim_carries_the_servers_epoch_and_the_device_asks_to_be_added() {
     let first = port.begin(secs(0));
     assert!(first.iter().any(|a| matches!(
         a,
-        Action::Request(Request::ClaimGroup { group_id }) if group_id == &vec![7u8; 16]
+        Action::Request(Request::ClaimGroup { group_id, replaces: None }) if group_id == &vec![7u8; 16]
     )));
     // Another device was faster; the server says the group is at epoch 4. The input the
     // engine gets names that epoch, and this device asks to be added with a key package.

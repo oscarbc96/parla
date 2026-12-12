@@ -656,3 +656,24 @@ fn a_plain_call_that_becomes_encrypted_restarts_its_media_with_the_hook() {
     assert_eq!(m.phase, Phase::Connecting);
     assert_eq!(m.protection, Protection::Securing);
 }
+
+#[test]
+fn a_new_group_id_mid_call_keeps_the_media_and_secures_again() {
+    // The server reset an orphaned group: a fresh Admitted names the new id at epoch 0.
+    let mut m = waiting(false);
+    m.update(admitted_e2ee(SUITE_NAME, GROUP_B64));
+    m.update(Event::MediaConnected);
+    m.update(Event::Secured);
+    let phase = m.phase;
+    let fx = m.update(admitted_e2ee(SUITE_NAME, "ZmVkY2JhOTg3NjU0MzIxMA"));
+    assert!(
+        matches!(
+            fx.as_slice(),
+            [Effect::StartE2ee { group_id, .. }, Effect::WaitForKeys] if group_id == b"fedcba9876543210"
+        ),
+        "{fx:?}"
+    );
+    assert_eq!(m.phase, phase, "the media stays up while the keys come");
+    m.update(Event::Secured);
+    assert_eq!(m.protection, Protection::Secured);
+}

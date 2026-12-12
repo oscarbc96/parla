@@ -11,7 +11,12 @@
 //! that moved, key packages are refused off the roster or with a key that is not the
 //! registered one and are limited to five, then one per twelve seconds, per device, `410`
 //! comes only for an `after` older than the first commit kept, and every answer goes through
-//! the same status mapping the drivers use (`native_call_member::wire`). A test can make the
+//! the same status mapping the drivers use (`native_call_member::wire`). The hub keeps the
+//! key packages posted and not yet used (live for a minute) and the author of the last accepted
+//! commit, and lets a reset claim (`replaces`) through only when the group is orphaned: the
+//! claimant and every other non-guest roster device but that author have a live key package.
+//! A reset gives the group a new id at epoch 0, hands the kept key packages to the claimant
+//! and tells the others (`call_e2ee_group`). A test can make the
 //! server fail (`*_faults`), lose an answer, hold answers back so frames overtake them, or
 //! deliver the roster after the key frames.
 
@@ -109,6 +114,17 @@ pub struct Guest {
     pub removed: bool,
 }
 
+/// A key package the server holds for a device until it is used or a minute passes.
+struct Held {
+    user: String,
+    device: String,
+    kp: Vec<u8>,
+    at: Duration,
+}
+
+/// How long the server keeps a key package.
+const KP_TTL: Duration = Duration::from_secs(60);
+
 pub struct Hub {
     pub clock: Rc<Cell<Duration>>,
     pub epoch: u64,
@@ -135,6 +151,16 @@ pub struct Hub {
     /// A dishonest server keeps sending commits to a removed device.
     pub deliver_to_removed: bool,
     pub posted: Vec<(usize, OutgoingCommit)>,
+    pending_kps: Vec<Held>,
+    /// The device that posted the last accepted commit (a name, so a rogue roster device
+    /// with no engine can be it).
+    pub head_author: Option<String>,
+    foreign_author: Option<String>,
+    /// The answers the server gave to reset claims, by status.
+    pub reset_statuses: Vec<u16>,
+    /// The server does what a reset claim asks, then its answer is lost: the first claim
+    /// only, so the repeat can be answered.
+    pub lose_reset_answer: bool,
     pub commit_faults: VecDeque<Fault>,
     pub fetch_faults: VecDeque<Fault>,
     pub key_package_faults: VecDeque<Fault>,
@@ -172,6 +198,11 @@ impl Hub {
             late_rosters: vec![],
             deliver_to_removed: false,
             posted: vec![],
+            pending_kps: vec![],
+            head_author: None,
+            foreign_author: None,
+            reset_statuses: vec![],
+            lose_reset_answer: false,
             commit_faults: VecDeque::new(),
             fetch_faults: VecDeque::new(),
             key_package_faults: VecDeque::new(),
@@ -366,6 +397,14 @@ impl Hub {
         device: &str,
         kp: Vec<u8>,
     ) {
+        let at = self.now();
+        self.pending_kps.retain(|h| h.device != device);
+        self.pending_kps.push(Held {
+            user: user.into(),
+            device: device.into(),
+            kp: kp.clone(),
+            at,
+        });
         for j in 0..self.members.len() {
             if Some(j) != from && self.on_roster(j) {
                 self.queue.push_back((
@@ -466,7 +505,15 @@ impl Hub {
     fn apply(&mut self, i: usize, fx: Vec<Effect>) {
         for e in fx {
             match e {
-                Effect::ClaimGroup { group_id } => {
+                Effect::ClaimGroup { group_id, replaces } => {
+                    if replaces.is_some() {
+                        let mut input = self.reset_claim(i, group_id, replaces);
+                        if std::mem::take(&mut self.lose_reset_answer) {
+                            input = Input::ClaimFailed(native_call_member::RequestFailure::Transient);
+                        }
+                        self.answer(i, input);
+                        continue;
+                    }
                     assert_eq!(group_id, self.group_id);
                     let input = match self.claim_faults.pop_front() {
                         Some(Fault::Status(code, body)) => wire::claim_result(code, &body),
@@ -510,6 +557,7 @@ impl Hub {
                     self.members[i].key_changed.push((user, device))
                 }
                 Effect::ClearKeys => self.members[i].keys.reset(),
+                Effect::NewGroup => self.members[i].keys.restart(),
                 Effect::Removed => self.members[i].removed = true,
                 Effect::Failed(f) => self.members[i].failed.push(f),
                 Effect::Wake(t) => self.members[i].wake = t,
@@ -608,6 +656,7 @@ impl Hub {
             return wire::fetch_result(410, &error_body("gone", json!({})));
         }
         let page = CallE2eeCommits {
+            group_id: wire::b64(&self.group_id),
             commits: kept
                 .into_iter()
                 .filter(|c| c.0 >= after)
@@ -671,6 +720,13 @@ impl Hub {
     fn accept(&mut self, from: Option<usize>, c: OutgoingCommit, answer: bool) {
         self.epoch += 1;
         self.history.push((c.epoch, c.commit.clone()));
+        self.head_author = match from {
+            Some(i) => Some(self.members[i].device.clone()),
+            None => self.foreign_author.take(),
+        };
+        // A key package a Welcome used is spent.
+        self.pending_kps
+            .retain(|h| !c.welcome_to.contains(&h.device));
         // Every roster device but the author gets the commit, the welcomed ones too, then
         // the Welcome to those named that are on the roster.
         for j in 0..self.members.len() {
@@ -727,6 +783,90 @@ impl Hub {
             false,
         );
         self.settle();
+    }
+
+    /// Like `accept_foreign`, as posted by the roster device `device` (a rogue one).
+    pub fn accept_foreign_by(&mut self, device: &str, commit: Vec<u8>, epoch: u64) {
+        self.foreign_author = Some(device.into());
+        self.accept_foreign(commit, epoch);
+    }
+
+    /// The server's side of a reset claim (`POST /e2ee/group` with `replaces`): the answer
+    /// the claimant gets. The claim is idempotent for its creator.
+    fn reset_claim(&mut self, i: usize, new: Vec<u8>, replaces: Option<Vec<u8>>) -> Input {
+        let moved = |hub: &mut Hub| {
+            hub.reset_statuses.push(409);
+            wire::claim_result(409, &error_body("conflict", json!({ "epoch": hub.epoch })))
+        };
+        match self.claim_faults.pop_front() {
+            Some(Fault::Status(code, body)) => return wire::claim_result(code, &body),
+            Some(Fault::LostAnswer) => {
+                return Input::ClaimFailed(native_call_member::RequestFailure::Transient);
+            }
+            None => {}
+        }
+        if self.creator == Some(i) && new == self.group_id && self.epoch == 0 {
+            self.reset_statuses.push(204);
+            return wire::claim_result(204, &[]);
+        }
+        if replaces.as_deref() != Some(self.group_id.as_slice()) || new == self.group_id {
+            return moved(self);
+        }
+        let now = self.now();
+        let live = |hub: &Hub, device: &str| {
+            hub.pending_kps
+                .iter()
+                .any(|h| h.device == device && now.saturating_sub(h.at) < KP_TTL)
+        };
+        let me = self.members[i].device.clone();
+        let orphaned = self.on_roster(i)
+            && live(self, &me)
+            && self
+                .roster
+                .iter()
+                .filter(|r| !r.device.starts_with("guest:") && r.device != me)
+                .filter(|r| self.head_author.as_deref() != Some(r.device.as_str()))
+                .all(|r| live(self, &r.device));
+        if !orphaned {
+            return moved(self);
+        }
+        self.reset_statuses.push(204);
+        self.group_id = new.clone();
+        self.epoch = 0;
+        self.history.clear();
+        self.creator = Some(i);
+        self.head_author = None;
+        // The claimant's own key package and the guests' go; the members' stay and reach the
+        // claimant, then the others hear of the new id.
+        self.pending_kps
+            .retain(|h| h.device != me && !h.device.starts_with("guest:"));
+        let kept: Vec<_> = self
+            .pending_kps
+            .iter()
+            .map(|h| (h.user.clone(), h.device.clone(), h.kp.clone()))
+            .collect();
+        for (user, device, kp) in kept {
+            self.queue.push_back((
+                i,
+                Input::KeyPackage {
+                    user,
+                    device,
+                    key_package: kp,
+                    identity_key: None,
+                },
+            ));
+        }
+        for j in 0..self.members.len() {
+            if j != i && self.on_roster(j) {
+                self.queue.push_back((
+                    j,
+                    Input::GroupReset {
+                        group_id: new.clone(),
+                    },
+                ));
+            }
+        }
+        wire::claim_result(204, &[])
     }
 
     /// Posts the commits held back, in the given order of their authors.

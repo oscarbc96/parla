@@ -392,6 +392,33 @@ invalid_request` amb `detail.field` `public_key`. L'element de `GET
   i `409 conflict` amb `detail.epoch` (l'època actual) quan un altre dispositiu
   ha guanyat la cursa. El perdedor envia un paquet de clau en lloc seu i un
   commit d'un membre l'afegeix.
+- **Reiniciar un grup orfe.** La mateixa ruta amb `{ group_id, replaces }`,
+  on `replaces` és l'id del grup que té qui crida i `group_id` un de nou,
+  substitueix un grup els commits del qual cap dispositiu pot aplicar (el
+  servidor va acceptar un commit que ningú va aplicar, així que tots esperen un
+  Welcome que no pot arribar). És `204` només quan el grup és orfe: `replaces`
+  és l'id actual, `group_id` és un altre id, i qui crida i cada altre
+  dispositiu membre (un assistent d'un webinar no compta), llevat de l'autor
+  de l'últim commit acceptat, tenen un paquet de clau pendent que no ha
+  caducat. Si no, és `409 conflict` amb `detail.epoch`, com en una cursa
+  perduda. El reinici fa de qui crida el creador del grup nou a l'època 0,
+  descarta els commits guardats i el seu propi paquet de clau pendent, conserva
+  el registre i els paquets pendents dels altres membres, i envia
+  `call_e2ee_group` a cada altre dispositiu membre i un marc `admitted` nou
+  (amb l'`e2ee` nou) a cada convidat admès, el paquet pendent del qual es
+  descarta; qui crida rep de nou els paquets conservats com a marcs
+  `call_e2ee_key_package` i dona la benvinguda als dispositius en un commit.
+  Repetir la petició amb el mateix `group_id` és `204`; una segona petició
+  sobre el grup antic és `409`. Un assistent d'un webinar mai reinicia: la
+  seva petició és `409`. El servidor també exigeix un grup quiet: un reinici és
+  `409` tret que el grup no hagi acceptat cap commit (ni s'hagi creat) en els
+  últims 10 segons i que el paquet de clau pendent de qui crida porti esperant
+  almenys 10 segons (un paquet substituït per un de nou conserva la seva primera
+  hora d'arribada; els seus seixanta segons compten des del més nou). Els
+  paquets caducats, també els de convidats, es descarten abans de comprovar la
+  regla, i un dispositiu que envia un commit acceptat perd el seu propi paquet
+  pendent. Els clients esperen una mica més (el client d'escriptori espera 12 s)
+  abans de reclamar.
 - **Paquets de clau.** `POST /v1/workspaces/{w}/calls/{id}/e2ee/key-packages`
   amb `{ key_package }` (un KeyPackage d'MLS dins d'un `MLSMessage`, format de
   fil `mls_key_package` (`5`), serialitzat i en base64url; un KeyPackage nu es
@@ -429,12 +456,19 @@ commits: [{ epoch, commit }] }` des de la memòria: els commits acceptats fets a
   `after` els pot aplicar en ordre. Quan `after` és més antic que els que es
   guarden (els últims setze per trucada), és `410 gone`; el dispositiu s'uneix
   de nou amb un paquet de clau nou. Només un dispositiu del grup pot preguntar.
-- **Marcs al sòcol d'esdeveniments.** Tres marcs efímers, adreçats als sòcols
+  La pàgina inclou també `group_id` (l'id actual del grup, en base64url; un
+  servidor antic l'omet), així que un dispositiu que ha perdut `call_e2ee_group`
+  coneix el grup nou amb una consulta: una pàgina que anomena un altre grup que
+  el que té el dispositiu vol dir que el grup s'ha reiniciat. Un `after`
+  posterior a l'època del grup retorna una pàgina buida que segueix anomenant el
+  grup.
+- **Marcs al sòcol d'esdeveniments.** Quatre marcs efímers, adreçats als sòcols
   d'esdeveniments dels dispositius nomenats, sense `seq` i mai reproduïts:
   `call_e2ee_key_package` (`call`, `user`, `device`, `key_package`) als altres
   dispositius membres del grup, `call_e2ee_commit` (`call`, `epoch`, `commit`)
-  a cada dispositiu del grup excepte el seu autor, i `call_e2ee_welcome` (`call`,
-  `epoch`, `welcome`) als dispositius que nomena. Un dispositiu sense cap sòcol
+  a cada dispositiu del grup excepte el seu autor, `call_e2ee_welcome` (`call`,
+  `epoch`, `welcome`) als dispositius que nomena, i `call_e2ee_group` (`call`,
+  `group_id`) als dispositius membres que no van reclamar un grup reiniciat. Un dispositiu sense cap sòcol
   obert es perd el marc; l'estat del grup i l'obtenció de commits ho cobreixen.
   Els clients que no coneixen aquests tipus els ignoren (R5).
 - **Convidats.** La credencial d'un convidat és `guest:<guest id>`; no té

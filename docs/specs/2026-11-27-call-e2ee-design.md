@@ -239,7 +239,8 @@ device (a member's device or a guest).
 - **Group id**: 16 random bytes the server picks when the first device of a
   call asks to create the group (§6.2). It binds the keys to the call: a
   frame from another call or an older group of the same call never
-  decrypts.
+  decrypts. A device that waits for a Welcome can claim a fresh id that
+  replaces the group when it is orphaned (§6.2, §11.5).
 - **Group context extension** `parla_call` (private-use type): the
   organisation id, the call id and the server's public URL. Every member
   checks it on joining, so the server cannot splice a device into another
@@ -389,6 +390,23 @@ Bearer routes for members, all under `/v1/workspaces/{w}`:
 - `POST /calls/{id}/e2ee/group` with `{ group_id }`: `204` when this device
   is the first and creates the group (epoch 0, alone in it), `409` when
   another device won the race; the loser sends a key package instead.
+  With `{ group_id, replaces }` the device claims a fresh id for a group
+  that no device can apply the commits of (the server took a commit made in
+  epoch E that nobody applied, so every device waits for a Welcome). `204`
+  only when the group is orphaned: `replaces` is the current id, `group_id`
+  differs, and the caller and every other member device (an attendee does
+  not count) except the author of the last accepted commit have a live
+  pending key package; otherwise `409 { epoch }`. The group restarts at
+  epoch 0 with the caller as creator; the roster and the other members'
+  pending key packages stay and are sent again to the caller; the other
+  member devices get `call_e2ee_group` and every admitted guest a fresh
+  `admitted`. The server holds no MLS secret and cannot check a commit, so
+  this rule is its only test; a repeated claim of the same id is `204`. An
+  attendee cannot claim (`409`). The server also refuses a reset unless the
+  group took no commit in the last 10 s and the claimant's pending key
+  package has waited 10 s (a replaced package keeps its first arrival);
+  expired packages are purged first and a device that commits loses its own
+  pending package. The engine waits `RESET_AFTER` = 12 s.
 - `POST /calls/{id}/e2ee/key-packages` with `{ key_package }`: `202`. The
   server checks that the device holds the call (a current participant with
   a valid join), that the key package's credential is this device's
@@ -402,7 +420,8 @@ Bearer routes for members, all under `/v1/workspaces/{w}`:
 - `GET /calls/{id}/e2ee/commits?after={epoch}`: the accepted commits after
   that epoch, from memory. `410` when they are older than the last 16; the
   device then joins again with a new key package (and is re-added after the
-  committer removes its old leaf).
+  committer removes its old leaf). The page carries `group_id`, so a device
+  that missed `call_e2ee_group` learns the reset group from a fetch.
 
 Frames, ephemeral (no `seq`, never replayed, R5 applies):
 
@@ -411,6 +430,8 @@ Frames, ephemeral (no `seq`, never replayed, R5 applies):
 - `call_e2ee_commit` (`call`, `epoch`, `commit`), to every device in the
   group except its author.
 - `call_e2ee_welcome` (`call`, `epoch`, `welcome`), to the devices named.
+- `call_e2ee_group` (`call`, `group_id`), after a reset, to the member
+  devices except the one that claimed the new group.
 
 The `Call` object gains `roster: [{ user, device, identity_key }]`, every
 device that holds media tickets for the call, guests as `guest:<id>` with
@@ -728,6 +749,7 @@ configuration with `Dropped::Plain` off, kept to catch wire format drift.
 | Joined, Welcome not yet arrived | Own tile: "Securing call..."; capture runs, nothing is sent |
 | A sender's frames do not decrypt yet (epoch in flight) | Nothing for up to 1 s (the hold queue), then the tile shows "Waiting for keys" with the person's name |
 | Frames keep failing for 10 s | "Can't decrypt Bea's audio and video" with **Retry**, which re-fetches commits or rejoins the group |
+| Every device waits and none gets a Welcome (an orphaned group) | After 12 s one device claims a new group (§6.2); everyone rejoins it automatically, a 10 to 12 s gap; if a live member blocks the claim, "Securing call..." ends as before after the join timeout |
 | Own device fell behind (`410`) | Rejoins the group with a new key package, automatically; a 1 to 2 s gap |
 | Unknown device in the group | A warning on the participant list naming it, until the committer removes it |
 | A pinned key changed | A red warning on that person; media to the call is held until the user accepts |
@@ -779,7 +801,8 @@ new group.)
    to end encrypted" label.
 9. **Server restart.** Group state is in memory only; a restart mid-call
    makes every device start a new group (a 1 to 2 s gap). Accept, as
-   recommended, or persist the epoch and recent commits.
+   recommended, or persist the epoch and recent commits. Devices that were
+   all waiting recover through the group reset of §6.2.
 
 ## 13. Sources
 
