@@ -1694,4 +1694,78 @@ mod app {
         cx.run_until_parked();
         assert!(!file(&paths, &p)[0].dirty);
     }
+
+    #[gpui::test]
+    async fn a_live_adopt_of_a_queued_create_takes_the_providers_conversations(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+        connect(&p);
+        cx.run_until_parked();
+        // A rename is in flight; the create of "Work" waits behind it.
+        p.hold(Op::Sections);
+        session.update(cx, |s, cx| s.section_op_now(rename(1, "Home"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.section_op_now(create("Work"), cx));
+        cx.run_until_parked();
+        // Another client creates "Work" holding C1 and C2.
+        p.set_sections(vec![
+            remote("R1", "Home", &[]),
+            remote("R9", "Work", &["C1", "C2"]),
+        ]);
+        p.push_event(upsert("R9", "Work", None));
+        cx.run_until_parked();
+        p.release();
+        cx.run_until_parked();
+        connect(&p);
+        cx.run_until_parked();
+        assert_eq!(
+            p.sections(),
+            vec![
+                remote("R1", "Home", &[]),
+                remote("R9", "Work", &["C1", "C2"])
+            ]
+        );
+        let f = file(&paths, &p);
+        assert_eq!(f[1], local(2, "Work", &["C1", "C2"], Some("R9")), "{f:?}");
+    }
+
+    #[gpui::test]
+    async fn refetches_do_not_start_a_new_failure_burst(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        let p = syncing();
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        super::write_sections(&paths, &ws, &[dirty_local(1, "Focus", &[], Some("R1"))]).unwrap();
+        p.set_sections(vec![remote("R1", "Focus", &[])]);
+        let (_view, cx, _) = start(cx, &paths, p.clone()).await;
+        let before = p.section_attempts();
+        for _ in 0..12 {
+            p.fail_next(Op::Sections, net());
+        }
+        p.hold(Op::Sections);
+        connect(&p);
+        cx.run_until_parked();
+        // The first read fails and asks for one retry, which fails too.
+        p.release_oldest();
+        cx.run_until_parked();
+        // Each ignored echo of the dirty section asks for a refetch, which
+        // fails as well; none of them may earn another retry.
+        for _ in 0..3 {
+            p.push_event(upsert("R1", "Other", None));
+            cx.run_until_parked();
+            p.release_oldest();
+            cx.run_until_parked();
+        }
+        p.release();
+        cx.run_until_parked();
+        assert_eq!(p.section_attempts() - before, 5);
+    }
 }

@@ -538,6 +538,7 @@ pub fn apply_section_change_flagged(
                 return done(false);
             };
             let mut changed = false;
+            let mut adopted = false;
             let at = match linked(sections, id) {
                 Some(i) if sections[i].dirty => return ignored,
                 Some(i) => i,
@@ -550,8 +551,12 @@ pub fn apply_section_change_flagged(
                         .position(|s| s.remote.is_none() && same_name(&s.name, &name));
                     match adopt {
                         Some(i) => {
+                            // The provider's section is the one now: what it
+                            // holds comes with the refetch, as at a merge.
                             sections[i].remote = Some(id.0.clone());
+                            sections[i].dirty = false;
                             changed = true;
+                            adopted = true;
                             i
                         }
                         None => {
@@ -575,7 +580,10 @@ pub fn apply_section_change_flagged(
                 changed = true;
             }
             changed |= place_among_linked(sections, at, before.as_ref());
-            done(changed)
+            SectionApplied {
+                changed,
+                refetch: adopted,
+            }
         }
         SectionChange::Deleted { id } => match linked(sections, id) {
             Some(i) => {

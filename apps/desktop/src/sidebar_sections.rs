@@ -51,6 +51,9 @@ pub(crate) struct SectionSync {
     running: bool,
     /// A sync is wanted; any number of requests make one run.
     sync_wanted: bool,
+    /// The wanted sync was asked for by a connect, not by a refetch: only
+    /// that starts a new failure burst.
+    sync_fresh: bool,
     /// Creates in flight: local section to the name it is created under. A
     /// live upsert of an unknown section with such a name is the create's echo.
     creating: HashMap<u32, String>,
@@ -253,7 +256,9 @@ impl WorkspaceSession {
             // This sync also answers a failure that asked for a retry.
             q.sync_wanted = false;
             q.retry_wanted = false;
-            q.in_retry = false;
+            if std::mem::take(&mut q.sync_fresh) {
+                q.in_retry = false;
+            }
             return Some(SectionTask::Sync);
         }
         if q.retry_wanted {
@@ -285,6 +290,7 @@ impl WorkspaceSession {
             return;
         }
         self.sections_sync.sync_wanted = true;
+        self.sections_sync.sync_fresh = true;
         self.pump_sections(cx);
     }
 
@@ -583,6 +589,10 @@ async fn run_job(
         return;
     };
     let Some(call) = call else {
+        // Nothing to send (the section was linked or gone meanwhile): the
+        // job is done for its sections all the same.
+        this.update(cx, |s, cx| s.section_job_done(&queued, true, cx))
+            .ok();
         return;
     };
     let sent = match call {
