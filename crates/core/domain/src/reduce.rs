@@ -1120,6 +1120,8 @@ fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) 
     state.self_user = Some(b.self_user);
     state.name = b.workspace_name;
     nominate_unlisted(state, &b.conversations, fx);
+    // The bootstrap's thread counts are the provider's truth.
+    state.thread_reads.clear();
     for c in &b.conversations {
         state.conversations.insert(c.id.clone(), c.clone());
     }
