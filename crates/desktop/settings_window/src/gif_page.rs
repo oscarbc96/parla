@@ -284,6 +284,13 @@ pub struct PinnedCatalogPackaged;
 
 impl gpui::Global for PinnedCatalogPackaged {}
 
+/// The versions a scenario pins for every official plugin's Version menu,
+/// newest first, in place of the signed index's (which a scenario has not).
+#[derive(Clone, Debug, Default)]
+pub struct PinnedPluginVersions(pub Vec<semver::Version>);
+
+impl gpui::Global for PinnedPluginVersions {}
+
 /// Plugin stops a scenario pins, ahead of the manager's record: the stopped
 /// card then shows without running a plugin until it fails.
 #[derive(Clone, Debug, Default)]

@@ -32,7 +32,9 @@ fn focusable_if(id: &SharedString, enabled: bool, colors: &ThemeColors) -> State
         return focusable(id, colors);
     }
     let selector = id.to_string();
-    div().id(id.clone()).debug_selector(move || selector.clone())
+    div()
+        .id(id.clone())
+        .debug_selector(move || selector.clone())
 }
 
 /// A control frame that takes the keyboard focus and shows the ring.
@@ -412,7 +414,13 @@ fn select_trigger_inner(
                 .color(colors.text_muted)
         }))
         .child(value);
-    let dim = |c: gpui::Hsla| if enabled { c } else { crate::controls::dimmed(c) };
+    let dim = |c: gpui::Hsla| {
+        if enabled {
+            c
+        } else {
+            crate::controls::dimmed(c)
+        }
+    };
     focusable_if(&id, enabled, colors)
         .flex()
         .items_center()

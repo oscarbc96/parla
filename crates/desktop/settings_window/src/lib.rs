@@ -87,8 +87,8 @@ pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
 pub use device_tests::TestState;
 pub use gif_page::{
     GifChange, GithubExecState, InstallCard, PinnedCatalogPackaged, PinnedPluginStops,
-    PluginChange, github_exec_lines, github_exec_write_lines, github_pattern_lines,
-    install_failure_text, move_provider, path_problem_text,
+    PinnedPluginVersions, PluginChange, github_exec_lines, github_exec_write_lines,
+    github_pattern_lines, install_failure_text, move_provider, path_problem_text,
 };
 pub use keymap_page::context_label;
 pub use live_readout::{

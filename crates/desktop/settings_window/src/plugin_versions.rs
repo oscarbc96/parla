@@ -20,6 +20,24 @@ use super::gif_page::{InstallCard, InstallState};
 use crate::plugins::PluginManager;
 use crate::plugins::browser::Listing;
 
+/// The versions of plugin `id` on its channel in `plugins`, newest first:
+/// the signed index's, or a scenario's pinned list. Empty offline.
+pub(crate) fn channel_versions(
+    id: &str,
+    plugins: &settings::PluginsSettings,
+    cx: &gpui::App,
+) -> Vec<Version> {
+    if let Some(pinned) = cx.try_global::<super::gif_page::PinnedPluginVersions>() {
+        return pinned.0.clone();
+    }
+    cx.try_global::<PluginManager>()
+        .map(|m| m.versions(id, plugins))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.version)
+        .collect()
+}
+
 /// What a version row says about its version.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
@@ -145,12 +163,7 @@ impl SettingsView {
         // signed index) are read once the menu opens.
         let candidates: Vec<Version> = if open {
             let plugins = self.settings(cx).plugins;
-            cx.try_global::<PluginManager>()
-                .map(|m| m.versions(id, &plugins))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|p| p.version)
-                .collect()
+            channel_versions(id, &plugins, cx)
         } else {
             Vec::new()
         };
@@ -158,7 +171,7 @@ impl SettingsView {
         let newest = if open {
             candidates.first().cloned()
         } else {
-            listing.latest.clone()
+            listing.newest.clone()
         };
         let shown = label(
             l,
@@ -314,7 +327,9 @@ impl SettingsView {
         self.plugin_version_open = None;
         self.plugin_version_note = None;
         let mut plugins = self.settings(cx).plugins;
-        let previous = plugins.entry(id).map_or_else(Default::default, |e| e.channel);
+        let previous = plugins
+            .entry(id)
+            .map_or_else(Default::default, |e| e.channel);
         plugins.entries.entry(id.to_owned()).or_default().channel = channel;
         let Some(pick) = manager.versions(id, &plugins).into_iter().next() else {
             self.plugin_version_note = Some(id.to_owned());
@@ -344,7 +359,8 @@ impl SettingsView {
         id: &str,
         card: InstallCard,
         keep: bool,
-        cx: &mut Context<Self>) {
+        cx: &mut Context<Self>,
+    ) {
         let Some((target, previous)) = self.channel_revert.take() else {
             return;
         };
@@ -394,7 +410,20 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The closed Version select's text for plugin `id`, for a test.
+    #[doc(hidden)]
+    pub fn version_select_text(&self, id: &str, cx: &gpui::App) -> Option<String> {
+        let l = i18n::gpui::localizer(cx);
+        let listing = super::plugin_browser::listings(&self.path, &l, cx)
+            .into_iter()
+            .find(|x| x.id == id)?;
+        let installed = listing.installed.clone()?;
+        let marks = Marks::of(&installed, listing.newest.as_ref(), &installed);
+        Some(label(&l, &installed, marks))
+    }
+
     /// Opens the Version menu of plugin `id`, for a visual scenario.
+    #[doc(hidden)]
     pub fn open_version_menu(&mut self, id: &str, cx: &mut Context<Self>) {
         self.plugin_version_open = Some(id.to_owned());
         cx.notify();
