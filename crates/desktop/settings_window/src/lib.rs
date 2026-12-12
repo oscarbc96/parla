@@ -76,6 +76,7 @@ mod live_readout;
 mod mcp_page;
 mod notify_overrides;
 mod plugin_browser;
+mod plugin_versions;
 pub mod theme_editor;
 mod theme_editor_page;
 
@@ -674,6 +675,8 @@ pub struct SettingsView {
     pub(crate) device_open: Option<calls_page::DeviceSide>,
     /// The Notifications page's live_call ringtone select is open.
     ringtone_open: bool,
+    /// The Plugins page's open version select: the plugin's id.
+    plugin_version_open: Option<String>,
     /// The overrides table's open pill menu, if any.
     override_menu: Option<notify_overrides::OverrideMenu>,
     /// Where the overrides table reads and writes; `None`: the running
@@ -806,6 +809,7 @@ impl SettingsView {
             code_font_open: false,
             device_open: None,
             ringtone_open: false,
+            plugin_version_open: None,
             override_menu: None,
             overrides: None,
             device_names: (Vec::new(), Vec::new()),
@@ -944,6 +948,7 @@ impl SettingsView {
         self.language_open = false;
         self.device_open = None;
         self.ringtone_open = false;
+        self.plugin_version_open = None;
         self.ui_font_open = false;
         self.code_font_open = false;
         cx.notify();
@@ -963,6 +968,7 @@ impl SettingsView {
         self.language_open = false;
         self.device_open = None;
         self.ringtone_open = false;
+        self.plugin_version_open = None;
         self.ui_font_open = false;
         self.code_font_open = false;
         self.error = None;

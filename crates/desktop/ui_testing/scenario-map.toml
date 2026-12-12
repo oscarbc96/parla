@@ -200,7 +200,7 @@ scenarios = ["settings_notifications*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/gif_page.rs"
-scenarios = ["settings_github_previewer*", "settings_plugin_browser", "settings_plugin_installing"]
+scenarios = ["settings_github_previewer*", "settings_plugin_browser", "settings_plugin_installing", "settings_plugin_versions"]
 
 [[map]]
 glob = "{crates/desktop/settings_window/src/plugin_browser,crates/desktop/plugin_runtime/src/browser}.rs"

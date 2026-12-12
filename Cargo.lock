@@ -10341,6 +10341,7 @@ dependencies = [
  "log",
  "mcp",
  "plugin_runtime",
+ "semver",
  "serde",
  "serde_json",
  "settings",

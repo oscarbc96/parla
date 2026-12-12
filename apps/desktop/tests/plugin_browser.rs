@@ -229,3 +229,16 @@ fn the_grid_keeps_cards_readable_as_the_window_narrows() {
     assert_eq!(grid_columns(min), 1);
     assert_eq!(grid_columns(0.0), 1);
 }
+
+/// A plugin pinned to the version it has installed has nothing to update
+/// to: the Updates tab hides it until Unpin.
+#[test]
+fn outdated_is_false_when_pinned_to_installed() {
+    let mut all = catalog();
+    all[0].pinned = Some(semver::Version::parse("0.1.0").unwrap());
+    assert!(!all[0].outdated());
+    assert_eq!(all[0].action(), Action::Installed);
+    assert!(shown(&all, Tab::Updates, None, "").is_empty());
+    all[0].pinned = None;
+    assert!(all[0].outdated());
+}

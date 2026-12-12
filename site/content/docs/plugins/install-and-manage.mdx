@@ -65,6 +65,30 @@ own.
 An installed plugin's card shows its version and, when the signed plugin index has a newer version that works with this version of Parla, an **Update to x.y.z** chip that opens the install
 dialog. **Updates** in the plugin store lists them all.
 
+## Choose a channel and version
+
+An installed official plugin's card has a **Channel** switch and a **Version**
+menu.
+
+- **Stable** follows the released versions. **Beta** also offers test versions
+  before they are released, and may be less reliable. Changing the channel
+  installs that channel's newest version at once, after the install dialog, even
+  when it is older than the one you have (from Beta back to Stable, for example).
+- **Version** lists the versions Parla can run, newest first, marked **latest**,
+  **beta** and **installed**. Picking one opens the install dialog for that
+  version. Choosing any version but the newest pins the plugin to it: Parla stops
+  offering updates, and the plugin store hides it from **Updates**. **Unpin**
+  removes the pin; the **Update to x.y.z** chip returns when a newer version
+  exists.
+- Without a connection to the plugin index the menu lists only the installed
+  version.
+
+If a pinned version can no longer run (a newer Parla needs a newer plugin, or the
+version was withdrawn), Parla unpins the plugin, installs the newest version that
+works and shows a notice naming both versions. The plugin store shows each
+installed plugin's version and channel but does not change them, and plugins
+installed from files show their version only.
+
 ## Turn a plugin off
 
 Each plugin has its own settings and a switch on its card. A plugin that is off

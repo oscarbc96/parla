@@ -298,7 +298,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        self.ask_install(id.to_owned(), InstallCard::Browser, window, cx);
+        self.ask_install(id.to_owned(), InstallCard::Browser, None, window, cx);
     }
 
     pub(super) fn plugin_browser_page(
@@ -713,6 +713,36 @@ impl SettingsView {
             )
             .into_any_element(),
         };
+        // The installed version and channel, read-only: the controls live
+        // on the Settings plugin cards.
+        let installed_line = listing.installed.as_ref().map(|version| {
+            let mut text =
+                t!(l, "plugin-browser-version", version = version.to_string()).into_owned();
+            if listing.pinned.as_ref() == Some(version) {
+                text = format!("{text} ({})", t!(l, "plugin-browser-pinned"));
+            }
+            let channel = match listing.channel {
+                settings::PluginChannel::Stable => t!(l, "plugin-browser-channel-stable"),
+                settings::PluginChannel::Beta => t!(l, "plugin-browser-channel-beta"),
+            }
+            .into_owned();
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x(metrics::SPACE_4)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.text_subtle)
+                .child(
+                    div()
+                        .debug_selector(move || format!("plugin-browser-{id}-version"))
+                        .child(text),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || format!("plugin-browser-{id}-channel"))
+                        .child(channel),
+                )
+        });
         let byline = match &listing.author {
             Some(author) => t!(l, "plugin-browser-byline", author = author.clone()).into_owned(),
             None => t!(l, "plugin-browser-official").into_owned(),
@@ -805,6 +835,7 @@ impl SettingsView {
                     .gap(metrics::SPACE_2)
                     .children(chips),
             )
+            .children(installed_line)
             .child(
                 // Pinned to the card's bottom, so the footers of a row line
                 // up (the grid stretches every card to the row's height).
