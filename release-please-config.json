@@ -129,7 +129,6 @@
     "plugins/client/klipy": {
       "package-name": "client-plugin-klipy",
       "component": "client-plugin-klipy",
-      "release-as": "0.1.2",
       "include-component-in-tag": true,
       "changelog-path": "CHANGELOG.md",
       "make-latest": false,
