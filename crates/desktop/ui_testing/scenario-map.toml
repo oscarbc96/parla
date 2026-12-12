@@ -188,11 +188,11 @@ scenarios = ["timeline_offline"]
 
 [[map]]
 glob = "crates/desktop/components/src/settings_controls.rs"
-scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser"]
+scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/lib.rs"
-scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser"]
+scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser", "settings_plugin_versions*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/notify_overrides.rs"
@@ -200,7 +200,11 @@ scenarios = ["settings_notifications*"]
 
 [[map]]
 glob = "crates/desktop/settings_window/src/gif_page.rs"
-scenarios = ["settings_github_previewer*", "settings_plugin_browser", "settings_plugin_installing", "settings_plugin_versions"]
+scenarios = ["settings_github_previewer*", "settings_plugin_browser", "settings_plugin_installing", "settings_plugin_versions*"]
+
+[[map]]
+glob = "crates/desktop/settings_window/src/plugin_versions.rs"
+scenarios = ["settings_plugin_versions*", "settings_github_previewer*"]
 
 [[map]]
 glob = "{crates/desktop/settings_window/src/plugin_browser,crates/desktop/plugin_runtime/src/browser}.rs"

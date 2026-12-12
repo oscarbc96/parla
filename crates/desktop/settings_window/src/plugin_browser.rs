@@ -727,21 +727,10 @@ impl SettingsView {
             }
             .into_owned();
             div()
-                .flex()
-                .flex_wrap()
-                .gap_x(metrics::SPACE_4)
                 .text_size(metrics::FONT_SIZE_XS)
                 .text_color(tokens.text_subtle)
-                .child(
-                    div()
-                        .debug_selector(move || format!("plugin-browser-{id}-version"))
-                        .child(text),
-                )
-                .child(
-                    div()
-                        .debug_selector(move || format!("plugin-browser-{id}-channel"))
-                        .child(channel),
-                )
+                .debug_selector(move || format!("plugin-browser-{id}-version"))
+                .child(format!("{text} \u{b7} {channel}"))
         });
         let byline = match &listing.author {
             Some(author) => t!(l, "plugin-browser-byline", author = author.clone()).into_owned(),

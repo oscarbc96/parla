@@ -147,6 +147,7 @@ settings-plugin-mark-installed = installed
 settings-plugin-version-offline = Other versions are not available offline.
 settings-plugin-unpin = Unpin
 settings-plugin-unpin-label = Unpin { $title } from version { $version }
+settings-plugin-save-failed = Could not save the setting
 plugin-browser-channel-stable = Stable channel
 plugin-browser-channel-beta = Beta channel
 plugin-browser-version = Version { $version }

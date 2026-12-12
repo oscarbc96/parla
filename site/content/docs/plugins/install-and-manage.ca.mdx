@@ -84,14 +84,20 @@ menú de **Versió**.
   hi fixa el connector: Parla deixa d'oferir actualitzacions i la botiga de
   connectors l'amaga a **Actualitzacions**. **Deixa de fixar** treu la fixació;
   el botó **Actualitza a x.y.z** torna quan hi ha una versió més nova.
+- Quan la versió més nova del canal ja és la instal·lada, canviar de canal no
+  instal·la res i només treu la fixació. Si cancel·les el diàleg d'instal·lació,
+  el canal torna a com era.
 - Sense connexió amb l'índex de connectors, el menú només llista la versió
-  instal·lada.
+  instal·lada, i canviar de canal només mostra una nota: el canal i la fixació
+  continuen com eren.
+- Mentre s'executa una instal·lació, el selector de canal i el menú de versió
+  esperen.
 
 Si una versió fixada ja no es pot executar (una Parla més nova necessita un
 connector més nou, o la versió s'ha retirat), Parla deixa de fixar el connector,
 instal·la la versió més nova que funciona i mostra un avís amb totes dues
 versions. La botiga de connectors mostra la versió i el canal de cada connector
-instal·lat sense poder-los canviar, i els connectors instal·lats des d'arxius
+instal·lat sense poder-los canviar, i els connectors instal·lats des d'fitxers
 només mostren la versió.
 
 ## Desactivar un connector

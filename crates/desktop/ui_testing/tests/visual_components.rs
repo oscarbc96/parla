@@ -2510,11 +2510,23 @@ fn settings_github_previewer_installed() {
     }
 }
 
-/// The installed GitHub card with a beta channel and a pinned version: the
-/// Channel switch, the Version select and its Unpin button. Synthetic data,
-/// the catalog and previewer state are pinned.
+/// The installed GitHub card on the beta channel, pinned to the installed
+/// version: the Channel switch, the Version select and its Unpin button.
+/// Synthetic data, the catalog and previewer state are pinned.
 #[test]
 fn settings_plugin_versions() {
+    plugin_versions_capture("settings_plugin_versions", false);
+}
+
+/// [`settings_plugin_versions`] with the Version menu open. No signed index
+/// is available to a visual scenario, so the menu lists the installed
+/// version and the offline line.
+#[test]
+fn settings_plugin_versions_menu() {
+    plugin_versions_capture("settings_plugin_versions_menu", true);
+}
+
+fn plugin_versions_capture(name: &str, open_menu: bool) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         h.app().update(|cx| {
@@ -2531,7 +2543,7 @@ fn settings_plugin_versions() {
         let paths = settings::ConfigPaths::at(dir.path());
         std::fs::write(
             &paths.settings,
-            r#"{"plugins": {"github": {"channel": "beta", "pin": "0.0.1"}}}"#,
+            r#"{"plugins": {"github": {"channel": "beta", "pin": "0.0.9"}}}"#,
         )
         .unwrap();
         h.app()
@@ -2570,10 +2582,21 @@ fn settings_plugin_versions() {
             })
             .unwrap();
         h.settle();
+        if open_menu {
+            h.app()
+                .update_window(w.into(), |root, _, cx| {
+                    let view = root
+                        .downcast::<parla::settings_window::SettingsView>()
+                        .unwrap();
+                    view.update(cx, |v, cx| v.open_version_menu("github", cx));
+                })
+                .unwrap();
+            h.settle();
+        }
         let img = h.capture(w.into()).unwrap();
         assert_matches(
             SUITE,
-            "settings_plugin_versions",
+            name,
             &v,
             &img,
             Tolerance::default(),

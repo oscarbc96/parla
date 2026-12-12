@@ -901,16 +901,7 @@ impl SettingsView {
                 .find(|x| x.id == id)
                 .filter(|x| r.installed && x.installed.is_some());
             let (version, update) = self.plugin_version(&id, listing, InstallCard::Gif, l, cx);
-            let versions = self.version_controls(
-                &id,
-                &r.title,
-                listing,
-                InstallCard::Gif,
-                "settings-gif",
-                window,
-                l,
-                cx,
-            );
+            let versions = self.version_controls(listing, InstallCard::Gif, window, l, cx);
             let chips = listing.filter(|x| !x.chips.is_empty()).map(|x| {
                 div().flex().flex_wrap().gap(metrics::SPACE_2).children(
                     x.chips.iter().enumerate().map(|(i, chip)| {
@@ -2457,17 +2448,7 @@ impl SettingsView {
             .filter(|x| installed && x.installed.is_some());
         let (gh_version, gh_update) =
             self.plugin_version(GH_PLUGIN, gh_listing, InstallCard::Github, l, cx);
-        let gh_title = gh_text(l, "settings-title");
-        let gh_versions = self.version_controls(
-            GH_PLUGIN,
-            &gh_title,
-            gh_listing,
-            InstallCard::Github,
-            "settings-plugin",
-            window,
-            l,
-            cx,
-        );
+        let gh_versions = self.version_controls(gh_listing, InstallCard::Github, window, l, cx);
         let stopped = plugin_stop(GH_PLUGIN, cx)
             .filter(|_| installed)
             .map(|stop| {
@@ -2827,6 +2808,7 @@ impl SettingsView {
                     match result {
                         Ok(consent) => v.show_install(id, card, &consent, window, cx),
                         Err(failure) => {
+                            v.settle_channel(&id, card, false, cx);
                             v.install_failed(card, Some(&failure), cx);
                             cx.notify();
                         }
@@ -2892,6 +2874,9 @@ impl SettingsView {
             return;
         };
         let InstallPane { id, card, .. } = pane;
+        if !accepted {
+            self.settle_channel(&id, card, false, cx);
+        }
         if accepted {
             self.install_busy = Some(if card == InstallCard::File {
                 InstallBusy::File
@@ -2900,6 +2885,7 @@ impl SettingsView {
             });
         }
         let handle = crate::runtime::handle(cx);
+        let settle_id = id.clone();
         cx.spawn(async move |this, cx| {
             // `Err(None)`: the card's generic message.
             let future = async move {
@@ -2918,6 +2904,9 @@ impl SettingsView {
             };
             this.update(cx, |v, cx| {
                 v.install_busy = None;
+                if accepted {
+                    v.settle_channel(&settle_id, card, result.is_ok(), cx);
+                }
                 if let (true, Err(failure)) = (accepted, &result) {
                     v.install_failed(card, failure.as_ref(), cx);
                 } else {
@@ -2957,6 +2946,11 @@ impl SettingsView {
             InstallCard::Browser => t!(l, "plugin-browser-install-failed"),
         };
         let text = specific.unwrap_or_else(|| generic.into_owned());
+        self.set_card_error(card, text);
+    }
+
+    /// Shows `text` as the error of the card `card`.
+    pub(super) fn set_card_error(&mut self, card: InstallCard, text: String) {
         let ui = self.gifs.get_or_insert_with(GifUi::new);
         match card {
             InstallCard::Gif => ui.error = Some(text),

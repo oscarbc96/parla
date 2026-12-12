@@ -147,6 +147,7 @@ settings-plugin-mark-installed = instalada
 settings-plugin-version-offline = Las demás versiones no están disponibles sin conexión.
 settings-plugin-unpin = Desfijar
 settings-plugin-unpin-label = Desfijar { $title } de la versión { $version }
+settings-plugin-save-failed = No se pudo guardar el ajuste
 plugin-browser-channel-stable = Canal estable
 plugin-browser-channel-beta = Canal beta
 plugin-browser-version = Versión { $version }

@@ -223,7 +223,6 @@ fn browser_shows_channel_and_version_read_only(cx: &mut TestAppContext) {
     click(vcx, "settings-plugins-browse");
     draw(vcx);
     assert!(vcx.debug_bounds("plugin-browser-giphy-version").is_some());
-    assert!(vcx.debug_bounds("plugin-browser-giphy-channel").is_some());
     for control in [
         "plugin-browser-giphy-channel-stable",
         "plugin-browser-giphy-channel-beta",
@@ -232,4 +231,82 @@ fn browser_shows_channel_and_version_read_only(cx: &mut TestAppContext) {
     ] {
         assert!(vcx.debug_bounds(control).is_none(), "{control}");
     }
+}
+
+#[gpui::test]
+fn channel_switch_offline_keeps_pin(cx: &mut TestAppContext) {
+    let h = Harness::new(&[]);
+    h.settings(r#"{ "plugins": { "giphy": { "enabled": true } } }"#);
+    drop(manager_with(&h, "0.1.0"));
+    assert_eq!(h.entry()["pin"], "0.1.0");
+    let offline = h.offline_manager();
+    futures::executor::block_on(offline.refresh(&settings::PluginsSettings::default()));
+    let (view, vcx) = open(cx, &h, offline.clone());
+    assert!(
+        vcx.debug_bounds("settings-gif-giphy-version-offline")
+            .is_none()
+    );
+    click(vcx, "settings-gif-giphy-channel-beta");
+    draw(vcx);
+    assert_eq!(h.entry()["pin"], "0.1.0", "the pin stays: {}", h.entry());
+    assert!(
+        h.entry().get("channel").is_none(),
+        "nothing to switch to offline, so no channel is saved: {}",
+        h.entry()
+    );
+    assert!(
+        vcx.debug_bounds("settings-gif-giphy-version-offline")
+            .is_some(),
+        "the offline line explains it"
+    );
+    assert!(vcx.update(|_, cx| view.read(cx).install_dialog().is_none()));
+    assert_eq!(installed(&offline), Some(v("0.1.0")));
+}
+
+#[gpui::test]
+fn cancelling_the_consent_dialog_restores_the_channel(cx: &mut TestAppContext) {
+    let h = Harness::new(&[]);
+    h.settings(r#"{ "plugins": { "giphy": { "enabled": true, "channel": "beta" } } }"#);
+    let m = h.manager();
+    install(&m, None);
+    let (view, vcx) = open(cx, &h, m.clone());
+    click(vcx, "settings-gif-giphy-channel-stable");
+    wait_dialog(vcx, &view);
+    draw(vcx);
+    click(vcx, "plugin-install-cancel");
+    vcx.run_until_parked();
+    reload(vcx);
+    draw(vcx);
+    assert_eq!(
+        live(vcx).plugins.entry("giphy").unwrap().channel,
+        PluginChannel::Beta,
+        "{}",
+        h.entry()
+    );
+    assert_eq!(h.entry()["channel"], "beta");
+    assert_eq!(installed(&m), Some(v("0.2.0-beta.3")));
+}
+
+#[gpui::test]
+fn controls_stay_laid_out_but_do_nothing_while_an_install_runs(cx: &mut TestAppContext) {
+    let h = Harness::new(&[]);
+    h.settings(r#"{ "plugins": { "giphy": { "enabled": true } } }"#);
+    let m = manager_with(&h, "0.1.1");
+    let (_view, vcx) = open(cx, &h, m);
+    let before = vcx.debug_bounds("settings-gif-giphy-version-select").unwrap();
+    // The Update-less card still starts an install from a channel switch.
+    click(vcx, "settings-gif-giphy-channel-beta");
+    draw(vcx);
+    let after = vcx.debug_bounds("settings-gif-giphy-version-select").unwrap();
+    // The label may change (marks follow the channel); the row must not move.
+    assert_eq!(before.origin.y, after.origin.y, "the row does not jump while busy");
+    assert_eq!(before.size.height, after.size.height);
+    assert_eq!(before.right(), after.right());
+    click(vcx, "settings-gif-giphy-version-select");
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("settings-gif-giphy-version-option-0.1.1")
+            .is_none(),
+        "the select does not open while an install runs"
+    );
 }

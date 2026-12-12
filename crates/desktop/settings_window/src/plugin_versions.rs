@@ -5,9 +5,10 @@
 //! install. Unpin only clears the pin. The plugin browser and the local
 //! file cards show the version without these controls.
 
+use components::a11y::disabled_label;
 use components::controls::{ButtonKind, button, compact};
 use components::settings_controls::{
-    segment, segmented_group, select, select_option, select_trigger, settings_row,
+    segment_enabled, segmented_group, select, select_option, select_trigger_enabled, settings_row,
 };
 use gpui::{Context, Window, div, prelude::*};
 use semver::Version;
@@ -74,23 +75,21 @@ fn label(l: &i18n::Localizer, version: &Version, marks: Marks) -> String {
 }
 
 impl SettingsView {
-    /// The Channel and Version rows of installed plugin `id`'s card, `None`
-    /// when it is not installed. `prefix` is the card's selector prefix
-    /// (`settings-gif`, `settings-plugin`).
-    #[allow(clippy::too_many_arguments)]
+    /// The Channel and Version rows of installed plugin `listing`'s card,
+    /// `None` when it is not installed. They wait (dimmed, no tab stop, no
+    /// pointer, same size) while any install runs.
     pub(super) fn version_controls(
         &mut self,
-        id: &str,
-        title: &str,
         listing: Option<&Listing>,
         card: InstallCard,
-        prefix: &'static str,
         window: &mut Window,
         l: &i18n::Localizer,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
         let listing = listing?;
         let installed = listing.installed.clone()?;
+        let id = listing.id;
+        let prefix = card_prefix(card);
         let colors = *cx.theme().colors();
         let subtle = themes::parla_tokens(cx.theme()).text_subtle;
         let idle = self.install_state(id) == InstallState::Idle;
@@ -101,16 +100,18 @@ impl SettingsView {
                            key: &str,
                            text: String| {
             let selected = listing.channel == channel;
-            let el = segment(
+            let el = segment_enabled(
                 format!("{prefix}-{id}-channel-{key}"),
-                text,
+                text.clone(),
                 selected,
+                idle,
                 &colors,
             );
-            if idle && !selected {
-                let target = id.to_owned();
+            if !idle {
+                el.aria_label(disabled_label(text, true, l))
+            } else if !selected {
                 this.wire(el, cx, move |v, window, cx| {
-                    v.choose_channel(&target, card, channel, window, cx)
+                    v.choose_channel(id, card, channel, window, cx)
                 })
             } else {
                 el
@@ -138,44 +139,54 @@ impl SettingsView {
             &colors,
         );
 
-        // The index's versions on the channel, newest first; empty without
-        // a signed index.
-        let plugins = self.settings(cx).plugins;
-        let candidates: Vec<Version> = cx
-            .try_global::<PluginManager>()
-            .map(|m| m.versions(id, &plugins))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|p| p.version)
-            .collect();
-        let offline = candidates.is_empty();
-        let newest = candidates.first().cloned();
-        let open = self.plugin_version_open.as_deref() == Some(id);
+        let open = idle && self.plugin_version_open.as_deref() == Some(id);
+        // The closed select needs only the installed version's marks; the
+        // index's versions on the channel (newest first, empty without a
+        // signed index) are read once the menu opens.
+        let candidates: Vec<Version> = if open {
+            let plugins = self.settings(cx).plugins;
+            cx.try_global::<PluginManager>()
+                .map(|m| m.versions(id, &plugins))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| p.version)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let offline = open && candidates.is_empty();
+        let newest = if open {
+            candidates.first().cloned()
+        } else {
+            listing.latest.clone()
+        };
         let shown = label(
             l,
             &installed,
             Marks::of(&installed, newest.as_ref(), &installed),
         );
-        let mut trigger = select_trigger(
+        let aria = t!(l, "settings-plugin-version").into_owned();
+        let mut trigger = select_trigger_enabled(
             format!("{prefix}-{id}-version-select"),
             shown,
             open,
+            idle,
             &colors,
         )
         .role(gpui::Role::ComboBox)
-        .aria_label(t!(l, "settings-plugin-version").into_owned());
+        .aria_label(disabled_label(aria, !idle, l));
         if idle {
-            let target = id.to_owned();
             trigger = self.wire(trigger, cx, move |v, _, cx| {
-                v.plugin_version_open = if v.plugin_version_open.as_deref() == Some(&target) {
+                v.plugin_version_note = None;
+                v.plugin_version_open = if v.plugin_version_open.as_deref() == Some(id) {
                     None
                 } else {
-                    Some(target.clone())
+                    Some(id.to_owned())
                 };
                 cx.notify();
             });
         }
-        let options = (open && idle).then(|| {
+        let options = open.then(|| {
             choices(&candidates, &installed)
                 .into_iter()
                 .map(|version| {
@@ -186,9 +197,8 @@ impl SettingsView {
                         marks.installed,
                         &colors,
                     );
-                    let target = id.to_owned();
                     self.wire(el, cx, move |v, window, cx| {
-                        v.choose_version(&target, card, version.clone(), window, cx)
+                        v.choose_version(id, card, version.clone(), window, cx)
                     })
                 })
                 .collect::<Vec<_>>()
@@ -209,7 +219,6 @@ impl SettingsView {
             cx,
         );
         let unpin = listing.pinned.as_ref().map(|pinned| {
-            let target = id.to_owned();
             let el = compact(button(
                 format!("{prefix}-{id}-unpin"),
                 t!(l, "settings-plugin-unpin").into_owned(),
@@ -221,22 +230,24 @@ impl SettingsView {
                 let selector = format!("{prefix}-{id}-unpin");
                 move || selector.clone()
             })
-            .aria_label(
+            .aria_label(disabled_label(
                 t!(
                     l,
                     "settings-plugin-unpin-label",
-                    title = title.to_owned(),
+                    title = listing.title.clone(),
                     version = pinned.to_string()
                 )
                 .into_owned(),
-            );
+                !idle,
+                l,
+            ));
             if idle {
-                self.wire(el, cx, move |v, _, cx| v.unpin(&target, cx))
+                self.wire(el, cx, move |v, _, cx| v.unpin(id, card, cx))
             } else {
                 el
             }
         });
-        let note = (open && offline).then(|| {
+        let note = (offline || self.plugin_version_note.as_deref() == Some(id)).then(|| {
             let selector = format!("{prefix}-{id}-version-offline");
             div()
                 .debug_selector(move || selector.clone())
@@ -282,10 +293,13 @@ impl SettingsView {
     }
 
     /// Saves `channel`, then asks to install the channel's newest version
-    /// when it is not the installed one (also a downgrade).
+    /// when it is not the installed one (also a downgrade). The channel
+    /// goes back to its old value when that install is cancelled or fails.
+    /// With no version to switch to (no signed index, or none on the
+    /// channel) nothing is saved or unpinned and the offline line shows.
     fn choose_channel(
         &mut self,
-        id: &str,
+        id: &'static str,
         card: InstallCard,
         channel: PluginChannel,
         window: &mut Window,
@@ -298,26 +312,52 @@ impl SettingsView {
             return;
         }
         self.plugin_version_open = None;
-        if manager.set_channel(id, channel).is_err() {
-            let l = i18n::gpui::localizer(cx);
-            self.error = Some(t!(l, "settings-gif-install-failed").into_owned());
+        self.plugin_version_note = None;
+        let mut plugins = self.settings(cx).plugins;
+        let previous = plugins.entry(id).map_or_else(Default::default, |e| e.channel);
+        plugins.entries.entry(id.to_owned()).or_default().channel = channel;
+        let Some(pick) = manager.versions(id, &plugins).into_iter().next() else {
+            self.plugin_version_note = Some(id.to_owned());
             cx.notify();
+            return;
+        };
+        if manager.set_channel(id, channel).is_err() {
+            self.save_failed(card, cx);
             return;
         }
         Self::reload_store(cx);
-        let mut plugins = self.settings(cx).plugins;
-        plugins.entries.entry(id.to_owned()).or_default().channel = channel;
-        let pick = manager.versions(id, &plugins).into_iter().next();
         let installed = manager.installed_manifest(id).map(|m| m.version.clone());
-        match pick {
-            Some(pick) if installed.as_ref() != Some(&pick.version) => {
-                self.ask_install(id.to_owned(), card, None, window, cx);
-            }
-            _ => {
-                // Already on the channel's newest: the pin, if any, is moot.
-                self.unpin(id, cx);
-            }
+        if installed.as_ref() == Some(&pick.version) {
+            // Already on the channel's newest: the pin, if any, is moot.
+            self.unpin(id, card, cx);
+        } else {
+            self.channel_revert = Some((id.to_owned(), previous));
+            self.ask_install(id.to_owned(), card, None, window, cx);
         }
+        cx.notify();
+    }
+
+    /// The consent step for a channel switch ended: `keep` it (the install
+    /// went ahead) or put the channel back to what it was.
+    pub(super) fn settle_channel(
+        &mut self,
+        id: &str,
+        card: InstallCard,
+        keep: bool,
+        cx: &mut Context<Self>) {
+        let Some((target, previous)) = self.channel_revert.take() else {
+            return;
+        };
+        if keep || target != id {
+            return;
+        }
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            return;
+        };
+        if manager.set_channel(id, previous).is_err() {
+            self.save_failed(card, cx);
+        }
+        Self::reload_store(cx);
         cx.notify();
     }
 
@@ -346,12 +386,24 @@ impl SettingsView {
 
     /// Clears `plugins.<id>.pin`. The installed version stays; the normal
     /// Update offer returns when a newer one exists.
-    fn unpin(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn unpin(&mut self, id: &str, card: InstallCard, cx: &mut Context<Self>) {
         if settings::remove_key_in_file(&self.path, &["plugins", id, "pin"]).is_err() {
-            let l = i18n::gpui::localizer(cx);
-            self.error = Some(t!(l, "settings-gif-install-failed").into_owned());
+            self.save_failed(card, cx);
         }
         Self::reload_store(cx);
+        cx.notify();
+    }
+
+    /// Opens the Version menu of plugin `id`, for a visual scenario.
+    pub fn open_version_menu(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.plugin_version_open = Some(id.to_owned());
+        cx.notify();
+    }
+
+    /// A channel or pin edit could not be written.
+    fn save_failed(&mut self, card: InstallCard, cx: &mut Context<Self>) {
+        let l = i18n::gpui::localizer(cx);
+        self.set_card_error(card, t!(l, "settings-plugin-save-failed").into_owned());
         cx.notify();
     }
 
@@ -359,5 +411,13 @@ impl SettingsView {
         if cx.has_global::<settings::SettingsStore>() {
             cx.global_mut::<settings::SettingsStore>().reload();
         }
+    }
+}
+
+/// The selector prefix of the card that holds the controls.
+fn card_prefix(card: InstallCard) -> &'static str {
+    match card {
+        InstallCard::Github => "settings-plugin",
+        _ => "settings-gif",
     }
 }
