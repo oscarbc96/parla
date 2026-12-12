@@ -2263,15 +2263,13 @@ async fn a_dropped_call_rejoins_with_fresh_credentials_and_stays_muted(cx: &mut 
         vec![true, true],
         "every engine starts muted, none is ever unmuted"
     );
+    // One guard: locking the same mutex twice in one statement deadlocks.
+    let joined_with = e.0.joined_with.lock().unwrap().clone();
     assert_eq!(
-        e.0.joined_with.lock().unwrap()[0],
-        e.0.joined_with.lock().unwrap()[1],
+        joined_with[0], joined_with[1],
         "the chosen devices are kept"
     );
-    assert_eq!(
-        e.0.joined_with.lock().unwrap()[1].input.as_deref(),
-        Some("USB Mic")
-    );
+    assert_eq!(joined_with[1].input.as_deref(), Some("USB Mic"));
     let m = bar(cx).unwrap();
     assert_eq!(m.phase, CallBarPhase::Loading, "reconnecting until live");
     assert_eq!(m.mic, components::MediaState::Muted);
@@ -2513,7 +2511,11 @@ async fn joining_another_live_call_during_a_rejoin_drops_the_rejoin(cx: &mut Tes
     join(&r.session, "D1", cx);
     r.provider.release();
     cx.run_until_parked();
-    assert_eq!(e.joins(), 2, "the other live call's engine, not a rejoin too");
+    assert_eq!(
+        e.joins(),
+        2,
+        "the other live call's engine, not a rejoin too"
+    );
     assert!(bar(cx).is_some());
 }
 
@@ -2590,7 +2592,8 @@ async fn a_failed_rejoin_ends_the_call_with_an_error(cx: &mut TestAppContext) {
     e.drop_connection();
     cx.run_until_parked();
     assert_eq!(e.joins(), 1, "no second engine");
-    assert_eq!(native_join_calls(&r), 2, "one attempt, not retried");
+    // The fake records only answered joins: a retry would succeed and show.
+    assert_eq!(native_join_calls(&r), 1, "one attempt, not retried");
     ended_with_notice(&r, cx);
     assert_eq!(r.fake.spawns(), 0, "no window fallback");
 }
