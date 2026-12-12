@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ::media::{ImageCache, MediaError, MediaFetcher};
 use components::{
-    ExpiryChoice, PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, StatusDialog,
-    StatusDialogEvent, expiry_at, expiry_rows, next_presence, profile_model,
+    ExpiryChoice, PictureView, ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource,
+    StatusDialog, StatusDialogEvent, expiry_at, expiry_rows, next_presence, profile_model,
 };
 use domain::test_support::uid;
 use domain::{DndStatus, EmojiRef, FixedNow, PresenceSetting, Profile, Status, UserId};
@@ -1159,10 +1159,13 @@ fn picture_view_modes_place_the_picture(cx: &mut TestAppContext) {
             let img = vcx
                 .debug_bounds("profile-cover-image")
                 .unwrap_or_else(|| panic!("image {w}x{h} {mode:?}"));
-            // The element is the cover's size; the fit places the picture in it.
-            assert_eq!(img.size, cover.size, "{w}x{h} {mode:?} element");
             let size = gpui::size(gpui::DevicePixels(w as i32), gpui::DevicePixels(h as i32));
-            let at = mode.picture_bounds(size, cover);
+            let scale = vcx.update(|window, _| window.scale_factor());
+            let at = mode.picture_bounds(size, cover, scale);
+            if mode != PictureView::Actual {
+                // The element is the cover's size; the fit places the picture in it.
+                assert_eq!(img.size, cover.size, "{w}x{h} {mode:?} element");
+            }
             match mode {
                 PictureView::Fill => {
                     assert!(at.size.width >= cover.size.width, "{w}x{h} fill width");
@@ -1186,8 +1189,15 @@ fn picture_view_modes_place_the_picture(cx: &mut TestAppContext) {
                     assert!((ratio - w as f32 / h as f32).abs() < 0.01, "{w}x{h} ratio");
                 }
                 PictureView::Actual => {
-                    assert!(near(at.size.width, gpui::px(w as f32)), "{w}x{h} width");
-                    assert!(near(at.size.height, gpui::px(h as f32)), "{w}x{h} height");
+                    // The element is the picture itself: decoded size, centred.
+                    let want_w = gpui::px(w as f32 / scale);
+                    let want_h = gpui::px(h as f32 / scale);
+                    assert!(near(img.size.width, want_w), "{w}x{h} element width");
+                    assert!(near(img.size.height, want_h), "{w}x{h} element height");
+                    assert!(near(img.center().x, cover.center().x), "{w}x{h} img x");
+                    assert!(near(img.center().y, cover.center().y), "{w}x{h} img y");
+                    assert!(near(at.size.width, want_w), "{w}x{h} width");
+                    assert!(near(at.size.height, want_h), "{w}x{h} height");
                     assert!(near(at.center().x, cover.center().x), "{w}x{h} centred x");
                     assert!(near(at.center().y, cover.center().y), "{w}x{h} centred y");
                 }
@@ -1226,7 +1236,10 @@ fn choosing_a_picture_view_sets_it(cx: &mut TestAppContext) {
     }
     click(vcx, "profile-picture-actual");
     assert!(vcx.debug_bounds("profile-picture-menu").is_none());
-    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Actual);
+    assert_eq!(
+        vcx.update(|_, cx| PictureView::current(cx)),
+        PictureView::Actual
+    );
     assert!(vcx.debug_bounds("profile-cover-image").is_some());
 }
 
@@ -1244,7 +1257,10 @@ fn open_in_a_window_emits_the_event_and_keeps_the_view(cx: &mut TestAppContext) 
     click(vcx, "profile-picture-view");
     click(vcx, "profile-picture-open");
     assert_eq!(opened.load(Ordering::SeqCst), 1);
-    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Fit);
+    assert_eq!(
+        vcx.update(|_, cx| PictureView::current(cx)),
+        PictureView::Fit
+    );
     assert!(vcx.debug_bounds("profile-picture-menu").is_none());
 }
 
@@ -1288,7 +1304,10 @@ fn down_then_enter_picks_the_next_mode(cx: &mut TestAppContext) {
     click(vcx, "profile-picture-view");
     vcx.simulate_keystrokes("down enter");
     draw_all(vcx);
-    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Fit);
+    assert_eq!(
+        vcx.update(|_, cx| PictureView::current(cx)),
+        PictureView::Fit
+    );
     assert!(vcx.debug_bounds("profile-picture-menu").is_none());
 }
 
@@ -1317,7 +1336,10 @@ fn up_wraps_and_end_focuses_the_last_row(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("end home enter");
     draw_all(vcx);
     assert_eq!(opened.load(Ordering::SeqCst), 2);
-    assert_eq!(vcx.update(|_, cx| PictureView::current(cx)), PictureView::Fill);
+    assert_eq!(
+        vcx.update(|_, cx| PictureView::current(cx)),
+        PictureView::Fill
+    );
 }
 
 /// Tab leaves the open menu and closes it.

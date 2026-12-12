@@ -314,8 +314,23 @@ impl PictureView {
         self,
         image: gpui::Size<gpui::DevicePixels>,
         cover: gpui::Bounds<gpui::Pixels>,
+        scale: f32,
     ) -> gpui::Bounds<gpui::Pixels> {
-        self.object_fit().get_bounds(cover, image)
+        match self {
+            // One picture pixel per device pixel, centred on the cover.
+            Self::Actual => {
+                let size = gpui::size(
+                    gpui::px(image.width.0 as f32 / scale),
+                    gpui::px(image.height.0 as f32 / scale),
+                );
+                let c = cover.center();
+                gpui::Bounds::new(
+                    gpui::point(c.x - size.width / 2.0, c.y - size.height / 2.0),
+                    size,
+                )
+            }
+            _ => self.object_fit().get_bounds(cover, image),
+        }
     }
 
     fn id(self) -> &'static str {
@@ -468,7 +483,12 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         cx.notify();
     }
 
-    fn pick_picture_view(&mut self, mode: PictureView, window: &mut Window, cx: &mut Context<Self>) {
+    fn pick_picture_view(
+        &mut self,
+        mode: PictureView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.set_global(mode);
         self.close_picture_menu(window, cx);
     }
@@ -565,7 +585,14 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         let mut rows: Vec<(&'static str, Option<IconName>, SharedString, Option<bool>)> =
             PictureView::ALL
                 .iter()
-                .map(|&m| (m.id(), None, SharedString::from(m.label(l)), Some(m == mode)))
+                .map(|&m| {
+                    (
+                        m.id(),
+                        None,
+                        SharedString::from(m.label(l)),
+                        Some(m == mode),
+                    )
+                })
                 .collect();
         if openable {
             rows.push((
@@ -677,21 +704,16 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
                         })),
                 )
                 .child(div().min_w_0().truncate().child(label));
-            list = list.child(crate::controls::on_activate(el, cx, move |this, window, cx| {
-                match PictureView::ALL.get(i) {
+            list = list.child(crate::controls::on_activate(
+                el,
+                cx,
+                move |this, window, cx| match PictureView::ALL.get(i) {
                     Some(&m) => this.pick_picture_view(m, window, cx),
                     None => this.open_picture(window, cx),
-                }
-            }));
+                },
+            ));
         }
-        gpui::deferred(
-            div()
-                .absolute()
-                .right_0()
-                .top_full()
-                .child(list),
-        )
-        .priority(1)
+        gpui::deferred(div().absolute().right_0().top_full().child(list)).priority(1)
     }
 }
 
@@ -866,15 +888,42 @@ impl gpui::RenderOnce for CoverFace {
                         .h(themes::metrics::LAYOUT_PROFILE_COVER)
                         .role(gpui::Role::Image)
                         .aria_label(self.name)
-                        .child(
+                        .child(match self.fit {
+                            // Actual size: gpui's `None` fit pins the picture to the
+                            // top-left, so a clipped wrapper centres an img sized one
+                            // picture pixel per device pixel instead.
+                            PictureView::Actual => {
+                                let px_size = image.size(0);
+                                let scale = window.scale_factor();
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .w_full()
+                                    .h(themes::metrics::LAYOUT_PROFILE_COVER)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .overflow_hidden()
+                                    .rounded(themes::metrics::RADIUS_XL)
+                                    .child(
+                                        gpui::img(image)
+                                            .debug_selector(|| "profile-cover-image".into())
+                                            .flex_none()
+                                            // design: allow intrinsic picture size, one image pixel per device pixel
+                                            .w(gpui::px(px_size.width.0 as f32 / scale))
+                                            // design: allow intrinsic picture size, one image pixel per device pixel
+                                            .h(gpui::px(px_size.height.0 as f32 / scale)),
+                                    )
+                                    .into_any_element()
+                            }
                             // overflow_hidden clips to a rectangle: the picture takes
                             // the cover's own radius so its corners stay inside it.
                             // Absolute, so both sizes hold: as a block child its
                             // stretched width and the picture's own aspect ratio
-                            // would set the height instead. The element is always
-                            // the cover's size; the object fit places the picture
-                            // inside it (and the cover clips what is past it).
-                            gpui::img(image)
+                            // would set the height instead. The element is the cover's
+                            // size; the object fit places the picture inside it.
+                            _ => gpui::img(image)
                                 .debug_selector(|| "profile-cover-image".into())
                                 .absolute()
                                 .top_0()
@@ -882,8 +931,9 @@ impl gpui::RenderOnce for CoverFace {
                                 .rounded(themes::metrics::RADIUS_XL)
                                 .object_fit(self.fit.object_fit())
                                 .w_full()
-                                .h(themes::metrics::LAYOUT_PROFILE_COVER),
-                        ),
+                                .h(themes::metrics::LAYOUT_PROFILE_COVER)
+                                .into_any_element(),
+                        }),
                 )
                 .children(self.controls)
                 .into_any_element(),
