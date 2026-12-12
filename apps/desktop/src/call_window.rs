@@ -46,6 +46,8 @@ pub struct CallWindow {
     people: u32,
     /// What this person shares, for the pill.
     sharing: Option<SharedString>,
+    /// The share is a region of a display: the pill offers Change region.
+    sharing_region: bool,
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
@@ -77,6 +79,7 @@ impl CallWindow {
                 picker_focused: false,
                 people: 0,
                 sharing: None,
+                sharing_region: false,
                 renders: 0,
                 _bar: bar_sub,
                 _manager: manager,
@@ -121,6 +124,11 @@ impl CallWindow {
         let sharing = m.sharing();
         if sharing != self.sharing {
             self.sharing = sharing;
+            changed = true;
+        }
+        let region = m.region_sharing().is_some();
+        if region != self.sharing_region {
+            self.sharing_region = region;
             changed = true;
         }
         if let Some(model) = m.call_window_model(cx) {
@@ -246,11 +254,16 @@ impl Render for CallWindow {
                 .flex()
                 .justify_center()
                 .px(themes::metrics::SPACE_5)
-                .child(components::share_pill(
-                    name,
-                    |_, cx| CallManager::toggle_screen(cx),
-                    cx,
-                ))
+                .child(if self.sharing_region {
+                    components::share_pill_region(
+                        name,
+                        |_, cx| CallManager::change_region(cx),
+                        |_, cx| CallManager::toggle_screen(cx),
+                        cx,
+                    )
+                } else {
+                    components::share_pill(name, |_, cx| CallManager::toggle_screen(cx), cx)
+                })
         });
         let picker = self.picker.as_ref().map(|p| {
             if !self.picker_focused {

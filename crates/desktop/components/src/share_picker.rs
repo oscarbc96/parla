@@ -2,15 +2,19 @@
 //! the call bar's Share screen, and the pill shown while you share.
 //!
 //! The picker lists what the capture layer can share: the displays (Entire
-//! screen) and the windows (Window), each by name, with the two options the
-//! capture layer honours, leaving Parla's own windows out of a display share
-//! and drawing the cursor. It holds no state of its own: the host keeps a
-//! [`SharePickerModel`], applies each [`SharePickerEvent`] to it and starts
-//! the share on [`SharePickerEvent::Share`]. The board's Region tab, system
-//! audio and Optimise for options are left out: the capture layer cannot crop
-//! a display, capture sound or change its profile, and the board's thumbnails
-//! are drawn as icons (taking a screenshot of every source costs more than
-//! the picker is worth).
+//! screen), the windows (Window) and a region of a display (Region), each by
+//! name, with the two options the capture layer honours, leaving Parla's own
+//! windows out of a display share and drawing the cursor. It holds no state
+//! of its own: the host keeps a [`SharePickerModel`], applies each
+//! [`SharePickerEvent`] to it and starts the share on
+//! [`SharePickerEvent::Share`]. On the Region tab the cards are the displays
+//! and Share reads "Select region": the host checks
+//! [`SharePickerModel::region_display`] and opens the
+//! [`crate::RegionOverlay`] on that display (PAR-053). The board's system
+//! audio and Optimise for options are left out: the capture layer cannot
+//! capture sound or change its profile, and the board's thumbnails are drawn
+//! as icons (taking a screenshot of every source costs more than the picker
+//! is worth).
 
 use std::rc::Rc;
 
@@ -34,13 +38,26 @@ pub enum ShareTab {
     Screen,
     /// One window.
     Window,
+    /// A part of a display, picked on an overlay.
+    Region,
 }
 
-/// What to share: a display or a window, by the system's id.
+/// A region of a display in points, display-local ((0, 0) is its top left).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShareRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What to share: a display, a window or a region of a display, by the
+/// system's id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShareSource {
     Display(u32),
     Window(u32),
+    Region { display: u32, rect: ShareRect },
 }
 
 /// A display that can be shared; size in pixels.
@@ -148,12 +165,15 @@ impl SharePickerModel {
         match s {
             ShareSource::Display(id) => self.displays.iter().any(|d| d.id == id),
             ShareSource::Window(id) => self.windows.iter().any(|w| w.id == id),
+            ShareSource::Region { display, .. } => self.displays.iter().any(|d| d.id == display),
         }
     }
 
     fn first_in(&self, tab: ShareTab) -> Option<ShareSource> {
         match tab {
-            ShareTab::Screen => self.displays.first().map(|d| ShareSource::Display(d.id)),
+            ShareTab::Screen | ShareTab::Region => {
+                self.displays.first().map(|d| ShareSource::Display(d.id))
+            }
             ShareTab::Window => self.windows.first().map(|w| ShareSource::Window(w.id)),
         }
     }
@@ -165,12 +185,26 @@ impl SharePickerModel {
         match e {
             SharePickerEvent::Tab(tab) => {
                 if self.tab != tab {
+                    // Screen and Region both pick a display: keep the one
+                    // already chosen.
+                    let keep = matches!(tab, ShareTab::Screen | ShareTab::Region)
+                        && matches!(self.tab, ShareTab::Screen | ShareTab::Region)
+                        && matches!(self.selected, Some(ShareSource::Display(_)));
                     self.tab = tab;
-                    self.selected = self.first_in(tab);
+                    if !keep {
+                        self.selected = self.first_in(tab);
+                    }
                 }
             }
             SharePickerEvent::Select(s) => {
-                if self.listed(s) {
+                // The Region tab picks among displays; a window or a ready
+                // region is not a choice there.
+                let fits = match self.tab {
+                    ShareTab::Screen => !matches!(s, ShareSource::Region { .. }),
+                    ShareTab::Window => matches!(s, ShareSource::Window(_)),
+                    ShareTab::Region => matches!(s, ShareSource::Display(_)),
+                };
+                if fits && self.listed(s) {
                     self.selected = Some(s);
                 }
             }
@@ -189,6 +223,19 @@ impl SharePickerModel {
             show_cursor: self.show_cursor,
             hide_own: self.hide_own,
         })
+    }
+
+    /// The display to select a region on: `Some` on the Region tab while a
+    /// listed display is chosen. Share there means "open the overlay".
+    pub fn region_display(&self) -> Option<u32> {
+        match (self.tab, self.selected) {
+            (ShareTab::Region, Some(ShareSource::Display(id)))
+                if self.listed(ShareSource::Display(id)) =>
+            {
+                Some(id)
+            }
+            _ => None,
+        }
     }
 
     /// The source's name as the picker and the sharing pill say it: "Display
@@ -210,6 +257,14 @@ impl SharePickerModel {
                 .find(|w| w.id == id)
                 .map(|w| window_name(w, cx))
                 .unwrap_or_default(),
+            ShareSource::Region { display, .. } => {
+                let n = self
+                    .displays
+                    .iter()
+                    .position(|d| d.id == display)
+                    .map_or(1, |i| i + 1);
+                t!(l, "share-region-name", number = n).into_owned()
+            }
         }
     }
 }
@@ -305,6 +360,12 @@ pub fn share_picker(
                 t!(l, "share-tab-window").into_owned(),
                 ShareTab::Window,
             ),
+            tab(
+                "share-tab-region",
+                IconName::Crop,
+                t!(l, "share-tab-region").into_owned(),
+                ShareTab::Region,
+            ),
         ],
         &colors,
     ));
@@ -321,6 +382,7 @@ pub fn share_picker(
         let id = match source {
             ShareSource::Display(_) => SharedString::from(format!("share-display-{i}")),
             ShareSource::Window(_) => SharedString::from(format!("share-window-{i}")),
+            ShareSource::Region { .. } => SharedString::from(format!("share-region-{i}")),
         };
         let selector = id.to_string();
         let thumb = div()
@@ -421,13 +483,13 @@ pub fn share_picker(
     let sources: gpui::AnyElement = match (model.list, model.tab) {
         (ShareList::Loading, _) => note(t!(l, "share-loading").into_owned()).into_any_element(),
         (ShareList::Failed, _) => note(t!(l, "share-failed").into_owned()).into_any_element(),
-        (ShareList::Ready, ShareTab::Screen) if model.displays.is_empty() => {
+        (ShareList::Ready, ShareTab::Screen | ShareTab::Region) if model.displays.is_empty() => {
             note(t!(l, "share-no-displays").into_owned()).into_any_element()
         }
         (ShareList::Ready, ShareTab::Window) if model.windows.is_empty() => {
             note(t!(l, "share-no-windows").into_owned()).into_any_element()
         }
-        (ShareList::Ready, ShareTab::Screen) => div()
+        (ShareList::Ready, ShareTab::Screen | ShareTab::Region) => div()
             .grid()
             .grid_cols(2)
             .gap(metrics::SPACE_5)
@@ -514,7 +576,7 @@ pub fn share_picker(
         .border_color(tokens.border_subtle)
         .bg(tokens.bg_sunken)
         // Only a display share can hold Parla's own windows.
-        .when(model.tab == ShareTab::Screen, |d| {
+        .when(model.tab != ShareTab::Window, |d| {
             d.child(option(
                 "share-hide-own",
                 t!(l, "share-hide-own").into_owned(),
@@ -532,7 +594,9 @@ pub fn share_picker(
         ));
 
     let choice = model.choice();
+    let region_tab = model.tab == ShareTab::Region;
     let share_label = match choice {
+        _ if region_tab => t!(l, "share-select-region").into_owned(),
         Some(c) => t!(l, "share-start", name = model.source_name(c.source, cx)).into_owned(),
         None => t!(l, "share-start-none").into_owned(),
     };
@@ -670,6 +734,28 @@ pub fn share_pill(
     on_stop: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
+    pill(name, None, on_stop, cx)
+}
+
+/// [`share_pill`] for a region share: a "Change region" button before Stop
+/// reopens the selection overlay.
+pub fn share_pill_region(
+    name: &str,
+    on_change: impl Fn(&mut Window, &mut App) + 'static,
+    on_stop: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<Div> {
+    pill(name, Some(Box::new(on_change)), on_stop, cx)
+}
+
+type OnChange = Box<dyn Fn(&mut Window, &mut App)>;
+
+fn pill(
+    name: &str,
+    on_change: Option<OnChange>,
+    on_stop: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<Div> {
     let theme = cx.theme();
     let tokens = parla_tokens(theme);
     let colors = *theme.colors();
@@ -710,6 +796,24 @@ pub fn share_pill(
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .child(text),
         )
+        .children(on_change.map(|f| {
+            on_activate_app(
+                button(
+                    "share-change-region",
+                    t!(l, "share-change-region").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                )
+                .debug_selector(|| "share-change-region".to_string())
+                .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_0)
+                .text_size(metrics::FONT_SIZE_XS)
+                .rounded(metrics::RADIUS_FULL),
+                f,
+            )
+        }))
         .child(on_activate_app(
             crate::controls::danger_button_small("share-stop", stop, true, theme)
                 .debug_selector(|| "share-stop".to_string())

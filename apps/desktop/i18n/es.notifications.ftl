@@ -100,3 +100,4 @@ mcp-status-on =
         [one] MCP: activado, { $count } cliente
        *[other] MCP: activado, { $count } clientes
     }
+call-share-region-stopped = Se detuvo la pantalla compartida: la pantalla ya no está disponible

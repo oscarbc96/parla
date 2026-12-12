@@ -256,3 +256,114 @@ fn a_long_source_name_does_not_squeeze_the_permission_note(cx: &mut TestAppConte
         source.size
     );
 }
+
+#[gpui::test]
+fn the_region_tab_lists_the_displays_and_names_the_chosen_one(cx: &mut TestAppContext) {
+    let mut m = listed();
+    assert_eq!(m.region_display(), None, "not on the Region tab");
+    m.apply(P::Select(ShareSource::Display(2)));
+    assert!(m.apply(P::Tab(ShareTab::Region)));
+    assert_eq!(
+        m.selected,
+        Some(ShareSource::Display(2)),
+        "the chosen display carries over"
+    );
+    assert_eq!(m.region_display(), Some(2));
+    assert!(m.apply(P::Select(ShareSource::Display(1))));
+    assert_eq!(m.region_display(), Some(1));
+    assert!(
+        !m.apply(P::Select(ShareSource::Window(7))),
+        "no windows here"
+    );
+    assert!(m.apply(P::Tab(ShareTab::Window)));
+    assert_eq!(m.region_display(), None);
+    assert!(m.apply(P::Tab(ShareTab::Region)));
+    assert_eq!(m.region_display(), Some(1), "back to a display");
+
+    let rect = components::ShareRect {
+        x: 1,
+        y: 2,
+        width: 640,
+        height: 360,
+    };
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        assert_eq!(
+            m.source_name(ShareSource::Region { display: 2, rect }, cx),
+            "Region of Display 2"
+        );
+    });
+}
+
+#[gpui::test]
+fn the_region_tab_draws_the_displays_and_select_region(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut m = listed();
+    m.apply(P::Tab(ShareTab::Region));
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = events.clone();
+    let (_v, vcx) = cx.add_window_view(move |_, cx| Host {
+        model: Some(m),
+        focus: cx.focus_handle(),
+        events: e,
+        sharing: false,
+        stops: Rc::new(RefCell::new(0)),
+    });
+    vcx.run_until_parked();
+    for id in [
+        "share-tab-region",
+        "share-display-0",
+        "share-display-1",
+        "share-start",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
+    }
+    let b = vcx.debug_bounds("share-display-1").unwrap();
+    vcx.simulate_click(b.center(), Modifiers::none());
+    let b = vcx.debug_bounds("share-start").unwrap();
+    vcx.simulate_click(b.center(), Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        *events.borrow(),
+        [P::Select(ShareSource::Display(2)), P::Share]
+    );
+}
+
+#[gpui::test]
+fn the_pill_offers_change_region_only_when_asked(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let n = Rc::new(RefCell::new(0));
+    let n2 = n.clone();
+    let (_v, vcx) = cx.add_window_view(move |_, _| RegionPillHost { changes: n2 });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("share-stop").is_some());
+    let b = vcx
+        .debug_bounds("share-change-region")
+        .expect("Change region");
+    vcx.simulate_click(b.center(), Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(*n.borrow(), 1);
+}
+
+struct RegionPillHost {
+    changes: Rc<RefCell<usize>>,
+}
+
+impl Render for RegionPillHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let n = self.changes.clone();
+        div().size_full().child(components::share_pill_region(
+            "Region of Display 1",
+            move |_, _| *n.borrow_mut() += 1,
+            |_, _| {},
+            cx,
+        ))
+    }
+}

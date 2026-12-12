@@ -74,6 +74,7 @@ icons! {
     // The control key (a caret), as drawn in key caps; not a general chevron.
     Control => "control",
     Copy => "copy",
+    Crop => "crop",
     Download => "download",
     External => "external",
     Eye => "eye",

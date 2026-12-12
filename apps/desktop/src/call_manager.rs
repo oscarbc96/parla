@@ -30,9 +30,9 @@ use calls::native::{
 };
 use calls::{CallKey, CallPhase, CaptureState, FailReason, JoinRoute, ladder};
 use components::{
-    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, ShareChoice, ShareDisplay,
-    SharePickerEvent, SharePickerModel, ShareWindow, VideoControl, VideoControls, VideoSide,
-    VideoStageModel, VideoTileModel,
+    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, RegionOverlayEvent,
+    ShareChoice, ShareDisplay, SharePickerEvent, SharePickerModel, ShareRect, ShareSource,
+    ShareWindow, VideoControl, VideoControls, VideoSide, VideoStageModel, VideoTileModel,
 };
 use domain::{
     ChatProvider, ConversationId, ConversationKind, MediaCapability, NativeCallJoin, UserId,
@@ -213,6 +213,15 @@ fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
     let target = match choice.source {
         components::ShareSource::Display(id) => ScreenTarget::Display(id),
         components::ShareSource::Window(id) => ScreenTarget::Window(id),
+        components::ShareSource::Region { display, rect } => ScreenTarget::Region {
+            display,
+            rect: calls::video::capture::RegionRect {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+            },
+        },
     };
     Some(calls::video::VideoInput::screen(
         target,
@@ -365,6 +374,12 @@ struct Native {
     picker: Option<SharePickerModel>,
     /// What this person shares (or is starting to), by name, for the pill.
     share_name: Option<SharedString>,
+    /// A region is being selected: the display and the rect being changed.
+    selecting: Option<(u32, Option<ShareRect>)>,
+    /// The region shared (or being started), display-local points.
+    region: Option<(u32, ShareRect)>,
+    /// The picker's cursor and own-windows options, kept for the region.
+    region_opts: (bool, bool),
     /// Lists the picker's sources off the main thread.
     _share_list: Option<Task<()>>,
     /// Remote cameras and screens on now, in arrival order.
@@ -450,12 +465,72 @@ pub struct CallManager {
     mini_epoch: u32,
     /// Takes the window level requests instead of the platform (tests).
     level_hook: Option<LevelHook>,
+    /// Takes the region windows' requests instead of opening them (tests).
+    region_hook: Option<RegionHook>,
+    /// The selection overlay window and what it shows.
+    overlay_window: Option<gpui::AnyWindowHandle>,
+    overlay_shown: Option<(u32, Option<ShareRect>)>,
+    /// The border window around the shared region and what it frames.
+    border_window: Option<gpui::AnyWindowHandle>,
+    border_shown: Option<(u32, ShareRect)>,
+    /// Which opening of each region window is the wanted one: one that
+    /// finishes opening for an older request is removed, not adopted.
+    region_epochs: RegionEpochs,
     _sub: Subscription,
     _settings: Option<Subscription>,
 }
 
+/// One counter per region window kind (overlay, border), bumped whenever
+/// that kind's wanted window changes. A window that finishes opening is kept
+/// only when it carries its kind's current count: a stale overlay never
+/// replaces a newer one, and an overlay change never touches the border.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RegionEpochs {
+    overlay: u32,
+    border: u32,
+}
+
+impl RegionEpochs {
+    fn current(&self, border: bool) -> u32 {
+        if border { self.border } else { self.overlay }
+    }
+
+    fn bump(&mut self, border: bool) {
+        let c = if border {
+            &mut self.border
+        } else {
+            &mut self.overlay
+        };
+        *c = c.wrapping_add(1);
+    }
+
+    /// Whether a window opened under `epoch` is the wanted one.
+    fn adopts(&self, border: bool, epoch: u32) -> bool {
+        self.current(border) == epoch
+    }
+}
+
 /// Receives a window level request: the window and whether it floats.
 pub type LevelHook = std::rc::Rc<dyn Fn(gpui::WindowId, bool)>;
+
+/// What the manager asks of the region windows (PAR-053): the selection
+/// overlay on a display, and the border around the shared region.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionRequest {
+    OpenOverlay {
+        display: u32,
+        rect: Option<ShareRect>,
+    },
+    CloseOverlay,
+    OpenBorder {
+        display: u32,
+        rect: ShareRect,
+    },
+    CloseBorder,
+}
+
+/// Takes the [`RegionRequest`]s instead of opening windows (tests).
+pub type RegionHook = std::rc::Rc<dyn Fn(RegionRequest)>;
 
 /// Where the call's video is shown: under the bar, in the call window or in
 /// the mini window. Only that stage reads the frame slots.
@@ -532,6 +607,12 @@ impl CallManager {
                 mini_window_open: false,
                 mini_epoch: 0,
                 level_hook: None,
+                region_hook: None,
+                overlay_window: None,
+                overlay_shown: None,
+                border_window: None,
+                border_shown: None,
+                region_epochs: RegionEpochs::default(),
                 _sub: sub,
             }
         });
@@ -810,6 +891,9 @@ impl CallManager {
             latest_refusal: None,
             picker: None,
             share_name: None,
+            selecting: None,
+            region: None,
+            region_opts: (true, true),
             _share_list: None,
             streams: Vec::new(),
             frames: None,
@@ -912,8 +996,26 @@ impl CallManager {
                     LocalVideoState::Failed(reason) => {
                         crate::log::warn(&format!("call {kind:?} did not start: {reason}"));
                         n.set_video_pending(kind, false);
-                        *n.video_mut(kind) = Video::Refused(Refusal::Unavailable);
-                        n.latest_refusal = Some(video_side(kind));
+                        if kind == VideoKind::Screen
+                            && n.region.is_some()
+                            && matches!(n.screen, Video::On)
+                        {
+                            // The display went away or its capture broke
+                            // while sharing: the share ends; the border
+                            // closes with it. A start that fails is the
+                            // usual refusal below.
+                            n.region = None;
+                            n.share_name = None;
+                            n.screen = Video::Off;
+                            notice(
+                                &ws,
+                                LocalizedText::new("parla", "call-share-region-stopped"),
+                                cx,
+                            );
+                        } else {
+                            *n.video_mut(kind) = Video::Refused(Refusal::Unavailable);
+                            n.latest_refusal = Some(video_side(kind));
+                        }
                     }
                 }
             }
@@ -985,6 +1087,7 @@ impl CallManager {
             }
             CallEvent::Left => self.drop_native(cx),
         }
+        self.sync_region(cx);
         cx.notify();
     }
 
@@ -995,6 +1098,7 @@ impl CallManager {
         let Some(n) = self.native.take() else {
             return;
         };
+        self.sync_region(cx);
         if let Some(f) = &n.frames {
             f.clear();
         }
@@ -1057,6 +1161,7 @@ impl CallManager {
         let Some(n) = self.native.take() else {
             return;
         };
+        self.sync_region(cx);
         if let Some(f) = &n.frames {
             f.clear();
         }
@@ -1093,6 +1198,7 @@ impl CallManager {
                 Self::leave_off_thread(h, cx);
             }
         }
+        self.sync_region(cx);
     }
 
     fn leave_off_thread(h: Box<dyn NativeHandle>, cx: &mut Context<Self>) {
@@ -1677,6 +1783,7 @@ impl CallManager {
         let Some(n) = self.native.as_mut() else {
             return;
         };
+        n.selecting = None;
         if n.picker.is_none() {
             n.picker = Some(SharePickerModel::loading());
             let id = n.id;
@@ -1750,6 +1857,23 @@ impl CallManager {
                 let Some(choice) = p.choice() else {
                     return;
                 };
+                if let Some(display) = p.region_display() {
+                    let rect = ShareRect {
+                        x: 0,
+                        y: 0,
+                        width: 0,
+                        height: 0,
+                    };
+                    let name = p.source_name(ShareSource::Region { display, rect }, cx);
+                    n.picker = None;
+                    n._share_list = None;
+                    n.region_opts = (choice.show_cursor, choice.hide_own);
+                    n.share_name = Some(name.into());
+                    n.selecting = Some((display, None));
+                    self.sync_region(cx);
+                    cx.notify();
+                    return;
+                }
                 let name: SharedString = p.source_name(choice.source, cx).into();
                 n.picker = None;
                 n._share_list = None;
@@ -1770,6 +1894,259 @@ impl CallManager {
             }
         }
         cx.notify();
+    }
+
+    /// The region being selected (display, rect being changed), while the
+    /// overlay is open.
+    pub fn region_selection(&self) -> Option<(u32, Option<ShareRect>)> {
+        self.native.as_ref().and_then(|n| n.selecting)
+    }
+
+    /// The region this person shares (or is starting to).
+    pub fn region_sharing(&self) -> Option<(u32, ShareRect)> {
+        self.native.as_ref().and_then(|n| n.region)
+    }
+
+    /// Takes the region windows' requests instead of opening windows (tests).
+    pub fn set_region_hook(&mut self, hook: Option<RegionHook>) {
+        self.region_hook = hook;
+    }
+
+    /// The pill's Change region: the overlay again, seeded with the current
+    /// rect.
+    pub fn change_region(cx: &mut App) {
+        Self::native_action(cx, |m, _| {
+            if let Some(n) = m.native.as_mut()
+                && let Some((display, rect)) = n.region
+            {
+                n.selecting = Some((display, Some(rect)));
+            }
+        });
+    }
+
+    /// The overlay's answer: Confirm starts (or moves) the share, Cancel
+    /// leaves without changing what is shared.
+    pub fn region_event(e: RegionOverlayEvent, cx: &mut App) {
+        Self::native_action(cx, |m, _| m.on_region(e));
+    }
+
+    fn on_region(&mut self, e: RegionOverlayEvent) {
+        let Some(n) = self.native.as_mut() else {
+            return;
+        };
+        let Some((display, _)) = n.selecting.take() else {
+            return;
+        };
+        match e {
+            RegionOverlayEvent::Cancel => {
+                if n.region.is_none() {
+                    n.share_name = None;
+                }
+            }
+            RegionOverlayEvent::Confirm(rect) => {
+                if !n.video_ok || !n.content_cap.can_send() {
+                    return;
+                }
+                let choice = ShareChoice {
+                    source: ShareSource::Region { display, rect },
+                    show_cursor: n.region_opts.0,
+                    hide_own: n.region_opts.1,
+                };
+                n.set_video_pending(VideoKind::Screen, true);
+                n.screen = Video::Starting;
+                n.region = Some((display, rect));
+                if let Some(h) = &n.handle {
+                    h.share_screen(choice);
+                }
+            }
+        }
+    }
+
+    /// Brings the region windows in line with the call: the overlay exists
+    /// while a region is selected, the border while one is shared. Runs after
+    /// every change; opens and closes only when the wanted state differs.
+    fn sync_region(&mut self, cx: &mut Context<Self>) {
+        let (overlay, border) = match self.native.as_mut() {
+            Some(n) => {
+                if !matches!(n.screen, Video::Starting | Video::On) {
+                    // The share is over: so is a Change region in progress,
+                    // or its Confirm would start a share nobody asked for.
+                    if n.region.is_some() {
+                        n.selecting = None;
+                    }
+                    n.region = None;
+                }
+                (n.selecting, n.region)
+            }
+            None => (None, None),
+        };
+        if self.overlay_shown != overlay {
+            self.region_epochs.bump(false);
+            if self.overlay_shown.take().is_some() {
+                self.close_region_window(false, cx);
+            }
+            if let Some((display, rect)) = overlay {
+                self.overlay_shown = overlay;
+                self.open_overlay(display, rect, cx);
+            }
+        }
+        if self.border_shown != border {
+            self.region_epochs.bump(true);
+            if self.border_shown.take().is_some() {
+                self.close_region_window(true, cx);
+            }
+            if let Some((display, rect)) = border {
+                self.border_shown = border;
+                self.open_border(display, rect, cx);
+            }
+        }
+    }
+
+    fn close_region_window(&mut self, border: bool, cx: &mut Context<Self>) {
+        if let Some(hook) = &self.region_hook {
+            hook(if border {
+                RegionRequest::CloseBorder
+            } else {
+                RegionRequest::CloseOverlay
+            });
+            return;
+        }
+        let slot = if border {
+            &mut self.border_window
+        } else {
+            &mut self.overlay_window
+        };
+        if let Some(h) = slot.take() {
+            // The press that closes the overlay runs inside its own update.
+            cx.defer(move |cx| {
+                let _ = h.update(cx, |_, window, _| window.remove_window());
+            });
+        }
+    }
+
+    /// Opens the selection overlay: a borderless, transparent, always-on-top
+    /// window over the whole display, display-local bounds, focused.
+    fn open_overlay(&mut self, display: u32, rect: Option<ShareRect>, cx: &mut Context<Self>) {
+        if let Some(hook) = &self.region_hook {
+            hook(RegionRequest::OpenOverlay { display, rect });
+            return;
+        }
+        let Some(d) = cx.find_display(gpui::DisplayId::new(u64::from(display))) else {
+            crate::log::warn("region overlay: the display is gone");
+            if let Some(n) = self.native.as_mut() {
+                n.selecting = None;
+            }
+            self.overlay_shown = None;
+            return;
+        };
+        let size = d.bounds().size;
+        let points = (
+            f32::from(size.width).round() as u32,
+            f32::from(size.height).round() as u32,
+        );
+        let options = crate::window_options::region_overlay(
+            Bounds::new(gpui::point(gpui::px(0.0), gpui::px(0.0)), size),
+            d.id(),
+        );
+        let epoch = self.region_epochs.current(false);
+        let this = cx.weak_entity();
+        components::open_window::open_then(
+            cx,
+            options,
+            move |_, cx| {
+                let view = cx.new(|cx| components::RegionOverlay::new(points, rect, cx));
+                cx.subscribe(&view, |_, e: &RegionOverlayEvent, cx| {
+                    CallManager::region_event(*e, cx)
+                })
+                .detach();
+                view
+            },
+            move |opened, cx| {
+                let _ = this.update(cx, |m, cx| {
+                    m.region_window_opened(opened.map(Into::into), epoch, false, cx)
+                });
+            },
+        );
+    }
+
+    /// Opens the border: a click-through window just outside the region,
+    /// left out of the capture.
+    fn open_border(&mut self, display: u32, rect: ShareRect, cx: &mut Context<Self>) {
+        if let Some(hook) = &self.region_hook {
+            hook(RegionRequest::OpenBorder { display, rect });
+            return;
+        }
+        let Some(d) = cx.find_display(gpui::DisplayId::new(u64::from(display))) else {
+            return;
+        };
+        let display_size = d.bounds().size;
+        let frame = calls::video::capture::RegionRect {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+        .border_frame(
+            themes::metrics::SPACE_1.as_f32() as u32,
+            (
+                f32::from(display_size.width).round() as u32,
+                f32::from(display_size.height).round() as u32,
+            ),
+        );
+        // Display-local, like the rect: GPUI places a window relative to
+        // its `display_id`.
+        let bounds = Bounds::new(
+            gpui::point(gpui::px(frame.x as f32), gpui::px(frame.y as f32)),
+            size(gpui::px(frame.width as f32), gpui::px(frame.height as f32)),
+        );
+        let options = crate::window_options::region_border(bounds, d.id());
+        let epoch = self.region_epochs.current(true);
+        let this = cx.weak_entity();
+        components::open_window::open_then(
+            cx,
+            options,
+            |_, cx| cx.new(|_| crate::region_border::RegionBorder),
+            move |opened, cx| {
+                let _ = this.update(cx, |m, cx| {
+                    m.region_window_opened(opened.map(Into::into), epoch, true, cx)
+                });
+            },
+        );
+    }
+
+    fn region_window_opened(
+        &mut self,
+        opened: Option<gpui::AnyWindowHandle>,
+        epoch: u32,
+        border: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(h) = opened else {
+            crate::log::warn("region window could not open");
+            return;
+        };
+        if !self.region_epochs.adopts(border, epoch) {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+            return;
+        }
+        // The windows are pop-ups, already above the menu bar and the Dock
+        // (NSPopUpWindowLevel); a floating level would put them under both.
+        let _ = h.update(cx, |view, window, cx| {
+            if border {
+                crate::platform::set_window_click_through(window);
+            } else if let Ok(v) = view.downcast::<components::RegionOverlay>() {
+                v.update(cx, |ov, cx| ov.focus(window, cx));
+                window.activate_window();
+            }
+        });
+        let slot = if border {
+            &mut self.border_window
+        } else {
+            &mut self.overlay_window
+        };
+        if let Some(old) = slot.replace(h) {
+            let _ = old.update(cx, |_, window, _| window.remove_window());
+        }
     }
 
     /// The running call's frame slots (none without video).
@@ -2237,6 +2614,7 @@ impl CallManager {
                 return false;
             }
             f(m, cx);
+            m.sync_region(cx);
             cx.notify();
             true
         })
@@ -2553,5 +2931,26 @@ mod member_tests {
         assert_eq!(found("T1_X9_U2"), Some(("U2".into(), "Bob")));
         assert_eq!(found("T1-U9-X9"), None);
         assert_eq!(found(""), None);
+    }
+}
+
+#[cfg(test)]
+mod region_epoch_tests {
+    use super::*;
+
+    #[test]
+    fn a_stale_window_is_not_adopted_and_the_kinds_are_independent() {
+        let mut e = RegionEpochs::default();
+        let first = e.current(false);
+        assert!(e.adopts(false, first));
+        // A newer overlay is wanted: the first one's window is stale.
+        e.bump(false);
+        assert!(!e.adopts(false, first), "stale overlay");
+        assert!(e.adopts(false, e.current(false)));
+        // The border's count did not move with the overlay's.
+        assert!(e.adopts(true, 0));
+        e.bump(true);
+        assert!(!e.adopts(true, 0));
+        assert!(e.adopts(false, e.current(false)));
     }
 }
