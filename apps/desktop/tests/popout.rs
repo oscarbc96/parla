@@ -1343,7 +1343,7 @@ impl parla::call_manager::NativeEngine for CountingEngine {
         calls::native::CallEvents,
     ) {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let (_tx, rx) = futures::channel::mpsc::channel(1);
+        let (_tx, rx) = calls::native::call_events();
         (Box::new(IdleHandle), rx)
     }
 }
