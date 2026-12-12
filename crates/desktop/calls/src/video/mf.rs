@@ -481,9 +481,12 @@ pub struct MfDecoder {
     pps: Option<Vec<u8>>,
     /// Nothing is fed until a keyframe arrives (at the start and after an error).
     need_keyframe: bool,
-    /// The decoded picture size, bytes per row and sample clock.
+    /// The decoded buffer's coded size (rows are padded to whole macroblocks),
+    /// the picture size inside it, bytes per row and sample clock.
     width: u32,
     height: u32,
+    picture_width: u32,
+    picture_height: u32,
     stride: usize,
     clock: i64,
     // Last: COM is released after the transform.
@@ -520,6 +523,8 @@ impl MfDecoder {
             need_keyframe: true,
             width: 0,
             height: 0,
+            picture_width: 0,
+            picture_height: 0,
             stride: 0,
             clock: 0,
             _com: com,
@@ -550,6 +555,21 @@ impl MfDecoder {
                     .map_err(|e| codec_error("output size", e))?;
                 self.width = (size >> 32) as u32;
                 self.height = size as u32;
+                // The coded size is padded; the display aperture is the
+                // picture (a 16 byte MFVideoArea: two fixed point offsets,
+                // then the width and height).
+                let mut area = [0u8; 16];
+                let picture = media_type
+                    .GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut area, None)
+                    .ok()
+                    .map(|()| {
+                        let cx = i32::from_le_bytes([area[8], area[9], area[10], area[11]]);
+                        let cy = i32::from_le_bytes([area[12], area[13], area[14], area[15]]);
+                        (cx.max(0) as u32, cy.max(0) as u32)
+                    })
+                    .filter(|&(cx, cy)| cx > 0 && cy > 0 && cx <= self.width && cy <= self.height);
+                (self.picture_width, self.picture_height) =
+                    picture.unwrap_or((self.width, self.height));
                 // Rows can be padded; the type says by how much (the sign is
                 // the direction, not needed here).
                 let stride = media_type
@@ -574,7 +594,7 @@ impl MfDecoder {
     /// An NV12 sample as packed I420.
     fn to_i420(&self, sample: &IMFSample) -> Result<I420Frame, VideoError> {
         let data = read_sample(sample).map_err(|e| codec_error("decoded sample", e))?;
-        let (width, height) = even_size(self.width, self.height);
+        let (width, height) = even_size(self.picture_width, self.picture_height);
         if width == 0 || height == 0 || self.stride == 0 {
             return Err(VideoError::Codec("decoded picture has no size".into()));
         }
