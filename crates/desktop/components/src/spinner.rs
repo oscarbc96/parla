@@ -29,6 +29,8 @@ pub struct Spinner {
     label: SharedString,
     size: Pixels,
     color: Option<Hsla>,
+    /// Announced as its own progress indicator (the default).
+    announced: bool,
 }
 
 impl Spinner {
@@ -44,6 +46,7 @@ impl Spinner {
             label: label.into(),
             size,
             color: None,
+            announced: true,
         }
     }
 
@@ -51,6 +54,19 @@ impl Spinner {
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
         self
+    }
+
+    /// Drawn only: for a spinner inside a control that already tells a
+    /// screen reader it is busy (a status row, a busy button), so "Loading"
+    /// is not announced twice.
+    pub fn decorative(mut self) -> Self {
+        self.announced = false;
+        self
+    }
+
+    /// Whether a screen reader hears this spinner as its own node.
+    pub fn is_announced(&self) -> bool {
+        self.announced
     }
 
     /// The label a screen reader announces.
@@ -115,9 +131,12 @@ impl RenderOnce for Spinner {
             )
             .into_any_element()
         };
-        root.role(Self::ROLE)
-            .aria_label(self.label)
-            .child(div().debug_selector(|| "spinner-glyph".into()).child(glyph))
+        let root = if self.announced {
+            root.role(Self::ROLE).aria_label(self.label)
+        } else {
+            root
+        };
+        root.child(div().debug_selector(|| "spinner-glyph".into()).child(glyph))
             .into_any_element()
     }
 }

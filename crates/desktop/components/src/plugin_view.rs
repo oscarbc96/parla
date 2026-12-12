@@ -2197,7 +2197,16 @@ impl Renderer<'_> {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(spinner(spin)),
+                            .child(
+                                Spinner::new(
+                                    ("pv-busy-spinner", ix),
+                                    t!(self.l, "plugin-view-loading").into_owned(),
+                                    metrics::ICON_SIZE_MD,
+                                )
+                                .color(spin)
+                                // The button's own label says it is busy.
+                                .decorative(),
+                            ),
                     )
             });
         let Some(id) = id.filter(|_| active) else {
@@ -2637,15 +2646,6 @@ fn small(el: Stateful<Div>) -> Stateful<Div> {
         .py(metrics::SPACE_0)
         .rounded(metrics::RADIUS_SM)
         .text_size(metrics::FONT_SIZE_XS)
-}
-
-/// The host's spinner glyph: the one place a spinner is drawn (the `spinner`
-/// node, the panel's progress row, a busy button). The animated spinner
-/// replaces it here.
-pub(crate) fn spinner(color: gpui::Hsla) -> Icon {
-    Icon::new(IconName::Refresh)
-        .size(metrics::ICON_SIZE_MD)
-        .color(color)
 }
 
 /// Placeholder bars for content that is on its way.

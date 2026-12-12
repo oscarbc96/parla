@@ -134,3 +134,12 @@ fn it_is_a_progress_indicator_with_one_fixed_label() {
     assert_eq!(Spinner::ROLE, gpui::Role::ProgressIndicator);
     assert_eq!(spinner.label().as_ref(), "Loading");
 }
+
+#[test]
+fn a_decorative_spinner_is_not_announced_on_its_own() {
+    // Inside a control that already says it is busy (a Status row, a busy
+    // button) the spinner adds no second "Loading" for a screen reader.
+    let spinner = Spinner::new("spin", "Loading", metrics::ICON_SIZE_SM);
+    assert!(spinner.is_announced());
+    assert!(!spinner.decorative().is_announced());
+}
