@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.9](https://github.com/oscarbc96/parla/compare/ios-v0.0.1...ios-v0.0.9) (2026-12-12)
+
+
+### Features
+
+* **ios:** add a Beta update channel to get prereleases early ([#528](https://github.com/oscarbc96/parla/issues/528)) ([34b0907](https://github.com/oscarbc96/parla/commit/34b0907ac6ea1b2c63b9f52f3e0b695df8346a5a))
+* **ios:** apply formatting live and show mentions as atomic pills ([#515](https://github.com/oscarbc96/parla/issues/515)) ([9f05bc9](https://github.com/oscarbc96/parla/commit/9f05bc9a7aea1898ab5fe7d4db98c63023bd0ce1))
+* **ios:** resize the sidebar by dragging its edge, and close it by dragging it narrow ([#501](https://github.com/oscarbc96/parla/issues/501)) ([2f6b89b](https://github.com/oscarbc96/parla/commit/2f6b89b8acb774feb5f80eb2fe3541bd2240ae5f))
+* **ios:** sync custom sections with the provider ([#547](https://github.com/oscarbc96/parla/issues/547)) ([6644041](https://github.com/oscarbc96/parla/commit/66440419833279258c6443f543e25ce0767ab6d8))
+
+
+### Chores
+
+* **release:** keep desktop on 0.0.x ([4df2824](https://github.com/oscarbc96/parla/commit/4df282433ba8d6facdf9d9ec348704ebcd860198))
+
 ## 0.0.1 (2026-12-10)
 
 
