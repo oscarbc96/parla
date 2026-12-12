@@ -62,6 +62,11 @@ pub trait VideoPlayer {
     /// The newest frame not yet returned, if any.
     fn frame(&mut self) -> Option<Frame>;
     fn position_ms(&self) -> u64;
+    /// Length of the loaded file, once the decoder knows it. A provider gives
+    /// no length for audio, so the bar relies on this.
+    fn duration_ms(&self) -> Option<u64> {
+        None
+    }
     /// Set when the decoder gave up after `open` (for example an unsupported codec).
     fn failure(&self) -> Option<ClipError> {
         None

@@ -267,6 +267,7 @@ struct LabelKey {
     muted: bool,
     volume_pct: u32,
     second: u64,
+    duration: Option<u64>,
     full_screen: bool,
 }
 
@@ -407,7 +408,7 @@ impl ClipController {
             name: self.name.clone(),
             poster: self.poster.clone(),
             size: self.size,
-            duration_ms: self.duration_ms,
+            duration_ms: self.duration_ms(),
             position_ms: self.position_ms(),
             playing: self.state == ClipState::Playing,
             speed: self.speed,
@@ -502,9 +503,11 @@ impl ClipController {
         self.on.as_ref()
     }
 
-    /// Known length of the clip.
+    /// Known length of the clip: the provider's, or else the decoder's (a
+    /// voice note has no provider length).
     pub fn duration_ms(&self) -> Option<u64> {
         self.duration_ms
+            .or_else(|| self.player.as_ref().and_then(|p| p.duration_ms()))
     }
 
     /// True while the decoder is open (playing or paused): the controls show.
@@ -541,7 +544,7 @@ impl ClipController {
         if !matches!(self.state, ClipState::Playing | ClipState::Paused) {
             return;
         }
-        let ms = self.duration_ms.map_or(ms, |d| ms.min(d));
+        let ms = self.duration_ms().map_or(ms, |d| ms.min(d));
         if let Some(p) = &mut self.player {
             p.seek(ms);
             if self.state == ClipState::Paused {
@@ -563,7 +566,7 @@ impl ClipController {
 
     /// Moves to `fraction` (0 to 1) of the clip; needs a known duration.
     pub fn seek_fraction(&mut self, fraction: f32) {
-        let Some(d) = self.duration_ms else { return };
+        let Some(d) = self.duration_ms() else { return };
         let f = if fraction.is_nan() {
             0.0
         } else {
@@ -752,6 +755,7 @@ impl ClipController {
             muted: self.muted,
             volume_pct: (self.volume * 100.0).round() as u32,
             second: position / 1000,
+            duration: self.duration_ms(),
             full_screen: self.full_screen,
         };
         if self.labels.as_ref().map(|(k, _)| k) != Some(&key) {
@@ -769,11 +773,11 @@ impl ClipController {
 
     fn build_labels(&self, key: &LabelKey, position: u64, l: &Localizer) -> ClipLabels {
         let speed = speed_label(self.speed(), l);
-        let total = self.duration_ms.map(format_time).unwrap_or_default();
+        let total = self.duration_ms().map(format_time).unwrap_or_default();
         let percent = key.volume_pct.to_string();
         ClipLabels {
             play: control_label(&self.state, l).into(),
-            time: time_label(position, self.duration_ms).into(),
+            time: time_label(position, self.duration_ms()).into(),
             seek: t!(l, "clip-seek").into_owned().into(),
             seek_value: t!(
                 l,
@@ -926,6 +930,7 @@ impl ClipController {
         }
         let ended = self
             .duration_ms
+            .or_else(|| p.duration_ms())
             .is_some_and(|d| d > 0 && p.position_ms() + END_MARGIN_MS >= d);
         if ended {
             p.pause();
@@ -1568,7 +1573,7 @@ fn controls(
     overlay: bool,
 ) -> gpui::Div {
     let tokens = themes::parla_tokens(theme);
-    let fraction = match ctl.duration_ms {
+    let fraction = match ctl.duration_ms() {
         Some(d) if d > 0 => (ctl.position_ms() as f32 / d as f32).clamp(0.0, 1.0),
         _ => 0.0,
     };
