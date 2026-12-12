@@ -128,6 +128,9 @@ pub(super) fn listings(
                 available,
                 installed,
                 latest,
+                newest: super::plugin_versions::channel_versions(o.id, &plugins, cx)
+                    .into_iter()
+                    .next(),
                 chips: manifest.map(|m| browser::chips(&m)).unwrap_or_default(),
                 author,
                 glyph: o.glyph,
@@ -298,7 +301,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        self.ask_install(id.to_owned(), InstallCard::Browser, window, cx);
+        self.ask_install(id.to_owned(), InstallCard::Browser, None, window, cx);
     }
 
     pub(super) fn plugin_browser_page(
@@ -713,6 +716,37 @@ impl SettingsView {
             )
             .into_any_element(),
         };
+        // The installed version and channel, read-only: the controls live
+        // on the Settings plugin cards.
+        let installed_line = listing.installed.as_ref().map(|version| {
+            let channel = match listing.channel {
+                settings::PluginChannel::Stable => t!(l, "plugin-browser-channel-stable"),
+                settings::PluginChannel::Beta => t!(l, "plugin-browser-channel-beta"),
+            }
+            .into_owned();
+            let version_text = version.to_string();
+            let text = if listing.pinned.as_ref() == Some(version) {
+                t!(
+                    l,
+                    "plugin-browser-version-line-pinned",
+                    version = version_text,
+                    channel = channel
+                )
+            } else {
+                t!(
+                    l,
+                    "plugin-browser-version-line",
+                    version = version_text,
+                    channel = channel
+                )
+            }
+            .into_owned();
+            div()
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.text_subtle)
+                .debug_selector(move || format!("plugin-browser-{id}-version"))
+                .child(text)
+        });
         let byline = match &listing.author {
             Some(author) => t!(l, "plugin-browser-byline", author = author.clone()).into_owned(),
             None => t!(l, "plugin-browser-official").into_owned(),
@@ -805,6 +839,7 @@ impl SettingsView {
                     .gap(metrics::SPACE_2)
                     .children(chips),
             )
+            .children(installed_line)
             .child(
                 // Pinned to the card's bottom, so the footers of a row line
                 // up (the grid stretches every card to the row's height).

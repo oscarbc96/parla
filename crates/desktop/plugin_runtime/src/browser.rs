@@ -184,6 +184,9 @@ pub struct Listing {
     pub installed: Option<Version>,
     /// The catalog's (this build's package) version.
     pub latest: Option<Version>,
+    /// The newest version on its channel, whatever it is pinned to; `None`
+    /// without a signed index.
+    pub newest: Option<Version>,
     pub chips: Vec<Chip>,
     /// Programs its manifest declares that do not resolve on this machine
     /// (the same check the manager makes before it downloads a package).
@@ -199,10 +202,13 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// Installed, and the catalog has a newer version.
+    /// Installed, and the catalog has a newer version. A plugin pinned to
+    /// the version it has installed has nothing to update to.
     pub fn outdated(&self) -> bool {
         match (&self.installed, &self.latest) {
-            (Some(installed), Some(latest)) => self.available && latest > installed,
+            (Some(installed), Some(latest)) => {
+                self.available && latest > installed && self.pinned.as_ref() != Some(installed)
+            }
             _ => false,
         }
     }

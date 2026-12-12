@@ -2510,6 +2510,111 @@ fn settings_github_previewer_installed() {
     }
 }
 
+/// The installed GitHub card on the beta channel, pinned to the installed
+/// version: the Channel switch, the Version select and its Unpin button.
+/// Synthetic data, the catalog and previewer state are pinned.
+#[test]
+fn settings_plugin_versions() {
+    plugin_versions_capture("settings_plugin_versions", false);
+}
+
+/// [`settings_plugin_versions`] with the Version menu open. No signed index
+/// is available to a visual scenario, so the menu lists the installed
+/// version and the offline line.
+#[test]
+fn settings_plugin_versions_menu() {
+    plugin_versions_capture("settings_plugin_versions_menu", true);
+}
+
+/// The open Version menu with a pinned version list: the latest beta, the
+/// installed version and an older one, with their marks.
+#[test]
+fn settings_plugin_versions_menu_versions() {
+    plugin_versions_capture("settings_plugin_versions_menu_versions", true);
+}
+
+fn plugin_versions_capture(name: &str, open_menu: bool) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            cx.set_global(parla::settings_window::GithubExecState {
+                detected: Some(std::path::PathBuf::from("/opt/tools/gh")),
+                user_path: "/opt/tools/gh".into(),
+                path_problem: None,
+                installed: true,
+                enabled: true,
+            });
+            cx.set_global(parla::settings_window::PinnedCatalogPackaged);
+            if name.ends_with("_versions") {
+                cx.set_global(parla::settings_window::PinnedPluginVersions(
+                    ["0.1.0-beta.1", "0.0.9", "0.0.8"]
+                        .map(|v| v.parse().unwrap())
+                        .to_vec(),
+                ));
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(
+            &paths.settings,
+            r#"{"plugins": {"github": {"channel": "beta", "pin": "0.0.9"}}}"#,
+        )
+        .unwrap();
+        h.app()
+            .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Plugins,
+                    )
+                })
+            },
+        );
+        h.settle();
+        // Down to the card's Channel and Version rows.
+        h.app()
+            .update_window(w.into(), |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.6, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_VERSIONS_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        h.settle();
+        if open_menu {
+            h.app()
+                .update_window(w.into(), |root, _, cx| {
+                    let view = root
+                        .downcast::<parla::settings_window::SettingsView>()
+                        .unwrap();
+                    view.update(cx, |v, cx| v.open_version_menu("github", cx));
+                })
+                .unwrap();
+            h.settle();
+        }
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// How far [`settings_plugin_versions`] scrolls the Plugins page.
+const SETTINGS_VERSIONS_SCROLL: f32 = 280.0;
+
 /// Settings › Plugins scrolled to the GIF providers (board SettingsPlugins):
 /// the installed GitHub plugin's version, the tab order with My GIFs and
 /// its arrows, and the My GIFs folder. Every value is pinned: the previewer's

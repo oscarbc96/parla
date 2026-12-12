@@ -34,7 +34,7 @@ fn runtime() -> Runtime {
         .unwrap()
 }
 
-fn v(text: &str) -> Version {
+pub(crate) fn v(text: &str) -> Version {
     Version::parse(text).unwrap()
 }
 
@@ -166,9 +166,9 @@ fn publish(net: &Net, k: &Keys, sequence: u64, stable: &[&str], blocked: &[&str]
     answers.insert(index_url(SIG_FILE), sig.into_bytes());
 }
 
-struct Harness {
+pub(crate) struct Harness {
     _dir: tempfile::TempDir,
-    paths: ConfigPaths,
+    pub(crate) paths: ConfigPaths,
     data: PathBuf,
     net: Arc<Net>,
     store: Arc<MemoryAppStore>,
@@ -178,7 +178,7 @@ struct Harness {
 impl Harness {
     /// An index with stable `0.1.0` and `0.1.1`, beta `0.2.0-beta.3`, and
     /// `blocked` versions of giphy.
-    fn new(blocked: &[&str]) -> Self {
+    pub(crate) fn new(blocked: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let paths = ConfigPaths::at(dir.path().join("config"));
         std::fs::create_dir_all(&paths.root).unwrap();
@@ -197,18 +197,38 @@ impl Harness {
         }
     }
 
-    fn settings(&self, json: &str) {
+    pub(crate) fn settings(&self, json: &str) {
         std::fs::write(&self.paths.settings, json).unwrap();
     }
 
-    fn entry(&self) -> serde_json::Value {
+    pub(crate) fn entry(&self) -> serde_json::Value {
         let text = std::fs::read_to_string(&self.paths.settings).unwrap();
         let all: serde_json::Value = serde_json::from_str(&text).unwrap();
         all["plugins"]["giphy"].clone()
     }
 
-    fn manager(&self) -> PluginManager {
+    pub(crate) fn manager(&self) -> PluginManager {
         self.manager_with(Arc::new(NoUi))
+    }
+
+    /// A manager over the same folders that cannot reach the index and has
+    /// no cached copy of it: what an offline start looks like.
+    pub(crate) fn offline_manager(&self) -> PluginManager {
+        let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
+            .with_plugins_dir(self.paths.plugins_dir.clone())
+            .with_store(self.store.clone())
+            .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+            .with_downloader(Arc::new(Net::default()))
+            .with_index_keys(vec![self.keys.pk.clone()])
+            .with_index_cache_dir(self._dir.path().join("offline-data"))
+            .with_ui(Arc::new(NoUi));
+        let secrets = Arc::new(MemorySecrets::new());
+        PluginManager::with_parts(
+            config,
+            secrets.clone(),
+            secrets,
+            Arc::new(parla::plugins::backend::HttpTransport::new()),
+        )
     }
 
     fn manager_with(&self, ui: Arc<dyn UiSink>) -> PluginManager {
@@ -243,11 +263,11 @@ fn plugins(channel: PluginChannel, pin: Option<&str>) -> PluginsSettings {
     p
 }
 
-fn installed(m: &PluginManager) -> Option<Version> {
+pub(crate) fn installed(m: &PluginManager) -> Option<Version> {
     m.installed_manifest("giphy").map(|m| m.version.clone())
 }
 
-fn install(m: &PluginManager, version: Option<&str>) {
+pub(crate) fn install(m: &PluginManager, version: Option<&str>) {
     let rt = runtime();
     rt.block_on(m.prepare_install("giphy", version.map(v)))
         .unwrap();
