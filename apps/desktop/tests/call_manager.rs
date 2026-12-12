@@ -986,6 +986,8 @@ async fn a_failing_device_is_not_reopened_forever(cx: &mut TestAppContext) {
     e.say(CallEvent::Live);
     for _ in 0..10 {
         e.say(CallEvent::CaptureError("broken".into()));
+        // The next error follows the reopen it caused.
+        cx.run_until_parked();
     }
     cx.run_until_parked();
     assert_eq!(e.reopens().len(), parla::call_manager::MAX_REOPENS);
@@ -1106,6 +1108,8 @@ async fn the_reopen_budget_survives_unrelated_device_changes(cx: &mut TestAppCon
     e.say(CallEvent::Live);
     for _ in 0..parla::call_manager::MAX_REOPENS {
         e.say(CallEvent::CaptureError("broken".into()));
+        // The next error follows the reopen it caused.
+        cx.run_until_parked();
     }
     cx.run_until_parked();
     // A device plugged in that changes nothing for this call.
@@ -1149,6 +1153,8 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
     e.say(CallEvent::Live);
     for _ in 0..=parla::call_manager::MAX_REOPENS {
         e.say(CallEvent::CaptureError("broken".into()));
+        // The next error follows the reopen it caused.
+        cx.run_until_parked();
     }
     cx.run_until_parked();
     assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
@@ -1156,6 +1162,8 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
     cx.run_until_parked();
     for _ in 0..5 {
         e.say(CallEvent::CaptureError("broken".into()));
+        // The next error follows the reopen it caused.
+        cx.run_until_parked();
     }
     cx.run_until_parked();
     assert!(
@@ -1165,6 +1173,8 @@ async fn the_spent_budget_notice_shows_once_per_side(cx: &mut TestAppContext) {
     // The speaker has its own notice.
     for _ in 0..=parla::call_manager::MAX_REOPENS {
         e.say(CallEvent::PlaybackError("broken".into()));
+        // The next error follows the reopen it caused.
+        cx.run_until_parked();
     }
     cx.run_until_parked();
     assert!(r.session.read_with(cx, |s, _| s.file_notice()).is_some());
