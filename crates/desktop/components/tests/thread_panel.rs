@@ -13,7 +13,10 @@ use domain::{
     Capabilities, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Input, Member, MessageId,
     MessageWindow, ThreadWindow, UserId, WorkspaceState, reduce,
 };
-use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualContext as _, VisualTestContext};
+use gpui::{
+    App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualContext as _,
+    VisualTestContext,
+};
 use settings::{Clock, WorkspaceKey};
 
 struct Src {
