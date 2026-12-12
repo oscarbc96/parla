@@ -516,9 +516,10 @@ iOS has no tag: see its entry above.
   aarch64) and `SHA256SUMS`, with no container image; the web app
   `parla-web-<v>.tar.gz`; each plugin `<id>-<v>.parlaclientplugin` and its
   `.minisig`.
-- Plugin betas stay out of the signed plugin index, so the in-app plugin
-  install and the desktop Beta update channel never offer them; install one by
-  hand from its prerelease. The desktop Beta channel is unchanged.
+- Plugin betas are listed in the signed plugin index's `prereleases` map (the
+  newest 10 per plugin), never in `plugins`: old apps ignore that key, so the
+  stable in-app install never offers a beta. The desktop Beta update channel
+  is unchanged.
 - A component whose secrets are missing ends its job with a notice and
   succeeds.
 - release-please ignores all betas, and the site's Downloads page lists the
