@@ -510,6 +510,25 @@ pub struct UpdateNotice {
     pub kind: UpdateNoticeKind,
 }
 
+/// What must still hold when an automatic update commits.
+struct AutoUpdateGuard {
+    version: semver::Version,
+    channel: settings::PluginChannel,
+}
+
+/// Whether an update's grant points a program at a different binary than
+/// the one granted ([`Grant::diff`] ignores paths). A program missing from
+/// `old` is the diff's business; one without a path in `old` or `new` counts
+/// as rebound.
+fn exec_rebound(old: &Grant, new: &Grant) -> bool {
+    new.exec.iter().any(|n| {
+        old.exec
+            .iter()
+            .find(|o| o.program == n.program)
+            .is_some_and(|o| o.path.is_none() || o.path != n.path)
+    })
+}
+
 /// Keeps `notice` as the one for its plugin (the latest wins).
 fn record_notice(map: &Mutex<HashMap<String, UpdateNotice>>, notice: UpdateNotice) {
     map.lock()
@@ -884,72 +903,56 @@ impl PluginManager {
             version: version.clone(),
             kind,
         };
-        if !Self::fits(&installed.grant, text) {
+        let resolver = super::exec::ExecResolver::new(&self.state.config.settings_file);
+        let resolve = |program: &str| resolver.resolve(id, program).filter(|p| p.is_absolute());
+        if !Self::fits(&installed.grant, text, resolve) {
             self.push_update_notice(notice(UpdateNoticeKind::NeedsConsent));
             return Ok(());
         }
-        self.prepare_pick_with(id, &entry, None, true, false)
+        // Staged privately: the install dialog's pending entry is never used.
+        let (staged, consent, _, latest) = self
+            .stage_pick(id, &entry, None, true, false)
             .await
             .map_err(|e| format!("{e:?}"))?;
-        // Take the staged package out only when it is the one just staged
-        // (the user may have opened the install dialog meanwhile, which
-        // replaces it): the user's pending entry is never touched.
-        let ours = self.take_staged_matching(id, &package.version, package.sha256);
-        let Some((staged, grant, latest)) = ours else {
-            return Err("the staged package is not the one auto-update staged".to_owned());
-        };
-        // The staged manifest is the authoritative one.
-        if installed.grant.diff(staged.manifest()).added != Grant::default() {
+        // The staged manifest and resolved paths are the authoritative ones.
+        if installed.grant.diff(staged.manifest()).added != Grant::default()
+            || exec_rebound(&installed.grant, &consent.grant)
+        {
             drop(staged);
             self.push_update_notice(notice(UpdateNoticeKind::NeedsConsent));
             return Ok(());
         }
-        self.commit_staged(id, staged, grant, latest)
+        let only_if = AutoUpdateGuard {
+            version: installed.manifest.version.clone(),
+            channel: entry.channel,
+        };
+        if self
+            .commit_staged(id, staged, consent.grant, latest, Some(&only_if))
             .await
-            .map_err(|e| format!("{e:?}"))?;
-        self.push_update_notice(notice(UpdateNoticeKind::Updated));
+            .map_err(|e| format!("{e:?}"))?
+        {
+            self.push_update_notice(notice(UpdateNoticeKind::Updated));
+        } else {
+            app_core::log::info(&format!("plugin {id}: auto-update dropped, state changed"));
+        }
         Ok(())
     }
 
-    /// Removes and returns `id`'s staged package only when it is `version`
-    /// with `sha256`; any other pending entry stays where it is.
-    fn take_staged_matching(
-        &self,
-        id: &str,
-        version: &semver::Version,
-        sha256: [u8; 32],
-    ) -> Option<(Staged, Grant, bool)> {
-        let mut pending = self
-            .state
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let ours = pending
-            .get(id)
-            .is_some_and(|(s, _, _)| s.manifest().version == *version && s.sha256() == sha256);
-        if ours { pending.remove(id) } else { None }
-    }
-
-    /// Drops `id`'s staged package when it is `version` with `sha256`;
-    /// whether it did (what auto-update does before it commits).
-    #[doc(hidden)]
-    pub fn drop_staged_matching(
-        &self,
-        id: &str,
-        version: &semver::Version,
-        sha256: [u8; 32],
-    ) -> bool {
-        self.take_staged_matching(id, version, sha256).is_some()
-    }
-
-    /// Whether the manifest in `text` asks for nothing `grant` lacks (an
-    /// unparsable one does not fit).
-    fn fits(grant: &Grant, text: &str) -> bool {
-        client_plugin_host::manifest::parse(
+    /// Whether the manifest in `text` asks for nothing `grant` lacks and
+    /// leaves every granted program on the same binary (`resolve` gives a
+    /// program's path now). An unparsable one does not fit.
+    fn fits(grant: &Grant, text: &str, resolve: impl Fn(&str) -> Option<PathBuf>) -> bool {
+        let Ok(m) = client_plugin_host::manifest::parse(
             text,
             client_plugin_host::manifest::ManifestSource::Package,
-        )
-        .is_ok_and(|m| grant.diff(&m).added == Grant::default())
+        ) else {
+            return false;
+        };
+        let mut new = Grant::from_manifest(&m);
+        for e in &mut new.exec {
+            e.path = resolve(&e.program);
+        }
+        grant.diff(&m).added == Grant::default() && !exec_rebound(grant, &new)
     }
 
     fn push_update_notice(&self, notice: UpdateNotice) {
@@ -1321,6 +1324,33 @@ impl PluginManager {
         refresh: bool,
     ) -> Result<(ConsentRequest, PackageMeta), InstallFailure> {
         let official = official::get(id).ok_or(InstallFailure::NotInBuild)?;
+        // An earlier staged package for this plugin goes first.
+        self.drop_pending(official.id);
+        let (staged, consent, package, latest) = self
+            .stage_pick(id, entry, version, follow_pin, refresh)
+            .await?;
+        let previous = self
+            .state
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(official.id, (staged, consent.grant.clone(), latest));
+        drop(previous);
+        Ok((consent, package))
+    }
+
+    /// Downloads, verifies and stages the pick without touching the pending
+    /// map: the caller owns the [`Staged`] package. `latest` is whether the
+    /// commit should leave no pin.
+    async fn stage_pick(
+        &self,
+        id: &str,
+        entry: &settings::PluginEntry,
+        version: Option<semver::Version>,
+        follow_pin: bool,
+        refresh: bool,
+    ) -> Result<(Staged, ConsentRequest, PackageMeta, bool), InstallFailure> {
+        let official = official::get(id).ok_or(InstallFailure::NotInBuild)?;
         if !self.state.config.packages {
             return Err(InstallFailure::NotInBuild);
         }
@@ -1360,8 +1390,6 @@ impl PluginManager {
         // "Latest" is what the user asked for here, whatever the index says
         // by the time the commit runs.
         let latest = version.is_none() && !(follow_pin && entry.pin.is_some());
-        // An earlier staged package for this plugin goes first.
-        self.drop_pending(official.id);
         let bytes = self.download(official.id, &package).await?;
         self.ensure_installer().await.map_err(|e| {
             app_core::log::warn(&format!("plugin {id}: installer: {e:?}"));
@@ -1403,14 +1431,7 @@ impl PluginManager {
             .await
             .map_err(|e| install_failure(id, e))?;
         drop(guard);
-        let previous = self
-            .state
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(official.id, (staged, consent.grant.clone(), latest));
-        drop(previous);
-        Ok((consent, package))
+        Ok((staged, consent, package, latest))
     }
 
     /// Whether a staged package of `id` waits for the install dialog.
@@ -1439,7 +1460,9 @@ impl PluginManager {
             drop(staged);
             return Ok(());
         }
-        self.commit_staged(id, staged, grant, latest).await
+        self.commit_staged(id, staged, grant, latest, None)
+            .await
+            .map(drop)
     }
 
     /// Commits `staged` with `grant`: the part of [`Self::commit_install`]
@@ -1450,11 +1473,19 @@ impl PluginManager {
         staged: Staged,
         grant: Grant,
         latest: bool,
-    ) -> Result<(), InstallFailure> {
+        only_if: Option<&AutoUpdateGuard>,
+    ) -> Result<bool, InstallFailure> {
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(InstallFailure::Failed);
         };
+        // Under the installer lock, nothing else installs or removes: what
+        // an automatic update decided on must still hold.
+        if let Some(only_if) = only_if
+            && !self.auto_update_still_applies(id, only_if)
+        {
+            return Ok(false);
+        }
         let _loading = self.loading(id, &staged.manifest().name);
         let chosen = staged.manifest().version.clone();
         let before = self.entry_in_file(id);
@@ -1482,7 +1513,21 @@ impl PluginManager {
         if let Err(e) = self.write_pin(id, &before, &chosen, latest) {
             app_core::log::warn(&format!("plugin {id}: pin not saved: {e}"));
         }
-        Ok(())
+        Ok(true)
+    }
+
+    /// Whether `id` is still installed at the version an automatic update
+    /// started from, still on, unpinned, on the same channel, and the user's
+    /// install dialog has nothing staged for it.
+    fn auto_update_still_applies(&self, id: &str, only_if: &AutoUpdateGuard) -> bool {
+        let entry = self.entry_in_file(id);
+        self.state
+            .installed(id)
+            .is_some_and(|p| p.manifest.version == only_if.version)
+            && entry.enabled
+            && entry.pin.is_none()
+            && entry.channel == only_if.channel
+            && !self.install_pending(id)
     }
 
     /// After an install of `installed`: the entry keeps its channel and
@@ -3729,6 +3774,32 @@ mod tests {
         assert_eq!(map.len(), 2);
         assert_eq!(map["giphy"].version, "0.1.2");
         assert_eq!(map["giphy"].kind, UpdateNoticeKind::Updated);
+    }
+
+    /// A granted program that now resolves elsewhere (or nowhere) is a new
+    /// permission; an unchanged one, or one the old grant lacks (the diff
+    /// reports it), is not rebound.
+    #[test]
+    fn exec_rebound_compares_resolved_paths() {
+        use client_plugin_host::caps::ExecGrant;
+        let grant = |program: &str, path: Option<&str>| Grant {
+            exec: vec![ExecGrant {
+                program: program.to_owned(),
+                path: path.map(PathBuf::from),
+                allow: Vec::new(),
+                write: Vec::new(),
+            }],
+            ..Grant::default()
+        };
+        let old = grant("gh", Some("/usr/bin/gh"));
+        assert!(!exec_rebound(&old, &grant("gh", Some("/usr/bin/gh"))));
+        assert!(exec_rebound(&old, &grant("gh", Some("/tmp/evil/gh"))));
+        assert!(exec_rebound(&old, &grant("gh", None)));
+        assert!(!exec_rebound(&old, &grant("git", Some("/tmp/git"))));
+        assert!(exec_rebound(
+            &grant("gh", None),
+            &grant("gh", Some("/usr/bin/gh"))
+        ));
     }
 
     fn in_a_plugin() -> bool {

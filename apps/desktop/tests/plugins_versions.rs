@@ -241,7 +241,11 @@ impl Harness {
 
     /// A manager over the same folders and index cache whose downloads
     /// come from `net`.
-    pub(crate) fn manager_over(&self, net: Arc<Net>, ui: Arc<dyn UiSink>) -> PluginManager {
+    pub(crate) fn manager_over(
+        &self,
+        net: Arc<dyn Downloader>,
+        ui: Arc<dyn UiSink>,
+    ) -> PluginManager {
         let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
             .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(self.paths.plugins_dir.clone())

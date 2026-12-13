@@ -98,7 +98,7 @@
     "open_in_parla": false // macOS app: send the providers' own app links to Parla; off gives them back
   },
   "plugins": {
-    "auto_update": true, // apply official plugin updates that ask for no new permissions at start
+    "auto_update": true, // apply official plugin updates that ask for no new permissions, once per launch when Parla first loads its plugins
     "dev_paths": [] // folders loaded as dev plugins
     // "<plugin-id>": { "enabled": true, "workspaces": ["<provider>/<id>"], "channel": "stable", "pin": null, "config": {} }
     // workspaces is optional (absent: every workspace); channel is "stable" or "beta";

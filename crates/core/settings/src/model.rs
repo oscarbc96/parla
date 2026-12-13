@@ -872,8 +872,8 @@ pub struct LinkSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct PluginsSettings {
-    /// Apply official plugin updates that ask for no new permissions when
-    /// Parla starts.
+    /// Apply official plugin updates that ask for no new permissions, once
+    /// per launch, when Parla first loads its plugins.
     pub auto_update: bool,
     /// Folders loaded as dev plugins (dev mode).
     pub dev_paths: Vec<String>,

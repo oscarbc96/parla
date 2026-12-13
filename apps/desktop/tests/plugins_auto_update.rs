@@ -6,7 +6,10 @@
 //! The packages are dummy components with an official id, as in
 //! `plugins_versions`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use futures::future::BoxFuture;
+use parla::plugins::download::{DownloadError, Downloader};
 
 use client_plugin_host::package::pack;
 use parla::plugins::index::{INDEX_FILE, SIG_FILE, index_url, trusted_comment};
@@ -134,13 +137,6 @@ fn launch(m: &PluginManager, plugins: &PluginsSettings) {
     let rt = runtime();
     rt.block_on(m.refresh(plugins));
     rt.block_on(m.wait_launch_tasks());
-}
-
-fn off() -> PluginsSettings {
-    PluginsSettings {
-        auto_update: false,
-        ..PluginsSettings::default()
-    }
 }
 
 fn notice(version: &str, kind: UpdateNoticeKind) -> UpdateNotice {
@@ -274,29 +270,114 @@ fn package_meta_carries_the_index_manifest() {
     assert!(Version::parse("0.1.1").is_ok());
 }
 
-/// The install dialog's staged package is never taken for auto-update's own:
-/// only the version and checksum it staged itself match.
+/// A downloader that runs `hook` once, when the package of `version` is
+/// asked for: what the user does while auto-update downloads.
+struct Hooked {
+    net: Arc<Net>,
+    version: &'static str,
+    hook: Mutex<Option<BoxFuture<'static, ()>>>,
+}
+
+impl Downloader for Hooked {
+    fn fetch<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, DownloadError>> {
+        let hook = if url == package_url(self.version) {
+            self.hook.lock().unwrap().take()
+        } else {
+            None
+        };
+        Box::pin(async move {
+            if let Some(hook) = hook {
+                hook.await;
+            }
+            self.net.fetch(url).await
+        })
+    }
+}
+
+/// A manager whose first download of `version` first runs `hook(manager)`.
+fn hooked_manager<F>(h: &Harness, version: &'static str, hook: F) -> PluginManager
+where
+    F: FnOnce(PluginManager) -> BoxFuture<'static, ()> + Send + 'static,
+{
+    let slot: Arc<Mutex<Option<PluginManager>>> = Arc::default();
+    let seen = slot.clone();
+    let lazy: BoxFuture<'static, ()> = Box::pin(async move {
+        let m = seen.lock().unwrap().clone().expect("the manager is set");
+        hook(m).await;
+    });
+    let net = Arc::new(Hooked {
+        net: h.net.clone(),
+        version,
+        hook: Mutex::new(Some(lazy)),
+    });
+    let m = h.manager_over(net, Arc::new(NoUi));
+    *slot.lock().unwrap() = Some(m.clone());
+    m
+}
+
+/// The plugin is uninstalled while auto-update downloads: it is not
+/// installed again.
 #[test]
-fn auto_update_never_commits_a_package_it_did_not_stage() {
+fn auto_update_does_not_reinstall_a_plugin_uninstalled_meanwhile() {
     let h = installed_then_published(release("0.1.1", NARROW));
-    let m = h.manager();
-    let rt = runtime();
-    rt.block_on(m.refresh(&off()));
-    // The user's dialog stages 0.1.1.
-    rt.block_on(m.prepare_install("giphy", Some(v("0.1.1"))))
-        .unwrap();
-    // Auto-update staged something else (another version, another bytes).
-    let other: [u8; 32] = Sha256::digest(b"other").into();
-    assert!(!m.drop_staged_matching("giphy", &v("0.1.0"), other));
-    assert!(!m.drop_staged_matching("giphy", &v("0.1.1"), other));
+    let m = hooked_manager(&h, "0.1.1", |m| {
+        Box::pin(async move {
+            m.uninstall("giphy", &PluginsSettings::default())
+                .await
+                .unwrap();
+        })
+    });
+    launch(&m, &PluginsSettings::default());
+    assert_eq!(installed(&m), None, "not reinstalled");
+    assert!(m.take_update_notices().is_empty());
+    assert!(
+        h.entry().get("pin").is_none(),
+        "no pin written: {}",
+        h.entry()
+    );
+}
+
+/// The user's install dialog stages the same newest version while
+/// auto-update downloads: the user's entry stays and nothing is committed.
+#[test]
+fn auto_update_leaves_the_users_pending_install_alone() {
+    let h = installed_then_published(release("0.1.1", NARROW));
+    let m = hooked_manager(&h, "0.1.1", |m| {
+        Box::pin(async move {
+            m.prepare_install("giphy", Some(v("0.1.1"))).await.unwrap();
+        })
+    });
+    launch(&m, &PluginsSettings::default());
     assert!(
         m.install_pending("giphy"),
         "the user's staged package stays"
     );
     assert_eq!(installed(&m), Some(v("0.1.0")));
-    // Its own package matches.
-    let pkg = package(&manifest("0.1.1", NARROW));
-    let sha: [u8; 32] = Sha256::digest(&pkg).into();
-    assert!(m.drop_staged_matching("giphy", &v("0.1.1"), sha));
-    assert!(!m.install_pending("giphy"));
+    assert!(m.take_update_notices().is_empty());
+}
+
+/// A user's older pending pick is never replaced or committed either.
+#[test]
+fn auto_update_never_replaces_a_users_downgrade_pending() {
+    let h = installed_then_published(release("0.1.1", NARROW));
+    publish(
+        &h,
+        3,
+        &[
+            release("0.1.0", NARROW),
+            release("0.1.1", NARROW),
+            release("0.1.2", NARROW),
+        ],
+    );
+    let m = hooked_manager(&h, "0.1.2", |m| {
+        Box::pin(async move {
+            m.prepare_install("giphy", Some(v("0.1.1"))).await.unwrap();
+        })
+    });
+    launch(&m, &PluginsSettings::default());
+    assert!(m.install_pending("giphy"));
+    assert_eq!(installed(&m), Some(v("0.1.0")));
+    // The user's dialog still commits what it showed.
+    runtime().block_on(m.commit_install("giphy", true)).unwrap();
+    assert_eq!(installed(&m), Some(v("0.1.1")));
 }
