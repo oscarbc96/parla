@@ -681,6 +681,8 @@ struct SelectSearch {
     /// The muted "No matches" row, shown while the list has no row.
     empty: SharedString,
     border: gpui::Hsla,
+    /// The field has the keyboard focus: it draws the focus ring.
+    focused: bool,
 }
 
 /// A select: `trigger` (from [`select_trigger`]) and, while `options` is
@@ -918,9 +920,10 @@ fn select_core(
                 .debug_selector(move || selector.clone())
                 .on_mouse_down_out(dismiss_out)
                 .child(
-                    crate::controls::field_frame(false, colors, s.border)
+                    crate::controls::field_frame(s.focused, colors, s.border)
                         .debug_selector(move || field_selector.clone())
                         .flex_none()
+                        .text_size(metrics::FONT_SIZE_SM)
                         .mb(metrics::SPACE_2)
                         .child(s.input.clone()),
                 )
@@ -1113,11 +1116,13 @@ pub fn searchable_select(
         let pick = wire(i);
         Rc::new(pick) as PickFn
     });
+    let focused = input.focus_handle(cx).is_focused(window);
     let search = SelectSearch {
         input,
         first,
         empty: t!(cx, "select-no-matches").into_owned().into(),
         border: themes::parla_tokens(cx.theme()).border_control,
+        focused,
     };
     select_core(
         id,
