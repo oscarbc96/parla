@@ -18,7 +18,18 @@ use settings::{SettingsStore, SidebarSettings, SidebarSort};
 use themes::ActiveTheme;
 use themes::parla_tokens;
 
-actions!(sidebar, [SelectNext, SelectPrev, Open, NextUnread]);
+actions!(
+    sidebar,
+    [
+        SelectNext,
+        SelectPrev,
+        Open,
+        NextUnread,
+        PrevUnread,
+        NextConversation,
+        PrevConversation
+    ]
+);
 
 /// Key context of the sidebar view.
 pub const KEY_CONTEXT: &str = "Sidebar";
@@ -871,6 +882,72 @@ pub fn next_unread(
     next.filter(|id| Some(*id) != selected).cloned()
 }
 
+/// The unread, non-muted conversation to open before `selected` (in row
+/// order, wrapping). `None` when nothing is unread or only `selected` is.
+pub fn prev_unread(
+    rows: &[SidebarRow],
+    selected: Option<&ConversationId>,
+) -> Option<ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if let SidebarRow::Conversation {
+            id, unread, muted, ..
+        } = r
+            && *unread
+            && !*muted
+            && !order.contains(&id)
+        {
+            order.push(id);
+        }
+    }
+    let prev = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) => order.get((i + order.len() - 1) % order.len()).copied(),
+        None => {
+            // Not itself unread: the last unread row above it, else the last.
+            let at = selected.and_then(|s| {
+                rows.iter()
+                    .position(|r| matches!(r, SidebarRow::Conversation { id, .. } if id == s))
+            });
+            let before = at.and_then(|a| {
+                rows[..a].iter().rev().find_map(|r| match r {
+                    SidebarRow::Conversation {
+                        id, unread, muted, ..
+                    } if *unread && !*muted => Some(id),
+                    _ => None,
+                })
+            });
+            before.or_else(|| order.last().copied())
+        }
+    };
+    prev.filter(|id| Some(*id) != selected).cloned()
+}
+
+/// The conversation after (`forward`) or before `selected` in sidebar order,
+/// wrapping; muted ones count. Nothing selected: the first (or the last).
+/// `None` when there is no other conversation.
+pub fn adjacent_conversation(
+    rows: &[SidebarRow],
+    selected: Option<&ConversationId>,
+    forward: bool,
+) -> Option<ConversationId> {
+    let mut order: Vec<&ConversationId> = Vec::new();
+    for r in rows {
+        if let SidebarRow::Conversation { id, .. } = r
+            && !order.contains(&id)
+        {
+            order.push(id);
+        }
+    }
+    let n = order.len();
+    let next = match selected.and_then(|s| order.iter().position(|id| *id == s)) {
+        Some(i) if forward => order[(i + 1) % n],
+        Some(i) => order[(i + n - 1) % n],
+        None if forward => *order.first()?,
+        None => *order.last()?,
+    };
+    Some(next).filter(|id| Some(*id) != selected).cloned()
+}
+
 pub struct Sidebar<S: SidebarSource + 'static> {
     session: Entity<S>,
     rows: Vec<SidebarRow>,
@@ -1709,17 +1786,40 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.step(false, cx);
     }
 
-    fn next_unread(&mut self, _: &NextUnread, _: &mut Window, cx: &mut Context<Self>) {
-        let selected = self.rows.iter().find_map(|r| match r {
-            SidebarRow::Conversation { id, selected, .. } if *selected => Some(id.clone()),
-            _ => None,
-        });
-        if let Some(id) = next_unread(&self.rows, selected.as_ref()) {
+    fn open_target(&mut self, target: Option<ConversationId>, cx: &mut Context<Self>) {
+        if let Some(id) = target {
             self.cursor = Some(id.clone());
             self.cursor_section = None;
             self.cursor_row = None;
             self.session.update(cx, |s, cx| s.open(id, cx));
         }
+    }
+
+    fn selected_id(&self) -> Option<ConversationId> {
+        self.rows.iter().find_map(|r| match r {
+            SidebarRow::Conversation { id, selected, .. } if *selected => Some(id.clone()),
+            _ => None,
+        })
+    }
+
+    fn next_unread(&mut self, _: &NextUnread, _: &mut Window, cx: &mut Context<Self>) {
+        let target = next_unread(&self.rows, self.selected_id().as_ref());
+        self.open_target(target, cx);
+    }
+
+    fn prev_unread(&mut self, _: &PrevUnread, _: &mut Window, cx: &mut Context<Self>) {
+        let target = prev_unread(&self.rows, self.selected_id().as_ref());
+        self.open_target(target, cx);
+    }
+
+    fn next_conversation(&mut self, _: &NextConversation, _: &mut Window, cx: &mut Context<Self>) {
+        let target = adjacent_conversation(&self.rows, self.selected_id().as_ref(), true);
+        self.open_target(target, cx);
+    }
+
+    fn prev_conversation(&mut self, _: &PrevConversation, _: &mut Window, cx: &mut Context<Self>) {
+        let target = adjacent_conversation(&self.rows, self.selected_id().as_ref(), false);
+        self.open_target(target, cx);
     }
 
     fn open(&mut self, _: &Open, window: &mut Window, cx: &mut Context<Self>) {
@@ -2817,6 +2917,9 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
             .on_action(cx.listener(Self::next_unread))
+            .on_action(cx.listener(Self::prev_unread))
+            .on_action(cx.listener(Self::next_conversation))
+            .on_action(cx.listener(Self::prev_conversation))
             .on_action(cx.listener(Self::open))
             .size_full()
             .bg(tokens.sidebar_background)
