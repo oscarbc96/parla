@@ -77,7 +77,7 @@ pub fn status_mark_element(
         .id(id)
         .debug_selector(selector)
         .flex_none()
-        .text_sm()
+        .text_size(themes::metrics::FONT_SIZE_SM)
         .text_color(color)
         .role(gpui::Role::Image)
         .aria_label(mark.label())

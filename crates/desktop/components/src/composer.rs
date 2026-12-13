@@ -4452,29 +4452,42 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 if let Some(avatar) = avatar {
                     row = row.child(avatar);
                 }
-                row = row.child(
-                    div()
-                        .flex_none()
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                        .child(name),
-                );
-                // A person's status emoji sits right after the name.
-                if let domain::Inline::User { id, .. } = &item.inline
-                    && let Some(mark) = crate::status_mark::StatusMark::new(
+                // A person's status emoji sits right after the name; a long
+                // name cuts with an ellipsis before it.
+                let mark = match &item.inline {
+                    domain::Inline::User { id, .. } => crate::status_mark::StatusMark::new(
                         self.session
                             .read(cx)
                             .completion_member(id)
                             .and_then(|m| m.status.as_ref()),
                     )
-                    .filter(|m| m.visible(crate::now_secs(cx)))
-                {
-                    row = row.child(crate::status_mark::status_mark_element(
-                        ("completion-status", i),
-                        move || format!("completion-status-{i}"),
-                        &mark,
-                        colors.text,
-                    ));
-                }
+                    .filter(|m| m.visible(crate::now_secs(cx))),
+                    _ => None,
+                };
+                row = row.child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .max_w_full()
+                        .min_w_0()
+                        .items_center()
+                        .gap(themes::metrics::SPACE_2)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .child(name),
+                        )
+                        .children(mark.map(|mark| {
+                            crate::status_mark::status_mark_element(
+                                ("completion-status", i),
+                                move || format!("completion-status-{i}"),
+                                &mark,
+                                colors.text,
+                            )
+                        })),
+                );
                 if let Some(detail) = detail {
                     row = row.child(
                         div()
