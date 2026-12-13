@@ -663,9 +663,20 @@ fn other_systems_report_unsupported() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn linux_has_no_camera_and_a_screen_only_through_the_system_dialog() {
-    assert!(matches!(list_cameras(), Err(VideoError::Unsupported(_))));
-    assert_eq!(camera_permission(), Permission::Unsupported);
+fn linux_has_a_portal_camera_and_a_screen_only_through_the_system_dialog() {
+    // A box with no PipeWire (CI) lists nothing or fails to connect; it is
+    // never the "no backend" answer the unsupported backend gives.
+    match list_cameras() {
+        Ok(_) | Err(VideoError::Source(_)) => {}
+        Err(VideoError::Unsupported(why)) => {
+            assert!(!why.contains("video capture is not available"), "{why}");
+        }
+        Err(other) => panic!("unexpected: {other}"),
+    }
+    assert!(matches!(
+        camera_permission(),
+        Permission::NotDetermined | Permission::Unsupported
+    ));
     assert_eq!(microphone_permission(), Permission::Unsupported);
     assert!(system_picker());
     assert!(matches!(
@@ -710,6 +721,319 @@ fn permission_queries_answer_without_prompting() {
     // so it is safe headless. Whatever the machine says, it is a real answer.
     assert_ne!(camera_permission(), Permission::Unsupported);
     assert_ne!(screen_permission(), Permission::Unsupported);
+}
+
+// ------------------------------------------------------------ Linux camera (portable parts)
+
+use super::camera_format::*;
+
+#[test]
+fn i420_copy_drops_row_padding_and_crops_to_even() {
+    // 4x2 luma with 3 bytes of padding per row, 2x1 chroma with 1 of padding.
+    let y = [
+        1, 2, 3, 4, 9, 9, 9, //
+        5, 6, 7, 8, 9, 9, 9,
+    ];
+    let u = [10, 11, 0];
+    let v = [20, 21, 0];
+    let mut out = vec![0u8; i420_len(4, 2)];
+    i420_copy(&y, 7, &u, 3, &v, 3, 4, 2, &mut out).unwrap();
+    assert_eq!(out, [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 20, 21]);
+    // A 5x3 source cropped to 4x2: the extra column and row are dropped.
+    let y = [
+        1, 2, 3, 4, 0, //
+        5, 6, 7, 8, 0, //
+        0, 0, 0, 0, 0,
+    ];
+    let u = [10, 11, 0, 0, 0, 0];
+    let v = [20, 21, 0, 0, 0, 0];
+    let mut out = vec![0u8; i420_len(4, 2)];
+    i420_copy(&y, 5, &u, 3, &v, 3, 4, 2, &mut out).unwrap();
+    assert_eq!(out, [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 20, 21]);
+}
+
+#[test]
+fn i420_copy_rejects_short_planes_and_narrow_strides() {
+    let mut out = vec![0u8; i420_len(4, 2)];
+    assert!(i420_copy(&[0; 7], 4, &[0; 2], 2, &[0; 2], 2, 4, 2, &mut out).is_err());
+    assert!(i420_copy(&[0; 8], 3, &[0; 2], 2, &[0; 2], 2, 4, 2, &mut out).is_err());
+    assert!(i420_copy(&[0; 8], 4, &[0; 1], 2, &[0; 2], 2, 4, 2, &mut out).is_err());
+    let mut small = vec![0u8; 3];
+    assert!(i420_copy(&[0; 8], 4, &[0; 2], 2, &[0; 2], 2, 4, 2, &mut small).is_err());
+}
+
+#[test]
+fn yuy2_unpacks_luma_and_averages_chroma_of_row_pairs() {
+    // 4x2, packed Y0 U Y1 V; stride 10 (two bytes of padding).
+    let src = [
+        // row 0: pixels (Y0 U Y1 V) x2
+        10, 100, 11, 200, 12, 110, 13, 210, 0xAA, 0xAA, //
+        // row 1
+        20, 102, 21, 202, 22, 112, 23, 211, 0xAA, 0xAA,
+    ];
+    let mut out = vec![0u8; i420_len(4, 2)];
+    yuy2_to_i420(&src, 10, 4, 2, &mut out).unwrap();
+    assert_eq!(&out[..8], &[10, 11, 12, 13, 20, 21, 22, 23]);
+    // U: mean of (100,102) and (110,112); V: mean of (200,202), (210,211)
+    // (rounded half up).
+    assert_eq!(&out[8..10], &[101, 111]);
+    assert_eq!(&out[10..12], &[201, 211]);
+}
+
+#[test]
+fn yuy2_rejects_short_input_and_odd_output() {
+    let mut out = vec![0u8; i420_len(4, 2)];
+    assert!(yuy2_to_i420(&[0; 15], 8, 4, 2, &mut out).is_err());
+    assert!(yuy2_to_i420(&[0; 16], 7, 4, 2, &mut out).is_err());
+    let mut odd = vec![0u8; 9];
+    assert!(yuy2_to_i420(&[0; 32], 8, 3, 2, &mut odd).is_err());
+}
+
+#[test]
+fn camera_pixels_maps_the_spa_ids_and_skips_the_rest() {
+    assert_eq!(camera_pixels(2), Some(CameraPixels::I420));
+    assert_eq!(camera_pixels(4), Some(CameraPixels::Yuy2));
+    assert_eq!(camera_pixels(23), Some(CameraPixels::Nv12));
+    // MJPG is an encoded subtype; YV12, UYVY, BGRx and unknown ids are not read.
+    for other in [0, 1, 3, 5, 8, 12, 99] {
+        assert_eq!(camera_pixels(other), None, "{other}");
+    }
+}
+
+fn cand(pixels: CameraPixels, width: u32, height: u32, max_fps: f64) -> CameraCandidate {
+    CameraCandidate {
+        pixels,
+        width,
+        height,
+        max_fps,
+    }
+}
+
+#[test]
+fn pick_candidate_follows_choose_format_then_prefers_i420_nv12_yuy2() {
+    use CameraPixels::*;
+    // Same size and rate in three formats: I420 wins whatever the order.
+    let all = [
+        cand(Yuy2, 1280, 720, 30.0),
+        cand(Nv12, 1280, 720, 30.0),
+        cand(I420, 1280, 720, 30.0),
+    ];
+    assert_eq!(pick_candidate(&all, 1280, 720, 30), Some(2));
+    let no_i420 = [cand(Yuy2, 1280, 720, 30.0), cand(Nv12, 1280, 720, 30.0)];
+    assert_eq!(pick_candidate(&no_i420, 1280, 720, 30), Some(1));
+    // The frame rate and size still come first: YUY2 reaches 30 at 720p,
+    // I420 only 10 there.
+    let slow_i420 = [cand(I420, 1280, 720, 10.0), cand(Yuy2, 1280, 720, 30.0)];
+    assert_eq!(pick_candidate(&slow_i420, 1280, 720, 30), Some(1));
+    let sizes = [cand(I420, 640, 480, 30.0), cand(Yuy2, 1280, 720, 30.0)];
+    assert_eq!(pick_candidate(&sizes, 1280, 720, 30), Some(1));
+    assert_eq!(pick_candidate(&[], 1280, 720, 30), None);
+}
+
+#[test]
+fn chosen_fps_is_the_request_lowered_to_what_the_format_reaches() {
+    assert_eq!(chosen_fps(30, 60.0), 30);
+    assert_eq!(chosen_fps(30, 29.97), 30);
+    assert_eq!(chosen_fps(30, 15.0), 15);
+    assert_eq!(chosen_fps(0, 30.0), 1);
+    assert_eq!(chosen_fps(30, 0.0), 1);
+}
+
+fn chunk(offset: u32, size: u32, stride: i32, maxsize: usize) -> DataChunk {
+    DataChunk {
+        offset,
+        size,
+        stride,
+        maxsize,
+    }
+}
+
+#[test]
+fn separate_planes_use_each_datas_offset_and_stride() {
+    let datas = [
+        chunk(0, 1280 * 720, 1280, 1280 * 720),
+        chunk(64, 640 * 360, 640, 64 + 640 * 360),
+        chunk(0, 640 * 360, 0, 640 * 360),
+    ];
+    let p = camera_planes(CameraPixels::I420, 1280, 720, &datas).unwrap();
+    assert_eq!(p.count, 3);
+    assert_eq!(
+        p.spans[0],
+        PlaneSpan {
+            data: 0,
+            offset: 0,
+            stride: 1280
+        }
+    );
+    assert_eq!(
+        p.spans[1],
+        PlaneSpan {
+            data: 1,
+            offset: 64,
+            stride: 640
+        }
+    );
+    // A zero stride means tightly packed.
+    assert_eq!(
+        p.spans[2],
+        PlaneSpan {
+            data: 2,
+            offset: 0,
+            stride: 640
+        }
+    );
+}
+
+#[test]
+fn packed_i420_stacks_y_then_u_then_v() {
+    let total = 640 * 480 * 3 / 2;
+    let p = camera_planes(
+        CameraPixels::I420,
+        640,
+        480,
+        &[chunk(0, total as u32, 640, total)],
+    )
+    .unwrap();
+    assert_eq!(p.count, 3);
+    assert_eq!(
+        p.spans[0],
+        PlaneSpan {
+            data: 0,
+            offset: 0,
+            stride: 640
+        }
+    );
+    assert_eq!(
+        p.spans[1],
+        PlaneSpan {
+            data: 0,
+            offset: 640 * 480,
+            stride: 320
+        }
+    );
+    assert_eq!(
+        p.spans[2],
+        PlaneSpan {
+            data: 0,
+            offset: 640 * 480 + 320 * 240,
+            stride: 320
+        }
+    );
+}
+
+#[test]
+fn packed_i420_honours_a_padded_stride_and_chunk_offset() {
+    // Stride 704 for 640 wide: chroma stride 352.
+    let total = 100 + 704 * 480 + 352 * 240 * 2;
+    let p = camera_planes(
+        CameraPixels::I420,
+        640,
+        480,
+        &[chunk(100, (total - 100) as u32, 704, total)],
+    )
+    .unwrap();
+    assert_eq!(p.spans[0].offset, 100);
+    assert_eq!(
+        p.spans[1],
+        PlaneSpan {
+            data: 0,
+            offset: 100 + 704 * 480,
+            stride: 352
+        }
+    );
+    assert_eq!(p.spans[2].offset, 100 + 704 * 480 + 352 * 240);
+}
+
+#[test]
+fn packed_nv12_is_y_then_interleaved_uv() {
+    let total = 640 * 480 * 3 / 2;
+    let p = camera_planes(
+        CameraPixels::Nv12,
+        640,
+        480,
+        &[chunk(0, total as u32, 0, total)],
+    )
+    .unwrap();
+    assert_eq!(p.count, 2);
+    assert_eq!(
+        p.spans[0],
+        PlaneSpan {
+            data: 0,
+            offset: 0,
+            stride: 640
+        }
+    );
+    assert_eq!(
+        p.spans[1],
+        PlaneSpan {
+            data: 0,
+            offset: 640 * 480,
+            stride: 640
+        }
+    );
+}
+
+#[test]
+fn yuy2_is_one_plane_of_two_bytes_a_pixel() {
+    let total = 640 * 2 * 480;
+    let p = camera_planes(
+        CameraPixels::Yuy2,
+        640,
+        480,
+        &[chunk(0, total as u32, 0, total)],
+    )
+    .unwrap();
+    assert_eq!(p.count, 1);
+    assert_eq!(
+        p.spans[0],
+        PlaneSpan {
+            data: 0,
+            offset: 0,
+            stride: 1280
+        }
+    );
+}
+
+#[test]
+fn camera_planes_reject_anything_that_does_not_fit() {
+    use CameraPixels::*;
+    let total = 640 * 480 * 3 / 2;
+    // No data, an empty chunk, a negative or narrow stride.
+    assert!(camera_planes(I420, 640, 480, &[]).is_none());
+    assert!(camera_planes(Nv12, 640, 480, &[chunk(0, 0, 640, total)]).is_none());
+    assert!(camera_planes(Nv12, 640, 480, &[chunk(0, total as u32, -640, total)]).is_none());
+    assert!(camera_planes(Nv12, 640, 480, &[chunk(0, total as u32, 639, total)]).is_none());
+    // Mapped memory one byte short for the packed frame, or the offset past it.
+    assert!(camera_planes(Nv12, 640, 480, &[chunk(0, total as u32, 640, total - 1)]).is_none());
+    assert!(camera_planes(Nv12, 640, 480, &[chunk(1, total as u32, 640, total)]).is_none());
+    assert!(camera_planes(Yuy2, 640, 480, &[chunk(0, 10, 1280, 640 * 2 * 480 - 1)]).is_none());
+    // Two datas for three planes is neither layout.
+    let two = [chunk(0, 307200, 640, 307200), chunk(0, 76800, 320, 76800)];
+    assert!(camera_planes(I420, 640, 480, &two).is_none());
+    // A separate plane that overruns its own data.
+    let three = [
+        chunk(0, 307200, 640, 307200),
+        chunk(0, 76800, 320, 76799),
+        chunk(0, 76800, 320, 76800),
+    ];
+    assert!(camera_planes(I420, 640, 480, &three).is_none());
+    assert!(camera_planes(I420, 0, 480, &three).is_none());
+}
+
+#[test]
+fn a_camera_exposed_twice_is_listed_once() {
+    let keys = [
+        (Some("v4l2:/dev/video0"), Some("40")),
+        (Some("libcamera:cam0"), Some("40")),
+        (Some("v4l2:/dev/video2"), Some("41")),
+        (Some("v4l2:/dev/video2"), None),
+        (None, None),
+        (None, None),
+    ];
+    assert_eq!(
+        first_of_each_camera(&keys),
+        vec![true, false, true, false, true, true]
+    );
 }
 
 // ------------------------------------------------------------ hardware (opt-in)

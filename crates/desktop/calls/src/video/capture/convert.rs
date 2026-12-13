@@ -135,6 +135,96 @@ pub fn nv12_to_i420(
     Ok(())
 }
 
+/// Copies planar 4:2:0 (I420, video range) with its row strides into packed
+/// I420 of the even `width` x `height`. A source one pixel wider or taller
+/// loses its last column or row.
+#[allow(clippy::too_many_arguments)]
+pub fn i420_copy(
+    y: &[u8],
+    y_stride: usize,
+    u: &[u8],
+    u_stride: usize,
+    v: &[u8],
+    v_stride: usize,
+    width: u32,
+    height: u32,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (w, h) = check_output(width, height, out.len())?;
+    let cw = w / 2;
+    if y_stride < w || u_stride < cw || v_stride < cw {
+        return Err(VideoError::Frame(format!(
+            "I420 strides {y_stride}/{u_stride}/{v_stride} are narrower than {w}"
+        )));
+    }
+    let short = |plane: &[u8], stride: usize, rows: usize, row: usize| {
+        plane.len() < (rows - 1) * stride + row
+    };
+    if short(y, y_stride, h, w) || short(u, u_stride, h / 2, cw) || short(v, v_stride, h / 2, cw) {
+        return Err(VideoError::Frame(format!(
+            "I420 planes of {}, {} and {} bytes are short for {w}x{h}",
+            y.len(),
+            u.len(),
+            v.len()
+        )));
+    }
+    let (luma, chroma) = out.split_at_mut(w * h);
+    let (u_out, v_out) = chroma.split_at_mut(w * h / 4);
+    for row in 0..h {
+        luma[row * w..(row + 1) * w].copy_from_slice(&y[row * y_stride..row * y_stride + w]);
+    }
+    for row in 0..h / 2 {
+        u_out[row * cw..(row + 1) * cw].copy_from_slice(&u[row * u_stride..row * u_stride + cw]);
+        v_out[row * cw..(row + 1) * cw].copy_from_slice(&v[row * v_stride..row * v_stride + cw]);
+    }
+    Ok(())
+}
+
+/// Converts packed 4:2:2 (YUY2: Y0 U Y1 V per pixel pair, video range) into
+/// packed I420 of the even `width` x `height`. Each chroma sample is the
+/// rounded mean of the two rows it covers.
+pub fn yuy2_to_i420(
+    src: &[u8],
+    stride: usize,
+    width: u32,
+    height: u32,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (w, h) = check_output(width, height, out.len())?;
+    if stride < w * 2 || src.len() < (h - 1) * stride + w * 2 {
+        return Err(VideoError::Frame(format!(
+            "YUY2 of {} bytes with stride {stride} is short for {w}x{h}",
+            src.len()
+        )));
+    }
+    let (luma, chroma) = out.split_at_mut(w * h);
+    let (u_out, v_out) = chroma.split_at_mut(w * h / 4);
+    let cw = w / 2;
+    for row in 0..h {
+        let line = &src[row * stride..row * stride + w * 2];
+        let dst = &mut luma[row * w..(row + 1) * w];
+        for (pair, d) in line
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(dst.as_chunks_mut::<2>().0)
+        {
+            d[0] = pair[0];
+            d[1] = pair[2];
+        }
+    }
+    for row in 0..h / 2 {
+        let top = &src[2 * row * stride..2 * row * stride + w * 2];
+        let bottom = &src[(2 * row + 1) * stride..(2 * row + 1) * stride + w * 2];
+        for col in 0..cw {
+            let (t, b) = (&top[col * 4..col * 4 + 4], &bottom[col * 4..col * 4 + 4]);
+            u_out[row * cw + col] = (u16::from(t[1]) + u16::from(b[1])).div_ceil(2) as u8;
+            v_out[row * cw + col] = (u16::from(t[3]) + u16::from(b[3])).div_ceil(2) as u8;
+        }
+    }
+    Ok(())
+}
+
 fn deinterleave(
     uv: &[u8],
     uv_stride: usize,
