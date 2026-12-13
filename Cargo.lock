@@ -12487,7 +12487,7 @@ dependencies = [
 
 [[package]]
 name = "vaapi"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "libc",
  "libloading 0.8.9",
