@@ -4,8 +4,8 @@
 use components::controls::on_activate_app;
 use components::settings_controls::{
     ThemePreview, add_keyword, choice_card, density_card, keyword_chip, keyword_field, notice,
-    parse_time, radio_card, segment, segmented, select, select_option, select_trigger,
-    settings_row, switch, theme_card, time_field,
+    parse_time, radio_card, searchable_select, segment, segmented, select, select_matches,
+    select_option, select_trigger, settings_row, switch, theme_card, time_field,
 };
 use components::text_input::TextInput;
 use gpui::{
@@ -523,4 +523,182 @@ fn a_narrow_settings_row_wraps_its_control_instead_of_squeezing_the_label(cx: &m
         control.left() == row.left() && control.top() > row.top(),
         "the control moves to its own line: row {row:?}, control {control:?}"
     );
+}
+
+/// A searchable select alone in the window with the first `extra` of 14
+/// items, "Café" being the thirteenth.
+struct Searchable {
+    items: Vec<gpui::SharedString>,
+    open: bool,
+    picked: Option<usize>,
+}
+
+impl Searchable {
+    fn new(extra: usize) -> Self {
+        let mut items: Vec<gpui::SharedString> = [
+            "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India",
+            "Juliet", "Kilo", "Lima", "Café", "Mike",
+        ]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+        items.truncate(extra);
+        Self {
+            items,
+            open: false,
+            picked: None,
+        }
+    }
+}
+
+impl Render for Searchable {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        let this = cx.entity();
+        let trigger = {
+            let this = this.clone();
+            on_activate_app(
+                select_trigger("ss", "Pick", self.open, &colors),
+                move |_, cx| {
+                    this.update(cx, |h, cx| {
+                        h.open = !h.open;
+                        cx.notify();
+                    })
+                },
+            )
+        };
+        let (pick, close) = (this.clone(), this.clone());
+        let items = self.items.clone();
+        searchable_select(
+            "ss",
+            trigger,
+            self.open,
+            &items,
+            self.picked,
+            |i| format!("ss-opt-{i}").into(),
+            &colors,
+            move |i, _, cx| {
+                pick.update(cx, |h, cx| {
+                    h.picked = Some(i);
+                    h.open = false;
+                    cx.notify();
+                })
+            },
+            move |_, cx| {
+                close.update(cx, |h, cx| {
+                    h.open = false;
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        )
+    }
+}
+
+fn open_searchable(
+    cx: &mut TestAppContext,
+    items: usize,
+) -> (Entity<Searchable>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (host, cx) = cx.add_window_view(move |_, _| Searchable::new(items));
+    click(cx, "ss");
+    cx.run_until_parked();
+    (host, cx)
+}
+
+fn shown(cx: &mut VisualTestContext, id: &str) -> bool {
+    cx.debug_bounds(id).is_some()
+}
+
+#[test]
+fn select_matches_ignores_case_and_accents() {
+    let items: Vec<gpui::SharedString> = ["Café", "Cafeteria", "Mike", "ÉCLAIR"]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    assert_eq!(select_matches(&items, "cafe"), vec![0, 1]);
+    assert_eq!(select_matches(&items, "CAFÉ"), vec![0, 1]);
+    assert_eq!(select_matches(&items, "eclair"), vec![3]);
+    assert_eq!(select_matches(&items, " ik "), vec![2]);
+    assert_eq!(select_matches(&items, ""), vec![0, 1, 2, 3]);
+    assert!(select_matches(&items, "zzz").is_empty());
+}
+
+#[gpui::test]
+fn a_long_select_shows_a_search_field_focused_on_open(cx: &mut TestAppContext) {
+    let (_, cx) = open_searchable(cx, 14);
+    assert!(shown(cx, "ss-search"));
+    // Typing lands in the field without a click: it has the focus.
+    cx.simulate_input("cafe");
+    cx.run_until_parked();
+    assert!(shown(cx, "ss-opt-12"));
+    assert!(!shown(cx, "ss-opt-0"));
+}
+
+#[gpui::test]
+fn a_short_select_has_no_search_field(cx: &mut TestAppContext) {
+    let (_, cx) = open_searchable(cx, 12);
+    assert!(shown(cx, "ss-opt-0"));
+    assert!(!shown(cx, "ss-search"));
+}
+
+#[gpui::test]
+fn typing_ignores_case_and_accents(cx: &mut TestAppContext) {
+    let (_, cx) = open_searchable(cx, 14);
+    cx.simulate_input("CAFE");
+    cx.run_until_parked();
+    assert!(shown(cx, "ss-opt-12"));
+    assert!(!shown(cx, "ss-opt-13"));
+}
+
+#[gpui::test]
+fn down_then_enter_picks_the_filtered_item_by_its_original_index(cx: &mut TestAppContext) {
+    let (host, cx) = open_searchable(cx, 14);
+    cx.simulate_input("cafe");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert_eq!(host.read_with(cx, |h, _| h.picked), Some(12));
+    assert!(!host.read_with(cx, |h, _| h.open));
+}
+
+#[gpui::test]
+fn enter_in_the_field_picks_the_first_match(cx: &mut TestAppContext) {
+    let (host, cx) = open_searchable(cx, 14);
+    cx.simulate_input("mi");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(host.read_with(cx, |h, _| h.picked), Some(13));
+}
+
+#[gpui::test]
+fn no_match_shows_an_empty_row_and_enter_picks_nothing(cx: &mut TestAppContext) {
+    let (host, cx) = open_searchable(cx, 14);
+    cx.simulate_input("zzz");
+    cx.run_until_parked();
+    assert!(shown(cx, "ss-empty"));
+    assert!(!shown(cx, "ss-opt-0"));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(host.read_with(cx, |h, _| h.picked), None);
+    assert!(host.read_with(cx, |h, _| h.open));
+}
+
+#[gpui::test]
+fn escape_closes_and_returns_the_focus_to_the_trigger(cx: &mut TestAppContext) {
+    let (host, cx) = open_searchable(cx, 14);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!host.read_with(cx, |h, _| h.open));
+    // The trigger has the focus again: Enter opens the list, and the search
+    // starts empty.
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(host.read_with(cx, |h, _| h.open));
+    assert!(shown(cx, "ss-opt-0"));
 }
