@@ -98,7 +98,8 @@ pub enum SlackEvent {
         channel: String,
         ts: String,
     },
-    /// `bookmark_added`, `bookmark_changed` and `bookmark_removed` (captured 2026-12-13 for pins).
+    /// `bookmark_added`, `bookmark_changed` and `bookmark_removed`; the added and removed
+    /// frames were captured on 2026-12-13 alongside pins.
     BookmarksChanged {
         channel: String,
     },
