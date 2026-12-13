@@ -1,4 +1,6 @@
 mod bits;
+mod decode_dpb;
+mod decode_parse;
 mod encoder;
 mod h264_parse;
 mod headers;

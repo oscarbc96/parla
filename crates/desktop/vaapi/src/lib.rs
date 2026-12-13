@@ -8,10 +8,16 @@ use std::path::PathBuf;
 
 pub mod bits;
 #[doc(hidden)]
+pub mod dpb;
+#[doc(hidden)]
 pub mod engine;
 pub mod error;
 pub mod headers;
 pub mod nv12;
+#[doc(hidden)]
+pub mod parse;
+#[doc(hidden)]
+pub mod poc;
 #[cfg(target_os = "linux")]
 mod real;
 
