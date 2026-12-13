@@ -755,7 +755,14 @@ impl MfDecoder {
     /// Feeds one Annex B frame and returns the last picture that came out.
     fn feed(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
         self.clock += 333_333;
-        let sample = make_sample(annexb, (self.clock / 10) as u64, 33_333)
+        // A trailing access unit delimiter says the picture is complete: the
+        // decoder otherwise waits for the next unit's first slice before it
+        // releases this one (seen on pictures sent as two slices). Every CI
+        // failure came right after a fallback drain, which loses the next
+        // delta; this needs no drain.
+        let mut annexb = annexb.to_vec();
+        annexb.extend_from_slice(&[0, 0, 0, 1, 0x09, 0xf0]);
+        let sample = make_sample(&annexb, (self.clock / 10) as u64, 33_333)
             .map_err(|e| codec_error("input sample", e))?;
         let held = process_input(&self.transform, &mut self.out, &sample)
             .map_err(|e| codec_error("decode", e))?;
