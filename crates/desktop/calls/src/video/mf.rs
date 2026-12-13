@@ -194,6 +194,8 @@ enum Pulled {
 struct OutputPool {
     /// What each call did, kept only in tests so a failure names its path.
     trace: Vec<String>,
+    /// The traces of the calls before the current one (tests only).
+    history: Vec<String>,
     sample: Option<IMFSample>,
     capacity: u32,
 }
@@ -848,6 +850,11 @@ impl VideoDecoder for MfDecoder {
         let has_picture = h264::nal_units(annexb)
             .any(|nal| matches!(h264::nal_type(nal), h264::NAL_IDR | h264::NAL_NON_IDR));
         if cfg!(test) {
+            let previous = self.out.trace.join("\n");
+            self.out.history.push(previous);
+            if self.out.history.len() > 4 {
+                self.out.history.remove(0);
+            }
             self.out.trace.clear();
             let types: Vec<u8> = h264::nal_units(annexb).map(h264::nal_type).collect();
             self.out.trace.push(format!("decode nal types {types:?}"));
@@ -1018,11 +1025,12 @@ mod tests {
                 assert!(
                     picture.is_some(),
                     "run {run}: frame {index} produced no picture; drained at {drained_at:?}, drains {}, \
-                     is_keyframe {}, need_keyframe {}, len {}, trace:\n{}",
+                     is_keyframe {}, need_keyframe {}, len {}, earlier calls:\n{}\ntrace:\n{}",
                     decoder.drains,
                     h264::is_keyframe(&frame.data),
                     decoder.need_keyframe,
                     frame.data.len(),
+                    decoder.out.history.join("\n--\n"),
                     decoder.out.trace.join("\n")
                 );
             }
