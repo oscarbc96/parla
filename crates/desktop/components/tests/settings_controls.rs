@@ -610,7 +610,7 @@ fn open_searchable(
     (host, cx)
 }
 
-fn shown(cx: &mut VisualTestContext, id: &str) -> bool {
+fn shown(cx: &mut VisualTestContext, id: &'static str) -> bool {
     cx.debug_bounds(id).is_some()
 }
 
