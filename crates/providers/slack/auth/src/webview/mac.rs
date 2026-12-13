@@ -9,8 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use futures::channel::{mpsc, oneshot};
 use futures::future::LocalBoxFuture;
 use url::Url;
-use wry::dpi::{LogicalPosition, LogicalSize};
-use wry::{NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder};
+use web_view::{Bounds, ChildWebView, PageLoad, open_external};
 
 use super::capture::{RawCookie, WebviewDriver, decode_eval};
 use super::policy::{NavDecision, NewWindowAction, allow_navigation, new_window_action};
@@ -20,7 +19,7 @@ use crate::AuthError;
 const SIGNIN: &str = "https://app.slack.com/signin";
 
 pub struct LoginWebview {
-    webview: Rc<WebView>,
+    webview: Rc<ChildWebView>,
     urls: Option<mpsc::UnboundedReceiver<Url>>,
     during_sign_in: Arc<AtomicBool>,
     /// Set to let one handoff page load as is (no web-client URL was found for it).
@@ -60,39 +59,33 @@ impl LoginWebview {
         let win_tx = tx.clone();
         let win_flag = during_sign_in.clone();
         // The new-window handler runs on the main thread, like the webview.
-        let this: Rc<RefCell<Weak<WebView>>> = Rc::default();
+        let this: Rc<RefCell<Weak<ChildWebView>>> = Rc::default();
         let win_this = this.clone();
         let load_tx = tx;
-        let webview = WebViewBuilder::new()
-            .with_url(SIGNIN)
-            .with_user_agent(safari_user_agent(os_major()))
-            .with_incognito(true)
-            .with_initialization_script(super::policy::ROUTE_HOOK_SCRIPT)
-            .with_initialization_script(super::policy::CHOOSER_HOOK_SCRIPT)
-            .with_ipc_handler(move |req| {
-                if req.body().starts_with(super::policy::CHOOSER_PREFIX) {
-                    if let Some(list) =
-                        super::policy::chooser_list(&req.uri().to_string(), req.body())
-                    {
+        let webview = ChildWebView::builder(SIGNIN)
+            .user_agent(safari_user_agent(os_major()))
+            .incognito(true)
+            .initialization_script(super::policy::ROUTE_HOOK_SCRIPT)
+            .initialization_script(super::policy::CHOOSER_HOOK_SCRIPT)
+            .ipc_handler(move |uri, body| {
+                if body.starts_with(super::policy::CHOOSER_PREFIX) {
+                    if let Some(list) = super::policy::chooser_list(uri, body) {
                         *ipc_chooser.borrow_mut() = Some(list);
                     }
                     return;
                 }
-                if let Some(url) = super::policy::spa_route(&req.uri().to_string(), req.body()) {
+                if let Some(url) = super::policy::spa_route(uri, body) {
                     let _ = ipc_tx.unbounded_send(url);
                 }
             })
-            .with_navigation_handler(move |raw| {
-                let Ok(url) = Url::parse(&raw) else {
-                    return false;
-                };
-                match allow_navigation(&url, nav_flag.load(Ordering::Relaxed)) {
+            .navigation_handler(move |url| {
+                match allow_navigation(url, nav_flag.load(Ordering::Relaxed)) {
                     NavDecision::Allow => {
-                        let _ = nav_tx.unbounded_send(url);
+                        let _ = nav_tx.unbounded_send(url.clone());
                         true
                     }
                     NavDecision::OpenExternally => {
-                        open_external(&url);
+                        open_external(url);
                         false
                     }
                     NavDecision::Block => false,
@@ -103,39 +96,33 @@ impl LoginWebview {
                         let page =
                             url.scheme() == "https" && handoff_flag.swap(false, Ordering::Relaxed);
                         if !page {
-                            let _ = nav_tx.unbounded_send(url);
+                            let _ = nav_tx.unbounded_send(url.clone());
                         }
                         page
                     }
                 }
             })
-            .with_new_window_req_handler(move |raw, _| {
-                // WKWebView drops new-window requests unless a handler exists;
-                // Slack's workspace chooser opens "Open" that way. Never open a
-                // window: run the navigation policy and act in this webview.
-                if let Ok(url) = Url::parse(&raw) {
-                    match new_window_action(&url, win_flag.load(Ordering::Relaxed)) {
-                        NewWindowAction::LoadHere => {
-                            if let Some(wv) = win_this.borrow().upgrade() {
-                                let _ = wv.load_url(url.as_str());
-                            }
+            .new_window_handler(move |url| {
+                // Slack's workspace chooser opens "Open" through a new window.
+                // Never open one: run the navigation policy and act in this webview.
+                match new_window_action(url, win_flag.load(Ordering::Relaxed)) {
+                    NewWindowAction::LoadHere => {
+                        if let Some(wv) = win_this.borrow().upgrade() {
+                            let _ = wv.load_url(url.as_str());
                         }
-                        NewWindowAction::Handoff => {
-                            let _ = win_tx.unbounded_send(url);
-                        }
-                        NewWindowAction::OpenExternally => {
-                            open_external(&url);
-                        }
-                        NewWindowAction::Drop => {}
                     }
+                    NewWindowAction::Handoff => {
+                        let _ = win_tx.unbounded_send(url.clone());
+                    }
+                    NewWindowAction::OpenExternally => {
+                        open_external(url);
+                    }
+                    NewWindowAction::Drop => {}
                 }
-                NewWindowResponse::Deny
             })
-            .with_on_page_load_handler(move |ev, raw| {
-                if matches!(ev, PageLoadEvent::Finished)
-                    && let Ok(url) = Url::parse(&raw)
-                {
-                    let _ = load_tx.unbounded_send(url);
+            .page_load_handler(move |ev, url| {
+                if ev == PageLoad::Finished {
+                    let _ = load_tx.unbounded_send(url.clone());
                 }
             })
             .build_as_child(&window)
@@ -162,10 +149,7 @@ impl LoginWebview {
     }
 
     pub fn set_bounds(&self, b: sign_in::Rect) {
-        let _ = self.webview.set_bounds(Rect {
-            position: LogicalPosition::new(b.x as f64, b.y as f64).into(),
-            size: LogicalSize::new(b.w as f64, b.h as f64).into(),
-        });
+        let _ = self.webview.set_bounds(Bounds::new(b.x, b.y, b.w, b.h));
     }
 
     /// Hides the native view while the host shows a native list over it, and
@@ -191,7 +175,7 @@ impl LoginWebview {
 }
 
 pub struct WryDriver<'a> {
-    webview: &'a WebView,
+    webview: &'a ChildWebView,
     show_handoff: &'a AtomicBool,
     chooser: &'a RefCell<Option<super::policy::ChooserList>>,
 }
@@ -217,6 +201,7 @@ impl WebviewDriver for WryDriver<'_> {
     fn cookies(&self) -> Result<Vec<RawCookie>, AuthError> {
         let all = self
             .webview
+            .inner()
             .cookies()
             .map_err(|e| AuthError::Webview(e.to_string()))?;
         Ok(all
@@ -258,15 +243,5 @@ impl WebviewDriver for WryDriver<'_> {
         }
         self.show_handoff.store(true, Ordering::Relaxed);
         self.load(url)
-    }
-}
-
-/// Hand a link to the default browser. The child is reaped on a short-lived thread so it
-/// never lingers as a zombie.
-fn open_external(url: &url::Url) {
-    if let Ok(mut child) = std::process::Command::new("open").arg(url.as_str()).spawn() {
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
     }
 }
