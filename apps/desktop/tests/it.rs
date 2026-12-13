@@ -59,6 +59,7 @@ mod open_live_call;
 mod os_appearance;
 mod people_wiring;
 mod perf_tooling;
+mod playback;
 mod plugin_browser;
 mod plugin_busy;
 mod plugin_panel_wiring;
