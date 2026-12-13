@@ -437,3 +437,12 @@ fn preformatted_keeps_emoji() {
     let t = preformatted_text(r#"{"type":"emoji","name":"smile","unicode":"1f642"}"#);
     assert_eq!(t, ":smile:");
 }
+
+#[test]
+fn rich_text_underline_style_is_read() {
+    let src = r#"[{"type":"rich_text","elements":[{"type":"rich_text_section","elements":[{"type":"text","text":"u","style":{"underline":true}},{"type":"link","url":"https://example.test","text":"l","style":{"underline":true,"bold":true}}]}]}]"#;
+    let b = parse_blocks(&raw(src));
+    let Block::Paragraph(i) = &b[0] else { panic!() };
+    assert!(matches!(&i[0], Inline::Text{style,..} if style.underline && !style.bold));
+    assert!(matches!(&i[1], Inline::Link{style,..} if style.underline && style.bold));
+}

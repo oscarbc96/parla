@@ -3,12 +3,14 @@
 mod attachments;
 mod blocks;
 mod calls;
+mod edit_text;
 mod emoji;
 mod emoji_table;
 mod encode;
 mod entities;
 mod message;
 mod mrkdwn;
+mod outgoing;
 mod rich_text;
 mod tidy;
 
@@ -19,8 +21,10 @@ pub use attachments::parse_attachments;
 pub use blocks::parse_blocks;
 pub use calls::huddle_card;
 pub use emoji::{emoji_ref, reaction_ref, slack_emoji_name};
+pub use edit_text::edit_text;
 pub use encode::SlackEncoder;
 pub use message::parse_message;
+pub use outgoing::{Outgoing, outgoing};
 
 /// Parse Slack mrkdwn into neutral rich text. Never panics.
 pub fn parse_mrkdwn(text: &str) -> RichText {

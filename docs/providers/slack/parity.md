@@ -60,10 +60,10 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Bold, italic, strikethrough | supported: live formatting in the composer, sent as mrkdwn | `markup/encode.rs`, `markup/rich_text.rs` | |
 | Inline code and code blocks | supported, with syntax highlighting | `markup/rich_text.rs`, `components/rich_text.rs` | |
 | Quotes | supported | `markup/rich_text.rs` | |
-| Lists | partial: incoming lists render; outgoing lists are sent as literal `•` / `1.` text, not list blocks | `markup/rich_text.rs` | PAR-085 |
+| Lists | supported: incoming lists render; outgoing lists are sent as `rich_text_list` (bullet, ordered, indent, offset) | `markup/rich_text.rs`, `markup/outgoing.rs` | PAR-085 |
 | Links with labels | supported (link editor, paste over a selection) | `markup/encode.rs` | |
-| Underline | partial: shown in the composer, sent as plain text (mrkdwn has no underline) | `site/content/docs` messaging | PAR-085 |
-| Rich text sent as blocks | partial: the composer is rich, but only mrkdwn `text` is sent, never `blocks` | `api/writes.rs` | PAR-085 |
+| Underline | supported: sent as `style.underline` in the `rich_text` block, shown when incoming, kept when editing | `markup/outgoing.rs`, `markup/edit_text.rs` | PAR-085 |
+| Rich text sent as blocks | supported: posts, replies, edits and scheduled messages carry one `rich_text` block, `text` stays the mrkdwn fallback; a message with a date or unknown `<!command>` goes as text only | `markup/outgoing.rs`, `api/writes.rs` | PAR-085 |
 | Emoji shortcodes | supported (`:` completion, Slack and gemoji names) | `markup/emoji.rs` | |
 | Custom emoji | supported (`emoji.list`, `emoji_changed`) | `provider/provider.rs` | |
 | Mention and channel chips | supported | `components/timeline.rs`, `markup/entities.rs` | |

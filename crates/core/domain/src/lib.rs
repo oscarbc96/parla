@@ -82,7 +82,8 @@ pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};
 pub use clock::FixedNow;
 pub use clock::{Now, SystemNow};
 pub use compose::{
-    ComposedSpan, ComposedText, ContentEncoder, PlainEncoder, spans_from_json, spans_to_json,
+    ComposedSpan, ComposedText, ContentEncoder, PlainEncoder, UNDERLINE_MARK, spans_from_json,
+    spans_to_json,
 };
 pub use content::{ContentParser, ExtCodec, ExtKind, NoExtCodec, PlainParser};
 pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};

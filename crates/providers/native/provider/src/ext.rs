@@ -68,6 +68,7 @@ pub struct NativeEncoder;
 
 impl ContentEncoder for NativeEncoder {
     fn encode(&self, t: &ComposedText) -> String {
+        let t = &t.without_underline_marks();
         match richtext::from_composed(t) {
             Some(c) => match serde_json::to_string(&c) {
                 Ok(json) => format!("{STRUCTURED}{json}"),

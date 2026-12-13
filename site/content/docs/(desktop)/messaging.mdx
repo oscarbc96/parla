@@ -288,7 +288,7 @@ it off.
 | ----------------- | ------------- | --------------------- |
 | `cmd-b`           | Bold          | `*text*`              |
 | `cmd-i`           | Italic        | `_text_`              |
-| `cmd-u`           | Underline     | no markup             |
+| `cmd-u`           | Underline     | no visible markup     |
 | `cmd-shift-x`     | Strikethrough | `~text~`              |
 | `cmd-e`           | Code          | `` `text` ``          |
 | `cmd-alt-shift-c` | Code block    | three backticks       |
@@ -329,8 +329,12 @@ Undo right after a conversion brings the markers back, so you can type a literal
 the text as it is, with no conversion, and copying styled text copies its
 markup.
 
-Underline shows in the composer, but the current provider has no underline
-markup, so the text is sent as plain text.
+With Slack, a message goes out as rich text, the way Slack's own apps send it:
+lists are real lists, quotes and code blocks keep their shape, and bold,
+italic, strikethrough and underline stay styles, so people on any Slack client
+see them. The plain-text version of the message is sent with it. Editing a
+message keeps its underline. A message with something rich text cannot carry,
+such as a date token, is sent as plain text only.
 
 A mention is drawn as a highlighted pill and acts as one block: Backspace or
 Delete removes all of it, the caret and the arrow keys skip over it, and a

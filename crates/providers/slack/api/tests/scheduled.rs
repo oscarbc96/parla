@@ -53,7 +53,7 @@ async fn schedule_params_match_documented_form() {
         .mount(&server)
         .await;
     let r = client(&server)
-        .schedule_message("C0000001", "hello later", 1_800_000_000, None)
+        .schedule_message("C0000001", "hello later", None, 1_800_000_000, None)
         .await
         .unwrap();
     assert_eq!(r.id, "Q0000001");
@@ -77,6 +77,7 @@ async fn thread_schedule_sends_thread_ts() {
         .schedule_message(
             "C0000001",
             "hello later",
+            None,
             1_800_000_000,
             Some("1700000000.000100"),
         )
@@ -121,7 +122,7 @@ async fn too_far_keeps_error_code() {
         .mount(&server)
         .await;
     let e = client(&server)
-        .schedule_message("C0000001", "x", 9_999_999_999, None)
+        .schedule_message("C0000001", "x", None, 9_999_999_999, None)
         .await
         .unwrap_err();
     assert!(
@@ -139,7 +140,7 @@ async fn in_past_keeps_error_code() {
         .mount(&server)
         .await;
     let e = client(&server)
-        .schedule_message("C0000001", "x", 1, None)
+        .schedule_message("C0000001", "x", None, 1, None)
         .await
         .unwrap_err();
     assert!(
@@ -217,7 +218,7 @@ async fn schedule_is_not_resent_after_a_timeout() {
     )
     .unwrap();
     assert!(
-        c.schedule_message("C0000001", "hi", 1_800_000_000, None)
+        c.schedule_message("C0000001", "hi", None, 1_800_000_000, None)
             .await
             .is_err()
     );
@@ -241,8 +242,30 @@ async fn schedule_retries_a_rate_limit() {
         .await;
     assert!(
         client(&server)
-            .schedule_message("C0000001", "hi", 1_800_000_000, None)
+            .schedule_message("C0000001", "hi", None, 1_800_000_000, None)
             .await
             .is_ok()
     );
+}
+
+#[tokio::test]
+async fn schedule_sends_blocks_when_given() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.scheduleMessage"))
+        .and(|r: &Request| has(r, "blocks", "[{\"type\":\"rich_text\",\"elements\":[]}]"))
+        .respond_with(json(fixture("schedule_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server)
+        .schedule_message(
+            "C0000001",
+            "x",
+            Some("[{\"type\":\"rich_text\",\"elements\":[]}]"),
+            1_800_000_000,
+            None,
+        )
+        .await
+        .unwrap();
 }

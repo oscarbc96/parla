@@ -901,14 +901,21 @@ impl SlackProvider {
         id: ClientMsgId,
     ) -> Result<Message, ProviderError> {
         let started = std::time::Instant::now();
+        let out = slack_markup::outgoing(text);
+        let blocks = out.blocks.as_deref();
         let posted = match thread {
             Some(t) => {
                 self.sh
                     .client
-                    .post_reply(&c.0, &t.0, text, broadcast, &id.0)
+                    .post_reply(&c.0, &t.0, &out.text, blocks, broadcast, &id.0)
                     .await
             }
-            None => self.sh.client.post_message(&c.0, text, None, &id.0).await,
+            None => {
+                self.sh
+                    .client
+                    .post_message(&c.0, &out.text, blocks, None, &id.0)
+                    .await
+            }
         }
         .inspect(|_| log::debug!("send answered in {} ms", started.elapsed().as_millis()))
         .or_fail(&self.sh)?;
@@ -1238,9 +1245,10 @@ impl ChatProvider for SlackProvider {
     fn edit(&self, id: &MessageId, text: &str) -> BoxFuture<'_, Result<(), ProviderError>> {
         let (id, text) = (id.clone(), text.to_string());
         Box::pin(async move {
+            let out = slack_markup::outgoing(&text);
             self.sh
                 .client
-                .update_message(&id.conversation.0, &id.ts.0, &text)
+                .update_message(&id.conversation.0, &id.ts.0, &out.text, out.blocks.as_deref())
                 .await
                 .or_fail(&self.sh)
         })
@@ -1385,10 +1393,17 @@ impl ChatProvider for SlackProvider {
     ) -> BoxFuture<'_, Result<ScheduledMessage, ProviderError>> {
         let (c, text) = (c.clone(), text.to_string());
         Box::pin(async move {
+            let out = slack_markup::outgoing(&text);
             let r = self
                 .sh
                 .client
-                .schedule_message(&c.0, &text, post_at, thread.as_ref().map(|t| &*t.0))
+                .schedule_message(
+                    &c.0,
+                    &out.text,
+                    out.blocks.as_deref(),
+                    post_at,
+                    thread.as_ref().map(|t| &*t.0),
+                )
                 .await
                 .or_fail(&self.sh)?;
             map_scheduled(r)
@@ -1950,7 +1965,11 @@ impl ChatProvider for SlackProvider {
         text: Option<&str>,
         id: ClientMsgId,
     ) -> BoxFuture<'_, Result<Message, ProviderError>> {
-        let (c, text) = (c.clone(), text.map(str::to_string));
+        // The comment goes as plain mrkdwn: no blocks, so no underline marker.
+        let (c, text) = (
+            c.clone(),
+            text.map(|t| slack_markup::outgoing(t).text),
+        );
         Box::pin(async move { self.share_files(&c, thread, &files, text, id).await })
     }
 

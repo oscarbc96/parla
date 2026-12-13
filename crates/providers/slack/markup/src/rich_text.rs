@@ -116,6 +116,7 @@ fn style_of(e: &Value) -> (Style, bool) {
             bold: flag("bold"),
             italic: flag("italic"),
             strike: flag("strike"),
+            underline: flag("underline"),
         },
         flag("code"),
     )

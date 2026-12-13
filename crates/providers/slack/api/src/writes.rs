@@ -21,6 +21,7 @@ impl WebClient {
         &self,
         channel: &str,
         text: &str,
+        blocks: Option<&str>,
         thread_ts: Option<&str>,
         client_msg_id: &str,
     ) -> Result<PostedMessage, ApiError> {
@@ -29,6 +30,9 @@ impl WebClient {
             ("text", text),
             ("client_msg_id", client_msg_id),
         ];
+        if let Some(b) = blocks {
+            params.push(("blocks", b));
+        }
         if let Some(t) = thread_ts {
             params.push(("thread_ts", t));
         }
@@ -36,15 +40,21 @@ impl WebClient {
             .await
     }
 
+    /// `blocks` is the JSON array of Slack blocks the text is also sent as, if any.
     pub async fn update_message(
         &self,
         channel: &str,
         ts: &str,
         text: &str,
+        blocks: Option<&str>,
     ) -> Result<(), ApiError> {
+        let mut params = vec![("channel", channel), ("ts", ts), ("text", text)];
+        if let Some(b) = blocks {
+            params.push(("blocks", b));
+        }
         self.call_ok(
             method::CHAT_UPDATE,
-            &[("channel", channel), ("ts", ts), ("text", text)],
+            &params,
             Priority::User,
             Retry::Idempotent,
         )

@@ -41,6 +41,7 @@ impl WebClient {
         channel: &str,
         thread_ts: &str,
         text: &str,
+        blocks: Option<&str>,
         broadcast: bool,
         client_msg_id: &str,
     ) -> Result<PostedMessage, ApiError> {
@@ -50,6 +51,9 @@ impl WebClient {
             ("client_msg_id", client_msg_id),
             ("thread_ts", thread_ts),
         ];
+        if let Some(b) = blocks {
+            params.push(("blocks", b));
+        }
         if broadcast {
             params.push(("reply_broadcast", "true"));
         }

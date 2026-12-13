@@ -319,7 +319,7 @@ desactivarlo.
 | ----------------- | ----------------- | ----------------------------- |
 | `cmd-b`           | Negrita           | `*texto*`                     |
 | `cmd-i`           | Cursiva           | `_texto_`                     |
-| `cmd-u`           | Subrayado         | sin marcas                    |
+| `cmd-u`           | Subrayado         | sin marcas visibles           |
 | `cmd-shift-x`     | Tachado           | `~texto~`                     |
 | `cmd-e`           | Código            | `` `texto` ``                 |
 | `cmd-alt-shift-c` | Bloque de código  | tres acentos graves           |
@@ -364,8 +364,13 @@ escribir un `*` o un `_` literal. Nada se convierte dentro del código en línea
 ni de un bloque de código. Al pegar, el texto se queda tal cual, sin conversión,
 y al copiar texto con estilo se copia su marcado.
 
-El subrayado se ve en el compositor, pero el proveedor actual no tiene marcado de
-subrayado, así que el texto se envía como texto sin formato.
+Con Slack, un mensaje sale como texto enriquecido, igual que lo envían las apps
+de Slack: las listas son listas de verdad, las citas y los bloques de código
+conservan su forma, y la negrita, la cursiva, el tachado y el subrayado siguen
+siendo estilos, así que se ven en cualquier cliente de Slack. La versión en texto
+sin formato del mensaje se envía junto a él. Al editar un mensaje se conserva su
+subrayado. Un mensaje con algo que el texto enriquecido no puede llevar, como una
+fecha, se envía solo como texto sin formato.
 
 Una mención se dibuja como una píldora resaltada y actúa como un solo bloque:
 Retroceso o Supr la borran entera, el cursor y las flechas la saltan, y la

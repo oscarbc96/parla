@@ -3003,6 +3003,7 @@ fn text(s: &str, bold: bool, italic: bool, strike: bool) -> Inline {
             bold,
             italic,
             strike,
+            underline: false,
         },
     }
 }
@@ -3030,13 +3031,21 @@ fn timeline_markup() -> Scenario {
         "C1",
         &at(T0, 1),
         "u2",
-        "*bold* _italic_ ~old~ `code`",
+        "*bold* _italic_ ~old~ underlined `code`",
         vec![
             text("bold", true, false, false),
             text(" ", false, false, false),
             text("italic", false, true, false),
             text(" ", false, false, false),
             text("old", false, false, true),
+            text(" ", false, false, false),
+            Inline::Text {
+                text: Arc::from("underlined"),
+                style: Style {
+                    underline: true,
+                    ..Style::default()
+                },
+            },
             text(" ", false, false, false),
             Inline::Code(Arc::from("code")),
         ],

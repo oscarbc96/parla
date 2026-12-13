@@ -15,7 +15,7 @@ pub(super) enum Tok<'a> {
 const SHRUG_TAIL: &str = "_(\u{30c4})_/\u{af}";
 
 fn is_special(b: u8) -> bool {
-    matches!(b, b'`' | b'<' | b':' | b'*' | b'_' | b'~')
+    matches!(b, b'`' | b'<' | b':' | b'*' | b'_' | b'~' | 0x02)
 }
 
 pub(super) fn tokenize(line: &str) -> Vec<Tok<'_>> {
@@ -51,7 +51,7 @@ pub(super) fn tokenize(line: &str) -> Vec<Tok<'_>> {
                 if let Some(j) = line[i + 1..].find('`').filter(|j| *j > 0) {
                     flush!();
                     toks.push(Tok::Atom(Inline::Code(
-                        decode(&line[i + 1..i + 1 + j]).into(),
+                        decode(&line[i + 1..i + 1 + j]).replace('\u{2}', "").into(),
                     )));
                     i += j + 2;
                     start = i;
@@ -99,6 +99,19 @@ pub(super) fn tokenize(line: &str) -> Vec<Tok<'_>> {
                     start = i;
                     continue;
                 }
+            }
+            // The composer's underline marker pairs like a delimiter, with no
+            // word-boundary rule: it opens and closes anywhere.
+            0x02 => {
+                flush!();
+                toks.push(Tok::Mark {
+                    ch: '\u{2}',
+                    open: true,
+                    close: true,
+                });
+                i += 1;
+                start = i;
+                continue;
             }
             b => {
                 let ch = char::from(b);

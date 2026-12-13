@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use components::{
-    LinkAction, Node, RenderCache, RichColors, RichTextCx, Role, Timeline, TimelineSource,
+    LinkAction, Node, RenderCache, RichColors, RichTextCx, Role, Span, Timeline, TimelineSource,
     build_nodes, open_link, render_rich_text, role_highlight,
 };
 use domain::test_support::{cid, member, mid, msg, uid};
@@ -247,6 +247,42 @@ fn group_mentions_show_the_handle_and_highlight_my_groups() {
     let roles: Vec<_> = t.spans.iter().filter_map(|s| s.role.clone()).collect();
     let mention = |me| Role::Mention { me, user: None };
     assert_eq!(roles, [mention(true), mention(false), mention(false)]);
+}
+
+#[test]
+fn underlined_text_draws_one_underline_and_a_link_keeps_its_own() {
+    let s = src();
+    let cx = rcx(&s);
+    let plain = Span {
+        range: 0..1,
+        style: Style {
+            underline: true,
+            ..Default::default()
+        },
+        role: None,
+    };
+    let h = components::rich_text::highlight(&plain, &cx);
+    let u = h.underline.expect("underline");
+    assert_eq!(u.thickness, gpui::px(1.0));
+    assert!(!u.wavy);
+    let link = Span {
+        role: Some(Role::Link("https://a.test".into())),
+        ..plain.clone()
+    };
+    let h = components::rich_text::highlight(&link, &cx);
+    assert_eq!(
+        h.underline,
+        role_highlight(link.role.as_ref(), &cx.colors).underline
+    );
+    let off = Span {
+        style: Style::default(),
+        ..plain
+    };
+    assert!(
+        components::rich_text::highlight(&off, &cx)
+            .underline
+            .is_none()
+    );
 }
 
 #[test]

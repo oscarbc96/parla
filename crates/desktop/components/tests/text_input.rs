@@ -176,6 +176,16 @@ fn ime_marked_text_then_commit(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_underline_marker_never_enters_the_text(cx: &mut TestAppContext) {
+    let (i, vcx) = setup(cx);
+    let m = domain::UNDERLINE_MARK;
+    commit(&i, vcx, &format!("a{m}b"));
+    assert_eq!(text(&i, vcx), "ab");
+    mark(&i, vcx, &format!("{m}c"));
+    assert_eq!(text(&i, vcx), "abc");
+}
+
+#[gpui::test]
 fn dead_key_accent_replaces_the_marked_accent(cx: &mut TestAppContext) {
     let (i, vcx) = setup(cx);
     vcx.simulate_input("c");

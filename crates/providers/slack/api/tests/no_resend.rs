@@ -36,7 +36,7 @@ async fn post_message_is_sent_once() {
     let s = failing("/api/chat.postMessage").await;
     assert!(
         client(&s)
-            .post_message("C1", "hi", None, "id")
+            .post_message("C1", "hi", None, None, "id")
             .await
             .is_err()
     );
@@ -47,7 +47,7 @@ async fn post_reply_is_sent_once() {
     let s = failing("/api/chat.postMessage").await;
     assert!(
         client(&s)
-            .post_reply("C1", "1.2", "hi", false, "id")
+            .post_reply("C1", "1.2", "hi", None, false, "id")
             .await
             .is_err()
     );

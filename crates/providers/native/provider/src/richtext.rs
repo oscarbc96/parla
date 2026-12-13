@@ -90,6 +90,7 @@ fn inline(i: &p::Inline) -> R<d::Inline> {
                 bold: style.bold,
                 italic: style.italic,
                 strike: style.strike,
+                underline: false,
             },
         },
         p::Inline::Link { url, inlines: l } => d::Inline::Link {
@@ -274,6 +275,8 @@ fn plain_inline(t: &str) -> d::Inline {
 /// Structure for text with mentions, emoji or links; `None` for plain text,
 /// which the server turns into a paragraph itself.
 pub fn from_composed(t: &ComposedText) -> Option<p::Content> {
+    // The protocol has no underline: the neutral marker is dropped.
+    let t = &t.without_underline_marks();
     if t.spans.is_empty() {
         return None;
     }
@@ -441,6 +444,38 @@ mod tests {
         let m = mentions(&c);
         assert_eq!(m.len(), 3);
         assert_eq!(m[2], Mention::Broadcast(d::Broadcast::Channel));
+    }
+
+    #[test]
+    fn the_underline_marker_never_reaches_the_wire() {
+        let m = domain::UNDERLINE_MARK;
+        let t = ComposedText::plain(&format!("a {m}b{m} c"));
+        assert_eq!(from_composed(&t), None);
+        assert_eq!(crate::ext::NativeEncoder.encode(&t), "a b c");
+        let text = format!("{m}x{m} @bob");
+        let s = text.find('@').unwrap();
+        let t = ComposedText::new(
+            &text,
+            vec![domain::ComposedSpan {
+                range: s..s + 4,
+                inline: d::Inline::User {
+                    id: UserId("u2".into()),
+                    label: None,
+                },
+            }],
+        );
+        let c = from_composed(&t).unwrap();
+        let p::Block::Paragraph { inlines } = &c.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(
+            inlines[0],
+            p::Inline::Text {
+                text: "x ".into(),
+                style: p::TextStyle::default()
+            }
+        );
+        assert!(!serde_json::to_string(&c).unwrap().contains('\u{2}'));
     }
 
     #[test]

@@ -698,7 +698,8 @@ fn next_id(cx: &RichTextCx, ids: &Cell<usize>) -> (&'static str, usize) {
     ("rich-text", cx.id.wrapping_mul(4096).wrapping_add(n))
 }
 
-fn highlight(span: &Span, cx: &RichTextCx) -> HighlightStyle {
+/// The highlight of one span: its role plus its bold, italic, strike and underline.
+pub fn highlight(span: &Span, cx: &RichTextCx) -> HighlightStyle {
     let mut h = role_highlight(span.role.as_ref(), &cx.colors);
     if span.style.bold {
         h.font_weight = Some(FontWeight::BOLD);
@@ -710,6 +711,14 @@ fn highlight(span: &Span, cx: &RichTextCx) -> HighlightStyle {
         h.strikethrough = Some(StrikethroughStyle {
             thickness: px(1.0),
             color: None,
+        });
+    }
+    if span.style.underline && h.underline.is_none() {
+        // The text colour; a link keeps the one underline it already has.
+        h.underline = Some(UnderlineStyle {
+            thickness: px(1.0),
+            color: None,
+            wavy: false,
         });
     }
     h
