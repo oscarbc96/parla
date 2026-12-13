@@ -269,7 +269,7 @@ impl<'de> Deserialize<'de> for NetworkHost {
 /// A host whose web pages the plugin may open: a lowercase DNS name, or
 /// `*.name` for every subdomain of `name` (not `name` itself).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct WebHost(pub(super) String);
+pub struct WebHost(pub(crate) String);
 
 impl WebHost {
     /// The entry as written in the manifest.
