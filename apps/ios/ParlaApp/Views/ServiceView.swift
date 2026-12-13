@@ -64,6 +64,9 @@ struct ServiceView: View {
             .padding(.top, ParlaTokens.space6)
             .padding(.bottom, ParlaTokens.space6)
         }
+        .parlaNoTopScrollEdge()
+        .parlaBounceOnOverflow()
+        .toolbarBackground(.hidden, for: .navigationBar)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
             GlassBackButton(label: strings("onboarding-back"), action: onBack)
@@ -82,6 +85,8 @@ struct ServiceView: View {
             }
             .padding(.horizontal, ParlaTokens.mobileCardMargin)
             .padding(.vertical, ParlaTokens.space5)
+            .frame(maxWidth: .infinity)
+            .background(ParlaTokens.bgApp.ignoresSafeArea(edges: .bottom))
         }
     }
 }

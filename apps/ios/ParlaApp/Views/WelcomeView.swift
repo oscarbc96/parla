@@ -75,6 +75,9 @@ struct WelcomeView: View {
                 .frame(minHeight: proxy.size.height, alignment: .top)
             }
         }
+        .parlaNoTopScrollEdge()
+        .parlaBounceOnOverflow()
+        .toolbarBackground(.hidden, for: .navigationBar)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
     }
 }

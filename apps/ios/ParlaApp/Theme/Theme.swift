@@ -44,4 +44,25 @@ extension View {
                 .overlay(shape.strokeBorder(ParlaTokens.borderDefault, lineWidth: 1))
         }
     }
+
+    /// Drops the soft blur iOS 26 draws at the top of a scroll view, which
+    /// shows as a thin line under the status bar on our flat screens.
+    @ViewBuilder
+    func parlaNoTopScrollEdge() -> some View {
+        if #available(iOS 26, *) {
+            self.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+
+    /// Scrolls (and bounces) only when the content overflows.
+    @ViewBuilder
+    func parlaBounceOnOverflow() -> some View {
+        if #available(iOS 16.4, *) {
+            self.scrollBounceBehavior(.basedOnSize)
+        } else {
+            self
+        }
+    }
 }

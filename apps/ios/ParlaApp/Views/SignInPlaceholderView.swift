@@ -15,6 +15,7 @@ struct SignInPlaceholderView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, ParlaTokens.mobileWelcomeSidePadding)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
             GlassBackButton(label: strings("onboarding-back"), action: onBack)

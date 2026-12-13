@@ -3,6 +3,16 @@ import SwiftUI
 
 @main
 struct ParlaApp: App {
+    init() {
+        // No separator line or shadow under the status bar on pushed screens.
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        appearance.shadowColor = nil
+        UINavigationBar.appearance().standardAppearance = appearance
+        UINavigationBar.appearance().scrollEdgeAppearance = appearance
+        UINavigationBar.appearance().compactAppearance = appearance
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -25,7 +35,7 @@ struct RootView: View {
     @State private var core: ParlaCore?
     @State private var sections: SignInSections?
     @State private var failure: String?
-    @State private var path: [Route] = []
+    @State private var path: [Route] = StartRoute.parse(ProcessInfo.processInfo.arguments) == .service ? [.service] : []
 
     var body: some View {
         ZStack {
@@ -50,6 +60,7 @@ struct RootView: View {
         return NavigationStack(path: $path) {
             WelcomeView(strings: strings, features: core.welcomeFeatures(platform: .ios)) { path.append(.service) }
                 .toolbar(.hidden, for: .navigationBar)
+                .toolbarBackground(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .service:
@@ -60,6 +71,7 @@ struct RootView: View {
                             onContinue: { path.append(.signIn($0.id)) }
                         )
                         .toolbar(.hidden, for: .navigationBar)
+                .toolbarBackground(.hidden, for: .navigationBar)
                     case .signIn(let id):
                         if let card = (sections.available + sections.planned).first(where: { $0.id == id }).map(ServiceCard.init) {
                             SignInPlaceholderView(
@@ -67,6 +79,7 @@ struct RootView: View {
                                 onBack: { path.removeLast() }
                             )
                             .toolbar(.hidden, for: .navigationBar)
+                .toolbarBackground(.hidden, for: .navigationBar)
                         }
                     }
                 }
