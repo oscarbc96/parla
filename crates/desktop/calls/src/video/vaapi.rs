@@ -1,11 +1,12 @@
-//! H.264 encode on the graphics card through VA-API (Linux), over the `vaapi` crate.
+//! H.264 encode and decode on the graphics card through VA-API (Linux), over the `vaapi` crate.
 //!
 //! Matches the OpenH264 adapter: a frame of a new size makes a new encoder (which starts on an
 //! IDR), `keyframe` forces an IDR, the bitrate can change at any time and the capture timestamp
-//! is passed through. Used on one video thread.
+//! is passed through. The decoder returns the newest frame each call (see [`VaapiDecoder`]). Used
+//! on one video thread.
 
 use super::VideoError;
-use super::codec::{EncodedVideo, EncoderSettings, VideoEncoder};
+use super::codec::{EncodedVideo, EncoderSettings, VideoDecoder, VideoEncoder};
 use super::frame::I420Frame;
 
 fn codec_error(e: impl std::fmt::Display) -> VideoError {
@@ -112,6 +113,71 @@ impl<E: Engine> VideoEncoder for VaapiEncoder<E> {
         let kbps = kbps.max(1);
         self.config.bitrate_kbps = kbps;
         self.engine.set_bitrate_kbps(kbps).map_err(codec_error)
+    }
+}
+
+// ---------------------------------------------------------------- decoder
+
+/// What the adapter needs from a GPU decoder (the real one is [`vaapi::Decoder`]; tests use a fake).
+pub(crate) trait DecEngine: Send {
+    fn decode(&mut self, annexb: &[u8]) -> Result<Option<vaapi::DecodedI420>, vaapi::Error>;
+    fn next_frame(&mut self) -> Option<vaapi::DecodedI420>;
+}
+
+impl DecEngine for vaapi::Decoder {
+    fn decode(&mut self, annexb: &[u8]) -> Result<Option<vaapi::DecodedI420>, vaapi::Error> {
+        vaapi::Decoder::decode(self, annexb)
+    }
+
+    fn next_frame(&mut self) -> Option<vaapi::DecodedI420> {
+        vaapi::Decoder::next_frame(self)
+    }
+}
+
+fn decode_error(e: vaapi::Error) -> VideoError {
+    match e {
+        vaapi::Error::Unsupported(m) => VideoError::Unsupported(m),
+        e => VideoError::Codec(e.to_string()),
+    }
+}
+
+/// Packs the decoded planes (no row padding) into one I420 frame; the timestamp is the caller's.
+fn packed(pic: vaapi::DecodedI420) -> Result<I420Frame, VideoError> {
+    let mut data = pic.y;
+    data.extend_from_slice(&pic.u);
+    data.extend_from_slice(&pic.v);
+    I420Frame::new(pic.width, pic.height, 0, data)
+}
+
+/// The VA-API decoder as a call video decoder.
+///
+/// One call returns one frame, so when the stream reorders and the decoder has several ready, the
+/// older ones are dropped and the newest is shown: live video prefers the current picture, and
+/// nothing queues up.
+pub(crate) struct VaapiDecoder<D: DecEngine = vaapi::Decoder> {
+    engine: D,
+}
+
+impl VaapiDecoder {
+    /// Opens the GPU decoder; an error means VA-API cannot be used.
+    pub(crate) fn new() -> Result<Self, VideoError> {
+        Ok(Self::with(vaapi::Decoder::new().map_err(decode_error)?))
+    }
+}
+
+impl<D: DecEngine> VaapiDecoder<D> {
+    pub(crate) fn with(engine: D) -> Self {
+        Self { engine }
+    }
+}
+
+impl<D: DecEngine> VideoDecoder for VaapiDecoder<D> {
+    fn decode(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
+        let mut newest = self.engine.decode(annexb).map_err(decode_error)?;
+        while let Some(next) = self.engine.next_frame() {
+            newest = Some(next);
+        }
+        newest.map(packed).transpose()
     }
 }
 
@@ -248,5 +314,92 @@ mod tests {
             Box::new(|_| Err(vaapi::Error::Unavailable("none".into()))),
         );
         assert!(matches!(r, Err(VideoError::Codec(_))));
+    }
+
+    // ------------------------------------------------------------ decoder
+
+    /// One scripted `decode` answer: the frame it returns and the extras `next_frame` then yields.
+    type Step = Result<(Option<vaapi::DecodedI420>, Vec<vaapi::DecodedI420>), vaapi::Error>;
+
+    struct FakeDec {
+        script: Vec<Step>,
+        queued: Vec<vaapi::DecodedI420>,
+    }
+
+    impl DecEngine for FakeDec {
+        fn decode(&mut self, _: &[u8]) -> Result<Option<vaapi::DecodedI420>, vaapi::Error> {
+            let (first, rest) = self.script.remove(0)?;
+            self.queued = rest;
+            Ok(first)
+        }
+        fn next_frame(&mut self) -> Option<vaapi::DecodedI420> {
+            (!self.queued.is_empty()).then(|| self.queued.remove(0))
+        }
+    }
+
+    fn pic(w: u32, h: u32, luma: u8) -> vaapi::DecodedI420 {
+        let (cw, ch) = ((w / 2) as usize, (h / 2) as usize);
+        vaapi::DecodedI420 {
+            width: w,
+            height: h,
+            y: vec![luma; (w * h) as usize],
+            u: vec![1; cw * ch],
+            v: vec![2; cw * ch],
+        }
+    }
+
+    #[test]
+    fn a_decoded_picture_becomes_a_packed_i420_frame() {
+        let mut d = VaapiDecoder::with(FakeDec {
+            script: vec![Ok((Some(pic(4, 2, 9)), vec![]))],
+            queued: vec![],
+        });
+        let f = d.decode(&[0, 0, 0, 1]).unwrap().unwrap();
+        assert_eq!((f.width, f.height), (4, 2));
+        assert_eq!(f.data, [9, 9, 9, 9, 9, 9, 9, 9, 1, 1, 2, 2]);
+    }
+
+    #[test]
+    fn nothing_decoded_is_none() {
+        let mut d = VaapiDecoder::with(FakeDec {
+            script: vec![Ok((None, vec![]))],
+            queued: vec![],
+        });
+        assert!(d.decode(&[1]).unwrap().is_none());
+    }
+
+    #[test]
+    fn queued_frames_are_drained_and_the_newest_is_returned() {
+        let mut d = VaapiDecoder::with(FakeDec {
+            script: vec![Ok((Some(pic(2, 2, 1)), vec![pic(2, 2, 2), pic(2, 2, 3)]))],
+            queued: vec![],
+        });
+        let f = d.decode(&[1]).unwrap().unwrap();
+        assert_eq!(f.data[0], 3);
+        assert!(d.engine.next_frame().is_none(), "nothing stays queued");
+    }
+
+    #[test]
+    fn a_decode_error_is_a_codec_error_and_unsupported_stays_unsupported() {
+        let mut d = VaapiDecoder::with(FakeDec {
+            script: vec![
+                Err(vaapi::Error::Output("bad".into())),
+                Err(vaapi::Error::Unsupported("interlaced".into())),
+            ],
+            queued: vec![],
+        });
+        assert!(matches!(d.decode(&[1]), Err(VideoError::Codec(_))));
+        assert!(matches!(d.decode(&[1]), Err(VideoError::Unsupported(_))));
+    }
+
+    #[test]
+    fn a_malformed_picture_is_an_error() {
+        let mut bad = pic(4, 2, 0);
+        bad.u.pop();
+        let mut d = VaapiDecoder::with(FakeDec {
+            script: vec![Ok((Some(bad), vec![]))],
+            queued: vec![],
+        });
+        assert!(d.decode(&[1]).is_err());
     }
 }

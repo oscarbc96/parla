@@ -1,8 +1,8 @@
-//! Linux codecs made of two backends: an encoder that prefers the GPU (VA-API) and falls back to
-//! a second one (OpenH264), and a decoder from the second one.
+//! Linux codecs made of two backends: an encoder and a decoder that prefer the GPU (VA-API) and
+//! fall back to a second backend (OpenH264) when it is there.
 //!
 //! The choice is plain logic over constructors, so it is tested without a GPU. Everything runs on
-//! the video thread that owns the encoder; nothing here polls or keeps a timer.
+//! the video thread that owns the encoder or decoder; nothing here polls or keeps a timer.
 
 use std::sync::Arc;
 
@@ -14,14 +14,36 @@ use super::frame::I420Frame;
 pub(crate) type EncoderMaker =
     Arc<dyn Fn(EncoderSettings) -> Result<Box<dyn VideoEncoder>, VideoError> + Send + Sync>;
 
-/// The preferred encoder (when the machine has one), the encoder to fall back to and the decoder.
+/// Builds the preferred decoder for one stream.
+pub(crate) type DecoderMaker =
+    Arc<dyn Fn() -> Result<Box<dyn VideoDecoder>, VideoError> + Send + Sync>;
+
+/// The preferred encoder and decoder (when the machine has them) and the backend to fall back to.
 pub(crate) struct CompositeCodecs {
-    /// What the preferred encoder is called in the log, for example "VA-API (Intel iHD driver)".
+    /// What the preferred codecs are called in the log, for example "VA-API (Intel iHD driver)".
     pub primary_label: String,
     pub primary: Option<EncoderMaker>,
-    pub fallback: Arc<dyn VideoCodecs>,
-    /// TODO(PAR-058 task 4): decode on the GPU too; until then the fallback decodes.
-    pub decoder: Arc<dyn VideoCodecs>,
+    pub decoder_primary: Option<DecoderMaker>,
+    /// The encoder fallback; `None` when OpenH264 is not available.
+    pub fallback: Option<Arc<dyn VideoCodecs>>,
+    /// The decoder fallback; `None` when OpenH264 is not available.
+    pub decoder: Option<Arc<dyn VideoCodecs>>,
+}
+
+/// Which of the preferred codecs a machine uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Plan {
+    pub gpu_encode: bool,
+    pub gpu_decode: bool,
+}
+
+/// What the probe and the OpenH264 library allow. Video needs an encoder and a decoder, each from
+/// the GPU or from OpenH264; `None` when either is missing.
+pub(crate) fn plan(gpu_encode: bool, gpu_decode: bool, openh264: bool) -> Option<Plan> {
+    ((gpu_encode || openh264) && (gpu_decode || openh264)).then_some(Plan {
+        gpu_encode,
+        gpu_decode,
+    })
 }
 
 /// The preferred encoder for what the probe found: `None` when the machine cannot encode on the
@@ -43,29 +65,55 @@ impl VideoCodecs for CompositeCodecs {
                     tracing::info!("video encoder: {}", self.primary_label);
                     return Ok(Box::new(FallbackEncoder {
                         active: encoder,
-                        fallback: Some(self.fallback.clone()),
+                        fallback: self.fallback.clone(),
                         settings,
                         label: self.primary_label.clone(),
                     }));
                 }
-                Err(e) => {
+                Err(e) if self.fallback.is_some() => {
                     tracing::warn!("{} did not start ({e}), using OpenH264", self.primary_label);
                 }
+                Err(e) => return Err(e),
             }
         }
+        let fallback = self
+            .fallback
+            .as_ref()
+            .ok_or_else(|| VideoError::Unsupported("no H.264 encoder".into()))?;
         tracing::info!("video encoder: OpenH264");
-        self.fallback.encoder(settings)
+        fallback.encoder(settings)
     }
 
     fn decoder(&self) -> Result<Box<dyn VideoDecoder>, VideoError> {
-        self.decoder.decoder()
+        if let Some(primary) = &self.decoder_primary {
+            match primary() {
+                Ok(decoder) => {
+                    tracing::info!("video decoder: {}", self.primary_label);
+                    return Ok(Box::new(FallbackDecoder {
+                        active: decoder,
+                        fallback: self.decoder.clone(),
+                        label: self.primary_label.clone(),
+                    }));
+                }
+                Err(e) if self.decoder.is_some() => {
+                    tracing::warn!("{} did not start ({e}), using OpenH264", self.primary_label);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let fallback = self
+            .decoder
+            .as_ref()
+            .ok_or_else(|| VideoError::Unsupported("no H.264 decoder".into()))?;
+        tracing::info!("video decoder: OpenH264");
+        fallback.decoder()
     }
 }
 
 /// Encodes with the preferred encoder until one call fails, then switches for good.
 struct FallbackEncoder {
     active: Box<dyn VideoEncoder>,
-    /// `None` once switched.
+    /// `None` once switched, or when there is nothing to switch to.
     fallback: Option<Arc<dyn VideoCodecs>>,
     /// The settings with the latest bitrate.
     settings: EncoderSettings,
@@ -95,6 +143,30 @@ impl VideoEncoder for FallbackEncoder {
     fn set_bitrate_kbps(&mut self, kbps: u32) -> Result<(), VideoError> {
         self.settings.bitrate_kbps = kbps;
         self.active.set_bitrate_kbps(kbps)
+    }
+}
+
+/// Decodes with the preferred decoder until one call fails, then switches for good. The frame
+/// that failed goes to the new decoder, which waits for the next IDR on its own.
+struct FallbackDecoder {
+    active: Box<dyn VideoDecoder>,
+    /// `None` once switched, or when there is nothing to switch to.
+    fallback: Option<Arc<dyn VideoCodecs>>,
+    label: String,
+}
+
+impl VideoDecoder for FallbackDecoder {
+    fn decode(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
+        let error = match self.active.decode(annexb) {
+            Ok(frame) => return Ok(frame),
+            Err(e) => e,
+        };
+        let Some(codecs) = self.fallback.take() else {
+            return Err(error);
+        };
+        tracing::warn!("{} failed ({error}), switching to OpenH264", self.label);
+        self.active = codecs.decoder()?;
+        self.active.decode(annexb)
     }
 }
 
@@ -199,8 +271,9 @@ mod tests {
         CompositeCodecs {
             primary_label: "VA-API (test driver)".into(),
             primary,
-            fallback: fallback.clone(),
-            decoder: fallback,
+            fallback: Some(fallback.clone()),
+            decoder_primary: None,
+            decoder: Some(fallback),
         }
         .tap(|_| log.push("built"))
     }
@@ -342,16 +415,153 @@ mod tests {
         assert_eq!(label, "VA-API (unknown driver)");
     }
 
+    /// A decoder that tags its output frame's timestamp with `tag` and fails when told to.
+    struct TaggedDecoder {
+        name: &'static str,
+        tag: u64,
+        log: Arc<Log>,
+        fail: bool,
+    }
+    impl VideoDecoder for TaggedDecoder {
+        fn decode(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
+            self.log
+                .push(format!("{} decode {}", self.name, annexb.len()));
+            if self.fail {
+                return Err(VideoError::Codec("boom".into()));
+            }
+            Ok(Some(I420Frame::new(2, 2, self.tag, vec![0; 6])?))
+        }
+    }
+
+    struct DecBackend {
+        log: Arc<Log>,
+    }
+    impl VideoCodecs for DecBackend {
+        fn encoder(&self, _: EncoderSettings) -> Result<Box<dyn VideoEncoder>, VideoError> {
+            Err(VideoError::Unsupported("no".into()))
+        }
+        fn decoder(&self) -> Result<Box<dyn VideoDecoder>, VideoError> {
+            self.log.push("cpu decoder");
+            Ok(Box::new(TaggedDecoder {
+                name: "cpu",
+                tag: 2,
+                log: self.log.clone(),
+                fail: false,
+            }))
+        }
+    }
+
+    fn dec_maker(log: &Arc<Log>, fail_decode: bool, fail_open: bool) -> DecoderMaker {
+        let log = log.clone();
+        Arc::new(move || {
+            log.push("gpu decoder");
+            if fail_open {
+                return Err(VideoError::Codec("no".into()));
+            }
+            Ok(Box::new(TaggedDecoder {
+                name: "gpu",
+                tag: 1,
+                log: log.clone(),
+                fail: fail_decode,
+            }))
+        })
+    }
+
+    fn dec_composite(
+        log: &Arc<Log>,
+        primary: Option<DecoderMaker>,
+        with_fallback: bool,
+    ) -> CompositeCodecs {
+        CompositeCodecs {
+            primary_label: "VA-API (test driver)".into(),
+            primary: None,
+            fallback: None,
+            decoder_primary: primary,
+            decoder: with_fallback
+                .then(|| Arc::new(DecBackend { log: log.clone() }) as Arc<dyn VideoCodecs>),
+        }
+    }
+
     #[test]
-    fn the_decoder_comes_from_the_decoder_backend() {
+    fn the_gpu_decoder_is_used_when_it_opens() {
         let log = Arc::new(Log::default());
-        let codecs = composite(
-            &log,
-            Some(maker(backend("gpu", &log, false))),
-            backend("cpu", &log, false),
-        );
+        let codecs = dec_composite(&log, Some(dec_maker(&log, false, false)), true);
+        let mut d = codecs.decoder().unwrap();
+        assert_eq!(d.decode(&[1, 2]).unwrap().unwrap().timestamp_us, 1);
+        assert_eq!(log.take(), ["gpu decoder", "gpu decode 2"]);
+    }
+
+    #[test]
+    fn without_a_gpu_decoder_the_fallback_decodes() {
+        let log = Arc::new(Log::default());
+        let codecs = dec_composite(&log, None, true);
+        let mut d = codecs.decoder().unwrap();
+        assert_eq!(d.decode(&[1]).unwrap().unwrap().timestamp_us, 2);
+        assert_eq!(log.take(), ["cpu decoder", "cpu decode 1"]);
+    }
+
+    #[test]
+    fn a_gpu_decoder_that_does_not_open_falls_back_at_once() {
+        let log = Arc::new(Log::default());
+        let codecs = dec_composite(&log, Some(dec_maker(&log, false, true)), true);
+        let mut d = codecs.decoder().unwrap();
+        assert_eq!(d.decode(&[1]).unwrap().unwrap().timestamp_us, 2);
+        assert_eq!(log.take(), ["gpu decoder", "cpu decoder", "cpu decode 1"]);
+    }
+
+    #[test]
+    fn a_failed_decode_hands_the_same_frame_to_the_fallback_for_good() {
+        let log = Arc::new(Log::default());
+        let codecs = dec_composite(&log, Some(dec_maker(&log, true, false)), true);
+        let mut d = codecs.decoder().unwrap();
         log.take();
-        codecs.decoder().unwrap();
-        assert_eq!(log.take(), ["cpu decoder"]);
+        assert_eq!(d.decode(&[9, 9, 9]).unwrap().unwrap().timestamp_us, 2);
+        assert_eq!(log.take(), ["gpu decode 3", "cpu decoder", "cpu decode 3"]);
+        assert_eq!(d.decode(&[7]).unwrap().unwrap().timestamp_us, 2);
+        assert_eq!(log.take(), ["cpu decode 1"]);
+    }
+
+    #[test]
+    fn a_failed_decode_without_a_fallback_is_the_error() {
+        let log = Arc::new(Log::default());
+        let codecs = dec_composite(&log, Some(dec_maker(&log, true, false)), false);
+        let mut d = codecs.decoder().unwrap();
+        assert!(d.decode(&[1]).is_err());
+        // Still the GPU decoder: it is tried again, no switch happened.
+        assert!(d.decode(&[1]).is_err());
+        assert_eq!(log.take(), ["gpu decoder", "gpu decode 1", "gpu decode 1"]);
+    }
+
+    #[test]
+    fn no_decoder_at_all_is_an_error() {
+        let log = Arc::new(Log::default());
+        assert!(dec_composite(&log, None, false).decoder().is_err());
+        assert!(
+            dec_composite(&log, Some(dec_maker(&log, false, true)), false)
+                .decoder()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_plan_needs_an_encoder_and_a_decoder_from_the_gpu_or_openh264() {
+        // (gpu encode, gpu decode, openh264) -> Some((gpu encoder, gpu decoder)) or None.
+        let cases = [
+            (false, false, false, None),
+            (true, false, false, None),
+            (false, true, false, None),
+            (true, true, false, Some((true, true))),
+            (false, false, true, Some((false, false))),
+            (true, false, true, Some((true, false))),
+            (false, true, true, Some((false, true))),
+            (true, true, true, Some((true, true))),
+        ];
+        for (encode, decode, openh264, want) in cases {
+            let got = plan(encode, decode, openh264).map(|p| (p.gpu_encode, p.gpu_decode));
+            assert_eq!(
+                got, want,
+                "encode={encode} decode={decode} openh264={openh264}"
+            );
+        }
     }
 }

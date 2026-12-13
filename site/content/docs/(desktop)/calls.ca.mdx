@@ -37,7 +37,7 @@ trucada des de qualsevol espai.
 
 La càmera s'envia només des de macOS. La pantalla es comparteix des de macOS,
 Windows i Linux, i tots reben vídeo; a Linux ambdós necessiten l'OpenH264 de
-Cisco (vegeu Vídeo a Linux). Allò que una plataforma no pot enviar, no s'envia:
+Cisco o una targeta gràfica que gestioni H.264 (vegeu Vídeo a Linux). Allò que una plataforma no pot enviar, no s'envia:
 Parla s'uneix igualment a la trucada.
 
 Una trucada amb vídeo mostra les càmeres en una graella sota la barra de
@@ -161,15 +161,18 @@ compartir del propi sistema, on tries una pantalla o una finestra; Parla no hi t
 cap selector propi, i compartir una regió només està disponible a macOS i
 Windows. Enviar la teva càmera encara no està disponible a Linux. Mentre la
 biblioteca no arriba, i si desactives **Fer servir OpenH264 per al vídeo** a
-Ajustos > Trucades, les trucades són només d'àudio en aquest equip. Desactivar-lo
-val per a la propera trucada a la qual t'uneixis, així que una trucada en curs no
-es talla; la biblioteca s'esborra la propera vegada que arrenqui Parla.
+Ajustos > Trucades, Parla no descarrega ni fa servir OpenH264, i el vídeo només
+funciona si la targeta gràfica gestiona H.264 mitjançant VA-API (més avall); si
+no, les trucades són només d'àudio en aquest equip. Desactivar-lo val per a la
+propera trucada a la qual t'uneixis, així que una trucada en curs no es talla; la
+biblioteca s'esborra la propera vegada que arrenqui Parla.
 
 Quan el controlador de la targeta gràfica admet H.264 mitjançant VA-API, Parla
-codifica a la targeta gràfica el vídeo que envies, cosa que fa servir menys
-processador; si no, i si la targeta gràfica falla durant una trucada, codifica
-amb OpenH264. Rebre vídeo continua fent servir OpenH264, així que l'ajust
-anterior s'aplica en tots dos casos.
+codifica a la targeta gràfica el vídeo que envies i descodifica el que reps, cosa
+que fa servir menys processador. Codificar i descodificar es comproven per
+separat, així que un controlador que només fa una de les dues ajuda amb aquesta.
+Si la targeta gràfica no pot amb una d'elles, o falla durant una trucada, Parla
+fa servir OpenH264 per a aquesta tasca quan hi és.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
