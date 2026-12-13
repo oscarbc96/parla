@@ -81,9 +81,9 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
   catalog `crates/mobile/ffi/i18n/{en,es,ca}.ftl` (`mobile-` ids, mobile-only
   strings). Capability labels and `initials` come from the `sign_in` crate and
   the core `i18n` catalog (`signin-capability-*`), shared with the desktop.
-- Sizes of these screens are the `mobile` group of `docs/design/parla.tokens.json`
-  (`apps/ios/ParlaApp/Theme/MobileMetrics.swift` mirrors it, and the `opacity`
-  group, until the tokens generator emits them). The rest comes from `ParlaTokens.swift`.
+- Sizes of these screens are the `mobile` group, and dimming is the `opacity`
+  group, of `docs/design/parla.tokens.json`. `mise run mobile:tokens` generates
+  them with the rest into `ParlaTokens.swift` (and the Kotlin `ParlaTokens.kt`).
 - `ParlaTests` holds the Swift unit tests (selection state).
 
 ## Tasks
