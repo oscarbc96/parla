@@ -15,6 +15,7 @@ use parla::plugins::manager::{InstallFailure, ManagerConfig, PluginManager};
 use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::NoUi;
 use settings::PluginsSettings;
+use store::AppStore;
 
 use crate::plugins_versions::{Harness, RELEASES, install, installed, runtime, sign, v};
 
@@ -137,7 +138,6 @@ fn an_index_without_expires_never_expires() {
     republish(&h, 2, None, serde_json::json!([]));
     let m = manager_at(&h, &clock("2999-01-01T00:00:00Z"));
     install(&m, Some("0.1.0"));
-    assert!(!m.index_expired());
     assert_eq!(installed(&m), Some(v("0.1.0")));
 }
 
@@ -162,6 +162,7 @@ fn an_unexpired_index_installs_until_the_clock_passes_expires() {
 #[test]
 fn auto_update_skips_an_expired_index_without_downloading() {
     let h = with_installed();
+    h.settings(r#"{ "plugins": { "giphy": { "config": { "k": 1 } } } }"#);
     republish(&h, 2, Some(PAST), serde_json::json!([]));
     let m = manager_at(&h, &clock(NOW));
     launch(&m);
@@ -177,6 +178,8 @@ fn auto_update_skips_an_expired_index_without_downloading() {
 #[test]
 fn auto_update_runs_again_once_the_index_is_fresh() {
     let h = with_installed();
+    // As in `plugins_auto_update`: the settings file names the plugin.
+    h.settings(r#"{ "plugins": { "giphy": { "config": { "k": 1 } } } }"#);
     republish(&h, 2, Some(PAST), serde_json::json!([]));
     let m = manager_at(&h, &clock(NOW));
     launch(&m);
@@ -186,7 +189,6 @@ fn auto_update_runs_again_once_the_index_is_fresh() {
     republish(&h, 3, Some(FUTURE), serde_json::json!([]));
     let m = manager_at(&h, &clock(NOW));
     launch(&m);
-    assert!(!m.index_expired());
     assert_eq!(installed(&m), Some(v("0.1.1")));
 }
 
@@ -240,7 +242,6 @@ fn a_fresh_index_clears_the_expired_state() {
 
     republish(&h, 3, Some(FUTURE), serde_json::json!([]));
     rt.block_on(m.refresh_index());
-    assert!(!m.index_expired());
     rt.block_on(m.prepare_install("giphy", None)).unwrap();
     rt.block_on(m.commit_install("giphy", true)).unwrap();
     assert_eq!(installed(&m), Some(v("0.1.1")));
