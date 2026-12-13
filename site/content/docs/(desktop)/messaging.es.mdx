@@ -397,6 +397,10 @@ hace, además de `/shrug`. Estos funcionan en la conversación abierta:
 - `/msg @persona [texto]` o `/msg #canal [texto]` abre el mensaje directo o el
   canal y, si añades texto, lo envía allí. Las menciones y los enlaces del texto
   se conservan.
+- `/me <texto>` envía una línea de acción, como "/me saluda", cuando el
+  servicio lo admite. Funciona en una conversación, no en la caja de respuesta
+  de un hilo, donde el compositor lo indica. El mensaje aparece cuando el
+  servicio lo entrega.
 
 `/invite`, `/topic` y `/leave` solo funcionan en un canal; en un mensaje directo
 el compositor lo indica. Si un comando falla, un aviso dice por qué. Un comando

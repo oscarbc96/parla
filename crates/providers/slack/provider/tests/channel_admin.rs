@@ -563,3 +563,22 @@ fn a_cached_row_from_before_the_shared_flag_decodes_to_unknown() {
     let e = ext.get::<slack::SlackConversationExt>().expect("decoded");
     assert_eq!(e.shared, None);
 }
+
+#[tokio::test]
+async fn send_me_runs_the_me_command_in_the_workspace() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .and(Field("command", "/yo"))
+        .and(Field("disp", "/me"))
+        .and(Field("channel", "C0000002"))
+        .and(Field("team_id", "T0000001"))
+        .and(Field("_x_reason", "executeCommand"))
+        .respond_with(json(r#"{"ok":true,"keep_input":false}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().me_messages);
+    p.send_me(&cid("C0000002"), "lorem").await.unwrap();
+}

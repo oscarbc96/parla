@@ -58,6 +58,12 @@ method!(CLIENT_COUNTS, "client.counts", T3);
 method!(CLIENT_SHOULD_RELOAD, "client.shouldReload", T3);
 
 method!(CHAT_POST_MESSAGE, "chat.postMessage", PostMessage);
+method!(
+    /// Slash commands as the web client runs them (`/me`; 2026-12-13 capture).
+    CHAT_COMMAND,
+    "chat.command",
+    PostMessage
+);
 method!(CHAT_UPDATE, "chat.update", T3);
 method!(CHAT_DELETE, "chat.delete", T3);
 method!(CONVERSATIONS_MARK, "conversations.mark", T2);

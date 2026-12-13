@@ -36,6 +36,43 @@ impl WebClient {
             .await
     }
 
+    /// `/me <text>` as the web client runs it: `chat.command` with the internal
+    /// command name `/yo`, what was typed in `disp`, and the text as a
+    /// `rich_text` block (one text element; no `text` field). No message comes
+    /// back: it arrives on the socket as `subtype=me_message`. Never retried
+    /// blindly, a repeat would post twice.
+    pub async fn me_command(
+        &self,
+        channel: &str,
+        team_id: &str,
+        text: &str,
+        client_token: &str,
+    ) -> Result<(), ApiError> {
+        let blocks = serde_json::json!([{
+            "type": "rich_text",
+            "elements": [{
+                "type": "rich_text_section",
+                "elements": [{ "type": "text", "text": text }],
+            }],
+        }])
+        .to_string();
+        self.call_ok(
+            method::CHAT_COMMAND,
+            &[
+                ("command", "/yo"),
+                ("disp", "/me"),
+                ("blocks", &blocks),
+                ("channel", channel),
+                ("client_token", client_token),
+                ("team_id", team_id),
+                ("_x_reason", "executeCommand"),
+            ],
+            Priority::User,
+            Retry::Write,
+        )
+        .await
+    }
+
     pub async fn update_message(
         &self,
         channel: &str,

@@ -814,6 +814,7 @@ fn slash_caps() -> domain::Capabilities {
     domain::Capabilities {
         open_direct: true,
         channel_admin: true,
+        me_messages: true,
         ..Default::default()
     }
 }
@@ -867,6 +868,34 @@ async fn slash_leave_asks_the_provider_to_leave(cx: &mut TestAppContext) {
             .iter()
             .any(|e| matches!(e, SessionEvent::AdminFinished { result: Ok(()), .. }))
     );
+}
+
+#[gpui::test]
+async fn slash_me_sends_the_composer_text_as_a_me_message(cx: &mut TestAppContext) {
+    let _dir = init_app(cx);
+    let f = setup_with(cx, slash_caps());
+    f.provider
+        .push_event(ProviderEvent::Connected { reconnect: false });
+    f.session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    let r = f.session.update(cx, |s, cx| {
+        ComposerSource::run_slash(
+            s,
+            domain::SlashCommand::Me("waves".into()),
+            &cid("C1"),
+            Some("waves *hi*".into()),
+            cx,
+        )
+    });
+    assert_eq!(r, Ok(()));
+    cx.run_until_parked();
+    let calls = f.provider.calls();
+    assert!(calls.contains(&domain::test_support::Call::SendMe {
+        conversation: cid("C1"),
+        text: "waves *hi*".into(),
+    }));
+    // No optimistic row and nothing sent through the outbox.
+    assert!(sent(&f).is_empty());
 }
 
 #[gpui::test]

@@ -361,6 +361,9 @@ Type `/` at the start of an empty composer to list commands. Parla supports
 - `/msg @person [text]` or `/msg #channel [text]` opens the direct message or
   the channel and, when you add text, sends it there. Mentions and links in the
   text are kept.
+- `/me <text>` sends an action line, like "/me waves", when the service
+  supports it. It works in a conversation, not in a thread's reply box, where
+  the composer says so. The message appears when the service delivers it.
 
 `/invite`, `/topic` and `/leave` work only in a channel; in a direct message the
 composer says so. If a command fails, a notice says why. A command Parla cannot run shows "/name is not supported in Parla"

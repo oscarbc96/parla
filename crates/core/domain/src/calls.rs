@@ -74,6 +74,12 @@ pub enum ProviderCall {
         conversation: ConversationId,
         starred: bool,
     },
+    /// A me-message ("/me waves") in the conversation, when the provider has
+    /// `Capabilities::me_messages`. No answer row: it arrives as a live event.
+    SendMe {
+        conversation: ConversationId,
+        text: Arc<str>,
+    },
     /// Channel admin; `Create` and `Join` answer `CallOutput::Conversation`.
     Admin(crate::channel_admin::AdminCall),
 }
