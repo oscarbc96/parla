@@ -234,6 +234,7 @@ pub use send_later::{SendChoice, SendLaterConfig, SendLaterRow, needs_local, pre
 pub use share_picker::{
     ShareChoice, ShareDisplay, ShareList, SharePickerEvent, SharePickerModel, ShareRect,
     ShareSource, ShareTab, ShareWindow, share_picker, share_pill, share_pill_region,
+    system_share_name,
 };
 pub use sidebar::{
     DraggedRow, DraggedSection, MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar,

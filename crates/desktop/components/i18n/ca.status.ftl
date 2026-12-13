@@ -277,6 +277,7 @@ share-cancel = Cancel·la
 share-start = Comparteix { $name }
 share-start-none = Comparteix
 share-pill = Estàs compartint { $name }
+share-system-name = la teva pantalla
 share-stop = Atura
 live-call-card-heading = Trucada
 live-call-card-live = En directe

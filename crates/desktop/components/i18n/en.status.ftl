@@ -277,6 +277,7 @@ share-cancel = Cancel
 share-start = Share { $name }
 share-start-none = Share
 share-pill = You are sharing { $name }
+share-system-name = your screen
 share-stop = Stop
 live-call-card-heading = Call
 live-call-card-live = Live

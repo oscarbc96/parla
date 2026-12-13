@@ -1831,6 +1831,10 @@ impl CallManager {
         }
         n.set_video_pending(kind, on);
         *n.video_mut(kind) = if on { Video::Starting } else { Video::Off };
+        if kind == VideoKind::Screen {
+            n.share_name =
+                (on && n.system_dialog).then(|| components::system_share_name(cx).into());
+        }
         if let Some(h) = &n.handle {
             h.set_video(kind, on, &n.devices);
         }

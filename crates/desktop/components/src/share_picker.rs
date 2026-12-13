@@ -727,6 +727,13 @@ pub fn share_picker(
         .child(panel)
 }
 
+/// What the pill calls a share the system's own dialog picked ("your
+/// screen"): the display or window is not known to Parla.
+pub fn system_share_name(cx: &App) -> String {
+    let l = i18n::Translate::localizer(cx);
+    t!(l, "share-system-name").into_owned()
+}
+
 /// The pill shown while you share: a signal dot, "You are sharing Display 1"
 /// and Stop. The host places it.
 pub fn share_pill(

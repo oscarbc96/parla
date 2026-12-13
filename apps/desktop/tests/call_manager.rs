@@ -1477,6 +1477,11 @@ async fn a_system_share_dialog_starts_the_screen_without_the_picker(cx: &mut Tes
     assert_eq!(video_controls(cx).screen, VideoControl::Starting);
     assert_eq!(*e.0.video_asks.lock().unwrap(), [(VideoKind::Screen, true)]);
     assert!(e.0.shares.lock().unwrap().is_empty());
+    assert_eq!(
+        sharing(cx).as_deref(),
+        Some("your screen"),
+        "the pill names the share the system dialog picks"
+    );
 
     // A press while the dialog is open cancels, as for the camera.
     cx.update(CallManager::toggle_screen);
