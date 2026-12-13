@@ -28,17 +28,17 @@ cargo-binstall = "1.29.0"
 # libopus (the `opus` crate) builds with cmake.
 "aqua:Kitware/CMake" = "4.5.1"
 # Signs every release .dmg for in-app update verification.
-"aqua:jedisct1/minisign" = "2.0.0"
+"aqua:jedisct1/minisign" = "2.0.1"
 # Native mobile pipelines (apps/ios, apps/android). Java comes from mise too;
 # the Android command-line tools are a mise tool and `mobile:android-sdk`
 # installs the platform, build-tools and NDK into it.
 java = { version = "25.0.5.1+2.0.LTS", os = ["linux", "macos"] }
 android-sdk = { version = "24.0", os = ["linux", "macos"] }
-"aqua:yonaskolb/XcodeGen" = { version = "2.49.0", os = ["macos"] }
-"aqua:gradle/gradle" = { version = "9.9.3", os = ["linux", "macos"] }
+"aqua:yonaskolb/XcodeGen" = { version = "2.49.1", os = ["macos"] }
+"aqua:gradle/gradle" = { version = "9.9.4", os = ["linux", "macos"] }
 # Renovate's config validator (lint:renovate). An npm package installed with
 # Bun (settings below) and run with Bun: its launcher asks for Node.
-"npm:renovate" = "45.23.0"
+"npm:renovate" = "45.28.5"
 
 [settings]
 # `cargo:` tools install only as prebuilt binaries: cargo-binstall may use the
