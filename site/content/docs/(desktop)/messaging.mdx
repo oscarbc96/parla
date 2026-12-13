@@ -350,7 +350,20 @@ renames or removes a custom emoji, and again after Parla reconnects.
 
 Type `/` at the start of an empty composer to list commands. Parla supports
 `/remind`, `/dnd`, `/status`, `/away` and `/active` when the service does, plus
-`/shrug`. A command Parla cannot run shows "/name is not supported in Parla"
+`/shrug`. These work in the open conversation:
+
+- `/invite @person [@person ...] [#channel]` invites people to a channel
+  (the open one by default).
+- `/topic <text>` sets the topic of the open channel.
+- `/leave` leaves the open channel, without asking: typing it is the
+  confirmation.
+- `/mute` mutes the open conversation, or unmutes it if it is muted.
+- `/msg @person [text]` or `/msg #channel [text]` opens the direct message or
+  the channel and, when you add text, sends it there. Mentions and links in the
+  text are kept.
+
+`/invite`, `/topic` and `/leave` work only in a channel; in a direct message the
+composer says so. If a command fails, a notice says why. A command Parla cannot run shows "/name is not supported in Parla"
 with a link to open the conversation in the service's own client. The typed
 command name is marked as a token while you write.
 

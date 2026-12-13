@@ -136,7 +136,8 @@ pub use search_query::{
 pub use secret::SecretText;
 pub use sections::{RemoteSection, RemoteSectionId, SectionChange};
 pub use slash::{
-    REMIND_USAGE, RemindTarget, SlashCommand, SlashError, parse_slash, slash_to_input,
+    MessageTarget, MsgTo, REMIND_USAGE, RemindTarget, SlashAction, SlashCommand, SlashError,
+    parse_slash, slash_to_input,
 };
 pub use state::{Connection, Session, WorkspaceState};
 pub use sync_types::{Above, ConversationCounts, Gap, SearchHit};

@@ -386,7 +386,21 @@ personalizado, y de nuevo cuando Parla se vuelve a conectar.
 
 Escribe `/` al principio de un compositor vacío para enumerar comandos. Parla
 admite `/remind`, `/dnd`, `/status`, `/away` y `/active` cuando el servicio lo
-hace, además de `/shrug`. Un comando que Parla no puede ejecutar muestra "/nombre
+hace, además de `/shrug`. Estos funcionan en la conversación abierta:
+
+- `/invite @persona [@persona ...] [#canal]` invita a personas a un canal (por
+  defecto, el abierto).
+- `/topic <texto>` cambia el tema del canal abierto.
+- `/leave` sale del canal abierto sin preguntar: escribirlo ya es la
+  confirmación.
+- `/mute` silencia la conversación abierta, o la reactiva si ya está silenciada.
+- `/msg @persona [texto]` o `/msg #canal [texto]` abre el mensaje directo o el
+  canal y, si añades texto, lo envía allí. Las menciones y los enlaces del texto
+  se conservan.
+
+`/invite`, `/topic` y `/leave` solo funcionan en un canal; en un mensaje directo
+el compositor lo indica. Si un comando falla, un aviso dice por qué. Un comando
+que Parla no puede ejecutar muestra "/nombre
 no es compatible con Parla" con un enlace para abrir la conversación en el
 cliente del servicio. El nombre del comando escrito se marca como una etiqueta
 mientras escribes.

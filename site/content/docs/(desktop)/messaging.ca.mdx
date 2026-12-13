@@ -381,7 +381,21 @@ i de nou quan Parla es torna a connectar.
 
 Escriu `/` al principi d'un compositor buit per enumerar ordres. Parla admet
 `/remind`, `/dnd`, `/status`, `/away` i `/active` quan el servei ho fa, a més de
-`/shrug`. Una ordre que Parla no pot executar mostra "/nom no és compatible amb
+`/shrug`. Aquestes funcionen a la conversa oberta:
+
+- `/invite @persona [@persona ...] [#canal]` convida persones a un canal (per
+  defecte, l'obert).
+- `/topic <text>` canvia el tema del canal obert.
+- `/leave` surt del canal obert sense preguntar: escriure-la ja és la
+  confirmació.
+- `/mute` silencia la conversa oberta, o la reactiva si ja està silenciada.
+- `/msg @persona [text]` o `/msg #canal [text]` obre el missatge directe o el
+  canal i, si afegeixes text, l'hi envia. Les mencions i els enllaços del text
+  es conserven.
+
+`/invite`, `/topic` i `/leave` només funcionen en un canal; en un missatge directe
+el compositor ho indica. Si una ordre falla, un avís diu per què. Una ordre que
+Parla no pot executar mostra "/nom no és compatible amb
 Parla" amb un enllaç per obrir la conversa al client del servei. El nom de l'ordre
 escrita es marca com una etiqueta mentre escrius.
 
