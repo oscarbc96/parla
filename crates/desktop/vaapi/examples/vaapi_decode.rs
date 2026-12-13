@@ -11,7 +11,7 @@ use std::time::Instant;
 use vaapi::{DecodedI420, Decoder};
 
 /// CPU time this thread has used, in seconds.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn thread_cpu_seconds() -> f64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -23,7 +23,7 @@ fn thread_cpu_seconds() -> f64 {
 }
 
 /// No per-thread CPU clock here; the example only runs on Linux anyway.
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 fn thread_cpu_seconds() -> f64 {
     0.0
 }
