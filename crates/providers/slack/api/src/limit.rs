@@ -1,21 +1,21 @@
 //! Per-tier rate limiting with request priorities.
 //!
-//! One `governor` direct limiter per tier, a second set at half the rate that
-//! `Priority::Background` calls draw from first, and a keyed limiter that spaces
-//! posts per channel (a short burst, then one per second). The clock follows `tokio::time`, so tests can pause time.
+//! One `governor` direct limiter per tier, and a second set at half the rate that
+//! `Priority::Background` calls draw from first. Posts are not spaced by the
+//! client; only a 429 holds a channel's
+//! posts. The clock follows `tokio::time`, so tests can pause time.
 
 use std::num::NonZeroU32;
 use std::time::Duration;
 
 use governor::clock::Clock;
 use governor::middleware::NoOpMiddleware;
-use governor::state::keyed::DefaultKeyedStateStore;
 use governor::state::{InMemoryState, NotKeyed};
 use governor::{Quota, RateLimiter};
 
 use crate::method::{Priority, Tier};
 
-/// Calls per minute for each tier, and posts per second per channel.
+/// Calls per minute for each tier.
 ///
 /// The defaults are Slack's published tiers. The web-client endpoints are not
 /// documented per tier, so each `Method` constant states the tier it is assumed
@@ -26,9 +26,6 @@ pub struct RateLimits {
     pub t2: u32,
     pub t3: u32,
     pub t4: u32,
-    pub post_per_channel_per_sec: u32,
-    /// Posts a channel may take at once before the per-second spacing starts.
-    pub post_burst: u32,
 }
 
 impl Default for RateLimits {
@@ -38,8 +35,6 @@ impl Default for RateLimits {
             t2: 20,
             t3: 50,
             t4: 100,
-            post_per_channel_per_sec: 1,
-            post_burst: 5,
         }
     }
 }
@@ -68,7 +63,6 @@ impl Clock for TokioClock {
 
 type Mw = NoOpMiddleware<Duration>;
 type Direct = RateLimiter<NotKeyed, InMemoryState, TokioClock, Mw>;
-type Keyed = RateLimiter<String, DefaultKeyedStateStore<String>, TokioClock, Mw>;
 
 fn nz(n: u32) -> NonZeroU32 {
     NonZeroU32::new(n.max(1)).unwrap_or(NonZeroU32::MIN)
@@ -81,9 +75,6 @@ pub(crate) struct Limiter {
     clock: TokioClock,
     tiers: [Direct; 4],
     background: [Direct; 4],
-    post: Keyed,
-    /// Posts that name no channel share this one limiter.
-    post_any: Direct,
     /// A method is not sent before its instant: set when the server answers 429
     /// for it. Server limits are per method, so one method's hold never delays
     /// another (a rate-limited history fetch must not stall a user send).
@@ -98,16 +89,10 @@ impl Limiter {
             per_min.map(|n| Direct::direct_with_clock(Quota::per_minute(nz(n)), clock.clone()));
         let background =
             per_min.map(|n| Direct::direct_with_clock(Quota::per_minute(nz(n / 2)), clock.clone()));
-        let post_quota = Quota::per_second(nz(limits.post_per_channel_per_sec))
-            .allow_burst(nz(limits.post_burst));
-        let post = Keyed::dashmap_with_clock(post_quota, clock.clone());
-        let post_any = Direct::direct_with_clock(post_quota, clock.clone());
         Limiter {
             clock,
             tiers,
             background,
-            post,
-            post_any,
             blocked_until: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
@@ -141,7 +126,8 @@ impl Limiter {
         }
     }
 
-    /// Wait until a call of `method` (in `tier`) may be sent. `key` is the channel for posts.
+    /// Wait until a call of `method` (in `tier`) may be sent. `key` is the channel for posts,
+    /// which wait only on a 429 hold for that channel.
     pub(crate) async fn acquire(
         &self,
         method: &'static str,
@@ -162,22 +148,11 @@ impl Limiter {
                 self.wait(&self.background[i]).await;
             }
             self.wait(&self.tiers[i]).await;
-        } else if let Some(key) = key {
-            self.wait_keyed(key).await;
-        } else {
-            self.wait(&self.post_any).await;
         }
     }
 
     async fn wait(&self, l: &Direct) {
         while let Err(not_until) = l.check() {
-            tokio::time::sleep(not_until.wait_time_from(self.clock.now())).await;
-        }
-    }
-
-    async fn wait_keyed(&self, key: &str) {
-        let key = key.to_string();
-        while let Err(not_until) = self.post.check_key(&key) {
             tokio::time::sleep(not_until.wait_time_from(self.clock.now())).await;
         }
     }
@@ -230,18 +205,6 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn post_without_channel_shares_a_global_limit() {
-        let l = limiter(4);
-        let start = tokio::time::Instant::now();
-        for _ in 0..RateLimits::default().post_burst {
-            l.acquire(M, Tier::PostMessage, None, Priority::User).await;
-        }
-        assert_eq!(start.elapsed(), Duration::ZERO);
-        l.acquire(M, Tier::PostMessage, None, Priority::User).await;
-        assert_eq!(start.elapsed(), Duration::from_secs(1));
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn penalty_holds_its_method_and_never_shortens() {
         let l = limiter(4);
         let start = tokio::time::Instant::now();
@@ -255,39 +218,22 @@ mod tests {
         );
     }
 
+    /// Someone typing many short messages in a row (PAR-061): every post goes
+    /// out at once. The client never spaces posts on its
+    /// own; only a 429 from the server holds a channel.
     #[tokio::test(start_paused = true)]
-    async fn post_limited_per_channel() {
+    async fn posts_typed_in_a_row_are_not_held_by_the_client() {
         let l = limiter(4);
         let start = tokio::time::Instant::now();
-        for _ in 0..RateLimits::default().post_burst {
+        for _ in 0..20 {
             l.acquire(M, Tier::PostMessage, Some("C1"), Priority::User)
                 .await;
+            l.acquire(M, Tier::PostMessage, None, Priority::User).await;
         }
-        l.acquire(M, Tier::PostMessage, Some("C2"), Priority::User)
-            .await;
-        assert_eq!(start.elapsed(), Duration::ZERO, "other channel not delayed");
-        l.acquire(M, Tier::PostMessage, Some("C1"), Priority::User)
-            .await;
-        assert_eq!(start.elapsed(), Duration::from_secs(1));
-    }
-
-    /// Someone typing several short messages in a row: the first few go out
-    /// at once (the server allows short bursts), then one per second.
-    #[tokio::test(start_paused = true)]
-    async fn post_allows_a_short_burst_per_channel() {
-        let l = limiter(4);
-        let start = tokio::time::Instant::now();
-        for _ in 0..5 {
-            l.acquire(M, Tier::PostMessage, Some("C1"), Priority::User)
-                .await;
-        }
-        assert_eq!(start.elapsed(), Duration::ZERO, "a burst is not spaced");
-        l.acquire(M, Tier::PostMessage, Some("C1"), Priority::User)
-            .await;
         assert_eq!(
             start.elapsed(),
-            Duration::from_secs(1),
-            "then one per second"
+            Duration::ZERO,
+            "a post waited on the client"
         );
     }
 

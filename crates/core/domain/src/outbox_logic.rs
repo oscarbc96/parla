@@ -19,8 +19,8 @@ pub enum OutboxOp {
 /// Rate-limited sends resent at once before the outbox falls back to its timer.
 const RATE_LIMIT_RESENDS: u32 = 3;
 
-/// Sends typed while online go out at once, up to this many in flight (the
-/// provider's own per-conversation burst); a backlog goes one at a time.
+/// Sends typed while online go out at once, up to this many in flight; a
+/// backlog goes one at a time.
 pub const MAX_IN_FLIGHT: usize = 5;
 
 /// The reason of an item that was being sent when the app quit.
