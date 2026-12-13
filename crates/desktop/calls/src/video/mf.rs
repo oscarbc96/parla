@@ -559,8 +559,6 @@ pub struct MfDecoder {
     stride: usize,
     clock: i64,
     out: OutputPool,
-    /// How often the fallback drain was needed (low latency should make it 0).
-    drains: u32,
     // Last: COM is released after the transform.
     _com: ComGuard,
 }
@@ -628,7 +626,6 @@ impl MfDecoder {
             stride: 0,
             clock: 0,
             out: OutputPool::default(),
-            drains: 0,
             _com: com,
         };
         // Usually too early (the size is unknown until the first keyframe);
@@ -759,9 +756,7 @@ impl MfDecoder {
         self.clock += 333_333;
         // A trailing access unit delimiter says the picture is complete: the
         // decoder otherwise waits for the next unit's first slice before it
-        // releases this one (seen on pictures sent as two slices). Every CI
-        // failure came right after a fallback drain, which loses the next
-        // delta; this needs no drain.
+        // releases this one (seen on pictures sent as two slices).
         let mut annexb = annexb.to_vec();
         annexb.extend_from_slice(&[0, 0, 0, 1, 0x09, 0xf0]);
         let sample = make_sample(&annexb, (self.clock / 10) as u64, 33_333)
@@ -778,55 +773,10 @@ impl MfDecoder {
         for bytes in &held {
             last = Some(self.bytes_to_i420(bytes)?);
         }
-        let mut last = self.collect_pictures(last)?;
-        // Low latency should give one picture per access unit; this is the
-        // fallback for a decoder that holds one back anyway (the stream has no
-        // B-frames, so draining loses no reordering). It covers every path
-        // that ended without a picture, a few rounds in case the drain's
-        // output is itself split by a stream change.
-        for round in 0..3 {
-            if last.is_some() {
-                break;
-            }
-            self.drains += 1;
-            if cfg!(test) {
-                self.out.trace.push(format!("drain round {round}"));
-            }
-            // SAFETY: framework messages to a live transform.
-            unsafe {
-                self.transform
-                    .ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)
-                    .map_err(|e| codec_error("drain", e))?;
-            }
-            last = self.collect_pictures(None)?;
-            if last.is_none() {
-                // A drained transform wants a new start of stream before it
-                // takes input again; hand it the access unit once more, as
-                // the drain may have swallowed it.
-                if cfg!(test) {
-                    self.out.trace.push("restart stream and refeed".into());
-                }
-                // SAFETY: as above.
-                unsafe {
-                    self.transform
-                        .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
-                        .map_err(|e| codec_error("start of stream", e))?;
-                }
-                let held = process_input(&self.transform, &mut self.out, &sample)
-                    .map_err(|e| codec_error("decode", e))?;
-                for bytes in &held {
-                    last = Some(self.bytes_to_i420(bytes)?);
-                }
-                last = self.collect_pictures(last)?;
-            } else {
-                // SAFETY: as above.
-                unsafe {
-                    self.transform
-                        .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
-                        .map_err(|e| codec_error("start of stream", e))?;
-                }
-            }
-        }
+        // The decoder may hold a picture back one call; it comes out with the
+        // next input. Draining here would flush the reference pictures and
+        // lose the next delta, so no picture now is simply None.
+        let last = self.collect_pictures(last)?;
         if cfg!(test) {
             self.out
                 .trace
@@ -1007,38 +957,48 @@ mod tests {
     }
 
     #[test]
-    fn a_long_stream_decodes_one_picture_per_frame_without_a_drain() {
+    fn a_long_stream_never_loses_more_than_a_held_picture() {
         let Some(codecs) = codecs() else { return };
         // Repeated runs: the old failures were timing dependent.
         for run in 0..10 {
             let frames = encode_frames(&*codecs, settings(320, 180), 200, Some(100));
             let mut decoder = MfDecoder::new().expect("decoder");
-            let mut drained_at = Vec::new();
+            let mut nones = Vec::new();
+            let mut first_picture = None;
             for (index, frame) in frames.iter().enumerate() {
-                let before = decoder.drains;
                 let picture = decoder
                     .decode(&frame.data)
                     .unwrap_or_else(|e| panic!("run {run} frame {index}: {e}"));
-                if decoder.drains != before {
-                    drained_at.push(index);
+                if picture.is_some() {
+                    first_picture.get_or_insert(index);
+                } else {
+                    nones.push(index);
                 }
-                assert!(
-                    picture.is_some(),
-                    "run {run}: frame {index} produced no picture; drained at {drained_at:?}, drains {}, \
-                     is_keyframe {}, need_keyframe {}, len {}, earlier calls:\n{}\ntrace:\n{}",
-                    decoder.drains,
-                    h264::is_keyframe(&frame.data),
-                    decoder.need_keyframe,
-                    frame.data.len(),
-                    decoder.out.history.join("\n--\n"),
-                    decoder.out.trace.join("\n")
-                );
+                let trace = || {
+                    format!(
+                        "run {run}: none at {nones:?}, frame {index}, is_keyframe {}, len {}, \
+                         earlier calls:\n{}\ntrace:\n{}",
+                        h264::is_keyframe(&frame.data),
+                        frame.data.len(),
+                        decoder.out.history.join("\n--\n"),
+                        decoder.out.trace.join("\n")
+                    )
+                };
+                if first_picture.is_none() {
+                    assert!(index < 1, "no picture for the first keyframe\n{}", trace());
+                } else {
+                    // A held picture is allowed, two in a row means a lost delta.
+                    assert!(
+                        !(nones.len() >= 2
+                            && nones[nones.len() - 2] + 1 == index
+                            && picture.is_none()),
+                        "two frames in a row without a picture\n{}",
+                        trace()
+                    );
+                }
+                assert!(nones.len() <= 2, "more than two held pictures\n{}", trace());
             }
-            eprintln!(
-                "run {run}: decoder fallback drains: {} at {drained_at:?}",
-                decoder.drains
-            );
-            assert_eq!(decoder.drains, 0, "run {run}: low latency needs no drain");
+            eprintln!("run {run}: frames without a picture: {nones:?}");
         }
     }
 
@@ -1057,17 +1017,26 @@ mod tests {
         assert!(frames[0].keyframe);
         assert!(h264::parameter_sets(&frames[0].data).is_some());
         let mut decoder = codecs.decoder().expect("decoder");
+        // The decoder may hold one picture back; the newest one seen counts.
         let mut last = None;
+        let mut nones = 0;
         for (index, frame) in frames.iter().enumerate() {
             let decoded = decoder
                 .decode(&frame.data)
-                .unwrap_or_else(|e| panic!("decode frame {index}: {e}"))
-                .unwrap_or_else(|| panic!("frame {index} produced no picture"));
-            assert_eq!((decoded.width, decoded.height), (W, H));
-            last = Some(decoded);
+                .unwrap_or_else(|e| panic!("decode frame {index}: {e}"));
+            match decoded {
+                Some(decoded) => {
+                    assert_eq!((decoded.width, decoded.height), (W, H));
+                    last = Some((index as u64, decoded));
+                }
+                None => nones += 1,
+            }
         }
-        let source = test_pattern(W, H, 29);
-        let psnr = last.unwrap().psnr(&source).expect("same size");
+        assert!(nones <= 2, "{nones} frames without a picture");
+        let (index, last) = last.expect("a picture");
+        assert!(index >= 28, "the newest picture is frame {index}");
+        let source = test_pattern(W, H, index);
+        let psnr = last.psnr(&source).expect("same size");
         eprintln!("Media Foundation last-frame PSNR: {psnr:.2} dB");
         assert!(psnr > 25.0, "PSNR {psnr:.2} dB");
     }
@@ -1099,14 +1068,18 @@ mod tests {
             .expect("keyframe decodes")
             .expect("a picture");
         assert_eq!((decoded.width, decoded.height), (320, 180));
-        for delta in &frames[1..4] {
-            assert!(
-                decoder
-                    .decode(&delta.data)
-                    .expect("delta decodes")
-                    .is_some()
-            );
+        // One held picture is allowed: the next frame brings it out.
+        let mut pictures = 0;
+        for delta in &frames[1..5] {
+            if decoder
+                .decode(&delta.data)
+                .expect("delta decodes")
+                .is_some()
+            {
+                pictures += 1;
+            }
         }
+        assert!(pictures >= 3, "only {pictures} of 4 deltas gave a picture");
     }
 
     #[test]
@@ -1120,16 +1093,19 @@ mod tests {
             .expect("decodes")
             .expect("a picture");
         assert_eq!((first.width, first.height), (W, H));
-        let second = decoder
-            .decode(&large[0].data)
-            .expect("decodes after the change")
-            .expect("a picture");
-        assert_eq!((second.width, second.height), (1280, 720));
-        let delta = decoder
-            .decode(&large[1].data)
-            .expect("delta decodes")
-            .expect("a picture");
-        assert_eq!((delta.width, delta.height), (1280, 720));
+        // The new keyframe or the delta after it may be held one call.
+        let mut pictures = Vec::new();
+        for frame in &large {
+            pictures.extend(
+                decoder
+                    .decode(&frame.data)
+                    .expect("decodes after the change"),
+            );
+        }
+        assert!(!pictures.is_empty(), "no picture after the change");
+        for picture in pictures {
+            assert_eq!((picture.width, picture.height), (1280, 720));
+        }
     }
 
     #[test]
@@ -1137,6 +1113,7 @@ mod tests {
         let Some(codecs) = codecs() else { return };
         let mut encoder = codecs.encoder(settings(320, 180)).expect("encoder");
         let mut decoder = codecs.decoder().expect("decoder");
+        let mut nones = 0;
         for index in 0..10u64 {
             if index == 5 {
                 encoder.set_bitrate_kbps(150).expect("bitrate change");
@@ -1146,8 +1123,10 @@ mod tests {
                 .encode(&frame, frame.timestamp_us, index == 0)
                 .expect("encode")
                 .expect("a picture");
-            assert!(decoder.decode(&encoded.data).expect("decode").is_some());
+            let picture = decoder.decode(&encoded.data).expect("decode");
+            nones += usize::from(picture.is_none());
         }
+        assert!(nones <= 2, "{nones} frames without a picture");
     }
 
     #[test]
@@ -1162,6 +1141,11 @@ mod tests {
                 Ok(Some(_)) => panic!("garbage produced a picture"),
             }
         }
-        assert!(decoder.decode(&frames[0].data).expect("decodes").is_some());
+        // The keyframe may be held one call; the delta after it is accepted.
+        let mut pictures = 0;
+        for frame in &frames[..2] {
+            pictures += usize::from(decoder.decode(&frame.data).expect("decodes").is_some());
+        }
+        assert!(pictures >= 1, "no picture after the keyframe");
     }
 }
