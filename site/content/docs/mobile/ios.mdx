@@ -31,13 +31,17 @@ identifier `com.justparla.parla`. The Xcode project is generated from
 
 ## Sign in
 
-Not available yet. The app has no sign-in screen and cannot connect to a
-workspace.
+Not available yet. After the splash the app shows a Welcome screen and a
+"Choose where you chat" screen that lists the services Parla supports, with
+the ones that are not ready dimmed. Continuing leads to a placeholder: the app
+cannot connect to a workspace yet.
 
 ## What works
 
 - The animated Parla splash plays once, in light and dark, while the Rust core
   starts. The app waits at least 2.2 seconds before moving on.
+- The Welcome and Choose service screens follow the system language (English,
+  Spanish or Catalan), light and dark mode and larger text sizes.
 - The core starts with its data in the app's Application Support folder, and the
   placeholder screen shows the core's name, version and a check that it
   responds, or the error if it failed to start.

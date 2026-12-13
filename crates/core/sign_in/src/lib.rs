@@ -115,6 +115,50 @@ pub enum Capability {
     Files,
 }
 
+impl Capability {
+    /// The stable id: the key a mobile app or a plugin sees.
+    pub fn id(self) -> &'static str {
+        match self {
+            Capability::Messages => "messages",
+            Capability::Threads => "threads",
+            Capability::LiveCalls => "live-calls",
+            Capability::Calls => "calls",
+            Capability::Files => "files",
+        }
+    }
+
+    /// The chip label on a provider card, in the language of `l` (catalog
+    /// ids `signin-capability-<id>` in the core `i18n` catalog).
+    pub fn label(self, l: &i18n::Localizer) -> String {
+        let id = match self {
+            Capability::Messages => "signin-capability-messages",
+            Capability::Threads => "signin-capability-threads",
+            Capability::LiveCalls => "signin-capability-live-calls",
+            Capability::Calls => "signin-capability-calls",
+            Capability::Files => "signin-capability-files",
+        };
+        l.format("i18n", id, None).into_owned()
+    }
+}
+
+/// Two letters for a provider tile (`Parla Server` is `PS`, `Example` is `Ex`).
+pub fn provider_initials(name: &str) -> String {
+    let mut words = name.split_whitespace();
+    match (words.next(), words.next()) {
+        (Some(a), Some(b)) => a.chars().take(1).chain(b.chars().take(1)).collect(),
+        (Some(a), None) => {
+            let mut c = a.chars();
+            let first: String = c.next().into_iter().collect();
+            let second: String = c
+                .next()
+                .map(|c| c.to_lowercase().collect())
+                .unwrap_or_default();
+            first + &second
+        }
+        _ => String::new(),
+    }
+}
+
 /// One workspace the signed-in session can add.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkspaceChoice {

@@ -2978,10 +2978,16 @@ dependencies = [
 name = "ffi"
 version = "0.0.9"
 dependencies = [
+ "i18n",
+ "native",
  "serde_json",
  "settings",
+ "sign_in",
+ "slack",
+ "slack_auth",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "uniffi",
 ]
 

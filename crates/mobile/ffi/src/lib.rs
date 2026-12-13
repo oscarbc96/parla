@@ -1,9 +1,11 @@
 //! UniFFI bridge for the native Parla clients.
 //!
 //! The mobile apps (Swift/SwiftUI and Kotlin/Jetpack Compose) call the
-//! provider-neutral core through this crate: settings, workspace resolution and
-//! the values the first native screens need. It deliberately depends on no
-//! provider crate and no GPUI, so it compiles for iOS and Android unchanged.
+//! provider-neutral core through this crate: settings, workspace resolution,
+//! the shared screen strings and the values the first native screens need.
+//! It depends on no GPUI, so it compiles for iOS and Android unchanged. Like
+//! `apps/desktop`, it keeps provider names in one registry file
+//! (`src/providers.rs`); everything else here stays provider-neutral.
 //!
 //! The exported surface is generated into Swift and Kotlin by `uniffi-bindgen`
 //! (see `scripts/mobile.ts`). Add new records and methods here; the mobile
@@ -15,7 +17,13 @@ use std::sync::{Arc, Mutex};
 
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
+mod providers;
+pub use providers::SignInOption;
+
 uniffi::setup_scaffolding!("parla");
+
+// The strings both apps share (`i18n/{en,es,ca}.ftl`, ids prefixed `mobile-`).
+i18n::namespace!("mobile");
 
 /// Errors crossing the FFI boundary. `uniffi` turns each variant into a native
 /// exception (`ParlaException` in Kotlin, `ParlaError` in Swift).
@@ -53,6 +61,20 @@ pub struct WorkspaceSummary {
 pub struct ParlaCore {
     paths: ConfigPaths,
     settings: Mutex<SettingsStore>,
+    localizer: Mutex<i18n::Localizer>,
+}
+
+/// The localizer for a locale code: the code negotiated against the shipped
+/// locales, ending in English. An unparsable code gives English.
+fn localizer_for(code: &str) -> i18n::Localizer {
+    let pref = code
+        .replace('_', "-")
+        .parse::<i18n::LanguageIdentifier>()
+        .map_or(i18n::LocalePref::System, i18n::LocalePref::Code);
+    let chain = i18n::chain(&pref, &[], i18n::LocaleSet::embedded());
+    let mut catalogs: Vec<&'static i18n::Catalog> = vec![&CATALOG];
+    catalogs.extend(providers::catalogs());
+    i18n::Localizer::new(chain, &catalogs).expect("the mobile catalog has an English source")
 }
 
 impl ParlaCore {
@@ -92,6 +114,7 @@ impl ParlaCore {
         Ok(Arc::new(Self {
             paths,
             settings: Mutex::new(settings),
+            localizer: Mutex::new(localizer_for("en")),
         }))
     }
 
@@ -109,6 +132,38 @@ impl ParlaCore {
     /// the core are alive.
     pub fn ping(&self) -> String {
         format!("pong from Parla {}", env!("CARGO_PKG_VERSION"))
+    }
+
+    /// The services the sign-in flow offers, view-ready in the current
+    /// language: wired ones first (built from the registered sign-ins), then
+    /// the planned ones (not available yet). Names are brand names.
+    pub fn sign_in_options(&self) -> Vec<SignInOption> {
+        let l = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
+        providers::sign_in_options(&l)
+    }
+
+    /// Switches the language of `localize` to `code` (`en`, `es-ES`, `ca`...).
+    /// A language Parla does not ship, or a malformed code, gives English.
+    pub fn set_locale(&self, code: String) {
+        *self.localizer.lock().unwrap_or_else(|p| p.into_inner()) = localizer_for(&code);
+    }
+
+    /// The shared mobile string `id` in the current language, with the Fluent
+    /// `args` filled in. An id the catalog lacks comes back as the id itself.
+    pub fn localize(&self, id: String, args: std::collections::HashMap<String, String>) -> String {
+        let localizer = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
+        // Phone-specific wording first, then the strings shared with the desktop.
+        let ns = ["mobile", "i18n"]
+            .into_iter()
+            .find(|ns| localizer.has(ns, &id));
+        let Some(ns) = ns else {
+            return id;
+        };
+        let mut fluent = i18n::FluentArgs::with_capacity(args.len());
+        for (name, value) in &args {
+            fluent.set(name.as_str(), value.as_str());
+        }
+        localizer.format(ns, &id, Some(&fluent)).into_owned()
     }
 
     /// The effective settings as JSON, matching `settings.json`.

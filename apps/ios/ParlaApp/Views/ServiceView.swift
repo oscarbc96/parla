@@ -1,0 +1,198 @@
+import SwiftUI
+
+/// Opacity of a planned (not yet available) service; not a dimension, so it is not a design token.
+private let plannedOpacity = 0.72
+
+/// Second screen (board IosService): pick the service to sign in to first.
+struct ServiceView: View {
+    let strings: Strings
+    @State var selection: ServiceSelection
+    let onBack: () -> Void
+    let onContinue: (ServiceCard) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: ParlaTokens.space6) {
+                VStack(alignment: .leading, spacing: ParlaTokens.space3) {
+                    Text(strings("onboarding-provider-title"))
+                        .parlaFont(ParlaTokens.mobileFontLargeTitle, .bold, relativeTo: .largeTitle)
+                        .foregroundStyle(ParlaTokens.textDefault)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(strings("onboarding-provider-body"))
+                        .parlaFont(ParlaTokens.fontSizeLg)
+                        .foregroundStyle(ParlaTokens.textSubtle)
+                }
+                .padding(.horizontal, ParlaTokens.mobileCardMargin)
+
+                VStack(spacing: ParlaTokens.space5) {
+                    ForEach(selection.available) { card in
+                        Button {
+                            selection.select(card.id)
+                        } label: {
+                            ServiceCardView(
+                                strings: strings, card: card,
+                                selected: selection.isSelected(card))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selection.isSelected(card) ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, ParlaTokens.mobileCardMargin)
+
+                if !selection.planned.isEmpty {
+                    Text(strings("mobile-service-planned"))
+                        .parlaFont(ParlaTokens.fontSizeSm, .semibold, relativeTo: .footnote)
+                        .foregroundStyle(ParlaTokens.textSubtle)
+                        .textCase(.uppercase)
+                        .padding(.horizontal, ParlaTokens.mobileCardMargin)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: ParlaTokens.space5) {
+                        ForEach(selection.planned) { card in
+                            ServiceCardView(strings: strings, card: card, selected: false)
+                                .opacity(plannedOpacity)
+                        }
+                    }
+                    .padding(.horizontal, ParlaTokens.mobileCardMargin)
+                }
+
+                Text(strings("onboarding-provider-later") + " " + strings("onboarding-provider-footer"))
+                    .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                    .foregroundStyle(ParlaTokens.textSubtle)
+                    .padding(.horizontal, ParlaTokens.mobileCardMargin)
+            }
+            .padding(.top, ParlaTokens.space6)
+            .padding(.bottom, ParlaTokens.space6)
+        }
+        .background(ParlaTokens.bgApp.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            GlassBackButton(label: strings("onboarding-back"), action: onBack)
+                .padding(.horizontal, ParlaTokens.mobileCardMargin)
+                .padding(.top, ParlaTokens.space3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ContinueButton(
+                title: selection.selected.map {
+                    strings("onboarding-continue", ["provider": $0.name])
+                } ?? strings("onboarding-continue", ["provider": ""]),
+                enabled: selection.selected != nil
+            ) {
+                if let card = selection.selected { onContinue(card) }
+            }
+            .padding(.horizontal, ParlaTokens.mobileCardMargin)
+            .padding(.vertical, ParlaTokens.space5)
+        }
+    }
+}
+
+private struct ServiceCardView: View {
+    let strings: Strings
+    let card: ServiceCard
+    let selected: Bool
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: ParlaTokens.mobileCardRadius, style: .continuous)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: ParlaTokens.space6) {
+            Text(card.initials)
+                .parlaFont(ParlaTokens.fontSizeXl, .semibold)
+                .foregroundStyle(ParlaTokens.textMuted)
+                .frame(width: ParlaTokens.mobileProviderTile, height: ParlaTokens.mobileProviderTile)
+                .background(
+                    ParlaTokens.bgSunken,
+                    in: RoundedRectangle(cornerRadius: ParlaTokens.radiusLg, style: .continuous)
+                )
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: ParlaTokens.space3) {
+                Text(card.name)
+                    .parlaFont(ParlaTokens.fontSizeXl, .semibold)
+                    .foregroundStyle(ParlaTokens.textDefault)
+                Text(card.description)
+                    .parlaFont(ParlaTokens.fontSizeMd)
+                    .foregroundStyle(ParlaTokens.textMuted)
+                if card.available {
+                    FlowLayout(spacing: ParlaTokens.space3) {
+                        Chip(
+                            text: strings("onboarding-provider-available"),
+                            background: ParlaTokens.statusSuccessSoft,
+                            foreground: ParlaTokens.statusSuccess)
+                        ForEach(card.capabilities, id: \.self) { capability in
+                            Chip(
+                                text: capability,
+                                background: ParlaTokens.bgSunken,
+                                foreground: ParlaTokens.textMuted)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(ParlaTokens.mobileCardPadding)
+        .background(ParlaTokens.bgSurface, in: shape)
+        .overlay {
+            if selected {
+                shape.strokeBorder(ParlaTokens.accentDefault, lineWidth: ParlaTokens.mobileCardRing)
+            }
+        }
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct Chip: View {
+    let text: String
+    let background: Color
+    let foreground: Color
+
+    var body: some View {
+        Text(text)
+            .parlaFont(ParlaTokens.fontSizeXs, .medium, relativeTo: .caption)
+            .foregroundStyle(foreground)
+            .padding(.horizontal, ParlaTokens.space4)
+            .frame(minHeight: ParlaTokens.mobileChipHeight)
+            .background(background, in: Capsule())
+    }
+}
+
+/// The glass circle in the top bar.
+struct GlassBackButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left")
+                .parlaFont(ParlaTokens.fontSizeXl, .semibold)
+                .foregroundStyle(ParlaTokens.textDefault)
+                .frame(width: ParlaTokens.mobileProviderTile, height: ParlaTokens.mobileProviderTile)
+                .parlaGlass(in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct ContinueButton: View {
+    let title: String
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .parlaFont(ParlaTokens.mobileFontBody, .semibold)
+                .foregroundStyle(ParlaTokens.accentText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: ParlaTokens.mobileButtonHeight)
+                .parlaGlass(
+                    in: RoundedRectangle(
+                        cornerRadius: ParlaTokens.mobileButtonRadius, style: .continuous),
+                    tint: ParlaTokens.accentDefault)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : plannedOpacity)
+    }
+}

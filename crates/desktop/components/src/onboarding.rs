@@ -19,6 +19,7 @@ use crate::controls::{ButtonKind, button_frame, error_banner, on_activate, on_ac
 use crate::icon::{Icon, IconName};
 use crate::nav_stack::NavStack;
 use crate::sign_in::{Capability, SignInScreen, SignInText, Step};
+use i18n::Translate as _;
 
 /// Where the onboarding footer's Privacy link goes. Keep in step with
 /// `apps/desktop/src/about.rs`.
@@ -674,28 +675,46 @@ impl Render for WelcomePage {
             .shadow_md()
             .child(prop(
                 IconName::Zap,
-                t!(cx, "onboarding-value-light-title").into_owned(),
-                t!(cx, "onboarding-value-light-body").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-light-title", None)
+                    .into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-light-body", None)
+                    .into_owned(),
             ))
             .child(prop(
                 IconName::Shield,
-                t!(cx, "onboarding-value-encrypted-title").into_owned(),
-                t!(cx, "onboarding-value-encrypted-body").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-encrypted-title", None)
+                    .into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-encrypted-body", None)
+                    .into_owned(),
             ))
             .child(prop(
                 IconName::Layers,
-                t!(cx, "onboarding-value-workspaces-title").into_owned(),
-                t!(cx, "onboarding-value-workspaces-body").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-workspaces-title", None)
+                    .into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-workspaces-body", None)
+                    .into_owned(),
             ))
             .child(prop(
                 IconName::Palette,
-                t!(cx, "onboarding-value-yours-title").into_owned(),
-                t!(cx, "onboarding-value-yours-body").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-yours-title", None)
+                    .into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-yours-body", None)
+                    .into_owned(),
             ));
         let start = on_activate(
             arrow_button(
                 "onboarding-next",
-                t!(cx, "onboarding-get-started").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-get-started", None)
+                    .into_owned(),
                 ButtonKind::Primary,
                 true,
                 false,
@@ -757,10 +776,18 @@ impl Render for WelcomePage {
                             .line_height(relative(1.1))
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
                             .child(
-                                div().child(t!(cx, "onboarding-welcome-title-line-1").into_owned()),
+                                div().child(
+                                    cx.localizer()
+                                        .format("i18n", "onboarding-welcome-title-line-1", None)
+                                        .into_owned(),
+                                ),
                             )
                             .child(
-                                div().child(t!(cx, "onboarding-welcome-title-line-2").into_owned()),
+                                div().child(
+                                    cx.localizer()
+                                        .format("i18n", "onboarding-welcome-title-line-2", None)
+                                        .into_owned(),
+                                ),
                             ),
                     )
                     .child(signature(cx))
@@ -769,7 +796,11 @@ impl Render for WelcomePage {
                             .max_w(metrics::LAYOUT_DIALOG_SM)
                             .text_size(metrics::FONT_SIZE_LG)
                             .text_color(colors.text_muted)
-                            .child(t!(cx, "onboarding-welcome-body").into_owned()),
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-welcome-body", None)
+                                    .into_owned(),
+                            ),
                     ),
             )
             .child(
@@ -792,7 +823,11 @@ impl Render for WelcomePage {
                                     .size(metrics::ICON_SIZE_SM)
                                     .color(tokens.text_subtle),
                             )
-                            .child(t!(cx, "onboarding-welcome-next").into_owned()),
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-welcome-next", None)
+                                    .into_owned(),
+                            ),
                     ),
             );
         div()
@@ -830,7 +865,9 @@ impl Render for WelcomePage {
                     ),
             )
             .child(footer(
-                t!(cx, "onboarding-footer").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-footer", None)
+                    .into_owned(),
                 Some(self.version.clone()),
                 metrics::LAYOUT_WELCOME_INSET,
                 cx,
@@ -915,7 +952,11 @@ impl Render for ProviderPage {
         let mut grid = div()
             .id("provider-cards")
             .role(gpui::Role::RadioGroup)
-            .aria_label(t!(cx, "onboarding-provider-title").into_owned())
+            .aria_label(
+                cx.localizer()
+                    .format("i18n", "onboarding-provider-title", None)
+                    .into_owned(),
+            )
             .flex()
             .flex_col()
             .gap(metrics::SPACE_5)
@@ -942,7 +983,7 @@ impl Render for ProviderPage {
                             .text_color(colors.text_muted)
                             .text_size(metrics::FONT_SIZE_2XS)
                             .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                            .child(capability_label(*capability, &loc)),
+                            .child(capability.label(&loc)),
                     );
                 }
                 let card = div()
@@ -976,7 +1017,11 @@ impl Render for ProviderPage {
                             .flex()
                             .items_start()
                             .gap(metrics::SPACE_5)
-                            .child(mono(initials(&p.name), metrics::LAYOUT_WORKSPACE_BADGE, cx))
+                            .child(mono(
+                                sign_in_api::provider_initials(&p.name),
+                                metrics::LAYOUT_WORKSPACE_BADGE,
+                                cx,
+                            ))
                             .child(
                                 div()
                                     .flex()
@@ -1018,7 +1063,12 @@ impl Render for ProviderPage {
                                             .text_size(metrics::FONT_SIZE_2XS)
                                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                                             .child(
-                                                t!(cx, "onboarding-provider-available")
+                                                cx.localizer()
+                                                    .format(
+                                                        "i18n",
+                                                        "onboarding-provider-available",
+                                                        None,
+                                                    )
                                                     .into_owned(),
                                             ),
                                     )
@@ -1072,7 +1122,9 @@ impl Render for ProviderPage {
         let back = on_activate(
             arrow_button(
                 "onboarding-back",
-                t!(cx, "onboarding-back").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-back", None)
+                    .into_owned(),
                 ButtonKind::Secondary,
                 true,
                 true,
@@ -1084,7 +1136,13 @@ impl Render for ProviderPage {
         let next = on_activate(
             arrow_button(
                 "onboarding-next",
-                t!(cx, "onboarding-continue", provider = name).into_owned(),
+                {
+                    let mut args = i18n::FluentArgs::new();
+                    args.set("provider", name.as_str());
+                    cx.localizer()
+                        .format("i18n", "onboarding-continue", Some(&args))
+                        .into_owned()
+                },
                 ButtonKind::Primary,
                 !providers.is_empty(),
                 false,
@@ -1111,13 +1169,21 @@ impl Render for ProviderPage {
                         div()
                             .text_size(metrics::FONT_SIZE_TITLE)
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "onboarding-provider-title").into_owned()),
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-provider-title", None)
+                                    .into_owned(),
+                            ),
                     )
                     .child(
                         div()
                             .text_size(metrics::FONT_SIZE_MD)
                             .text_color(colors.text_muted)
-                            .child(t!(cx, "onboarding-provider-body").into_owned()),
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-provider-body", None)
+                                    .into_owned(),
+                            ),
                     ),
             )
             .child(grid)
@@ -1149,7 +1215,11 @@ impl Render for ProviderPage {
                                     // a very narrow slot breaks it letter by letter.
                                     .truncate()
                                     .debug_selector(|| "onboarding-provider-later".into())
-                                    .child(t!(cx, "onboarding-provider-later").into_owned()),
+                                    .child(
+                                        cx.localizer()
+                                            .format("i18n", "onboarding-provider-later", None)
+                                            .into_owned(),
+                                    ),
                             ),
                     )
                     .child(
@@ -1180,7 +1250,11 @@ impl Render for ProviderPage {
                                 .debug_selector(|| "onboarding-key-right".into())
                                 .bg(colors.surface_background),
                             )
-                            .child(t!(cx, "onboarding-provider-move").into_owned())
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-provider-move", None)
+                                    .into_owned(),
+                            )
                             .child(
                                 crate::keycap::kbd(
                                     crate::keycap::RETURN.into(),
@@ -1191,7 +1265,11 @@ impl Render for ProviderPage {
                                 .debug_selector(|| "onboarding-key-return".into())
                                 .bg(colors.surface_background),
                             )
-                            .child(t!(cx, "onboarding-provider-continue").into_owned()),
+                            .child(
+                                cx.localizer()
+                                    .format("i18n", "onboarding-provider-continue", None)
+                                    .into_owned(),
+                            ),
                     )
                     .child(next),
             );
@@ -1211,7 +1289,9 @@ impl Render for ProviderPage {
             ))
             .child(main)
             .child(footer(
-                t!(cx, "onboarding-provider-footer").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-provider-footer", None)
+                    .into_owned(),
                 None,
                 metrics::SPACE_12,
                 cx,
@@ -1300,7 +1380,9 @@ impl Render for SignInPage {
             on_activate(
                 arrow_button(
                     "onboarding-back",
-                    t!(cx, "onboarding-back").into_owned(),
+                    cx.localizer()
+                        .format("i18n", "onboarding-back", None)
+                        .into_owned(),
                     ButtonKind::Secondary,
                     true,
                     true,
@@ -1448,7 +1530,11 @@ fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
                     .size(metrics::ICON_SIZE_SM)
                     .color(colors.text),
             )
-            .child(t!(cx, "onboarding-back").into_owned()),
+            .child(
+                cx.localizer()
+                    .format("i18n", "onboarding-back", None)
+                    .into_owned(),
+            ),
         cx,
         |page, _, cx| page.leave_sign_in(cx),
     );
@@ -2050,18 +2136,6 @@ fn stepper_with(current: usize, total: usize, label: String, cx: &App) -> Div {
         .child(segs)
 }
 
-/// The chip label of a capability on a provider card.
-fn capability_label(capability: Capability, l: &i18n::Localizer) -> String {
-    match capability {
-        Capability::Messages => t!(l, "onboarding-capability-messages"),
-        Capability::Threads => t!(l, "onboarding-capability-threads"),
-        Capability::LiveCalls => t!(l, "onboarding-capability-live-calls"),
-        Capability::Calls => t!(l, "onboarding-capability-calls"),
-        Capability::Files => t!(l, "onboarding-capability-files"),
-    }
-    .into_owned()
-}
-
 /// A button with a label and a trailing or leading arrow.
 fn arrow_button(
     id: &'static str,
@@ -2150,14 +2224,18 @@ fn footer(text: String, version: Option<SharedString>, inset: gpui::Pixels, cx: 
         .child(div().flex_1().min_w_0().child(text))
         .child(footer_link(
             "onboarding-privacy",
-            t!(cx, "onboarding-footer-privacy").into_owned(),
+            cx.localizer()
+                .format("i18n", "onboarding-footer-privacy", None)
+                .into_owned(),
             PRIVACY_URL,
             link,
             &colors,
         ))
         .child(footer_link(
             "onboarding-licence",
-            t!(cx, "onboarding-footer-licence").into_owned(),
+            cx.localizer()
+                .format("i18n", "onboarding-footer-licence", None)
+                .into_owned(),
             LICENCE_URL,
             link,
             &colors,
@@ -2199,24 +2277,6 @@ pub fn signature(cx: &App) -> Div {
         .child(div().flex_1().bg(logo.accent_1))
         .child(div().flex_1().bg(logo.accent_2))
         .child(div().flex_1().bg(logo.accent_3))
-}
-
-/// Two letters for a provider or workspace tile.
-fn initials(name: &str) -> String {
-    let mut words = name.split_whitespace();
-    match (words.next(), words.next()) {
-        (Some(a), Some(b)) => a.chars().take(1).chain(b.chars().take(1)).collect(),
-        (Some(a), None) => {
-            let mut c = a.chars();
-            let first: String = c.next().into_iter().collect();
-            let second: String = c
-                .next()
-                .map(|c| c.to_lowercase().collect())
-                .unwrap_or_default();
-            first + &second
-        }
-        _ => String::new(),
-    }
 }
 
 /// A square tile with initials on the sunken ground.
@@ -2312,13 +2372,6 @@ pub fn welcome_pane(workspace: &str, channels: usize, direct: usize, cx: &App) -
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn initials_take_two_letters() {
-        assert_eq!(initials("Example"), "Ex");
-        assert_eq!(initials("North Wind"), "NW");
-        assert_eq!(initials(""), "");
-    }
 
     #[test]
     fn percent_weights_each_stage() {

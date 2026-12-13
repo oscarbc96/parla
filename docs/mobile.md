@@ -32,7 +32,7 @@ jobs need no Bun: run `mobile:lottie` after editing the brand animation.
 ## Layout
 
 ```
-crates/mobile/ffi/          Rust bridge (UniFFI exports, no GPUI, no provider)
+crates/mobile/ffi/          Rust bridge (UniFFI exports, no GPUI; providers only in src/providers.rs)
 apps/ios/                   Swift Package (ParlaCore) + XcodeGen project (ParlaApp)
 apps/android/               Gradle project + Jetpack Compose activity
 mise-tasks/mobile/          Cross-compile, binding generation and app builds
@@ -52,6 +52,26 @@ Generated files are gitignored and recreated by the tasks below:
 - `apps/ios/Parla.xcodeproj`
 - `apps/android/app/src/main/jniLibs/<abi>/libparla_ffi.so`
 - `apps/android/app/src/main/java/com/justparla/parla/core/parla.kt`
+
+## Sign-in screens (iOS)
+
+The Welcome and Choose service screens are thin SwiftUI views over the bridge:
+
+- `ParlaCore::sign_in_options()` returns view-ready records (id, name,
+  initials, description, available, capability labels) in the current language.
+  Wired providers are built from their registered `sign_in::SignIn` impls
+  (`provider_name`, `provider_description`, `provider_capabilities`), the same
+  source as the desktop picker; planned ones are neutral data. Only
+  `crates/mobile/ffi/src/providers.rs` names a provider (the core boundary test
+  exempts it, and `ffi` is a wiring crate like `parla`).
+- `ParlaCore::set_locale(code)` and `localize(id, args)` format the shared
+  catalog `crates/mobile/ffi/i18n/{en,es,ca}.ftl` (`mobile-` ids, mobile-only
+  strings). Capability labels and `initials` come from the `sign_in` crate and
+  the core `i18n` catalog (`signin-capability-*`), shared with the desktop.
+- Sizes of these screens are the `mobile` group of `docs/design/parla.tokens.json`
+  (`apps/ios/ParlaApp/Theme/MobileMetrics.swift` mirrors it until the tokens
+  generator emits it). The rest comes from `ParlaTokens.swift`.
+- `ParlaTests` holds the Swift unit tests (selection state).
 
 ## Tasks
 

@@ -32,14 +32,20 @@ de paquet `com.justparla.parla`. El projecte d'Xcode es genera a partir de
 
 ## Iniciar sessió
 
-Encara no està disponible. L'app no té pantalla d'inici de sessió i no es pot
-connectar a un espai de treball.
+Encara no està disponible. Després de la presentació, l'app mostra una
+pantalla de benvinguda i una altra, "Tria on xerres", amb els serveis que
+Parla admet; els que encara no estan llestos apareixen atenuats. Continuar porta
+a una pantalla provisional: l'app encara no es pot connectar a un espai de
+treball.
 
 ## Què funciona
 
 - L'animació de presentació de Parla es reprodueix una vegada, en clar i fosc,
   mentre arrenca el nucli Rust. L'app espera almenys 2,2 segons abans de
   continuar.
+- Les pantalles de benvinguda i d'elecció de servei segueixen l'idioma del
+  sistema (anglès, castellà o català), el mode clar i fosc i les mides de text
+  grans.
 - El nucli arrenca amb les seves dades a la carpeta Application Support de l'app,
   i la pantalla provisional mostra el nom i la versió del nucli i una comprovació
   que respon, o l'error si no ha pogut arrencar.

@@ -375,6 +375,34 @@
     "plugin-manifest": { "$value": "380px", "$description": "Width of the read-only plugin.toml card beside the install dialog (board PluginInstall)." },
     "plugin-install-icon": { "$value": "52px", "$description": "Side of the plugin's icon tile in the install dialog header (board PluginInstall)." }
   },
+  "mobile": {
+    "$type": "dimension",
+    "$description": "Sizes of the native mobile apps (apps/ios, apps/android) that the shared scales do not cover; `{space.N}` values alias the scale. Read by mobile:tokens; the desktop app does not use them.",
+    "welcome": {
+      "top-padding": { "$value": "96px", "$description": "Space above the logo on the Welcome screen (board IosWelcome)." },
+      "side-padding": { "$value": "{space.8}", "$description": "Left and right padding of the Welcome screen." },
+      "bottom-padding": { "$value": "{space.10}", "$description": "Space below the footer of the Welcome screen." },
+      "gap": { "$value": "28px", "$description": "Vertical gap between the blocks of the Welcome screen." },
+      "logo": { "$value": "{space.12}", "$description": "Side of the logo on the Welcome screen." },
+      "feature-tile": { "$value": "{space.10}", "$description": "Side of a feature row's icon tile (radius.lg)." }
+    },
+    "button": {
+      "height": { "$value": "56px", "$description": "Height of a primary action button." },
+      "radius": { "$value": "28px", "$description": "Corner radius of a primary action button (a full capsule)." }
+    },
+    "card": {
+      "margin": { "$value": "{space.6}", "$description": "Side margin of a selectable card." },
+      "padding": { "$value": "{space.6}", "$description": "Padding inside a selectable card." },
+      "radius": { "$value": "22px", "$description": "Corner radius of a selectable card." },
+      "ring": { "$value": "{space.1}", "$description": "Width of the accent ring on a selected card." }
+    },
+    "provider-tile": { "$value": "44px", "$description": "Side of a service's initials tile (radius.lg)." },
+    "chip-height": { "$value": "{space.8}", "$description": "Height of a capability or status chip." },
+    "font": {
+      "large-title": { "$value": "34px", "$description": "Size of a large screen title." },
+      "body": { "$value": "16px", "$description": "Size of a screen's body and subtitle text." }
+    }
+  },
   "theme": {
     "light": {
       "$description": "Parla Light, the default light theme. Navy ink on paper, orange signal.",

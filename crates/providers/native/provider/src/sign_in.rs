@@ -18,7 +18,7 @@ use futures::channel::mpsc::UnboundedSender;
 use protocol as p;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
-use sign_in::{Candidate, SignInError, SignInField, SignInOption, SignInText};
+use sign_in::{Candidate, Capability, SignInError, SignInField, SignInOption, SignInText};
 use sign_in::{HostTask, SignIn, SignInHost, SignInResult};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -266,6 +266,19 @@ impl NativeSignIn {
 impl SignIn for NativeSignIn {
     fn provider_name(&self) -> String {
         "Parla Server".to_string()
+    }
+
+    fn provider_description(&self) -> Option<SignInText> {
+        Some(text("signin-provider-description"))
+    }
+
+    fn provider_capabilities(&self) -> &'static [Capability] {
+        &[
+            Capability::Messages,
+            Capability::Threads,
+            Capability::Calls,
+            Capability::Files,
+        ]
     }
 
     fn notice(&self) -> Vec<SignInText> {

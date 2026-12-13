@@ -120,3 +120,37 @@ mod host {
         assert!(matches!(r, Ok(SignInResult::Workspaces(v)) if v.is_empty()));
     }
 }
+
+#[test]
+fn capability_labels_follow_the_language() {
+    let all = [
+        Capability::Messages,
+        Capability::Threads,
+        Capability::LiveCalls,
+        Capability::Calls,
+        Capability::Files,
+    ];
+    let labels = |code: &str| {
+        let l = i18n::Localizer::new(vec![code.parse().unwrap()], &[]).unwrap();
+        all.map(|c| c.label(&l))
+    };
+    assert_eq!(
+        labels("en"),
+        ["Messages", "Threads", "Live calls", "Calls", "Files"]
+    );
+    assert_eq!(labels("es")[0], "Mensajes");
+    assert_eq!(labels("ca")[0], "Missatges");
+}
+
+#[test]
+fn capability_ids_are_stable() {
+    assert_eq!(Capability::Messages.id(), "messages");
+    assert_eq!(Capability::LiveCalls.id(), "live-calls");
+}
+
+#[test]
+fn initials_take_two_letters() {
+    assert_eq!(sign_in::provider_initials("Example"), "Ex");
+    assert_eq!(sign_in::provider_initials("North Wind"), "NW");
+    assert_eq!(sign_in::provider_initials(""), "");
+}

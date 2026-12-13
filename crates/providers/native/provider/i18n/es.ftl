@@ -13,3 +13,4 @@ signin-error-save = El inicio de sesión funcionó, pero Parla no pudo guardarlo
 signin-error-failed = No se pudo iniciar sesión: { $detail }
 error-calls-not-encrypted = Este servidor no admite llamadas cifradas, así que la llamada no puede empezar.
 error-call-key-changed = Este dispositivo ya tiene otra clave de llamadas en el servidor. Cierra la sesión y vuelve a iniciarla para hacer llamadas cifradas.
+signin-provider-description = Mensajes, llamadas y archivos en tu propio servidor
