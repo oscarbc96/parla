@@ -25,3 +25,23 @@ fn directory_without_render_nodes_offers_nothing() {
         Probe::default()
     );
 }
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn decoder_is_unavailable_off_linux() {
+    assert!(matches!(
+        vaapi::Decoder::new(),
+        Err(vaapi::Error::Unavailable(_))
+    ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn decoder_without_a_gpu_is_unavailable_or_unsupported_never_a_panic() {
+    if !std::path::Path::new("/dev/dri").exists() {
+        assert!(matches!(
+            vaapi::Decoder::new(),
+            Err(vaapi::Error::Unavailable(_))
+        ));
+    }
+}

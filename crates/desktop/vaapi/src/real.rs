@@ -13,7 +13,7 @@ use crate::nv12::{Nv12Layout, copy_i420_to_nv12};
 use crate::probe::{EntrypointAttribs, entrypoints, query_attribs};
 
 /// The process-wide libva: opened once, never closed, shared by every encoder.
-fn libva() -> Result<&'static Libva, Error> {
+pub(crate) fn libva() -> Result<&'static Libva, Error> {
     static LIBVA: OnceLock<Result<Libva, String>> = OnceLock::new();
     LIBVA
         .get_or_init(|| Libva::load().map_err(|e| e.to_string()))
@@ -21,7 +21,7 @@ fn libva() -> Result<&'static Libva, Error> {
         .map_err(|e| Error::Unavailable(e.clone()))
 }
 
-fn check(va: &Libva, call: &'static str, status: VAStatus) -> Result<(), Error> {
+pub(crate) fn check(va: &Libva, call: &'static str, status: VAStatus) -> Result<(), Error> {
     if status == VA_STATUS_SUCCESS {
         Ok(())
     } else {

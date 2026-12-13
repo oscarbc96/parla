@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 pub mod bits;
 #[doc(hidden)]
+pub mod decode;
+#[doc(hidden)]
 pub mod dpb;
 #[doc(hidden)]
 pub mod engine;
@@ -20,7 +22,10 @@ pub mod parse;
 pub mod poc;
 #[cfg(target_os = "linux")]
 mod real;
+#[cfg(target_os = "linux")]
+mod real_dec;
 
+pub use decode::DecodedI420;
 pub use engine::{Encoded, EncoderConfig};
 pub use error::Error;
 
@@ -43,7 +48,8 @@ pub struct Probe {
     /// An encode entrypoint (`EncSlice` or `EncSliceLP`) with CBR rate control and a YUV 4:2:0
     /// render target.
     pub encode: bool,
-    /// A `VLD` (decode) entrypoint with a YUV 4:2:0 render target.
+    /// A `VLD` (decode) entrypoint with a YUV 4:2:0 render target for Constrained Baseline, Main or
+    /// High.
     pub decode: bool,
     /// The driver's vendor string (for example "Intel iHD driver ..."), when a display opened.
     pub driver: Option<String>,
@@ -129,6 +135,59 @@ impl Encoder {
         #[cfg(target_os = "linux")]
         {
             self.core.size()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            match self.never {}
+        }
+    }
+}
+
+/// An H.264 decoder on the GPU: Constrained Baseline, Main and High, progressive 4:2:0 8-bit.
+/// Streams outside that (interlaced, FMO, 4:2:2, high bit depth) answer [`Error::Unsupported`].
+pub struct Decoder {
+    #[cfg(target_os = "linux")]
+    core: decode::DecoderCore<real_dec::RealDec>,
+    #[cfg(not(target_os = "linux"))]
+    never: std::convert::Infallible,
+}
+
+impl Decoder {
+    /// Open the first render node that can decode H.264.
+    pub fn new() -> Result<Self, Error> {
+        #[cfg(target_os = "linux")]
+        {
+            Ok(Self {
+                core: decode::DecoderCore::new(real_dec::RealDec::open()?),
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Err(Error::Unavailable("VA-API exists on Linux only".into()))
+        }
+    }
+
+    /// Decode the Annex B bytes (normally one access unit) and return the oldest frame ready for
+    /// display, if any. Nothing is shown before the first IDR picture. After an error the decoder
+    /// drops everything until the next IDR picture.
+    pub fn decode(&mut self, annexb: &[u8]) -> Result<Option<DecodedI420>, Error> {
+        #[cfg(target_os = "linux")]
+        {
+            self.core.decode(annexb)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = annexb;
+            match self.never {}
+        }
+    }
+
+    /// The next frame already decoded and waiting for display (after `decode` returned one, more
+    /// may be queued when the stream reorders).
+    pub fn next_frame(&mut self) -> Option<DecodedI420> {
+        #[cfg(target_os = "linux")]
+        {
+            self.core.next_frame()
         }
         #[cfg(not(target_os = "linux"))]
         {

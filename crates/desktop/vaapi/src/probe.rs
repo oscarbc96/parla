@@ -89,6 +89,35 @@ pub(crate) fn entrypoints(d: &Display<'_>) -> Vec<VAEntrypoint> {
     list
 }
 
+/// A `VLD` entrypoint with a YUV 4:2:0 render target for `profile`.
+pub(crate) fn vld_yuv420(d: &Display<'_>, profile: VAProfile) -> bool {
+    let mut attrs = [VAConfigAttrib {
+        type_: VAConfigAttribRTFormat,
+        value: 0,
+    }];
+    // SAFETY: valid display; `attrs` has the length passed.
+    let status = unsafe {
+        (d.va.vaGetConfigAttributes)(
+            d.dpy,
+            profile,
+            VAEntrypointVLD,
+            attrs.as_mut_ptr(),
+            attrs.len() as _,
+        )
+    };
+    status == VA_STATUS_SUCCESS
+        && attrs[0].value != VA_ATTRIB_NOT_SUPPORTED
+        && attrs[0].value & VA_RT_FORMAT_YUV420 != 0
+}
+
+/// The decoder works when any of the profiles it can use decodes.
+pub(crate) fn any_decode_profile(
+    profiles: &[VAProfile],
+    decodes: impl Fn(VAProfile) -> bool,
+) -> bool {
+    profiles.iter().any(|&p| decodes(p))
+}
+
 /// Probe the render nodes in `dri_dir` (`/dev/dri` in production).
 pub fn probe_in(dri_dir: &Path) -> Probe {
     let Ok(va) = Libva::load() else {
@@ -98,7 +127,8 @@ pub fn probe_in(dri_dir: &Path) -> Probe {
         return Probe::default();
     };
     let eps = entrypoints(&display);
-    let (encode, decode) = capabilities(&eps, |ep| query_attribs(&display, ep));
+    let (encode, _) = capabilities(&eps, |ep| query_attribs(&display, ep));
+    let decode = any_decode_profile(&crate::real_dec::PROFILES, |p| vld_yuv420(&display, p));
     Probe {
         encode,
         decode,
@@ -115,6 +145,15 @@ mod tests {
         rt_format: VA_RT_FORMAT_YUV420,
         rate_control: VA_RC_CBR | VA_RC_VBR,
     };
+
+    #[test]
+    fn decode_needs_one_of_the_decoder_profiles() {
+        let main_only = |p| p == VAProfileH264Main;
+        assert!(any_decode_profile(&crate::real_dec::PROFILES, main_only));
+        assert!(!any_decode_profile(&crate::real_dec::PROFILES, |_| false));
+        // A profile the decoder never asks for does not count.
+        assert!(!any_decode_profile(&crate::real_dec::PROFILES, |p| p == 1));
+    }
 
     #[test]
     fn encode_needs_cbr_and_yuv420() {
