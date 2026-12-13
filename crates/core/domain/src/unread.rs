@@ -313,6 +313,31 @@ pub(crate) fn focus(
     }
 }
 
+/// Everything after `read` is known and is the user's own: a live window that
+/// reaches back to the marker (or holds the whole conversation) and up to
+/// `latest`. Own messages never make a conversation unread, so a marker that
+/// trails them (the echo of an earlier mark while sending several messages)
+/// leaves it read.
+fn only_own_after(
+    held: Option<&crate::MessageWindow>,
+    read: &MessageTs,
+    latest: Option<&MessageTs>,
+    me: &UserId,
+) -> bool {
+    let Some(w) = held.filter(|w| w.is_live()) else {
+        return false;
+    };
+    let reaches_marker =
+        !w.has_more_before() || w.messages().first().is_some_and(|m| m.id.ts <= *read);
+    let reaches_latest = latest.is_none_or(|l| w.newest_ts().is_some_and(|n| n >= l));
+    reaches_marker
+        && reaches_latest
+        && w.messages()
+            .iter()
+            .filter(|m| m.id.ts > *read)
+            .all(|m| m.author.as_ref() == Some(me))
+}
+
 /// Recompute `unread` and `mentions` from the held window after the marker moved.
 /// With no window held there is nothing to count: the known mention count stays
 /// while anything is unread, since the provider's count may cover messages that
@@ -338,7 +363,8 @@ pub(crate) fn recompute(state: &mut WorkspaceState, c: &ConversationId) {
         .into_iter()
         .chain(held.and_then(|w| w.newest_ts().cloned()))
         .max();
-    conv.unread = latest.as_ref().is_some_and(|l| *l > read);
+    conv.unread = latest.as_ref().is_some_and(|l| *l > read)
+        && !only_own_after(held, &read, latest.as_ref(), &me);
     conv.mentions = match held {
         _ if !conv.unread => 0,
         Some(w) => w
@@ -472,6 +498,11 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
         conv.latest = Some(id.ts);
     }
     recompute(state, &c);
+    // The user's choice, even on their own message (which `recompute` would
+    // count as read).
+    if let Some(conv) = state.conversations.get_mut(&c) {
+        conv.unread = true;
+    }
     state.unread_hold.insert(c.clone());
     // The whole row, not a `ReadMarker`: a marker moves the stored `last_read`
     // but never raises the stored `unread`, `mentions` or `latest`, and the
