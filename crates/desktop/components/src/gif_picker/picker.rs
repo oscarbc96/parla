@@ -755,6 +755,10 @@ impl GifPicker {
             GifError::NeedsSetup => (t!(l, "gif-error-failed"), t!(l, "gif-error-hint")),
             GifError::Offline => (t!(l, "gif-error-offline"), t!(l, "gif-error-hint")),
             GifError::RateLimited => (t!(l, "gif-error-rate-limited"), t!(l, "gif-error-hint")),
+            GifError::IndexExpired => (
+                t!(l, "gif-install-failed-index-expired"),
+                t!(l, "gif-error-hint"),
+            ),
             GifError::Failed(_) => (t!(l, "gif-error-failed"), t!(l, "gif-error-hint")),
         };
         crate::load_state::load_error(
@@ -949,13 +953,17 @@ impl GifPicker {
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "gif-install-verified").into_owned()),
             );
-        if self.install_error.is_some() {
+        if let Some(error) = &self.install_error {
+            let text = match error {
+                GifError::IndexExpired => t!(l, "gif-install-failed-index-expired").into_owned(),
+                _ => t!(l, "gif-install-failed", title = title.to_string()).into_owned(),
+            };
             card = card.child(
                 div()
                     .debug_selector(|| "gif-install-error".into())
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(theme.status().error)
-                    .child(t!(l, "gif-install-failed", title = title.to_string()).into_owned()),
+                    .child(text),
             );
         }
         card = card.child(

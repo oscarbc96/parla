@@ -7,8 +7,10 @@
 //! `plugins_versions`.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use components::gif_picker::GifError;
 use jiff::Timestamp;
 use parla::plugins::index::{INDEX_FILE, SIG_FILE, index_url, trusted_comment};
 use parla::plugins::manager::{InstallFailure, ManagerConfig, PluginManager};
@@ -260,4 +262,113 @@ fn an_expired_cached_index_refuses_offline() {
         .block_on(offline.prepare_install("giphy", None))
         .unwrap_err();
     assert_eq!(err, InstallFailure::IndexExpired);
+}
+
+fn index_fetches(h: &Harness) -> usize {
+    h.net
+        .fetched
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|u| **u == index_url(INDEX_FILE))
+        .count()
+}
+
+#[test]
+fn the_gif_picker_install_is_refused_under_an_expired_index() {
+    let h = Harness::new(&[]);
+    republish(&h, 2, Some(PAST), serde_json::json!([]));
+    let m = manager_at(&h, &clock(NOW));
+    let err = runtime().block_on(m.install("giphy")).unwrap_err();
+    assert!(matches!(err, GifError::IndexExpired), "{err:?}");
+    assert_eq!(installed(&m), None);
+}
+
+#[test]
+fn a_file_install_is_still_allowed_under_an_expired_index() {
+    let h = Harness::new(&[]);
+    republish(&h, 2, Some(PAST), serde_json::json!([]));
+    let m = manager_at(&h, &clock(NOW));
+    runtime().block_on(m.refresh_index());
+    assert!(m.index_expired());
+    let file = crate::plugins_local::write_package(
+        h.paths.root.as_path(),
+        "standup-notes-0.3.1.parlaclientplugin",
+        crate::plugins_local::LOCAL_MANIFEST,
+    );
+    let rt = runtime();
+    rt.block_on(m.prepare_file_install(&file)).unwrap();
+    rt.block_on(m.commit_file_install(true)).unwrap();
+}
+
+#[test]
+fn a_local_index_never_expires() {
+    let h = Harness::new(&[]);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("index.json"), "[]").unwrap();
+    let clock = clock("2999-01-01T00:00:00Z");
+    let config = ManagerConfig::new(h.paths.root.join("cache"), h.paths.settings.clone())
+        .with_local_packages(dir.path())
+        .with_clock(Arc::new(move || *clock.lock().unwrap()));
+    let secrets = Arc::new(MemorySecrets::new());
+    let m = PluginManager::with_parts(
+        config,
+        secrets.clone(),
+        secrets,
+        Arc::new(parla::plugins::backend::HttpTransport::new()),
+    );
+    runtime().block_on(m.refresh_index());
+    assert!(!m.index_expired());
+}
+
+#[test]
+fn the_automatic_gate_stops_before_any_refresh_or_download() {
+    let h = with_installed();
+    h.settings(r#"{ "plugins": { "giphy": { "config": { "k": 1 } } } }"#);
+    republish(&h, 2, Some(PAST), serde_json::json!([]));
+    let before = index_fetches(&h);
+    let m = manager_at(&h, &clock(NOW));
+    launch(&m);
+    // The launch's own refresh is the one index fetch; a staged update
+    // would fetch it again.
+    assert_eq!(index_fetches(&h) - before, 1);
+    assert!(!downloaded(&h, "0.1.1"));
+}
+
+#[test]
+fn an_automatic_update_rechecks_the_expiry_before_it_commits() {
+    let h = with_installed();
+    h.settings(r#"{ "plugins": { "giphy": { "config": { "k": 1 } } } }"#);
+    republish(&h, 3, Some(FUTURE), serde_json::json!([]));
+    // Fresh for the first two checks (the gate, the staging), then the clock
+    // passes the expiry while the package is downloaded.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let config = ManagerConfig::new(h.paths.root.join("cache"), h.paths.settings.clone())
+        .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
+        .with_plugins_dir(h.paths.plugins_dir.clone())
+        .with_store(h.store.clone())
+        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+        .with_downloader(h.net.clone())
+        .with_index_keys(vec![h.keys.pk.clone()])
+        .with_index_cache_dir(h.data.clone())
+        .with_ui(Arc::new(NoUi))
+        .with_clock(Arc::new(move || {
+            if seen.fetch_add(1, Ordering::Relaxed) < 2 {
+                ts(NOW)
+            } else {
+                ts("2027-03-01T00:00:00Z")
+            }
+        }));
+    let secrets = Arc::new(MemorySecrets::new());
+    let m = PluginManager::with_parts(
+        config,
+        secrets.clone(),
+        secrets,
+        Arc::new(parla::plugins::backend::HttpTransport::new()),
+    );
+    launch(&m);
+    assert!(downloaded(&h, "0.1.1"), "it got as far as the download");
+    assert_eq!(installed(&m), Some(v("0.1.0")), "but did not commit");
+    assert!(m.take_update_notices().is_empty());
 }

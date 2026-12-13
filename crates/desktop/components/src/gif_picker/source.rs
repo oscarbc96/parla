@@ -74,6 +74,8 @@ pub enum GifError {
     NeedsSetup,
     Offline,
     RateLimited,
+    /// The signed plugin list is out of date: plugins cannot be installed.
+    IndexExpired,
     /// Anything else; the text is for the log, the picker shows a generic
     /// message with Retry.
     Failed(String),

@@ -1337,7 +1337,10 @@ impl PluginManager {
     /// then [`Self::commit_install`] with the manifest's own capabilities.
     /// For a caller that cannot show the install dialog (the GIF picker).
     pub async fn install(&self, id: &str) -> Result<(), GifError> {
-        let gif_error = |e: InstallFailure| GifError::Failed(format!("{e:?}"));
+        let gif_error = |e: InstallFailure| match e {
+            InstallFailure::IndexExpired => GifError::IndexExpired,
+            e => GifError::Failed(format!("{e:?}")),
+        };
         let entry = self.entry_in_file(id);
         let package = self
             .prepare_pick(id, &entry, None, true)
@@ -1598,11 +1601,6 @@ impl PluginManager {
             drop(staged);
             return Ok(());
         }
-        // The dialog may have stayed open past the index's expiry.
-        if self.index_expired() {
-            drop(staged);
-            return Err(InstallFailure::IndexExpired);
-        }
         self.commit_staged(id, staged, grant, latest, None)
             .await
             .map(drop)
@@ -1618,6 +1616,12 @@ impl PluginManager {
         latest: bool,
         only_if: Option<&AutoUpdateGuard>,
     ) -> Result<bool, InstallFailure> {
+        // The dialog may have stayed open, or the download run long, past
+        // the index's expiry.
+        if self.index_expired() {
+            drop(staged);
+            return Err(InstallFailure::IndexExpired);
+        }
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(InstallFailure::Failed);

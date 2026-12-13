@@ -715,6 +715,16 @@ mod tests {
     }
 
     #[test]
+    fn an_offset_is_honoured() {
+        let index = parse(&expiry_bytes(serde_json::json!(
+            "2026-12-31T02:00:00+02:00"
+        )))
+        .unwrap();
+        assert!(!index.expired_at(at("2026-12-31T00:00:00Z")));
+        assert!(index.expired_at(at("2026-12-31T00:00:01Z")));
+    }
+
+    #[test]
     fn a_missing_expires_never_expires() {
         let bytes = serde_json::to_vec(&serde_json::json!({
             "schema": 1, "sequence": 1, "plugins": {}
@@ -730,6 +740,7 @@ mod tests {
             serde_json::json!(""),
             serde_json::json!("soon"),
             serde_json::json!("2026-12-31"),
+            serde_json::json!("2026-12-31T00:00:00"),
             serde_json::json!(1_800_000_000),
             serde_json::Value::Null,
         ] {
