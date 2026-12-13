@@ -52,13 +52,20 @@ pub trait VideoCodecs: Send + Sync {
     fn decoder(&self) -> Result<Box<dyn VideoDecoder>, VideoError>;
 }
 
-/// The system's H.264 codecs: VideoToolbox on macOS, `None` elsewhere (video is then not offered).
+/// The system's H.264 codecs: VideoToolbox on macOS, Media Foundation on
+/// Windows (when it starts and both H.264 transforms exist; a Windows N
+/// edition without the Media Feature Pack does not), `None` elsewhere (video
+/// is then not offered).
 pub fn system_codecs() -> Option<Arc<dyn VideoCodecs>> {
     #[cfg(target_os = "macos")]
     {
         Some(Arc::new(super::vt::VtCodecs))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        super::mf::available().then(|| Arc::new(super::mf::MfCodecs) as Arc<dyn VideoCodecs>)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         None
     }
