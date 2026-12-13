@@ -2209,39 +2209,36 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         )
                         .child({
                             // One line, cut with an ellipsis at the column edge;
-                            // a peer's status emoji follows the name.
+                            // a peer's status emoji follows the name. Rows without
+                            // a status keep a single element (redraw allocations).
                             let now = crate::now_secs(cx);
-                            div()
-                                .flex_1()
+                            let label_el = div()
+                                .id(("sidebar-label", ix))
+                                .debug_selector(move || format!("sidebar-label-{ix}"))
                                 .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap(themes::metrics::SPACE_2)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
                                 .child(
-                                    div()
-                                        .id(("sidebar-label", ix))
-                                        .debug_selector(move || format!("sidebar-label-{ix}"))
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .child(
-                                            self.texts
-                                                .get(ix)
-                                                .cloned()
-                                                .unwrap_or_else(|| label.clone()),
-                                        ),
-                                )
-                                .children(peer_status.as_ref().filter(|m| m.visible(now)).map(
-                                    |mark| {
-                                        crate::status_mark::status_mark_element(
-                                            ("sidebar-status", ix),
-                                            move || format!("sidebar-status-{ix}"),
-                                            mark,
-                                            fg,
-                                        )
-                                    },
-                                ))
+                                    self.texts.get(ix).cloned().unwrap_or_else(|| label.clone()),
+                                );
+                            match peer_status.as_ref().filter(|m| m.visible(now)) {
+                                None => label_el.flex_1().into_any_element(),
+                                Some(mark) => div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(themes::metrics::SPACE_2)
+                                    .child(label_el)
+                                    .child(crate::status_mark::status_mark_element(
+                                        ("sidebar-status", ix),
+                                        move || format!("sidebar-status-{ix}"),
+                                        mark,
+                                        fg,
+                                    ))
+                                    .into_any_element(),
+                            }
                         });
                     if *draft {
                         el = el.child(
