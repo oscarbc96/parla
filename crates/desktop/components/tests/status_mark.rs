@@ -39,7 +39,11 @@ fn a_mark_needs_a_unicode_glyph_and_keeps_the_text_for_the_tooltip() {
     assert_eq!(&*m.label(), "Focus", "the accessible label is the text");
     let blank = StatusMark::new(Some(&status(Some("🎧"), "  ", None))).unwrap();
     assert!(blank.text.is_none(), "no tooltip for a blank text");
-    assert_eq!(&*blank.label(), "🎧", "the glyph labels a mark without text");
+    assert_eq!(
+        &*blank.label(),
+        "🎧",
+        "the glyph labels a mark without text"
+    );
     assert!(StatusMark::new(Some(&status(None, "Focus", None))).is_none());
     let text_only = Status {
         emoji: None,
@@ -148,10 +152,7 @@ fn rows(name: &str, st: Option<Status>) -> Vec<SidebarRow> {
     )
 }
 
-fn mount(
-    cx: &mut TestAppContext,
-    rows: Vec<SidebarRow>,
-) -> &mut gpui::VisualTestContext {
+fn mount(cx: &mut TestAppContext, rows: Vec<SidebarRow>) -> &mut gpui::VisualTestContext {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -179,7 +180,10 @@ fn a_direct_message_shows_its_peers_status_and_a_channel_never_does(cx: &mut Tes
 
 #[gpui::test]
 fn an_expired_or_glyphless_status_shows_nothing(cx: &mut TestAppContext) {
-    let vcx = mount(cx, rows("Ana", Some(status(Some("🎧"), "Focus", Some(NOW - 5)))));
+    let vcx = mount(
+        cx,
+        rows("Ana", Some(status(Some("🎧"), "Focus", Some(NOW - 5)))),
+    );
     assert!(vcx.debug_bounds(&format!("sidebar-status-{DM}")).is_none());
 }
 
@@ -199,13 +203,19 @@ fn a_long_name_cuts_before_the_glyph_which_stays_in_the_row(cx: &mut TestAppCont
         .debug_bounds(&format!("sidebar-status-{DM}"))
         .expect("the glyph stays");
     assert!(mark.right() <= row.right(), "{mark:?} outside {row:?}");
-    assert!(label.right() <= mark.left(), "the name cuts before the glyph");
+    assert!(
+        label.right() <= mark.left(),
+        "the name cuts before the glyph"
+    );
     assert!(label.size.height < gpui::px(40.0), "one line only");
 }
 
 #[gpui::test]
 fn the_row_draws_again_without_the_status_when_it_expires(cx: &mut TestAppContext) {
-    let vcx = mount(cx, rows("Ana", Some(status(Some("🎧"), "", Some(NOW + 60)))));
+    let vcx = mount(
+        cx,
+        rows("Ana", Some(status(Some("🎧"), "", Some(NOW + 60)))),
+    );
     assert!(vcx.debug_bounds(&format!("sidebar-status-{DM}")).is_some());
     vcx.update(|_, cx| {
         components::set_now(

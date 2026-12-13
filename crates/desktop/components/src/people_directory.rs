@@ -760,7 +760,7 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(SPACE_2)
+                    .gap(themes::metrics::SPACE_2)
                     .child(name_el)
                     .children(mark.map(|m| {
                         crate::status_mark::status_mark_element(

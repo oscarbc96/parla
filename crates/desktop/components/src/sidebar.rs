@@ -525,7 +525,9 @@ fn row(
             .get(&c.id)
             .map(|h| u32::try_from(h.participants.len()).unwrap_or(u32::MAX)),
         status: match (&c.kind, &c.peer) {
-            (ConversationKind::Direct, Some(p)) => crate::status_mark::StatusMark::of_user(state, p),
+            (ConversationKind::Direct, Some(p)) => {
+                crate::status_mark::StatusMark::of_user(state, p)
+            }
             _ => None,
         },
     }
