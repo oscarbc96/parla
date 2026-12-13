@@ -1765,12 +1765,15 @@ async fn remote_streams_become_named_tiles_with_the_self_view_last(cx: &mut Test
         Some(TileKey::new("a-x", VideoKind::Screen))
     );
 
-    // A stream that ends leaves the stage; the first screen is the one shown.
+    // A stream that ends turns the tile into an avatar (the person is still
+    // in the call); the first screen is the one shown.
     e.say(CallEvent::VideoStreams(vec![camera("a-x", "u9")]));
     cx.run_until_parked();
     let s = stage(cx);
     let names: Vec<_> = s.cameras.iter().map(|t| t.name.to_string()).collect();
-    assert_eq!(names, ["Someone", "You"]);
+    assert_eq!(names, ["Ada", "Someone", "You"]);
+    assert!(!s.cameras[0].camera, "Ada is an avatar now");
+    assert!(s.cameras[1].camera);
     assert!(s.screen.is_none());
 }
 
