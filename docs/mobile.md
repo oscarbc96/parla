@@ -29,6 +29,11 @@ Android uses `parla_background` in `values` and `values-night`. The generated
 drift from the source. App builds use the committed files, so the mobile CI
 jobs need no Bun: run `mobile:lottie` after editing the brand animation.
 
+`mobile:tokens` generates `theme/ParlaTokens.kt` (colours per theme, accent
+presets, space, radius and font sizes) from `docs/design/parla.tokens.json`;
+`ParlaTheme.kt` maps it onto Material 3. `test:repo` fails on drift, and the
+`parla_background` resources must equal the light and dark `bg.app` tokens.
+
 ## Layout
 
 ```
@@ -58,6 +63,7 @@ Generated files are gitignored and recreated by the tasks below:
 ```sh
 mise run mobile:test     # cargo test -p ffi
 mise run mobile:icons    # regenerate app icons from the desktop brand mark
+mise run mobile:tokens   # generate the Android Compose theme tokens from docs/design/parla.tokens.json (needs Bun)
 mise run mobile:lottie   # sync the brand intro animation into both apps (needs Bun)
 mise run mobile:check    # host build and both bindings, needs no SDKs
 mise run mobile:ios      # XCFramework and Swift bindings
