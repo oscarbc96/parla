@@ -196,7 +196,8 @@ impl VideoStageModel {
 
     /// The active speaker alone, for the mini call window: the first other
     /// camera that speaks, else the first other camera; never the self view
-    /// or a shared screen. Empty when nobody else is in the call (a camera-less person shows as an avatar tile).
+    /// or a shared screen. Empty when nobody else is in the call (a person
+    /// without a camera shows as an avatar tile).
     pub fn speaker_only(&self) -> Self {
         let others = || self.cameras.iter().filter(|t| !t.own);
         let pick = others().find(|t| t.speaking).or_else(|| others().next());
