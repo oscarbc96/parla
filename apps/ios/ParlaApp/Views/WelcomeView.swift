@@ -1,3 +1,4 @@
+import ParlaKit
 import SwiftUI
 
 /// First screen (board IosWelcome): the logo, the promise, three reasons and

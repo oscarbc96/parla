@@ -30,7 +30,7 @@ extension View {
     /// The Liquid Glass surface on iOS 26 and later, tinted when asked to; a
     /// solid fill (the tint, or a raised surface) below 26.
     @ViewBuilder
-    func parlaGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+    func parlaGlass<S: InsettableShape>(in shape: S, tint: Color? = nil) -> some View {
         if #available(iOS 26, *) {
             if let tint {
                 self.glassEffect(.regular.tint(tint).interactive(), in: shape)
