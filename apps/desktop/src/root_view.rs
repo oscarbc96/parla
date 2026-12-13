@@ -2571,28 +2571,43 @@ impl RootView {
         }
     }
 
+    /// Whether a window-level overlay or dialog is open (not a panel or the
+    /// aggregate views): the global navigation keys leave the key to it.
+    fn overlay_open(&self) -> bool {
+        self.switcher.is_some()
+            || self.status.is_some()
+            || self.delete_confirm.is_some()
+            || self.app_confirm.is_some()
+            || self.admin.is_some()
+            || self.menu.is_some()
+            || self.command_palette.is_some()
+            || self.shortcuts_sheet.is_some()
+            || self.tour.is_some()
+    }
+
     /// `workspace::MarkConversationRead` (Escape, no context): marks the shown
     /// conversation read, but only when nothing else wants the key: no panel,
     /// view or overlay is open, the focus is in the chat and the conversation
     /// is unread. Returns whether it acted; otherwise the caller propagates.
     fn mark_shown_read(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let overlay = self.switcher.is_some()
-            || self.status.is_some()
-            || self.delete_confirm.is_some()
-            || self.app_confirm.is_some()
-            || self.admin.is_some()
-            || self.aggregate.is_some()
-            || self.menu.is_some()
-            || self.command_palette.is_some()
-            || self.shortcuts_sheet.is_some()
-            || self.tour.is_some();
         let Some(r) = &self.ready else { return false };
         let Some(chat) = &r.chat else { return false };
-        if overlay || r.right.is_some() || r.collection.is_some() || r.pins.is_some() {
+        if self.overlay_open()
+            || self.aggregate.is_some()
+            || r.right.is_some()
+            || r.collection.is_some()
+            || r.pins.is_some()
+        {
             return false;
         }
+        // The composer runs `composer::Cancel` first and only propagates when it
+        // has nothing to close. The timeline's own Escape handlers (actions menu,
+        // "Remind me" presets, inline edit) are key-down listeners that run after
+        // key bindings: leave the key to them while one is open, and act only
+        // when the timeline root itself holds the focus.
+        let timeline = chat.timeline.read(cx);
         let in_chat = chat.composer.focus_handle(cx).contains_focused(window, cx)
-            || chat.timeline.focus_handle(cx).contains_focused(window, cx);
+            || (timeline.focus_handle(cx).is_focused(window) && !timeline.has_open_overlay());
         let unread = r
             .session
             .read(cx)
@@ -2612,7 +2627,8 @@ impl RootView {
     /// `workspace::MarkAllRead` (Shift+Escape): shows the Unreads view with
     /// its "Mark all read" confirmation. Nothing is marked until it is confirmed.
     fn ask_mark_all_read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ready.is_none() {
+        if self.ready.is_none() || self.overlay_open() {
+            cx.propagate();
             return;
         }
         // Asking for the open kind would close it: only open when it is not.
