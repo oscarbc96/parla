@@ -426,6 +426,13 @@ fn pin_and_saved_events_map() {
     ));
 }
 
+#[tokio::test]
+async fn slack_reports_the_pins_capability() {
+    let server = MockServer::start().await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().pins);
+}
+
 #[test]
 fn map_message_sets_pinned_and_saved() {
     let m: slack_api::Message = serde_json::from_str(

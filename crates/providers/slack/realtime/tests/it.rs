@@ -11,5 +11,6 @@ mod channel_events;
 mod conn;
 mod event;
 mod huddle;
+mod pins;
 mod record;
 mod sections;
