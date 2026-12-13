@@ -669,12 +669,15 @@ struct SelectState {
     trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
+/// A pick run from a key press (Enter in a select's search field).
+type PickFn = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// The search field on top of a select's list (see [`searchable_select`]).
 struct SelectSearch {
     input: Entity<TextInput>,
     /// Enter in the field: picks the first visible match, `None` when there is
     /// none.
-    first: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    first: Option<PickFn>,
     /// The muted "No matches" row, shown while the list has no row.
     empty: SharedString,
     border: gpui::Hsla,
@@ -1108,7 +1111,7 @@ pub fn searchable_select(
         .collect::<Vec<_>>();
     let first = matches.first().map(|&i| {
         let pick = wire(i);
-        Rc::new(pick) as Rc<dyn Fn(&mut Window, &mut App)>
+        Rc::new(pick) as PickFn
     });
     let search = SelectSearch {
         input,
