@@ -26,9 +26,6 @@ fn sections_split_available_from_planned_in_order() {
     assert!(sections.available.iter().all(|o| o.available));
     assert!(!sections.planned.is_empty());
     assert!(sections.planned.iter().all(|o| !o.available));
-    assert_eq!(sections.available[0].id, "slack");
-    assert_eq!(sections.available[1].id, "native");
-    assert_eq!(sections.planned[0].id, "teams");
 }
 
 #[test]

@@ -178,6 +178,14 @@ mod tests {
     }
 
     #[test]
+    fn sections_list_wired_providers_then_planned_in_order() {
+        let options = sign_in_options(&provider_meta(), &english());
+        let ids: Vec<&str> = options.iter().map(|o| o.id.as_str()).collect();
+        assert_eq!(ids[..2], ["slack", "native"]);
+        assert_eq!(ids[2], "teams");
+    }
+
+    #[test]
     fn metadata_builds_inside_a_tokio_runtime() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
