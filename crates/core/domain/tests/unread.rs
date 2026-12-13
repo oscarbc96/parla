@@ -1169,3 +1169,95 @@ fn a_marker_past_latest_reads_the_conversation() {
     assert_eq!(c.mentions, 0);
     assert_eq!(s.totals(), domain::UnreadTotals::default());
 }
+
+fn mine(c: &str, t: &str) -> Message {
+    let mut m = msg(c, t, "mine");
+    m.author = Some(uid("me"));
+    m
+}
+fn marker(s: &mut WorkspaceState, c: &str, t: &str) -> Vec<Effect> {
+    reduce(
+        s,
+        Input::Provider(ProviderEvent::ReadMarker {
+            conversation: cid(c),
+            ts: ts(t),
+        }),
+    )
+}
+fn opened_at_bottom(newest: &str) -> WorkspaceState {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: vec![msg("c1", newest, "theirs")],
+                has_more: false,
+                thread_read: None,
+            },
+        },
+    );
+    reduce(&mut s, Input::Open(cid("c1")));
+    focus(&mut s, Some("c1"), true, true);
+    s
+}
+
+/// PAR-062: sending several messages in a row. Each send marks the
+/// conversation read, and the provider echoes every mark back after the next
+/// message: a marker short of our own newest message must not make the
+/// conversation unread (it would jump to the Unreads section and back).
+#[test]
+fn own_messages_past_an_echoed_marker_stay_read() {
+    let mut s = opened_at_bottom("2.000000");
+    post(&mut s, mine("c1", "3.000000"));
+    post(&mut s, mine("c1", "4.000000"));
+    marker(&mut s, "c1", "3.000000");
+    assert!(!s.conversations[&cid("c1")].unread, "echo of mark 3");
+    post(&mut s, mine("c1", "5.000000"));
+    marker(&mut s, "c1", "4.000000");
+    assert!(!s.conversations[&cid("c1")].unread, "echo of mark 4");
+    marker(&mut s, "c1", "5.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert!(!c.unread);
+    assert_eq!(c.mentions, 0);
+    assert_eq!(s.totals(), domain::UnreadTotals::default());
+}
+
+/// Looking elsewhere while the sends land: only someone else's message makes
+/// the conversation unread, wherever the marker is.
+#[test]
+fn a_marker_behind_own_messages_reads_them_but_not_someone_elses() {
+    let mut s = opened_at_bottom("2.000000");
+    focus(&mut s, Some("c1"), true, false);
+    post(&mut s, mine("c1", "3.000000"));
+    post(&mut s, mine("c1", "4.000000"));
+    marker(&mut s, "c1", "2.000000");
+    assert!(!s.conversations[&cid("c1")].unread);
+    post(&mut s, msg("c1", "5.000000", "theirs"));
+    post(&mut s, mine("c1", "6.000000"));
+    marker(&mut s, "c1", "4.000000");
+    assert!(s.conversations[&cid("c1")].unread);
+}
+
+/// Without a live window that reaches the marker the messages after it are
+/// not known: the conversation stays unread as before.
+#[test]
+fn a_marker_behind_unknown_messages_is_still_unread() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    post(&mut s, mine("c1", "4.000000"));
+    marker(&mut s, "c1", "2.000000");
+    assert!(s.conversations[&cid("c1")].unread);
+}
+
+/// Marking one's own message unread is the user's choice: it stays unread.
+#[test]
+fn marking_an_own_message_unread_keeps_it_unread() {
+    let mut s = opened_at_bottom("2.000000");
+    post(&mut s, mine("c1", "3.000000"));
+    focus(&mut s, Some("c1"), false, true);
+    reduce(
+        &mut s,
+        Input::MarkUnread(domain::test_support::mid("c1", "3.000000")),
+    );
+    assert!(s.conversations[&cid("c1")].unread);
+}
