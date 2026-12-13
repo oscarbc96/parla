@@ -349,6 +349,84 @@ mod app {
         );
     }
 
+    /// The provider's futures need Tokio: a connect sync and a section edit
+    /// must run them on the runtime, not on GPUI's executor ("there is no
+    /// reactor running" took the app down).
+    #[gpui::test]
+    async fn section_sync_runs_provider_calls_on_the_tokio_runtime(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            parla::runtime::init_runtime(cx);
+        });
+        let p = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(
+            domain::Capabilities {
+                sidebar_sections: true,
+                ..Default::default()
+            },
+        ));
+        p.add_conversation(conv("C1", "general"));
+        p.add_member(member("u1", "Me"));
+        p.set_sections(vec![domain::RemoteSection {
+            id: domain::RemoteSectionId("R1".into()),
+            name: "Remote".into(),
+            conversations: vec![cid("C1")],
+        }]);
+        p.set_needs_runtime(true);
+        let ws = domain::ChatProvider::workspace(&*p).clone();
+        let (view, cx, _) = start(cx, &paths, p.clone()).await;
+        // The runtime opens the session off the test executor: wait for it.
+        let mut session = None;
+        for _ in 0..200 {
+            session = view.read_with(cx, |v, _| v.session().cloned());
+            if session.is_some() {
+                break;
+            }
+            cx.executor()
+                .timer(std::time::Duration::from_millis(10))
+                .await;
+            cx.run_until_parked();
+        }
+        let session = session.expect("the session did not open");
+        // The sections sync runs on connect.
+        p.push_event(domain::ProviderEvent::Connected { reconnect: false });
+        let names = |paths: &ConfigPaths| -> Vec<String> {
+            SettingsStore::load(paths.clone())
+                .for_workspace(&ws)
+                .sidebar
+                .sections
+                .into_iter()
+                .map(|s| s.name)
+                .collect()
+        };
+        // Tokio's work lands on GPUI's executor later: wait for it, bounded.
+        let wait = async |cx: &mut gpui::VisualTestContext, done: &dyn Fn() -> bool| {
+            for _ in 0..400 {
+                cx.run_until_parked();
+                if done() {
+                    return;
+                }
+                cx.executor()
+                    .timer(std::time::Duration::from_millis(5))
+                    .await;
+            }
+        };
+        wait(cx, &|| names(&paths) == ["Remote"]).await;
+        assert_eq!(names(&paths), ["Remote"], "the connect sync merged");
+        session.update(cx, |s, cx| {
+            s.section_op_now(
+                components::SectionOp::Create {
+                    name: "Focus".into(),
+                },
+                cx,
+            )
+        });
+        wait(cx, &|| p.sections().len() == 2).await;
+        let sent: Vec<String> = p.sections().into_iter().map(|s| s.name).collect();
+        assert_eq!(sent, ["Remote", "Focus"], "the edit reached the provider");
+    }
+
     #[gpui::test]
     async fn a_deleted_section_takes_its_fold_with_it(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();

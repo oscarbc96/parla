@@ -33,6 +33,83 @@ use crate::session::WorkspaceSession;
 /// pushed: the next connect sends them all).
 const QUEUE_MAX: usize = 128;
 
+/// The provider's section calls, each run on the Tokio runtime (`on_io`): the
+/// provider's futures need it, and the pump runs on GPUI's executor.
+struct SectionIo {
+    p: std::sync::Arc<dyn ChatProvider>,
+    handle: Option<tokio::runtime::Handle>,
+}
+
+impl SectionIo {
+    async fn sidebar_sections(&self) -> Result<Vec<domain::RemoteSection>, domain::ProviderError> {
+        let p = self.p.clone();
+        crate::runtime::on_io(
+            self.handle.clone(),
+            async move { p.sidebar_sections().await },
+        )
+        .await
+    }
+
+    async fn create_section(
+        &self,
+        name: &str,
+        before: Option<&RemoteSectionId>,
+    ) -> Result<RemoteSectionId, domain::ProviderError> {
+        let (p, name, before) = (self.p.clone(), name.to_string(), before.cloned());
+        crate::runtime::on_io(self.handle.clone(), async move {
+            p.create_section(&name, before.as_ref()).await
+        })
+        .await
+    }
+
+    async fn rename_section(
+        &self,
+        id: &RemoteSectionId,
+        name: &str,
+    ) -> Result<(), domain::ProviderError> {
+        let (p, id, name) = (self.p.clone(), id.clone(), name.to_string());
+        crate::runtime::on_io(self.handle.clone(), async move {
+            p.rename_section(&id, &name).await
+        })
+        .await
+    }
+
+    async fn move_section(
+        &self,
+        id: &RemoteSectionId,
+        before: Option<&RemoteSectionId>,
+    ) -> Result<(), domain::ProviderError> {
+        let (p, id, before) = (self.p.clone(), id.clone(), before.cloned());
+        crate::runtime::on_io(self.handle.clone(), async move {
+            p.move_section(&id, before.as_ref()).await
+        })
+        .await
+    }
+
+    async fn delete_section(&self, id: &RemoteSectionId) -> Result<(), domain::ProviderError> {
+        let (p, id) = (self.p.clone(), id.clone());
+        crate::runtime::on_io(
+            self.handle.clone(),
+            async move { p.delete_section(&id).await },
+        )
+        .await
+    }
+
+    async fn move_section_conversation(
+        &self,
+        c: &ConversationId,
+        from: Option<&RemoteSectionId>,
+        to: Option<&RemoteSectionId>,
+    ) -> Result<(), domain::ProviderError> {
+        let (p, c, from, to) = (self.p.clone(), c.clone(), from.cloned(), to.cloned());
+        crate::runtime::on_io(self.handle.clone(), async move {
+            p.move_section_conversation(&c, from.as_ref(), to.as_ref())
+                .await
+        })
+        .await
+    }
+}
+
 /// A queued job with, for each local section it is about, the `edit_gen` that
 /// section had when the edit that made the job was saved.
 struct QueuedJob {
@@ -230,7 +307,10 @@ impl WorkspaceSession {
             return;
         }
         q.running = true;
-        let p = self.provider.clone();
+        let p = SectionIo {
+            p: self.provider.clone(),
+            handle: crate::runtime::handle(cx),
+        };
         cx.spawn(async move |this, cx| {
             loop {
                 let Ok(next) = this.update(cx, |s, _| s.next_section_task()) else {
@@ -541,10 +621,7 @@ fn save_sections(
 }
 
 /// Sends one call that is not a create.
-async fn send_call(
-    p: &std::sync::Arc<dyn ChatProvider>,
-    call: RemoteCall,
-) -> Result<(), domain::ProviderError> {
+async fn send_call(p: &SectionIo, call: RemoteCall) -> Result<(), domain::ProviderError> {
     match call {
         RemoteCall::Create { .. } => Ok(()),
         RemoteCall::Rename { id, name } => p.rename_section(&RemoteSectionId(id), &name).await,
@@ -580,7 +657,7 @@ fn job_gens(job: &SectionJob, sections: &[CustomSection]) -> Vec<(u32, u32)> {
 /// Runs one queued job: finds its section and provider id as they are now,
 /// sends the call, and records the outcome.
 async fn run_job(
-    p: &std::sync::Arc<dyn ChatProvider>,
+    p: &SectionIo,
     this: &gpui::WeakEntity<WorkspaceSession>,
     cx: &mut gpui::AsyncApp,
     queued: QueuedJob,
@@ -627,7 +704,7 @@ async fn run_job(
 /// nothing; what was recorded as failed is forgotten only once the read and
 /// the merge worked, and each send that fails records its section again.
 async fn run_sync(
-    p: &std::sync::Arc<dyn ChatProvider>,
+    p: &SectionIo,
     this: &gpui::WeakEntity<WorkspaceSession>,
     cx: &mut gpui::AsyncApp,
 ) {
@@ -722,7 +799,7 @@ async fn run_sync(
 /// deleted meanwhile the new section is deleted again, and remembered until
 /// the provider confirms, so its echo does not bring it back.
 async fn link_and_fill(
-    p: &std::sync::Arc<dyn ChatProvider>,
+    p: &SectionIo,
     this: &gpui::WeakEntity<WorkspaceSession>,
     cx: &mut gpui::AsyncApp,
     local: u32,
