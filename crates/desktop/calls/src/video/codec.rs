@@ -78,7 +78,7 @@ pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCo
     #[cfg(target_os = "linux")]
     {
         let library = super::openh264_fetch::usable_library(openh264, codec_dir)?;
-        match super::openh264::OpenH264Codecs::load(&library) {
+        match super::openh264::OpenH264Codecs::load_verified(&library) {
             Ok(codecs) => Some(Arc::new(codecs)),
             Err(e) => {
                 tracing::warn!("OpenH264 did not load, calls stay audio only: {e}");

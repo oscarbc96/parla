@@ -124,11 +124,6 @@ fn main() {
         // A hidden launch with no menu-bar icon has no way back: open a window.
         let mode = mode.with_tray(cx.global::<SettingsStore>().current().tray);
         parla::log::init(&settings::paths::data_dir());
-        // Linux call video: fetch Cisco's OpenH264 if it is wanted and missing.
-        parla::video_codecs::apply(
-            cx.global::<SettingsStore>().current().calls.openh264,
-            parla::runtime::handle(cx).as_ref(),
-        );
         parla::log::set_level(cx.global::<SettingsStore>().current().log.level);
         // Before any window: "Inter" resolves to the bundled design weights.
         parla::fonts::install(cx);
@@ -187,6 +182,13 @@ fn main() {
             })
             .detach();
         let rt = parla::runtime::init_runtime(cx);
+        // Linux call video: fetch Cisco's OpenH264 if it is wanted and missing
+        // (or delete it when the setting is off). After the runtime exists.
+        parla::video_codecs::apply(
+            cx.global::<SettingsStore>().current().calls.openh264,
+            true,
+            &rt,
+        );
         // The perf fixture never touches the keychain, even in a release build.
         #[cfg(feature = "fixture")]
         let backend = if std::env::var_os("PARLA_FIXTURE").is_some() {

@@ -1524,9 +1524,13 @@ impl CallManager {
         let devices = CallDevices::from_settings(&store.current().calls);
         if devices.openh264 != self.openh264 {
             self.openh264 = devices.openh264;
-            // Turned on: fetch Cisco's library now; off: delete it. The next
-            // call join reads the setting and the directory again.
-            crate::video_codecs::apply(devices.openh264, self.rt.as_ref());
+            // Turned on: fetch Cisco's library now. Turned off: calls stop
+            // using it at the next join; the file goes at the next startup so
+            // a call in progress keeps its codec.
+            match self.rt.as_ref() {
+                Some(rt) => crate::video_codecs::apply(devices.openh264, false, rt),
+                None => crate::log::warn("no runtime: the OpenH264 change is not applied"),
+            }
         }
         self.use_devices(devices, cx);
     }

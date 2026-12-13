@@ -35,8 +35,10 @@ conversación de la llamada desde cualquier espacio.
 
 ## Vídeo
 
-El vídeo y el uso compartido de pantalla necesitan macOS. En otras plataformas,
-Parla se une a la llamada solo con audio.
+La cámara solo se envía desde macOS. La pantalla se comparte desde macOS y
+Windows. Windows y Linux reciben vídeo; en Linux hace falta el OpenH264 de Cisco
+(ver Vídeo en Linux). Lo que una plataforma no puede enviar, no se envía:
+Parla se une igualmente a la llamada.
 
 Una llamada con vídeo muestra las cámaras en una cuadrícula bajo la barra de
 llamada. Una pantalla compartida ocupa la vista grande sobre las cámaras, que
@@ -153,17 +155,19 @@ con escucha, y muestra un aviso; permítelo en Micrófono y vuelve a unirte.
 
 En Linux, el vídeo usa OpenH264 de Cisco. Parla no lo incluye: la primera vez que
 arranca (y cada vez que vuelves a activar el ajuste) descarga la biblioteca
-(unos 0,7 MB) de Cisco y la guarda en su carpeta de datos. Mientras no llega, y
-si desactivas **Usar OpenH264 para el vídeo** en Ajustes > Llamadas, las
-llamadas son solo de audio en este equipo; desactivarlo también borra la
-biblioteca. La siguiente llamada a la que te unas aplica el cambio.
+(unos 0,6 MB) de Cisco y la guarda en su carpeta de datos. En Linux puedes
+recibir vídeo, pero aún no enviar tu cámara ni una pantalla compartida. Mientras
+la biblioteca no llega, y si desactivas **Usar OpenH264 para el vídeo** en
+Ajustes > Llamadas, las llamadas son solo de audio en este equipo. Desactivarlo
+vale para la siguiente llamada a la que te unas, así que una llamada en curso no
+se corta; la biblioteca se borra la próxima vez que arranque Parla.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
 ### Límites
 
-- El vídeo y el uso compartido de pantalla necesitan macOS; en otras
-  plataformas, Parla se une solo con audio.
+- La cámara solo se envía desde macOS. La pantalla se comparte desde macOS y
+  Windows. Linux recibe vídeo y se une sin enviarlo.
 - Parla envía y recibe H.264.
 - Se muestran hasta 9 cámaras; junto a una pantalla compartida, hasta 4.
 - Sin desenfoque de fondo, reacciones ni dibujo.

@@ -32,8 +32,9 @@ call's conversation from any workspace.
 
 ## Video
 
-Video and screen sharing need macOS. On other platforms, Parla joins the call
-with audio only.
+Camera video needs macOS to send. Screen sharing sends from macOS and Windows.
+Windows and Linux receive video; on Linux, receiving needs Cisco's OpenH264 (see
+Video on Linux). What a platform cannot send is not sent; Parla still joins the call.
 
 A call with video shows the cameras in a grid under the call bar. A shared
 screen takes the large view above the cameras, which move to a strip. The self
@@ -142,16 +143,19 @@ listen-only, and shows a notice; allow it under Microphone, then rejoin.
 
 On Linux, video uses Cisco's OpenH264. Parla does not ship it: the first time it
 starts (and whenever you turn the setting back on) it downloads the library
-(about 0.7 MB) from Cisco and keeps it in its data folder. Until it arrives, and
-if you turn **Use OpenH264 for video** off in Settings > Calls, calls are audio
-only on this computer; turning it off also deletes the library. The next call
-you join picks the change up.
+(about 0.6 MB) from Cisco and keeps it in its data folder. On Linux you can
+receive video, but not send your camera or a shared screen yet. Until the
+library arrives, and if you turn **Use OpenH264 for video** off in
+Settings > Calls, calls are audio only on this computer. Turning it off takes
+effect for the next call you join, so a call in progress is not cut; the
+library is deleted the next time Parla starts.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
 ### Limits
 
-- Video and screen sharing need macOS; other platforms join with audio only.
+- Camera video is sent from macOS only. Screen sharing is sent from macOS and
+  Windows. Linux receives video and joins without sending it.
 - Parla sends and receives H.264.
 - Up to 9 cameras are shown; next to a shared screen, up to 4.
 - No background blur, reactions or drawing.

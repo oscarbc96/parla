@@ -9,10 +9,13 @@
 //! injected by the app ([`ensure`]), and the codec itself lives in `openh264`
 //! (Linux only).
 
+use std::collections::HashMap;
 use std::fs;
 use std::future::Future;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
@@ -190,14 +193,70 @@ pub fn is_installed(blob: &Blob, dir: &Path) -> bool {
     fs::read(library_path(dir, blob)).is_ok_and(|bytes| verify_library(blob, &bytes).is_ok())
 }
 
+/// A library file that passed [`is_installed`], and what it looked like then.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+/// Verified files this process has seen, by path. At most a few entries: one
+/// per codec directory in use.
+static VERIFIED: Mutex<Option<HashMap<PathBuf, Seen>>> = Mutex::new(None);
+const VERIFIED_MAX: usize = 8;
+
+/// The path of `blob`'s library in `dir` when it is installed and intact.
+///
+/// The file is hashed once per process: the verdict is remembered with the
+/// file's size and modification time, and a later call only stats the file.
+/// A file that changed (or vanished) is checked again. Codec threads call
+/// this at every call join, so they never re-read or re-hash a good library.
+pub fn verified_library(blob: &Blob, dir: &Path) -> Option<PathBuf> {
+    let path = library_path(dir, blob);
+    let meta = fs::metadata(&path).ok()?;
+    let now = Seen {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    };
+    let mut guard = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    if map.get(&path) == Some(&now) {
+        return Some(path);
+    }
+    map.remove(&path);
+    if !is_installed(blob, dir) {
+        return None;
+    }
+    if map.len() >= VERIFIED_MAX {
+        map.clear();
+    }
+    map.insert(path.clone(), now);
+    Some(path)
+}
+
 /// The library to load for a call: `Some` only when the setting is on and
-/// `dir` holds the pinned library for this computer, intact.
+/// `dir` holds the pinned library for this computer, intact ([`verified_library`]).
 pub fn usable_library(enabled: bool, dir: &Path) -> Option<PathBuf> {
     if !enabled {
         return None;
     }
-    let blob = blob_for_host()?;
-    is_installed(blob, dir).then(|| library_path(dir, blob))
+    verified_library(blob_for_host()?, dir)
+}
+
+/// Removes temporary download files an earlier run left behind (a crash or a
+/// power cut between writing and renaming).
+pub fn sweep_partials(blob: &Blob, dir: &Path) {
+    let prefix = format!(".{}.", blob.library);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&prefix) && name.ends_with(".part") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Deletes the installed library (the setting was turned off). A missing file is fine.
@@ -218,6 +277,7 @@ where
     if is_installed(blob, dir) {
         return Ok(library_path(dir, blob));
     }
+    sweep_partials(blob, dir);
     let archive = get(url(blob)).await.map_err(FetchError::Download)?;
     install(blob, dir, &archive)
 }
@@ -379,6 +439,50 @@ mod tests {
         remove(&blob, dir.path());
         assert!(files(dir.path()).is_empty());
         remove(&blob, dir.path());
+    }
+
+    #[test]
+    fn a_verified_library_is_not_hashed_again_until_it_changes() {
+        let (blob, archive) = fake(b"library bytes");
+        let dir = tempfile::tempdir().unwrap();
+        let path = install(&blob, dir.path(), &archive).unwrap();
+        assert_eq!(verified_library(&blob, dir.path()), Some(path.clone()));
+        // Same size and time but different bytes: the cached verdict stands
+        // (only a stat is done), which is how the hash is skipped.
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::write(&path, b"LIBRARY BYTES").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(verified_library(&blob, dir.path()), Some(path.clone()));
+        // A different size is looked at again, and fails.
+        fs::write(&path, b"short").unwrap();
+        assert_eq!(verified_library(&blob, dir.path()), None);
+        // A deleted file is gone.
+        fs::remove_file(&path).unwrap();
+        assert_eq!(verified_library(&blob, dir.path()), None);
+    }
+
+    #[test]
+    fn stale_partial_downloads_are_swept_before_a_fetch() {
+        let (blob, archive) = fake(b"library");
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(".fake.so.4242.part"), b"half").unwrap();
+        fs::write(dir.path().join("keep.txt"), b"x").unwrap();
+        let archive2 = archive.clone();
+        futures::executor::block_on(ensure(
+            &blob,
+            dir.path(),
+            move |_| async move { Ok(archive2) },
+        ))
+        .unwrap();
+        assert_eq!(
+            files(dir.path()),
+            vec!["fake.so".to_string(), "keep.txt".to_string()]
+        );
     }
 
     #[test]

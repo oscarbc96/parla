@@ -2,8 +2,9 @@
 //!
 //! The library is not linked and not bundled: [`super::openh264_fetch`]
 //! downloads Cisco's pinned build into the codec directory and this module
-//! loads it at run time (`OpenH264API::from_blob_path`, which also checks the
-//! file's SHA-256 against Cisco's published builds). The encoder produces
+//! loads it at run time. The file is hashed once per process
+//! ([`super::openh264_fetch::verified_library`]); every encoder and decoder
+//! after that loads it without reading it again. The encoder produces
 //! constrained baseline, one slice per frame, no B-frames, at the requested
 //! bitrate; every keyframe is an IDR with SPS and PPS in-band. The decoder
 //! shows nothing until it has seen a keyframe and starts over after an error.
@@ -15,8 +16,8 @@ use std::path::{Path, PathBuf};
 use ::openh264::OpenH264API;
 use ::openh264::decoder::{Decoder, DecoderConfig};
 use ::openh264::encoder::{
-    BitRate, Complexity, Encoder, EncoderConfig, FrameRate, FrameType, Level, Profile,
-    RateControlMode, UsageType,
+    BitRate, Complexity, Encoder, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, Level,
+    Profile, RateControlMode, UsageType,
 };
 use ::openh264::formats::{YUVSlices, YUVSource};
 use ::openh264_sys2::{
@@ -35,7 +36,7 @@ fn codec_error(e: impl std::fmt::Display) -> VideoError {
 }
 
 /// Cisco's OpenH264 as the call codec; holds the path of a library that
-/// loaded and passed Cisco's checksum list.
+/// loaded and was verified against the pinned checksum.
 ///
 /// The loaded API cannot be cloned, so every encoder and decoder loads its
 /// own handle from the same file (the dynamic loader shares the mapping).
@@ -45,16 +46,22 @@ pub struct OpenH264Codecs {
 }
 
 impl OpenH264Codecs {
-    /// Loads the library at `library`, checking its SHA-256 against Cisco's builds.
-    pub fn load(library: &Path) -> Result<Self, VideoError> {
-        OpenH264API::from_blob_path(library).map_err(codec_error)?;
-        Ok(Self {
+    /// Loads the library at `library`, which the caller got from
+    /// [`super::openh264_fetch::verified_library`] (or `ensure`): its
+    /// SHA-256 matches the pinned build for this computer, so it is not
+    /// hashed again here.
+    pub fn load_verified(library: &Path) -> Result<Self, VideoError> {
+        let codecs = Self {
             library: library.to_path_buf(),
-        })
+        };
+        codecs.api()?;
+        Ok(codecs)
     }
 
     fn api(&self) -> Result<OpenH264API, VideoError> {
-        OpenH264API::from_blob_path(&self.library).map_err(codec_error)
+        // SAFETY: `load_verified`'s contract: the file is Cisco's pinned
+        // build for this platform, checked by SHA-256 before the path got here.
+        unsafe { OpenH264API::from_blob_path_unchecked(&self.library) }.map_err(codec_error)
     }
 }
 
@@ -70,6 +77,15 @@ impl VideoCodecs for OpenH264Codecs {
 
 // --------------------------------------------------------------- encoder
 
+/// Seconds between periodic keyframes (VideoToolbox's interval): a receiver
+/// that missed one resynchronises without asking.
+const KEYFRAME_SECONDS: u32 = 240;
+
+/// The encoder's keyframe interval in frames at `fps`.
+fn intra_period(fps: u32) -> u32 {
+    fps.max(1).saturating_mul(KEYFRAME_SECONDS)
+}
+
 fn build_encoder(codecs: &OpenH264Codecs, kbps: u32, fps: u32) -> Result<Encoder, VideoError> {
     let config = EncoderConfig::new()
         .bitrate(BitRate::from_bps(kbps.max(1).saturating_mul(1000)))
@@ -83,6 +99,7 @@ fn build_encoder(codecs: &OpenH264Codecs, kbps: u32, fps: u32) -> Result<Encoder
         // Every frame is sent: a skipped one would leave a hole the call
         // could not tell from a lost packet. Rate control raises QP instead.
         .skip_frames(false)
+        .intra_frame_period(IntraFramePeriod::from_num_frames(intra_period(fps)))
         // One encoder thread: a call already runs several.
         .num_threads(1);
     Encoder::with_api_config(codecs.api()?, config).map_err(codec_error)
@@ -331,7 +348,7 @@ mod tests {
             }
         });
         let path = path.as_ref()?;
-        Some(OpenH264Codecs::load(path).expect("the fetched library loads"))
+        Some(OpenH264Codecs::load_verified(path).expect("the fetched library loads"))
     }
 
     macro_rules! codecs_or_skip {
@@ -484,6 +501,13 @@ mod tests {
                 .expect("a picture");
             assert_eq!((decoded.width, decoded.height), (w, h));
         }
+    }
+
+    #[test]
+    fn the_keyframe_interval_is_240_seconds_of_frames() {
+        assert_eq!(intra_period(15), 3600);
+        assert_eq!(intra_period(30), 7200);
+        assert_eq!(intra_period(0), 240);
     }
 
     #[test]
