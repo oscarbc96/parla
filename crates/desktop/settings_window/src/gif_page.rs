@@ -342,6 +342,9 @@ pub enum GifChange {
     Folder(Option<String>),
     /// `gifs.providers`: the picker's tabs, in order.
     Providers(Vec<String>),
+    /// `plugins.auto_update`: apply official updates that ask for no new
+    /// permissions when Parla starts.
+    AutoUpdate(bool),
 }
 
 impl GifChange {
@@ -352,6 +355,7 @@ impl GifChange {
             Self::SendAs(_) => vec!["gifs".into(), "send_as".into()],
             Self::Folder(_) => vec!["gifs".into(), "folder".into()],
             Self::Providers(_) => vec!["gifs".into(), "providers".into()],
+            Self::AutoUpdate(_) => vec!["plugins".into(), "auto_update".into()],
         }
     }
 
@@ -362,6 +366,7 @@ impl GifChange {
             Self::SendAs(value) => json_text(value),
             Self::Folder(value) => json_text(value),
             Self::Providers(value) => json_text(value),
+            Self::AutoUpdate(on) => json_text(on),
         }
     }
 }
@@ -1066,6 +1071,37 @@ impl SettingsView {
             ],
             &colors,
         );
+        let auto_on = s.plugins.auto_update;
+        let auto_switch = self.wire(
+            switch(
+                "settings-plugins-auto-update",
+                auto_on,
+                &colors,
+                tokens.switch_thumb,
+            )
+            .role(gpui::Role::Switch)
+            .aria_label(t!(l, "settings-plugins-auto-update").into_owned()),
+            cx,
+            |v, _, cx| {
+                let on = !v.settings(cx).plugins.auto_update;
+                v.apply(GifChange::AutoUpdate(on), cx)
+            },
+        );
+        let auto_update = div().pb(metrics::SPACE_5).child(settings_row(
+            t!(l, "settings-plugins-auto-update").into_owned(),
+            Some(
+                t!(l, "settings-plugins-auto-update-help")
+                    .into_owned()
+                    .into(),
+            ),
+            div()
+                .when(auto_on, |d| {
+                    d.debug_selector(|| "settings-plugins-auto-update-on".into())
+                })
+                .child(auto_switch),
+            &colors,
+            subtle,
+        ));
         let order = self.gif_order(&s, l, cx);
         let folder = self.gif_folder_row(&s, l, cx);
         let sending = div()
@@ -1139,6 +1175,7 @@ impl SettingsView {
                     }),
             )
             .child(div().h(metrics::SPACE_4))
+            .child(auto_update)
             .children(self.local_plugins_section(l, cx))
             .child(Self::section(
                 l,

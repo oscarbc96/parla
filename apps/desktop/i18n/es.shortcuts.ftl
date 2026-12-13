@@ -106,6 +106,8 @@ code-viewer-lines =
 # Búsqueda de GIF (la página Plugins)
 settings-gif-title = Complementos
 settings-gif-subtitle = Complementos WebAssembly aislados para buscar GIF y previsualizar enlaces. Cada uno recibe solo los permisos que indica su tarjeta.
+settings-plugins-auto-update = Actualizar los complementos automáticamente
+settings-plugins-auto-update-help = Instala una versión más reciente de un complemento oficial al iniciar Parla, si no pide permisos nuevos.
 settings-open-plugins-folder = Abrir la carpeta de complementos
 settings-gif-providers-title = Búsqueda de GIF
 settings-gif-providers-desc = Nada sale de tu ordenador hasta que añadas una clave y actives un proveedor. Las claves se guardan en el llavero del sistema, nunca en settings.json.
