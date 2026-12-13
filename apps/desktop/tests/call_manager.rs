@@ -2754,7 +2754,11 @@ async fn the_speaker_focus_is_sticky_and_never_the_self_view(cx: &mut TestAppCon
 
     e.say(CallEvent::Speaking(vec!["a-ada".into()]));
     cx.run_until_parked();
-    assert_eq!(focus_of(cx).as_deref(), Some("avatar:a-ada"), "B went quiet");
+    assert_eq!(
+        focus_of(cx).as_deref(),
+        Some("avatar:a-ada"),
+        "B went quiet"
+    );
 
     e.say(CallEvent::Speaking(vec!["a-me".into()]));
     cx.run_until_parked();
