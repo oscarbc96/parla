@@ -505,8 +505,8 @@ mod tests {
     }
 
     /// Linux offers video only through the downloaded Cisco library, when
-    /// the setting is on; Windows has no codec yet. (macOS always has one.)
-    #[cfg(not(target_os = "macos"))]
+    /// the setting is on. (macOS and Windows have system codecs.)
+    #[cfg(target_os = "linux")]
     #[test]
     fn system_codecs_is_none_when_the_setting_is_off_or_the_library_is_missing() {
         let dir = tempfile::tempdir().unwrap();
