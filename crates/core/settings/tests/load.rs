@@ -32,6 +32,8 @@ fn defaults_match_spec() {
     assert!(!s.launch_at_login);
     assert!(s.windows.restore);
     assert!(s.notifications.show_preview);
+    assert_eq!(s.notifications.sound, "subtle");
+    assert_eq!(s.notifications.mention_sound, "subtle");
     assert!(!s.links.open_in_parla, "the link handler is opt-in");
 }
 
@@ -582,4 +584,20 @@ fn reduce_motion_parses_and_resolves() {
         assert!(ReduceMotion::On.resolve(os));
         assert!(!ReduceMotion::Off.resolve(os));
     }
+}  #[test]
+fn mention_sound_defaults_for_old_files_and_loads_when_set() {
+    let old = parse_layers(&[
+        default_layer(),
+        user(r#"{"notifications": {"sound": "pop"}}"#),
+    ])
+    .unwrap();
+    assert_eq!(old.notifications.sound, "pop");
+    assert_eq!(old.notifications.mention_sound, "subtle");
+    let set = parse_layers(&[
+        default_layer(),
+        user(r#"{"notifications": {"mention_sound": "none"}}"#),
+    ])
+    .unwrap();
+    assert_eq!(set.notifications.mention_sound, "none");
+    assert_eq!(set.notifications.sound, "subtle");
 }

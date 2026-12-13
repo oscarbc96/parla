@@ -485,42 +485,31 @@ pub fn pill_trigger(
 /// Height of a [`pill_trigger`].
 pub const PILL_HEIGHT: Pixels = metrics::SPACE_8;
 
-/// Bar heights of a sound tile's waveform: a decaying pluck, drawn from the
-/// spacing scale.
-const WAVE: [Pixels; 22] = [
-    metrics::SPACE_2,
-    metrics::SPACE_6,
-    metrics::SPACE_7,
-    metrics::SPACE_6,
-    metrics::SPACE_5,
-    metrics::SPACE_4,
-    metrics::SPACE_6,
-    metrics::SPACE_5,
-    metrics::SPACE_4,
-    metrics::SPACE_5,
-    metrics::SPACE_4,
-    metrics::SPACE_3,
-    metrics::SPACE_4,
-    metrics::SPACE_3,
-    metrics::SPACE_2,
-    metrics::SPACE_3,
-    metrics::SPACE_2,
-    metrics::SPACE_2,
-    metrics::SPACE_3,
-    metrics::SPACE_2,
-    metrics::SPACE_2,
-    metrics::SPACE_2,
-];
+/// Bar height of a waveform level (`0..=6`): `SPACE_1` for level 0 up to
+/// `SPACE_7` for level 6; a higher level is clamped.
+pub fn wave_height(level: u8) -> Pixels {
+    match level {
+        0 => metrics::SPACE_1,
+        1 => metrics::SPACE_2,
+        2 => metrics::SPACE_3,
+        3 => metrics::SPACE_4,
+        4 => metrics::SPACE_5,
+        5 => metrics::SPACE_6,
+        _ => metrics::SPACE_7,
+    }
+}
 
 /// A sound tile (the board's `.snd`): the sound's name and a waveform, which
 /// pick it, and an optional `play` button that previews it; a tile without
-/// one (None) has no waveform either. The picked tile has the accent ring.
+/// one (None) has no waveform either. `wave` is the sound's own bar levels
+/// (`0..=6`, see [`wave_height`]). The picked tile has the accent ring.
 /// `select` carries the id; `play` is the caller's.
 pub fn sound_tile(
     select: Stateful<Div>,
     name: impl Into<SharedString>,
     selected: bool,
     play: Option<Stateful<Div>>,
+    wave: &[u8],
     colors: &ThemeColors,
 ) -> Div {
     let audible = play.is_some();
@@ -531,11 +520,11 @@ pub fn sound_tile(
         .items_center()
         .gap(metrics::SPACE_1)
         .overflow_hidden()
-        .children(WAVE.iter().filter(|_| audible).map(|h| {
+        .children(wave.iter().filter(|_| audible).map(|level| {
             div()
                 .flex_none()
                 .w(metrics::SPACE_1)
-                .h(*h)
+                .h(wave_height(*level))
                 .rounded(metrics::SPACE_1)
                 .bg(colors.border_strong)
         }));

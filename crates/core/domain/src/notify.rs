@@ -69,7 +69,10 @@ pub struct Notification {
     /// The first file's title (or name), for a files-only body; `None` when
     /// the preview is hidden or there are no files.
     pub file_name: Option<Arc<str>>,
-    pub silent: bool,
+    /// The id of the sound to play (`mention_sound` for a mention or a direct
+    /// or group conversation, else `sound`); `None` is silent (the setting is
+    /// `none`, or the conversation's sound is off).
+    pub sound: Option<Arc<str>>,
 }
 
 /// The names a notification body resolves mentions through: the same member,
@@ -398,6 +401,12 @@ pub fn decide(
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| f.name.clone())
     });
+    let sound_id = if mention || direct {
+        &s.mention_sound
+    } else {
+        &s.sound
+    };
+    let silent = sound_id == "none" || ctx.extras.is_some_and(|e| e.sound_off);
     Some(Notification {
         workspace: ws.clone(),
         conversation: conv.id.clone(),
@@ -408,6 +417,6 @@ pub fn decide(
         text,
         file_count: if preview { m.files.len() } else { 0 },
         file_name,
-        silent: s.sound == "none" || ctx.extras.is_some_and(|e| e.sound_off),
+        sound: (!silent).then(|| Arc::from(sound_id.as_str())),
     })
 }

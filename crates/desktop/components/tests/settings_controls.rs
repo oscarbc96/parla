@@ -702,3 +702,17 @@ fn escape_closes_and_returns_the_focus_to_the_trigger(cx: &mut TestAppContext) {
     assert!(host.read_with(cx, |h, _| h.open));
     assert!(shown(cx, "ss-opt-0"));
 }
+
+#[test]
+fn wave_levels_map_to_the_spacing_scale() {
+    use components::settings_controls::wave_height;
+    use themes::metrics::*;
+    let heights: Vec<_> = (0..=6).map(wave_height).collect();
+    assert_eq!(
+        heights,
+        [
+            SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7
+        ]
+    );
+    assert_eq!(wave_height(200), SPACE_7, "a level past the top is clamped");
+}

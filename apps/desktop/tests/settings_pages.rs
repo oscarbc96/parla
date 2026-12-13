@@ -509,6 +509,18 @@ fn calls_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Calls);
     click(vcx, "settings-calls-ring");
+    click(vcx, "settings-calls-ringtone-marimba");
+    reload(vcx);
+    assert_eq!(live(vcx).calls.ringtone, "marimba");
+    assert!(
+        vcx.debug_bounds("settings-calls-ringtone-play-none")
+            .is_none(),
+        "Silent has no play button"
+    );
+    assert!(
+        vcx.debug_bounds("settings-calls-ringtone-play-carillon")
+            .is_some()
+    );
     click(vcx, "settings-calls-ringtone-none");
     click(vcx, "settings-calls-join-browser");
     click(vcx, "settings-calls-mute");

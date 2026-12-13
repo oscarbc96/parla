@@ -104,7 +104,7 @@ impl WorkspaceSession {
                 },
                 file_count: 0,
                 file_name: None,
-                silent: settings.sound == "none",
+                sound: (settings.sound != "none").then(|| Arc::from(settings.sound.as_str())),
             },
             cx,
         );

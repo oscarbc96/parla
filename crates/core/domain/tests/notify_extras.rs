@@ -119,12 +119,93 @@ fn level_nothing_and_mute_still_beat_thread_replies() {
 fn sound_off_makes_the_notification_silent() {
     let s = settings(DesktopNotifications::All);
     let m = msg("c1", "1.1", "hi");
-    assert!(!run(&s, &m, None, None, false, false).unwrap().silent);
+    assert_eq!(
+        run(&s, &m, None, None, false, false).unwrap().sound.as_deref(),
+        Some("subtle")
+    );
     let off = NotifyExtras {
         sound_off: true,
         ..Default::default()
     };
-    assert!(run(&s, &m, None, Some(&off), false, false).unwrap().silent);
+    assert_eq!(run(&s, &m, None, Some(&off), false, false).unwrap().sound, None);
+}
+
+fn sounds(sound: &str, mention_sound: &str) -> NotificationSettings {
+    NotificationSettings {
+        sound: sound.into(),
+        mention_sound: mention_sound.into(),
+        ..settings(DesktopNotifications::All)
+    }
+}
+
+#[test]
+fn a_channel_post_plays_the_message_sound() {
+    let s = sounds("pop", "glass");
+    let n = run(&s, &msg("c1", "1.1", "hi"), None, None, false, false).unwrap();
+    assert_eq!(n.sound.as_deref(), Some("pop"));
+}
+
+#[test]
+fn a_mention_plays_the_mention_sound() {
+    let s = sounds("pop", "glass");
+    let mut m = msg("c1", "1.1", "hey @me");
+    m.mentions = Arc::from([Mention::User(uid("u1"))]);
+    let n = run(&s, &m, None, None, false, false).unwrap();
+    assert_eq!(n.sound.as_deref(), Some("glass"));
+}
+
+#[test]
+fn a_direct_conversation_plays_the_mention_sound() {
+    let s = sounds("pop", "glass");
+    let me = uid("u1");
+    let mut c = conv("d1", "ann");
+    c.kind = domain::ConversationKind::Direct;
+    let ctx = NotifyContext {
+        settings: &s,
+        self_user: &me,
+        now: jiff::civil::time(12, 0, 0, 0),
+        now_unix: NOW,
+        weekday: jiff::civil::Weekday::Monday,
+        dnd: None,
+        prefs: None,
+        extras: None,
+        thread_followed: false,
+        thread_started_by_me: false,
+        focused: None,
+        window_active: false,
+        user_groups: None,
+        readable: None,
+    };
+    let n = decide(&ctx, &ws(), &c, &msg("d1", "1.1", "hi"), "Ann").unwrap();
+    assert_eq!(n.sound.as_deref(), Some("glass"));
+}
+
+#[test]
+fn none_and_sound_off_are_silent_per_kind() {
+    let m = msg("c1", "1.1", "hi");
+    let none = sounds("none", "glass");
+    assert_eq!(run(&none, &m, None, None, false, false).unwrap().sound, None);
+    let mut mention = msg("c1", "1.2", "hey @me");
+    mention.mentions = Arc::from([Mention::User(uid("u1"))]);
+    // The channel sound being none does not silence a mention.
+    assert_eq!(
+        run(&none, &mention, None, None, false, false).unwrap().sound.as_deref(),
+        Some("glass")
+    );
+    let mention_none = sounds("pop", "none");
+    assert_eq!(
+        run(&mention_none, &mention, None, None, false, false).unwrap().sound,
+        None
+    );
+    let off = NotifyExtras {
+        sound_off: true,
+        ..Default::default()
+    };
+    let s = sounds("pop", "glass");
+    assert_eq!(
+        run(&s, &mention, None, Some(&off), false, false).unwrap().sound,
+        None
+    );
 }
 
 #[test]

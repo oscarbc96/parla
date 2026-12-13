@@ -10518,6 +10518,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "sounds",
  "store",
  "themes",
 ]
@@ -10987,6 +10988,10 @@ checksum = "f939d8e63a2a0baa7555294d7b09c5e3d382f28358755b920e13ad527658c8fa"
 dependencies = [
  "cpufeatures 0.3.2",
 ]
+
+[[package]]
+name = "sounds"
+version = "0.0.9"
 
 [[package]]
 name = "soup3"

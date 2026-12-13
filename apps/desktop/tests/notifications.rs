@@ -419,7 +419,7 @@ fn sample(ws: &WorkspaceKey, c: &str, t: &str) -> Notification {
         text: "b".into(),
         file_count: 0,
         file_name: None,
-        silent: false,
+        sound: Some("subtle".into()),
     }
 }
 
@@ -440,7 +440,7 @@ async fn click_opens_conversation_and_thread(cx: &mut TestAppContext) {
         text: "".into(),
         file_count: 0,
         file_name: None,
-        silent: false,
+        sound: Some("subtle".into()),
     });
     let handled = cx.update(|cx| Notifications::handle_response(&t, cx));
     assert!(handled);
@@ -912,7 +912,7 @@ async fn click_restores_the_dock_icon_hidden_with_the_window(cx: &mut TestAppCon
         text: "".into(),
         file_count: 0,
         file_name: None,
-        silent: false,
+        sound: Some("subtle".into()),
     });
     assert!(cx.update(|cx| Notifications::handle_response(&t, cx)));
     assert_eq!(*port.0.borrow(), vec![false, true]);
@@ -936,7 +936,7 @@ fn notif(conv: &str, ts_s: &str, thread: Option<&str>) -> Notification {
         text: "hello".into(),
         file_count: 0,
         file_name: None,
-        silent: false,
+        sound: Some("subtle".into()),
     }
 }
 
@@ -1085,11 +1085,11 @@ async fn unknown_or_expired_action_is_ignored(cx: &mut TestAppContext) {
 }
 
 #[derive(Clone, Default)]
-struct FakeSound(Rc<RefCell<usize>>);
+struct FakeSound(Rc<RefCell<Vec<String>>>);
 
 impl parla::notifications::NotificationSound for FakeSound {
-    fn play(&self) {
-        *self.0.borrow_mut() += 1;
+    fn play(&self, id: &str) {
+        self.0.borrow_mut().push(id.to_string());
     }
 }
 
@@ -1105,7 +1105,24 @@ async fn a_sounding_notification_plays_the_sound_once(cx: &mut TestAppContext) {
             .clone()
             .show(sample(&ws, "D1", "1.000000"), cx);
     });
-    assert_eq!(*sound.0.borrow(), 1);
+    assert_eq!(*sound.0.borrow(), ["subtle"]);
+}
+
+#[gpui::test]
+async fn a_notification_plays_the_sound_it_names(cx: &mut TestAppContext) {
+    let sound = FakeSound::default();
+    let ws = WorkspaceKey::new("fake", "w1");
+    cx.update(|cx| {
+        Notifications::new(Rc::new(FakeNotifier::default()))
+            .with_sound(Rc::new(sound.clone()))
+            .install(cx);
+        let hub = cx.global::<Notifications>().clone();
+        let mut n = sample(&ws, "D1", "1.000000");
+        n.sound = Some("glass".into());
+        hub.show(n, cx);
+        hub.preview_sound("duet");
+    });
+    assert_eq!(*sound.0.borrow(), ["glass", "duet"]);
 }
 
 #[gpui::test]
@@ -1117,10 +1134,10 @@ async fn a_silent_notification_plays_no_sound(cx: &mut TestAppContext) {
             .with_sound(Rc::new(sound.clone()))
             .install(cx);
         let mut n = sample(&ws, "D1", "1.000000");
-        n.silent = true;
+        n.sound = None;
         cx.global::<Notifications>().clone().show(n, cx);
     });
-    assert_eq!(*sound.0.borrow(), 0);
+    assert!(sound.0.borrow().is_empty());
 }
 
 /// One window over the fake workspaces `w1..w3`, with a recording notifier.

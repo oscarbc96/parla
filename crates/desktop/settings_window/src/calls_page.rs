@@ -8,21 +8,22 @@
 
 use components::icon::IconName;
 use components::settings_controls::{
-    searchable_select, segment, segment_icon, segmented, select_trigger_with, settings_row, switch,
+    searchable_select, segment_icon, segmented, select_trigger_with, settings_row, switch,
 };
 use gpui::{Context, Window, div, prelude::*};
 use settings::JoinWith;
 use themes::{ActiveTheme as _, metrics};
 
 use super::device_tests::{CameraPreview, MicMeter, TestState};
+use super::sound_picker::Picker;
 use super::{SettingChange, SettingsView, json_text, owned};
 
 /// Builds the settings change for a chosen device.
 type DeviceChange = fn(Option<String>) -> CallsChange;
 
-/// The ringtones Parla ships: its chime, or none (the banner only).
-pub const RINGTONE_CHIME: &str = "parla-chime";
-pub const RINGTONE_NONE: &str = "none";
+/// The default ringtone, and "none" (the banner only).
+pub const RINGTONE_CHIME: &str = sounds::DEFAULT_RINGTONE;
+pub const RINGTONE_NONE: &str = sounds::NONE;
 
 /// One edit a Calls page control makes.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +82,19 @@ impl SettingChange for CallsChange {
 }
 
 impl SettingsView {
+    /// Plays ringtone `id` once for a preview, first stopping the one still
+    /// playing; leaving the page stops it too.
+    pub(super) fn play_ringtone_once(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.stop_ringtone_preview();
+        self.ringtone_stop = super::host(cx).play_ringtone(id);
+    }
+
+    pub(super) fn stop_ringtone_preview(&mut self) {
+        if let Some(stop) = self.ringtone_stop.take() {
+            stop();
+        }
+    }
+
     pub(super) fn calls_page(
         &mut self,
         window: &mut Window,
@@ -104,38 +118,19 @@ impl SettingsView {
                 v.apply(CallsChange::Ring(on), cx)
             },
         );
-        let silent = calls.ringtone == RINGTONE_NONE;
-        let tone = |this: &Self,
-                    cx: &mut Context<Self>,
-                    id: &'static str,
-                    label: String,
-                    value: &'static str,
-                    selected: bool| {
-            let el = segment(id, label, selected, &colors);
-            this.wire(el, cx, move |v, _, cx| {
-                v.apply(CallsChange::Ringtone(value.into()), cx)
-            })
-        };
-        let tones = segmented(
-            [
-                tone(
-                    self,
-                    cx,
-                    "settings-calls-ringtone-chime",
-                    t!(l, "settings-calls-ringtone-chime").into_owned(),
-                    RINGTONE_CHIME,
-                    !silent,
-                ),
-                tone(
-                    self,
-                    cx,
-                    "settings-calls-ringtone-none",
-                    t!(l, "settings-calls-ringtone-none").into_owned(),
-                    RINGTONE_NONE,
-                    silent,
-                ),
-            ],
-            &colors,
+        let tones = self.sound_grid(
+            Picker {
+                sounds: sounds::ringtones(),
+                current: calls.ringtone.clone(),
+                default: sounds::DEFAULT_RINGTONE,
+                select: "settings-calls-ringtone",
+                play: "settings-calls-ringtone-play",
+                none_label: t!(l, "settings-calls-ringtone-none").into_owned(),
+            },
+            l,
+            cx,
+            |v, id, cx| v.apply(CallsChange::Ringtone(id.into()), cx),
+            |v, id, cx| v.play_ringtone_once(id, cx),
         );
         let ringing_body = div()
             .flex()
@@ -148,13 +143,20 @@ impl SettingsView {
                 &colors,
                 subtle,
             ))
-            .child(settings_row(
-                t!(l, "settings-calls-ringtone").into_owned(),
-                None,
-                tones,
-                &colors,
-                subtle,
-            ));
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(metrics::SPACE_4)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_color(colors.text)
+                            .child(t!(l, "settings-calls-ringtone").into_owned()),
+                    )
+                    .child(tones),
+            );
 
         let join = |this: &Self,
                     cx: &mut Context<Self>,
@@ -311,7 +313,7 @@ impl SettingsView {
             .child(settings_row(
                 t!(l, "settings-calls-test-sound").into_owned(),
                 Some(t!(l, "settings-calls-test-sound-help").into_owned().into()),
-                components::controls::on_activate_app(
+                self.wire(
                     components::controls::small_button_with_icon(
                         "settings-calls-test-sound",
                         IconName::Volume,
@@ -321,9 +323,15 @@ impl SettingsView {
                     )
                     .flex_none()
                     .debug_selector(|| "settings-calls-test-sound".into()),
-                    // The call chime, once: it ends by itself.
-                    |_, cx| {
-                        let _ = super::host(cx).play_ringtone();
+                    cx,
+                    // The chosen ringtone, once: it ends by itself.
+                    |v, _, cx| {
+                        let chosen = v.settings(cx).calls.ringtone;
+                        let id = match sounds::find(&chosen) {
+                            Some(s) if s.kind == sounds::Kind::Ringtone => s.id,
+                            _ => sounds::DEFAULT_RINGTONE,
+                        };
+                        v.play_ringtone_once(id, cx);
                     },
                 ),
                 &colors,

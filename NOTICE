@@ -35,8 +35,8 @@ Everything below was made for Parla and is licensed like the code
 - crates/providers/*/tests/fixtures: synthetic and redacted API samples for
   the tests; they contain no third-party creative work.
 
-assets/sounds/parla-chime.wav is original work synthesised by
-scripts/gen_chime.ts and released under CC0-1.0; see
+assets/sounds/*.wav (the notification sounds and ringtones) are original
+work synthesised by scripts/gen-sounds.ts and released under CC0-1.0; see
 assets/sounds/README.md.
 
 assets/fonts bundles Inter 4.1 (Regular, Italic, Medium, SemiBold and Bold)

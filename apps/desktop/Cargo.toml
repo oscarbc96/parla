@@ -68,6 +68,7 @@ media.path = "../../crates/desktop/media"
 sign_in_api.path = "../../crates/desktop/sign_in_api"
 app_core.path = "../../crates/desktop/app_core"
 plugin_runtime.path = "../../crates/desktop/plugin_runtime"
+sounds.path = "../../crates/desktop/sounds"
 settings_window.path = "../../crates/desktop/settings_window"
 themes.path = "../../crates/desktop/themes"
 i18n = { path = "../../crates/core/i18n", features = ["gpui"] }

@@ -398,6 +398,10 @@ fn notification_changes_name_their_key_and_json_value() {
         ("notifications.sound".into(), "\"none\"".into())
     );
     assert_eq!(
+        c(NotificationsChange::MentionSound("glass".into())),
+        ("notifications.mention_sound".into(), "\"glass\"".into())
+    );
+    assert_eq!(
         c(NotificationsChange::QuietHours(Some(QuietHours {
             from: "20:00".into(),
             to: "08:00".into(),
@@ -690,11 +694,13 @@ fn notification_controls_write_their_keys(cx: &mut TestAppContext) {
     let (_view, vcx) = open_on(cx, &paths, Page::Notifications);
     click(vcx, "settings-desktop-all");
     click(vcx, "settings-sound-none");
+    click(vcx, "settings-mention-sound-glass");
     click(vcx, "settings-live-call-ring");
     click(vcx, "settings-quiet");
     let s = stored(&paths);
     assert_eq!(s.notifications.desktop, DesktopNotifications::All);
     assert_eq!(s.notifications.sound, "none", "the sound was on");
+    assert_eq!(s.notifications.mention_sound, "glass");
     assert!(!s.calls.ring, "the ring was on");
     let q = s.notifications.quiet_hours.expect("quiet hours on");
     assert_eq!((q.from.as_str(), q.to.as_str()), ("20:00", "08:00"));

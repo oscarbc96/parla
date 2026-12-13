@@ -342,23 +342,26 @@ pub fn on_accessibility_display_change(changed: impl Fn() + Send + Sync + 'stati
     let _ = changed;
 }
 
-/// Plays the ringtone (looping when `looped`); the returned closure stops it.
-/// `None` where the platform has no player yet (Windows and Linux, M7).
-pub fn play_ringtone(looped: bool) -> Option<Box<dyn FnOnce()>> {
+/// Plays the ringtone `id` (looping when `looped`); the returned closure stops
+/// it. An unknown id plays the default. `None` where the platform has no
+/// player yet (Windows and Linux, M7).
+pub fn play_ringtone(id: &str, looped: bool) -> Option<Box<dyn FnOnce()>> {
     #[cfg(target_os = "macos")]
-    return macos::play_ringtone(looped);
+    return macos::play_ringtone(id, looped);
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = looped;
+        let _ = (id, looped);
         None
     }
 }
 
-/// Plays the system alert sound for a notification (macOS only; no-op
-/// elsewhere until M7).
-pub fn play_notification_sound() {
+/// Plays the notification sound `id` (an unknown id plays the default; macOS
+/// only, a no-op elsewhere until M7).
+pub fn play_notification_sound(id: &str) {
     #[cfg(target_os = "macos")]
-    macos::play_notification_sound();
+    macos::play_notification_sound(id);
+    #[cfg(not(target_os = "macos"))]
+    let _ = id;
 }
 
 /// How long the whole session has gone without keyboard, mouse or trackpad

@@ -364,9 +364,9 @@ run = "cargo run -q -p parla --example app_icons"
 description = "Regenerate the menu-bar template icons from their SVGs"
 run = "cargo run -q -p parla --example tray_icons"
 
-[tasks."assets:chime"]
-description = "Regenerate the CC0 ringtone from scripts/gen_chime.ts"
-run = "bun scripts/gen_chime.ts"
+[tasks."assets:sounds"]
+description = "Regenerate the CC0 notification sounds and ringtones from scripts/gen-sounds.ts"
+run = "bun scripts/gen-sounds.ts"
 
 [tasks."assets:slack-emoji"]
 description = "Regenerate the Slack emoji name table from an iamcal/emoji-data emoji.json (path as argument)"
