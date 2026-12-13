@@ -55,6 +55,25 @@ fn key_frames_become_inputs_with_their_call() {
 }
 
 #[test]
+fn the_group_reset_event_becomes_an_input() {
+    let f = frame(json!({ "type": "call_e2ee_group", "call": "ca_1", "group_id": b64(&[4; 16]) }));
+    let (call, input) = input_of(&f).unwrap();
+    assert_eq!(call, "ca_1");
+    assert_eq!(
+        input,
+        Input::GroupReset {
+            group_id: vec![4; 16]
+        }
+    );
+    // An id that is not sixteen bytes, or not base64url, makes nothing.
+    let short =
+        frame(json!({ "type": "call_e2ee_group", "call": "ca_1", "group_id": b64(&[4; 8]) }));
+    assert!(input_of(&short).is_none());
+    let bad = frame(json!({ "type": "call_e2ee_group", "call": "ca_1", "group_id": "no pad=" }));
+    assert!(input_of(&bad).is_none());
+}
+
+#[test]
 fn other_frames_and_undecodable_bytes_make_no_input() {
     let reaction = frame(
         json!({ "type": "call_reaction", "call": "ca_1", "user": "u", "emoji": "x", "ts": 1 }),
@@ -90,7 +109,16 @@ fn bodies_carry_the_bytes_as_base64url() {
     });
     let json = serde_json::to_value(&none).unwrap();
     assert!(json.get("welcome").is_none() && json.get("welcome_to").is_none());
-    assert_eq!(group_body(&[1; 16]).group_id, b64(&[1; 16]));
+    assert_eq!(group_body(&[1; 16], None).group_id, b64(&[1; 16]));
+    assert_eq!(group_body(&[1; 16], None).replaces, None);
+    let reset = group_body(&[2; 16], Some(&[1; 16]));
+    assert_eq!(reset.group_id, b64(&[2; 16]));
+    assert_eq!(reset.replaces, Some(b64(&[1; 16])));
+    // The first claim leaves `replaces` off the wire.
+    let json = serde_json::to_value(group_body(&[1; 16], None)).unwrap();
+    assert!(json.get("replaces").is_none(), "{json}");
+    let json = serde_json::to_value(&reset).unwrap();
+    assert_eq!(json["replaces"], b64(&[1; 16]));
     assert_eq!(key_package_body(&[2, 3]).key_package, "AgM");
 }
 
@@ -149,6 +177,7 @@ fn a_page_of_commits_is_an_input_and_a_broken_one_is_a_gap() {
             epoch: 3,
             commit: commit.into(),
         }],
+        group_id: String::new(),
     };
     assert_eq!(
         commits_input(&page(&b64(b"x"))),
@@ -157,6 +186,38 @@ fn a_page_of_commits_is_an_input_and_a_broken_one_is_a_gap() {
     assert_eq!(
         commits_input(&page("***")),
         Input::Commits(CommitsAfter::Gone)
+    );
+}
+
+#[test]
+fn a_page_that_names_the_group_carries_its_id() {
+    let named = |id: String| p::CallE2eeCommits {
+        commits: vec![],
+        group_id: id,
+    };
+    assert_eq!(
+        commits_input(&named(b64(&[5; 16]))),
+        Input::Commits(CommitsAfter::Page {
+            group_id: vec![5; 16],
+            commits: vec![]
+        })
+    );
+    // An older server names none; a malformed id is none.
+    for id in ["", "***", &b64(&[5; 4])] {
+        assert_eq!(
+            commits_input(&named(id.to_owned())),
+            Input::Commits(CommitsAfter::Commits(vec![]))
+        );
+    }
+    let body = serde_json::to_vec(&json!({ "commits": [], "group_id": b64(&[6; 16]) })).unwrap();
+    assert!(matches!(
+        native_call_member::wire::fetch_result(200, &body),
+        Input::Commits(CommitsAfter::Page { .. })
+    ));
+    let old = serde_json::to_vec(&json!({ "commits": [] })).unwrap();
+    assert_eq!(
+        native_call_member::wire::fetch_result(200, &old),
+        Input::Commits(CommitsAfter::Commits(vec![]))
     );
 }
 

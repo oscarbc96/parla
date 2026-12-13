@@ -51,6 +51,9 @@ pub const MAX_WEBINAR_WELCOME: usize = 1024 * 1024;
 pub const COMMITS_KEPT: usize = 16;
 /// How long a member's pending key package waits for a commit.
 pub const PENDING_US: u64 = 60_000_000;
+/// How long a group must have accepted no commit, and the claimant's key
+/// package must have waited, before a reset is allowed (P 9.5.3).
+pub const RESET_AFTER_US: u64 = 10_000_000;
 /// How long a waiting guest's key package is held: as long as the guest may
 /// wait for a member's decision.
 pub const GUEST_PENDING_US: u64 = crate::store::WAIT_US;
@@ -130,6 +133,8 @@ struct Pending {
     bytes: Vec<u8>,
     identity: Option<String>,
     at: u64,
+    /// When this device first began waiting: kept when it replaces its package.
+    since: u64,
 }
 
 struct Group {
@@ -138,6 +143,11 @@ struct Group {
     epoch: u64,
     /// The device that created the group (never a guest).
     creator: (String, String),
+    /// The device that posted the last accepted commit, if any: the one
+    /// device that may have applied it without a key package of its own.
+    head_author: Option<(String, String)>,
+    /// When the group was created, reset or last accepted a commit.
+    active_at: u64,
     /// Accepted commits, oldest first, at most [`COMMITS_KEPT`] and
     /// [`Limits::group_commit_bytes`].
     commits: VecDeque<(u64, Vec<u8>)>,
@@ -175,6 +185,8 @@ impl Group {
             group_id,
             epoch: 0,
             creator: (user.to_owned(), device.to_owned()),
+            head_author: None,
+            active_at: now,
             commits: VecDeque::new(),
             roster,
             pending: BTreeMap::new(),
@@ -407,6 +419,34 @@ pub struct CommitRequest<'a> {
     pub welcome_to: &'a [String],
 }
 
+/// A member's pending key package kept across a group reset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResetKeyPackage {
+    pub user: String,
+    pub device: String,
+    pub bytes: Vec<u8>,
+    pub identity: Option<String>,
+}
+
+/// What a group reset asks the delivery side to fan out (P 9.5.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reset {
+    /// The member devices except the claimant.
+    pub devices: Vec<(String, String)>,
+    /// The members' pending key packages, kept for the claimant.
+    pub key_packages: Vec<ResetKeyPackage>,
+    /// The admitted guests, who get a fresh `admitted` frame.
+    pub guests: Vec<String>,
+}
+
+/// The outcome of `POST /calls/{id}/e2ee/group`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Created {
+    pub epoch: u64,
+    /// Set when the claim replaced an orphaned group.
+    pub reset: Option<Reset>,
+}
+
 /// What a guest's admission asks the delivery side to fan out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Admission {
@@ -506,36 +546,136 @@ impl Groups {
     }
 
     /// `POST /calls/{id}/e2ee/group`: this device creates the group with the
-    /// id it was given, or loses the race. Idempotent for the creator.
+    /// id it was given, or loses the race. Idempotent for the creator. With
+    /// `replaces` it claims a fresh id for a group nobody can apply the
+    /// commits of (P 9.5.3): allowed only when the group is orphaned, that is
+    /// the claimant and every other member device except the author of the
+    /// last commit wait with a live key package.
+    #[allow(clippy::too_many_arguments)]
     pub fn create(
         &self,
         org: &str,
         call: &str,
         group_id: &str,
+        replaces: Option<&str>,
         user: &str,
         device: &str,
         identity: Option<String>,
-    ) -> Result<u64, Error> {
+    ) -> Result<Created, Error> {
         let raw = unb64(group_id).ok_or(Error::BadGroupId)?;
         let id: [u8; 16] = raw.try_into().map_err(|_| Error::BadGroupId)?;
+        let old_id = match replaces {
+            Some(r) => {
+                let raw = unb64(r).ok_or(Error::BadGroupId)?;
+                Some(<[u8; 16]>::try_from(raw).map_err(|_| Error::BadGroupId)?)
+            }
+            None => None,
+        };
         let now = self.now();
         let mut st = lock(&self.state);
         let key = (org.to_owned(), call.to_owned());
-        if let Some(g) = st.groups.get(&key) {
-            if g.group_id == id && g.creator == (user.to_owned(), device.to_owned()) {
-                return Ok(g.epoch);
+        let me = (user.to_owned(), device.to_owned());
+        if old_id.is_some() && st.groups.contains_key(&key) {
+            // Expired packages (a guest's too) must not count or survive.
+            self.purge(&mut st, org, call, now)?;
+        }
+        let Some(g) = st.groups.get(&key) else {
+            if old_id.is_some() {
+                return Err(Error::NoGroup);
             }
+            if !st.room_for_group(org, &self.limits) {
+                return Err(Error::Full);
+            }
+            st.insert_group(
+                org,
+                call,
+                Group::new(CALL_E2EE_SUITE, id, user, device, identity, now),
+            );
+            return Ok(Created {
+                epoch: 0,
+                reset: None,
+            });
+        };
+        if g.group_id == id && g.creator == me {
+            return Ok(Created {
+                epoch: g.epoch,
+                reset: None,
+            });
+        }
+        let Some(old_id) = old_id else {
+            return Err(Error::Moved(g.epoch));
+        };
+        if g.group_id != old_id || g.group_id == id {
             return Err(Error::Moved(g.epoch));
         }
-        if !st.room_for_group(org, &self.limits) {
-            return Err(Error::Full);
+        // Orphaned: every member device but the last committer, and the
+        // claimant, waits with a key package that has not expired.
+        let live = |k: &(String, String)| {
+            g.pending
+                .get(k)
+                .is_some_and(|p| now.saturating_sub(p.at) < PENDING_US)
+        };
+        // The server enforces the wait: the group took no commit for
+        // RESET_AFTER_US and the claimant has waited as long.
+        let waited = now.saturating_sub(g.active_at) >= RESET_AFTER_US
+            && g.pending
+                .get(&me)
+                .is_some_and(|p| now.saturating_sub(p.since) >= RESET_AFTER_US);
+        let claimant_ok = waited && g.roster.get(&me).is_some_and(|e| !e.guest) && live(&me);
+        let others_ok = g
+            .roster
+            .iter()
+            .filter(|(_, e)| !e.guest)
+            .filter(|(k, _)| **k != me && Some(*k) != g.head_author.as_ref())
+            .filter(|((u, _), _)| !st.attendee(org, call, u))
+            .all(|(k, _)| live(k));
+        if !claimant_ok || !others_ok || st.attendee(org, call, user) {
+            return Err(Error::Moved(g.epoch));
         }
-        st.insert_group(
-            org,
-            call,
-            Group::new(CALL_E2EE_SUITE, id, user, device, identity, now),
-        );
-        Ok(0)
+        let g = st.groups.get_mut(&key).ok_or(Error::NoGroup)?;
+        let old_bytes = g.bytes;
+        // The claimant's own package is spent (it is the creator now); an
+        // admitted guest's stale one is dropped (it sends a fresh one after
+        // its new `admitted`); a waiting guest's package is not tied to a
+        // group and stays.
+        let admitted: BTreeSet<(String, String)> = g
+            .roster
+            .iter()
+            .filter(|(_, e)| e.guest)
+            .map(|(k, _)| k.clone())
+            .collect();
+        g.pending.remove(&me);
+        g.pending.retain(|k, _| !admitted.contains(k));
+        g.pending
+            .retain(|(u, _), p| u.starts_with("guest:") || now.saturating_sub(p.at) < PENDING_US);
+        g.group_id = id;
+        g.epoch = 0;
+        g.creator = me.clone();
+        g.head_author = None;
+        g.active_at = now;
+        g.commits.clear();
+        g.bytes = g.pending.values().map(|p| p.bytes.len()).sum();
+        let new_bytes = g.bytes;
+        let reset = Reset {
+            devices: g.member_recipients(Some((user, device))),
+            key_packages: g
+                .pending
+                .iter()
+                .filter(|((u, _), _)| !u.starts_with("guest:"))
+                .map(|((u, d), p)| ResetKeyPackage {
+                    user: u.clone(),
+                    device: d.clone(),
+                    bytes: p.bytes.clone(),
+                    identity: p.identity.clone(),
+                })
+                .collect(),
+            guests: g.guests(),
+        };
+        st.settle(org, old_bytes, new_bytes);
+        Ok(Created {
+            epoch: 0,
+            reset: Some(reset),
+        })
     }
 
     /// The call's group, for a join answer, an admitted frame or a gate.
@@ -674,6 +814,7 @@ impl Groups {
         }
         let old = g.bytes;
         let before = g.pending.get(&key).map_or(0, |p| p.bytes.len());
+        let since = g.pending.get(&key).map_or(now, |p| p.since);
         let mut new = old - before + bytes.len();
         let mut evict = None;
         if !budget.fits(old, new) {
@@ -702,6 +843,7 @@ impl Groups {
                 bytes,
                 identity: Some(identity),
                 at: now,
+                since,
             },
         );
         g.bytes = new;
@@ -754,6 +896,7 @@ impl Groups {
                     bytes,
                     identity: Some(identity),
                     at: now,
+                    since: now,
                 },
             );
             g.bytes = new;
@@ -1086,6 +1229,15 @@ impl Groups {
             }
         }
 
+        // The committer applied its own commit: its own package is spent too.
+        let me = (user.to_owned(), device.to_owned());
+        if !welcomed.contains(&me)
+            && let Some(p) = g.pending.get(&me)
+        {
+            freed += p.bytes.len();
+            welcomed.push(me);
+        }
+
         // The ring keeps the last sixteen within the call's commit bytes,
         // oldest out first; the byte budgets are hard. The new state is
         // checked before anything is dropped or replaced.
@@ -1119,6 +1271,8 @@ impl Groups {
         g.bytes = new;
         g.commits.push_back((epoch, bytes.clone()));
         g.epoch = epoch + 1;
+        g.head_author = Some((user.to_owned(), device.to_owned()));
+        g.active_at = now;
 
         let devices = g.member_recipients(Some((user, device)));
         let guests = g.guests();
@@ -1163,6 +1317,7 @@ impl Groups {
             return Err(Error::TooOld);
         }
         Ok(CallE2eeCommits {
+            group_id: b64(&g.group_id),
             commits: g
                 .commits
                 .iter()
@@ -1789,7 +1944,7 @@ mod tests {
         );
         // A group id is exactly sixteen bytes.
         assert_eq!(
-            g.create("org", "none", "AAAA", "u_a", "d_a", None),
+            g.create("org", "none", "AAAA", None, "u_a", "d_a", None),
             Err(Error::BadGroupId)
         );
     }
@@ -1800,13 +1955,17 @@ mod tests {
         let a = member(&g, "u_a", "d_a");
         member(&g, "u_b", "d_b");
         let group = a.group_id.clone();
-        assert_eq!(g.create("org", "call", &group, "u_a", "d_a", None), Ok(0));
         assert_eq!(
-            g.create("org", "call", &group, "u_b", "d_b", None),
+            g.create("org", "call", &group, None, "u_a", "d_a", None)
+                .map(|c| c.epoch),
+            Ok(0)
+        );
+        assert_eq!(
+            g.create("org", "call", &group, None, "u_b", "d_b", None),
             Err(Error::Moved(0))
         );
         assert_eq!(
-            g.create("org", "call", &b64(&[1u8; 16]), "u_a", "d_a", None),
+            g.create("org", "call", &b64(&[1u8; 16]), None, "u_a", "d_a", None),
             Err(Error::Moved(0))
         );
     }
@@ -1874,6 +2033,284 @@ mod tests {
         assert_eq!(ok.guests, vec!["cg_1".to_owned()]);
         let page = g.commits("org", "call", "u_a", "d_a", 0).unwrap();
         assert_eq!(page.commits.len(), 1);
+    }
+
+    // ------------------------------------------- resetting an orphaned group
+
+    /// Three devices; `d_a` committed an epoch nobody else can apply, so the
+    /// group is at epoch 1 with `d_a` as head author.
+    fn orphaned() -> (Arc<Groups>, Arc<ManualClock>, String) {
+        let (g, clock) = groups();
+        let a = member(&g, "u_a", "d_a");
+        member(&g, "u_b", "d_b");
+        member(&g, "u_c", "d_c");
+        let group = unb64(&a.group_id).unwrap();
+        commit(&g, "u_a", "d_a", 0, private(&group, 0, 3), None, &[]).unwrap();
+        (g, clock, a.group_id)
+    }
+
+    fn post_kp(g: &Groups, user: &str, device: &str) {
+        g.key_package("org", "call", user, device, kp_of(user, device))
+            .unwrap();
+    }
+
+    fn claim(
+        g: &Groups,
+        new: &[u8; 16],
+        replaces: &str,
+        user: &str,
+        device: &str,
+    ) -> Result<Created, Error> {
+        g.create("org", "call", &b64(new), Some(replaces), user, device, None)
+    }
+
+    #[test]
+    fn an_orphaned_group_is_reset_by_a_device_waiting_with_a_key_package() {
+        let (g, clock, old) = orphaned();
+        post_kp(&g, "u_b", "d_b");
+        post_kp(&g, "u_c", "d_c");
+        clock.advance(RESET_AFTER_US);
+        let new = [7u8; 16];
+        let c = claim(&g, &new, &old, "u_b", "d_b").unwrap();
+        assert_eq!(c.epoch, 0);
+        let r = c.reset.unwrap();
+        assert_eq!(
+            r.devices,
+            vec![
+                ("u_a".to_owned(), "d_a".to_owned()),
+                ("u_c".to_owned(), "d_c".to_owned())
+            ]
+        );
+        let kept: Vec<_> = r.key_packages.iter().map(|k| k.device.as_str()).collect();
+        assert_eq!(kept, vec!["d_c"], "the claimant's own package is spent");
+        assert_eq!(r.key_packages[0].bytes, kp_of("u_c", "d_c"));
+        let now = g.group("org", "call").unwrap();
+        assert_eq!(now.group_id, b64(&new));
+        assert_eq!(now.epoch, 0);
+        // The old commits are gone, the roster stays.
+        assert_eq!(g.roster("org", "call").len(), 3);
+        assert_eq!(
+            g.commits("org", "call", "u_b", "d_b", 0)
+                .unwrap()
+                .commits
+                .len(),
+            0
+        );
+        // Idempotent for the claimant, then 409 for anyone else.
+        assert_eq!(
+            g.create("org", "call", &b64(&new), None, "u_b", "d_b", None)
+                .map(|c| (c.epoch, c.reset.is_some())),
+            Ok((0, false))
+        );
+        assert_eq!(
+            claim(&g, &[8u8; 16], &b64(&new), "u_c", "d_c"),
+            Err(Error::Moved(0)),
+            "the new creator has no package, so the group is not orphaned"
+        );
+    }
+
+    #[test]
+    fn a_live_member_without_a_key_package_blocks_the_reset() {
+        let (g, clock, old) = orphaned();
+        post_kp(&g, "u_b", "d_b");
+        clock.advance(RESET_AFTER_US);
+        // `d_c` is not the head author and posted nothing: it may be fine.
+        assert_eq!(
+            claim(&g, &[7u8; 16], &old, "u_b", "d_b"),
+            Err(Error::Moved(1))
+        );
+        assert_eq!(g.group("org", "call").unwrap().group_id, old);
+    }
+
+    #[test]
+    fn an_expired_key_package_does_not_count() {
+        let (g, clock, old) = orphaned();
+        post_kp(&g, "u_c", "d_c");
+        post_kp(&g, "u_b", "d_b");
+        clock.advance(PENDING_US - 1);
+        // A replacement keeps the first arrival time, so `d_b` has waited.
+        post_kp(&g, "u_b", "d_b");
+        clock.advance(2);
+        // `d_c`'s package is a minute old now.
+        assert_eq!(
+            claim(&g, &[7u8; 16], &old, "u_b", "d_b"),
+            Err(Error::Moved(1))
+        );
+    }
+
+    #[test]
+    fn a_wrong_old_id_a_reused_id_or_a_claimant_without_a_package_is_refused() {
+        let (g, clock, old) = orphaned();
+        post_kp(&g, "u_b", "d_b");
+        post_kp(&g, "u_c", "d_c");
+        clock.advance(RESET_AFTER_US);
+        let other = b64(&[1u8; 16]);
+        assert_eq!(
+            claim(&g, &[7u8; 16], &other, "u_b", "d_b"),
+            Err(Error::Moved(1))
+        );
+        let same = unb64(&old).unwrap().try_into().unwrap();
+        assert_eq!(claim(&g, &same, &old, "u_b", "d_b"), Err(Error::Moved(1)));
+        assert_eq!(
+            claim(&g, &[7u8; 16], &old, "u_a", "d_a"),
+            Err(Error::Moved(1)),
+            "the head author has no package of its own"
+        );
+        assert_eq!(
+            g.create("org", "call", "AAAA", Some(&old), "u_b", "d_b", None),
+            Err(Error::BadGroupId)
+        );
+        assert_eq!(
+            g.create(
+                "org",
+                "none",
+                &b64(&[7u8; 16]),
+                Some(&old),
+                "u_b",
+                "d_b",
+                None
+            ),
+            Err(Error::NoGroup)
+        );
+        assert!(g.group("org", "call").is_some_and(|e| e.group_id == old));
+    }
+
+    #[test]
+    fn the_head_author_may_claim_when_it_waits_with_a_package_too() {
+        let (g, clock, old) = orphaned();
+        post_kp(&g, "u_a", "d_a");
+        post_kp(&g, "u_b", "d_b");
+        post_kp(&g, "u_c", "d_c");
+        clock.advance(RESET_AFTER_US);
+        let r = claim(&g, &[7u8; 16], &old, "u_a", "d_a")
+            .unwrap()
+            .reset
+            .unwrap();
+        assert_eq!(r.key_packages.len(), 2);
+    }
+
+    #[test]
+    fn a_reset_drops_admitted_guests_packages_keeps_waiting_ones_and_settles_bytes() {
+        let (g, clock, old) = orphaned();
+        g.admit_guest("org", "call", "cg_1");
+        g.guest_key_package(
+            "org",
+            "call",
+            "cg_2",
+            key_package("guest:cg_2", &[2u8; 32]),
+            "k".into(),
+            false,
+        )
+        .unwrap();
+        post_kp(&g, "u_b", "d_b");
+        post_kp(&g, "u_c", "d_c");
+        clock.advance(RESET_AFTER_US);
+        let r = claim(&g, &[7u8; 16], &old, "u_b", "d_b")
+            .unwrap()
+            .reset
+            .unwrap();
+        assert_eq!(r.guests, vec!["cg_1".to_owned()]);
+        assert!(r.key_packages.iter().all(|k| !k.user.starts_with("guest:")));
+        let a = g.admit_guest("org", "call", "cg_2").unwrap();
+        assert!(a.key_package.is_some(), "a waiting guest's package stays");
+        let st = lock(&g.state);
+        let held: usize = st.groups.values().map(|g| g.bytes).sum();
+        assert_eq!(st.total_bytes, held);
+        assert_eq!(held, kp_of("u_c", "d_c").len());
+    }
+
+    #[test]
+    fn a_reset_is_refused_while_the_group_took_a_commit_within_ten_seconds() {
+        let (g, clock, old) = orphaned();
+        post_kp(&g, "u_b", "d_b");
+        post_kp(&g, "u_c", "d_c");
+        clock.advance(RESET_AFTER_US - 1);
+        assert_eq!(
+            claim(&g, &[7u8; 16], &old, "u_b", "d_b"),
+            Err(Error::Moved(1)),
+            "the last commit is under ten seconds old"
+        );
+        clock.advance(1);
+        assert!(claim(&g, &[7u8; 16], &old, "u_b", "d_b").is_ok());
+    }
+
+    #[test]
+    fn a_reset_is_refused_until_the_claimants_package_has_waited_ten_seconds() {
+        let (g, clock, old) = orphaned();
+        post_kp(&g, "u_c", "d_c");
+        clock.advance(RESET_AFTER_US);
+        post_kp(&g, "u_b", "d_b");
+        assert_eq!(
+            claim(&g, &[7u8; 16], &old, "u_b", "d_b"),
+            Err(Error::Moved(1)),
+            "the claimant's package is fresh, however old the group is"
+        );
+        clock.advance(RESET_AFTER_US);
+        // The package was replaced: the wait counts from the first arrival.
+        post_kp(&g, "u_b", "d_b");
+        assert!(claim(&g, &[7u8; 16], &old, "u_b", "d_b").is_ok());
+    }
+
+    #[test]
+    fn a_device_that_commits_drops_its_own_pending_package() {
+        let (g, _, _) = orphaned();
+        post_kp(&g, "u_b", "d_b");
+        let group = unb64(&g.group("org", "call").unwrap().group_id).unwrap();
+        commit(&g, "u_b", "d_b", 1, private(&group, 1, 3), None, &[]).unwrap();
+        let st = lock(&g.state);
+        let grp = st.groups.values().next().unwrap();
+        assert!(grp.pending.is_empty());
+        assert_eq!(
+            grp.bytes,
+            grp.commits.iter().map(|(_, c)| c.len()).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn the_commits_page_carries_the_current_group_id() {
+        let (g, clock, old) = orphaned();
+        let page = g.commits("org", "call", "u_b", "d_b", 0).unwrap();
+        assert_eq!(page.group_id, old);
+        post_kp(&g, "u_b", "d_b");
+        post_kp(&g, "u_c", "d_c");
+        clock.advance(RESET_AFTER_US);
+        claim(&g, &[7u8; 16], &old, "u_b", "d_b").unwrap();
+        let page = g.commits("org", "call", "u_c", "d_c", 0).unwrap();
+        assert_eq!(page.group_id, b64(&[7u8; 16]));
+    }
+
+    #[test]
+    fn a_reset_purges_expired_packages_guests_included() {
+        let (g, clock, old) = orphaned();
+        g.guest_key_package(
+            "org",
+            "call",
+            "cg_2",
+            key_package("guest:cg_2", &[2u8; 32]),
+            "k".into(),
+            false,
+        )
+        .unwrap();
+        post_kp(&g, "u_b", "d_b");
+        post_kp(&g, "u_c", "d_c");
+        // The members keep refreshing their packages (each keeps its first
+        // arrival time) while the guest's one runs out.
+        let mut left = GUEST_PENDING_US;
+        while left > 0 {
+            let step = left.min(PENDING_US / 2);
+            clock.advance(step);
+            left -= step;
+            post_kp(&g, "u_b", "d_b");
+            post_kp(&g, "u_c", "d_c");
+        }
+        claim(&g, &[7u8; 16], &old, "u_b", "d_b").unwrap();
+        assert!(
+            g.admit_guest("org", "call", "cg_2")
+                .unwrap()
+                .key_package
+                .is_none(),
+            "the expired guest package did not survive the reset"
+        );
     }
 
     // ------------------------------------------- the security review (B)
@@ -1991,7 +2428,7 @@ mod tests {
             Err(Error::Full)
         );
         assert_eq!(
-            g.create("org_a", "c4", &b64(&[1u8; 16]), "u_a", "d_a", None),
+            g.create("org_a", "c4", &b64(&[1u8; 16]), None, "u_a", "d_a", None),
             Err(Error::Full)
         );
         join_in(&g, "org_b", "c1", "u_a", "d_a");

@@ -2290,6 +2290,32 @@ setting to turn this off, on the client or the server.
   in it), and `409 conflict` with `detail.epoch` (the current epoch) when
   another device won the race. The loser sends a key package instead and is
   added by a member's commit.
+- **Resetting an orphaned group.** The same route with `{ group_id,
+  replaces }`, where `replaces` is the group id the caller holds and
+  `group_id` a fresh one, replaces a group no device can apply the commits
+  of (the server took a commit that nobody applied, so every device waits
+  for a Welcome that cannot come). It is `204` only when the group is
+  orphaned: `replaces` is the current group id, `group_id` is another id,
+  and the caller and every other member device (a webinar attendee does not
+  count) except the author of the last accepted commit have a key package
+  pending that has not expired. Otherwise it is `409 conflict` with
+  `detail.epoch`, as for a lost race. A reset makes the caller the creator
+  of the new group at epoch 0, drops the commits kept and the caller's own
+  pending key package, keeps the roster and the other members' pending key
+  packages, and sends `call_e2ee_group` to every other member device and a
+  fresh `admitted` frame (with the new `e2ee`) to every admitted guest,
+  whose pending key package is dropped; the caller receives the kept key
+  packages again as `call_e2ee_key_package` frames and Welcomes the devices
+  in a commit. Repeating the claim with the same `group_id` is `204`; a
+  second claim of the old group is `409`. A webinar attendee never claims a
+  reset: its claim is `409`. The server also wants the group quiet: a reset is
+  `409` unless the group accepted no commit (and was not created) in the last
+  10 seconds, and unless the caller's pending key package has waited at least
+  10 seconds (a package replaced by a newer one keeps its first arrival time;
+  its sixty seconds run from the newest). Expired key packages, guests'
+  included, are dropped before the rule is checked, and a device that posts an
+  accepted commit loses its own pending package. Clients wait a little longer
+  than that (the desktop client waits 12 s) before claiming.
 - **Key packages.** `POST /v1/workspaces/{w}/calls/{id}/e2ee/key-packages`
   with `{ key_package }` (an MLS KeyPackage in an `MLSMessage`, wire format
   `mls_key_package` (`5`), serialised and base64url; a bare KeyPackage is
@@ -2325,14 +2351,21 @@ setting to turn this off, on the client or the server.
   `after` or any later epoch, so a device at epoch `after` can apply them in
   order. When `after` is older than the ones kept (the last sixteen per
   call), it is `410 gone`; the device joins again with a new key package.
-  Only a device in the group may ask.
-- **Frames on the event socket.** Three ephemeral frames, addressed to the
+  Only a device in the group may ask. The page also carries `group_id` (the
+  current group id, base64url; omitted by an older server), so a device that
+  missed `call_e2ee_group` learns the new group from a fetch: a page that
+  names another group than the device holds means the group was reset. An
+  `after` newer than the group's epoch returns an empty page that still names
+  the group.
+- **Frames on the event socket.** Four ephemeral frames, addressed to the
   event sockets of the devices named, with no `seq` and never replayed:
   `call_e2ee_key_package` (`call`, `user`, `device`, `key_package`, and
   `identity_key` for a webinar attendee, §9.5.5) to the group's other member
   devices, `call_e2ee_commit` (`call`, `epoch`,
   `commit`) to every device in the group except its author, and
-  `call_e2ee_welcome` (`call`, `epoch`, `welcome`) to the devices it names.
+  `call_e2ee_welcome` (`call`, `epoch`, `welcome`) to the devices it names,
+  and `call_e2ee_group` (`call`, `group_id`) to the member devices that did
+  not claim a reset group.
   A device with no open socket misses the frame; the group state and the
   commits fetch cover it. Clients that do not know these types ignore them
   (R5).

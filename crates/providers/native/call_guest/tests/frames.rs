@@ -460,3 +460,26 @@ fn reset_drops_the_keys_but_a_newer_epoch_installs_again() {
     member.keys.install(epoch_keys(3, 1, &[6; 16])).unwrap();
     assert_eq!(member.keys.epoch(), Some(3));
 }
+
+#[test]
+fn restart_drops_the_keys_and_the_floor_so_a_new_groups_epoch_one_installs() {
+    let member = Device::new();
+    member.keys.install(epoch_keys(2, 1, &[5; 16])).unwrap();
+    // A reset keeps the floor: epoch 1 of another group would be refused.
+    member.keys.reset();
+    assert!(member.keys.install(epoch_keys(1, 1, &[6; 16])).is_err());
+    // A restart is for a new group whose epochs begin again at 0 with new keys.
+    member.keys.restart();
+    assert_eq!(member.keys.epoch(), None);
+    member.keys.install(epoch_keys(1, 1, &[6; 16])).unwrap();
+    assert_eq!(member.keys.epoch(), Some(1));
+}
+
+#[test]
+fn restart_is_not_a_clear_a_hung_up_call_stays_closed() {
+    let member = Device::new();
+    member.keys.install(epoch_keys(2, 1, &[5; 16])).unwrap();
+    member.keys.clear();
+    member.keys.restart();
+    assert!(member.keys.install(epoch_keys(1, 1, &[6; 16])).is_err());
+}

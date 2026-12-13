@@ -322,9 +322,30 @@ pub fn commits_answer(r: Result<CommitsAfter, KeyFailure>) -> Answer {
                 .collect();
             answer(200, json!({ "commits": commits }).to_string())
         }
+        Ok(CommitsAfter::Page { group_id, commits }) => {
+            let commits: Vec<Value> = commits
+                .iter()
+                .map(|(epoch, bytes)| json!({ "epoch": epoch, "commit": b64(bytes) }))
+                .collect();
+            answer(
+                200,
+                json!({ "commits": commits, "group_id": b64(&group_id) }).to_string(),
+            )
+        }
         Ok(CommitsAfter::Gone) => answer(410, ""),
         Err(f) => failed(f),
     }
+}
+
+/// The `claimGroup` body: the group id to claim and the one it replaces (a reset claim).
+pub fn parse_claim(body: &str) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let group = unb64(v.get("group_id")?.as_str()?)?;
+    let replaces = match v.get("replaces") {
+        None | Some(Value::Null) => None,
+        Some(r) => Some(unb64(r.as_str()?)?),
+    };
+    Some((group, replaces))
 }
 
 /// The key package of a `sendKeyPackage` body.
@@ -366,6 +387,7 @@ pub enum Frame {
     KeyPackage(String),
     Commit(String),
     Welcome(String),
+    GroupReset(String),
     Resync,
 }
 
@@ -408,6 +430,10 @@ pub fn event_frame(call: &str, ev: &CallKeyEvent) -> Option<Frame> {
         ),
         CallKeyEvent::Welcome { epoch, welcome } => Frame::Welcome(
             json!({ "type": "call_e2ee_welcome", "call": call, "epoch": epoch, "welcome": b64(welcome) })
+                .to_string(),
+        ),
+        CallKeyEvent::GroupReset { group_id } => Frame::GroupReset(
+            json!({ "type": "call_e2ee_group", "call": call, "group_id": b64(group_id) })
                 .to_string(),
         ),
         CallKeyEvent::Resync => Frame::Resync,

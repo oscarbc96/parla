@@ -1050,6 +1050,29 @@ fn webinar_wire_shapes() {
             ..
         }
     ));
+    let g: Ephemeral = rt(json!({ "type": "call_e2ee_group", "call": "k", "group_id": "g" }));
+    assert!(matches!(g, Ephemeral::CallE2eeGroupReset { .. }));
+    let first: CallE2eeGroup = rt(json!({ "group_id": "g" }));
+    assert_eq!(first.replaces, None);
+    assert_eq!(
+        serde_json::to_value(&first).unwrap(),
+        json!({ "group_id": "g" })
+    );
+    let reset: CallE2eeGroup = rt(json!({ "group_id": "n", "replaces": "g" }));
+    assert_eq!(reset.replaces.as_deref(), Some("g"));
     let j: Join = rt(json!({ "expires": 1, "role": "attendee" }));
     assert_eq!(j.role, ROLE_ATTENDEE);
+}
+
+#[test]
+fn the_commits_page_names_the_group_and_an_older_page_does_not() {
+    let page: CallE2eeCommits =
+        serde_json::from_value(json!({ "commits": [], "group_id": "AAAA" })).unwrap();
+    assert_eq!(page.group_id, "AAAA");
+    let old: CallE2eeCommits = serde_json::from_value(json!({ "commits": [] })).unwrap();
+    assert!(old.group_id.is_empty());
+    assert_eq!(
+        serde_json::to_value(&old).unwrap(),
+        json!({ "commits": [] })
+    );
 }

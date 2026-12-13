@@ -220,6 +220,15 @@ fn answers_decode_in_the_modules_own_wire_mapping() {
         wire::fetch_result(a.status, a.body.as_bytes()),
         Input::Commits(native_call_member::engine::CommitsAfter::Commits(c)) if c == vec![(2, vec![1, 2, 3])]
     ));
+    let a = commits_answer(Ok(CommitsAfter::Page {
+        group_id: vec![7; 16],
+        commits: vec![(2, vec![1, 2, 3])],
+    }));
+    assert!(matches!(
+        wire::fetch_result(a.status, a.body.as_bytes()),
+        Input::Commits(native_call_member::engine::CommitsAfter::Page { group_id, commits })
+            if group_id == vec![7; 16] && commits == vec![(2, vec![1, 2, 3])]
+    ));
     let a = commits_answer(Ok(CommitsAfter::Gone));
     assert!(matches!(
         wire::fetch_result(a.status, a.body.as_bytes()),
@@ -354,6 +363,18 @@ fn key_events_become_the_frames_the_module_reads() {
         Some(vec![2; 32])
     );
 
+    let ev = CallKeyEvent::GroupReset {
+        group_id: vec![3; 16],
+    };
+    let Some(call_bridge::Frame::GroupReset(json)) = event_frame("k1", &ev) else {
+        panic!("a group reset frame")
+    };
+    let f: Ephemeral = serde_json::from_str(&json).unwrap();
+    assert!(matches!(
+        wire::input_of(&f),
+        Some(("k1", native_call_member::engine::Input::GroupReset { group_id })) if group_id == vec![3; 16]
+    ));
+
     assert!(matches!(
         event_frame("k1", &CallKeyEvent::Resync),
         Some(call_bridge::Frame::Resync)
@@ -365,7 +386,11 @@ fn key_events_become_the_frames_the_module_reads() {
 struct Delivery;
 
 impl CallKeyDelivery for Delivery {
-    fn create_group(&self) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>> {
+    fn create_group(
+        &self,
+        _: Vec<u8>,
+        _: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>> {
         Box::pin(async { Ok(GroupClaim::Created) })
     }
     fn send_key_package(&self, _: Vec<u8>) -> BoxFuture<'static, Result<(), KeyFailure>> {
@@ -524,4 +549,15 @@ fn the_tiles_name_whose_camera_they_are() {
             },
         ]
     );
+}
+
+#[test]
+fn the_claim_body_carries_the_id_and_the_one_it_replaces() {
+    use call_bridge::parse_claim;
+    let first = serde_json::to_string(&wire::group_body(&[1; 16], None)).unwrap();
+    assert_eq!(parse_claim(&first), Some((vec![1; 16], None)));
+    let reset = serde_json::to_string(&wire::group_body(&[2; 16], Some(&[1; 16]))).unwrap();
+    assert_eq!(parse_claim(&reset), Some((vec![2; 16], Some(vec![1; 16]))));
+    assert_eq!(parse_claim("{}"), None);
+    assert_eq!(parse_claim(r#"{"group_id":"AQ","replaces":7}"#), None);
 }

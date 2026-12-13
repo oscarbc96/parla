@@ -85,6 +85,8 @@ pub enum Cmd {
     Ask { id: u64, req: Request },
     /// `FrameKeys::reset`.
     ResetKeys,
+    /// `FrameKeys::restart`: the call's group was replaced and its epochs begin again at 0.
+    NewGroup,
     /// `FrameKeys::install`, then deliver the packets it gives to the media, then tell
     /// [`Driver::keys_installed`].
     InstallKeys(Box<EpochKeys>),
@@ -323,6 +325,7 @@ impl Driver {
                     self.keys_failed = false;
                     cmds.push(Cmd::ResetKeys);
                 }
+                Action::NewGroup => cmds.push(Cmd::NewGroup),
                 Action::InstallKeys(k) => cmds.push(Cmd::InstallKeys(k)),
                 Action::Wake(d) => self.wake = d,
                 Action::Notice(n) => self.notice(n),

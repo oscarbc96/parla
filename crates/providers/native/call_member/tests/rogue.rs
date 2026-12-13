@@ -4,7 +4,7 @@
 //! but no member can apply.
 
 use call_crypto::{CallGroup, DeviceKey, Identity, MLS_CIPHERSUITE, PARLA_CALL_EXTENSION};
-use native_call_member::{Failure, JOIN_RESEND, MAX_BAD_WELCOMES, Phase};
+use native_call_member::{Failure, JOIN_RESEND, MAX_BAD_WELCOMES, Phase, RESET_AFTER};
 use openmls::prelude::tls_codec::Deserialize as _;
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
@@ -322,8 +322,8 @@ fn junk_commit(real: &[u8], epoch: u64) -> Vec<u8> {
     out
 }
 
-#[test]
-fn a_commit_the_server_took_and_nobody_can_apply_ends_in_failed_not_in_joining_forever() {
+/// Two members in epoch 1 and a commit the server took that no member can apply.
+fn orphaned_pair() -> Hub {
     let mut hub = Hub::new();
     hub.join("u_alice", "de_a");
     hub.join("u_bob", "de_b");
@@ -335,14 +335,111 @@ fn a_commit_the_server_took_and_nobody_can_apply_ends_in_failed_not_in_joining_f
         assert_eq!(m.rejoining, 1, "each device says it joins again");
         assert_eq!(m.state.phase(), Phase::Joining);
     }
-    // Nobody can Welcome (the server's epoch is one no member's group has): after the
-    // deadline each device gives up and says so, with a bounded number of key packages.
-    hub.advance(secs(40));
+    hub
+}
+
+fn assert_recovered_on_a_new_group(hub: &mut Hub, old_group: &[u8], members: usize) {
+    assert_ne!(hub.group_id, old_group, "the group has a new id");
+    assert_eq!(hub.reset_statuses.iter().filter(|s| **s == 204).count(), 1);
     for m in &hub.members {
+        assert_eq!(m.state.phase(), Phase::Active, "{}", m.device);
+        assert!(m.failed.is_empty(), "{:?}", m.failed);
+        assert!(m.sent_key_packages.len() <= 4);
+    }
+    assert_eq!(hub.assert_keys_match(), members);
+    hub.assert_one_epoch();
+}
+
+#[test]
+fn a_commit_the_server_took_and_nobody_can_apply_is_recovered_on_a_new_group() {
+    let mut hub = orphaned_pair();
+    let old_group = hub.group_id.clone();
+    // Nobody can Welcome (the server's epoch is one no member's group has): after
+    // RESET_AFTER the first device claims a fresh group, the other joins it, all within
+    // the join deadline.
+    hub.advance(secs(20));
+    assert_recovered_on_a_new_group(&mut hub, &old_group, 2);
+    assert!(hub.members.iter().all(|m| m.state.epoch().unwrap() >= 1));
+}
+
+#[test]
+fn a_reset_works_with_a_rogue_roster_device_that_posted_the_commit() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.join("u_bob", "de_b");
+    let mallory = DeviceKey::generate().unwrap();
+    hub.roster.push(native_call_member::RosterDevice {
+        user: "u_mal".into(),
+        device: "de_m".into(),
+        identity_key: Some(mallory.public_key().to_vec()),
+    });
+    hub.push_roster();
+    hub.advance(secs(1));
+    let epoch = hub.assert_one_epoch();
+    let junk = junk_commit(&hub.history[0].1, epoch);
+    // The head author is a device with no engine, so it never has a key package.
+    hub.accept_foreign_by("de_m", junk, epoch);
+    let old_group = hub.group_id.clone();
+    hub.advance(secs(20));
+    assert_recovered_on_a_new_group(&mut hub, &old_group, 2);
+}
+
+#[test]
+fn a_live_member_blocks_the_reset_and_the_devices_time_out_as_before() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.join("u_bob", "de_b");
+    hub.join("u_carol", "de_c");
+    hub.advance(secs(1));
+    let epoch = hub.assert_one_epoch();
+    // Carol is still in the group (she never saw the commit): the group is not orphaned.
+    hub.members[2].silent = true;
+    let junk = junk_commit(&hub.history[0].1, epoch);
+    hub.accept_foreign(junk, epoch);
+    let old_group = hub.group_id.clone();
+    hub.advance(secs(40));
+    assert_eq!(hub.group_id, old_group);
+    assert!(!hub.reset_statuses.is_empty(), "they tried");
+    assert!(hub.reset_statuses.iter().all(|s| *s == 409));
+    for m in &hub.members[..2] {
         assert_eq!(m.state.phase(), Phase::Failed);
         assert_eq!(m.failed, vec![Failure::JoinTimedOut]);
         assert!(m.sent_key_packages.len() <= 4);
     }
+}
+
+#[test]
+fn a_device_active_on_the_old_group_that_hears_of_a_reset_joins_the_new_one() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.join("u_bob", "de_b");
+    hub.advance(secs(1));
+    assert_eq!(hub.assert_keys_match(), 2);
+    let new_group = vec![9u8; 16];
+    hub.send(
+        1,
+        native_call_member::Input::GroupReset {
+            group_id: new_group.clone(),
+        },
+    );
+    let bob = &hub.members[1];
+    assert_eq!(bob.state.phase(), Phase::Joining);
+    assert_eq!(bob.rejoining, 1);
+    assert_eq!(bob.keys.epoch(), None, "the old group's keys are gone");
+    assert_eq!(
+        bob.sent_key_packages.len(),
+        2,
+        "a key package for the new group"
+    );
+    // The same id again changes nothing.
+    hub.send(
+        1,
+        native_call_member::Input::GroupReset {
+            group_id: new_group,
+        },
+    );
+    assert_eq!(hub.members[1].sent_key_packages.len(), 2);
+    assert_eq!(hub.members[1].rejoining, 1);
 }
 
 fn attendee_package(hub: &mut Hub) -> (Vec<u8>, Vec<u8>) {
@@ -497,4 +594,98 @@ fn junk_welcomes_are_bounded() {
     }
     assert_eq!(hub.members[1].failed, vec![Failure::WelcomeRefused]);
     assert_eq!(hub.members[1].state.phase(), Phase::Failed);
+}
+
+#[test]
+fn a_joining_device_that_missed_the_reset_event_learns_the_group_from_the_commits_page() {
+    let mut hub = orphaned_pair();
+    let old_group = hub.group_id.clone();
+    // Bob's socket is down: the reset event, the kept key package and the Welcome of the
+    // new group never reach him.
+    hub.members[1].silent = true;
+    hub.advance(secs(20));
+    assert_ne!(hub.group_id, old_group);
+    assert_eq!(hub.members[0].state.phase(), Phase::Active);
+    assert_eq!(hub.members[1].state.phase(), Phase::Joining);
+    // The socket is back: a Resync fetches a page that names the new group.
+    hub.members[1].silent = false;
+    hub.resync(1);
+    hub.advance(secs(5));
+    assert_eq!(hub.members[1].fetches.last(), Some(&u64::MAX), "one fetch");
+    assert_eq!(hub.members[1].state.phase(), Phase::Active);
+    assert!(
+        hub.members[1].failed.is_empty(),
+        "{:?}",
+        hub.members[1].failed
+    );
+    assert_eq!(hub.assert_keys_match(), 2);
+}
+
+#[test]
+fn an_active_device_that_missed_the_reset_event_joins_the_new_group_from_the_commits_page() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.join("u_bob", "de_b");
+    hub.advance(secs(1));
+    assert_eq!(hub.assert_keys_match(), 2);
+    // The server's group was replaced and bob never heard.
+    hub.group_id = vec![9u8; 16];
+    hub.epoch = 0;
+    hub.history.clear();
+    hub.resync(1);
+    let bob = &hub.members[1];
+    assert_eq!(bob.state.phase(), Phase::Joining);
+    assert_eq!(bob.rejoining, 1);
+    assert_eq!(bob.keys.epoch(), None, "the old group's keys are gone");
+}
+
+#[test]
+fn a_reset_claim_whose_answer_was_lost_is_posted_again_until_it_is_answered() {
+    let mut hub = orphaned_pair();
+    let old_group = hub.group_id.clone();
+    // Bob is down, so only alice can recover. The server resets, then the `204` is lost:
+    // alice never learns she is the creator unless she posts the claim again.
+    hub.members[1].silent = true;
+    hub.lose_reset_answer = true;
+    hub.advance(secs(25));
+    assert_ne!(hub.group_id, old_group, "the group has a new id");
+    assert_eq!(
+        hub.reset_statuses.iter().filter(|s| **s == 204).count(),
+        2,
+        "the claim and its repeat"
+    );
+    let alice = &hub.members[0];
+    assert_eq!(alice.state.phase(), Phase::Active);
+    assert!(alice.failed.is_empty(), "{:?}", alice.failed);
+}
+
+#[test]
+fn a_refused_reset_claim_drops_the_key_packages_kept_meanwhile() {
+    let mut hub = Hub::new();
+    hub.join("u_alice", "de_a");
+    hub.join("u_bob", "de_b");
+    hub.join("u_carol", "de_c");
+    hub.advance(secs(1));
+    let epoch = hub.assert_one_epoch();
+    // Carol never saw the commit and is still in the group: the claim is refused.
+    hub.members[2].silent = true;
+    let junk = junk_commit(&hub.history[0].1, epoch);
+    hub.accept_foreign(junk, epoch);
+    hub.hold_answers = true;
+    hub.advance(RESET_AFTER + secs(1));
+    let key = DeviceKey::generate().unwrap();
+    let (_raw, kp) = Raw::with_key_package(&key, b"u_x/de_x", true);
+    hub.deliver_key_package(0, "u_x", "de_x", kp, None);
+    assert_eq!(
+        hub.members[0].state.pending_len(),
+        1,
+        "kept while the claim is out"
+    );
+    hub.release_answers();
+    assert!(hub.reset_statuses.iter().all(|s| *s == 409));
+    assert_eq!(
+        hub.members[0].state.pending_len(),
+        0,
+        "the claim was refused"
+    );
 }

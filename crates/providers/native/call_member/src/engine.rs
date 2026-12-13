@@ -20,6 +20,8 @@
 //!   carry no keys themselves: only `ClearKeys` does, and no key-bearing effect stays valid
 //!   after it. Use a reset that a later epoch can install again (`FrameKeys::reset`), not
 //!   the terminal `FrameKeys::clear`, until the call is over;
+//! - on [`Effect::NewGroup`] (the call's group was replaced, see "Resetting" below) restarts
+//!   the frame keys (`FrameKeys::restart`): the new group's epochs begin again at 0;
 //! - arms one timer for the latest [`Effect::Wake`] (`None` cancels it) and sends
 //!   [`Input::Wake`] when it fires; `now` is any monotonic [`Duration`], the same clock for
 //!   every call.
@@ -45,6 +47,21 @@
 //!   commit that was posted stays staged until the answer or the fetch after a `409`
 //!   shows whether the server took it. Key packages follow the server's bucket (burst
 //!   five, one more every twelve seconds, kept per device across joins).
+//! - **Resetting**: a commit the server took but no device can apply (made in an epoch the
+//!   server is now past) leaves every device rejoining with a key package and nobody in the
+//!   group to Welcome them. A device still in Joining with no Welcome [`RESET_AFTER`] after
+//!   its join began claims a fresh random group id that `replaces` the current one, once per
+//!   join ([`Effect::ClaimGroup`] with `replaces`). The server lets it only when the group is
+//!   orphaned (every roster device but the last commit's author has a key package waiting);
+//!   else it answers `409` ([`GroupClaim::Taken`], which drops the key packages kept for the
+//!   claim) and the device simply goes on waiting until [`JOIN_TIMEOUT`]; a transient failure
+//!   posts the same claim again with the back-off. A commits page that names another group
+//!   than the device holds is a reset as well (it missed the frame). On success ([`GroupClaim::Created`]) the device is alone in epoch 0 of
+//!   the new group, the server hands it the waiting key packages (kept even if they arrive
+//!   before the answer) and it Welcomes everyone. The others hear [`Input::GroupReset`]: a
+//!   device waiting for a Welcome keeps its key package (the server hands it over) and its
+//!   clock starts again, a device in the old group joins the new one, a failed or removed one
+//!   only takes the new id (so a Retry works). The claim rides the engine's one deadline.
 //! - **Checking** (7.2): a key package is added only if its key is the roster entry's
 //!   (or, for a device not on the roster, the key the server vouched for).
 //!
@@ -71,6 +88,11 @@ pub const REKEY_INTERVAL: Duration = Duration::from_secs(3600);
 pub const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a device waits for its Welcome before it sends a fresh key package.
 pub const JOIN_RESEND: Duration = Duration::from_secs(10);
+/// How long a device waits in Joining, with no Welcome, before it claims a fresh group that
+/// replaces the call's (once per join): the server lets it only when the group is orphaned.
+/// The server enforces its own ten seconds (a quiet group, a package that waited); this is a
+/// margin over them.
+pub const RESET_AFTER: Duration = Duration::from_secs(12);
 /// Key packages out at once, each of which a Welcome may name.
 pub const MAX_JOINS: usize = 4;
 /// Welcomes naming a key package that do not open, taken within one join.
@@ -156,6 +178,12 @@ pub enum CommitAnswer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommitsAfter {
     Commits(Vec<(u64, Vec<u8>)>),
+    /// A page that names the group's current id: when it is not the one this device knows,
+    /// the group was reset and the device missed [`Input::GroupReset`].
+    Page {
+        group_id: Vec<u8>,
+        commits: Vec<(u64, Vec<u8>)>,
+    },
     /// `410`: older than the server keeps.
     Gone,
 }
@@ -219,6 +247,10 @@ pub enum Input {
     Retry,
     /// The device left the call.
     Leave,
+    /// `call_e2ee_group`: another device replaced the call's orphaned group with a new one.
+    GroupReset {
+        group_id: Vec<u8>,
+    },
 }
 
 /// Why the engine stopped trying.
@@ -247,10 +279,18 @@ pub enum Failure {
 /// What the driver does.
 #[derive(Debug)]
 pub enum Effect {
-    /// `POST /e2ee/group`; answer with [`Input::GroupClaimed`].
+    /// `POST /e2ee/group`; answer with [`Input::GroupClaimed`]. With `replaces` it is a
+    /// reset claim: a fresh `group_id` for the call's group, which the server lets only
+    /// when that group is orphaned (nobody left in it can Welcome a device).
     ClaimGroup {
         group_id: Vec<u8>,
+        replaces: Option<Vec<u8>>,
     },
+    /// The call's group was replaced by a new one (a reset): its epochs begin again at 0,
+    /// so drop what the frame keys remember of the old group's epochs
+    /// (`FrameKeys::restart`). Comes after any [`Effect::ClearKeys`] of the same step and
+    /// before the first [`Effect::Keys`] of the new group.
+    NewGroup,
     /// `POST /e2ee/key-packages`.
     SendKeyPackage(Vec<u8>),
     /// `POST /e2ee/commits`; answer with [`Input::CommitAnswer`] or [`Input::CommitFailed`].
@@ -426,6 +466,14 @@ pub struct MemberState {
     keys_live: bool,
     /// The group claim has not been answered: [`Input::Retry`] claims again.
     claim_open: bool,
+    /// The fresh group id a reset claim is out for (Joining only).
+    resetting: Option<Vec<u8>>,
+    /// When the reset claim that failed for now is posted again (the same id).
+    claim_retry: Option<Duration>,
+    /// The reset claim was made in this join: it is made once per join.
+    reset_tried: bool,
+    /// The group was replaced in this step: [`Effect::NewGroup`] follows the clear.
+    new_group: bool,
     /// Pages in a row that did not move this device on while the server is ahead.
     stale_pages: u32,
     roster: Option<Vec<RosterDevice>>,
@@ -478,6 +526,10 @@ impl MemberState {
             removal_wait: false,
             keys_live: false,
             claim_open: false,
+            resetting: None,
+            claim_retry: None,
+            reset_tried: false,
+            new_group: false,
             stale_pages: 0,
             roster: None,
             pending: Vec::new(),
@@ -599,6 +651,7 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
                 s.fails = 0;
                 fx.push(Effect::ClaimGroup {
                     group_id: s.group_id.clone(),
+                    replaces: None,
                 });
             } else if matches!(
                 s.phase,
@@ -617,9 +670,22 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
                     s.fails = 0;
                     fx.push(Effect::ClaimGroup {
                         group_id: s.group_id.clone(),
+                        replaces: None,
                     });
                 } else {
                     start_join(s, now, true, &mut fx);
+                }
+            }
+        }
+        Input::GroupClaimed(claim) if s.phase == Phase::Joining => {
+            // The answer to a reset claim; any other claim is answered in Claiming.
+            if let Some(new) = s.resetting.take() {
+                s.claim_retry = None;
+                if claim == GroupClaim::Created {
+                    created_by_reset(s, now, new, &mut fx);
+                } else {
+                    // Refused: the packages kept for the new group are of no use.
+                    s.pending.clear();
                 }
             }
         }
@@ -714,10 +780,20 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
                 }
             }
         }
+        Input::Commits(CommitsAfter::Page { group_id, commits }) => {
+            if !group_id.is_empty() && group_id != s.group_id {
+                // The call's group was replaced and this device missed the event.
+                s.fetching = false;
+                group_reset(s, now, group_id, &mut fx);
+            } else {
+                return step(s, now, Input::Commits(CommitsAfter::Commits(commits)));
+            }
+        }
         Input::Commits(page) => {
             s.fetching = false;
             if s.phase == Phase::Active {
                 match page {
+                    CommitsAfter::Page { .. } => {}
                     CommitsAfter::Gone => {
                         drop_staged(s);
                         auto_rejoin(s, now, &mut fx);
@@ -751,7 +827,14 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
         }
         Input::Resync => match s.phase {
             Phase::Active => request_fetch(s, &mut fx),
-            Phase::Joining => auto_rejoin(s, now, &mut fx),
+            Phase::Joining => {
+                auto_rejoin(s, now, &mut fx);
+                if s.phase == Phase::Joining {
+                    // A device that missed `call_e2ee_group` learns the group's id from the
+                    // page (`u64::MAX`: nothing to take, so never too old). Once per Resync.
+                    fx.push(Effect::FetchCommits { after: u64::MAX });
+                }
+            }
             _ => {}
         },
         Input::KeyPackageFailed(kind) => {
@@ -762,6 +845,19 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
                 } else {
                     s.fails = s.fails.saturating_add(1);
                     s.retry_at = Some(now.saturating_add(delay(kind, s.fails)));
+                }
+            }
+        }
+        Input::ClaimFailed(kind) if s.phase == Phase::Joining => {
+            if s.resetting.is_some() {
+                if kind == RequestFailure::Permanent {
+                    clear_reset(s);
+                    s.pending.clear();
+                } else {
+                    // The server may have reset and the answer been lost: post the same
+                    // claim again (it is idempotent for its creator) until JOIN_TIMEOUT.
+                    s.fails = s.fails.saturating_add(1);
+                    s.claim_retry = Some(now.saturating_add(delay(kind, s.fails)));
                 }
             }
         }
@@ -776,18 +872,28 @@ pub fn step(s: &mut MemberState, now: Duration, input: Input) -> Vec<Effect> {
             }
         }
         Input::Wake => s.armed = None,
+        Input::GroupReset { group_id } => group_reset(s, now, group_id, &mut fx),
     }
     settle(s, now, &mut fx);
     if s.keys_live && s.phase != Phase::Active {
         s.keys_live = false;
         fx.push(Effect::ClearKeys);
     }
+    if std::mem::take(&mut s.new_group) {
+        fx.push(Effect::NewGroup);
+    }
     fx
+}
+
+fn clear_reset(s: &mut MemberState) {
+    s.resetting = None;
+    s.claim_retry = None;
 }
 
 fn leave(s: &mut MemberState) {
     s.phase = Phase::Left;
     s.group = None;
+    clear_reset(s);
     s.joins.clear();
     s.removal_wait = false;
     s.pending.clear();
@@ -802,6 +908,7 @@ fn leave(s: &mut MemberState) {
 fn fail(s: &mut MemberState, why: Failure, fx: &mut Vec<Effect>) {
     drop_staged(s);
     s.phase = Phase::Failed;
+    clear_reset(s);
     s.fetching = false;
     s.refetch = false;
     s.retry_at = None;
@@ -882,6 +989,8 @@ fn start_join(s: &mut MemberState, now: Duration, manual: bool, fx: &mut Vec<Eff
     s.resends = 0;
     s.bad_welcomes = 0;
     s.removal_wait = false;
+    clear_reset(s);
+    s.reset_tried = false;
     s.join_started = now;
     send_key_package(s, now, u64::from(!manual), fx);
     if from_group {
@@ -903,6 +1012,53 @@ fn rejoin_refused(s: &mut MemberState, fx: &mut Vec<Effect>) {
 /// Joins again by itself, if the server's rate allows it.
 fn auto_rejoin(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
     start_join(s, now, false, fx);
+}
+
+/// The reset claim was accepted: this device made the call's new group, alone in epoch 0.
+/// The key packages kept meanwhile are committed once it is Active.
+fn created_by_reset(s: &mut MemberState, now: Duration, new: Vec<u8>, fx: &mut Vec<Effect>) {
+    match CallGroup::create(&s.device, s.identity.clone(), &new, &s.context) {
+        Ok(g) => {
+            s.group_id = new;
+            s.group = Some(Box::new(g));
+            s.phase = Phase::Active;
+            s.joins.clear();
+            s.buffered.clear();
+            s.retry_at = None;
+            s.bad_welcomes = 0;
+            s.removal_wait = false;
+            s.next_rekey = s.rekey_every.map(|d| now.saturating_add(d));
+            fx.push(Effect::NewGroup);
+            entered(s, now, fx);
+        }
+        Err(_) => fail(s, Failure::CreateFailed, fx),
+    }
+}
+
+/// Another device replaced the call's group with `group_id`: adopt it. A device in the old
+/// group (or claiming it) joins the new one; one already waiting for a Welcome keeps its key
+/// packages (the server hands them to the new group's creator) and its clock starts again.
+fn group_reset(s: &mut MemberState, now: Duration, group_id: Vec<u8>, fx: &mut Vec<Effect>) {
+    if s.phase == Phase::Left || group_id == s.group_id {
+        return;
+    }
+    s.group_id = group_id;
+    s.buffered.clear();
+    clear_reset(s);
+    s.claim_open = false;
+    s.new_group = true;
+    match s.phase {
+        Phase::Active | Phase::Claiming => auto_rejoin(s, now, fx),
+        Phase::Joining => {
+            s.join_started = now;
+            s.kp_sent = now;
+            s.bad_welcomes = 0;
+            s.reset_tried = false;
+            // Packages kept for a reset claim are for a group nobody made.
+            s.pending.clear();
+        }
+        _ => {}
+    }
 }
 
 fn timed_out(s: &mut MemberState, fx: &mut Vec<Effect>) {
@@ -1273,7 +1429,9 @@ fn key_package_in(
     vouched: Option<Vec<u8>>,
 ) {
     // While the group claim is out a package is kept for the group it will make.
-    if !matches!(s.phase, Phase::Active | Phase::Claiming) {
+    // The same while a reset claim is out: the server hands the kept ones to its creator.
+    let resetting = s.phase == Phase::Joining && s.resetting.is_some();
+    if !(matches!(s.phase, Phase::Active | Phase::Claiming) || resetting) {
         return;
     }
     let Ok((identity, key)) = CallGroup::validate_key_package(&key_package) else {
@@ -1391,6 +1549,7 @@ fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
                     s.retry_at = None;
                     fx.push(Effect::ClaimGroup {
                         group_id: s.group_id.clone(),
+                        replaces: None,
                     });
                 }
                 wake = min_of(Some(deadline), s.retry_at.unwrap_or(deadline));
@@ -1405,11 +1564,36 @@ fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
                     timed_out(s, fx);
                 }
             } else {
+                let reset_at = s.join_started.saturating_add(RESET_AFTER);
+                let may_reset = !s.removal_wait && !s.reset_tried;
+                if may_reset
+                    && now >= reset_at
+                    && let Ok(id) = call_crypto::random_group_id()
+                {
+                    s.reset_tried = true;
+                    s.resetting = Some(id.to_vec());
+                    fx.push(Effect::ClaimGroup {
+                        group_id: id.to_vec(),
+                        replaces: Some(s.group_id.clone()),
+                    });
+                } else if s.claim_retry.is_some_and(|t| now >= t)
+                    && let Some(id) = s.resetting.clone()
+                {
+                    s.claim_retry = None;
+                    fx.push(Effect::ClaimGroup {
+                        group_id: id,
+                        replaces: Some(s.group_id.clone()),
+                    });
+                }
                 let resend_at = s.kp_sent.saturating_add(JOIN_RESEND);
                 let send = if s.retry_at.is_some_and(|t| now >= t) {
                     s.retry_at = None;
                     true
-                } else if s.retry_at.is_none() && s.resends < MAX_RESENDS && now >= resend_at {
+                } else if s.retry_at.is_none()
+                    && s.resetting.is_none()
+                    && s.resends < MAX_RESENDS
+                    && now >= resend_at
+                {
                     s.resends += 1;
                     true
                 } else {
@@ -1421,8 +1605,14 @@ fn settle(s: &mut MemberState, now: Duration, fx: &mut Vec<Effect>) {
                 wake = Some(deadline);
                 if let Some(t) = s.retry_at {
                     wake = min_of(wake, t);
-                } else if s.resends < MAX_RESENDS {
+                } else if s.resends < MAX_RESENDS && s.resetting.is_none() {
                     wake = min_of(wake, s.kp_sent.saturating_add(JOIN_RESEND));
+                }
+                if may_reset && !s.reset_tried {
+                    wake = min_of(wake, reset_at);
+                }
+                if let Some(t) = s.claim_retry {
+                    wake = min_of(wake, t);
                 }
             }
         }

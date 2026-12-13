@@ -32,7 +32,7 @@ pub use keys::{EpochKeys, HOLD_MAX_INDEX_BITS, KeyStore, MAX_COUNTER, PendingQue
 pub use kid::Stream;
 pub use mls::{
     CallContext, CallGroup, Commit, CommitOutcome, DeviceKey, PARLA_CALL_EXTENSION, PendingJoin,
-    SFRAME_EXPORTER_LABEL, WelcomeRefused,
+    SFRAME_EXPORTER_LABEL, WelcomeRefused, random_group_id,
 };
 pub use replay::ReplayWindow;
 pub use safety::{SafetyCode, SafetyEmoji, key_fingerprint, safety_code};

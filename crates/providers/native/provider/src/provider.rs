@@ -226,7 +226,7 @@ impl NativeProvider {
                 .map(|rx| domain::CallSignals(crate::e2ee::signals_of(r.call.id.clone(), rx)));
         }
         join.e2ee = Some(domain::CallE2eeJoin {
-            group_id: group_id.clone(),
+            group_id,
             epoch: e.epoch,
             org_id: self.calls.org_id.as_str().into(),
             server_url: self.calls.server_url.as_str().into(),
@@ -239,7 +239,6 @@ impl NativeProvider {
                 api: self.api.clone(),
                 rt: self.transport.rt.clone(),
                 call: r.call.id.clone(),
-                group_id,
                 events: Mutex::new(Some(events)),
             }),
             webinar: is_webinar.then_some(role),

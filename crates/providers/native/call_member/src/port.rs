@@ -43,6 +43,8 @@ pub enum Host<'a> {
     Commit { epoch: u64, commit: Vec<u8> },
     /// `call_e2ee_welcome` for this device.
     Welcome { epoch: u64, welcome: Vec<u8> },
+    /// `call_e2ee_group`: the call's group was replaced by this one.
+    GroupReset { group_id: Vec<u8> },
     /// The event socket came back.
     Resync,
     /// The deadline of the last [`Action::Wake`] passed.
@@ -57,7 +59,11 @@ pub enum Host<'a> {
 #[derive(Debug)]
 pub enum Request {
     /// Answer with [`Host::Claim`].
-    ClaimGroup { group_id: Vec<u8> },
+    ClaimGroup {
+        group_id: Vec<u8>,
+        /// The group a reset claim replaces.
+        replaces: Option<Vec<u8>>,
+    },
     /// Answer with [`Host::KeyPackageSent`].
     SendKeyPackage(Vec<u8>),
     /// Answer with [`Host::CommitPosted`].
@@ -82,6 +88,8 @@ pub enum Action {
     Request(Request),
     /// The frame keys are no longer valid: `FrameKeys::reset`.
     ResetKeys,
+    /// The call's group was replaced: forget the old group's epochs too (`FrameKeys::restart`).
+    NewGroup,
     /// The keys of the epoch the device just entered: `FrameKeys::install`.
     InstallKeys(Box<EpochKeys>),
     /// Arm the one timer for this deadline (on the clock given to [`Port::handle`]),
@@ -117,6 +125,9 @@ pub fn input_of_host(h: &Host<'_>) -> Option<Input> {
         Host::Welcome { epoch, welcome } => Input::Welcome {
             epoch: *epoch,
             welcome: welcome.clone(),
+        },
+        Host::GroupReset { group_id } => Input::GroupReset {
+            group_id: group_id.clone(),
         },
         Host::Resync => Input::Resync,
         Host::Wake => Input::Wake,
@@ -176,8 +187,8 @@ impl Port {
         let mut out = Vec::with_capacity(effects.len());
         for (i, e) in effects.into_iter().enumerate() {
             out.push(match e {
-                Effect::ClaimGroup { group_id } => {
-                    Action::Request(Request::ClaimGroup { group_id })
+                Effect::ClaimGroup { group_id, replaces } => {
+                    Action::Request(Request::ClaimGroup { group_id, replaces })
                 }
                 Effect::SendKeyPackage(kp) => Action::Request(Request::SendKeyPackage(kp)),
                 Effect::PostCommit(c) => Action::Request(Request::PostCommit(c)),
@@ -189,6 +200,7 @@ impl Port {
                     Action::InstallKeys(k)
                 }
                 Effect::ClearKeys => Action::ResetKeys,
+                Effect::NewGroup => Action::NewGroup,
                 Effect::UnknownDevices(u) => Action::Notice(Notice::UnknownDevices(u)),
                 Effect::Rejoining => Action::Notice(Notice::Rejoining),
                 Effect::DeviceKeyChanged { user, device } => {

@@ -176,6 +176,9 @@ open_enum!(
     CallReactions { call: Id, counts: std::collections::BTreeMap<String, u32>, ts: Micros } = "call_reactions",
     /// An accepted commit, to the group's devices except its author.
     CallE2eeCommit { call: Id, epoch: u64, commit: String } = "call_e2ee_commit",
+    /// The call's group was replaced by a fresh one (P§9.5.3): every device
+    /// but the claimant rejoins it. Never replayed.
+    CallE2eeGroupReset { call: Id, group_id: String } = "call_e2ee_group",
     /// The Welcome for the named new devices.
     CallE2eeWelcome { call: Id, epoch: u64, welcome: String } = "call_e2ee_welcome",
     DocumentPresence {

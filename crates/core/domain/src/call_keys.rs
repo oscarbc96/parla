@@ -53,6 +53,8 @@ pub enum CallKeyEvent {
     Commit { epoch: u64, commit: Vec<u8> },
     /// A Welcome naming this device.
     Welcome { epoch: u64, welcome: Vec<u8> },
+    /// Another device replaced the call's orphaned group with a new one (epoch 0): join it.
+    GroupReset { group_id: Vec<u8> },
     /// The provider's event connection came back: frames may have been
     /// missed, so the engine catches up.
     Resync,
@@ -92,6 +94,12 @@ pub enum CommitAnswer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommitsAfter {
     Commits(Vec<(u64, Vec<u8>)>),
+    /// The commits with the call's current group id: a device that missed a group reset
+    /// learns the new id from it.
+    Page {
+        group_id: Vec<u8>,
+        commits: Vec<(u64, Vec<u8>)>,
+    },
     /// Older than the provider keeps: join the group again.
     Gone,
 }
@@ -111,8 +119,15 @@ pub enum KeyFailure {
 /// The provider's side of a call's key distribution. Futures are `'static`
 /// so the engine can run them on its own thread.
 pub trait CallKeyDelivery: Send + Sync {
-    /// Claims the creation of the group.
-    fn create_group(&self) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>>;
+    /// Claims the creation of the group `group_id`. With `replaces` it is a reset claim: a
+    /// new group that replaces the call's current one `replaces`, which the provider allows
+    /// only when that group is orphaned (no device left in it can add the others); the
+    /// answer is [`GroupClaim::Taken`] when it is not.
+    fn create_group(
+        &self,
+        group_id: Vec<u8>,
+        replaces: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>>;
     /// Sends this device's key package to the group's members.
     fn send_key_package(&self, key_package: Vec<u8>) -> BoxFuture<'static, Result<(), KeyFailure>>;
     /// Posts a commit; at most one per epoch is accepted.

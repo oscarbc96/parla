@@ -313,6 +313,16 @@ impl FrameKeys {
         self.state.borrow_mut().drop_keys();
     }
 
+    /// Like [`FrameKeys::reset`], and forgets the epochs held before: the call's group was
+    /// replaced (the server reset an orphaned one) and the new group's epochs begin again
+    /// at 0. Its keys are new, so a send counter that starts again at 0 reuses no nonce.
+    /// Still refused after [`FrameKeys::clear`].
+    pub fn restart(&self) {
+        let mut state = self.state.borrow_mut();
+        state.drop_keys();
+        state.floor = None;
+    }
+
     /// The next time [`FrameKeys::expire`] has work: previous epoch keys or
     /// a held frame running out. The one deadline a caller arms.
     pub fn next_deadline(&self) -> Option<Duration> {

@@ -148,6 +148,7 @@ impl KeyRouter {
             p::Ephemeral::CallE2eeKeyPackage { .. }
             | p::Ephemeral::CallE2eeCommit { .. }
             | p::Ephemeral::CallE2eeWelcome { .. }
+            | p::Ephemeral::CallE2eeGroupReset { .. }
             | p::Ephemeral::CallState { .. }
             | p::Ephemeral::CallReaction { .. } => None,
             _ if raw.contains("\"call_") => serde_json::from_str::<serde_json::Value>(raw)
@@ -222,6 +223,11 @@ impl KeyRouter {
                     );
                 }
             }
+            p::Ephemeral::CallE2eeGroupReset { call, group_id } => {
+                if let Some(g) = unb64(group_id).filter(|g| g.len() == 16) {
+                    self.send(call, CallKeyEvent::GroupReset { group_id: g });
+                }
+            }
             _ => {}
         }
     }
@@ -246,13 +252,7 @@ pub struct Delivery {
     pub api: Api,
     pub rt: Arc<dyn Runtime>,
     pub call: String,
-    pub group_id: Vec<u8>,
     pub events: Mutex<Option<mpsc::Receiver<(String, CallKeyEvent)>>>,
-}
-
-#[derive(Serialize)]
-struct Group<'a> {
-    group_id: &'a str,
 }
 
 impl Delivery {
@@ -305,6 +305,9 @@ fn commit_of(status: u16, body: &[u8]) -> Result<CommitAnswer, KeyFailure> {
 fn commits_of(status: u16, body: &[u8]) -> Result<CommitsAfter, KeyFailure> {
     match wire::fetch_result(status, body) {
         Input::Commits(member::CommitsAfter::Commits(c)) => Ok(CommitsAfter::Commits(c)),
+        Input::Commits(member::CommitsAfter::Page { group_id, commits }) => {
+            Ok(CommitsAfter::Page { group_id, commits })
+        }
         Input::Commits(member::CommitsAfter::Gone) => Ok(CommitsAfter::Gone),
         Input::FetchFailed(f) => Err(failure(f)),
         _ => Err(KeyFailure::Transient),
@@ -312,17 +315,19 @@ fn commits_of(status: u16, body: &[u8]) -> Result<CommitsAfter, KeyFailure> {
 }
 
 impl CallKeyDelivery for Delivery {
-    fn create_group(&self) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>> {
-        let (api, path, id) = (
+    fn create_group(
+        &self,
+        group_id: Vec<u8>,
+        replaces: Option<Vec<u8>>,
+    ) -> BoxFuture<'static, Result<GroupClaim, KeyFailure>> {
+        let (api, path) = (
             self.api.clone(),
             p::paths::call_e2ee_group(&self.api.workspace, &self.call),
-            b64(&self.group_id),
         );
         self.spawn(KeyFailure::Transient, async move {
-            let (status, body) = api
-                .send_raw(Method::POST, &path, Some(&Group { group_id: &id }))
-                .await;
-            claim_of(status, &body)
+            let body = wire::group_body(&group_id, replaces.as_deref());
+            let (status, answer) = api.send_raw(Method::POST, &path, Some(&body)).await;
+            claim_of(status, &answer)
         })
     }
 
@@ -523,7 +528,6 @@ mod tests {
             api: Api::new(crate::http::Client::new(), &s.uri(), creds, "w1".into()),
             rt: Arc::new(crate::desktop::CurrentRuntime),
             call: "ca_1".into(),
-            group_id: vec![1; 16],
             events: Mutex::new(None),
         }
     }
@@ -552,8 +556,82 @@ mod tests {
             .respond_with(refusal(409, json!({ "epoch": 6 })))
             .mount(&s)
             .await;
-        let got = delivery(&s).create_group().await;
+        let got = delivery(&s).create_group(vec![1; 16], None).await;
         assert_eq!(got, Ok(GroupClaim::Taken { epoch: 6 }));
+    }
+
+    #[tokio::test]
+    async fn a_reset_claim_posts_replaces() {
+        let s = MockServer::start().await;
+        let group = p::paths::call_e2ee_group("w1", "ca_1");
+        Mock::given(method("POST"))
+            .and(path(group))
+            .and(wiremock::matchers::body_json(
+                json!({ "group_id": b64(&[2; 16]), "replaces": b64(&[1; 16]) }),
+            ))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&s)
+            .await;
+        let d = delivery(&s);
+        let got = d.create_group(vec![2; 16], Some(vec![1; 16])).await;
+        assert_eq!(got, Ok(GroupClaim::Created));
+    }
+
+    #[tokio::test]
+    async fn a_refused_reset_claim_is_taken() {
+        let s = MockServer::start().await;
+        let group = p::paths::call_e2ee_group("w1", "ca_1");
+        Mock::given(method("POST"))
+            .and(path(group))
+            .respond_with(refusal(409, json!({ "epoch": 4 })))
+            .mount(&s)
+            .await;
+        let d = delivery(&s);
+        let got = d.create_group(vec![2; 16], Some(vec![1; 16])).await;
+        assert_eq!(got, Ok(GroupClaim::Taken { epoch: 4 }));
+    }
+
+    #[tokio::test]
+    async fn the_first_claim_leaves_replaces_off_the_wire() {
+        let s = MockServer::start().await;
+        let group = p::paths::call_e2ee_group("w1", "ca_1");
+        Mock::given(method("POST"))
+            .and(path(group))
+            .and(wiremock::matchers::body_json(
+                json!({ "group_id": b64(&[1; 16]) }),
+            ))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&s)
+            .await;
+        let got = delivery(&s).create_group(vec![1; 16], None).await;
+        assert_eq!(got, Ok(GroupClaim::Created));
+    }
+
+    #[test]
+    fn the_router_hands_a_group_reset_to_the_call() {
+        let router = KeyRouter::default();
+        let mut rx = router.subscribe();
+        let raw = json!({ "type": "call_e2ee_group", "call": "ca_1", "group_id": b64(&[5; 16]) })
+            .to_string();
+        let frame: p::Ephemeral = serde_json::from_str(&raw).unwrap();
+        router.ephemeral(&frame, &raw);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            (
+                "ca_1".to_owned(),
+                CallKeyEvent::GroupReset {
+                    group_id: vec![5; 16]
+                }
+            )
+        );
+        // An id that is not sixteen bytes is dropped.
+        let raw = json!({ "type": "call_e2ee_group", "call": "ca_1", "group_id": b64(&[5; 4]) })
+            .to_string();
+        let frame: p::Ephemeral = serde_json::from_str(&raw).unwrap();
+        router.ephemeral(&frame, &raw);
+        assert!(rx.try_recv().is_err());
     }
 
     #[tokio::test]
@@ -593,7 +671,10 @@ mod tests {
             .mount(&s)
             .await;
         let d = delivery(&s);
-        assert_eq!(d.create_group().await, Err(KeyFailure::Permanent));
+        assert_eq!(
+            d.create_group(vec![1; 16], None).await,
+            Err(KeyFailure::Permanent)
+        );
         assert_eq!(
             d.send_key_package(vec![1]).await,
             Err(KeyFailure::Transient)
@@ -631,5 +712,26 @@ mod tests {
             Ok(CommitsAfter::Commits(vec![(2, vec![1, 2, 3])]))
         );
         assert_eq!(d.commits_after(0).await, Ok(CommitsAfter::Gone));
+    }
+
+    #[tokio::test]
+    async fn a_page_that_names_the_group_carries_its_id() {
+        let s = MockServer::start().await;
+        let commits = p::paths::call_e2ee_commits("w1", "ca_1");
+        Mock::given(method("GET"))
+            .and(path(commits))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "commits": [], "group_id": b64(&[7; 16]) })),
+            )
+            .mount(&s)
+            .await;
+        assert_eq!(
+            delivery(&s).commits_after(0).await,
+            Ok(CommitsAfter::Page {
+                group_id: vec![7; 16],
+                commits: vec![]
+            })
+        );
     }
 }

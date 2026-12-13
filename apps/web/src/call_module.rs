@@ -394,10 +394,19 @@ async fn start(
 
     add("claimGroup", {
         let d = delivery.clone();
-        Closure::new(move |_| {
+        Closure::new(move |arg: JsValue| {
             let d = d.clone();
+            let claim = arg.as_string().and_then(|b| call_bridge::parse_claim(&b));
             future_to_promise(async move {
-                Ok(answer_js(call_bridge::claim_answer(d.create_group().await)))
+                Ok(answer_js(match claim {
+                    Some((group, replaces)) => {
+                        call_bridge::claim_answer(d.create_group(group, replaces).await)
+                    }
+                    None => Answer {
+                        status: 400,
+                        body: String::new(),
+                    },
+                }))
             })
         })
     });
@@ -552,6 +561,9 @@ async fn start(
                             }
                             Frame::Commit(j) => call_method(&member, "commit", &[str_js(&j)]),
                             Frame::Welcome(j) => call_method(&member, "welcome", &[str_js(&j)]),
+                            Frame::GroupReset(j) => {
+                                call_method(&member, "groupReset", &[str_js(&j)])
+                            }
                             Frame::Resync => call_method(&member, "resync", &[]),
                         };
                     }

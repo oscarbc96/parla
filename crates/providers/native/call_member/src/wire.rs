@@ -96,14 +96,21 @@ pub fn input_of(frame: &p::Ephemeral) -> Option<(&str, Input)> {
                 welcome: unb64(welcome)?,
             },
         )),
+        p::Ephemeral::CallE2eeGroupReset { call, group_id } => Some((
+            call,
+            Input::GroupReset {
+                group_id: unb64(group_id).filter(|g| g.len() == 16)?,
+            },
+        )),
         _ => None,
     }
 }
 
-/// `POST /calls/{id}/e2ee/group`.
-pub fn group_body(group_id: &[u8]) -> p::CallE2eeGroup {
+/// `POST /calls/{id}/e2ee/group`; `replaces` names the group a reset claim replaces.
+pub fn group_body(group_id: &[u8], replaces: Option<&[u8]>) -> p::CallE2eeGroup {
     p::CallE2eeGroup {
         group_id: b64(group_id),
+        replaces: replaces.map(b64),
     }
 }
 
@@ -134,7 +141,15 @@ pub fn commits_input(page: &p::CallE2eeCommits) -> Input {
             None => return Input::Commits(CommitsAfter::Gone),
         }
     }
-    Input::Commits(CommitsAfter::Commits(out))
+    // A page that names the group lets a device that missed a reset learn it; an id that
+    // does not decode to sixteen bytes (an older server names none) is no id.
+    match unb64(&page.group_id) {
+        Some(group_id) if group_id.len() == 16 => Input::Commits(CommitsAfter::Page {
+            group_id,
+            commits: out,
+        }),
+        _ => Input::Commits(CommitsAfter::Commits(out)),
+    }
 }
 
 /// The longest wait a `429` may ask for; the server's own is a second or a few.
