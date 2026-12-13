@@ -441,4 +441,20 @@ object ParlaTokens {
     val fontSizeWordmark = 30.sp
     val fontSizeDisplay = 40.sp
     val fontSize6xl = 72.sp
+    val mobileWelcomeTopPadding = 96.dp
+    val mobileWelcomeSidePadding = 24.dp
+    val mobileWelcomeBottomPadding = 40.dp
+    val mobileWelcomeGap = 28.dp
+    val mobileWelcomeLogo = 64.dp
+    val mobileWelcomeFeatureTile = 40.dp
+    val mobileButtonHeight = 56.dp
+    val mobileButtonRadius = 28.dp
+    val mobileCardMargin = 16.dp
+    val mobileCardPadding = 16.dp
+    val mobileCardRadius = 22.dp
+    val mobileCardRing = 2.dp
+    val mobileProviderTile = 44.dp
+    val mobileChipHeight = 24.dp
+    val mobileFontLargeTitle = 34.dp
+    val mobileFontBody = 16.dp
 }
