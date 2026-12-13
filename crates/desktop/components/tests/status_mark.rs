@@ -165,16 +165,15 @@ fn mount(cx: &mut TestAppContext, rows: Vec<SidebarRow>) -> &mut gpui::VisualTes
     vcx
 }
 
-// Rows: Channels header (0), general (1), Direct messages header (2), DM (3).
-const DM: usize = 3;
+// Rows: Channels header (0), general (1), Direct messages header (2), the DM (3).
 
 #[gpui::test]
 fn a_direct_message_shows_its_peers_status_and_a_channel_never_does(cx: &mut TestAppContext) {
     let vcx = mount(cx, rows("Ana", Some(status(Some("🎧"), "Focus", None))));
-    assert!(vcx.debug_bounds(&format!("sidebar-status-{DM}")).is_some());
+    assert!(vcx.debug_bounds("sidebar-status-3").is_some());
     assert!(vcx.debug_bounds("sidebar-status-1").is_none());
-    let label = vcx.debug_bounds(&format!("sidebar-label-{DM}")).unwrap();
-    let mark = vcx.debug_bounds(&format!("sidebar-status-{DM}")).unwrap();
+    let label = vcx.debug_bounds("sidebar-label-3").unwrap();
+    let mark = vcx.debug_bounds("sidebar-status-3").unwrap();
     assert!(mark.left() >= label.right(), "the glyph follows the name");
 }
 
@@ -184,23 +183,23 @@ fn an_expired_or_glyphless_status_shows_nothing(cx: &mut TestAppContext) {
         cx,
         rows("Ana", Some(status(Some("🎧"), "Focus", Some(NOW - 5)))),
     );
-    assert!(vcx.debug_bounds(&format!("sidebar-status-{DM}")).is_none());
+    assert!(vcx.debug_bounds("sidebar-status-3").is_none());
 }
 
 #[gpui::test]
 fn a_status_without_a_unicode_glyph_shows_nothing(cx: &mut TestAppContext) {
     let vcx = mount(cx, rows("Ana", Some(status(None, "Focus", None))));
-    assert!(vcx.debug_bounds(&format!("sidebar-status-{DM}")).is_none());
+    assert!(vcx.debug_bounds("sidebar-status-3").is_none());
 }
 
 #[gpui::test]
 fn a_long_name_cuts_before_the_glyph_which_stays_in_the_row(cx: &mut TestAppContext) {
     let name = "Very Long Person Name ".repeat(20);
     let vcx = mount(cx, rows(&name, Some(status(Some("🎧"), "Focus", None))));
-    let row = vcx.debug_bounds(&format!("sidebar-row-D1")).expect("row");
-    let label = vcx.debug_bounds(&format!("sidebar-label-{DM}")).unwrap();
+    let row = vcx.debug_bounds("sidebar-row-D1").expect("row");
+    let label = vcx.debug_bounds("sidebar-label-3").unwrap();
     let mark = vcx
-        .debug_bounds(&format!("sidebar-status-{DM}"))
+        .debug_bounds("sidebar-status-3")
         .expect("the glyph stays");
     assert!(mark.right() <= row.right(), "{mark:?} outside {row:?}");
     assert!(
@@ -216,7 +215,7 @@ fn the_row_draws_again_without_the_status_when_it_expires(cx: &mut TestAppContex
         cx,
         rows("Ana", Some(status(Some("🎧"), "", Some(NOW + 60)))),
     );
-    assert!(vcx.debug_bounds(&format!("sidebar-status-{DM}")).is_some());
+    assert!(vcx.debug_bounds("sidebar-status-3").is_some());
     vcx.update(|_, cx| {
         components::set_now(
             cx,
@@ -226,5 +225,5 @@ fn the_row_draws_again_without_the_status_when_it_expires(cx: &mut TestAppContex
     vcx.executor().advance_clock(Duration::from_secs(61));
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
-    assert!(vcx.debug_bounds(&format!("sidebar-status-{DM}")).is_none());
+    assert!(vcx.debug_bounds("sidebar-status-3").is_none());
 }
