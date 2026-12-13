@@ -1,0 +1,110 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "props",
+          "{\"who_can_manage_tabs\":\"everyone\"}"
+        ],
+        [
+          "channel_id",
+          "C0000002"
+        ],
+        [
+          "_x_reason",
+          "set_channel_tab_who_can_manage"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797172239.807"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "Nn-jK1DhDY0"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "66"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true,
+        "props": {
+          "who_can_manage_tabs": "everyone"
+        }
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/conversations.setProperties?_x_id=97fb112e-1797172239.807&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=Nn-jK1DhDY0&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=66&_x_num_retries=0"
+}

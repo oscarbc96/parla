@@ -621,3 +621,13 @@ fn ids_next_to_underscores_are_redacted() {
         assert_eq!(check_text(kept, &rules), vec![], "{kept}");
     }
 }
+
+#[test]
+fn normalized_group_dm_name_is_redacted() {
+    let mut r = redactor();
+    let mut doc =
+        json!({"channel": {"name": "mpdm-ada--bob-1", "name_normalized": "mpdm-ada--bob-1"}});
+    r.redact_json(&mut doc);
+    let s = doc.to_string();
+    assert!(!s.contains("ada") && !s.contains("bob"), "{s}");
+}

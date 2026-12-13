@@ -94,3 +94,41 @@ The `subteam_created`, `subteam_updated` and `subteam_members_changed` frames ar
 handled yet: groups refresh on the next bootstrap.
 
 Verify every item above with a capture before treating it as settled.
+
+## Profile pane calls (captured 2026-12-13)
+
+The profile pane of a member sends four read-only calls. Captured in a test
+workspace (redacted, `recon:check` clean); fixtures
+`crates/providers/slack/api/tests/fixtures/profile/`. All are form POSTs with
+`token`, the tail (`_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`) and
+the query `slack_route=<team>`, `fp`. No error seen.
+
+| Method | Params (required in bold) | `_x_reason` | Response | Fixture |
+|---|---|---|---|---|
+| `users.profile.get` | **`user`** | `with-call-menu` | `{ok, profile, external_photo}` | `0001-users.profile.get.json` |
+| `team.profile.get` | none | `MemberProfileFlexpane` | `{ok, profile: {fields[], sections[]}}` | `0003-team.profile.get.json` |
+| `users.profile.getSections` | **`user`** | `profiles` | GraphQL-style `{ok, result: {data: {user}, errors}}` | `0005-users.profile.getSections.json` |
+| `users.profile.getExtras` | **`user`**, **`keys`** (seen `im_mpim_ids`) | `useProfileExtras` | `{ok, channels, full_member_channels, shared_channels, im_mpim_ids, has_more_mpims, onboarding_complete}` | `0006-users.profile.getExtras.json` |
+
+- `users.profile.get` `profile`: `real_name`, `real_name_normalized`,
+  `display_name`, `display_name_normalized`, `first_name`, `last_name`, `title`,
+  `email`, `phone`, `skype`, `avatar_hash`, `image_24/32/48/72/192/512`,
+  `status_text`, `status_text_canonical`, `status_emoji`,
+  `status_emoji_display_info` (array), `status_expiration`,
+  `status_clear_on_focus_end` (bool), `huddle_state`,
+  `huddle_state_expiration_ts`, `fields` (object). `external_photo`:
+  `avatar_hash`, `image_72/192/512`, all null here. This capture omitted
+  `include_labels`, which the existing call sends.
+- `team.profile.get` `fields[]`: `id`, `field_name`, `label`, `hint`, `type`
+  (seen `text`, `date`, `user`, `file`), `ordering`, `section_id`,
+  `is_hidden`, optional `is_inverse`, `possible_values` (null), `options`
+  (`is_protected`, `is_scim`), `permissions` (`api` array<string>, `scim`,
+  `ui` bool). `sections[]`: `id`, `label`, `order`, `section_type`,
+  `team_id`, `is_hidden`.
+- `users.profile.getSections` `result.data.user`: `id`, `isSelf`, `__typename`,
+  `team.prefs.scVisibility`, `profileSections[]` (`id`, `sectionId`, `label`,
+  `order`, `type` (seen `ADDITIONAL_INFO`, `AFFILIATIONS`, `CONTACT`, `HEADER`,
+  `PEOPLE`), `canEdit`, `profileElements[]` with `elementId`,
+  `elementKey`, `legacyFieldId`, `label`, `hint`, `text`, `type` (seen
+  `TEXT`), `order`, `defaultVisibility`, `isHidden`, `isMissing`,
+  `isFilterable`, `isScimManaged`, `options` (null), `permissions`).

@@ -1,0 +1,132 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "supports_read_only_check",
+          "true"
+        ],
+        [
+          "last_updated",
+          "1797172442762"
+        ],
+        [
+          "file_id",
+          "F0000002"
+        ],
+        [
+          "_x_reason",
+          "open-file"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797172442.763"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "Nn-jK1DhDY0"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001100000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "_x_b3_traceid",
+        "f68fd8d7bf6294c4ff055b37f710a93b"
+      ],
+      [
+        "_x_b3_spanid",
+        "2e20798a00f2ed56"
+      ],
+      [
+        "_x_b3_sampled",
+        "1"
+      ],
+      [
+        "fp",
+        "66"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true,
+        "should_subscribe_and_ping": true,
+        "viewers": [
+          {
+            "date_created": 1797172442,
+            "date_updated": 1797172442,
+            "is_focused": true,
+            "user_id": "U0000001"
+          }
+        ]
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/files.open?_x_id=97fb112e-1797172442.763&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=Nn-jK1DhDY0&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001100000&_x_frontend_build_type=next-8e48c84f87f5&_x_b3_traceid=f68fd8d7bf6294c4ff055b37f710a93b&_x_b3_spanid=2e20798a00f2ed56&_x_b3_sampled=1&fp=66&_x_num_retries=0"
+}

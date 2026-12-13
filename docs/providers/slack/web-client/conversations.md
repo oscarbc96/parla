@@ -161,3 +161,57 @@ from another client appears without a reload. At most 32 ids are asked for at
 once; a failed request is forgotten and the next change asks again. A fetched
 conversation that is already held only refreshes its name, topic, description,
 member count and archive state, never its read, mute or unread state.
+
+## Removing a member (`conversations.kick`)
+
+Captured 2026-12-13 in a test workspace (redacted, `recon:check` clean).
+Fixtures: `crates/providers/slack/api/tests/fixtures/kick/0001-conversations.kick.json`
+and `crates/providers/slack/realtime/tests/fixtures/kick/`.
+
+- Kind: http, form POST with `token`, the tail (`_x_reason=submitKickFromChannel`,
+  `_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`) and the query
+  `slack_route=<team>`, `fp`. Params: `channel` (required), `user` (required,
+  the member to remove).
+- Response `{ok: bool, errors: {}}`; `errors` is an object, empty on success
+  (its keys on a partial failure are unseen). No error seen.
+- Frames to every member: `member_left_channel` (`channel`, `channel_type`
+  (seen `C`), `user`, `team`, `ts`, `event_ts`; `ws-0004-member_left_channel.json`)
+  and a `message` with `subtype` `channel_leave` (`channel`, `user`, `team`,
+  `text`, `ts`, `event_ts`; `ws-0005-message.json`). The frames do not name the
+  kicker.
+
+## Adding a person to a direct message (`conversations.createChild`)
+
+Captured 2026-12-13 in a test workspace (redacted, `recon:check` clean).
+Fixtures: `crates/providers/slack/api/tests/fixtures/group-dm-add/` and
+`crates/providers/slack/realtime/tests/fixtures/group-dm-add/`.
+
+Adding a person to a one-to-one direct message does not change it: it creates
+a new group DM (a new conversation id) and shares no history with the old one.
+
+- `conversations.createChild` (`0007`): form POST, `_x_reason=add-to-mpdm`.
+  Params: `channel` (required, the source DM id), `user_ids` (required,
+  comma list of the people to add). Response `{ok, channel}` where `channel`
+  is the new group DM: `id`, `name`, `name_normalized`, `creator`, `created`,
+  `updated`, `context_team_id`, `members` (array<string>), `is_mpim`,
+  `is_open`, `is_private`, `is_group`, `is_channel`, `is_im`, `is_archived`,
+  `is_general`, `is_member`, `is_shared`, `is_ext_shared`, `is_org_shared`,
+  `is_pending_ext_shared`, `is_slackbot_channel_*` (bool), `last_read`
+  (string), `latest` (null), `topic` and `purpose` (`value`, `creator`,
+  `last_set`), `properties` (object), `shared_team_ids`, `pending_shared`,
+  `pending_connected_team_ids` (arrays), `parent_conversation` (null),
+  `unlinked`, `unread_count`, `unread_count_display` (number). No error seen.
+- Follow-up reads the web client sends for the new conversation: `conversations.history`
+  (`0008`: `limit=28`, `include_pin_count`, `inclusive`, `no_user_profile`,
+  `include_free_team_extra_messages`, `include_date_joined`,
+  `cached_latest_updates={}`; answers `messages: []`, `has_more: false`,
+  `date_joined`, `pin_count`), `bookmarks.list` (`0009`: `channel`,
+  `include_folders`, `include_legacy_workflows`; `{ok, bookmarks: []}`),
+  `client.counts` and `messages.list` (`0011`: `message_ids` JSON
+  `[{channel, timestamps}]`, `org_wide_aware`, `cached_latest_updates`;
+  `{ok, messages, messages_data.<channel>}`).
+- Frames: `mpim_open` (`channel`, `user`, `is_mpim`, `event_ts`;
+  `ws-0010-mpim_open.json`), `mpim_joined` (`channel`: the same object as the
+  response plus `is_frozen`, `priority`; `ws-0011-mpim_joined.json`) and
+  `member_joined_channel` (`channel`, `channel_type` (seen `C`), `user`,
+  `inviter`, `team`, `ts`, `event_ts`; `ws-0012-member_joined_channel.json`).

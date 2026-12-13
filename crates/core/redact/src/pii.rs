@@ -185,6 +185,7 @@ fn rule_for(key: Option<&str>, parent: Option<&str>) -> Option<Rule> {
     }
     let label = match k {
         "name"
+        | "name_normalized"
         | "real_name"
         | "display_name"
         | "real_name_normalized"
