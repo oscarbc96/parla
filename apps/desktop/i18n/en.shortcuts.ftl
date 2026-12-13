@@ -209,6 +209,7 @@ plugin-install-working = Installing
 settings-plugin-install-program-missing = { $program } was not found. Install it, or set its path below.
 plugin-install-error-not-in-build = This plugin is not available in this build of Parla.
 plugin-install-error-index-unavailable = Could not load the list of official plugins from GitHub. Check your connection and try again.
+plugin-install-error-index-expired = The plugin list is out of date, so Parla can't install or update plugins. Check your connection and try again later.
 plugin-install-error-offline = Could not reach GitHub to download the plugin. Check your connection and try again.
 plugin-install-error-not-published = The plugin package for this version of Parla was not found on GitHub.
 plugin-install-error-download = The plugin download failed. Try again later.

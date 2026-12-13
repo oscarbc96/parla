@@ -134,6 +134,15 @@ signed index that no longer lists the plugin lifts the block, and that takes
 effect at the next launch. Uninstall it, or install a version the index does not
 block.
 
+## When the plugin list is out of date
+
+The signed plugin index carries an expiry date, which Parla renews every week. If
+Parla cannot reach a fresh index for about a month, it stops installing and
+updating plugins, by hand and by itself, and says so at the top of the plugin
+store: "The plugin list is out of date, so Parla can't install or update
+plugins." Installed plugins keep running, and the block list still applies. Once
+Parla reads a fresh index, installs and updates work again.
+
 ## Remove
 
 **Uninstall** on the plugin's card removes its files, its settings, its saved

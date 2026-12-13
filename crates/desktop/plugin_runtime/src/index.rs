@@ -135,9 +135,18 @@ pub struct Index {
     /// Valid prerelease entries per plugin id (`X.Y.Z-<pre>` only).
     pub prereleases: BTreeMap<String, Vec<Entry>>,
     pub blocked: Vec<Blocked>,
+    /// When the signed list stops being fresh; `None` (an index from before
+    /// the field existed) never expires.
+    pub expires: Option<jiff::Timestamp>,
 }
 
 impl Index {
+    /// Whether the index is past its `expires` at `now`. An expired index
+    /// still blocks plugins; it only stops installs and updates.
+    pub fn expired_at(&self, now: jiff::Timestamp) -> bool {
+        self.expires.is_some_and(|e| now > e)
+    }
+
     /// The block naming `id` at `version`, if any; a malicious one wins
     /// over another.
     pub fn block_for(&self, id: &str, version: Option<&Version>) -> Option<&Blocked> {
@@ -160,6 +169,14 @@ struct RawIndex {
     prereleases: BTreeMap<String, Vec<serde_json::Value>>,
     #[serde(default)]
     blocked: Vec<serde_json::Value>,
+    /// Absent: `None`. Present, it must be a string (a `null` is refused).
+    #[serde(default, deserialize_with = "present")]
+    expires: Option<serde_json::Value>,
+}
+
+/// Keeps a present field, `null` included, as `Some`.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -198,6 +215,15 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
     if raw.schema != SCHEMA {
         return Err(IndexError::Schema);
     }
+    // Signed data: a present but unreadable `expires` voids the index.
+    let expires = match raw.expires {
+        None => None,
+        Some(serde_json::Value::String(s)) => Some(
+            s.parse::<jiff::Timestamp>()
+                .map_err(|_| IndexError::Malformed)?,
+        ),
+        Some(_) => return Err(IndexError::Malformed),
+    };
     let plugins = entries(raw.plugins, false);
     let prereleases = entries(raw.prereleases, true);
     let blocked = raw
@@ -226,6 +252,7 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
         plugins,
         prereleases,
         blocked,
+        expires,
     })
 }
 
@@ -664,6 +691,54 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    fn expiry_bytes(expires: serde_json::Value) -> Vec<u8> {
+        let v = serde_json::json!({
+            "schema": 1, "sequence": 1, "plugins": {}, "expires": expires
+        });
+        serde_json::to_vec(&v).unwrap()
+    }
+
+    fn at(s: &str) -> jiff::Timestamp {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn expires_is_read_and_compared_at_the_given_time() {
+        let index = parse(&expiry_bytes(serde_json::json!("2026-12-31T00:00:00Z"))).unwrap();
+        assert!(!index.expired_at(at("2026-12-30T23:59:59Z")));
+        assert!(!index.expired_at(at("2026-12-31T00:00:00Z")));
+        assert!(index.expired_at(at("2026-12-31T00:00:01Z")));
+        let millis = parse(&expiry_bytes(serde_json::json!("2026-12-31T00:00:00.000Z"))).unwrap();
+        assert!(millis.expired_at(at("2027-01-01T00:00:00Z")));
+    }
+
+    #[test]
+    fn a_missing_expires_never_expires() {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "sequence": 1, "plugins": {}
+        }))
+        .unwrap();
+        let index = parse(&bytes).unwrap();
+        assert!(!index.expired_at(at("2999-01-01T00:00:00Z")));
+    }
+
+    #[test]
+    fn a_malformed_expires_makes_the_index_invalid() {
+        for bad in [
+            serde_json::json!(""),
+            serde_json::json!("soon"),
+            serde_json::json!("2026-12-31"),
+            serde_json::json!(1_800_000_000),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(
+                parse(&expiry_bytes(bad.clone())).unwrap_err(),
+                IndexError::Malformed,
+                "{bad}"
+            );
+        }
     }
 
     fn history_index(blocked: serde_json::Value) -> Index {

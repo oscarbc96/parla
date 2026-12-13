@@ -8776,6 +8776,7 @@ dependencies = [
  "futures",
  "gpui-fast",
  "i18n",
+ "jiff 1.1.1",
  "log",
  "lru",
  "minisign",

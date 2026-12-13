@@ -67,6 +67,7 @@ mod plugin_safe_mode;
 mod plugin_stopped;
 mod plugins_auto_update;
 mod plugins_blocklist;
+mod plugins_index_expiry;
 mod plugins_gifs;
 mod plugins_github;
 mod plugins_index;
