@@ -1080,7 +1080,12 @@ impl SettingsView {
                 tokens.switch_thumb,
             )
             .role(gpui::Role::Switch)
-            .aria_label(t!(l, "settings-plugins-auto-update").into_owned()),
+            .aria_label(t!(l, "settings-plugins-auto-update").into_owned())
+            .aria_toggled(if auto_on {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            }),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).plugins.auto_update;
