@@ -1,0 +1,290 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "list_id",
+          "F0000002"
+        ],
+        [
+          "include_subtasks",
+          "true"
+        ],
+        [
+          "archived",
+          "false"
+        ],
+        [
+          "include_suggested",
+          "false"
+        ],
+        [
+          "exclude_deprecated_values",
+          "true"
+        ],
+        [
+          "include_is_subscribed",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "get-list-records"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797172442.576"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "Nn-jK1DhDY0"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001100000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "66"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "limits": {
+          "archived_row_count": 0,
+          "column_count": 1,
+          "column_count_limit": 50,
+          "max_attachments_per_cell": 10,
+          "over_column_maximum": false,
+          "over_row_maximum": false,
+          "over_view_maximum": false,
+          "row_count": 4,
+          "row_count_limit": 5000,
+          "view_count": 4,
+          "view_count_limit": 200
+        },
+        "ok": true,
+        "records": [
+          {
+            "created_by": "U0000001",
+            "date_created": 1797172430,
+            "fields": [
+              {
+                "checkbox": false,
+                "column_id": "Col00",
+                "key": "todo_completed",
+                "value": null
+              }
+            ],
+            "id": "Rec0CS6R7L9PT",
+            "is_subscribed": false,
+            "list_id": "F0000002",
+            "position": "1797162424",
+            "updated_by": "U0000001",
+            "updated_timestamp": "1797172430",
+            "view_positions": {
+              "View0CRPH8FLT1": "1797162424",
+              "View0CRYMX35FD": "1797162424",
+              "View0CRZKUA65B": "1797162424"
+            }
+          },
+          {
+            "created_by": "U0000001",
+            "date_created": 1797172421,
+            "fields": [
+              {
+                "column_id": "Col0CS6R75WTB",
+                "key": "name",
+                "rich_text": [
+                  {
+                    "block_id": "O6rkf",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  }
+                ],
+                "text": "lorem",
+                "value": null
+              },
+              {
+                "checkbox": false,
+                "column_id": "Col00",
+                "key": "todo_completed",
+                "value": null
+              }
+            ],
+            "id": "Rec0CSZA2N42C",
+            "is_subscribed": false,
+            "list_id": "F0000002",
+            "position": "1797162422",
+            "updated_by": "U0000001",
+            "updated_timestamp": "1797172430",
+            "view_positions": {}
+          },
+          {
+            "created_by": "U0000001",
+            "date_created": 1797172421,
+            "fields": [
+              {
+                "column_id": "Col0CS6R75WTB",
+                "key": "name",
+                "rich_text": [
+                  {
+                    "block_id": "5TAan",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  }
+                ],
+                "text": "lorem",
+                "value": null
+              },
+              {
+                "checkbox": false,
+                "column_id": "Col00",
+                "key": "todo_completed",
+                "value": null
+              }
+            ],
+            "id": "Rec0CS4P5HGJW",
+            "is_subscribed": false,
+            "list_id": "F0000002",
+            "position": "1797162421",
+            "updated_by": "U0000001",
+            "updated_timestamp": "1797172431",
+            "view_positions": {}
+          },
+          {
+            "created_by": "U0000001",
+            "date_created": 1797172421,
+            "fields": [
+              {
+                "column_id": "Col0CS6R75WTB",
+                "key": "name",
+                "rich_text": [
+                  {
+                    "block_id": "htMsm",
+                    "elements": [
+                      {
+                        "elements": [
+                          {
+                            "text": "lorem",
+                            "type": "text"
+                          }
+                        ],
+                        "type": "rich_text_section"
+                      }
+                    ],
+                    "type": "rich_text"
+                  }
+                ],
+                "text": "lorem",
+                "value": null
+              },
+              {
+                "checkbox": false,
+                "column_id": "Col00",
+                "key": "todo_completed",
+                "value": null
+              }
+            ],
+            "id": "Rec0CRZKUBLPP",
+            "is_subscribed": false,
+            "list_id": "F0000002",
+            "position": "1797162423",
+            "updated_by": "U0000001",
+            "updated_timestamp": "1797172430",
+            "view_positions": {}
+          }
+        ],
+        "response_metadata": {
+          "next_cursor": ""
+        }
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/lists.records.list?_x_id=97fb112e-1797172442.576&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=Nn-jK1DhDY0&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001100000&_x_frontend_build_type=next-8e48c84f87f5&fp=66&_x_num_retries=0"
+}
