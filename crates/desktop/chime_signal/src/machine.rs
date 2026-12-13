@@ -122,6 +122,11 @@ pub struct Track {
     pub track_label: String,
 }
 
+/// The `Event::Failed` reason when the socket closed abnormally (or without a
+/// close frame, or with 1001) before the call was left: a lost connection, not
+/// something the server said.
+pub const CONNECTION_CLOSED: &str = "connection closed";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
     Opened,
@@ -142,8 +147,8 @@ pub enum Input {
     Leave,
     /// The socket closed abnormally or without a close frame.
     Closed,
-    /// The server closed the socket with a normal close code: a clean end
-    /// once joined.
+    /// The server closed the socket with close code 1000: a clean end once
+    /// joined. Code 1001 and every other code is [`Input::Closed`].
     ClosedNormally,
 }
 
@@ -176,6 +181,11 @@ pub enum Event {
         status: u32,
         description: String,
     },
+    /// An AUDIO_STATUS frame. The proto and the repo's captures give no
+    /// meaning for its values, so the machine only reports it (0 when the
+    /// frame carries none) and the owner treats every one as the server
+    /// speaking about the audio session, not as a lost connection.
+    AudioStatus(u32),
     Left,
     Failed(String),
 }
@@ -553,6 +563,10 @@ impl Machine {
                 }
                 self.update_speaking(now, out);
             }
+            Type::AudioStatus => {
+                let status = frame.audio_status.and_then(|a| a.audio_status).unwrap_or(0);
+                out.push(Output::Event(Event::AudioStatus(status)));
+            }
             Type::LeaveAck if self.state == State::Leaving => {
                 self.state = State::Left;
                 self.deadline = None;
@@ -822,7 +836,7 @@ impl Machine {
                 self.next_ping = None;
                 out.push(Output::Event(Event::Left));
             }
-            _ => self.fail("connection closed", out),
+            _ => self.fail(CONNECTION_CLOSED, out),
         }
     }
 
@@ -833,7 +847,7 @@ impl Machine {
                 self.deadline = None;
                 out.push(Output::Event(Event::Left));
             }
-            _ => self.fail("connection closed", out),
+            _ => self.fail(CONNECTION_CLOSED, out),
         }
     }
 }

@@ -35,8 +35,8 @@ use components::{
     ShareWindow, VideoControl, VideoControls, VideoSide, VideoStageModel, VideoTileModel,
 };
 use domain::{
-    ChatProvider, ConversationId, ConversationKind, MediaCapability, NativeCallJoin, UserId,
-    WorkspaceState,
+    ChatProvider, Connection, ConversationId, ConversationKind, MediaCapability, NativeCallJoin,
+    UserId, WorkspaceState,
 };
 use futures::StreamExt as _;
 use gpui::SharedString;
@@ -53,6 +53,57 @@ use crate::notifications::Notifications;
 /// Reopens of one device after stream errors, between device changes; a
 /// device that keeps failing is then left closed and a notice shown.
 pub const MAX_REOPENS: usize = 3;
+
+/// Connections one call may lose: each of the first two gets one rejoin
+/// attempt, the third ends the call.
+pub const MAX_REJOINS: u8 = 2;
+
+/// A drop is rejoined only while it is younger than this, by the wall clock,
+/// counted from the last frame or media packet received. Checked at the
+/// drop, when credentials would be fetched and when the join lands, so a
+/// sleep in between counts.
+pub const REJOIN_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The wall clock the rejoin window is measured on (tests inject one).
+pub type WallClock = Arc<dyn Fn() -> std::time::SystemTime + Send + Sync>;
+
+/// How far a rejoin has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RejoinStage {
+    /// The old engine is being stopped. Our own LEAVE (its farewell or the
+    /// stop) may take our seat out of the roster now.
+    Stopping,
+    /// Credentials were asked for; no engine yet.
+    Fetching,
+    /// The new engine runs and is not live yet. A seat seen leaving now is
+    /// not our own LEAVE's doing.
+    Installed,
+}
+
+/// A credentials request that is cancelled when dropped: dropping the rejoin
+/// aborts it, and a late answer is discarded (there is nothing to undo: the
+/// provider has no leave for it).
+enum Fetch {
+    Runtime(tokio::task::JoinHandle<Result<NativeCallJoin, ()>>),
+    Local(Task<Result<NativeCallJoin, ()>>),
+}
+
+impl Fetch {
+    async fn wait(&mut self) -> Result<NativeCallJoin, ()> {
+        match self {
+            Fetch::Runtime(h) => h.await.unwrap_or(Err(())),
+            Fetch::Local(t) => t.await,
+        }
+    }
+}
+
+impl Drop for Fetch {
+    fn drop(&mut self) {
+        if let Fetch::Runtime(h) = self {
+            h.abort();
+        }
+    }
+}
 
 /// The devices a native call uses, by name; `None` is the system default
 /// (`calls.input_device`, `calls.output_device`, `calls.camera`).
@@ -372,6 +423,16 @@ struct Native {
     seen_live_call: bool,
     phase: NativePhase,
     muted: bool,
+    /// Connections lost (and rejoins started) in this call.
+    drops: u8,
+    /// A rejoin is running (until the new engine is live): no fallback to
+    /// another route.
+    rejoin: Option<RejoinStage>,
+    /// When the connection being rejoined last received anything (wall
+    /// clock).
+    rejoin_from: Option<std::time::SystemTime>,
+    /// The meeting of the first join: a rejoin must land in the same one.
+    meeting_id: Option<Arc<str>>,
     /// The attendees present (not dropped), as the call lists them.
     people: Vec<Participant>,
     /// Attendee ids speaking now.
@@ -478,6 +539,8 @@ pub struct CallManager {
     current: Option<Ctx>,
     engine: Option<Arc<dyn NativeEngine>>,
     rt: Option<tokio::runtime::Handle>,
+    /// The wall clock for the rejoin window.
+    clock: WallClock,
     native: Option<Native>,
     next_id: u64,
     /// A join asked for while in a call, waiting for the answer.
@@ -634,6 +697,10 @@ impl CallManager {
                     codec_dir: crate::video_codecs::codec_dir(),
                 })),
                 rt: crate::runtime::handle(cx),
+                clock: Arc::new(|| {
+                    std::time::SystemTime::try_from(domain::Now::now(&domain::SystemNow))
+                        .unwrap_or(std::time::UNIX_EPOCH)
+                }),
                 native: None,
                 next_id: 0,
                 incoming: None,
@@ -668,6 +735,11 @@ impl CallManager {
     /// Overrides the platform check (tests).
     pub fn set_window_supported(&mut self, ok: bool) {
         self.window_ok = ok;
+    }
+
+    /// Replaces the wall clock the rejoin window is judged on (tests).
+    pub fn set_clock(&mut self, clock: WallClock) {
+        self.clock = clock;
     }
 
     /// Replaces the native engine; `None` turns the native rung off (tests).
@@ -896,9 +968,59 @@ impl CallManager {
                 _ => return,
             };
             let mut events = events;
-            while let Some(e) = events.next().await {
-                if this.update(cx, |m, cx| m.native_event(id, e, cx)).is_err() {
+            loop {
+                // Read the engine's events until it reports a lost connection.
+                // Its stream does not end by itself (the handle holds a
+                // sender too), so `Dropped` is the cue, not the end.
+                let mut dropped = false;
+                while let Some(e) = events.next().await {
+                    let lost = matches!(e, CallEvent::Dropped { .. });
+                    if this.update(cx, |m, cx| m.native_event(id, e, cx)).is_err() {
+                        return;
+                    }
+                    if lost {
+                        dropped = true;
+                        break;
+                    }
+                }
+                // Whatever the old engine still says (a late `Muted`) means
+                // nothing now.
+                drop(events);
+                if !dropped {
                     return;
+                }
+                let Ok(Some(old)) = this.update(cx, |m, _| m.take_rejoin(id)) else {
+                    return;
+                };
+                // The old media and tasks are fully stopped before the new
+                // call starts. Leaving may block, so it runs off the main
+                // thread; it also finishes if this task is cancelled meanwhile.
+                if let Some(h) = old {
+                    let (done, stopped) = futures::channel::oneshot::channel::<()>();
+                    cx.background_spawn(async move {
+                        h.leave();
+                        let _ = done.send(());
+                    })
+                    .detach();
+                    let _ = stopped.await;
+                }
+                let Ok(Some(mut fetch)) = this.update(cx, |m, cx| m.rejoin_fetch(id, cx)) else {
+                    return;
+                };
+                // Dropping this task (the call ended) drops `fetch`, which
+                // aborts the request.
+                let join = fetch.wait().await;
+                drop(fetch);
+                let started = match join {
+                    Ok(join) => this.update(cx, |m, cx| m.native_rejoined(id, join, cx)),
+                    Err(()) => {
+                        this.update(cx, |m, cx| m.rejoin_failed(id, cx)).ok();
+                        return;
+                    }
+                };
+                match started {
+                    Ok(Some(next)) => events = next,
+                    _ => return,
                 }
             }
         });
@@ -914,6 +1036,10 @@ impl CallManager {
             seen_live_call: false,
             phase: NativePhase::Connecting,
             muted,
+            drops: 0,
+            rejoin: None,
+            rejoin_from: None,
+            meeting_id: None,
             people: Vec::new(),
             speaking: Vec::new(),
             sharing: false,
@@ -969,12 +1095,36 @@ impl CallManager {
             self.native_fall_back("join-unavailable", cx);
             return None;
         };
+        if let Some(n) = self.native.as_mut() {
+            n.meeting_id = Some(join.meeting_id.clone());
+        }
+        self.start_engine(id, join, engine, false, cx)
+    }
+
+    /// Starts the engine on `join` with the call's mute state and chosen
+    /// devices. `rejoin`: the call keeps its device watcher and presence
+    /// baseline, and the camera and screen stay off.
+    fn start_engine(
+        &mut self,
+        id: u64,
+        join: NativeCallJoin,
+        engine: Arc<dyn NativeEngine>,
+        rejoin: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<CallEvents> {
         let devices = self.native.as_ref()?.devices.clone();
         let (video_cap, content_cap) = (join.video, join.content);
         let (handle, events) = engine.join(join, &devices);
-        let watch = self.watch_devices(id, engine.as_ref(), cx);
+        let watch = if rejoin {
+            None
+        } else {
+            self.watch_devices(id, engine.as_ref(), cx)
+        };
         let n = self.native.as_mut()?;
         // Mute may have been toggled while connecting; that choice stands.
+        // A rejoin starts muted (`begin_rejoin` set it, and no click can
+        // change it before this engine exists): the engine reads the flag
+        // long before any audio device opens, which waits for the network.
         handle.mute(n.muted);
         n.video_ok = handle.video();
         n.camera_ok = n.video_ok && handle.camera();
@@ -983,13 +1133,154 @@ impl CallManager {
         n.content_cap = content_cap;
         n.frames = handle.frames();
         n.handle = Some(handle);
-        n._watch = watch;
-        // The first listing is the baseline for a chosen device's presence.
-        if n.devices.input.is_some() || n.devices.output.is_some() {
-            self.list_devices(cx);
+        if !rejoin {
+            n._watch = watch;
+            // The first listing is the baseline for a chosen device's presence.
+            if n.devices.input.is_some() || n.devices.output.is_some() {
+                self.list_devices(cx);
+            }
         }
         cx.notify();
         Some(events)
+    }
+
+    /// The engine reported a lost connection: the old handle to stop. `None`
+    /// when no rejoin is waiting for it (the call is gone or ended).
+    fn take_rejoin(&mut self, id: u64) -> Option<Option<Box<dyn NativeHandle>>> {
+        let n = self
+            .native
+            .as_mut()
+            .filter(|n| n.id == id && n.rejoin == Some(RejoinStage::Stopping))?;
+        if let Some(f) = n.frames.take() {
+            f.clear();
+        }
+        Some(n.handle.take())
+    }
+
+    /// Whether a drop that last heard from the server at `last_rx` may still
+    /// be rejoined: young by the wall clock, the workspace session connected
+    /// and the live call still started.
+    fn rejoin_allowed(&self, key: &CallKey, last_rx: std::time::SystemTime, cx: &App) -> bool {
+        let fresh = (self.clock)()
+            .duration_since(last_rx)
+            .is_ok_and(|age| age <= REJOIN_WINDOW);
+        let online = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&key.workspace))
+            .is_some_and(|s| s.read(cx).state().connection == Connection::Online);
+        fresh && online && self.live_call_started(key, cx).is_some()
+    }
+
+    /// The old engine is stopped: asks the provider for fresh join
+    /// credentials, unless the rejoin is no longer allowed (the call ends).
+    fn rejoin_fetch(&mut self, id: u64, cx: &mut Context<Self>) -> Option<Fetch> {
+        let n = self
+            .native
+            .as_ref()
+            .filter(|n| n.id == id && n.rejoin == Some(RejoinStage::Stopping))?;
+        let (key, provider, from) = (n.key.clone(), n.provider.clone(), n.rejoin_from?);
+        if !self.rejoin_allowed(&key, from, cx) {
+            crate::log::warn("native call rejoin no longer allowed; ending the call");
+            self.end_after_error(cx);
+            return None;
+        }
+        self.native.as_mut()?.rejoin = Some(RejoinStage::Fetching);
+        let conversation = key.conversation;
+        let fetch = async move {
+            provider
+                .native_call_join(&conversation)
+                .await
+                .map_err(|_| ())
+        };
+        Some(match self.rt.clone() {
+            Some(rt) => Fetch::Runtime(rt.spawn(fetch)),
+            None => Fetch::Local(cx.background_executor().spawn(fetch)),
+        })
+    }
+
+    /// Fresh credentials arrived: start the new engine, once, muted. `None`
+    /// when the call is gone, or when it ends here instead: the rejoin is no
+    /// longer allowed, the join is for another meeting, or no engine is
+    /// installed. Nothing starts and no device opens in those cases.
+    fn native_rejoined(
+        &mut self,
+        id: u64,
+        join: NativeCallJoin,
+        cx: &mut Context<Self>,
+    ) -> Option<CallEvents> {
+        let n = self
+            .native
+            .as_ref()
+            .filter(|n| n.id == id && n.rejoin == Some(RejoinStage::Fetching))?;
+        let (key, from) = (n.key.clone(), n.rejoin_from?);
+        let same_meeting = n.meeting_id.as_ref() == Some(&join.meeting_id);
+        let engine = self.engine.clone();
+        let allowed = self.rejoin_allowed(&key, from, cx);
+        let (Some(engine), true, true) = (engine, allowed, same_meeting) else {
+            crate::log::warn("native call rejoin refused; ending the call");
+            self.end_after_error(cx);
+            return None;
+        };
+        self.native.as_mut()?.rejoin = Some(RejoinStage::Installed);
+        self.start_engine(id, join, engine, true, cx)
+    }
+
+    /// The rejoin could not get credentials: the call ends with the error.
+    fn rejoin_failed(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.native.as_ref().is_none_or(|n| n.id != id) {
+            return;
+        }
+        crate::log::warn("native call rejoin failed; ending the call");
+        self.end_after_error(cx);
+        cx.notify();
+    }
+
+    /// The connection was lost: mark the call as reconnecting (the bar shows
+    /// its connecting state) and let the task stop the old engine and rejoin.
+    /// The call is muted now and the new engine starts muted, whatever it
+    /// was: only a click after that engine is installed unmutes. The devices
+    /// stay; the camera and screen share do not come back by themselves.
+    fn begin_rejoin(&mut self, last_rx: std::time::SystemTime, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_mut() else {
+            return;
+        };
+        n.drops += 1;
+        n.rejoin = Some(RejoinStage::Stopping);
+        n.rejoin_from = Some(last_rx);
+        n.phase = NativePhase::Connecting;
+        n.muted = true;
+        // The provider's own leave (our farewell) must not end the call.
+        n.seen_self = false;
+        n.people.clear();
+        n.speaking.clear();
+        n.sharing = false;
+        n.streams.clear();
+        n.video_ok = false;
+        n.camera = Video::Off;
+        n.screen = Video::Off;
+        n.camera_start_pending = false;
+        n.screen_start_pending = false;
+        n.latest_refusal = None;
+        n.picker = None;
+        n.share_name = None;
+        n._share_list = None;
+        cx.notify();
+    }
+
+    /// Media was up and the call ended with an error: leave (telling the
+    /// provider) unless the live call is gone, and say so.
+    fn end_after_error(&mut self, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_ref() else {
+            return;
+        };
+        let ws = n.key.workspace.clone();
+        let exists = self.live_call_started(&n.key, cx).is_some();
+        if exists {
+            self.end_native(cx);
+        } else {
+            self.drop_native(cx);
+        }
+        notice(&ws, LocalizedText::new("parla", "call-native-failed"), cx);
     }
 
     fn native_event(&mut self, id: u64, e: CallEvent, cx: &mut Context<Self>) {
@@ -1001,6 +1292,8 @@ impl CallManager {
             CallEvent::Connecting => {}
             CallEvent::Live => {
                 n.phase = NativePhase::Live;
+                // A rejoin is over once the new engine is live.
+                n.rejoin = None;
             }
             CallEvent::Muted(m) => n.muted = m,
             CallEvent::Participants(list) => {
@@ -1112,21 +1405,31 @@ impl CallManager {
                 reason,
             } => {
                 crate::log::warn(&format!("native call failed ({before_media}): {reason}"));
-                if before_media {
+                // A rejoin that fails before media ends the call: the other
+                // rungs are for a call that never started.
+                let rejoining = self.native.as_ref().is_some_and(|n| n.rejoin.is_some());
+                if before_media && !rejoining {
                     self.native_fall_back("media-failed", cx);
                 } else {
                     // Media was up: an error, no fallback. Tell the provider
-                    // the user left, best effort, unless the live_call is gone.
-                    let exists = self
-                        .native
-                        .as_ref()
-                        .is_some_and(|n| self.live_call_started(&n.key, cx).is_some());
-                    if exists {
-                        self.end_native(cx);
-                    } else {
-                        self.drop_native(cx);
-                    }
-                    notice(&ws, LocalizedText::new("parla", "call-native-failed"), cx);
+                    // the user left, best effort, unless the live call is gone.
+                    self.end_after_error(cx);
+                }
+                cx.notify();
+                return;
+            }
+            CallEvent::Dropped { reason, last_rx } => {
+                crate::log::warn(&format!("native call lost its connection: {reason}"));
+                let key = n.key.clone();
+                // A drop before the last rejoin went live ends the call too.
+                let rejoin = n.drops < MAX_REJOINS && n.rejoin.is_none();
+                // The live call ending is the server ending the call; a stale
+                // drop or a workspace that is not connected cannot be vouched
+                // for. None of them rejoins.
+                if rejoin && self.rejoin_allowed(&key, last_rx, cx) {
+                    self.begin_rejoin(last_rx, cx);
+                } else {
+                    self.end_after_error(cx);
                 }
                 cx.notify();
                 return;
@@ -1290,9 +1593,22 @@ impl CallManager {
             n.seen_self |= me_in;
             n.seen_live_call |= h.is_some();
             cx.notify();
-            // The live_call ended (in any phase, so no fallback to a live_call that
-            // is gone; one not seen yet is still being started), or this user left it from another device.
-            if (n.seen_live_call && h.is_none()) || (n.seen_self && !me_in) {
+            // The live call ended (in any phase, so no fallback to a live call that
+            // is gone; one not seen yet is still being started), or this user
+            // left it from another device.
+            let gone = n.seen_live_call && h.is_none();
+            let left = n.seen_self && !me_in;
+            // While a rejoin stops the old engine or waits for credentials, a
+            // seat leaving is our own LEAVE (the old engine's farewell or its
+            // stop): expected. Once the new engine is installed, or without a
+            // rejoin, it is not, and the call ends.
+            let ours = matches!(
+                n.rejoin,
+                Some(RejoinStage::Stopping | RejoinStage::Fetching)
+            );
+            if left && ours && !gone {
+                n.seen_self = false;
+            } else if gone || left {
                 self.end_native(cx);
             }
             return;
@@ -1783,6 +2099,11 @@ impl CallManager {
     pub fn toggle_mute(cx: &mut App) {
         if Self::native_action(cx, |m, _| {
             if let Some(n) = m.native.as_mut() {
+                // A rejoin is muted until the new engine exists: a click
+                // before that must not unmute it.
+                if n.rejoin.is_some() && n.handle.is_none() {
+                    return;
+                }
                 // The engine confirms with a `Muted` event; show it at once.
                 n.muted = !n.muted;
                 if let Some(h) = &n.handle {

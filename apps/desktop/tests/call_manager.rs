@@ -364,6 +364,8 @@ struct EngineState {
     mutes: Mutex<Vec<bool>>,
     joins: AtomicUsize,
     leaves: AtomicUsize,
+    /// How many engines had been stopped when each join started.
+    leaves_at_join: Mutex<Vec<usize>>,
     /// The devices each join asked for.
     joined_with: Mutex<Vec<CallDevices>>,
     /// Microphones the fake reports as connected; `None` is the default list.
@@ -440,6 +442,8 @@ impl NativeEngine for FakeEngine {
         devices: &CallDevices,
     ) -> (Box<dyn NativeHandle>, CallEvents) {
         self.0.joins.fetch_add(1, Ordering::SeqCst);
+        let stopped = self.0.leaves.load(Ordering::SeqCst);
+        self.0.leaves_at_join.lock().unwrap().push(stopped);
         self.0.joined_with.lock().unwrap().push(devices.clone());
         let (tx, rx) = calls::native::call_events();
         *self.0.tx.lock().unwrap() = Some(tx);
@@ -2213,4 +2217,492 @@ async fn stopping_the_share_closes_a_change_region_overlay_and_confirm_cannot_re
     region::confirm(region::RECT2, cx);
     assert_eq!(e.0.shares.lock().unwrap().len(), before, "no restart");
     assert_eq!(video_controls(cx).screen, VideoControl::Off);
+}
+
+// Rejoining after a lost connection.
+
+use std::time::SystemTime;
+
+impl FakeEngine {
+    /// A sender of the running engine's event stream.
+    fn sender(&self) -> calls::native::EventSender {
+        self.0.tx.lock().unwrap().clone().expect("a running engine")
+    }
+
+    /// The engine lost its connection, last hearing from the server now.
+    fn drop_connection(&self) {
+        self.drop_at(SystemTime::now());
+    }
+
+    /// The engine lost its connection; the server was last heard at `last_rx`.
+    fn drop_at(&self, last_rx: SystemTime) {
+        self.say(CallEvent::Dropped {
+            reason: "connection closed".into(),
+            last_rx,
+        });
+    }
+
+    fn joins(&self) -> usize {
+        self.0.joins.load(Ordering::SeqCst)
+    }
+
+    fn leaves(&self) -> usize {
+        self.0.leaves.load(Ordering::SeqCst)
+    }
+}
+
+fn native_join_calls(r: &Rig) -> usize {
+    r.provider
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, domain::test_support::Call::NativeCallJoin(_)))
+        .count()
+}
+
+/// Installs a wall clock the test moves by hand.
+fn fake_clock(cx: &mut TestAppContext) -> Arc<Mutex<SystemTime>> {
+    let now = Arc::new(Mutex::new(SystemTime::now()));
+    let n = now.clone();
+    manager(cx).update(cx, |m, _| m.set_clock(Arc::new(move || *n.lock().unwrap())));
+    now
+}
+
+/// A live native call with `calls` as the settings body, video on, the
+/// workspace session connected and the live call started.
+fn live_rejoin_rig(cx: &mut TestAppContext, calls: &str) -> (Rig, FakeEngine) {
+    let (dir, fake) = init_calls(cx, calls, true);
+    let engine = FakeEngine::default();
+    engine.0.video.store(true, Ordering::SeqCst);
+    let en = engine.clone();
+    manager(cx).update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
+    let (provider, session) = session(cx, "w1", native_caps());
+    provider.push(ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    // After `Connected`, which reloads the live calls.
+    live_call(&provider, "C1", false);
+    live_call(&provider, "D1", false);
+    cx.run_until_parked();
+    let r = Rig {
+        _dir: dir,
+        fake,
+        provider,
+        session,
+    };
+    join(&r.session, "C1", cx);
+    engine.say(CallEvent::Live);
+    cx.run_until_parked();
+    (r, engine)
+}
+
+const NATIVE_MUTED: &str =
+    r#""join_with": "native", "mute_on_join": true, "input_device": "USB Mic""#;
+const NATIVE_UNMUTED: &str = r#""join_with": "native", "mute_on_join": false"#;
+
+/// The call is over and the user was told.
+fn ended_with_notice(r: &Rig, cx: &mut TestAppContext) {
+    assert!(bar(cx).is_none(), "the call ended");
+    let notice = r.session.read_with(cx, |s, _| s.file_notice());
+    assert!(
+        matches!(notice, Some(components::FileNotice::Error(_))),
+        "and the user was told"
+    );
+}
+
+#[gpui::test]
+async fn a_dropped_call_rejoins_with_fresh_credentials_and_stays_muted(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    assert_eq!(native_join_calls(&r), 1);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2, "a second engine started");
+    assert_eq!(native_join_calls(&r), 2, "credentials were fetched again");
+    assert_eq!(e.leaves(), 1, "the old engine was stopped");
+    assert_eq!(
+        *e.0.leaves_at_join.lock().unwrap(),
+        vec![0, 1],
+        "the old engine was fully stopped before the second join"
+    );
+    assert_eq!(
+        *e.0.mutes.lock().unwrap(),
+        vec![true, true],
+        "every engine starts muted, none is ever unmuted"
+    );
+    // One guard: locking the same mutex twice in one statement deadlocks.
+    let joined_with = e.0.joined_with.lock().unwrap().clone();
+    assert_eq!(
+        joined_with[0], joined_with[1],
+        "the chosen devices are kept"
+    );
+    assert_eq!(joined_with[1].input.as_deref(), Some("USB Mic"));
+    let m = bar(cx).unwrap();
+    assert_eq!(m.phase, CallBarPhase::Loading, "reconnecting until live");
+    assert_eq!(m.mic, components::MediaState::Muted);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
+    assert_eq!(r.fake.spawns(), 0, "no fallback window");
+}
+
+#[gpui::test]
+async fn an_unmuted_call_rejoins_muted_and_ignores_the_old_engines_echo(cx: &mut TestAppContext) {
+    let (_r, e) = live_rejoin_rig(cx, NATIVE_UNMUTED);
+    e.say(CallEvent::Muted(false));
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().mic, components::MediaState::Active);
+    // A sender of the old stream, kept to echo late.
+    let old = e.sender();
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2);
+    assert_eq!(
+        *e.0.mutes.lock().unwrap(),
+        vec![false, true],
+        "the new engine is muted from its first moment"
+    );
+    // A late echo of the old engine means nothing.
+    old.send(CallEvent::Muted(false));
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().mic, components::MediaState::Muted);
+    // Only a click after the new engine is installed unmutes.
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(CallManager::toggle_mute);
+    cx.run_until_parked();
+    assert_eq!(e.0.mutes.lock().unwrap().last(), Some(&false));
+}
+
+#[gpui::test]
+async fn pressing_mute_while_the_credentials_load_does_not_unmute(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_UNMUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "waiting for credentials");
+    cx.update(CallManager::toggle_mute);
+    cx.run_until_parked();
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2);
+    assert_eq!(
+        *e.0.mutes.lock().unwrap(),
+        vec![false, true],
+        "the click did not reach the new engine"
+    );
+    assert_eq!(bar(cx).unwrap().mic, components::MediaState::Muted);
+}
+
+#[gpui::test]
+async fn the_camera_and_a_share_do_not_come_back_by_themselves(cx: &mut TestAppContext) {
+    let (_r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    cx.update(CallManager::toggle_camera);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert_eq!(*e.0.video_asks.lock().unwrap(), [(VideoKind::Camera, true)]);
+    e.drop_connection();
+    cx.run_until_parked();
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert_eq!(
+        *e.0.video_asks.lock().unwrap(),
+        [(VideoKind::Camera, true)],
+        "no camera or screen start was sent to the new engine"
+    );
+    assert!(e.0.shares.lock().unwrap().is_empty());
+    assert_eq!(bar(cx).unwrap().camera, components::MediaState::Inactive);
+}
+
+#[gpui::test]
+async fn a_server_failure_is_not_rejoined(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    e.say(CallEvent::Failed {
+        before_media: false,
+        reason: "removed (last server error 403)".into(),
+    });
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1);
+    assert_eq!(native_join_calls(&r), 1);
+    ended_with_notice(&r, cx);
+}
+
+#[gpui::test]
+async fn a_clean_close_is_not_rejoined(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    e.say(CallEvent::Left);
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1);
+    assert_eq!(native_join_calls(&r), 1);
+    assert!(bar(cx).is_none());
+}
+
+#[gpui::test]
+async fn a_stale_drop_is_not_rejoined(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    e.drop_at(SystemTime::now() - Duration::from_secs(31));
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "no engine");
+    assert_eq!(native_join_calls(&r), 1, "no credentials asked for");
+    ended_with_notice(&r, cx);
+}
+
+#[gpui::test]
+async fn a_drop_that_turns_stale_while_loading_does_not_start_an_engine(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    let now = fake_clock(cx);
+    let start = *now.lock().unwrap();
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_at(start);
+    cx.run_until_parked();
+    assert_eq!(native_join_calls(&r), 2, "young at the drop: asked");
+    // The machine slept: the answer comes back 31 s after the last frame.
+    *now.lock().unwrap() = start + Duration::from_secs(31);
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "no engine and no device for a stale join");
+    ended_with_notice(&r, cx);
+}
+
+#[gpui::test]
+async fn a_workspace_that_is_not_connected_is_not_rejoined(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.push(ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1);
+    assert_eq!(native_join_calls(&r), 1);
+    ended_with_notice(&r, cx);
+}
+
+#[gpui::test]
+async fn a_rejoin_into_another_meeting_starts_nothing(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.set_native_meeting("another-meeting");
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(native_join_calls(&r), 2);
+    assert_eq!(e.joins(), 1, "no engine, no device");
+    ended_with_notice(&r, cx);
+}
+
+#[gpui::test]
+async fn a_rejoin_without_an_engine_ends_the_call_with_the_notice(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    manager(cx).update(cx, |m, _| m.set_native_engine(None));
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1);
+    ended_with_notice(&r, cx);
+}
+
+#[gpui::test]
+async fn the_live_call_ending_during_a_rejoin_cancels_it(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(native_join_calls(&r), 2);
+    end_live_call(&r);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none());
+    let leaves_before = leave_live_call_calls(&r);
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "no engine for a live call that ended");
+    assert_eq!(
+        leave_live_call_calls(&r),
+        leaves_before,
+        "the request was aborted: nothing late to undo"
+    );
+}
+
+#[gpui::test]
+async fn leaving_during_a_rejoin_cancels_it_and_a_late_answer_is_discarded(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(native_join_calls(&r), 2, "the rejoin asked for credentials");
+    assert_eq!(e.joins(), 1, "and waits for them");
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none());
+    let leaves_before = leave_live_call_calls(&r);
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "the late answer never starts an engine");
+    assert_eq!(
+        leave_live_call_calls(&r),
+        leaves_before,
+        "no detached leave for the late answer"
+    );
+    assert!(bar(cx).is_none());
+}
+
+#[gpui::test]
+async fn leaving_while_the_old_engine_stops_asks_for_no_credentials(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    e.drop_connection();
+    // Step until the old engine is stopped, before the task wakes again.
+    for _ in 0..200 {
+        if e.leaves() == 1 {
+            break;
+        }
+        cx.executor().tick();
+    }
+    assert_eq!(e.leaves(), 1, "the old engine is stopping or stopped");
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none());
+    assert_eq!(e.joins(), 1, "no second engine");
+    assert_eq!(native_join_calls(&r), 1, "no credentials asked for");
+}
+
+#[gpui::test]
+async fn joining_another_live_call_during_a_rejoin_drops_the_rejoin(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    join(&r.session, "D1", cx);
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(
+        e.joins(),
+        2,
+        "the other live call's engine, not a rejoin too"
+    );
+    assert!(bar(cx).is_some());
+}
+
+#[gpui::test]
+async fn leaving_and_joining_the_same_live_call_during_a_rejoin_keeps_the_new_call(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    join(&r.session, "C1", cx);
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2, "one engine: the new call's");
+    assert!(bar(cx).is_some(), "the new call was not ended by the old");
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
+}
+
+#[gpui::test]
+async fn quitting_during_a_rejoin_starts_no_engine(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    let quit = manager(cx).update(cx, |m, cx| m.quit(cx));
+    quit.await;
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "no engine after quit");
+    assert_eq!(e.leaves(), 1, "the old engine was stopped once");
+}
+
+#[gpui::test]
+async fn our_seat_leaving_while_the_old_engine_is_replaced_is_our_own_leave(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider.hold(Op::NativeCallJoin);
+    e.drop_connection();
+    cx.run_until_parked();
+    live_call(&r.provider, "C1", true);
+    cx.run_until_parked();
+    live_call(&r.provider, "C1", false);
+    cx.run_until_parked();
+    assert!(bar(cx).is_some(), "the old engine's farewell is expected");
+    r.provider.release();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2);
+}
+
+#[gpui::test]
+async fn our_seat_leaving_after_the_new_engine_started_ends_the_call(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2);
+    live_call(&r.provider, "C1", true);
+    cx.run_until_parked();
+    live_call(&r.provider, "C1", false);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none(), "nothing explains this leave");
+}
+
+#[gpui::test]
+async fn a_failed_rejoin_ends_the_call_with_an_error(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    r.provider
+        .fail_next(Op::NativeCallJoin, domain::ProviderError::Unsupported);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 1, "no second engine");
+    // The fake records only answered joins: a retry would succeed and show.
+    assert_eq!(native_join_calls(&r), 1, "one attempt, not retried");
+    ended_with_notice(&r, cx);
+    assert_eq!(r.fake.spawns(), 0, "no window fallback");
+}
+
+#[gpui::test]
+async fn a_rejoin_that_fails_before_media_ends_the_call_without_fallback(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2);
+    e.say(CallEvent::Failed {
+        before_media: true,
+        reason: "media did not connect".into(),
+    });
+    cx.run_until_parked();
+    ended_with_notice(&r, cx);
+    assert_eq!(r.fake.spawns(), 0, "no window fallback mid-call");
+    assert_eq!(native_join_calls(&r), 2, "no third attempt");
+}
+
+#[gpui::test]
+async fn a_drop_before_the_rejoin_is_live_ends_the_call(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2);
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 2, "one rejoin at a time");
+    ended_with_notice(&r, cx);
+}
+
+#[gpui::test]
+async fn the_third_drop_in_a_call_ends_it(cx: &mut TestAppContext) {
+    let (r, e) = live_rejoin_rig(cx, NATIVE_MUTED);
+    for expected in 2..=3 {
+        e.drop_connection();
+        cx.run_until_parked();
+        assert_eq!(e.joins(), expected);
+        e.say(CallEvent::Live);
+        cx.run_until_parked();
+    }
+    e.drop_connection();
+    cx.run_until_parked();
+    assert_eq!(e.joins(), 3, "no rejoin after the limit");
+    assert_eq!(native_join_calls(&r), 3);
+    ended_with_notice(&r, cx);
 }

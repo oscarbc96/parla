@@ -484,6 +484,19 @@ fn error_frame_after_join_is_reported_without_failing() {
 }
 
 #[test]
+fn an_audio_status_frame_is_reported_with_its_raw_value() {
+    let mut r = Rig::new();
+    r.join();
+    let mut f = frame(Type::AudioStatus);
+    f.audio_status = Some(crate::proto::SdkAudioStatusFrame {
+        audio_status: Some(7),
+    });
+    let out = r.frame(100, encode(&f));
+    assert_eq!(events(&out), vec![&Event::AudioStatus(7)]);
+    assert_eq!(r.m.state(), State::Joined);
+}
+
+#[test]
 fn suback_without_an_sdp_answer_fails() {
     let mut r = Rig::new();
     r.feed(0, Input::Opened);

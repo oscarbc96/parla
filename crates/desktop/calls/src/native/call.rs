@@ -167,6 +167,15 @@ pub enum CallEvent {
     /// The call ended with an error. `before_media` is true when media never
     /// came up, so the caller may fall back to another way to join.
     Failed { before_media: bool, reason: String },
+    /// The connection was lost after media was up (the signalling socket
+    /// closed with no close frame, an error, or code 1001, 1006 or 1011 to
+    /// 1013, a write timed out, or the media path went silent), and the
+    /// server had not said the call was over: no error frame, no AUDIO_STATUS
+    /// frame, no other close code. `last_rx` is the wall-clock time the last
+    /// frame or media packet arrived, so the owner can tell a fresh drop from
+    /// one that outlived a sleep. The owner may rejoin with fresh credentials;
+    /// the engine is already stopped. The last event.
+    Dropped { reason: String, last_rx: SystemTime },
     /// The call ended after a leave (or the server closed it cleanly).
     Left,
 }
@@ -400,6 +409,8 @@ impl NativeCall {
             events: events_tx.clone(),
             live: false,
             last_error: None,
+            audio_status: None,
+            last_rx: SystemTime::now(),
             roster: Roster::default(),
             role,
             pending_screen: None,
@@ -538,6 +549,9 @@ impl Drop for NativeCall {
 enum End {
     Left,
     Failed(String),
+    /// A lost connection (see [`CallEvent::Dropped`]); `Failed` when media
+    /// never came up or the server had sent an error.
+    Dropped(String),
 }
 
 /// What the engine is for.
@@ -559,8 +573,16 @@ struct Engine {
     events: EventSender,
     /// Media came up (the failure is then not "before media").
     live: bool,
-    /// Status of the last error frame the server sent, for the failure text.
+    /// Status of the last error frame the server sent. Any error frame makes
+    /// a later loss a failure, not a drop: nothing in the repo tells a benign
+    /// status from a terminal one, so none is trusted.
     last_error: Option<u32>,
+    /// Value of an AUDIO_STATUS frame the server sent. Its values are not
+    /// documented either, so any one makes a later loss a failure.
+    audio_status: Option<u32>,
+    /// Wall-clock time the last signalling frame or media packet arrived
+    /// (wall, not monotonic: a sleep counts).
+    last_rx: SystemTime,
     roster: Roster,
     role: Role,
     /// A screen share start waiting for the previous share's child to leave.
@@ -583,16 +605,56 @@ impl Engine {
             End::Left => CallEvent::Left,
             // The owner asked to leave: whatever broke on the way out is not
             // a failure.
-            End::Failed(_) if self.shared.leave.load(Ordering::Relaxed) => CallEvent::Left,
-            End::Failed(reason) => CallEvent::Failed {
-                before_media: !self.live,
-                reason: match self.last_error {
-                    Some(status) => format!("{reason} (last server error {status})"),
-                    None => reason,
-                },
-            },
+            End::Failed(_) | End::Dropped(_) if self.shared.leave.load(Ordering::Relaxed) => {
+                CallEvent::Left
+            }
+            // Only a call that was live, and that the server did not end or
+            // speak about (no error or AUDIO_STATUS frame), is worth rejoining.
+            End::Dropped(reason)
+                if self.live && self.last_error.is_none() && self.audio_status.is_none() =>
+            {
+                CallEvent::Dropped {
+                    reason,
+                    last_rx: self.last_rx,
+                }
+            }
+            End::Dropped(reason) | End::Failed(reason) => self.failure(reason),
         };
         self.events.send(last);
+    }
+
+    /// The failure event for `reason`, with what the server last said.
+    fn failure(&self, reason: String) -> CallEvent {
+        let reason = match (self.last_error, self.audio_status) {
+            (Some(status), _) => format!("{reason} (last server error {status})"),
+            (None, Some(status)) => format!("{reason} (audio status {status})"),
+            (None, None) => reason,
+        };
+        CallEvent::Failed {
+            before_media: !self.live,
+            reason,
+        }
+    }
+
+    /// A write failed or the media path went silent: the connection is
+    /// probably gone, but the server may have said why in its last moments.
+    /// Listens for a short bound and honours a close or error frame, so a
+    /// refusal or a clean end is not mistaken for a drop.
+    async fn lost<Rx>(&mut self, reason: String, ws_rx: &mut Rx) -> End
+    where
+        Rx: futures::Stream<Item = Result<Message, tungstenite::Error>> + Unpin,
+    {
+        // A leave in progress has its own deadline: do not hold it up.
+        if self.shared.leave.load(Ordering::Relaxed) {
+            return End::Dropped(reason);
+        }
+        let settled = settle(ws_rx, DRAIN_WAIT).await;
+        judge(
+            settled,
+            reason,
+            &mut self.last_error,
+            &mut self.audio_status,
+        )
     }
 
     /// Runs a pending device reopen: on the running pipeline, or on the
@@ -762,7 +824,7 @@ impl Engine {
             .await;
         // Any failure with the socket still up tells the server we are gone,
         // so the seat does not linger until its own timeout.
-        if matches!(end, End::Failed(_)) {
+        if matches!(end, End::Failed(_) | End::Dropped(_)) {
             farewell(&mut machine, ws_tx).await;
         }
         if let Some(p) = rtp.pipeline.take() {
@@ -798,6 +860,8 @@ impl Engine {
         // A running screen share (the child call and its events).
         let mut content: Option<Content> = None;
         let mut muted = false;
+        // The socket closed in a way that is a drop, not the server's word.
+        let mut ws_dropped = false;
         let mut leave_deadline: Option<Instant> = None;
         // The devices are opening (never awaited inline) until this resolves.
         let mut pending: Option<PendingPipeline> = None;
@@ -846,6 +910,9 @@ impl Engine {
                                     leave_deadline = Some(now + LEAVE_WAIT);
                                     out.extend(machine.handle(now, Input::Leave));
                                     continue 'engine;
+                                }
+                                if let End::Dropped(reason) = end {
+                                    return self.lost(reason, ws_rx).await;
                                 }
                                 return end;
                             }
@@ -971,9 +1038,19 @@ impl Engine {
                             tracing::warn!("signalling error frame, status {status}");
                             self.last_error = Some(status);
                         }
+                        Output::Event(SignalEvent::AudioStatus(status)) => {
+                            tracing::warn!("signalling audio status frame, status {status}");
+                            self.audio_status = Some(status);
+                        }
                         Output::Event(SignalEvent::Left) => return End::Left,
                         Output::Event(SignalEvent::Failed(reason)) => {
-                            return End::Failed(reason);
+                            return if reason == chime_signal::machine::CONNECTION_CLOSED
+                                && ws_dropped
+                            {
+                                End::Dropped(reason)
+                            } else {
+                                End::Failed(reason)
+                            };
                         }
                         Output::Event(SignalEvent::ResubscribeFailed(reason)) => {
                             self.fail_resubscribe(video, rtp, &reason);
@@ -1014,7 +1091,7 @@ impl Engine {
                 self.emit(CallEvent::Live);
             }
             if let Some(reason) = rtp.lost.take() {
-                return End::Failed(reason);
+                return self.lost(reason, ws_rx).await;
             }
             let now = Instant::now();
             if let Some(d) = leave_deadline
@@ -1049,15 +1126,21 @@ impl Engine {
             tokio::select! {
                 m = ws_rx.next() => {
                     let now = Instant::now();
+                    if matches!(m, Some(Ok(_))) {
+                        self.last_rx = SystemTime::now();
+                    }
                     match m {
                         Some(Ok(Message::Binary(b))) => {
                             out.extend(machine.handle(now, Input::Frame(b.to_vec())));
                         }
                         Some(Ok(Message::Close(frame))) => {
-                            let normal = frame.is_some_and(|f| {
-                                matches!(f.code, CloseCode::Normal | CloseCode::Away)
-                            });
-                            let input = if normal {
+                            // 1000 is the server ending the call. A close is a
+                            // drop the owner may rejoin only for the codes
+                            // `close_is_drop` lists; any other code is a
+                            // refusal.
+                            let code = frame.map(|f| f.code);
+                            ws_dropped = close_is_drop(code);
+                            let input = if code == Some(CloseCode::Normal) {
                                 Input::ClosedNormally
                             } else {
                                 Input::Closed
@@ -1065,6 +1148,7 @@ impl Engine {
                             out.extend(machine.handle(now, input));
                         }
                         Some(Err(_)) | None => {
+                            ws_dropped = true;
                             out.extend(machine.handle(now, Input::Closed));
                         }
                         Some(Ok(_)) => {}
@@ -1072,6 +1156,7 @@ impl Engine {
                 }
                 r = sock.recv_from(&mut buf) => {
                     if let Ok((n, source)) = r {
+                        self.last_rx = SystemTime::now();
                         rtp.receive(&buf[..n], source, local);
                         rtp.drain(sock).await;
                     }
@@ -1169,7 +1254,7 @@ impl Engine {
                                 });
                             }
                         }
-                        Some(CallEvent::Left) | None => {
+                        Some(CallEvent::Left | CallEvent::Dropped { .. }) | None => {
                             content = None;
                             if !self.start_pending_screen(video, &mut content) {
                                 self.emit(CallEvent::LocalVideo {
@@ -1570,7 +1655,7 @@ where
     Tx: futures::Sink<Message> + Unpin,
 {
     let message = Message::Binary(bytes.into());
-    let lost = || End::Failed("signalling connection lost".into());
+    let lost = || End::Dropped("signalling connection lost".into());
     if leaving {
         return match tokio::time::timeout(LEAVE_WAIT, ws_tx.send(message)).await {
             Ok(Ok(())) => Ok(()),
@@ -1587,6 +1672,8 @@ where
     {
         Ok(Ok(())) => Ok(()),
         Ok(Err(_)) => Err(lost()),
+        // The write took longer than SEND_TIMEOUT: the connection is stuck.
+        Err(End::Failed(reason)) => Err(End::Dropped(reason)),
         Err(end) => Err(end),
     }
 }
@@ -1601,6 +1688,102 @@ where
         if let Output::Send(bytes) = o {
             let _ = tokio::time::timeout(FAREWELL_WAIT, ws_tx.send(Message::Binary(bytes.into())))
                 .await;
+        }
+    }
+}
+
+/// How long to listen for a close or error frame after a write failed or the
+/// media path went silent, before reporting a drop.
+const DRAIN_WAIT: Duration = Duration::from_millis(250);
+
+/// A close the server sent is a drop (the call may be rejoined) only when it
+/// carries no code (no close frame) or one of 1001 (going away), 1006
+/// (abnormal), 1011 (server error), 1012 (restart) and 1013 (try again
+/// later). 1000 is the server ending the call; 1008 and every 4xxx code are
+/// refusals.
+fn close_is_drop(code: Option<CloseCode>) -> bool {
+    match code {
+        None => true,
+        Some(code) => matches!(
+            code,
+            CloseCode::Away
+                | CloseCode::Abnormal
+                | CloseCode::Error
+                | CloseCode::Restart
+                | CloseCode::Again
+        ),
+    }
+}
+
+/// What a lost connection is, given what the socket said in its last moments
+/// (`reason` is the loss as first seen). An error or AUDIO_STATUS frame is
+/// remembered in `last_error` and `audio_status`.
+fn judge(
+    settled: Settled,
+    reason: String,
+    last_error: &mut Option<u32>,
+    audio_status: &mut Option<u32>,
+) -> End {
+    match settled {
+        Settled::Quiet => End::Dropped(reason),
+        Settled::Closed(Some(CloseCode::Normal)) => End::Left,
+        Settled::Closed(Some(code)) if !close_is_drop(Some(code)) => {
+            End::Failed(format!("connection closed (code {})", u16::from(code)))
+        }
+        Settled::Closed(_) => End::Dropped(reason),
+        Settled::Error(status) => {
+            *last_error = Some(status);
+            End::Failed(reason)
+        }
+        Settled::AudioStatus(status) => {
+            *audio_status = Some(status);
+            End::Failed(reason)
+        }
+    }
+}
+
+/// What the socket said while [`settle`] listened.
+#[derive(Debug, PartialEq, Eq)]
+enum Settled {
+    /// Nothing that decides anything arrived in time.
+    Quiet,
+    /// A close frame (with its code), or the socket ended (`None`).
+    Closed(Option<CloseCode>),
+    /// A frame with an error set.
+    Error(u32),
+    /// An AUDIO_STATUS frame.
+    AudioStatus(u32),
+}
+
+/// Reads the websocket for at most `wait` and reports the first close, error
+/// or AUDIO_STATUS frame. Other frames are skipped; the bound is a deadline,
+/// so a flood of them cannot extend it.
+async fn settle<Rx>(ws_rx: &mut Rx, wait: Duration) -> Settled
+where
+    Rx: futures::Stream<Item = Result<Message, tungstenite::Error>> + Unpin,
+{
+    use chime_signal::proto::sdk_signal_frame::Type;
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        match tokio::time::timeout_at(deadline, ws_rx.next()).await {
+            Err(_) => return Settled::Quiet,
+            Ok(None | Some(Err(_))) => return Settled::Closed(None),
+            Ok(Some(Ok(Message::Close(frame)))) => {
+                return Settled::Closed(frame.map(|f| f.code));
+            }
+            Ok(Some(Ok(Message::Binary(bytes)))) => {
+                let Ok(frame) = chime_signal::decode(&bytes) else {
+                    continue;
+                };
+                if let Some(err) = frame.error {
+                    return Settled::Error(err.status.unwrap_or(0));
+                }
+                if matches!(Type::try_from(frame.r#type), Ok(Type::AudioStatus)) {
+                    let status = frame.audio_status.and_then(|a| a.audio_status);
+                    return Settled::AudioStatus(status.unwrap_or(0));
+                }
+            }
+            Ok(Some(Ok(_))) => {}
         }
     }
 }
@@ -2761,5 +2944,172 @@ a=fmtp:97 apt=96\r\n";
         assert!(matches!(rx.try_recv(), Ok((7, ref f)) if f.keyframe));
         loss.send(&tx, 7, frame(false, 5));
         assert!(matches!(rx.try_recv(), Ok((7, ref f)) if !f.keyframe));
+    }
+
+    use futures::stream;
+
+    fn close(code: CloseCode) -> Result<Message, tungstenite::Error> {
+        Ok(Message::Close(Some(
+            tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                code,
+                reason: "".into(),
+            },
+        )))
+    }
+
+    fn signal(f: &SdkSignalFrame) -> Result<Message, tungstenite::Error> {
+        Ok(Message::Binary(chime_signal::encode(f).into()))
+    }
+
+    use chime_signal::SdkSignalFrame;
+
+    fn typed(ty: chime_signal::proto::sdk_signal_frame::Type) -> SdkSignalFrame {
+        SdkSignalFrame {
+            timestamp_ms: 1,
+            r#type: ty as i32,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn only_the_listed_close_codes_are_drops() {
+        for code in [
+            CloseCode::Away,
+            CloseCode::Abnormal,
+            CloseCode::Error,
+            CloseCode::Restart,
+            CloseCode::Again,
+        ] {
+            assert!(close_is_drop(Some(code)), "{code:?}");
+        }
+        assert!(close_is_drop(None), "no close frame");
+        for code in [
+            CloseCode::Normal,
+            CloseCode::Policy,
+            CloseCode::Protocol,
+            CloseCode::Status,
+            CloseCode::Library(4000),
+            CloseCode::Library(4001),
+            CloseCode::Library(4999),
+            CloseCode::Bad(5000),
+        ] {
+            assert!(!close_is_drop(Some(code)), "{code:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn settle_reports_a_close_frame_that_was_pending() {
+        let mut rx = stream::iter(vec![close(CloseCode::Policy)]);
+        assert_eq!(
+            settle(&mut rx, DRAIN_WAIT).await,
+            Settled::Closed(Some(CloseCode::Policy))
+        );
+    }
+
+    #[tokio::test]
+    async fn settle_reports_an_error_frame_after_other_frames() {
+        use chime_signal::proto::{SdkErrorFrame, sdk_signal_frame::Type};
+        let mut err = typed(Type::Notification);
+        err.error = Some(SdkErrorFrame {
+            status: Some(403),
+            description: None,
+        });
+        let mut rx = stream::iter(vec![
+            Ok(Message::Ping(Vec::new().into())),
+            signal(&typed(Type::PingPong)),
+            signal(&err),
+            close(CloseCode::Away),
+        ]);
+        assert_eq!(settle(&mut rx, DRAIN_WAIT).await, Settled::Error(403));
+    }
+
+    #[tokio::test]
+    async fn settle_reports_an_audio_status_frame() {
+        use chime_signal::proto::{SdkAudioStatusFrame, sdk_signal_frame::Type};
+        let mut f = typed(Type::AudioStatus);
+        f.audio_status = Some(SdkAudioStatusFrame {
+            audio_status: Some(9),
+        });
+        let mut rx = stream::iter(vec![signal(&f)]);
+        assert_eq!(settle(&mut rx, DRAIN_WAIT).await, Settled::AudioStatus(9));
+    }
+
+    #[tokio::test]
+    async fn settle_reports_a_dead_socket_as_closed_without_a_code() {
+        let mut rx = stream::iter(Vec::<Result<Message, tungstenite::Error>>::new());
+        assert_eq!(settle(&mut rx, DRAIN_WAIT).await, Settled::Closed(None));
+    }
+
+    #[tokio::test]
+    async fn settle_gives_up_after_its_bound_on_a_quiet_socket() {
+        let mut rx = stream::pending::<Result<Message, tungstenite::Error>>();
+        let start = tokio::time::Instant::now();
+        assert_eq!(settle(&mut rx, DRAIN_WAIT).await, Settled::Quiet);
+        assert!(start.elapsed() >= DRAIN_WAIT, "it listened for the bound");
+        assert!(start.elapsed() < DRAIN_WAIT * 4);
+    }
+
+    #[tokio::test]
+    async fn a_flood_of_other_frames_cannot_stretch_the_bound() {
+        use chime_signal::proto::sdk_signal_frame::Type;
+        let flood = stream::unfold((), |()| async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            Some((signal(&typed(Type::PingPong)), ()))
+        });
+        let mut rx = Box::pin(flood);
+        let start = tokio::time::Instant::now();
+        assert_eq!(settle(&mut rx, DRAIN_WAIT).await, Settled::Quiet);
+        assert!(start.elapsed() < DRAIN_WAIT * 4);
+    }
+
+    #[test]
+    fn a_pending_close_or_error_decides_a_write_failure() {
+        let (mut err, mut audio) = (None, None);
+        let r = || "signalling connection lost".to_string();
+        assert!(matches!(
+            judge(Settled::Quiet, r(), &mut err, &mut audio),
+            End::Dropped(_)
+        ));
+        assert!(matches!(
+            judge(Settled::Closed(None), r(), &mut err, &mut audio),
+            End::Dropped(_)
+        ));
+        assert!(matches!(
+            judge(
+                Settled::Closed(Some(CloseCode::Restart)),
+                r(),
+                &mut err,
+                &mut audio
+            ),
+            End::Dropped(_)
+        ));
+        assert!(matches!(
+            judge(
+                Settled::Closed(Some(CloseCode::Normal)),
+                r(),
+                &mut err,
+                &mut audio
+            ),
+            End::Left
+        ));
+        assert!(matches!(
+            judge(
+                Settled::Closed(Some(CloseCode::Library(4001))),
+                r(),
+                &mut err,
+                &mut audio
+            ),
+            End::Failed(_)
+        ));
+        assert!(matches!(
+            judge(Settled::Error(403), r(), &mut err, &mut audio),
+            End::Failed(_)
+        ));
+        assert_eq!(err, Some(403));
+        assert!(matches!(
+            judge(Settled::AudioStatus(5), r(), &mut err, &mut audio),
+            End::Failed(_)
+        ));
+        assert_eq!(audio, Some(5));
     }
 }

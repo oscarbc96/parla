@@ -168,6 +168,24 @@ se corta; la biblioteca se borra la próxima vez que arranque Parla.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
+### Si se cae la conexión
+
+Si Parla pierde la conexión con una llamada en la que estás (un cambio de red,
+el servidor que se reinicia), vuelve a unirse sola, con credenciales nuevas, y
+la barra de llamada muestra su estado de conexión hasta que vuelves. Volver a
+unirse siempre empieza en silencio, sea cual sea tu estado anterior; pulsa el
+botón del micrófono cuando la llamada esté activa para quitar el silencio. Se
+mantienen el micrófono y el altavoz elegidos. La cámara y el uso compartido de
+pantalla quedan apagados: enciéndelos otra vez si los quieres. Una llamada se
+reincorpora como máximo dos veces: la tercera caída la termina, y también un
+reingreso que falla, ambos con un aviso.
+
+Parla solo vuelve a unirse si la conexión se perdió hace menos de 30 segundos,
+el espacio de trabajo está conectado, la llamada sigue activa y te devuelve a
+la misma llamada. No vuelve a unirse a una llamada que terminó, que dejaste
+(también desde otro dispositivo) ni a una llamada que el servidor terminó,
+rechazó o cerró a propósito.
+
 ### Límites
 
 - La cámara se envía solo desde macOS. La pantalla se comparte desde macOS,

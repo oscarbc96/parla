@@ -157,6 +157,32 @@ frame is fixtured (they carry meeting credentials, ICE credentials and SDP).
   client `data_message` (23) and `client_metric` (22) periodically, server
   `bitrates` (14), client `leave` (11). 45 frames received and 10 sent in
   about 20 s.
+- Drops and rejoin (Parla's rule, from no capture: no close code or frame of
+  a server-ended call or a removal has been seen). An end of the huddle
+  arrives on the workspace websocket (`ended_huddle_update`), not as a
+  signalling frame, and the native client never rejoins after it. On the
+  signalling socket only these are a drop: no close frame, a transport error,
+  a write stuck for 5 s, a lost media path, and close codes 1001, 1006 and
+  1011 to 1013. Everything else ends the call: 1000, 1008, every 4xxx, any
+  frame with an `error` set (the `X-Amzn-Chime-Send-Close-On-Error` close
+  follows it) and any `AUDIO_STATUS` (type 20) frame seen before the drop (its
+  status codes are not documented in the proto or the captures, so none is
+  trusted as a plain success). Before a write error or a media loss is called
+  a drop, Parla reads the socket for up to 250 ms and honours a close or error
+  frame that is already there.
+  A drop is rejoined only when it is under 30 s old by the wall clock (from
+  the last frame or media packet received; checked at the drop, before the
+  credentials request and when the join lands), the workspace session is
+  connected, the huddle is still started and our roster seat was not seen
+  leaving once the new engine was installed. Parla stops the old engine, asks
+  `rooms.join` again and starts the new engine only if it answers with the
+  same meeting id; otherwise nothing starts and the call ends. A call rejoins
+  at most twice, always muted, and camera and screen share stay off.
+  Residual seat: cancelling the call while the `rooms.join` request is in
+  flight aborts the request, but the server may already have seated us. Parla
+  sends no `leave` for an answer it never saw (there is nothing to name), so
+  that seat lingers until the server times it out. Whether `rooms.join`
+  accepts a user who is still seated is unverified.
 - Speaking and sharing (from the published proto and the SDK source, not yet
   checked on a live huddle): `audio_metadata.attendee_states` carry
   `audio_stream_id`, `volume` (attenuation, 0 loudest, 127 silent) and

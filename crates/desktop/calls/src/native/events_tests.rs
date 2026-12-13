@@ -252,3 +252,34 @@ fn a_waiting_receiver_is_woken_by_a_send() {
     assert_eq!(count.0.load(Ordering::SeqCst), 2);
     assert_eq!(rx.poll_next_unpin(&mut cx), Poll::Ready(None));
 }
+
+#[test]
+fn a_dropped_connection_is_never_coalesced_away() {
+    let (tx, rx) = channel();
+    let at = std::time::SystemTime::UNIX_EPOCH;
+    tx.send(CallEvent::Muted(true));
+    tx.send(CallEvent::Dropped {
+        reason: "first".into(),
+        last_rx: at,
+    });
+    tx.send(CallEvent::Muted(false));
+    tx.send(CallEvent::Dropped {
+        reason: "second".into(),
+        last_rx: at,
+    });
+    drop(tx);
+
+    let got: Vec<CallEvent> = block_on(rx.collect());
+    let dropped = got
+        .iter()
+        .filter(|e| matches!(e, CallEvent::Dropped { .. }))
+        .count();
+    assert_eq!(dropped, 2);
+    assert_eq!(
+        got.last(),
+        Some(&CallEvent::Dropped {
+            reason: "second".into(),
+            last_rx: at,
+        })
+    );
+}

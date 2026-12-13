@@ -489,6 +489,8 @@ struct Inner {
     surface: Option<SurfaceFactory>,
     /// What `native_call_join` allows for cameras and screen shares.
     native_media: Option<(MediaCapability, MediaCapability)>,
+    /// The meeting `native_call_join` answers with instead of its own.
+    native_meeting: Option<String>,
     pins: HashMap<ConversationId, Vec<Pin>>,
     bookmarks: HashMap<ConversationId, Vec<Bookmark>>,
     saved: Vec<SavedItem>,
@@ -808,6 +810,11 @@ impl FakeProvider {
         self.lock().surface = Some(Arc::new(f));
     }
 
+    /// Every later `native_call_join` answers with this meeting id.
+    pub fn set_native_meeting(&self, meeting: &str) {
+        self.lock().native_meeting = Some(meeting.to_owned());
+    }
+
     /// What `native_call_join` lets this attendee do with cameras and screen
     /// shares (the default is send and receive for both).
     pub fn set_native_call_media(&self, video: MediaCapability, content: MediaCapability) {
@@ -1001,8 +1008,12 @@ fn fake_native_join(g: &Inner, c: &ConversationId, me: Option<UserId>) -> Native
     let (video, content) = g
         .native_media
         .unwrap_or((MediaCapability::SendReceive, MediaCapability::SendReceive));
+    let meeting = g
+        .native_meeting
+        .clone()
+        .unwrap_or_else(|| format!("meeting-{id}"));
     NativeCallJoin {
-        meeting_id: format!("meeting-{id}").into(),
+        meeting_id: meeting.into(),
         attendee_id: format!("attendee-{user}").into(),
         external_user_id: user.into(),
         join_token: SecretText::new(format!("join-token-{id}")),
