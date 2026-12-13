@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.10](https://github.com/oscarbc96/parla/compare/android-v0.0.9...android-v0.0.10) (2026-12-13)
+
+
+### Features
+
+* **android:** send and receive video on Linux with Cisco's OpenH264 ([#580](https://github.com/oscarbc96/parla/issues/580)) ([260d8e0](https://github.com/oscarbc96/parla/commit/260d8e0fea746359a2d62e01c791d5a37256f189))
+
 ## [0.0.9](https://github.com/oscarbc96/parla/compare/android-v0.0.1...android-v0.0.9) (2026-12-12)
 
 
