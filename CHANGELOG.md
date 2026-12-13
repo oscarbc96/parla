@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.0.10](https://github.com/oscarbc96/parla/compare/desktop-v0.0.9...desktop-v0.0.10) (2026-12-13)
+
+
+### Features
+
+* **calls:** capture a screen, window or region on Windows ([#563](https://github.com/oscarbc96/parla/issues/563)) ([f937078](https://github.com/oscarbc96/parla/commit/f9370789807633d818eda9476fc163065f1011f9))
+* **calls:** encode and decode video with Media Foundation on Windows ([#578](https://github.com/oscarbc96/parla/issues/578)) ([bc2cfd5](https://github.com/oscarbc96/parla/commit/bc2cfd5018bc5eacd52af44e989838bf317c2433))
+* **calls:** send and receive video on Linux with Cisco's OpenH264 ([#580](https://github.com/oscarbc96/parla/issues/580)) ([8fd5ff0](https://github.com/oscarbc96/parla/commit/8fd5ff04cc0d5086fd2a0d5446de251a4348c0c4))
+* **calls:** send your camera on Linux ([#594](https://github.com/oscarbc96/parla/issues/594)) ([9737938](https://github.com/oscarbc96/parla/commit/97379386ae2b6038b669877cf44f33faac2e0b1d))
+* **components:** switch the profile cover photo between fill, fit and actual size ([#569](https://github.com/oscarbc96/parla/issues/569)) ([2fa0df1](https://github.com/oscarbc96/parla/commit/2fa0df1c911463525802f40a0566336828685278))
+* **plugins:** update official plugins by themselves when they ask for no new permissions ([#591](https://github.com/oscarbc96/parla/issues/591)) ([ba69baf](https://github.com/oscarbc96/parla/commit/ba69baf48402c759f2a9b30c90be0653e2fbd2d9))
+
+
+### Fixes
+
+* **calls:** never lose a call's end or device errors when events back up ([#566](https://github.com/oscarbc96/parla/issues/566)) ([eeec55e](https://github.com/oscarbc96/parla/commit/eeec55ea735c0f9e96447c274fd31bcd9abb108b))
+* **calls:** recover an encrypted call whose group no device can apply ([#583](https://github.com/oscarbc96/parla/issues/583)) ([f6e3e96](https://github.com/oscarbc96/parla/commit/f6e3e96085718ec0f87bd83491efd3e72ee8d44b))
+* **components:** screen readers announce a pane that failed to load ([#565](https://github.com/oscarbc96/parla/issues/565)) ([c288922](https://github.com/oscarbc96/parla/commit/c288922aab01130fcb97437f03376d9c4bacf3c9))
+* **composer:** wait for your editor even when the setting leaves out its wait option ([#570](https://github.com/oscarbc96/parla/issues/570)) ([9d49fdc](https://github.com/oscarbc96/parla/commit/9d49fdc77ae61e0b1eefe6d4991b974348eb2a8c))
+* **domain:** sending several messages no longer marks the conversation unread ([#593](https://github.com/oscarbc96/parla/issues/593)) ([da5adf5](https://github.com/oscarbc96/parla/commit/da5adf529b7dc426e6791213f51074d34fc3660c))
+* **emoji:** show custom emoji changed while offline after reconnecting ([#571](https://github.com/oscarbc96/parla/issues/571)) ([8c94ecd](https://github.com/oscarbc96/parla/commit/8c94ecd05421594a9cc3b94221726ca0e4f7383a))
+* **mcp:** answer a repeated send correctly after a late cache open or a removed workspace ([#568](https://github.com/oscarbc96/parla/issues/568)) ([6411c9f](https://github.com/oscarbc96/parla/commit/6411c9f4b94c501586a9bf0aa3c64c81443b7904))
+* **search:** keep the keyboard focus on Show more results while a page loads ([#567](https://github.com/oscarbc96/parla/issues/567)) ([c7d4c38](https://github.com/oscarbc96/parla/commit/c7d4c38c30781ce65f79879f866c98fb6be6edb1))
+* **sidebar:** stop the crash on launch when the workspace has custom sections ([#579](https://github.com/oscarbc96/parla/issues/579)) ([e1cf1a8](https://github.com/oscarbc96/parla/commit/e1cf1a8f62a2fd87cbc10403d1fdf1071c6d1d22))
+* **slack:** send several messages in a row without waiting in a local queue ([#592](https://github.com/oscarbc96/parla/issues/592)) ([e62ba27](https://github.com/oscarbc96/parla/commit/e62ba27931418daa31e4e3e78eaadb95db9fdb96))
+* **sync:** run one catch-up at a time when the connection keeps dropping ([#574](https://github.com/oscarbc96/parla/issues/574)) ([f457790](https://github.com/oscarbc96/parla/commit/f457790c5a3ac77a2d6faa4e04d070650e5e8753))
+* **threads:** keep a reopened thread's read mention off the badge once ([#564](https://github.com/oscarbc96/parla/issues/564)) ([4671740](https://github.com/oscarbc96/parla/commit/4671740056df42b8db114893bf55628172d6c8b7))
+
+
+### Performance
+
+* **timeline:** stop redrawing the open conversation for presence and other channels' activity ([#577](https://github.com/oscarbc96/parla/issues/577)) ([3d5ba35](https://github.com/oscarbc96/parla/commit/3d5ba35352b49ff0607bd8dbea545697f31b07fb))
+
 ## [0.0.9](https://github.com/oscarbc96/parla/compare/desktop-v0.0.8...desktop-v0.0.9) (2026-12-12)
 
 
