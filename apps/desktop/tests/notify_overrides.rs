@@ -206,3 +206,24 @@ async fn sound_tiles_pick_the_sound_and_play_only_on_a_press(cx: &mut TestAppCon
     assert_eq!(stored(&e), "subtle");
     assert_eq!(*plays.0.borrow(), 1, "picking a tile does not play it");
 }
+
+#[gpui::test]
+async fn the_play_button_is_a_tab_stop_and_enter_and_space_play(cx: &mut TestAppContext) {
+    let (e, _root) = running(cx);
+    let plays = Plays::default();
+    let p = plays.clone();
+    cx.update(|cx| {
+        Notifications::new(Rc::new(NoopNotifier))
+            .with_sound(Rc::new(p))
+            .install(cx)
+    });
+    let vcx = open(cx, &e);
+    // The Subtle tile takes the focus on a press; the next tab stop is its
+    // play button.
+    click(vcx, "settings-sound-subtle");
+    assert_eq!(*plays.0.borrow(), 0, "picking does not play");
+    vcx.simulate_keystrokes("tab enter");
+    assert_eq!(*plays.0.borrow(), 1, "Enter on the play button plays");
+    vcx.simulate_keystrokes("space");
+    assert_eq!(*plays.0.borrow(), 2, "Space plays again (a restart)");
+}

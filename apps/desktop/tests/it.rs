@@ -71,6 +71,7 @@ mod plugins_index;
 mod plugins_local;
 mod plugins_presend;
 mod plugins_versions;
+mod playback;
 mod popout;
 mod presence_dm;
 mod print_actions;

@@ -306,14 +306,35 @@ pub fn play_ringtone(looped: bool) -> Option<Box<dyn FnOnce()>> {
     }))
 }
 
-/// Plays the macOS "Tink" system sound once. Does nothing when the system has
-/// no such sound.
+impl super::playback::Playing for objc2::rc::Retained<objc2_app_kit::NSSound> {
+    fn stop(&self) {
+        objc2_app_kit::NSSound::stop(self);
+    }
+}
+
+thread_local! {
+    /// The notification sound being played; stopped when the next one starts
+    /// (a second press restarts it).
+    static NOTIFICATION_SOUND: std::cell::RefCell<
+        super::playback::Playback<objc2::rc::Retained<objc2_app_kit::NSSound>>,
+    > = std::cell::RefCell::default();
+}
+
+/// Plays the macOS "Tink" system sound once; a second call restarts it. Does
+/// nothing when the system has no such sound.
 pub fn play_notification_sound() {
     use objc2_app_kit::NSSound;
     use objc2_foundation::ns_string;
-    if let Some(sound) = NSSound::soundNamed(ns_string!("Tink")) {
-        sound.play();
-    }
+    let sound = NSSound::soundNamed(ns_string!("Tink"));
+    NOTIFICATION_SOUND.with(|slot| {
+        // Stop first: `play` on a sound that is already playing does nothing.
+        slot.borrow_mut().replace(None);
+        if let Some(sound) = sound {
+            sound.stop();
+            let started = sound.play();
+            slot.borrow_mut().replace(started.then_some(sound));
+        }
+    });
 }
 
 /// Whether the app has a Dock icon and menu bar (`Regular`) or runs without
