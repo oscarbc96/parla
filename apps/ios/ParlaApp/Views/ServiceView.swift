@@ -4,22 +4,15 @@ import SwiftUI
 struct ServiceView: View {
     let strings: Strings
     @State var selection: ServiceSelection
-    let onBack: () -> Void
     let onContinue: (ServiceCard) -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: ParlaTokens.space6) {
-                VStack(alignment: .leading, spacing: ParlaTokens.space3) {
-                    Text(strings("onboarding-provider-title"))
-                        .parlaFont(ParlaTokens.mobileFontLargeTitle, .bold, relativeTo: .largeTitle)
-                        .foregroundStyle(ParlaTokens.textDefault)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(strings("onboarding-provider-body"))
-                        .parlaFont(ParlaTokens.fontSizeLg)
-                        .foregroundStyle(ParlaTokens.textSubtle)
-                }
-                .padding(.horizontal, ParlaTokens.mobileCardMargin)
+                Text(strings("onboarding-provider-body"))
+                    .parlaFont(ParlaTokens.fontSizeLg)
+                    .foregroundStyle(ParlaTokens.textSubtle)
+                    .padding(.horizontal, ParlaTokens.mobileCardMargin)
 
                 VStack(spacing: ParlaTokens.space5) {
                     ForEach(selection.available) { card in
@@ -66,14 +59,9 @@ struct ServiceView: View {
         }
         .parlaNoTopScrollEdge()
         .parlaBounceOnOverflow()
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle(strings("onboarding-provider-title"))
+        .navigationBarTitleDisplayMode(.large)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
-        .safeAreaInset(edge: .top, spacing: 0) {
-            GlassBackButton(label: strings("onboarding-back"), action: onBack)
-                .padding(.horizontal, ParlaTokens.mobileCardMargin)
-                .padding(.top, ParlaTokens.space3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ContinueButton(
                 title: selection.selected.map {
@@ -159,24 +147,6 @@ private struct Chip: View {
             .padding(.horizontal, ParlaTokens.space4)
             .frame(minHeight: ParlaTokens.mobileChipHeight)
             .background(background, in: Capsule())
-    }
-}
-
-/// The glass circle in the top bar.
-struct GlassBackButton: View {
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "chevron.left")
-                .parlaFont(ParlaTokens.fontSizeXl, .semibold)
-                .foregroundStyle(ParlaTokens.textDefault)
-                .frame(width: ParlaTokens.mobileProviderTile, height: ParlaTokens.mobileProviderTile)
-                .parlaGlass(in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }
 

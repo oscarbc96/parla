@@ -4,7 +4,6 @@ import SwiftUI
 struct SignInPlaceholderView: View {
     let strings: Strings
     let card: ServiceCard
-    let onBack: () -> Void
 
     var body: some View {
         VStack(spacing: ParlaTokens.space6) {
@@ -15,13 +14,8 @@ struct SignInPlaceholderView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, ParlaTokens.mobileWelcomeSidePadding)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle(card.name)
+        .navigationBarTitleDisplayMode(.inline)
         .background(ParlaTokens.bgApp.ignoresSafeArea())
-        .safeAreaInset(edge: .top, spacing: 0) {
-            GlassBackButton(label: strings("onboarding-back"), action: onBack)
-                .padding(.horizontal, ParlaTokens.mobileCardMargin)
-                .padding(.top, ParlaTokens.space3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 }

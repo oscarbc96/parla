@@ -67,19 +67,13 @@ struct RootView: View {
                         ServiceView(
                             strings: strings,
                             selection: ServiceSelection(sections: sections),
-                            onBack: { path.removeLast() },
                             onContinue: { path.append(.signIn($0.id)) }
                         )
-                        .toolbar(.hidden, for: .navigationBar)
-                .toolbarBackground(.hidden, for: .navigationBar)
                     case .signIn(let id):
                         if let card = (sections.available + sections.planned).first(where: { $0.id == id }).map(ServiceCard.init) {
                             SignInPlaceholderView(
-                                strings: strings, card: card,
-                                onBack: { path.removeLast() }
+                                strings: strings, card: card
                             )
-                            .toolbar(.hidden, for: .navigationBar)
-                .toolbarBackground(.hidden, for: .navigationBar)
                         }
                     }
                 }
@@ -128,5 +122,17 @@ struct LaunchFailureView: View {
             .foregroundStyle(ParlaTokens.textMuted)
             .multilineTextAlignment(.center)
             .padding(ParlaTokens.space8)
+    }
+}
+
+/// Keeps the interactive back swipe working when a stack's root hides its bar.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
     }
 }
