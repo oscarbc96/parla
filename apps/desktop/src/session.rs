@@ -5380,6 +5380,10 @@ impl ComposerSource for WorkspaceSession {
                 return Ok(());
             }
         };
+        // `/me`: the composer's encoded text replaces the plain one.
+        if let (Some(encoded), Input::SendMe { text: plain, .. }) = (text, &mut input) {
+            *plain = Arc::from(encoded);
+        }
         if let Input::AddReminder { text, when, user } = &input
             && !self.state.caps.reminders
         {

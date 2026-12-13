@@ -111,6 +111,8 @@ enum SlashNotice {
     UnknownName(String),
     /// A channel command typed in a conversation that is not one.
     NotHere(String),
+    /// A command that has no thread form, typed in a thread's composer.
+    NotInThread(String),
 }
 
 /// The open slash menu.
@@ -2716,6 +2718,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
             SlashNotice::Usage(name) => slash_menu::usage(l, name),
             SlashNotice::UnknownName(name) => t!(l, "slash-unknown-name", name = name).into_owned(),
             SlashNotice::NotHere(name) => t!(l, "slash-not-here", name = name).into_owned(),
+            SlashNotice::NotInThread(name) => {
+                t!(l, "slash-not-in-thread", name = name).into_owned()
+            }
         })
     }
 
@@ -2759,12 +2764,21 @@ impl<S: ComposerSource + 'static> Composer<S> {
             Some(Err(SlashError::Usage(_))) => notice(SlashNotice::Usage(name)),
             Some(Err(SlashError::UnknownName(n))) => notice(SlashNotice::UnknownName(n)),
             Some(Err(SlashError::NotHere(n))) => notice(SlashNotice::NotHere(n)),
+            // A me-message goes to the conversation, never to a thread.
+            Some(Ok(domain::SlashCommand::Me(_))) if self.thread_ts().is_some() => {
+                notice(SlashNotice::NotInThread(name))
+            }
             Some(Ok(cmd)) => {
                 let here = self.conversation.clone();
                 // `/msg`'s text goes out as the composer would send it, mentions and links kept.
-                let msg = matches!(cmd, domain::SlashCommand::Msg { .. })
-                    .then(|| slash_menu::words_after(body, 2))
-                    .flatten()
+                // `/me` takes the words after its name, the same way.
+                let words = match cmd {
+                    domain::SlashCommand::Msg { .. } => Some(2),
+                    domain::SlashCommand::Me(_) => Some(1),
+                    _ => None,
+                };
+                let msg = words
+                    .and_then(|n| slash_menu::words_after(body, n))
                     .filter(|t| !t.text.is_empty())
                     .map(|t| ComposerSource::encode(self.session.read(cx), &t));
                 let ran = self

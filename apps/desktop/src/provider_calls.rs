@@ -54,6 +54,22 @@ impl WorkspaceSession {
             _ => None,
         };
         // A channel admin answer: the host closes or updates its dialog.
+        // A me-message the provider refused: the row never comes, so say why.
+        if let Input::CallFinished {
+            call: ProviderCall::SendMe { .. },
+            result: Err(e),
+        } = &input
+        {
+            let l = i18n::gpui::localizer(cx);
+            let why = l.text(&crate::error_text::provider_error(e)).into_owned();
+            components::Toasts::push(
+                cx,
+                components::Toast::new(
+                    components::ToastKind::Error,
+                    t!(l, "shell-admin-failed", reason = why).into_owned(),
+                ),
+            );
+        }
         let admin = match &input {
             Input::CallFinished {
                 call: ProviderCall::Admin(a),

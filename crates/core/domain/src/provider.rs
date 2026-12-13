@@ -405,6 +405,15 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Vec<crate::user_groups::UserGroup>, ProviderError>> {
         unsupported()
     }
+    /// Sends `text` (encoded as a message) as a me-message in `c`. No row is
+    /// answered: it arrives as a live event (`Capabilities::me_messages`).
+    fn send_me(
+        &self,
+        _c: &ConversationId,
+        _text: &str,
+    ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
     // ---- Channel admin (`Capabilities::channel_admin`).
 
     /// Creates a channel named `name` (already normalized); `private` makes it

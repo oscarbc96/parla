@@ -563,3 +563,56 @@ fn a_cached_row_from_before_the_shared_flag_decodes_to_unknown() {
     let e = ext.get::<slack::SlackConversationExt>().expect("decoded");
     assert_eq!(e.shared, None);
 }
+
+#[tokio::test]
+async fn send_me_runs_the_me_command_in_the_workspace() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .and(Field("command", "/yo"))
+        .and(Field("disp", "/me"))
+        .and(Field("channel", "C0000002"))
+        .and(Field("team_id", "T0000001"))
+        .and(Field("_x_reason", "executeCommand"))
+        .respond_with(json(r#"{"ok":true,"keep_input":false}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    assert!(p.capabilities().me_messages);
+    p.send_me(&cid("C0000002"), "lorem").await.unwrap();
+}
+
+/// Multipart field `name` whose value contains `needle`.
+struct FieldHas(&'static str, &'static str);
+
+impl Match for FieldHas {
+    fn matches(&self, r: &Request) -> bool {
+        let body = String::from_utf8_lossy(&r.body);
+        let head = format!("name=\"{}\"\r\n\r\n", self.0);
+        body.find(&head).is_some_and(|i| {
+            let value = &body[i + head.len()..];
+            value[..value.find("\r\n").unwrap_or(value.len())].contains(self.1)
+        })
+    }
+}
+
+#[tokio::test]
+async fn send_me_keeps_mentions_as_rich_text_elements() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.command"))
+        .and(Field("command", "/yo"))
+        .and(FieldHas(
+            "blocks",
+            r#"{"type":"user","user_id":"U0000003"}"#,
+        ))
+        .respond_with(json(r#"{"ok":true,"keep_input":false}"#.to_string()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    p.send_me(&cid("C0000002"), "waves at <@U0000003>")
+        .await
+        .unwrap();
+}

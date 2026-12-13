@@ -141,6 +141,7 @@ pub enum Op {
     SetPresence,
     WatchPresence,
     OpenDirect,
+    SendMe,
     Dnd,
     DndUsers,
     Snooze,
@@ -255,6 +256,11 @@ pub enum Call {
     SetPresence(PresenceSetting),
     WatchPresence(Vec<UserId>),
     OpenDirect(UserId),
+    /// A me-message (`send_me`).
+    SendMe {
+        conversation: ConversationId,
+        text: Arc<str>,
+    },
     /// A channel admin write (`create_channel` ... `invite`).
     Admin(crate::AdminCall),
     /// A channel browser page for this query.
@@ -1747,6 +1753,13 @@ impl ChatProvider for FakeProvider {
                     c
                 }
             }
+        })
+    }
+
+    fn send_me(&self, c: &ConversationId, text: &str) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let (conversation, text) = (c.clone(), Arc::<str>::from(text));
+        self.m3(self.caps.me_messages, Op::SendMe, move |g| {
+            g.calls.push(Call::SendMe { conversation, text });
         })
     }
 
