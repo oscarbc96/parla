@@ -10,6 +10,17 @@ The view is built from a metadata call, then one hydration call per listed threa
 then more replies on scroll. Parla's synthetic fixtures for the same area are in
 `fixtures/threads/` and `fixtures/subscriptions/`; the shapes below are the real ones.
 
+## How Parla builds the view
+
+`thread_inbox` is on. One page is `subscriptions.thread.getTimestamps` (`limit=20`,
+`cursor`). A thread whose `latest` is newer than its `last_read` is hydrated with
+`conversations.replies` (`latest`, `inclusive=true`, `limit=50`,
+`cached_latest_updates={}`); its unread replies are the returned replies newer than
+`last_read` (so at most 50 count), and mentions are the unread replies that name the
+signed-in user. A thread with nothing unread makes no further call. `thread_marked`,
+`thread_subscribed` and `update_global_thread_state` mark the view stale
+([realtime](realtime.md)).
+
 ## Methods
 
 ### subscriptions.thread.getTimestamps

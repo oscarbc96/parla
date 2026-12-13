@@ -219,41 +219,98 @@ async fn saved_list_pages_and_toggles() {
 }
 
 #[tokio::test]
-async fn inbox_maps_unread_and_mentions() {
+async fn inbox_lists_timestamps_and_hydrates_only_unread_threads() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/subscriptions.thread.getView"))
-        .and(|r: &Request| lacks(r, "cursor"))
-        .respond_with(json(fixture("inbox", "list.json")))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .and(|r: &Request| {
+            lacks(r, "cursor")
+                && has(r, "mode", "all_subscriptions")
+                && has(r, "limit", "20")
+                && has(r, "priority_mode", "all")
+                && has(r, "fetch_threads_state", "false")
+        })
+        .respond_with(json(fixture("inbox", "timestamps_unread.json")))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/subscriptions.thread.getView"))
-        .and(|r: &Request| has(r, "cursor", "t2"))
-        .respond_with(json(fixture("inbox", "last.json")))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .and(|r: &Request| has(r, "cursor", "t1"))
+        .respond_with(json(fixture("inbox", "timestamps_paged.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.replies"))
+        .and(|r: &Request| {
+            has(r, "channel", "D0000003")
+                && has(r, "ts", "1797015690.872359")
+                && has(r, "latest", "1797015730.825599")
+                && has(r, "inclusive", "true")
+                && has(r, "limit", "50")
+                && has(r, "cached_latest_updates", "{}")
+        })
+        .respond_with(json(fixture("inbox", "replies_unread.json")))
         .expect(1)
         .mount(&server)
         .await;
     let c = client(&server);
     let p = c.inbox_list(None).await.unwrap();
-    assert_eq!(p.next.as_deref(), Some("t2"));
-    assert_eq!(p.threads.len(), 2, "a root without a channel is skipped");
-    let t = &p.threads[0];
-    assert_eq!(t.channel, "C0000001");
-    assert_eq!(t.root_ts, "1800000000.000100");
-    assert_eq!(t.latest, "1800000600.000100");
-    assert_eq!(t.unread_replies.len(), 2);
-    assert!(t.unread_replies[0].text.contains("<@U0000001>"));
-    let quiet = &p.threads[1];
-    assert!(quiet.unread_replies.is_empty());
+    assert_eq!(p.next, None, "an empty cursor is the last page");
+    assert_eq!(p.threads.len(), 3);
+    assert_eq!(p.threads[0].channel, "C0000002");
+    assert_eq!(p.threads[0].root_ts, "1797175347.642239");
+    assert!(p.threads[0].unread_replies.is_empty());
+    let t = &p.threads[2];
+    assert_eq!(t.latest, "1797015730.825599");
     assert_eq!(
-        quiet.latest, "1800000150.000100",
-        "latest_reply of the root"
+        t.unread_replies.len(),
+        3,
+        "replies newer than last_read, not the root"
     );
-    let last = c.inbox_list(Some("t2")).await.unwrap();
-    assert!(last.threads.is_empty());
-    assert_eq!(last.next, None);
+    assert!(t.unread_replies[1].text.contains("<@U0000001>"));
+    let paged = c.inbox_list(Some("t1")).await.unwrap();
+    assert_eq!(paged.next.as_deref(), Some("t2"));
+    assert_eq!(
+        paged.threads.len(),
+        3,
+        "a subscription without a channel is skipped"
+    );
+}
+
+#[tokio::test]
+async fn inbox_drops_a_thread_that_is_gone_and_propagates_other_errors() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .respond_with(json(fixture("inbox", "timestamps_unread.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.replies"))
+        .respond_with(json(fixture("messages", "not_found.json")))
+        .mount(&server)
+        .await;
+    let p = client(&server).inbox_list(None).await.unwrap();
+    assert_eq!(
+        p.threads.len(),
+        2,
+        "the hydration that failed thread_not_found is dropped"
+    );
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/subscriptions.thread.getTimestamps"))
+        .respond_with(json(fixture("inbox", "timestamps_unread.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.replies"))
+        .respond_with(json(r#"{"ok":false,"error":"internal_error"}"#.into()))
+        .mount(&server)
+        .await;
+    assert!(client(&server).inbox_list(None).await.is_err());
 }
 
 #[tokio::test]

@@ -94,11 +94,12 @@ Superseded in part by captures: [pins](pins.md), [bookmarks](bookmarks.md) (the 
 `channel` and `bookmark`), [saved](saved.md) and [threads](threads.md).
 
 None of these was captured, so the shapes come from the documented API and the web client's
-known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,bookmarks,saved,inbox,messages}/`)
-and the `pins`, `bookmarks`, `saved` and `thread_inbox` capabilities stay `false` until a
+known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,bookmarks,saved,messages}/`)
+and the `pins`, `bookmarks` and `saved` capabilities stay `false` until a
 capture confirms the routes. A capture of pin and unpin, a bookmark add and remove, save and
-unsave, opening Later and the Threads view and a permalink to an old message flips each to
-`true` (or changes the client to what the capture shows).
+unsave, opening Later and a permalink to an old message flips each to
+`true` (or changes the client to what the capture shows). The Threads view is captured and
+on (`thread_inbox`); see [threads](threads.md).
 
 - `pins.list`: form `channel`. Response `items[]` with `type` (`message` or `file`; files are
   skipped), `created`, `created_by`, `message.ts`.
@@ -116,11 +117,6 @@ unsave, opening Later and the Threads view and a permalink to an old message fli
   `date_due` (`0` or `null` for none), `state` (`completed` is done) and
   `response_metadata.next_cursor`. `saved.add`, `saved.delete`: form `item_type=message`,
   `item_id`, `ts`. The classic `stars.*` family is the alternative if the capture shows it.
-- `subscriptions.thread.getView` (the Threads view): form `limit`, `cursor`. Response
-  `threads[]` with `root_msg` (`channel`, `ts`, `latest_reply`) and `unread_replies[]`
-  (messages), `response_metadata.next_cursor`. Unread is the length of `unread_replies`,
-  mentions the unread replies that name the signed-in user. The first captures'
-  `subscriptions.thread.getTimestamps` (captured) only carries read cursors, no counts.
 - Message flags: `pinned_to` (conversation ids; pinned when it holds the message's own
   conversation) and `is_starred` (saved).
 - Single message (`message_get`): `conversations.history` with `latest=<ts>`,

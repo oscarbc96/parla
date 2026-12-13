@@ -1,0 +1,233 @@
+{
+ "has_more": true,
+ "latest_updates": {
+  "1797015690.872359": "1797015759.003300",
+  "1797015728.368269": "1797015728.368269",
+  "1797015729.532809": "1797015729.532809",
+  "1797015730.145329": "1797015730.145329",
+  "1797015730.825599": "1797015730.825599"
+ },
+ "messages": [
+  {
+   "blocks": [
+    {
+     "block_id": "laOmS",
+     "elements": [
+      {
+       "elements": [
+        {
+         "text": "lorem ipsum dolor sit",
+         "type": "text"
+        }
+       ],
+       "type": "rich_text_section"
+      }
+     ],
+     "type": "rich_text"
+    }
+   ],
+   "channel": "D0000003",
+   "edited": {
+    "ts": "1797015759.000000",
+    "user": "USLACKBOT"
+   },
+   "is_locked": false,
+   "last_read": "1797015730.825599",
+   "latest_reply": "1797015730.825599",
+   "metadata": {
+    "event_type": "slack_system.huddle.started"
+   },
+   "no_notifications": true,
+   "permalink": "https://files.example.test/file/9",
+   "reply_count": 9,
+   "reply_users": [
+    "U0000001"
+   ],
+   "reply_users_count": 1,
+   "room": {
+    "app_id": "A00",
+    "attached_file_ids": [],
+    "background_id": "GARDEN_OFFICE",
+    "call_family": "huddle",
+    "canvas_background": "GARDEN_OFFICE",
+    "canvas_thread_ts": "1797015690.872359",
+    "channels": [
+     "D0000003"
+    ],
+    "created_by": "U0000003",
+    "date_end": 1797015758,
+    "date_start": 1797015690,
+    "display_id": "",
+    "external_unique_id": "514911ef-b555-4e15-bdf5-13b461002713",
+    "has_ended": true,
+    "huddle_link": "https://app.slack.com/huddle/T0000001/D0000003",
+    "id": "R0000001",
+    "is_dm_call": true,
+    "is_prewarmed": true,
+    "is_scheduled": false,
+    "knocks": {},
+    "last_invite_status_by_user": {},
+    "locale": "es-ES",
+    "media_backend_type": "free_willy",
+    "media_server": "",
+    "name": "",
+    "participant_history": [
+     "U0000003",
+     "U0000001"
+    ],
+    "participants": [],
+    "participants_camera_off": [],
+    "participants_camera_on": [],
+    "participants_events": {
+     "U0000001": {
+      "camera_off": false,
+      "camera_on": false,
+      "joined": true,
+      "screenshare_off": false,
+      "screenshare_on": false,
+      "user_team": {}
+     },
+     "U0000003": {
+      "camera_off": false,
+      "camera_on": false,
+      "joined": true,
+      "screenshare_off": false,
+      "screenshare_on": false,
+      "user_team": {}
+     }
+    },
+    "participants_screenshare_off": [],
+    "participants_screenshare_on": [],
+    "pending_invitees": {},
+    "recording": {
+     "can_record_summary": "available"
+    },
+    "thread_root_ts": "1797015690.872359",
+    "was_accepted": false,
+    "was_missed": false,
+    "was_rejected": false
+   },
+   "subscribed": true,
+   "subtype": "huddle_thread",
+   "team": "T0000001",
+   "text": "",
+   "thread_ts": "1797015690.872359",
+   "ts": "1797015690.872359",
+   "type": "message",
+   "user": "USLACKBOT"
+  },
+  {
+   "blocks": [
+    {
+     "block_id": "8G4Ss",
+     "elements": [
+      {
+       "elements": [
+        {
+         "text": "lorem",
+         "type": "text"
+        }
+       ],
+       "type": "rich_text_section"
+      }
+     ],
+     "type": "rich_text"
+    }
+   ],
+   "client_msg_id": "6f535641-ec2a-49eb-9fbf-eb30cbf5fd41",
+   "parent_user_id": "USLACKBOT",
+   "team": "T0000001",
+   "text": "lorem",
+   "thread_ts": "1797015690.872359",
+   "ts": "1797015728.368269",
+   "type": "message",
+   "user": "U0000001"
+  },
+  {
+   "blocks": [
+    {
+     "block_id": "8G4Ss",
+     "elements": [
+      {
+       "elements": [
+        {
+         "text": "lorem",
+         "type": "text"
+        }
+       ],
+       "type": "rich_text_section"
+      }
+     ],
+     "type": "rich_text"
+    }
+   ],
+   "client_msg_id": "b8af4817-743a-40b7-9355-f3c9bd6339dd",
+   "parent_user_id": "USLACKBOT",
+   "team": "T0000001",
+   "text": "lorem",
+   "thread_ts": "1797015690.872359",
+   "ts": "1797015729.532809",
+   "type": "message",
+   "user": "U0000001"
+  },
+  {
+   "blocks": [
+    {
+     "block_id": "8G4Ss",
+     "elements": [
+      {
+       "elements": [
+        {
+         "text": "lorem",
+         "type": "text"
+        }
+       ],
+       "type": "rich_text_section"
+      }
+     ],
+     "type": "rich_text"
+    }
+   ],
+   "client_msg_id": "d7088592-b736-4310-b698-889e2928c18e",
+   "parent_user_id": "USLACKBOT",
+   "team": "T0000001",
+   "text": "<@U0000001> lorem",
+   "thread_ts": "1797015690.872359",
+   "ts": "1797015730.145329",
+   "type": "message",
+   "user": "U0000001"
+  },
+  {
+   "blocks": [
+    {
+     "block_id": "ZdVem",
+     "elements": [
+      {
+       "elements": [
+        {
+         "text": "lorem",
+         "type": "text"
+        }
+       ],
+       "type": "rich_text_section"
+      }
+     ],
+     "type": "rich_text"
+    }
+   ],
+   "client_msg_id": "b7747042-d3f5-4372-9af8-1b1386dcc19b",
+   "parent_user_id": "USLACKBOT",
+   "team": "T0000001",
+   "text": "lorem",
+   "thread_ts": "1797015690.872359",
+   "ts": "1797015730.825599",
+   "type": "message",
+   "user": "U0000001"
+  }
+ ],
+ "ok": true,
+ "response_metadata": {
+  "next_cursor": "bmV4dF90czoxNzk3MDE1NzI3ODcwNzc5"
+ },
+ "unchanged_messages": []
+}

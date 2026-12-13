@@ -75,7 +75,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | --- | --- | --- | --- |
 | Reply in a thread, pop out a thread | supported | `components/thread_panel.rs` | |
 | Also send to channel | supported (`reply_broadcast`) | `components/thread_panel.rs` | |
-| Threads view | partial: built on `subscriptions.thread.getView`, but the `thread_inbox` capability is off for Slack until verified | `components/threads_view.rs` | PAR-073 |
+| Threads view | supported: `subscriptions.thread.getTimestamps`, then `conversations.replies` for threads with unread replies (captured 2026-12-13) | `components/threads_view.rs` | |
 | Follow / unfollow a thread | supported (`subscriptions.thread.*`, verified 2026-11-24) | `provider/provider.rs` | |
 | Thread unread state | supported: `subscriptions.thread.mark` is assumed, not captured | `web-client/realtime.md` | |
 
@@ -305,5 +305,5 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Back and forward (Cmd+[ and Cmd+]) | supported | `desktop/nav_history.rs` | |
 | Mark conversation read (Esc), mark all read (Shift+Esc) | missing: Esc closes a panel; mark all read is a button | `desktop/root_view.rs` | PAR-075 |
 | All unreads (Cmd+Shift+A), edit last (Up), react (Cmd+Shift+\\) | supported | `site/content/docs` keymap | |
-| Threads view (Cmd+Shift+T) | partial: opens the selected message's thread; the Threads view is off for Slack | | PAR-073 |
+| Threads view (Cmd+Shift+T) | partial: Cmd+Shift+T opens the selected message's thread; the Threads view opens from the sidebar and Activity | | |
 | Search in the conversation (Cmd+F) | missing | | PAR-075 |
