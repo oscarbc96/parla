@@ -111,6 +111,7 @@ pub const VA_LSB_FIRST: u32 = 1;
 pub const VAGenericValueTypeInteger: i32 = 1;
 pub const VAGenericValueTypePointer: i32 = 3;
 pub const VASurfaceAttribPixelFormat: i32 = 1;
+pub const VA_SURFACE_ATTRIB_SETTABLE: u32 = 0x0000_0002;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]

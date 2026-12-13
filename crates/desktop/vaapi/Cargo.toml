@@ -20,4 +20,6 @@ path = "tests/it.rs"
 libloading = "0.8"
 
 [dev-dependencies]
+# Thread CPU time in examples/vaapi_encode.rs.
+libc = "0.2"
 tempfile.workspace = true

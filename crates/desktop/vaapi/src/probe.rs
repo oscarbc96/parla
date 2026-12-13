@@ -35,7 +35,10 @@ pub(crate) fn capabilities(
     (encode, decode)
 }
 
-fn query_attribs(d: &Display<'_>, entrypoint: VAEntrypoint) -> Option<EntrypointAttribs> {
+pub(crate) fn query_attribs(
+    d: &Display<'_>,
+    entrypoint: VAEntrypoint,
+) -> Option<EntrypointAttribs> {
     let mut attrs = [
         VAConfigAttrib {
             type_: VAConfigAttribRTFormat,
@@ -62,7 +65,7 @@ fn query_attribs(d: &Display<'_>, entrypoint: VAEntrypoint) -> Option<Entrypoint
     })
 }
 
-fn entrypoints(d: &Display<'_>) -> Vec<VAEntrypoint> {
+pub(crate) fn entrypoints(d: &Display<'_>) -> Vec<VAEntrypoint> {
     // SAFETY: valid display.
     let max = unsafe { (d.va.vaMaxNumEntrypoints)(d.dpy) };
     if max <= 0 {

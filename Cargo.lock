@@ -12488,6 +12488,7 @@ dependencies = [
 name = "vaapi"
 version = "0.0.9"
 dependencies = [
+ "libc",
  "libloading 0.8.9",
  "tempfile",
 ]

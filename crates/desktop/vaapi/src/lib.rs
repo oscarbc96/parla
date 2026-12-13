@@ -6,7 +6,19 @@
 
 use std::path::PathBuf;
 
+pub mod bits;
+#[doc(hidden)]
+pub mod engine;
+pub mod error;
+pub mod headers;
+pub mod nv12;
 #[cfg(target_os = "linux")]
+mod real;
+
+pub use engine::{Encoded, EncoderConfig};
+pub use error::Error;
+
+/// Plain C types and constants: they compile everywhere so the encoder logic is testable off Linux.
 pub mod ffi;
 #[cfg(target_os = "linux")]
 mod loader;
@@ -43,5 +55,78 @@ pub fn probe() -> Probe {
     #[cfg(not(target_os = "linux"))]
     {
         Probe::default()
+    }
+}
+
+/// An H.264 Constrained Baseline encoder on the GPU. One picture size per encoder: when the size
+/// changes, make a new one.
+pub struct Encoder {
+    #[cfg(target_os = "linux")]
+    core: engine::Core<real::RealVa>,
+    #[cfg(not(target_os = "linux"))]
+    never: std::convert::Infallible,
+}
+
+impl Encoder {
+    /// Open the first render node that can encode and set up the context.
+    pub fn new(config: EncoderConfig) -> Result<Self, Error> {
+        #[cfg(target_os = "linux")]
+        {
+            let (va, setup) = real::RealVa::open(&config)?;
+            Ok(Self {
+                core: engine::Core::new(va, setup, config)?,
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = config;
+            Err(Error::Unavailable("VA-API exists on Linux only".into()))
+        }
+    }
+
+    /// Encode one I420 frame (strides in bytes). `force_keyframe` makes it an IDR; the first
+    /// frame always is. The output is Annex B with SPS and PPS before every IDR.
+    pub fn encode(
+        &mut self,
+        y: &[u8],
+        u: &[u8],
+        v: &[u8],
+        strides: (usize, usize, usize),
+        force_keyframe: bool,
+    ) -> Result<Encoded, Error> {
+        #[cfg(target_os = "linux")]
+        {
+            self.core.encode(y, u, v, strides, force_keyframe)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (y, u, v, strides, force_keyframe);
+            match self.never {}
+        }
+    }
+
+    /// Change the target bitrate; it takes effect with the next frame.
+    pub fn set_bitrate_kbps(&mut self, kbps: u32) -> Result<(), Error> {
+        #[cfg(target_os = "linux")]
+        {
+            self.core.set_bitrate_kbps(kbps)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = kbps;
+            match self.never {}
+        }
+    }
+
+    /// The size of the coded pictures: the configured size with odd values rounded down.
+    pub fn size(&self) -> (u32, u32) {
+        #[cfg(target_os = "linux")]
+        {
+            self.core.size()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            match self.never {}
+        }
     }
 }
