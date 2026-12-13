@@ -29,9 +29,12 @@ Android uses `parla_background` in `values` and `values-night`. The generated
 drift from the source. App builds use the committed files, so the mobile CI
 jobs need no Bun: run `mobile:lottie` after editing the brand animation.
 
-`mobile:tokens` generates `theme/ParlaTokens.kt` (colours per theme, accent
-presets, space, radius and font sizes) from `docs/design/parla.tokens.json`;
-`ParlaTheme.kt` maps it onto Material 3. `test:repo` fails on drift, and the
+`mobile:tokens` generates `theme/ParlaTokens.kt` and the iOS
+`Theme/ParlaTokens.swift` (colours per theme, accent presets, space, radius and
+font sizes, plus the optional `mobile` screen metrics and unitless `opacity`
+groups) from `docs/design/parla.tokens.json`, with the same names on both
+platforms (camelCase token paths: `space6`, `mobileWelcomeTopPadding`,
+`opacityDimmed`); `ParlaTheme.kt` maps it onto Material 3. `test:repo` fails on drift, and the
 `parla_background` resources must equal the light and dark `bg.app` tokens.
 
 ## Layout
