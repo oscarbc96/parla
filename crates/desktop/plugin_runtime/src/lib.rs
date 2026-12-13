@@ -39,6 +39,7 @@ pub mod previews;
 pub mod safe_mode;
 pub mod secrets;
 pub mod ui;
+pub mod web;
 
 pub use client_plugin_host::lifecycle::FailureReason;
 

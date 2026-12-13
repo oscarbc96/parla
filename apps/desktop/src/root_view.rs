@@ -962,6 +962,31 @@ impl RootView {
         }
     }
 
+    /// Tells the plugin web views which panel is docked in the right column
+    /// and whether an overlay (menu, dialog, switcher) covers the window.
+    fn sync_plugin_web(&self, launch_notice: bool, cx: &App) {
+        let Some(handle) = cx.try_global::<crate::plugins::ui::PluginUiHandle>() else {
+            return;
+        };
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        let shown = match &ready.right {
+            Some(RightPanel::Plugin(p)) => Some(p.panel.read(cx).view_id().clone()),
+            _ => None,
+        };
+        let covered = launch_notice
+            || self.switcher.is_some()
+            || self.status.is_some()
+            || self.delete_confirm.is_some()
+            || self.app_confirm.is_some()
+            || self.admin.is_some()
+            || self.menu.is_some()
+            || self.command_palette.is_some()
+            || self.shortcuts_sheet.is_some();
+        handle.0.read(cx).sync_web(shown.as_ref(), covered, cx);
+    }
+
     /// The panel of `view` has its window: the right column lets it go.
     fn finish_pop_out_plugin(&mut self, view: &client_plugin_view::ViewId, cx: &mut Context<Self>) {
         if let Some(ready) = self.ready.as_mut()
@@ -7013,6 +7038,9 @@ impl Render for RootView {
                 cx,
             )
         });
+        // A native web view floats above everything GPUI draws, so it is
+        // hidden while the panel is not the one shown or any overlay is up.
+        self.sync_plugin_web(crash_dialog.is_some() || plugin_off.is_some(), cx);
         let mut banner_el = None;
         let bar = || {
             div()

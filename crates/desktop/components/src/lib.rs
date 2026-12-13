@@ -72,6 +72,7 @@ pub mod plugin_header;
 pub mod plugin_install;
 pub mod plugin_panel;
 pub mod plugin_view;
+pub mod plugin_web;
 pub mod popover;
 pub mod presend;
 pub mod profile_editor;

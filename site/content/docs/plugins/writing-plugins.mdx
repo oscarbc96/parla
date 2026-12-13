@@ -157,6 +157,12 @@ interfaces.
   return `unsupported` on it, and header clicks and the page closing arrive
   through `view-event`. The Rust SDK has `web::available`, `open_panel`,
   `open_window` and `navigate`, with a fake in `FakeHost`.
+  The embedded web view exists on macOS only for now. A page may only go to the
+  listed hosts over `https`: any other link, or a new window the page asks for,
+  is not opened in the page, and goes to your browser when `ui.open-url` would
+  allow it. Downloads, camera and microphone are denied. Each plugin keeps its
+  own cookies and storage (on macOS 14 or later; older versions keep nothing
+  between runs), and Parla deletes them when you uninstall the plugin.
 
 ## Build and test
 

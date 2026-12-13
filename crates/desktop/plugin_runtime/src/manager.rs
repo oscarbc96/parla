@@ -1899,6 +1899,8 @@ impl PluginManager {
         self.drop_slot(id);
         // Its open panels and pending write prompts go with it.
         self.stop(id);
+        // The web data it kept goes too, once its views are closed.
+        self.state.config.ui.uninstalled(id);
         self.state
             .keys
             .lock()

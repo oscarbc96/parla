@@ -167,6 +167,13 @@ interfaces WASI permitidas.
   cabecera y el cierre de la página llegan por `view-event`. El SDK de Rust tiene
   `web::available`, `open_panel`, `open_window` y `navigate`, con un simulado en
   `FakeHost`.
+  La vista web integrada existe solo en macOS por ahora. Una página solo puede ir
+  a los servidores de la lista por `https`: cualquier otro enlace, o una ventana
+  nueva que pida la página, no se abre en ella y va a tu navegador cuando
+  `ui.open-url` lo permitiría. Las descargas, la cámara y el micrófono se
+  deniegan. Cada complemento guarda sus propias cookies y almacenamiento (en
+  macOS 14 o posterior; las versiones anteriores no guardan nada entre
+  ejecuciones), y Parla los borra al desinstalar el complemento.
 
 ## Compilar y probar
 

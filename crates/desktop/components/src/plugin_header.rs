@@ -262,6 +262,10 @@ fn menu_item(
         .into_any_element()
 }
 
+/// Told when the More menu opens or closes (a web page behind it hides while
+/// it is open).
+pub type OnMenuOpen = Rc<dyn Fn(bool)>;
+
 /// The More button and its menu.
 fn more(
     tree: &Arc<ViewTree>,
@@ -270,13 +274,18 @@ fn more(
     on_event: &OnViewEvent,
     label: SharedString,
     open: bool,
+    on_open: Option<OnMenuOpen>,
 ) -> Popover {
     let l = l.clone();
     let colors = *theme.colors();
     let tree = tree.clone();
     let theme = theme.clone();
     let on_event = on_event.clone();
-    Popover::new("ph-more-popover")
+    let mut popover = Popover::new("ph-more-popover");
+    if let Some(on_open) = on_open {
+        popover = popover.on_open_change(move |open, _, _| on_open(*open));
+    }
+    popover
         .default_open(open)
         .placement(Placement::Bottom)
         .align(gpui_base::Align::End)
@@ -318,6 +327,7 @@ pub fn actions(
     more_label: SharedString,
     on_event: &OnViewEvent,
     menu_open: bool,
+    on_menu_open: Option<OnMenuOpen>,
 ) -> Vec<AnyElement> {
     let Some(spec) = tree.header.as_ref() else {
         return Vec::new();
@@ -328,7 +338,18 @@ pub fn actions(
         .map(|a| action(a, theme, l, on_event).into_any_element())
         .collect();
     if !spec.menu.is_empty() {
-        out.push(more(tree, theme, l, on_event, more_label, menu_open).into_any_element());
+        out.push(
+            more(
+                tree,
+                theme,
+                l,
+                on_event,
+                more_label,
+                menu_open,
+                on_menu_open,
+            )
+            .into_any_element(),
+        );
     }
     out
 }

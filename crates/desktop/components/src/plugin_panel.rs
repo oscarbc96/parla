@@ -20,6 +20,7 @@ use crate::controls::{self, ButtonKind};
 use crate::icon::{Icon, IconName};
 use crate::plugin_header;
 use crate::plugin_view::{OnViewEvent, ViewUi, plugin_tag, render_tree, skeleton};
+use crate::plugin_web::WebBody;
 use crate::rich_text::OpenUrl;
 use crate::spinner::Spinner;
 use crate::thread_panel::{ClosePanel, KEY_CONTEXT};
@@ -81,6 +82,8 @@ pub struct PluginPanel {
     slow_text: Option<SharedString>,
     /// The error line, built when the call fails.
     failed_text: Option<SharedString>,
+    /// Set when the body is a web page instead of the plugin's view tree.
+    web: Option<WebBody>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -135,6 +138,7 @@ impl PluginPanel {
             failed_error: String::new(),
             slow_text: None,
             failed_text: None,
+            web: None,
             focus: cx.focus_handle(),
             _subs: subs,
         }
@@ -383,6 +387,12 @@ impl PluginPanel {
     /// the right-hand panel again (`None`).
     pub fn set_window_chrome(&mut self, chrome: Option<WindowChrome>, cx: &mut Context<Self>) {
         if self.window != chrome {
+            // A page belongs to the window it was made in: the next window
+            // that draws the body makes its own.
+            if let Some(web) = &self.web {
+                web.release();
+                web.set_shown(true);
+            }
             self.window = chrome;
             cx.notify();
         }
@@ -408,6 +418,17 @@ impl PluginPanel {
     /// The plugin's display name.
     pub fn plugin(&self) -> &SharedString {
         &self.plugin
+    }
+
+    /// Makes the body a web page (the header still comes from the tree).
+    pub fn set_web(&mut self, web: Option<WebBody>, cx: &mut Context<Self>) {
+        self.web = web;
+        cx.notify();
+    }
+
+    /// The web page the body shows, if any.
+    pub fn web(&self) -> Option<&WebBody> {
+        self.web.as_ref()
     }
 
     /// Where a link clicked in the view goes; the system browser when unset.
@@ -454,6 +475,7 @@ impl Render for PluginPanel {
             .as_ref()
             .map(|w| w.workspace.clone())
             .filter(|name| !name.is_empty());
+        let web = self.web.clone();
         let on_event: OnViewEvent = {
             let this = this.downgrade();
             Rc::new(move |event, _, cx| {
@@ -475,6 +497,9 @@ impl Render for PluginPanel {
                     t!(l, "plugin-header-more").into_owned().into(),
                     &on_event,
                     self.menu_open,
+                    web.clone().map(|web| {
+                        Rc::new(move |open| web.set_menu_open(open)) as plugin_header::OnMenuOpen
+                    }),
                 )
             })
             .unwrap_or_default();
@@ -642,6 +667,7 @@ impl Render for PluginPanel {
                 )
             });
         let content = match &self.tree {
+            _ if self.web.is_some() => div().into_any_element(),
             Some(tree) => render_tree(tree, &self.ui, on_event, window, cx),
             // The plugin failed before it drew anything: say so, with Retry,
             // instead of a skeleton that never fills.
@@ -747,6 +773,32 @@ impl Render for PluginPanel {
                         },
                     ))
             });
+        let body = match web {
+            // The page is a native surface that follows this region.
+            Some(web) => div()
+                .id("plugin-panel-web")
+                .debug_selector(|| "plugin-panel-web".into())
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, cx| web.paint(bounds, window, cx),
+                    )
+                    .absolute()
+                    .size_full(),
+                ),
+            None => div()
+                .id("plugin-panel-body")
+                .debug_selector(|| "plugin-panel-body".into())
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_5)
+                .child(content),
+        };
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -759,17 +811,7 @@ impl Render for PluginPanel {
             .child(header)
             .when_some(progress_row, |d, row| d.child(row))
             .children(error)
-            .child(
-                div()
-                    .id("plugin-panel-body")
-                    .debug_selector(|| "plugin-panel-body".into())
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(metrics::SPACE_5)
-                    .py(metrics::SPACE_5)
-                    .child(content),
-            )
+            .child(body)
             .child(
                 div()
                     .debug_selector(|| "plugin-panel-footer".into())

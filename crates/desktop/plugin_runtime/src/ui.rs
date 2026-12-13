@@ -5,11 +5,14 @@
 //! [`PluginUi`] entity owns the panels and the refresh timers; the root view
 //! shows the open panel in its right column.
 
-use client_plugin_host::backend::{ApiError, ToastKind as PluginToastKind, UiReply, UiRequest};
+use client_plugin_host::backend::{
+    ApiError, ToastKind as PluginToastKind, UiReply, UiRequest, WebPage, WebRequest, WebWindow,
+};
 use client_plugin_host::caps::UrlPattern;
 use client_plugin_host::manifest::Manifest;
 use client_plugin_view::{NodeKind, ViewId, ViewTree};
 use components::plugin_panel::{PluginPanel, PluginPanelEvent};
+use components::plugin_web::WebBody;
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -112,6 +115,21 @@ pub trait UiSink: Send + Sync {
     /// its panels (the new instance does not know them) and declines the
     /// write prompts of the old instance. The default does nothing.
     fn reloaded(&self, _plugin: &str) {}
+
+    /// Carries out one checked `web` call (see [`WebRequest`]). The default
+    /// refuses: there is no web view.
+    fn web(
+        &self,
+        _plugin: &str,
+        _request: WebRequest,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
+
+    /// `plugin` was uninstalled (after [`Self::stopped`]): the app removes
+    /// the web data it kept for it. The default does nothing.
+    fn uninstalled(&self, _plugin: &str) {}
 
     /// The manager queued a pin notice (an automatic install could not keep
     /// a plugin's pin): the app shows the pending ones as toasts, whichever
@@ -237,6 +255,24 @@ impl UiSink for ScopedUi {
         self.inner.reloaded(plugin);
     }
 
+    fn web(
+        &self,
+        plugin: &str,
+        request: WebRequest,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        // The instance's own guard wins over the one the caller holds.
+        let own = self.guard.clone();
+        if let Err(e) = own.check() {
+            return Box::pin(async { Err(e) });
+        }
+        self.inner.web(plugin, request, own)
+    }
+
+    fn uninstalled(&self, plugin: &str) {
+        self.inner.uninstalled(plugin);
+    }
+
     fn pin_notices(&self) {
         self.inner.pin_notices();
     }
@@ -301,7 +337,37 @@ impl PluginUi {
     }
 
     fn open(&mut self, plugin: &str, tree: ViewTree, cx: &mut Context<Self>) -> ViewId {
-        self.open_as(plugin, tree, None, None, cx)
+        self.open_as(plugin, tree, None, None, None, cx)
+    }
+
+    /// A panel whose body is the web page `page` (`window` is set when the
+    /// page is for a window of its own).
+    fn open_web(
+        &mut self,
+        plugin: &str,
+        page: WebPage,
+        window: Option<WebWindow>,
+        cx: &mut Context<Self>,
+    ) -> ViewId {
+        let policy = super::web::NavPolicy::of_plugin(plugin, cx);
+        let body = WebBody::new(page.url, super::web::factory(plugin, policy));
+        // The header comes from the page's spec; there is no view tree.
+        let tree = ViewTree {
+            nodes: Vec::new(),
+            header: page.header,
+        };
+        let (title, size) = match window {
+            Some(w) => {
+                let title = if page.title.is_empty() {
+                    w.title
+                } else {
+                    page.title
+                };
+                (title, Some((w.width, w.height)))
+            }
+            None => (page.title, None),
+        };
+        self.open_as(plugin, tree, Some(title), size, Some(body), cx)
     }
 
     /// A panel for a window of the plugin's: `title` is its title until the
@@ -314,7 +380,7 @@ impl PluginUi {
         tree: ViewTree,
         cx: &mut Context<Self>,
     ) -> ViewId {
-        self.open_as(plugin, tree, Some(title), Some(size), cx)
+        self.open_as(plugin, tree, Some(title), Some(size), None, cx)
     }
 
     fn open_as(
@@ -323,6 +389,7 @@ impl PluginUi {
         tree: ViewTree,
         window_title: Option<String>,
         window: Option<(Option<u32>, Option<u32>)>,
+        web: Option<WebBody>,
         cx: &mut Context<Self>,
     ) -> ViewId {
         let view = self.view_id(plugin);
@@ -341,6 +408,7 @@ impl PluginUi {
             p.set_tree(Arc::new(tree), cx);
             // Link spans open under the rule of the plugin's `ui.open-url`.
             p.set_link_gate(OpenUrlHosts::of_plugin(plugin, cx).gate());
+            p.set_web(web, cx);
             p
         });
         let id = view.clone();
@@ -414,8 +482,57 @@ impl PluginUi {
 
     /// The plugin closed its view (or the root view did).
     pub fn close(&mut self, view: &ViewId, cx: &mut Context<Self>) {
-        if self.panels.remove(view).is_some() {
+        if let Some(panel) = self.panels.remove(view) {
+            // The page's native view goes with the panel: its memory comes
+            // back now, not when the last reference to the panel drops.
+            if let Some(web) = panel.read(cx).web() {
+                web.release();
+            }
             cx.emit(PluginUiEvent::Closed(view.clone()));
+        }
+    }
+
+    /// Loads `url` in the page of `view`, which must be a web page of
+    /// `plugin`.
+    fn web_navigate(
+        &self,
+        plugin: &str,
+        view: &ViewId,
+        url: &str,
+        cx: &App,
+    ) -> Result<(), ApiError> {
+        let ours = view.split_once(':').is_some_and(|(id, _)| id == plugin);
+        let web = self
+            .panels
+            .get(view)
+            .filter(|_| ours)
+            .and_then(|panel| panel.read(cx).web().cloned());
+        match web {
+            Some(web) => {
+                web.navigate(url);
+                Ok(())
+            }
+            None => Err(ApiError::Invalid(
+                "the view is not an open web page".to_owned(),
+            )),
+        }
+    }
+
+    /// Tells the web pages which panel is on show and whether a host overlay
+    /// covers it: a native web view sits above everything GPUI draws, so the
+    /// others and a covered one are hidden. Pages in windows of their own are
+    /// not affected (they have no right column to lose).
+    pub fn sync_web(&self, shown: Option<&ViewId>, covered: bool, cx: &App) {
+        for (view, panel) in &self.panels {
+            let panel = panel.read(cx);
+            if panel.is_windowed() {
+                continue;
+            }
+            if let Some(web) = panel.web() {
+                let on_show = shown == Some(view);
+                web.set_shown(on_show);
+                web.set_covered(covered);
+            }
         }
     }
 
@@ -494,6 +611,15 @@ enum UiJob {
         Option<StopGuard>,
         oneshot::Sender<Result<UiReply, ApiError>>,
     ),
+    /// A `web` call, answered like [`UiJob::Call`].
+    Web(
+        String,
+        WebRequest,
+        Option<StopGuard>,
+        oneshot::Sender<Result<UiReply, ApiError>>,
+    ),
+    /// [`UiSink::uninstalled`].
+    Uninstalled(String),
     /// [`UiSink::wrote`].
     Wrote(String),
     /// [`UiSink::denied`]: the plugin and the denial text.
@@ -524,6 +650,31 @@ impl UiSink for UiBridge {
         guard: StopGuard,
     ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
         self.send(plugin, request, Some(guard))
+    }
+
+    fn web(
+        &self,
+        plugin: &str,
+        request: WebRequest,
+        guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        let sent = self
+            .tx
+            .unbounded_send(UiJob::Web(plugin.to_owned(), request, Some(guard), tx))
+            .is_ok();
+        Box::pin(async move {
+            if !sent {
+                return Err(ApiError::Unsupported);
+            }
+            rx.await.unwrap_or(Err(ApiError::Unsupported))
+        })
+    }
+
+    fn uninstalled(&self, plugin: &str) {
+        let _ = self
+            .tx
+            .unbounded_send(UiJob::Uninstalled(plugin.to_owned()));
     }
 
     fn wrote(&self, plugin: &str) {
@@ -593,6 +744,16 @@ pub fn install(cx: &mut App) {
                     };
                     let _ = reply.send(answer);
                 }
+                UiJob::Web(plugin, request, guard, reply) => {
+                    let answer = match guard.as_ref().map(StopGuard::check) {
+                        Some(Err(e)) => Err(e),
+                        _ => cx.update(|cx| apply_web(&plugin, request, cx)),
+                    };
+                    let _ = reply.send(answer);
+                }
+                // After the `Stopped` job before it: no view of the plugin
+                // holds its web data store any more.
+                UiJob::Uninstalled(plugin) => cx.update(|_| super::web::remove_data_store(&plugin)),
                 // The cards under the messages are fetched again the next
                 // time they are drawn.
                 UiJob::Wrote(plugin) => cx.update(|cx| {
@@ -646,6 +807,34 @@ fn watch_enabled(cx: &mut App) {
         was = now;
     })
     .detach();
+}
+
+/// A checked `web` call on the UI thread.
+fn apply_web(plugin: &str, request: WebRequest, cx: &mut App) -> Result<UiReply, ApiError> {
+    if !super::web::web_available() {
+        return Err(ApiError::Unsupported);
+    }
+    let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() else {
+        return Err(ApiError::Unsupported);
+    };
+    match request {
+        WebRequest::OpenPanel { page, .. } => {
+            let view = handle
+                .0
+                .update(cx, |ui, cx| ui.open_web(plugin, page, None, cx));
+            Ok(UiReply::View(view))
+        }
+        WebRequest::OpenWindow { window, page } => {
+            let view = handle
+                .0
+                .update(cx, |ui, cx| ui.open_web(plugin, page, Some(window), cx));
+            Ok(UiReply::View(view))
+        }
+        WebRequest::Navigate { view, url } => {
+            handle.0.read(cx).web_navigate(plugin, &view, &url, cx)?;
+            Ok(UiReply::Done)
+        }
+    }
 }
 
 fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiError> {
