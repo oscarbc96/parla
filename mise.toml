@@ -384,6 +384,18 @@ run = "target/release/Parla.app/Contents/MacOS/parla"
 description = "Add a released plugin to the signed client plugin index and reconcile missed releases: release:client-plugin-index -- client-plugin-<id>-vX.Y.Z"
 run = "bun scripts/client-plugin-index.ts"
 
+[tasks."release:client-plugin-index-resign"]
+description = "Re-sign the client plugin index unchanged with a new sequence and expiry"
+run = "bun scripts/client-plugin-index.ts resign"
+
+[tasks."release:client-plugin-index-block"]
+description = "Block a plugin or version in the signed index: release:client-plugin-index-block -- <id> [--version V] --reason R [--advisory URL] [--malicious]"
+run = "bun scripts/client-plugin-index.ts block"
+
+[tasks."release:client-plugin-index-unblock"]
+description = "Remove a block from the signed index: release:client-plugin-index-unblock -- <id> [--version V]"
+run = "bun scripts/client-plugin-index.ts unblock"
+
 # The Parla server is its own cargo workspace (apps/server: own licence, own lockfile, own release);
 # its libraries live in crates/server; the guest join page is the browser app's call module (apps/web/call).
 [tasks."server:build"]

@@ -11,15 +11,22 @@ import {
   type Index,
   type IndexIo,
   type Package,
+  EXPIRES_DAYS,
+  blockEntry,
+  blockInIndex,
   emptyIndex,
   hasEntry,
   isPrerelease,
   mergePackage,
   trim,
   parseIndex,
+  parseCommand,
   parseTag,
   reconcileTags,
+  resignIndex,
   trustedComment,
+  unblockEntry,
+  unblockInIndex,
   updateIndex,
 } from "./client-plugin-index";
 
@@ -492,8 +499,8 @@ describe("release:client-plugin-index CLI", () => {
     return tag;
   }
 
-  function cli(store: string, tag: string, env: Record<string, string> = {}) {
-    const p = Bun.spawnSync(["bun", join(root, "scripts/client-plugin-index.ts"), "--", tag], {
+  function cli(store: string, tag: string | string[], env: Record<string, string> = {}) {
+    const p = Bun.spawnSync(["bun", join(root, "scripts/client-plugin-index.ts"), "--", ...(Array.isArray(tag) ? tag : [tag])], {
       cwd: root,
       env: {
         PATH: `${bin}:${process.env.PATH}`,
@@ -589,5 +596,142 @@ describe("release:client-plugin-index CLI", () => {
     expect(r.code, r.stderr).toBe(0);
     expect(verify(store).exitCode).toBe(0);
     expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  test("resign, block and unblock re-sign the index through the CLI", () => {
+    const store = newStore();
+    expect(cli(store, publish(store, "giphy", "0.2.0")).code).toBe(0);
+    const read = () => JSON.parse(readFileSync(join(indexDir(store), "index.json"), "utf8"));
+    expect(cli(store, ["resign"]).code).toBe(0);
+    expect(read().sequence).toBe(2);
+    expect(Date.parse(read().expires) - Date.parse(read().generated_at)).toBe(EXPIRES_DAYS * 86_400_000);
+    expect(verify(store).stdout.toString()).toContain("Trusted comment: parla-client-plugin-index 2");
+    const b = cli(store, ["block", "giphy", "--version", "0.2.0", "--reason", "bad", "--advisory", "https://example.com/a", "--malicious"]);
+    expect(b.code, b.stderr).toBe(0);
+    expect(read().blocked).toEqual([{ id: "giphy", version: "0.2.0", reason: "bad", advisory: "https://example.com/a", malicious: true }]);
+    expect(read().sequence).toBe(3);
+    expect(cli(store, ["unblock", "giphy", "--version", "0.2.0"]).code).toBe(0);
+    expect(read().blocked).toEqual([]);
+    expect(read().sequence).toBe(4);
+    expect(verify(store).exitCode).toBe(0);
+  });
+
+  test("a bad block never reaches the network or the key", () => {
+    const store = newStore();
+    const r = cli(store, ["block", "giphy", "--reason", ""], { PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: "" });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("reason");
+  });
+
+  test("resign refuses when there is no index", () => {
+    const store = newStore();
+    const r = cli(store, ["resign"]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("no client-plugins-index index");
+  });
+});
+
+const DAY = 86_400_000;
+const T0 = "2026-12-04T00:00:00.000Z";
+const T1 = "2026-12-11T00:00:00.000Z";
+
+describe("expiry, re-sign and block list", () => {
+  test("every update sets generated_at and expires 30 days later", async () => {
+    const m = memoryIo({ packages: [pkg("giphy", "0.2.0")] });
+    const out = await updateIndex(m.io, "client-plugin-giphy-v0.2.0", { now: NOW });
+    expect(EXPIRES_DAYS).toBe(30);
+    expect(out.generated_at).toBe(T0);
+    expect(Date.parse(out.expires) - Date.parse(T0)).toBe(30 * DAY);
+  });
+
+  test("an old index without expires parses and gets one on the next write", async () => {
+    const old = JSON.stringify({ schema: 1, sequence: 3, generated_at: T0, plugins: {}, blocked: [] });
+    const parsed = parseIndex(old);
+    expect(parsed.expires).toBe("");
+    const m = memoryIo({ index: parsed });
+    const out = await resignIndex(m.io, { now: () => T1 });
+    expect(out.expires).not.toBe("");
+  });
+
+  test("resign changes only sequence, generated_at and expires", async () => {
+    const start = { ...indexWith(7, pkg("giphy", "0.2.0")), generated_at: T0, expires: "2027-01-03T00:00:00.000Z" };
+    const m = memoryIo({ index: start });
+    const out = await resignIndex(m.io, { now: () => T1 });
+    expect(out.sequence).toBe(8);
+    expect(out.generated_at).toBe(T1);
+    expect(Date.parse(out.expires) - Date.parse(T1)).toBe(30 * DAY);
+    expect({ ...out, sequence: 0, generated_at: "", expires: "" }).toEqual({ ...start, sequence: 0, generated_at: "", expires: "" });
+    expect(m.uploads).toHaveLength(1);
+  });
+
+  test("resign needs an existing index", async () => {
+    await expect(resignIndex(memoryIo({}).io)).rejects.toThrow(/no client-plugins-index index/);
+  });
+
+  test("block adds, replaces the same id and version, and keeps others", () => {
+    let i = blockEntry(emptyIndex(), { id: "giphy", version: "0.2.0", reason: "one" });
+    i = blockEntry(i, { id: "giphy", reason: "all" });
+    i = blockEntry(i, { id: "giphy", version: "0.2.0", reason: "two", advisory: "https://example.com/x", malicious: true });
+    expect(i.blocked).toEqual([
+      { id: "giphy", reason: "all" },
+      { id: "giphy", version: "0.2.0", reason: "two", advisory: "https://example.com/x", malicious: true },
+    ]);
+  });
+
+  test("unblock removes the matching entry only", () => {
+    let i = blockEntry(emptyIndex(), { id: "giphy", version: "0.2.0", reason: "a" });
+    i = blockEntry(i, { id: "giphy", reason: "b" });
+    expect(unblockEntry(i, "giphy", "0.2.0").blocked).toEqual([{ id: "giphy", reason: "b" }]);
+    expect(unblockEntry(i, "giphy").blocked).toEqual([{ id: "giphy", version: "0.2.0", reason: "a" }]);
+    expect(() => unblockEntry(i, "klipy")).toThrow(/no block/);
+  });
+
+  test("validation errors", () => {
+    const b = (x: object) => () => blockEntry(emptyIndex(), { id: "giphy", reason: "r", ...x });
+    expect(b({ reason: "" })).toThrow(/reason/);
+    expect(b({ reason: "  " })).toThrow(/reason/);
+    expect(b({ id: "Bad Id" })).toThrow(/plugin id/);
+    expect(b({ version: "1.x" })).toThrow(/version/);
+    expect(b({ advisory: "http://example.com/a" })).toThrow(/https/);
+    expect(b({ advisory: "not a url" })).toThrow(/URL/);
+    expect(() => unblockEntry(emptyIndex(), "x y")).toThrow(/plugin id/);
+  });
+
+  test("block and unblock write through the store with a new sequence", async () => {
+    const m = memoryIo({ index: indexWith(2, pkg("giphy", "0.2.0")) });
+    const a = await blockInIndex(m.io, { id: "giphy", version: "0.2.0", reason: "bad" }, { now: () => T1 });
+    expect(a.sequence).toBe(3);
+    expect(a.blocked).toHaveLength(1);
+    const b = await unblockInIndex(m.io, "giphy", "0.2.0", { now: () => T1 });
+    expect(b.sequence).toBe(4);
+    expect(b.blocked).toEqual([]);
+  });
+
+  test("a racing writer makes the block retry from the fetch", async () => {
+    let raced = false;
+    const m = memoryIo({
+      index: indexWith(2, pkg("giphy", "0.2.0")),
+      onUpload: (written, store) => {
+        if (raced) return;
+        raced = true;
+        store.index = { ...written, sequence: written.sequence + 1, blocked: [] };
+      },
+    });
+    const out = await blockInIndex(m.io, { id: "giphy", reason: "bad" }, { now: () => T1, attempts: 3 });
+    expect(out.sequence).toBe(5);
+    expect(out.blocked).toHaveLength(1);
+  });
+
+  test("parses the command line", () => {
+    expect(parseCommand(["--", "resign"])).toEqual({ kind: "resign" });
+    expect(parseCommand(["client-plugin-giphy-v0.2.0"])).toEqual({ kind: "update", tag: "client-plugin-giphy-v0.2.0" });
+    expect(parseCommand(["block", "giphy", "--version", "0.2.0", "--reason", "r", "--malicious"])).toEqual({
+      kind: "block",
+      input: { id: "giphy", version: "0.2.0", reason: "r", advisory: undefined, malicious: true },
+    });
+    expect(parseCommand(["unblock", "giphy"])).toEqual({ kind: "unblock", id: "giphy", version: undefined });
+    expect(() => parseCommand(["block"])).toThrow();
+    expect(() => parseCommand(["block", "a", "--nope"])).toThrow(/unknown option/);
+    expect(() => parseCommand(["unblock", "a", "--reason", "x"])).toThrow();
   });
 });

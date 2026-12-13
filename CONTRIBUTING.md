@@ -446,6 +446,35 @@ than what the index holds: a cancelled or failed update heals on the next
 plugin release. The app installs official plugins only from this index, so
 publish a plugin release before a desktop app release that offers it ships.
 
+Every upload sets `generated_at` to now and `expires` to 30 days later
+(`EXPIRES_DAYS` in `scripts/client-plugin-index.ts`); an index written before
+`expires` existed still parses, and gets one on its next write. The workflow
+`client-plugin-index.yml` keeps it fresh and edits the block list. It runs only
+on `main`, in the GitHub environment `client-plugins-index` (create it with a
+`main`-only branch rule and the secret `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY`;
+the repository variable `PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY` is shared), and
+in the same concurrency group `client-plugins-index` as the update job, so two
+writers never race:
+
+- **Re-sign**: every Monday 05:17 UTC (or dispatch `resign`;
+  `mise run release:client-plugin-index-resign`) it signs the current index
+  unchanged, with `sequence` + 1 and a new `generated_at` and `expires`.
+- **Block**: dispatch `block` with the plugin `id`, an optional `version`
+  (empty: every version), a `reason`, an optional `advisory` (https URL) and
+  `malicious` (`mise run release:client-plugin-index-block -- <id> [--version V]
+  --reason R [--advisory URL] [--malicious]`). Each `blocked` entry is
+  `{ id, version?, reason, advisory?, malicious? }`; a block for the same id and
+  version replaces the old one. An empty reason or a non-https advisory is
+  refused.
+- **Unblock**: dispatch `unblock` with `id` and the same `version` the block
+  had (`mise run release:client-plugin-index-unblock -- <id> [--version V]`);
+  an id and version with no block is an error.
+
+Each action verifies the current index's signature before it writes, raises
+`sequence` by one, signs, uploads and reads it back, retrying like the update.
+Run locally, the tasks need `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY_FILE` and
+`PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY` (and `gh`, minisign).
+
 ### Beta channel
 
 Every merge to `main` that can change an app cuts a beta of it
