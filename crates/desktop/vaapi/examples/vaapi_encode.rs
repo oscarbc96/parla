@@ -11,6 +11,7 @@ use std::time::Instant;
 use vaapi::{Encoder, EncoderConfig};
 
 /// CPU time this thread has used, in seconds.
+#[cfg(unix)]
 fn thread_cpu_seconds() -> f64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -19,6 +20,12 @@ fn thread_cpu_seconds() -> f64 {
     // SAFETY: `ts` is a valid out pointer; the clock id is a constant of libc.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
     ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9
+}
+
+/// No per-thread CPU clock here; the example only runs on Linux anyway.
+#[cfg(not(unix))]
+fn thread_cpu_seconds() -> f64 {
+    0.0
 }
 
 /// A moving gradient with a bouncing square, so the encoder has motion to find.

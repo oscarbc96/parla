@@ -11,6 +11,7 @@ use std::time::Instant;
 use vaapi::{DecodedI420, Decoder};
 
 /// CPU time this thread has used, in seconds.
+#[cfg(unix)]
 fn thread_cpu_seconds() -> f64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -19,6 +20,12 @@ fn thread_cpu_seconds() -> f64 {
     // SAFETY: `ts` is a valid out pointer; the clock id is a constant of libc.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
     ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9
+}
+
+/// No per-thread CPU clock here; the example only runs on Linux anyway.
+#[cfg(not(unix))]
+fn thread_cpu_seconds() -> f64 {
+    0.0
 }
 
 /// Byte offsets of every `00 00 01` start code (the first byte of the 3-byte code).
