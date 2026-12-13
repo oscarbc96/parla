@@ -1,0 +1,73 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { inRepo } from "./lib";
+import { OUTPUT, SWIFT_OUTPUT, argb, expectedFiles, resolveAlias, sizes, type Tokens } from "./mobile-tokens";
+
+const tokens = JSON.parse(readFileSync(inRepo("docs/design/parla.tokens.json"), "utf8")) as Tokens;
+
+describe("mobile tokens", () => {
+  test("the committed Kotlin and Swift files match the generator", () => {
+    for (const path of [OUTPUT, SWIFT_OUTPUT]) {
+      expect(readFileSync(inRepo(path), "utf8")).toBe(expectedFiles(tokens).get(path)!);
+    }
+  });
+
+  test("Swift and Kotlin share names", () => {
+    const swift = expectedFiles(tokens).get(SWIFT_OUTPUT)!;
+    const kt = expectedFiles(tokens).get(OUTPUT)!;
+    for (const name of ["bgSurface", "textMuted", "signalSoft", "statusSuccessSoft"]) {
+      expect(swift).toContain(`static let ${name} = dynamic(`);
+      expect(kt).toContain(`val ${name}: Color`);
+    }
+    for (const name of ["space6", "radiusLg", "radiusAvatar", "fontSizeMd"]) {
+      expect(swift).toContain(`static let ${name}: CGFloat`);
+      expect(kt).toContain(`val ${name} = `);
+    }
+    expect(swift).toContain("static let space6: CGFloat = 16");
+    expect(swift).toContain("accessibilityContrast");
+  });
+
+  test("an optional mobile group emits screen metrics, aliases resolved", () => {
+    const withMobile = {
+      ...tokens,
+      mobile: {
+        $type: "dimension",
+        welcome: { "top-padding": { $value: "88px" }, gap: { $value: "{space.6}" } },
+        card: { radius: { $value: "{radius.lg}" } },
+      },
+    } as Tokens;
+    const named = new Map(sizes(withMobile));
+    expect(named.get("mobileWelcomeTopPadding")).toBe(88);
+    expect(named.get("mobileWelcomeGap")).toBe(16);
+    expect(named.get("mobileCardRadius")).toBe(new Map(sizes(tokens)).get("radiusLg")!);
+    expect(new Map(sizes(tokens)).has("mobileWelcomeGap")).toBe(Boolean(tokens.mobile));
+  });
+
+  test("aliases resolve through the colour primitives", () => {
+    expect(resolveAlias(tokens, "{color.sand.50}")).toBe("#F8F7F5");
+    expect(resolveAlias(tokens, "#1210276B")).toBe("#1210276B");
+  });
+
+  test("hex converts to ARGB", () => {
+    expect(argb("#F8F7F5")).toBe("0xFFF8F7F5");
+    expect(argb("#1210276B")).toBe("0x6B121027");
+  });
+
+  test("known values", () => {
+    const kt = expectedFiles(tokens).get(OUTPUT)!;
+    expect(kt).toContain("Run `mise run mobile:tokens`");
+    expect(kt).toMatch(/val ParlaLight = ParlaColors\([\s\S]*?bgApp = Color\(0xFFF8F7F5\)/);
+    expect(kt).toMatch(/val ParlaLight = ParlaColors\([\s\S]*?accentDefault = Color\(0xFF211E4C\)/);
+    expect(kt).toContain("val ParlaHighContrastDark");
+    expect(kt).toContain("statusSuccessSoft");
+    expect(kt).toContain("val space6 = 16.dp");
+    expect(kt).toContain("enum class ParlaAccent");
+  });
+
+  test("the Android resource backgrounds follow the tokens", () => {
+    const light = readFileSync(inRepo("apps/android/app/src/main/res/values/colors.xml"), "utf8");
+    const dark = readFileSync(inRepo("apps/android/app/src/main/res/values-night/colors.xml"), "utf8");
+    expect(light).toContain(`>${resolveAlias(tokens, tokens.theme.light.bg.app.$value)}<`);
+    expect(dark).toContain(`>${resolveAlias(tokens, tokens.theme.dark.bg.app.$value)}<`);
+  });
+});

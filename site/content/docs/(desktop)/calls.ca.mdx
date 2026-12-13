@@ -35,7 +35,7 @@ trucada des de qualsevol espai.
 
 ## Vídeo
 
-La càmera s'envia des de macOS i Linux. La pantalla es comparteix des de macOS,
+La càmera s'envia només des de macOS. La pantalla es comparteix des de macOS,
 Windows i Linux, i tots reben vídeo; a Linux ambdós necessiten l'OpenH264 de
 Cisco (vegeu Vídeo a Linux). Allò que una plataforma no pot enviar, no s'envia:
 Parla s'uneix igualment a la trucada.
@@ -80,8 +80,9 @@ dos tenen accions que pots assignar: `call::ToggleKeepOnTop` i
 
 ### Compartir la pantalla
 
-**Comparteix la pantalla** obre la finestra de la trucada amb el selector per
-compartir a sobre. La pestanya **Pantalla sencera** mostra les teves pantalles
+A macOS i Windows, **Comparteix la pantalla** obre la finestra de la trucada amb
+el selector per compartir a sobre (a Linux obre el diàleg de compartir del
+sistema; vegeu Vídeo a Linux). La pestanya **Pantalla sencera** mostra les teves pantalles
 (la principal primer, amb la seva mida), la pestanya **Finestra** mostra les
 finestres obertes d'altres apps per app i títol, i la pestanya **Regió**
 comparteix una part d'una pantalla. Tria'n una i prem
@@ -155,10 +156,10 @@ només amb escolta, i mostra un avís; permet-lo a Micròfon i torna a unir-te.
 A Linux, el vídeo fa servir OpenH264 de Cisco. Parla no l'inclou: la primera vegada que
 arrenca (i cada cop que tornes a activar l'ajust) descarrega la biblioteca
 (uns 0,6 MB) de Cisco i la desa a la seva carpeta de dades. A Linux pots rebre
-vídeo i compartir la pantalla, una finestra o una regió (el diàleg de compartir
-del sistema tria la pantalla o la finestra). Pots enviar la teva càmera: passa
-pel portal de càmera del sistema i PipeWire, i una instal·lació aïllada, com
-Flatpak, et demana permís una vegada abans d'obrir-la. Mentre la
+vídeo i compartir la pantalla. **Comparteix la pantalla** obre el diàleg de
+compartir del propi sistema, on tries una pantalla o una finestra; Parla no hi té
+cap selector propi, i compartir una regió només està disponible a macOS i
+Windows. Enviar la teva càmera encara no està disponible a Linux. Mentre la
 biblioteca no arriba, i si desactives **Fer servir OpenH264 per al vídeo** a
 Ajustos > Trucades, les trucades són només d'àudio en aquest equip. Desactivar-lo
 val per a la propera trucada a la qual t'uneixis, així que una trucada en curs no
@@ -166,10 +167,30 @@ es talla; la biblioteca s'esborra la propera vegada que arrenqui Parla.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
+### Si es cau la connexió
+
+Si Parla perd la connexió amb una trucada en què ets (un canvi de xarxa, el
+servidor que es reinicia), es torna a unir sola, amb credencials noves, i la
+barra de trucada mostra l'estat de connexió fins que hi tornes. Tornar-se a unir
+sempre comença en silenci, sigui quin sigui el teu estat anterior; prem el botó
+del micròfon quan la trucada sigui activa per treure el silenci. Es mantenen el
+micròfon i l'altaveu triats. La càmera i la compartició de pantalla queden
+apagades: torna-les a encendre si les vols. Una trucada es torna a unir com a
+màxim dues vegades: la tercera caiguda l'acaba, i també un reingrés que falla,
+tots dos amb un avís.
+
+Parla només es torna a unir si la connexió es va perdre fa menys de 30
+segons, l'espai de treball és connectat, la trucada continua activa i et
+retorna a la mateixa trucada. No es torna a unir a una trucada que ha acabat,
+que has deixat (també des d'un altre dispositiu) ni a una trucada que el
+servidor ha acabat, rebutjat o tancat a propòsit.
+
 ### Límits
 
-- La càmera s'envia des de macOS i Linux. La pantalla es comparteix des de macOS,
+- La càmera s'envia només des de macOS. La pantalla es comparteix des de macOS,
   Windows i Linux; totes les plataformes reben vídeo.
+- Compartir una regió només està disponible a macOS i Windows; a Linux el diàleg
+  de compartir del sistema tria una pantalla o una finestra.
 - Parla envia i rep H.264.
 - Es mostren fins a 9 càmeres; al costat d'una pantalla compartida, fins a 4.
 - Sense desenfocament de fons, reaccions ni dibuix.

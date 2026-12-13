@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "a11y_dom"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "accesskit 0.24.1",
  "proptest",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "ai"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "futures",
  "reqwest",
@@ -312,7 +312,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app_core"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "ai",
  "anyhow",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "calls"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "ashpd",
  "block2 0.6.2",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "chime_signal"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "prost",
  "prost-build",
@@ -1481,7 +1481,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "client_plugin_host"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "client_plugin_host",
  "client_plugin_view",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "client_plugin_view"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "serde_json",
 ]
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "components"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "client_plugin_view",
  "components",
@@ -2601,7 +2601,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -2704,7 +2704,7 @@ dependencies = [
 
 [[package]]
 name = "effects"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -2976,7 +2976,7 @@ dependencies = [
 
 [[package]]
 name = "ffi"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "i18n",
  "native",
@@ -4990,7 +4990,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "fixed_decimal",
  "fluent-bundle",
@@ -6589,7 +6589,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "base64 0.23.1",
  "domain",
@@ -6628,7 +6628,7 @@ dependencies = [
 
 [[package]]
 name = "media"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -6887,7 +6887,7 @@ dependencies = [
 
 [[package]]
 name = "native"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6952,7 +6952,7 @@ dependencies = [
 
 [[package]]
 name = "native_web"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -8232,7 +8232,7 @@ dependencies = [
 
 [[package]]
 name = "parla"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "ai",
  "anyhow",
@@ -8305,14 +8305,14 @@ dependencies = [
 
 [[package]]
 name = "parla_client_plugin_api"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "wit-parser",
 ]
 
 [[package]]
 name = "parla_web"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "a11y_dom",
  "base64 0.23.1",
@@ -8765,7 +8765,7 @@ dependencies = [
 
 [[package]]
 name = "plugin_runtime"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "app_core",
  "client_plugin_host",
@@ -9586,7 +9586,7 @@ dependencies = [
 
 [[package]]
 name = "recon"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "clap",
  "redact",
@@ -9608,7 +9608,7 @@ checksum = "d3edd4d5d42c92f0a659926464d4cce56b562761267ecf0f469d85b7de384175"
 
 [[package]]
 name = "redact"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "regex",
  "serde",
@@ -10472,7 +10472,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "dirs 7.0.0",
  "gpui-fast",
@@ -10491,7 +10491,7 @@ dependencies = [
 
 [[package]]
 name = "settings_window"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "ai",
  "app_core",
@@ -10568,7 +10568,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sign_in"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -10579,7 +10579,7 @@ dependencies = [
 
 [[package]]
 name = "sign_in_api"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -10700,7 +10700,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slack"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "chime_signal",
  "domain",
@@ -10729,7 +10729,7 @@ dependencies = [
 
 [[package]]
 name = "slack_api"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "backon",
  "bytes",
@@ -10755,7 +10755,7 @@ dependencies = [
 
 [[package]]
 name = "slack_auth"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "cookie",
  "futures",
@@ -10778,7 +10778,7 @@ dependencies = [
 
 [[package]]
 name = "slack_markup"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "emojis",
@@ -10790,7 +10790,7 @@ dependencies = [
 
 [[package]]
 name = "slack_realtime"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "backon",
  "futures",
@@ -10809,7 +10809,7 @@ dependencies = [
 
 [[package]]
 name = "slack_recon"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "recon",
  "redact",
@@ -10820,7 +10820,7 @@ dependencies = [
 
 [[package]]
 name = "slack_redact"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "redact",
  "regex",
@@ -11080,7 +11080,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "store"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -11094,7 +11094,7 @@ dependencies = [
 
 [[package]]
 name = "store_indexeddb"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -11112,7 +11112,7 @@ dependencies = [
 
 [[package]]
 name = "store_sqlite"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",
@@ -11546,7 +11546,7 @@ dependencies = [
 
 [[package]]
 name = "themes"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "anyhow",
  "gpui-base",
@@ -12055,7 +12055,7 @@ dependencies = [
 
 [[package]]
 name = "ui_testing"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "ai",
  "anyhow",
@@ -14129,7 +14129,7 @@ checksum = "d1890f4022759daae28ed4fe62859b1236caebfc61ede2f63ed4e695f3f6d936"
 
 [[package]]
 name = "write_confirm"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "domain",
  "futures",

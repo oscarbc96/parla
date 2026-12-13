@@ -239,6 +239,20 @@ pub fn window_offered(available: u32) -> bool {
     available & SOURCE_WINDOW != 0
 }
 
+const SOURCE_MONITOR: u32 = 1;
+
+/// The `SourceType` bits for a dialog that offers displays and windows
+/// together (`available` is the portal's `AvailableSourceTypes`, `None` when
+/// unreadable, which is left to the portal to answer): windows when offered,
+/// displays when offered or when nothing else is.
+pub fn any_source_types(available: Option<u32>) -> u32 {
+    let Some(bits) = available else {
+        return SOURCE_MONITOR | SOURCE_WINDOW;
+    };
+    let wanted = bits & (SOURCE_MONITOR | SOURCE_WINDOW);
+    if wanted == 0 { SOURCE_MONITOR } else { wanted }
+}
+
 /// Whether a D-Bus session bus can be reached: `DBUS_SESSION_BUS_ADDRESS` is
 /// set and not empty, or the per-user runtime bus socket exists. Without one
 /// there is no portal to ask.
@@ -714,6 +728,17 @@ mod tests {
         assert!(window_offered(2));
         assert!(!window_offered(1));
         assert!(!window_offered(0));
+    }
+
+    #[test]
+    fn the_any_pick_asks_for_displays_and_windows_when_offered() {
+        // Monitor (1) and window (2) in one dialog.
+        assert_eq!(any_source_types(Some(1 | 2 | 4)), 1 | 2);
+        assert_eq!(any_source_types(Some(2)), 2);
+        // A portal without windows, or an unreadable property: displays.
+        assert_eq!(any_source_types(Some(1)), 1);
+        assert_eq!(any_source_types(None), 1 | 2);
+        assert_eq!(any_source_types(Some(4)), 1);
     }
 
     #[test]

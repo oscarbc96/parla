@@ -180,6 +180,8 @@ pub enum ScreenTarget {
 pub enum SystemPick {
     Display,
     Window,
+    /// Displays and windows in one dialog (windows only where offered).
+    Any,
 }
 
 /// What to share and how.

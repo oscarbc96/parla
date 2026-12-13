@@ -1,7 +1,7 @@
 //! The queue that carries [`CallEvent`]s from the call engine to its owner.
 //!
 //! One-shot events (connecting, live, a missing or refused microphone, a
-//! camera or screen that failed or was refused, the final `Failed` or `Left`)
+//! camera or screen that failed or was refused, the final `Failed`, `Left` or `Dropped`)
 //! are never dropped. Repeatable updates coalesce: mute, attendees, speakers,
 //! remote videos, screen share, this person's camera or screen turning on or
 //! off, and a microphone or speaker stream error (the owner reopens the device
@@ -65,6 +65,7 @@ fn slot(event: &CallEvent) -> Option<(Slot, bool)> {
         | CallEvent::CaptureUnavailable(_)
         | CallEvent::CaptureDenied
         | CallEvent::Failed { .. }
+        | CallEvent::Dropped { .. }
         | CallEvent::Left => None,
     }
 }
@@ -143,7 +144,7 @@ impl Drop for EventSender {
     }
 }
 
-/// Receives [`CallEvent`]s; the last one is `Failed` or `Left`, then the
+/// Receives [`CallEvent`]s; the last one is `Failed`, `Left` or `Dropped`, then the
 /// stream ends.
 pub struct CallEvents(Arc<Mutex<Inner>>);
 

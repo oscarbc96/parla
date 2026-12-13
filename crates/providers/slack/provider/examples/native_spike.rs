@@ -571,6 +571,7 @@ async fn run(
                             mask(&description)
                         ));
                     }
+                    Event::AudioStatus(s) => step(t0, "audio status", &s.to_string()),
                     Event::ResubscribeFailed(why) => step(t0, "resubscribe failed", &why),
                     Event::Left => {
                         step(t0, "leave", "left (ack or close)");

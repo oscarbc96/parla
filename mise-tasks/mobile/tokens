@@ -1,0 +1,5 @@
+#!/bin/sh
+#MISE description="Generate the Android Compose design tokens from docs/design/parla.tokens.json"
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+bun scripts/mobile-tokens.ts "$@"
