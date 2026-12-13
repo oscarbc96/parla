@@ -139,6 +139,14 @@ async fn start(
             SourceType::Window.into()
         }
         SystemPick::Display => SourceType::Monitor.into(),
+        SystemPick::Any => {
+            let available = screencast
+                .available_source_types()
+                .await
+                .ok()
+                .map(|types| types.bits());
+            BitFlags::from_bits_truncate(any_source_types(available))
+        }
     };
     let display = region_display(request);
     let token = display.and_then(|d| RESTORE.lock().ok().and_then(|mut slot| slot.take_for(d)));
