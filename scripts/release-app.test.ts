@@ -351,7 +351,9 @@ describe("release app task", () => {
   test("the packager lists every icon size the task checks", () => {
     const cargo = readFileSync(join(root, "apps/desktop/Cargo.toml"), "utf8");
     const task = readFileSync(join(root, "mise-tasks/release/app"), "utf8");
-    const listed = [...cargo.matchAll(/assets\/icons\/app\/icon-(\d+(?:@2x)?)\.png/g)].map((m) => m[1]);
+    // Only the packager's `icons` list: the deb and appimage `files` tables map the same PNGs to extra hicolor names.
+    const icons = cargo.match(/^icons = \[([^\]]*)\]/m)?.[1] ?? "";
+    const listed = [...icons.matchAll(/assets\/icons\/app\/icon-(\d+(?:@2x)?)\.png/g)].map((m) => m[1]);
     const checked = task.match(/for px in ([\d@x ]+); do/)?.[1].trim().split(" ");
     expect(listed).toEqual(["16", "32", "64", "128", "256", "512", "512@2x"]);
     expect(checked).toEqual(listed);

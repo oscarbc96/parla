@@ -122,6 +122,10 @@ fn app_icon_is_the_logo_on_a_macos_shaped_plate() {
         assert!(plate.contains(part), "{part} in {plate}");
     }
     assert!(svg.contains("class=\"bubble\"") && svg.contains("fill=\"#0d0e0f\""));
-    assert_eq!(svg.matches("<svg").count(), 1, "the logo's own svg tag is gone");
+    assert_eq!(
+        svg.matches("<svg").count(),
+        1,
+        "the logo's own svg tag is gone"
+    );
     assert_eq!(svg.matches("</svg>").count(), 1);
 }

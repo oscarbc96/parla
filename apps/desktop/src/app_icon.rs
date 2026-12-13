@@ -94,8 +94,8 @@ pub fn sync(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
         // Auto keeps the bundle icon: it follows the system appearance itself.
-        let svg = (style != AppIconStyle::Auto)
-            .then(|| icon_svg(&resolve(style, false, &theme_logo)));
+        let svg =
+            (style != AppIconStyle::Auto).then(|| icon_svg(&resolve(style, false, &theme_logo)));
         crate::platform::set_app_icon(style, svg);
         // Auto shows the bundle icon, which flips with the system appearance;
         // a paused badge baked from the old look is drawn again.
@@ -140,7 +140,9 @@ fn sync_window_icons(cx: &mut App, variant: IconVariant) {
 pub fn apply_to_open_windows(cx: &mut App) {
     #[cfg(target_os = "windows")]
     for handle in cx.windows() {
-        let _ = handle.update(cx, |_, window, _| crate::platform::apply_window_icon(window));
+        let _ = handle.update(cx, |_, window, _| {
+            crate::platform::apply_window_icon(window)
+        });
     }
     #[cfg(not(target_os = "windows"))]
     let _ = cx;

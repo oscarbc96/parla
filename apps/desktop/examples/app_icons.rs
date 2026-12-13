@@ -200,7 +200,10 @@ fn main() {
         }
     }
     let dir = root.join("assets/icons/app");
-    for (png_dir, name) in [(dir.clone(), "icon.ico"), (dir.join("light"), "icon-light.ico")] {
+    for (png_dir, name) in [
+        (dir.clone(), "icon.ico"),
+        (dir.join("light"), "icon-light.ico"),
+    ] {
         let pngs: Vec<(u32, Vec<u8>)> = ICO_SIZES
             .iter()
             .map(|px| {

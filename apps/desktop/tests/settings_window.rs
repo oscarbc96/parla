@@ -56,20 +56,25 @@ fn reload(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
-fn click(vcx: &mut VisualTestContext, id: &'static str) {
-    let mut b = vcx
+/// The bounds of `id`, growing the window first when it lies below it: a long
+/// page (Appearance with its live preview) lays controls out below the default
+/// test window, and a click there would miss.
+fn bounds_in_view(vcx: &mut VisualTestContext, id: &'static str) -> gpui::Bounds<gpui::Pixels> {
+    let b = vcx
         .debug_bounds(id)
         .unwrap_or_else(|| panic!("{id} is drawn"));
-    // A long page (Appearance with its live preview) lays controls out below
-    // the default test window: grow the window so the click lands on them.
     let viewport = vcx.update(|w, _| w.viewport_size());
-    if b.bottom() > viewport.height {
-        vcx.simulate_resize(gpui::size(viewport.width, b.bottom() + gpui::px(200.0)));
-        vcx.run_until_parked();
-        b = vcx
-            .debug_bounds(id)
-            .unwrap_or_else(|| panic!("{id} is drawn"));
+    if b.bottom() <= viewport.height {
+        return b;
     }
+    vcx.simulate_resize(gpui::size(viewport.width, b.bottom() + gpui::px(200.0)));
+    vcx.run_until_parked();
+    vcx.debug_bounds(id)
+        .unwrap_or_else(|| panic!("{id} is drawn"))
+}
+
+fn click(vcx: &mut VisualTestContext, id: &'static str) {
+    let b = bounds_in_view(vcx, id);
     vcx.simulate_click(b.center(), Modifiers::none());
 }
 
@@ -519,16 +524,14 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
 fn the_text_size_slider_writes_the_size_at_the_click(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
-    let b = vcx
-        .debug_bounds("settings-text-size")
-        .expect("the text size slider is drawn");
+    let b = bounds_in_view(vcx, "settings-text-size");
     // Far right is the largest size, far left the smallest.
     vcx.simulate_click(
         point(b.origin.x + b.size.width - px(1.0), b.center().y),
         Modifiers::none(),
     );
     assert_eq!(stored(&paths).ui_font_size, settings::UI_FONT_SIZE_RANGE.1);
-    let b = vcx.debug_bounds("settings-text-size").expect("still drawn");
+    let b = bounds_in_view(vcx, "settings-text-size");
     vcx.simulate_click(point(b.origin.x + px(1.0), b.center().y), Modifiers::none());
     assert_eq!(stored(&paths).ui_font_size, settings::UI_FONT_SIZE_RANGE.0);
 }

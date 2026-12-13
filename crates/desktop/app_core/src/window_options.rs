@@ -17,7 +17,10 @@ pub fn set_window_icon(icon: Option<Arc<image::RgbaImage>>) {
 }
 
 fn window_icon() -> Option<Arc<image::RgbaImage>> {
-    WINDOW_ICON.read().unwrap_or_else(|e| e.into_inner()).clone()
+    WINDOW_ICON
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 fn base(bounds: Bounds<Pixels>, min: gpui::Size<Pixels>, strip: Pixels) -> WindowOptions {

@@ -52,9 +52,9 @@ use gpui::{
 };
 use plugins::previews::LinkPreviews;
 use settings::{
-    AccentPreset, AppIconStyle, Clock, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
-    QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode, UI_FONT_SIZE_RANGE,
-    UpdateChannel, Weekday,
+    AccentPreset, AppIconStyle, Clock, Density, DesktopNotifications, DockIcon, InlineImages,
+    LocaleSetting, QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode,
+    UI_FONT_SIZE_RANGE, UpdateChannel, Weekday,
 };
 use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
@@ -2287,11 +2287,8 @@ impl SettingsView {
                 v_.apply(AppearanceChange::AppIcon(v), cx)
             })
         };
-        let app_icon_body = segmented(
-            AppIconStyle::ALL.map(|v| icon_seg(self, cx, v)),
-            &colors,
-        )
-        .self_start();
+        let app_icon_body =
+            segmented(AppIconStyle::ALL.map(|v| icon_seg(self, cx, v)), &colors).self_start();
 
         let unreads = self.wire(
             switch(

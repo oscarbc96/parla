@@ -614,7 +614,9 @@ fn observe_theme_runs_when_the_active_theme_is_replaced(cx: &mut TestAppContext)
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = seen.clone();
     cx.update(|cx| {
-        themes::observe_theme(cx, move |cx| log.borrow_mut().push(cx.theme().name.to_string()));
+        themes::observe_theme(cx, move |cx| {
+            log.borrow_mut().push(cx.theme().name.to_string())
+        });
         let mut s = Settings::default();
         s.theme.mode = ThemeMode::Dark;
         themes::apply(cx, &s);

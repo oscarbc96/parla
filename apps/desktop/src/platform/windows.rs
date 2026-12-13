@@ -4,9 +4,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconFromResourceEx, DestroyIcon, GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW,
-    HICON, ICON_BIG, ICON_SMALL, IMAGE_FLAGS, LWA_ALPHA, SM_CXICON, SM_CXSMICON,
-    SendMessageW, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW,
+    CreateIconFromResourceEx, DestroyIcon, GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, HICON,
+    ICON_BIG, ICON_SMALL, IMAGE_FLAGS, LWA_ALPHA, SM_CXICON, SM_CXSMICON, SendMessageW,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW,
     WDA_EXCLUDEFROMCAPTURE, WM_SETICON, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 
@@ -20,7 +20,10 @@ fn png(img: &image::RgbaImage) -> Option<Vec<u8>> {
     let mut enc = png::Encoder::new(&mut out, img.width(), img.height());
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().ok()?.write_image_data(img.as_raw()).ok()?;
+    enc.write_header()
+        .ok()?
+        .write_image_data(img.as_raw())
+        .ok()?;
     Some(out)
 }
 
@@ -75,8 +78,18 @@ pub fn apply_window_icon(window: &gpui::Window) {
     }
     // SAFETY: a live window of this thread and icons this module created.
     unsafe {
-        SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(small)));
-        SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(big)));
+        SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_SMALL as usize)),
+            Some(LPARAM(small)),
+        );
+        SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_BIG as usize)),
+            Some(LPARAM(big)),
+        );
     }
 }
 

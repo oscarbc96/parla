@@ -13,20 +13,35 @@ fn custom() -> LogoTokens {
 
 #[test]
 fn light_and_dark_ignore_the_system_and_the_theme() {
-    assert_eq!(resolve(AppIconStyle::Light, true, &custom()), IconVariant::Light);
-    assert_eq!(resolve(AppIconStyle::Dark, false, &custom()), IconVariant::Dark);
+    assert_eq!(
+        resolve(AppIconStyle::Light, true, &custom()),
+        IconVariant::Light
+    );
+    assert_eq!(
+        resolve(AppIconStyle::Dark, false, &custom()),
+        IconVariant::Dark
+    );
 }
 
 #[test]
 fn auto_follows_the_system_appearance() {
-    assert_eq!(resolve(AppIconStyle::Auto, false, &custom()), IconVariant::Light);
-    assert_eq!(resolve(AppIconStyle::Auto, true, &custom()), IconVariant::Dark);
+    assert_eq!(
+        resolve(AppIconStyle::Auto, false, &custom()),
+        IconVariant::Light
+    );
+    assert_eq!(
+        resolve(AppIconStyle::Auto, true, &custom()),
+        IconVariant::Dark
+    );
 }
 
 #[test]
 fn themed_carries_the_active_theme_logo_colours() {
     let t = custom();
-    assert_eq!(resolve(AppIconStyle::Themed, false, &t), IconVariant::Themed(t));
+    assert_eq!(
+        resolve(AppIconStyle::Themed, false, &t),
+        IconVariant::Themed(t)
+    );
 }
 
 #[test]

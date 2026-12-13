@@ -132,15 +132,23 @@ fn macos_icon_has_light_and_dark_appearances() {
     assert!(logo.contains("fill=\"#F8F7F5\""));
     let json: serde_json::Value = serde_json::from_str(&icon_json).unwrap();
     let solid = |v: &serde_json::Value| v["value"]["solid"].as_str().unwrap().to_string();
-    let fills = json["fill-specializations"].as_array().expect("fill-specializations");
-    let light_fill = fills.iter().find(|f| f.get("appearance").is_none()).unwrap();
+    let fills = json["fill-specializations"]
+        .as_array()
+        .expect("fill-specializations");
+    let light_fill = fills
+        .iter()
+        .find(|f| f.get("appearance").is_none())
+        .unwrap();
     let dark_fill = fills.iter().find(|f| f["appearance"] == "dark").unwrap();
     assert_eq!(solid(light_fill), "srgb:0.97255,0.96863,0.96078,1.00000");
     assert_eq!(solid(dark_fill), "srgb:0.07059,0.07059,0.08235,1.00000");
     let images = json["groups"][0]["layers"][0]["image-name-specializations"]
         .as_array()
         .expect("image-name-specializations");
-    let light = images.iter().find(|i| i.get("appearance").is_none()).unwrap();
+    let light = images
+        .iter()
+        .find(|i| i.get("appearance").is_none())
+        .unwrap();
     let dark = images.iter().find(|i| i["appearance"] == "dark").unwrap();
     assert_eq!(light["value"], "mark-light.svg");
     assert_eq!(dark["value"], "mark.svg");

@@ -117,7 +117,11 @@ fn new_windows_carry_the_app_icon_once_one_is_set() {
     let main = parla::window_options::main(gpui::Bounds::default());
     assert_eq!(main.icon.as_ref().map(|i| i.width()), Some(4));
     parla::window_options::set_window_icon(None);
-    assert!(parla::window_options::main(gpui::Bounds::default()).icon.is_none());
+    assert!(
+        parla::window_options::main(gpui::Bounds::default())
+            .icon
+            .is_none()
+    );
 }
 
 #[test]
