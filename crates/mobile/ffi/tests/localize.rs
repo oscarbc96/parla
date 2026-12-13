@@ -108,3 +108,16 @@ fn a_mobile_id_never_repeats_a_shared_one() {
         );
     }
 }
+
+#[test]
+fn a_numeric_argument_selects_the_plural_form() {
+    let (_dir, core) = core();
+    let ago = |count: &str| {
+        core.localize(
+            "time-minutes-ago".into(),
+            HashMap::from([("count".to_string(), count.to_string())]),
+        )
+    };
+    assert_eq!(ago("1"), "1 minute ago");
+    assert_eq!(ago("5"), "5 minutes ago");
+}

@@ -50,15 +50,19 @@ struct ServiceView: View {
                         ForEach(selection.planned) { card in
                             ServiceCardView(strings: strings, card: card, selected: false)
                                 .opacity(plannedOpacity)
+                                .accessibilityHint(strings("mobile-service-planned-hint"))
                         }
                     }
                     .padding(.horizontal, ParlaTokens.mobileCardMargin)
                 }
 
-                Text(strings("onboarding-provider-later") + " " + strings("onboarding-provider-footer"))
-                    .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
-                    .foregroundStyle(ParlaTokens.textSubtle)
-                    .padding(.horizontal, ParlaTokens.mobileCardMargin)
+                VStack(alignment: .leading, spacing: ParlaTokens.space3) {
+                    Text(strings("onboarding-provider-later"))
+                    Text(strings("onboarding-provider-footer"))
+                }
+                .parlaFont(ParlaTokens.fontSizeSm, relativeTo: .footnote)
+                .foregroundStyle(ParlaTokens.textSubtle)
+                .padding(.horizontal, ParlaTokens.mobileCardMargin)
             }
             .padding(.top, ParlaTokens.space6)
             .padding(.bottom, ParlaTokens.space6)
@@ -74,7 +78,7 @@ struct ServiceView: View {
             ContinueButton(
                 title: selection.selected.map {
                     strings("onboarding-continue", ["provider": $0.name])
-                } ?? strings("onboarding-continue", ["provider": ""]),
+                } ?? strings("mobile-continue"),
                 enabled: selection.selected != nil
             ) {
                 if let card = selection.selected { onContinue(card) }

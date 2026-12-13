@@ -23,6 +23,7 @@ private enum Route: Hashable {
 struct RootView: View {
     @State private var showingSplash = true
     @State private var core: ParlaCore?
+    @State private var signInOptions: [SignInOption] = []
     @State private var failure: String?
     @State private var path: [Route] = []
 
@@ -45,7 +46,7 @@ struct RootView: View {
 
     private func flow(_ core: ParlaCore) -> some View {
         let strings = Strings(core: core)
-        let options = core.signInOptions()
+        let options = signInOptions
         return NavigationStack(path: $path) {
             WelcomeView(strings: strings) { path.append(.service) }
                 .toolbar(.hidden, for: .navigationBar)
@@ -73,8 +74,8 @@ struct RootView: View {
     }
 
     private func start() async {
-        let started = ContinuousClock.now
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<ParlaCore, Error> in
+        let launched = ContinuousClock.now
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, [SignInOption]), Error> in
             Result {
                 let support = FileManager.default.urls(
                     for: .applicationSupportDirectory,
@@ -84,15 +85,17 @@ struct RootView: View {
                     dataDir: support.appendingPathComponent("Parla", isDirectory: true).path
                 )
                 core.followSystemLanguage()
-                return core
+                return (core, core.signInOptions())
             }
         }.value
         switch result {
-        case .success(let started): core = started
+        case .success(let (opened, options)):
+            signInOptions = options
+            core = opened
         case .failure(let error): failure = "\(error)"
         }
         let minimum = Duration.milliseconds(2200)
-        let elapsed = ContinuousClock.now - started
+        let elapsed = ContinuousClock.now - launched
         if elapsed < minimum {
             try? await Task.sleep(for: minimum - elapsed)
         }

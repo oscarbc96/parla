@@ -1,5 +1,5 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-title mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-signin-placeholder mobile-provider-teams-description mobile-provider-google-chat-description mobile-provider-mattermost-description mobile-provider-matrix-description mobile-provider-discord-description
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-title mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-continue mobile-signin-placeholder mobile-provider-teams-description mobile-provider-google-chat-description mobile-provider-mattermost-description mobile-provider-matrix-description mobile-provider-discord-description
 mobile-welcome-title = Tu chat de equipo, ligero en el móvil.
 mobile-welcome-subtitle = Una aplicación independiente y de código abierto para los servicios de chat que ya usas.
 mobile-welcome-battery-title = Ligera con la batería
@@ -14,3 +14,6 @@ mobile-provider-google-chat-description = Espacios y mensajes directos de tu cue
 mobile-provider-mattermost-description = Chat de equipo autoalojado en tu propio servidor.
 mobile-provider-matrix-description = Chat abierto y descentralizado en cualquier servidor doméstico.
 mobile-provider-discord-description = Servidores y mensajes directos de tu cuenta de Discord.
+mobile-keystore-ios = el llavero de iOS
+mobile-continue = Continuar
+mobile-service-planned-hint = Aún no disponible

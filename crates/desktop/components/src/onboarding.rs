@@ -675,39 +675,25 @@ impl Render for WelcomePage {
             .shadow_md()
             .child(prop(
                 IconName::Zap,
-                cx.localizer()
-                    .format("i18n", "onboarding-value-light-title", None)
-                    .into_owned(),
-                cx.localizer()
-                    .format("i18n", "onboarding-value-light-body", None)
-                    .into_owned(),
+                t!(cx, "onboarding-value-light-title").into_owned(),
+                t!(cx, "onboarding-value-light-body").into_owned(),
             ))
             .child(prop(
                 IconName::Shield,
-                cx.localizer()
-                    .format("i18n", "onboarding-value-encrypted-title", None)
-                    .into_owned(),
-                cx.localizer()
-                    .format("i18n", "onboarding-value-encrypted-body", None)
-                    .into_owned(),
+                t!(cx, "onboarding-value-encrypted-title").into_owned(),
+                t!(cx, "onboarding-value-encrypted-body").into_owned(),
             ))
             .child(prop(
                 IconName::Layers,
                 cx.localizer()
                     .format("i18n", "onboarding-value-workspaces-title", None)
                     .into_owned(),
-                cx.localizer()
-                    .format("i18n", "onboarding-value-workspaces-body", None)
-                    .into_owned(),
+                t!(cx, "onboarding-value-workspaces-body").into_owned(),
             ))
             .child(prop(
                 IconName::Palette,
-                cx.localizer()
-                    .format("i18n", "onboarding-value-yours-title", None)
-                    .into_owned(),
-                cx.localizer()
-                    .format("i18n", "onboarding-value-yours-body", None)
-                    .into_owned(),
+                t!(cx, "onboarding-value-yours-title").into_owned(),
+                t!(cx, "onboarding-value-yours-body").into_owned(),
             ));
         let start = on_activate(
             arrow_button(
@@ -776,18 +762,10 @@ impl Render for WelcomePage {
                             .line_height(relative(1.1))
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
                             .child(
-                                div().child(
-                                    cx.localizer()
-                                        .format("i18n", "onboarding-welcome-title-line-1", None)
-                                        .into_owned(),
-                                ),
+                                div().child(t!(cx, "onboarding-welcome-title-line-1").into_owned()),
                             )
                             .child(
-                                div().child(
-                                    cx.localizer()
-                                        .format("i18n", "onboarding-welcome-title-line-2", None)
-                                        .into_owned(),
-                                ),
+                                div().child(t!(cx, "onboarding-welcome-title-line-2").into_owned()),
                             ),
                     )
                     .child(signature(cx))
@@ -796,11 +774,7 @@ impl Render for WelcomePage {
                             .max_w(metrics::LAYOUT_DIALOG_SM)
                             .text_size(metrics::FONT_SIZE_LG)
                             .text_color(colors.text_muted)
-                            .child(
-                                cx.localizer()
-                                    .format("i18n", "onboarding-welcome-body", None)
-                                    .into_owned(),
-                            ),
+                            .child(t!(cx, "onboarding-welcome-body").into_owned()),
                     ),
             )
             .child(
@@ -823,11 +797,7 @@ impl Render for WelcomePage {
                                     .size(metrics::ICON_SIZE_SM)
                                     .color(tokens.text_subtle),
                             )
-                            .child(
-                                cx.localizer()
-                                    .format("i18n", "onboarding-welcome-next", None)
-                                    .into_owned(),
-                            ),
+                            .child(t!(cx, "onboarding-welcome-next").into_owned()),
                     ),
             );
         div()
@@ -1250,11 +1220,7 @@ impl Render for ProviderPage {
                                 .debug_selector(|| "onboarding-key-right".into())
                                 .bg(colors.surface_background),
                             )
-                            .child(
-                                cx.localizer()
-                                    .format("i18n", "onboarding-provider-move", None)
-                                    .into_owned(),
-                            )
+                            .child(t!(cx, "onboarding-provider-move").into_owned())
                             .child(
                                 crate::keycap::kbd(
                                     crate::keycap::RETURN.into(),
@@ -1265,11 +1231,7 @@ impl Render for ProviderPage {
                                 .debug_selector(|| "onboarding-key-return".into())
                                 .bg(colors.surface_background),
                             )
-                            .child(
-                                cx.localizer()
-                                    .format("i18n", "onboarding-provider-continue", None)
-                                    .into_owned(),
-                            ),
+                            .child(t!(cx, "onboarding-provider-continue").into_owned()),
                     )
                     .child(next),
             );
@@ -2224,18 +2186,14 @@ fn footer(text: String, version: Option<SharedString>, inset: gpui::Pixels, cx: 
         .child(div().flex_1().min_w_0().child(text))
         .child(footer_link(
             "onboarding-privacy",
-            cx.localizer()
-                .format("i18n", "onboarding-footer-privacy", None)
-                .into_owned(),
+            t!(cx, "onboarding-footer-privacy").into_owned(),
             PRIVACY_URL,
             link,
             &colors,
         ))
         .child(footer_link(
             "onboarding-licence",
-            cx.localizer()
-                .format("i18n", "onboarding-footer-licence", None)
-                .into_owned(),
+            t!(cx, "onboarding-footer-licence").into_owned(),
             LICENCE_URL,
             link,
             &colors,

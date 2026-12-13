@@ -62,6 +62,9 @@ pub struct ParlaCore {
     paths: ConfigPaths,
     settings: Mutex<SettingsStore>,
     localizer: Mutex<i18n::Localizer>,
+    /// The wired providers' name, description and capabilities, read on the
+    /// first `sign_in_options` and kept (they never change in a run).
+    providers: std::sync::OnceLock<Vec<providers::ProviderMeta>>,
 }
 
 /// The localizer for a locale code: the code negotiated against the shipped
@@ -115,6 +118,7 @@ impl ParlaCore {
             paths,
             settings: Mutex::new(settings),
             localizer: Mutex::new(localizer_for("en")),
+            providers: std::sync::OnceLock::new(),
         }))
     }
 
@@ -139,7 +143,7 @@ impl ParlaCore {
     /// the planned ones (not available yet). Names are brand names.
     pub fn sign_in_options(&self) -> Vec<SignInOption> {
         let l = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
-        providers::sign_in_options(&l)
+        providers::sign_in_options(self.providers.get_or_init(providers::provider_meta), &l)
     }
 
     /// Switches the language of `localize` to `code` (`en`, `es-ES`, `ca`...).
@@ -161,7 +165,11 @@ impl ParlaCore {
         };
         let mut fluent = i18n::FluentArgs::with_capacity(args.len());
         for (name, value) in &args {
-            fluent.set(name.as_str(), value.as_str());
+            // A value that is a number is passed as one, so plural ids select.
+            match value.parse::<f64>() {
+                Ok(n) if n.is_finite() => fluent.set(name.as_str(), n),
+                _ => fluent.set(name.as_str(), value.as_str()),
+            }
         }
         localizer.format(ns, &id, Some(&fluent)).into_owned()
     }

@@ -67,3 +67,34 @@ fn every_option_has_view_ready_text_in_every_locale() {
         }
     }
 }
+
+#[test]
+fn descriptions_follow_the_language_on_every_call() {
+    let (_dir, core) = core();
+    let description = |core: &ParlaCore| core.sign_in_options().remove(0).description;
+    let en = description(&core);
+    core.set_locale("es".into());
+    let es = description(&core);
+    core.set_locale("ca".into());
+    let ca = description(&core);
+    assert!(!en.is_empty() && !es.is_empty() && !ca.is_empty());
+    assert_ne!(en, es);
+    assert_ne!(es, ca);
+    core.set_locale("en".into());
+    assert_eq!(description(&core), en);
+}
+
+#[test]
+fn planned_descriptions_follow_the_language_too() {
+    let (_dir, core) = core();
+    let planned = |core: &ParlaCore| {
+        core.sign_in_options()
+            .into_iter()
+            .find(|o| !o.available)
+            .expect("planned")
+            .description
+    };
+    let en = planned(&core);
+    core.set_locale("es".into());
+    assert_ne!(en, planned(&core));
+}

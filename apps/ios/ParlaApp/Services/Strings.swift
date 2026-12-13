@@ -19,8 +19,8 @@ struct Strings {
         lookup(id, args)
     }
 
-    /// Where the keys live, named for the platform.
-    static let keystore = "iOS Keychain"
+    /// Where the keys live, named for the platform (a catalog id).
+    static let keystoreId = "mobile-keystore-ios"
 }
 
 extension ParlaCore {

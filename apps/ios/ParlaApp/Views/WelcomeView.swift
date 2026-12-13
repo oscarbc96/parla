@@ -45,7 +45,7 @@ struct WelcomeView: View {
                                 title: strings(feature.titleId),
                                 text: strings(
                                     "mobile-welcome-\(feature.id)-text",
-                                    ["keystore": Strings.keystore])
+                                    ["keystore": strings(Strings.keystoreId)])
                             )
                         }
                     }

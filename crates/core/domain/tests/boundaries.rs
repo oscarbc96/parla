@@ -32,10 +32,6 @@ const REGISTRY_FILES: [&str; 2] = [
     // The mobile bridge's registry: the services the native apps offer at sign-in.
     "crates/mobile/ffi/src/providers.rs",
 ];
-/// Catalogs allowed to name a provider (paths relative to the repository
-/// root): the mobile bridge's strings are keyed by provider id
-/// (`mobile-provider-<id>-description`), so they sit with its registry.
-const REGISTRY_CATALOGS: [&str; 1] = ["crates/mobile/ffi/i18n/"];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -309,9 +305,7 @@ fn core_names_no_provider() {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if REGISTRY_FILES.contains(&rel.as_str())
-                || REGISTRY_CATALOGS.iter().any(|dir| rel.starts_with(dir))
-            {
+            if REGISTRY_FILES.contains(&rel.as_str()) {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&file) else {
@@ -349,14 +343,6 @@ fn core_catalogs_name_no_provider() {
             .iter()
             .filter(|f| f.extension().is_some_and(|e| e == "ftl"))
         {
-            let rel = file
-                .strip_prefix(workspace_root())
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/");
-            if REGISTRY_CATALOGS.iter().any(|dir| rel.starts_with(dir)) {
-                continue;
-            }
             seen += 1;
             seen_app += usize::from(file.starts_with(workspace_root().join("apps/desktop")));
             let text = std::fs::read_to_string(file).unwrap().to_lowercase();

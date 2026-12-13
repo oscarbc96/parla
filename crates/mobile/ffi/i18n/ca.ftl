@@ -1,5 +1,5 @@
 # Shared strings of the native mobile apps (apps/ios, apps/android); each app looks ids up through ParlaCore::localize.
-# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-title mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-signin-placeholder mobile-provider-teams-description mobile-provider-google-chat-description mobile-provider-mattermost-description mobile-provider-matrix-description mobile-provider-discord-description
+# unused-ok: mobile-welcome-title mobile-welcome-subtitle mobile-welcome-battery-title mobile-welcome-battery-text mobile-welcome-encrypted-title mobile-welcome-encrypted-text mobile-welcome-workspaces-text mobile-service-planned mobile-service-planned-hint mobile-keystore-ios mobile-continue mobile-signin-placeholder mobile-provider-teams-description mobile-provider-google-chat-description mobile-provider-mattermost-description mobile-provider-matrix-description mobile-provider-discord-description
 mobile-welcome-title = El xat del teu equip, lleuger al mòbil.
 mobile-welcome-subtitle = Una aplicació independent i de codi obert per als serveis de xat que ja fas servir.
 mobile-welcome-battery-title = Lleugera amb la bateria
@@ -14,3 +14,6 @@ mobile-provider-google-chat-description = Espais i missatges directes del teu co
 mobile-provider-mattermost-description = Xat d'equip autoallotjat al teu propi servidor.
 mobile-provider-matrix-description = Xat obert i descentralitzat a qualsevol servidor domèstic.
 mobile-provider-discord-description = Servidors i missatges directes del teu compte de Discord.
+mobile-keystore-ios = el clauer d'iOS
+mobile-continue = Continua
+mobile-service-planned-hint = Encara no disponible

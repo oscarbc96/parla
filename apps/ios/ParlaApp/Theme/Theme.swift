@@ -3,29 +3,6 @@ import UIKit
 
 /// The hand-written half of the theme: the generated `ParlaTokens.swift` holds
 /// every value, this file only turns them into SwiftUI.
-extension Color {
-    /// A colour that follows the system appearance. The literals are
-    /// `0xRRGGBBAA`, as the token generator writes them.
-    init(light: UInt32, dark: UInt32) {
-        self.init(
-            uiColor: UIColor { traits in
-                UIColor(rgba: traits.userInterfaceStyle == .dark ? dark : light)
-            }
-        )
-    }
-}
-
-extension UIColor {
-    convenience init(rgba: UInt32) {
-        self.init(
-            red: CGFloat((rgba >> 24) & 0xFF) / 255,
-            green: CGFloat((rgba >> 16) & 0xFF) / 255,
-            blue: CGFloat((rgba >> 8) & 0xFF) / 255,
-            alpha: CGFloat(rgba & 0xFF) / 255
-        )
-    }
-}
-
 /// Text at a token size that still follows Dynamic Type.
 private struct ParlaFont: ViewModifier {
     @ScaledMetric private var size: CGFloat
