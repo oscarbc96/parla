@@ -1,0 +1,32 @@
+{
+  "data": {
+    "json": {
+      "app_action_id": "",
+      "app_id": "",
+      "bookmark": "Bk0CS8R5RAMA",
+      "bookmark_type": "link",
+      "channel": "C0000002",
+      "date_create": 1797175457,
+      "date_created": 1797175457,
+      "date_update": 0,
+      "date_updated": 0,
+      "emoji": "",
+      "entity_id": "",
+      "event_ts": "1797175457.002700",
+      "icon_url": "",
+      "image_url": "",
+      "last_updated_by_team_id": "T0000001",
+      "last_updated_by_user_id": "U0000001",
+      "link": "https://example.com",
+      "parent_id": "Bk0CSZFKMCD6",
+      "rank": "U",
+      "shortcut_id": "",
+      "title": "lorem ipsum",
+      "ts": "1797175457.002700",
+      "type": "bookmark_added"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797167857%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}
