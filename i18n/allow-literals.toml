@@ -12,8 +12,13 @@ reason = "SVG markup attribute text patched into the embedded logo, not user-fac
 
 [[allow]]
 path = "crates/desktop/components/src/logo.rs"
-literal = "width=\"{RASTER_PX}\" height=\"{RASTER_PX}\""
+literal = "width=\"{px}\" height=\"{px}\""
 reason = "SVG markup attribute text for rasterising the logo, not user-facing"
+
+[[allow]]
+path = "crates/desktop/components/src/logo.rs"
+literal = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {c} {c}\" width=\"{c}\" height=\"{c}\">\n<rect class=\"plate\" x=\"{i}\" y=\"{i}\" width=\"{b}\" height=\"{b}\" rx=\"{r}\" fill=\"{bg}\"/>\n<g transform=\"translate({i} {i}) scale({scale})\">{body}</g>\n</svg>\n"
+reason = "SVG markup template for the app icon, not user-facing"
 
 [[allow]]
 path = "crates/desktop/components/src/rich_text.rs"
