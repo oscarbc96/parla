@@ -47,7 +47,11 @@ fn every_sound_is_16_bit_mono_pcm() {
 fn catalogue_sizes_and_kinds() {
     assert_eq!(notification_sounds().len(), 6);
     assert_eq!(ringtones().len(), 4);
-    assert!(notification_sounds().iter().all(|s| s.kind == Kind::Notification));
+    assert!(
+        notification_sounds()
+            .iter()
+            .all(|s| s.kind == Kind::Notification)
+    );
     assert!(ringtones().iter().all(|s| s.kind == Kind::Ringtone));
 }
 

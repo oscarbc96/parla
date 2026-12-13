@@ -120,14 +120,20 @@ fn sound_off_makes_the_notification_silent() {
     let s = settings(DesktopNotifications::All);
     let m = msg("c1", "1.1", "hi");
     assert_eq!(
-        run(&s, &m, None, None, false, false).unwrap().sound.as_deref(),
+        run(&s, &m, None, None, false, false)
+            .unwrap()
+            .sound
+            .as_deref(),
         Some("subtle")
     );
     let off = NotifyExtras {
         sound_off: true,
         ..Default::default()
     };
-    assert_eq!(run(&s, &m, None, Some(&off), false, false).unwrap().sound, None);
+    assert_eq!(
+        run(&s, &m, None, Some(&off), false, false).unwrap().sound,
+        None
+    );
 }
 
 fn sounds(sound: &str, mention_sound: &str) -> NotificationSettings {
@@ -184,17 +190,25 @@ fn a_direct_conversation_plays_the_mention_sound() {
 fn none_and_sound_off_are_silent_per_kind() {
     let m = msg("c1", "1.1", "hi");
     let none = sounds("none", "glass");
-    assert_eq!(run(&none, &m, None, None, false, false).unwrap().sound, None);
+    assert_eq!(
+        run(&none, &m, None, None, false, false).unwrap().sound,
+        None
+    );
     let mut mention = msg("c1", "1.2", "hey @me");
     mention.mentions = Arc::from([Mention::User(uid("u1"))]);
     // The channel sound being none does not silence a mention.
     assert_eq!(
-        run(&none, &mention, None, None, false, false).unwrap().sound.as_deref(),
+        run(&none, &mention, None, None, false, false)
+            .unwrap()
+            .sound
+            .as_deref(),
         Some("glass")
     );
     let mention_none = sounds("pop", "none");
     assert_eq!(
-        run(&mention_none, &mention, None, None, false, false).unwrap().sound,
+        run(&mention_none, &mention, None, None, false, false)
+            .unwrap()
+            .sound,
         None
     );
     let off = NotifyExtras {
@@ -203,7 +217,9 @@ fn none_and_sound_off_are_silent_per_kind() {
     };
     let s = sounds("pop", "glass");
     assert_eq!(
-        run(&s, &mention, None, Some(&off), false, false).unwrap().sound,
+        run(&s, &mention, None, Some(&off), false, false)
+            .unwrap()
+            .sound,
         None
     );
 }

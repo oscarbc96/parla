@@ -327,7 +327,10 @@ async fn message_sound_none_still_rings_with_the_ringtone(cx: &mut TestAppContex
 
 #[gpui::test]
 async fn the_ring_plays_the_chosen_ringtone(cx: &mut TestAppContext) {
-    let f = setup(cx, r#"{ "locale": "en", "calls": { "ringtone": "marimba" } }"#);
+    let f = setup(
+        cx,
+        r#"{ "locale": "en", "calls": { "ringtone": "marimba" } }"#,
+    );
     ring(&f, cx);
     assert_eq!(f.player.ids(), ["marimba"]);
 }
