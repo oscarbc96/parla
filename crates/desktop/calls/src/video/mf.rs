@@ -846,7 +846,11 @@ mod tests {
         all.extend(rest);
         assert!(h264::is_keyframe(&all), "the first picture must survive");
         let pictures = h264::nal_units(&all)
-            .filter(|nal| matches!(h264::nal_type(nal), 1 | 5))
+            // A picture can come in several slices; the first starts at
+            // macroblock 0, which is a single 1 bit (ue(0)) after the header.
+            .filter(|nal| {
+                matches!(h264::nal_type(nal), 1 | 5) && nal.get(1).is_some_and(|b| b & 0x80 != 0)
+            })
             .count();
         assert_eq!(pictures as u64, inputs, "no picture may be lost");
     }
