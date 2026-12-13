@@ -89,7 +89,7 @@ impl VideoInput {
     }
 
     /// The main display at the screen profile (where the system has a share
-    /// dialog, the person picks a display in it).
+    /// dialog, the person picks a display or a window in it).
     pub fn main_display() -> Self {
         Self::screen_with(None, true, false, None, None)
     }
@@ -129,7 +129,7 @@ impl VideoInput {
                 let target = match target {
                     Some(t) => t,
                     None if capture::system_picker() => {
-                        ScreenTarget::System(capture::SystemPick::Display)
+                        ScreenTarget::System(capture::SystemPick::Any)
                     }
                     None => {
                         let content =

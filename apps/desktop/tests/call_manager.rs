@@ -372,6 +372,10 @@ struct EngineState {
     reopens: Mutex<Vec<(CallDevices, bool, bool)>>,
     /// The call sends and receives video.
     video: std::sync::atomic::AtomicBool,
+    /// The call has video but no camera (screen only, as on Linux).
+    no_camera: std::sync::atomic::AtomicBool,
+    /// The system shows its own share dialog: no in-app picker.
+    system_dialog: std::sync::atomic::AtomicBool,
     /// Each camera or screen start (true) or stop asked of the engine.
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
     /// The frame slots of the call being run.
@@ -403,6 +407,12 @@ impl NativeHandle for FakeHandle {
     }
     fn video(&self) -> bool {
         self.0.video.load(Ordering::SeqCst)
+    }
+    fn camera(&self) -> bool {
+        self.video() && !self.0.no_camera.load(Ordering::SeqCst)
+    }
+    fn system_share_dialog(&self) -> bool {
+        self.0.system_dialog.load(Ordering::SeqCst)
     }
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         self.0.frames.lock().unwrap().clone()
@@ -1448,6 +1458,60 @@ fn share_first(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|cx| CallManager::share_picker_event(components::SharePickerEvent::Share, cx));
     cx.run_until_parked();
+}
+
+#[gpui::test]
+async fn a_system_share_dialog_starts_the_screen_without_the_picker(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    e.0.system_dialog.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(
+        picker(cx).is_none(),
+        "the system dialog replaces the picker"
+    );
+    assert_eq!(video_controls(cx).screen, VideoControl::Starting);
+    assert_eq!(*e.0.video_asks.lock().unwrap(), [(VideoKind::Screen, true)]);
+    assert!(e.0.shares.lock().unwrap().is_empty());
+    assert_eq!(
+        sharing(cx).as_deref(),
+        Some("your screen"),
+        "the pill names the share the system dialog picks"
+    );
+
+    // A press while the dialog is open cancels, as for the camera.
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).screen, VideoControl::Off);
+    assert_eq!(
+        *e.0.video_asks.lock().unwrap(),
+        [(VideoKind::Screen, true), (VideoKind::Screen, false)]
+    );
+}
+
+#[gpui::test]
+async fn a_call_without_a_camera_still_offers_the_screen(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    e.0.no_camera.store(true, Ordering::SeqCst);
+    join(&r.session, "C1", cx);
+    let m = bar(cx).unwrap();
+    assert_eq!(m.camera, components::MediaState::Unsupported);
+    let v = m.video.expect("the screen button");
+    assert_eq!(v.camera, VideoControl::Unavailable);
+    assert_eq!(v.screen, VideoControl::Off);
+    assert!(m.show_window);
+
+    // The camera button does nothing; the screen still starts.
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert!(e.0.video_asks.lock().unwrap().is_empty());
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(picker(cx).is_some());
 }
 
 #[gpui::test]

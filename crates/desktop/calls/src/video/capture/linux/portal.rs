@@ -14,7 +14,7 @@ use ashpd::desktop::{CreateSessionOptions, PersistMode, ResponseError, Session};
 use ashpd::enumflags2::BitFlags;
 use ashpd::{Error, PortalError};
 
-use super::super::portal::{RestoreSlot, cursor_mode, window_offered};
+use super::super::portal::{RestoreSlot, any_source_types, cursor_mode, window_offered};
 use super::super::{ScreenRequest, ScreenTarget, SystemPick};
 use crate::video::VideoError;
 
@@ -139,6 +139,14 @@ async fn start(
             SourceType::Window.into()
         }
         SystemPick::Display => SourceType::Monitor.into(),
+        SystemPick::Any => {
+            let available = screencast
+                .available_source_types()
+                .await
+                .ok()
+                .map(|types| types.bits());
+            BitFlags::from_bits_truncate(any_source_types(available))
+        }
     };
     let display = region_display(request);
     let token = display.and_then(|d| RESTORE.lock().ok().and_then(|mut slot| slot.take_for(d)));

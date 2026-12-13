@@ -129,6 +129,16 @@ pub trait NativeHandle: Send {
     fn video(&self) -> bool {
         false
     }
+    /// The camera can be sent (a call with `video()` that has no camera, as
+    /// on Linux, still offers the screen). Follows `video()` by default.
+    fn camera(&self) -> bool {
+        self.video()
+    }
+    /// The system shows its own share dialog (display or window), so Share
+    /// screen starts the share at once instead of opening the in-app picker.
+    fn system_share_dialog(&self) -> bool {
+        false
+    }
     /// The call's frame slots, for the video stage.
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         None
@@ -191,8 +201,20 @@ impl NativeHandle for NativeCall {
         NativeCall::leave(*self);
     }
     fn video(&self) -> bool {
-        // Every entry point of the capture backend is unsupported elsewhere.
+        // The capture backends exist on macOS, Windows and Linux.
+        cfg!(any(
+            target_os = "macos",
+            target_os = "windows",
+            target_os = "linux"
+        )) && NativeCall::video(self)
+    }
+    fn camera(&self) -> bool {
+        // Linux and Windows have no camera capture yet; add the platform
+        // here when its camera source lands.
         cfg!(target_os = "macos") && NativeCall::video(self)
+    }
+    fn system_share_dialog(&self) -> bool {
+        calls::video::capture::system_picker()
     }
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         Some(NativeCall::frames(self))
@@ -210,10 +232,11 @@ impl NativeHandle for NativeCall {
     }
 }
 
-/// The chosen display or window, on macOS; `None` elsewhere.
+/// The display, window or region chosen in the share picker (macOS and
+/// Windows; Linux shares what its system dialog gives, so never gets here).
 fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
     use calls::video::capture::ScreenTarget;
-    if !cfg!(target_os = "macos") {
+    if !cfg!(any(target_os = "macos", target_os = "windows")) {
         return None;
     }
     let target = match choice.source {
@@ -239,16 +262,16 @@ fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
 }
 
 /// What a camera or screen share sends: the chosen camera (the system
-/// default for `None`), or the main display (Parla's own windows left out)
-/// on macOS. `None` elsewhere, where nothing can be captured.
+/// default for `None`, macOS only), or the main display (Parla's own windows
+/// left out) or what the system's share dialog gives.
 fn video_input(kind: VideoKind, camera: Option<String>) -> Option<calls::video::VideoInput> {
-    if !cfg!(target_os = "macos") {
-        return None;
+    match kind {
+        VideoKind::Camera if cfg!(target_os = "macos") => {
+            Some(calls::video::VideoInput::camera(camera))
+        }
+        VideoKind::Camera => None,
+        VideoKind::Screen => Some(calls::video::VideoInput::main_display()),
     }
-    Some(match kind {
-        VideoKind::Camera => calls::video::VideoInput::camera(camera),
-        VideoKind::Screen => calls::video::VideoInput::main_display(),
-    })
 }
 
 impl NativeEngine for CpalEngine {
@@ -367,6 +390,10 @@ struct Native {
     _watch: Option<Box<dyn Send>>,
     /// The engine sends and receives video: the bar offers the buttons.
     video_ok: bool,
+    /// The engine can send a camera (screen shares do not need one).
+    camera_ok: bool,
+    /// The system's share dialog picks what to share: no in-app picker.
+    system_dialog: bool,
     /// What the join allows for cameras and screen shares.
     video_cap: MediaCapability,
     content_cap: MediaCapability,
@@ -897,6 +924,8 @@ impl CallManager {
             device_names: (Vec::new(), Vec::new()),
             _watch: None,
             video_ok: false,
+            camera_ok: false,
+            system_dialog: false,
             video_cap: MediaCapability::None,
             content_cap: MediaCapability::None,
             camera: Video::Off,
@@ -948,6 +977,8 @@ impl CallManager {
         // Mute may have been toggled while connecting; that choice stands.
         handle.mute(n.muted);
         n.video_ok = handle.video();
+        n.camera_ok = n.video_ok && handle.camera();
+        n.system_dialog = n.video_ok && handle.system_share_dialog();
         n.video_cap = video_cap;
         n.content_cap = content_cap;
         n.frames = handle.frames();
@@ -1304,7 +1335,7 @@ impl CallManager {
                 } else {
                     MediaState::Active
                 },
-                camera: if !n.video_ok {
+                camera: if !n.camera_ok {
                     MediaState::Unsupported
                 } else if n.camera == Video::On {
                     MediaState::Active
@@ -1312,7 +1343,11 @@ impl CallManager {
                     MediaState::Inactive
                 },
                 video: n.video_ok.then(|| VideoControls {
-                    camera: video_control(n.camera, VideoKind::Camera, n.video_cap, cx),
+                    camera: if n.camera_ok {
+                        video_control(n.camera, VideoKind::Camera, n.video_cap, cx)
+                    } else {
+                        VideoControl::Unavailable
+                    },
                     screen: video_control(n.screen, VideoKind::Screen, n.content_cap, cx),
                     latest: n.latest_refusal,
                 }),
@@ -1778,7 +1813,7 @@ impl CallManager {
             return;
         };
         let allowed = match kind {
-            VideoKind::Camera => n.video_cap.can_send(),
+            VideoKind::Camera => n.camera_ok && n.video_cap.can_send(),
             VideoKind::Screen => n.content_cap.can_send(),
         };
         if !allowed {
@@ -1789,13 +1824,17 @@ impl CallManager {
             Video::Starting | Video::On => false,
             Video::Off | Video::Refused(_) => true,
         };
-        if on && kind == VideoKind::Screen {
+        if on && kind == VideoKind::Screen && !n.system_dialog {
             // A share starts from the picker: what to share comes first.
             self.open_share_picker(cx);
             return;
         }
         n.set_video_pending(kind, on);
         *n.video_mut(kind) = if on { Video::Starting } else { Video::Off };
+        if kind == VideoKind::Screen {
+            n.share_name =
+                (on && n.system_dialog).then(|| components::system_share_name(cx).into());
+        }
         if let Some(h) = &n.handle {
             h.set_video(kind, on, &n.devices);
         }
