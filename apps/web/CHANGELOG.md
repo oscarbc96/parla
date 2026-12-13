@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.0.11](https://github.com/oscarbc96/parla/compare/web-v0.0.10...web-v0.0.11) (2026-12-13)
+
+
+### Features
+
+* **web:** send and receive video on Linux with Cisco's OpenH264 ([#580](https://github.com/oscarbc96/parla/issues/580)) ([9b9733c](https://github.com/oscarbc96/parla/commit/9b9733cc21c60a66725e703633e230e2ed53c744))
+* **web:** switch the profile cover photo between fill, fit and actual size ([#569](https://github.com/oscarbc96/parla/issues/569)) ([5760d5d](https://github.com/oscarbc96/parla/commit/5760d5d27d18de9020fbc2513e9d4997cf7ffc7c))
+
+
+### Fixes
+
+* **calls:** recover an encrypted call whose group no device can apply ([#583](https://github.com/oscarbc96/parla/issues/583)) ([f6e3e96](https://github.com/oscarbc96/parla/commit/f6e3e96085718ec0f87bd83491efd3e72ee8d44b))
+* **web:** stop the crash on launch when the workspace has custom sections ([#579](https://github.com/oscarbc96/parla/issues/579)) ([92b7b0f](https://github.com/oscarbc96/parla/commit/92b7b0f0f6c8297dbed662a822e0f48f1120c1c4))
+
+
+### Performance
+
+* **web:** stop redrawing the open conversation for presence and other channels' activity ([#577](https://github.com/oscarbc96/parla/issues/577)) ([ebb1433](https://github.com/oscarbc96/parla/commit/ebb143384dec97c38a4de22d7576309dd897ab42))
+
 ## [0.0.10](https://github.com/oscarbc96/parla/compare/web-v0.0.9...web-v0.0.10) (2026-12-12)
 
 
