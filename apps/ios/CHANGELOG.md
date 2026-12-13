@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.11](https://github.com/oscarbc96/parla/compare/ios-v0.0.10...ios-v0.0.11) (2026-12-13)
+
+
+### Features
+
+* **ios:** send and receive video on Linux with Cisco's OpenH264 ([#580](https://github.com/oscarbc96/parla/issues/580)) ([7894972](https://github.com/oscarbc96/parla/commit/78949728e1bb3d5fdd10e8dbc069a36c0e93a0c3))
+
 ## [0.0.10](https://github.com/oscarbc96/parla/compare/ios-v0.0.9...ios-v0.0.10) (2026-12-12)
 
 
