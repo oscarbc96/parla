@@ -132,4 +132,3 @@ the query `slack_route=<team>`, `fp`. No error seen.
   `elementKey`, `legacyFieldId`, `label`, `hint`, `text`, `type` (seen
   `TEXT`), `order`, `defaultVisibility`, `isHidden`, `isMissing`,
   `isFilterable`, `isScimManaged`, `options` (null), `permissions`).
-

@@ -215,4 +215,3 @@ a new group DM (a new conversation id) and shares no history with the old one.
   response plus `is_frozen`, `priority`; `ws-0011-mpim_joined.json`) and
   `member_joined_channel` (`channel`, `channel_type` (seen `C`), `user`,
   `inviter`, `team`, `ts`, `event_ts`; `ws-0012-member_joined_channel.json`).
-
