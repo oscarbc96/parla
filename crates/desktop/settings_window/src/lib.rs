@@ -37,10 +37,10 @@ use components::icon::{Icon, IconName};
 use components::keycap::Glyphs;
 use components::settings_controls::{
     ThemePreview, add_keyword, choice_card_with_art, density_card, import_theme_card, keyword_chip,
-    keyword_field, nav_item, notice, parse_time, radio_card, segment, segment_icon, segment_keys,
-    segmented, select, select_option, select_trigger, settings_danger_section, settings_row,
-    settings_row_keys, settings_section, slider, stepper, stepper_button, switch, theme_card,
-    time_field,
+    keyword_field, nav_item, notice, parse_time, radio_card, searchable_select, segment,
+    segment_icon, segment_keys, segmented, select, select_option, select_trigger,
+    settings_danger_section, settings_row, settings_row_keys, settings_section, slider, stepper,
+    stepper_button, switch, theme_card, time_field,
 };
 use components::text_input::{TextInput, TextInputEvent};
 
@@ -1322,40 +1322,43 @@ impl SettingsView {
                 cx.notify();
             },
         );
-        let options = self.language_open.then(|| {
-            let mut options = vec![self.wire(
-                select_option(
-                    "settings-language-system",
-                    t!(l, "settings-language-system").into_owned(),
-                    m.locale == LocaleSetting::System,
-                    &colors,
-                ),
-                cx,
-                |v, _, cx| v.apply(GeneralChange::Locale(LocaleSetting::System), cx),
-            )];
-            for info in &locales.locales {
-                let code = info.code.to_string();
-                let choice = LocaleSetting::Code(code.clone());
-                let el = select_option(
-                    format!("settings-language-{code}"),
-                    info.name.clone(),
-                    m.locale == choice,
-                    &colors,
-                );
-                options.push(self.wire(el, cx, move |v, _, cx| {
-                    v.apply(GeneralChange::Locale(choice.clone()), cx)
-                }));
-            }
-            options
-        });
-        let this = cx.entity();
-        let language = select(
+        // Row 0 is "System default"; the rest follow the locale list.
+        let mut names: Vec<SharedString> =
+            vec![t!(l, "settings-language-system").into_owned().into()];
+        names.extend(
+            locales
+                .locales
+                .iter()
+                .map(|i| SharedString::from(i.name.clone())),
+        );
+        let choices: Vec<LocaleSetting> = std::iter::once(LocaleSetting::System)
+            .chain(
+                locales
+                    .locales
+                    .iter()
+                    .map(|i| LocaleSetting::Code(i.code.to_string())),
+            )
+            .collect();
+        let codes: Vec<String> = locales.locales.iter().map(|i| i.code.to_string()).collect();
+        let current_row = choices.iter().position(|c| *c == m.locale);
+        let (pick, close) = (cx.entity(), cx.entity());
+        let language = searchable_select(
             "settings-language",
             trigger,
-            options,
+            self.language_open,
+            &names,
+            current_row,
+            |i| match i {
+                0 => "settings-language-system".into(),
+                n => format!("settings-language-{}", codes[n - 1]).into(),
+            },
             &colors,
+            move |i, _, cx| {
+                let choice = choices[i].clone();
+                pick.update(cx, |v, cx| v.apply(GeneralChange::Locale(choice), cx))
+            },
             move |_, cx| {
-                this.update(cx, |v, cx| {
+                close.update(cx, |v, cx| {
                     v.language_open = false;
                     cx.notify();
                 })
@@ -2072,32 +2075,25 @@ impl SettingsView {
                 cx.notify();
             },
         );
-        let ui_options = self.ui_font_open.then(|| {
-            fonts
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let family = name.to_string();
-                    let el = select_option(
-                        format!("settings-font-interface-{i}"),
-                        name.clone(),
-                        name.as_ref() == ui_family.as_str(),
-                        &colors,
-                    );
-                    self.wire(el, cx, move |v, _, cx| {
-                        v.apply(AppearanceChange::UiFontFamily(family.clone()), cx)
-                    })
-                })
-                .collect::<Vec<_>>()
-        });
-        let this = cx.entity();
-        let ui_select = select(
+        let (pick, close) = (cx.entity(), cx.entity());
+        let ui_names = fonts.clone();
+        let ui_current = fonts.iter().position(|n| n.as_ref() == ui_family.as_str());
+        let ui_select = searchable_select(
             "settings-font-interface",
             ui_trigger,
-            ui_options,
+            self.ui_font_open,
+            &fonts,
+            ui_current,
+            |i| format!("settings-font-interface-{i}").into(),
             &colors,
+            move |i, _, cx| {
+                let family = ui_names[i].to_string();
+                pick.update(cx, |v, cx| {
+                    v.apply(AppearanceChange::UiFontFamily(family), cx)
+                })
+            },
             move |_, cx| {
-                this.update(cx, |v, cx| {
+                close.update(cx, |v, cx| {
                     v.ui_font_open = false;
                     cx.notify();
                 })
@@ -2122,32 +2118,27 @@ impl SettingsView {
                 cx.notify();
             },
         );
-        let code_options = self.code_font_open.then(|| {
-            fonts
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let family = name.to_string();
-                    let el = select_option(
-                        format!("settings-font-code-{i}"),
-                        name.clone(),
-                        name.as_ref() == code_family.as_str(),
-                        &colors,
-                    );
-                    self.wire(el, cx, move |v, _, cx| {
-                        v.apply(AppearanceChange::BufferFontFamily(family.clone()), cx)
-                    })
-                })
-                .collect::<Vec<_>>()
-        });
-        let this = cx.entity();
-        let code_select = select(
+        let (pick, close) = (cx.entity(), cx.entity());
+        let code_names = fonts.clone();
+        let code_current = fonts
+            .iter()
+            .position(|n| n.as_ref() == code_family.as_str());
+        let code_select = searchable_select(
             "settings-font-code",
             code_trigger,
-            code_options,
+            self.code_font_open,
+            &fonts,
+            code_current,
+            |i| format!("settings-font-code-{i}").into(),
             &colors,
+            move |i, _, cx| {
+                let family = code_names[i].to_string();
+                pick.update(cx, |v, cx| {
+                    v.apply(AppearanceChange::BufferFontFamily(family), cx)
+                })
+            },
             move |_, cx| {
-                this.update(cx, |v, cx| {
+                close.update(cx, |v, cx| {
                     v.code_font_open = false;
                     cx.notify();
                 })

@@ -63,3 +63,8 @@ search-results =
         [one] 1 resultat
        *[other] { $count } resultats
     }
+
+## Selector amb cerca
+select-search-placeholder = Cerca
+select-search-label = Cerca entre les opcions
+select-no-matches = Cap resultat

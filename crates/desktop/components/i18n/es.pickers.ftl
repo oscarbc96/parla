@@ -63,3 +63,8 @@ search-results =
         [one] 1 resultado
        *[other] { $count } resultados
     }
+
+## Selector con búsqueda
+select-search-placeholder = Buscar
+select-search-label = Buscar entre las opciones
+select-no-matches = Sin resultados
