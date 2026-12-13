@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.12](https://github.com/oscarbc96/parla/compare/web-v0.0.11...web-v0.0.12) (2026-12-13)
+
+
+### Features
+
+* **web:** update official plugins by themselves when they ask for no new permissions ([#591](https://github.com/oscarbc96/parla/issues/591)) ([de6334d](https://github.com/oscarbc96/parla/commit/de6334df256102a1d6d5a531be1b425b2551cfbd))
+
+
+### Fixes
+
+* **web:** send several messages in a row without waiting in a local queue ([#592](https://github.com/oscarbc96/parla/issues/592)) ([52df9a5](https://github.com/oscarbc96/parla/commit/52df9a55bd5155b882b6081f721c1af766771034))
+* **web:** sending several messages no longer marks the conversation unread ([#593](https://github.com/oscarbc96/parla/issues/593)) ([c04d76a](https://github.com/oscarbc96/parla/commit/c04d76a13ceec41de492680ddbe5ec56a104307e))
+
 ## [0.0.11](https://github.com/oscarbc96/parla/compare/web-v0.0.10...web-v0.0.11) (2026-12-13)
 
 
