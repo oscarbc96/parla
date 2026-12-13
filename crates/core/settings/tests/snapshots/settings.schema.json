@@ -208,7 +208,7 @@
     "plugins": {
       "$ref": "#/$defs/PluginsSettings",
       "default": {
-        "auto_update": false,
+        "auto_update": true,
         "dev_paths": []
       }
     },
@@ -963,9 +963,9 @@
       "type": "object",
       "properties": {
         "auto_update": {
-          "description": "Apply updates that ask for no new permissions when Parla starts.",
+          "description": "Apply official plugin updates that ask for no new permissions when\nParla starts.",
           "type": "boolean",
-          "default": false
+          "default": true
         },
         "dev_paths": {
           "description": "Folders loaded as dev plugins (dev mode).",

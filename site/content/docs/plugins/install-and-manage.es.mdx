@@ -69,6 +69,11 @@ La tarjeta de un complemento instalado muestra su versión y, cuando el índice 
 diálogo de instalación. **Actualizaciones** en la tienda de complementos los lista
 todos.
 
+Al arrancar, Parla instala la versión más nueva de cada complemento oficial de su canal si esa versión no pide permisos nuevos, y muestra un aviso. Una versión que pide más espera al botón **Actualizar a x.y.z** y al
+diálogo de instalación, y un aviso con **Revisar** lo indica. Los complementos fijados a una versión, los desactivados y los instalados desde un archivo nunca se actualizan solos.
+
+Para desactivarlo, pon `"plugins": { "auto_update": false }` en `settings.json`.
+
 ## Elegir canal y versión
 
 La tarjeta de un complemento oficial instalado tiene un selector de **Canal** y

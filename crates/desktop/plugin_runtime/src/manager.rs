@@ -473,6 +473,11 @@ struct State {
     /// Pins an automatic install dropped, waiting for the toast: one per
     /// plugin id (the latest wins).
     pin_notices: Mutex<HashMap<String, PinDropped>>,
+    /// Automatic update outcomes waiting for the toast: one per plugin id
+    /// (the latest wins).
+    update_notices: Mutex<HashMap<String, UpdateNotice>>,
+    /// The launch's background index refresh and auto-update (one).
+    launch_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// The channel `set_channel` saved while a commit of that plugin ran
     /// (the commit's reset of the entry must not undo it).
     channel_saved: Mutex<HashMap<String, settings::PluginChannel>>,
@@ -485,6 +490,31 @@ pub struct PinDropped {
     pub id: String,
     pub pinned: String,
     pub installed: String,
+}
+
+/// What an automatic update did to one plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateNoticeKind {
+    /// The newer version is installed.
+    Updated,
+    /// The newer version asks for new permissions: it waits for the user.
+    NeedsConsent,
+}
+
+/// An automatic update's outcome for the toast.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateNotice {
+    pub id: String,
+    /// The version installed, or the one that waits for consent.
+    pub version: String,
+    pub kind: UpdateNoticeKind,
+}
+
+/// Keeps `notice` as the one for its plugin (the latest wins).
+fn record_notice(map: &Mutex<HashMap<String, UpdateNotice>>, notice: UpdateNotice) {
+    map.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(notice.id.clone(), notice);
 }
 
 /// Where official packages come from right now.
@@ -682,6 +712,8 @@ impl PluginManager {
                 index: Mutex::new(None),
                 index_cache_read: AtomicBool::new(false),
                 pin_notices: Mutex::new(HashMap::new()),
+                update_notices: Mutex::new(HashMap::new()),
+                launch_task: Mutex::new(None),
                 channel_saved: Mutex::new(HashMap::new()),
             }),
             secrets,
@@ -762,9 +794,23 @@ impl PluginManager {
             } else {
                 if self.official_installed() {
                     let this = self.clone();
-                    let run = async move { this.refresh_index().await };
+                    let auto = plugins.auto_update;
+                    let settings = plugins.clone();
+                    let run = async move {
+                        this.refresh_index().await;
+                        // Launch only: never on a timer.
+                        if auto {
+                            this.auto_update(&settings).await;
+                        }
+                    };
                     match tokio::runtime::Handle::try_current() {
-                        Ok(handle) => drop(handle.spawn(run)),
+                        Ok(handle) => {
+                            *self
+                                .state
+                                .launch_task
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner) = Some(handle.spawn(run));
+                        }
                         Err(_) => run.await,
                     }
                 }
@@ -773,6 +819,157 @@ impl PluginManager {
             }
         }
         Ok(())
+    }
+
+    /// Waits for the launch's background index refresh and auto-update, if
+    /// one is running (tests and shutdown; nothing else needs it).
+    pub async fn wait_launch_tasks(&self) {
+        let task = self
+            .state
+            .launch_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(task) = task {
+            drop(task.await);
+        }
+    }
+
+    /// Installs the newer version of each installed official plugin whose
+    /// permissions fit what the user granted. One that asks for more is not
+    /// downloaded and waits for the Update chip and the install dialog. A
+    /// pinned, turned-off, held, incompatible or being-installed plugin is
+    /// left alone, and so is everything under a local (unsigned) index. One
+    /// plugin's failure never stops the others; a failure leaves no notice,
+    /// so the next launch tries again.
+    async fn auto_update(&self, plugins: &PluginsSettings) {
+        for official in official::all() {
+            if let Err(e) = self.auto_update_one(official.id, plugins).await {
+                app_core::log::warn(&format!("plugin {}: auto-update: {e}", official.id));
+            }
+        }
+    }
+
+    async fn auto_update_one(&self, id: &str, plugins: &PluginsSettings) -> Result<(), String> {
+        let Some(installed) = self.state.installed(id) else {
+            return Ok(());
+        };
+        let entry = plugins.entry(id).cloned().unwrap_or_default();
+        if !entry.enabled
+            || entry.pin.is_some()
+            || self.install_pending(id)
+            || self
+                .state
+                .incompatible
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains_key(id)
+            || self.held_state(id).await.is_some()
+        {
+            return Ok(());
+        }
+        let Some(package) = self.package_for(id, &entry, None, true) else {
+            return Ok(());
+        };
+        if package.version <= installed.manifest.version {
+            return Ok(());
+        }
+        // A local index has no manifest text: nothing to compare.
+        let Some(text) = package.manifest.as_deref() else {
+            return Ok(());
+        };
+        let version = package.version.to_string();
+        let notice = |kind| UpdateNotice {
+            id: id.to_owned(),
+            version: version.clone(),
+            kind,
+        };
+        if !Self::fits(&installed.grant, text) {
+            self.push_update_notice(notice(UpdateNoticeKind::NeedsConsent));
+            return Ok(());
+        }
+        self.prepare_pick_with(id, &entry, None, true, false)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        // Take the staged package out only when it is the one just staged
+        // (the user may have opened the install dialog meanwhile, which
+        // replaces it): the user's pending entry is never touched.
+        let ours = self.take_staged_matching(id, &package.version, package.sha256);
+        let Some((staged, grant, latest)) = ours else {
+            return Err("the staged package is not the one auto-update staged".to_owned());
+        };
+        // The staged manifest is the authoritative one.
+        if installed.grant.diff(staged.manifest()).added != Grant::default() {
+            drop(staged);
+            self.push_update_notice(notice(UpdateNoticeKind::NeedsConsent));
+            return Ok(());
+        }
+        self.commit_staged(id, staged, grant, latest)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        self.push_update_notice(notice(UpdateNoticeKind::Updated));
+        Ok(())
+    }
+
+    /// Removes and returns `id`'s staged package only when it is `version`
+    /// with `sha256`; any other pending entry stays where it is.
+    fn take_staged_matching(
+        &self,
+        id: &str,
+        version: &semver::Version,
+        sha256: [u8; 32],
+    ) -> Option<(Staged, Grant, bool)> {
+        let mut pending = self
+            .state
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let ours = pending
+            .get(id)
+            .is_some_and(|(s, _, _)| s.manifest().version == *version && s.sha256() == sha256);
+        if ours { pending.remove(id) } else { None }
+    }
+
+    /// Drops `id`'s staged package when it is `version` with `sha256`;
+    /// whether it did (what auto-update does before it commits).
+    #[doc(hidden)]
+    pub fn drop_staged_matching(
+        &self,
+        id: &str,
+        version: &semver::Version,
+        sha256: [u8; 32],
+    ) -> bool {
+        self.take_staged_matching(id, version, sha256).is_some()
+    }
+
+    /// Whether the manifest in `text` asks for nothing `grant` lacks (an
+    /// unparsable one does not fit).
+    fn fits(grant: &Grant, text: &str) -> bool {
+        client_plugin_host::manifest::parse(
+            text,
+            client_plugin_host::manifest::ManifestSource::Package,
+        )
+        .is_ok_and(|m| grant.diff(&m).added == Grant::default())
+    }
+
+    fn push_update_notice(&self, notice: UpdateNotice) {
+        record_notice(&self.state.update_notices, notice);
+        self.state.config.ui.pin_notices();
+    }
+
+    /// The automatic update outcomes since the last call, one per plugin,
+    /// for the toast.
+    pub fn take_update_notices(&self) -> Vec<UpdateNotice> {
+        let mut notices: Vec<UpdateNotice> = self
+            .state
+            .update_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain()
+            .map(|(_, n)| n)
+            .collect();
+        notices.sort_by(|a, b| a.id.cmp(&b.id));
+        notices
     }
 
     /// Replaces the incompatible set with the last load's.
@@ -1109,12 +1306,28 @@ impl PluginManager {
         version: Option<semver::Version>,
         follow_pin: bool,
     ) -> Result<(ConsentRequest, PackageMeta), InstallFailure> {
+        self.prepare_pick_with(id, entry, version, follow_pin, true)
+            .await
+    }
+
+    /// [`Self::prepare_pick`]; `refresh: false` keeps the index as it is
+    /// (the caller just refreshed it).
+    async fn prepare_pick_with(
+        &self,
+        id: &str,
+        entry: &settings::PluginEntry,
+        version: Option<semver::Version>,
+        follow_pin: bool,
+        refresh: bool,
+    ) -> Result<(ConsentRequest, PackageMeta), InstallFailure> {
         let official = official::get(id).ok_or(InstallFailure::NotInBuild)?;
         if !self.state.config.packages {
             return Err(InstallFailure::NotInBuild);
         }
         // An install start reads the newest index (or keeps the cached one).
-        self.refresh_index().await;
+        if refresh {
+            self.refresh_index().await;
+        }
         let Some(package) = self.package_for(id, entry, version.as_ref(), follow_pin) else {
             if version.is_some() && !self.index_expected_but_missing() {
                 app_core::log::warn(&format!("plugin {id}: that version is not in the index"));
@@ -1226,6 +1439,18 @@ impl PluginManager {
             drop(staged);
             return Ok(());
         }
+        self.commit_staged(id, staged, grant, latest).await
+    }
+
+    /// Commits `staged` with `grant`: the part of [`Self::commit_install`]
+    /// after the pending entry is taken.
+    async fn commit_staged(
+        &self,
+        id: &str,
+        staged: Staged,
+        grant: Grant,
+        latest: bool,
+    ) -> Result<(), InstallFailure> {
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(InstallFailure::Failed);
@@ -1566,6 +1791,7 @@ impl PluginManager {
                     url: String::new(),
                     api: None,
                     dropped_pin: None,
+                    manifest: None,
                 }),
             CurrentIndex::Signed(index) => {
                 let app = semver::Version::parse(&self.state.config.app_version).ok()?;
@@ -2337,6 +2563,7 @@ fn meta_of(e: &super::index::Entry, dropped_pin: Option<String>) -> PackageMeta 
         url: e.url(),
         api: Some(e.api),
         dropped_pin,
+        manifest: Some(e.manifest.clone()),
     }
 }
 
@@ -3484,6 +3711,24 @@ mod tests {
         // The runtime still runs the next task.
         let next = futures::executor::block_on(on_runtime(Some(rt.handle().clone()), async { 7 }));
         assert_eq!(next, Ok(7));
+    }
+
+    /// One notice per plugin: the latest wins.
+    #[test]
+    fn update_notices_are_bounded_per_plugin() {
+        let map = Mutex::new(HashMap::new());
+        let n = |id: &str, version: &str, kind| UpdateNotice {
+            id: id.to_owned(),
+            version: version.to_owned(),
+            kind,
+        };
+        record_notice(&map, n("giphy", "0.1.1", UpdateNoticeKind::NeedsConsent));
+        record_notice(&map, n("giphy", "0.1.2", UpdateNoticeKind::Updated));
+        record_notice(&map, n("klipy", "0.1.0", UpdateNoticeKind::Updated));
+        let map = map.lock().unwrap();
+        assert_eq!(map.len(), 2);
+        assert_eq!(map["giphy"].version, "0.1.2");
+        assert_eq!(map["giphy"].kind, UpdateNoticeKind::Updated);
     }
 
     fn in_a_plugin() -> bool {

@@ -869,10 +869,11 @@ pub struct LinkSettings {
 /// Plugin preferences. `app.db` holds the
 /// install state; this is only what the user prefers. Plugin ids are
 /// `[a-z0-9-]`, so they never collide with `auto_update` or `dev_paths`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct PluginsSettings {
-    /// Apply updates that ask for no new permissions when Parla starts.
+    /// Apply official plugin updates that ask for no new permissions when
+    /// Parla starts.
     pub auto_update: bool,
     /// Folders loaded as dev plugins (dev mode).
     pub dev_paths: Vec<String>,
@@ -880,6 +881,16 @@ pub struct PluginsSettings {
     /// kept and ignored.
     #[serde(flatten)]
     pub entries: BTreeMap<String, PluginEntry>,
+}
+
+impl Default for PluginsSettings {
+    fn default() -> Self {
+        Self {
+            auto_update: true,
+            dev_paths: Vec::new(),
+            entries: BTreeMap::new(),
+        }
+    }
 }
 
 impl PluginsSettings {

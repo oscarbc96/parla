@@ -25,9 +25,9 @@ use store::MemoryAppStore;
 use tokio::runtime::Runtime;
 
 const WASM: &[u8] = b"\0asm\x0d\0\x01\0";
-const RELEASES: &str = "https://github.com/oscarbc96/parla/releases/download/";
+pub(crate) const RELEASES: &str = "https://github.com/oscarbc96/parla/releases/download/";
 
-fn runtime() -> Runtime {
+pub(crate) fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -67,12 +67,12 @@ fn package(version: &str) -> Vec<u8> {
     pack(src.path()).unwrap()
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-struct Keys {
-    pk: String,
+pub(crate) struct Keys {
+    pub(crate) pk: String,
     sk: minisign::SecretKey,
     pkey: minisign::PublicKey,
 }
@@ -87,7 +87,7 @@ fn keys() -> Keys {
     }
 }
 
-fn sign(k: &Keys, data: &[u8], comment: &str) -> String {
+pub(crate) fn sign(k: &Keys, data: &[u8], comment: &str) -> String {
     minisign::sign(Some(&k.pkey), &k.sk, Cursor::new(data), Some(comment), None)
         .unwrap()
         .into_string()
@@ -112,12 +112,15 @@ fn row(version: &str, package: &[u8]) -> serde_json::Value {
 }
 
 #[derive(Default)]
-struct Net {
-    answers: Mutex<HashMap<String, Vec<u8>>>,
+pub(crate) struct Net {
+    pub(crate) answers: Mutex<HashMap<String, Vec<u8>>>,
+    /// Every URL asked for, in order.
+    pub(crate) fetched: Mutex<Vec<String>>,
 }
 
 impl Downloader for Net {
     fn fetch<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, DownloadError>> {
+        self.fetched.lock().unwrap().push(url.to_owned());
         let answer = self
             .answers
             .lock()
@@ -169,10 +172,10 @@ fn publish(net: &Net, k: &Keys, sequence: u64, stable: &[&str], blocked: &[&str]
 pub(crate) struct Harness {
     _dir: tempfile::TempDir,
     pub(crate) paths: ConfigPaths,
-    data: PathBuf,
-    net: Arc<Net>,
-    store: Arc<MemoryAppStore>,
-    keys: Keys,
+    pub(crate) data: PathBuf,
+    pub(crate) net: Arc<Net>,
+    pub(crate) store: Arc<MemoryAppStore>,
+    pub(crate) keys: Keys,
 }
 
 impl Harness {
@@ -232,13 +235,19 @@ impl Harness {
         )
     }
 
-    fn manager_with(&self, ui: Arc<dyn UiSink>) -> PluginManager {
+    pub(crate) fn manager_with(&self, ui: Arc<dyn UiSink>) -> PluginManager {
+        self.manager_over(self.net.clone(), ui)
+    }
+
+    /// A manager over the same folders and index cache whose downloads
+    /// come from `net`.
+    pub(crate) fn manager_over(&self, net: Arc<Net>, ui: Arc<dyn UiSink>) -> PluginManager {
         let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
             .with_deadline_scale(crate::support::TEST_DEADLINE_SCALE)
             .with_plugins_dir(self.paths.plugins_dir.clone())
             .with_store(self.store.clone())
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
-            .with_downloader(self.net.clone())
+            .with_downloader(net)
             .with_index_keys(vec![self.keys.pk.clone()])
             .with_index_cache_dir(self.data.clone())
             .with_ui(ui);
