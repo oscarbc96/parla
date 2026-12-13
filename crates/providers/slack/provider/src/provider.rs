@@ -1248,7 +1248,12 @@ impl ChatProvider for SlackProvider {
             let out = slack_markup::outgoing(&text);
             self.sh
                 .client
-                .update_message(&id.conversation.0, &id.ts.0, &out.text, out.blocks.as_deref())
+                .update_message(
+                    &id.conversation.0,
+                    &id.ts.0,
+                    &out.text,
+                    out.blocks.as_deref(),
+                )
                 .await
                 .or_fail(&self.sh)
         })
@@ -1966,10 +1971,7 @@ impl ChatProvider for SlackProvider {
         id: ClientMsgId,
     ) -> BoxFuture<'_, Result<Message, ProviderError>> {
         // The comment goes as plain mrkdwn: no blocks, so no underline marker.
-        let (c, text) = (
-            c.clone(),
-            text.map(|t| slack_markup::outgoing(t).text),
-        );
+        let (c, text) = (c.clone(), text.map(|t| slack_markup::outgoing(t).text));
         Box::pin(async move { self.share_files(&c, thread, &files, text, id).await })
     }
 

@@ -361,6 +361,7 @@ fn span_inline(i: &d::Inline, label: &str) -> p::Inline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::ContentEncoder as _;
     use serde_json::json;
 
     fn content(v: serde_json::Value) -> p::Content {
