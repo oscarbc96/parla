@@ -590,11 +590,17 @@ impl MfDecoder {
             Ok(codec_api) => {
                 best_effort(
                     "decoder low latency",
-                    set_codec_value(&codec_api, &CODECAPI_AVLowLatencyMode, true),
+                    // The decoder wants a VT_UI4 here (the encoder takes a bool):
+                    // a bool is refused with E_INVALIDARG, which left the
+                    // decoder holding a picture back until the next input.
+                    set_codec_value(&codec_api, &CODECAPI_AVLowLatencyMode, 1u32),
                 );
                 best_effort(
                     "decoder worker threads",
-                    set_codec_value(&codec_api, &CODECAPI_AVDecNumWorkerThreads, 1u32),
+                    // VT_I4 by the documentation; some builds only take VT_UI4.
+                    set_codec_value(&codec_api, &CODECAPI_AVDecNumWorkerThreads, 1i32).or_else(
+                        |_| set_codec_value(&codec_api, &CODECAPI_AVDecNumWorkerThreads, 1u32),
+                    ),
                 );
             }
             Err(e) => best_effort("decoder codec API", Err(e)),
