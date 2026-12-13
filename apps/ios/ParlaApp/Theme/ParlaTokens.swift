@@ -164,4 +164,8 @@ enum ParlaTokens {
     static let mobileChipHeight: CGFloat = 24
     static let mobileFontLargeTitle: CGFloat = 34
     static let mobileFontBody: CGFloat = 16
+
+    // MARK: Opacity
+
+    static let opacityDimmed: Double = 0.5
 }

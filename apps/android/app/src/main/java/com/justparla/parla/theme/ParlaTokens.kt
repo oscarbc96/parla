@@ -457,4 +457,5 @@ object ParlaTokens {
     val mobileChipHeight = 24.dp
     val mobileFontLargeTitle = 34.dp
     val mobileFontBody = 16.dp
+    const val opacityDimmed = 0.5f
 }
