@@ -36,6 +36,8 @@ pub enum CallsChange {
     InputDevice(Option<String>),
     OutputDevice(Option<String>),
     Camera(Option<String>),
+    /// Linux: video through Cisco's OpenH264.
+    OpenH264(bool),
 }
 
 /// Which device select is open.
@@ -56,12 +58,13 @@ impl CallsChange {
             Self::InputDevice(_) => &["calls", "input_device"],
             Self::OutputDevice(_) => &["calls", "output_device"],
             Self::Camera(_) => &["calls", "camera"],
+            Self::OpenH264(_) => &["calls", "openh264"],
         })
     }
 
     pub fn raw_json(&self) -> String {
         match self {
-            Self::Ring(v) | Self::MuteOnJoin(v) => json_text(v),
+            Self::Ring(v) | Self::MuteOnJoin(v) | Self::OpenH264(v) => json_text(v),
             Self::Ringtone(v) => json_text(v),
             Self::JoinWith(v) => json_text(v),
             Self::InputDevice(v) | Self::OutputDevice(v) | Self::Camera(v) => json_text(v),
@@ -249,6 +252,38 @@ impl SettingsView {
             DeviceSide::Output,
             calls.output_device.clone(),
         );
+        let openh264 = cfg!(target_os = "linux").then(|| {
+            let toggle = self.wire(
+                switch(
+                    "settings-calls-openh264",
+                    calls.openh264,
+                    &colors,
+                    themes::parla_tokens(cx.theme()).switch_thumb,
+                ),
+                cx,
+                |v, _, cx| {
+                    let on = !v.settings(cx).calls.openh264;
+                    v.apply(CallsChange::OpenH264(on), cx)
+                },
+            );
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_2)
+                .child(settings_row(
+                    t!(l, "settings-calls-openh264").into_owned(),
+                    Some(t!(l, "settings-calls-openh264-help").into_owned().into()),
+                    toggle,
+                    &colors,
+                    subtle,
+                ))
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(subtle)
+                        .child(t!(l, "settings-calls-openh264-notice").into_owned()),
+                )
+        });
         let devices_body = div()
             .flex()
             .flex_col()
@@ -312,7 +347,8 @@ impl SettingsView {
                     &colors,
                     subtle,
                 )
-            }));
+            }))
+            .children(openh264);
 
         div()
             .flex()

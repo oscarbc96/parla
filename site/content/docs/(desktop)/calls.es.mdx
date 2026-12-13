@@ -35,8 +35,10 @@ conversación de la llamada desde cualquier espacio.
 
 ## Vídeo
 
-El vídeo y el uso compartido de pantalla necesitan macOS. En otras plataformas,
-Parla se une a la llamada solo con audio.
+La cámara solo se envía desde macOS. La pantalla se comparte desde macOS,
+Windows y Linux, y todos reciben vídeo; en Linux ambos necesitan el OpenH264 de
+Cisco (ver Vídeo en Linux). Lo que una plataforma no puede enviar, no se envía:
+Parla se une igualmente a la llamada.
 
 Una llamada con vídeo muestra las cámaras en una cuadrícula bajo la barra de
 llamada. Una pantalla compartida ocupa la vista grande sobre las cámaras, que
@@ -83,7 +85,7 @@ la llamada. Los dos tienen acciones que puedes asignar: `call::ToggleKeepOnTop` 
 compartir encima. Su pestaña **Pantalla entera** muestra tus pantallas (la
 principal primero, con su tamaño), su pestaña **Ventana** muestra las
 ventanas abiertas de otras apps por app y título, y su pestaña **Región**
-comparte una parte de una pantalla (solo en macOS por ahora). Elige una y pulsa
+comparte una parte de una pantalla. Elige una y pulsa
 **Compartir**; **Cancelar**, Escape o un clic fuera cierran el selector sin
 compartir. Dos opciones se aplican a lo compartido:
 
@@ -113,7 +115,7 @@ que ven los demás. La píldora muestra **Cambiar región** junto a **Detener**:
 abre la selección de nuevo sobre el rectángulo actual y, al confirmarla, mueve
 lo compartido. Si la pantalla desaparece, se detiene lo compartido y un aviso
 lo dice. Compartir una región envía solo la región, con sus propias
-proporciones. Compartir una región funciona solo en macOS por ahora.
+proporciones.
 
 Cuando otra persona comparte, dos controles quedan en la esquina de su
 pantalla: **Ajustar** muestra la pantalla entera, **Tamaño real** la muestra a
@@ -149,10 +151,24 @@ solo se aplica después de reiniciar Parla.
 Si macOS bloquea el **Micrófono**, Parla sigue en la llamada, en silencio y solo
 con escucha, y muestra un aviso; permítelo en Micrófono y vuelve a unirte.
 
+### Vídeo en Linux
+
+En Linux, el vídeo usa OpenH264 de Cisco. Parla no lo incluye: la primera vez que
+arranca (y cada vez que vuelves a activar el ajuste) descarga la biblioteca
+(unos 0,6 MB) de Cisco y la guarda en su carpeta de datos. En Linux puedes
+recibir vídeo y compartir tu pantalla, una ventana o una región (el diálogo de
+compartir del sistema elige la pantalla o la ventana); la cámara no se envía. Mientras
+la biblioteca no llega, y si desactivas **Usar OpenH264 para el vídeo** en
+Ajustes > Llamadas, las llamadas son solo de audio en este equipo. Desactivarlo
+vale para la siguiente llamada a la que te unas, así que una llamada en curso no
+se corta; la biblioteca se borra la próxima vez que arranque Parla.
+
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+
 ### Límites
 
-- El vídeo y el uso compartido de pantalla necesitan macOS; en otras
-  plataformas, Parla se une solo con audio.
+- La cámara solo se envía desde macOS. La pantalla se comparte desde macOS,
+  Windows y Linux; todas las plataformas reciben vídeo.
 - Parla envía y recibe H.264.
 - Se muestran hasta 9 cámaras; junto a una pantalla compartida, hasta 4.
 - Sin desenfoque de fondo, reacciones ni dibujo.

@@ -1046,7 +1046,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn sender_and_receiver_loop_with_video_toolbox() {
-        let Some(codecs) = crate::video::system_codecs() else {
+        let Some(codecs) = crate::video::system_codecs(std::path::Path::new(""), false) else {
             panic!("macOS has a system codec");
         };
         let frames = Arc::new(VideoFrames::default());

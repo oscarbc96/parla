@@ -134,7 +134,8 @@
         "camera_on_join": false,
         "input_device": null,
         "output_device": null,
-        "camera": null
+        "camera": null,
+        "openh264": true
       }
     },
     "updates": {
@@ -662,6 +663,11 @@
             "null"
           ],
           "default": null
+        },
+        "openh264": {
+          "description": "Linux: use Cisco's OpenH264 for call video, downloaded from Cisco on\nfirst start (never bundled). Off makes native calls audio only on\nthis computer. Other platforms use their system codec and ignore it.",
+          "type": "boolean",
+          "default": true
         }
       }
     },

@@ -32,8 +32,10 @@ call's conversation from any workspace.
 
 ## Video
 
-Video and screen sharing need macOS. On other platforms, Parla joins the call
-with audio only.
+Camera video is sent from macOS only. Screen sharing is sent from macOS, Windows
+and Linux, and all of them receive video; on Linux, both need Cisco's OpenH264
+(see Video on Linux). What a platform cannot send is not sent; Parla still joins
+the call.
 
 A call with video shows the cameras in a grid under the call bar. A shared
 screen takes the large view above the cameras, which move to a strip. The self
@@ -74,7 +76,7 @@ bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
 **Share screen** opens the call window with the share picker over it. Its
 **Entire screen** tab lists your displays (the main one first, with its size),
 its **Window** tab lists the open windows of other apps by app and title, and
-its **Region** tab shares part of a display (macOS only for now). Choose one,
+its **Region** tab shares part of a display. Choose one,
 then **Share**; **Cancel**, Escape or a click outside closes the
 picker without sharing. Two options apply to the share:
 
@@ -102,8 +104,7 @@ just outside the shared area, does not take clicks and is not part of what
 others see. The pill shows **Change region** next to **Stop**: it opens the
 selection again on the current rectangle, and confirming it moves the share.
 If the display goes away, the share stops and a notice says so. A region share
-sends only the region, at its own proportions. Region sharing works on macOS
-only for now.
+sends only the region, at its own proportions.
 
 When someone else shares, two controls sit in the corner of their screen:
 **Fit** shows the whole screen, **Actual size** shows it one pixel per point
@@ -138,9 +139,24 @@ after you restart Parla.
 If macOS blocks the **Microphone**, Parla stays in the call, muted and
 listen-only, and shows a notice; allow it under Microphone, then rejoin.
 
+### Video on Linux
+
+On Linux, video uses Cisco's OpenH264. Parla does not ship it: the first time it
+starts (and whenever you turn the setting back on) it downloads the library
+(about 0.6 MB) from Cisco and keeps it in its data folder. On Linux you can
+receive video and share your screen, a window or a region (the system's own
+share dialog picks the display or window); the camera is not sent. Until the
+library arrives, and if you turn **Use OpenH264 for video** off in
+Settings > Calls, calls are audio only on this computer. Turning it off takes
+effect for the next call you join, so a call in progress is not cut; the
+library is deleted the next time Parla starts.
+
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+
 ### Limits
 
-- Video and screen sharing need macOS; other platforms join with audio only.
+- Camera video is sent from macOS only. Screen sharing is sent from macOS,
+  Windows and Linux; every platform receives video.
 - Parla sends and receives H.264.
 - Up to 9 cameras are shown; next to a shared screen, up to 4.
 - No background blur, reactions or drawing.

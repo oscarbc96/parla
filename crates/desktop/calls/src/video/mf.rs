@@ -771,7 +771,7 @@ mod tests {
     /// The system codecs, or `None` (with a note) on a machine without
     /// Media Foundation H.264 (a Windows N edition, a stripped runner).
     fn codecs() -> Option<Arc<dyn VideoCodecs>> {
-        let codecs = system_codecs();
+        let codecs = system_codecs(std::path::Path::new(""), false);
         if codecs.is_none() {
             eprintln!("Media Foundation H.264 is unavailable here; skipping");
         }

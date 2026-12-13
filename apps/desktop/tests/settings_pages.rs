@@ -199,6 +199,11 @@ fn page_changes_name_their_key_and_json_value() {
         c(k.key_path(), k.raw_json()),
         ("calls.camera".into(), "\"USB Camera\"".into())
     );
+    let k = CallsChange::OpenH264(false);
+    assert_eq!(
+        c(k.key_path(), k.raw_json()),
+        ("calls.openh264".into(), "false".into())
+    );
     let s = StorageChange::RetentionDays(30);
     assert_eq!(
         c(s.key_path(), s.raw_json()),
@@ -516,6 +521,21 @@ fn calls_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     click(vcx, "settings-calls-join-native");
     reload(vcx);
     assert_eq!(live(vcx).calls.join_with, JoinWith::Native);
+}
+
+/// The OpenH264 switch exists on Linux only and writes `calls.openh264`.
+#[gpui::test]
+fn calls_openh264_switch_is_linux_only_and_writes_its_key(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    if cfg!(target_os = "linux") {
+        assert!(live(vcx).calls.openh264);
+        click(vcx, "settings-calls-openh264");
+        reload(vcx);
+        assert!(!live(vcx).calls.openh264);
+    } else {
+        assert!(vcx.debug_bounds("settings-calls-openh264").is_none());
+    }
 }
 
 #[gpui::test]

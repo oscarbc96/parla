@@ -59,7 +59,8 @@
     "camera_on_join": false,
     "input_device": null, // microphone name; null follows the system default
     "output_device": null, // speaker name; null follows the system default
-    "camera": null // camera name; null follows the system default
+    "camera": null, // camera name; null follows the system default
+    "openh264": true // Linux: video through Cisco's OpenH264 (downloaded from Cisco); false is audio only
   },
   "updates": {
     "check": true,

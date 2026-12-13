@@ -62,6 +62,8 @@ pub struct CallDevices {
     pub output: Option<String>,
     /// Opened when the camera starts; a change applies to the next start.
     pub camera: Option<String>,
+    /// Linux video through Cisco's OpenH264 (`calls.openh264`); read at join.
+    pub openh264: bool,
 }
 
 impl CallDevices {
@@ -70,6 +72,7 @@ impl CallDevices {
             input: c.input_device.clone(),
             output: c.output_device.clone(),
             camera: c.camera.clone(),
+            openh264: c.openh264,
         }
     }
 }
@@ -168,8 +171,11 @@ pub trait NativeEngine: Send + Sync {
     }
 }
 
-/// The real engine: `NativeCall` over cpal devices.
-pub struct CpalEngine;
+/// The real engine: `NativeCall` over cpal devices. `codec_dir` is where
+/// downloaded codecs (Cisco's OpenH264 on Linux) live.
+pub struct CpalEngine {
+    pub codec_dir: std::path::PathBuf,
+}
 
 impl NativeHandle for NativeCall {
     fn mute(&self, muted: bool) {
@@ -256,7 +262,7 @@ impl NativeEngine for CpalEngine {
             Devices {
                 source: CpalSource::factory_for(devices.input.clone()),
                 sink: CpalSink::factory_for(devices.output.clone()),
-                video: calls::video::system_codecs(),
+                video: calls::video::system_codecs(&self.codec_dir, devices.openh264),
             },
         );
         (Box::new(call), events)
@@ -480,6 +486,8 @@ pub struct CallManager {
     region_epochs: RegionEpochs,
     _sub: Subscription,
     _settings: Option<Subscription>,
+    /// `calls.openh264` as last seen: a change fetches or removes the codec.
+    openh264: bool,
 }
 
 /// One counter per region window kind (overlay, border), bumped whenever
@@ -595,7 +603,9 @@ impl CallManager {
                 controller: Some(controller),
                 window_ok: calls::platform::window_supported(),
                 current: None,
-                engine: Some(Arc::new(CpalEngine)),
+                engine: Some(Arc::new(CpalEngine {
+                    codec_dir: crate::video_codecs::codec_dir(),
+                })),
                 rt: crate::runtime::handle(cx),
                 native: None,
                 next_id: 0,
@@ -616,6 +626,9 @@ impl CallManager {
                 border_shown: None,
                 region_epochs: RegionEpochs::default(),
                 _sub: sub,
+                openh264: cx
+                    .try_global::<SettingsStore>()
+                    .is_none_or(|s| s.current().calls.openh264),
             }
         });
         cx.set_global(CallManagerHandle(mgr.clone()));
@@ -1509,6 +1522,16 @@ impl CallManager {
             return;
         };
         let devices = CallDevices::from_settings(&store.current().calls);
+        if devices.openh264 != self.openh264 {
+            self.openh264 = devices.openh264;
+            // Turned on: fetch Cisco's library now. Turned off: calls stop
+            // using it at the next join; the file goes at the next startup so
+            // a call in progress keeps its codec.
+            match self.rt.as_ref() {
+                Some(rt) => crate::video_codecs::apply(devices.openh264, false, rt),
+                None => crate::log::warn("no runtime: the OpenH264 change is not applied"),
+            }
+        }
         self.use_devices(devices, cx);
     }
 

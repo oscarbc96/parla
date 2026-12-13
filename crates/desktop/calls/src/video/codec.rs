@@ -5,6 +5,7 @@
 //! before every keyframe, so a receiver that lost a keyframe can recover
 //! from the next one without a side channel.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use super::VideoError;
@@ -52,21 +53,42 @@ pub trait VideoCodecs: Send + Sync {
     fn decoder(&self) -> Result<Box<dyn VideoDecoder>, VideoError>;
 }
 
-/// The system's H.264 codecs: VideoToolbox on macOS, Media Foundation on
-/// Windows (when it starts and both H.264 transforms exist; a Windows N
-/// edition without the Media Feature Pack does not), `None` elsewhere (video
-/// is then not offered).
-pub fn system_codecs() -> Option<Arc<dyn VideoCodecs>> {
+/// The system's H.264 codecs, or `None` (video is then not offered).
+///
+/// - macOS: VideoToolbox; `codec_dir` and `openh264` are ignored.
+/// - Windows: Media Foundation, when it starts and both H.264 transforms exist
+///   (a Windows N edition without the Media Feature Pack does not); `codec_dir`
+///   and `openh264` are ignored.
+/// - Linux: Cisco's OpenH264, only when `openh264` (the `calls.openh264`
+///   setting) is on and the pinned library Parla downloaded into
+///   `codec_dir` is there, intact and loads. Called at every call join, so a
+///   library fetched mid-session serves the next call.
+/// - elsewhere: `None`.
+pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCodecs>> {
     #[cfg(target_os = "macos")]
     {
+        let _ = (codec_dir, openh264);
         Some(Arc::new(super::vt::VtCodecs))
     }
     #[cfg(target_os = "windows")]
     {
+        let _ = (codec_dir, openh264);
         super::mf::available().then(|| Arc::new(super::mf::MfCodecs) as Arc<dyn VideoCodecs>)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
     {
+        let library = super::openh264_fetch::usable_library(openh264, codec_dir)?;
+        match super::openh264::OpenH264Codecs::load_verified(&library) {
+            Ok(codecs) => Some(Arc::new(codecs)),
+            Err(e) => {
+                tracing::warn!("OpenH264 did not load, calls stay audio only: {e}");
+                None
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (codec_dir, openh264);
         None
     }
 }
@@ -480,5 +502,24 @@ mod tests {
             .encode(&crate::video::test_pattern(64, 36, 0), 0, true)
             .unwrap();
         assert!(encoded.is_some());
+    }
+
+    /// Linux offers video only through the downloaded Cisco library, when
+    /// the setting is on. (macOS and Windows have system codecs.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn system_codecs_is_none_when_the_setting_is_off_or_the_library_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(system_codecs(dir.path(), true).is_none(), "no file yet");
+        assert!(system_codecs(dir.path(), false).is_none(), "setting off");
+        // A file that is not Cisco's pinned build is never loaded.
+        if let Some(blob) = super::super::openh264_fetch::blob_for_host() {
+            std::fs::write(
+                super::super::openh264_fetch::library_path(dir.path(), blob),
+                b"not a library",
+            )
+            .unwrap();
+            assert!(system_codecs(dir.path(), true).is_none(), "bad file");
+        }
     }
 }

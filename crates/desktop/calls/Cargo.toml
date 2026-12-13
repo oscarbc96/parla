@@ -35,6 +35,9 @@ opus.workspace = true
 chime_signal = { path = "../chime_signal" }
 str0m.workspace = true
 tokio-tungstenite.workspace = true
+# Cisco OpenH264 download (Linux): checksums and a pure Rust bzip2 decoder (the default libbz2-rs-sys backend).
+sha2 = "0.11"
+bzip2 = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", features = ["exception"] }
@@ -56,18 +59,27 @@ objc2-core-audio-types = { version = "0.3", default-features = false, features =
 # VideoToolbox H.264 encode and decode.
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTSession", "VTCompressionSession", "VTCompressionProperties", "VTDecompressionSession", "VTErrors", "objc2-core-media", "objc2-core-video"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# H.264 through Cisco's prebuilt OpenH264, loaded at run time from a library
+# downloaded from Cisco (never bundled or built from source).
+openh264 = { version = "0.9", default-features = false, features = ["libloading"] }
+openh264-sys2 = { version = "0.9", default-features = false, features = ["libloading"] }
+# Screen capture: the xdg-desktop-portal ScreenCast session (ashpd, the copy
+# GPUI already brings) and the PipeWire stream it hands over.
+ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "screencast"] }
+pipewire = "0.9"
+
 [target.'cfg(target_os = "windows")'.dependencies]
 # Screen capture: Windows.Graphics.Capture, Direct3D 11 readback, and the
 # monitor and window lists; Media Foundation H.264 (the version GPUI already
 # brings).
 windows = { version = "0.62", features = ["Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Threading", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_Variant", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# Screen capture: the xdg-desktop-portal ScreenCast session (ashpd, the copy
-# GPUI already brings) and the PipeWire stream it hands over.
-ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "screencast"] }
-pipewire = "0.9"
-
 [dev-dependencies]
 domain = { path = "../../core/domain", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Fetches Cisco's library once for the codec round trip tests (blocking, tests only).
+reqwest = { workspace = true, features = ["blocking"] }

@@ -469,6 +469,10 @@ pub struct CallSettings {
     /// follows the system default. A named camera that is not connected
     /// falls back to the default.
     pub camera: Option<String>,
+    /// Linux: use Cisco's OpenH264 for call video, downloaded from Cisco on
+    /// first start (never bundled). Off makes native calls audio only on
+    /// this computer. Other platforms use their system codec and ignore it.
+    pub openh264: bool,
 }
 
 impl Default for CallSettings {
@@ -482,6 +486,7 @@ impl Default for CallSettings {
             input_device: None,
             output_device: None,
             camera: None,
+            openh264: true,
         }
     }
 }
