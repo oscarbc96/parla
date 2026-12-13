@@ -1,0 +1,143 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "global",
+          "false"
+        ],
+        [
+          "channel_ids",
+          "C0000002"
+        ],
+        [
+          "prefs",
+          "[{\"name\":\"Name 43\",\"sync\":true,\"value\":\"mentions_dms\"},{\"name\":\"Name 44\",\"sync\":false,\"value\":\"false\"},{\"name\":\"Name 45\",\"sync\":false,\"value\":\"false\"}]"
+        ],
+        [
+          "sync",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "prefs-store/setMultiChannelNotificationOverride"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797175585.296"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "R0gdAQrC0LA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "all_notifications_prefs": {
+          "channels": {
+            "C0000002": {
+              "desktop": "mentions_dms",
+              "follow_all_threads": false,
+              "mobile": "mentions_dms",
+              "suppress_at_channel": false
+            }
+          },
+          "global": {
+            "desktop_sound": "knock_brush.mp3",
+            "global_channels_in_activity": false,
+            "global_desktop": "everything",
+            "global_desktop_push_enabled": true,
+            "global_keywords": "",
+            "global_mobile": "everything",
+            "global_mpdm_desktop": "everything",
+            "global_mpdm_mobile": "everything",
+            "global_reminders_in_activity": true,
+            "mobile_sound": "b2.mp3",
+            "no_text_in_notifications": false,
+            "priority_desktop_sound": "knock_brush.mp3",
+            "priority_mobile_sound": "b2.mp3",
+            "push_idle_wait": 0,
+            "push_show_preview": true,
+            "threads_everything": true
+          }
+        },
+        "ok": true
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/users.prefs.setNotifications?_x_id=97fb112e-1797175585.296&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=R0gdAQrC0LA&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

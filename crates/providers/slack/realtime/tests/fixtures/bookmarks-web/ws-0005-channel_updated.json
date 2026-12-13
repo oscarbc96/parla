@@ -1,0 +1,87 @@
+{
+  "data": {
+    "json": {
+      "channel": "C0000002",
+      "channels": [
+        "C0000002"
+      ],
+      "event_ts": "1797175457.002500",
+      "ts": "1797175457.002500",
+      "type": "channel_updated",
+      "updates": {
+        "properties": {
+          "meeting_notes": {
+            "file_id": "F0000001"
+          },
+          "tabs": [
+            {
+              "data": {
+                "file_id": "F0000001",
+                "shared_ts": "1797172297.462169"
+              },
+              "id": "Ct0CSZ9VDJ3S",
+              "label": "",
+              "type": "canvas"
+            },
+            {
+              "data": {
+                "file_id": "F0000002",
+                "shared_ts": "1797172421.387359"
+              },
+              "id": "Ct0CRZKURFT7",
+              "label": "",
+              "type": "list"
+            },
+            {
+              "id": "bookmarks",
+              "label": "",
+              "type": "bookmarks"
+            },
+            {
+              "data": {
+                "folder_bookmark_id": "Bk0CSZFKMCD6"
+              },
+              "id": "Ct0CS4UNHFKL",
+              "label": "lorem",
+              "type": "folder"
+            }
+          ],
+          "tabz": [
+            {
+              "data": {
+                "file_id": "F0000001",
+                "shared_ts": "1797172297.462169"
+              },
+              "id": "Ct0CSZ9VDJ3S",
+              "type": "canvas"
+            },
+            {
+              "data": {
+                "file_id": "F0000002",
+                "shared_ts": "1797172421.387359"
+              },
+              "id": "Ct0CRZKURFT7",
+              "type": "list"
+            },
+            {
+              "type": "bookmarks"
+            },
+            {
+              "data": {
+                "folder_bookmark_id": "Bk0CSZFKMCD6"
+              },
+              "id": "Ct0CS4UNHFKL",
+              "label": "lorem",
+              "type": "folder"
+            }
+          ],
+          "who_can_manage_tabs": "everyone"
+        },
+        "updated": 1797175457648
+      }
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797167857%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}

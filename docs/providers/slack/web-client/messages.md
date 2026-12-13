@@ -90,6 +90,9 @@ Unverified: written from the public method docs, tested against synthetic fixtur
 
 ## Pins, bookmarks, saved items, Threads view and single message (UNVERIFIED)
 
+Superseded in part by captures: [pins](pins.md), [bookmarks](bookmarks.md) (the id params are
+`channel` and `bookmark`), [saved](saved.md) and [threads](threads.md).
+
 None of these was captured, so the shapes come from the documented API and the web client's
 known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,bookmarks,saved,inbox,messages}/`)
 and the `pins`, `bookmarks`, `saved` and `thread_inbox` capabilities stay `false` until a
@@ -164,3 +167,20 @@ wait up to 5.6 s; no 429 was ever seen). The server's own limit still applies: a
 `chat.postMessage` holds only that channel's posts, and the outbox resends a rate-limited post at
 once (the limiter's hold is the only wait), falling back to its retry timer only after three rate
 limits in a row.
+
+## /me (`chat.command`)
+
+Captured 2026-12-13: typing `/me waves` in a test channel. Fixtures
+`crates/providers/slack/api/tests/fixtures/me-command/0004-chat.command.json` and
+`crates/providers/slack/realtime/tests/fixtures/me-command/ws-0005-message.json`.
+
+`chat.command` (form POST, `_x_reason=executeCommand`) params: `command=/yo` (the internal
+name of `/me`), `disp=/me` (what the user typed), `blocks` (JSON `rich_text` of the text after
+the command; there is no `text` field), `channel` (required), `client_token`, `team_id`.
+Response `{ok, keep_input}` (`keep_input=false`: clear the composer). No message body comes back:
+the message arrives on the socket, a `message` frame with `subtype=me_message`, `user`, `channel`,
+`text`, `blocks`, `ts`, `team`, `source_team`.
+
+UNVERIFIED: the history served in the same capture came from the client cache, so no
+`conversations.history` response holds the message. That history also returns
+`subtype=me_message` is expected, not seen.

@@ -1,0 +1,34 @@
+{
+  "data": {
+    "json": {
+      "counts": {
+        "archived_count": 0,
+        "completed_count": 0,
+        "saved_no_due_date_count": 0,
+        "todo_count": 1,
+        "todo_unfiltered_count": 1,
+        "total_count": 1,
+        "uncompleted_count": 0,
+        "uncompleted_overdue_count": 0
+      },
+      "event_ts": "1797175502.026300",
+      "saved": {
+        "date_completed": 0,
+        "date_created": 1797175502,
+        "date_due": 1797175502,
+        "date_snoozed_until": 0,
+        "date_updated": 1797175502,
+        "is_archived": false,
+        "item_id": "C0000002",
+        "item_type": "message",
+        "state": "in_progress",
+        "todo_state": "to_do",
+        "ts": "1797175347.642239"
+      },
+      "type": "saved_added"
+    }
+  },
+  "direction": "receive",
+  "opcode": 1,
+  "url": "wss://wss-primary.slack.com/?token=REDACTED&sync_desync=1&slack_client=desktop&start_args=%3Fagent%3Dclient%26org_wide_aware%3Dtrue%26agent_version%3D1797167857%26eac_cache_ts%3Dtrue%26cache_ts%3D0%26name_tagging%3Dtrue%26only_self_subteams%3Dtrue%26connect_only%3Dtrue%26ms_latest%3Dtrue&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=T0000001-4&batch_presence_aware=1"
+}

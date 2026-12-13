@@ -1,0 +1,139 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "limit",
+          "15"
+        ],
+        [
+          "filter",
+          "todo_with_completed"
+        ],
+        [
+          "include_tombstones",
+          "true"
+        ],
+        [
+          "_x_reason",
+          "saved-api/savedList"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [],
+    "query": [
+      [
+        "_x_id",
+        "97fb112e-1797175504.959"
+      ],
+      [
+        "_x_gantry",
+        "true"
+      ],
+      [
+        "_x_desktop_ia",
+        "4"
+      ],
+      [
+        "_x_ia_version",
+        "ia4"
+      ],
+      [
+        "_x_csid",
+        "R0gdAQrC0LA"
+      ],
+      [
+        "slack_route",
+        "T0000001"
+      ],
+      [
+        "_x_version_ts",
+        "1797167857"
+      ],
+      [
+        "_x_foreground",
+        "true"
+      ],
+      [
+        "_x_fg_v2",
+        "true"
+      ],
+      [
+        "_x_fg_src",
+        "focus_event"
+      ],
+      [
+        "_x_fg_chk",
+        "001101000"
+      ],
+      [
+        "_x_frontend_build_type",
+        "next-8e48c84f87f5"
+      ],
+      [
+        "fp",
+        "cf"
+      ],
+      [
+        "_x_num_retries",
+        "0"
+      ]
+    ]
+  },
+  "response": {
+    "body": {
+      "json": {
+        "counts": {
+          "archived_count": 0,
+          "completed_count": 0,
+          "saved_no_due_date_count": 0,
+          "todo_count": 1,
+          "todo_unfiltered_count": 1,
+          "total_count": 1,
+          "uncompleted_count": 0,
+          "uncompleted_overdue_count": 0
+        },
+        "ok": true,
+        "response_metadata": {
+          "next_cursor": ""
+        },
+        "saved_items": [
+          {
+            "date_completed": 0,
+            "date_created": 1797175502,
+            "date_due": 1797175502,
+            "date_snoozed_until": 0,
+            "date_updated": 1797175502,
+            "is_archived": false,
+            "item_id": "C0000002",
+            "item_type": "message",
+            "state": "in_progress",
+            "todo_state": "to_do",
+            "ts": "1797175347.642239"
+          }
+        ]
+      }
+    },
+    "headers": [],
+    "mime": "application/json; charset=utf-8",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/saved.list?_x_id=97fb112e-1797175504.959&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=ia4&_x_csid=R0gdAQrC0LA&slack_route=T0000001&_x_version_ts=1797167857&_x_foreground=true&_x_fg_v2=true&_x_fg_src=focus_event&_x_fg_chk=001101000&_x_frontend_build_type=next-8e48c84f87f5&fp=cf&_x_num_retries=0"
+}

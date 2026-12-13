@@ -1,0 +1,88 @@
+# Saved items: Later, reminders and Guardados
+
+Captured live on 2026-12-13 in a test workspace (redacted, `recon:check` clean). The
+web client's "Later" view (Spanish UI "Tareas pendientes") is backed by `saved.*`: save a
+message, mark it done, list. Fixtures:
+`crates/providers/slack/api/tests/fixtures/later-web/` and `reminders-web/` (HTTP),
+`crates/providers/slack/realtime/tests/fixtures/later-web/` and `reminders-web/` (frames);
+the Guardados list is in `fixtures/stars-web/0007-saved.list.json`.
+
+All calls are form POSTs with `token`, the tail `_x_reason`, `_x_mode=online`, `_x_app_name=client`, `_x_sonic=true`, and the query `slack_route=<team>`, `fp`. Errors seen: none.
+
+## Reminders are saved items with a due date
+
+No `reminders.*` call was seen in this web client. A reminder is a saved item: a message
+saved with `date_due` (`saved.add` / `saved.update`, `item_type=message`), or a free-text
+reminder (`saved.add` with `item_type=reminder`, `description`, `date_due`).
+[reminders](reminders.md) (the `reminders.*` routes) stays unverified for this session.
+
+## Methods
+
+### saved.add
+
+Kind: http. Fixtures `later-web/0001-saved.add.json`, `reminders-web/0006-saved.add.json`.
+
+- Message: `item_type=message`, `item_id` (the channel id), `ts` (required), `date_due`
+  (epoch s, optional; the Later view sent the save time), `todo_state=to_do`.
+  `_x_reason=saved-api/saveMessage`.
+- Reminder: `item_type=reminder`, `description` (plain text), `client_id` (uuid, echoed in the
+  `saved_added` frame), `date_due`. `_x_reason=saved-api/saveReminder`. The server creates
+  the `item_id` (`Sa...`) and `description` as `rich_text` blocks.
+
+Response `{ok, item}`, the item shape below.
+
+### saved.update
+
+Kind: http. Params: `item_type`, `item_id`, `ts` (messages only), `mark`
+(`completed` or `uncompleted`), `todo_state` (`completed` or `to_do`), `date_due`
+(`0` clears it, a time sets or changes it). `_x_reason` `manually_mark_completed` or
+`manually_mark_uncompleted`. Fixtures `later-web/0007-saved.update.json`,
+`reminders-web/0003`, `0005`, `0007` (`*-saved.update.json`): set a due date on a
+saved message while marking it open (`0003`), complete it (`0005`), complete a reminder
+(`0007`). Response `{ok, item}`. Snooze (`date_snoozed_until`) was not exercised.
+
+### saved.list
+
+Kind: http. Params: `limit` (15), `filter`, `include_tombstones=true`, `cursor` (optional).
+`filter` seen: `todo_with_completed` (the Later view), `saved_with_archived` (the
+"Guardados" sidebar view). `_x_reason=saved-api/savedList`. Fixtures
+`later-web/0005-saved.list.json`, `reminders-web/0004-saved.list.json`,
+`stars-web/0007-saved.list.json`.
+
+| Field | Type | Optional |
+|---|---|---|
+| `ok` | bool | no |
+| `saved_items[]` | array<item> | no |
+| `response_metadata.next_cursor` | string (empty at the end) | no |
+| `counts.total_count`, `todo_count`, `todo_unfiltered_count`, `completed_count`, `uncompleted_count`, `uncompleted_overdue_count`, `archived_count`, `saved_no_due_date_count` | number | no |
+
+### The item
+
+| Field | Type | Optional |
+|---|---|---|
+| `item_type` | string (`message`, `reminder`) | no |
+| `item_id` | string (channel id for a message, `Sa...` for a reminder) | no |
+| `ts` | string | yes (messages only) |
+| `description` | array<rich_text block> | yes (reminders only) |
+| `state` | string (`in_progress`, `completed` seen) | no |
+| `todo_state` | string (`to_do`, `completed` seen) | no |
+| `date_created`, `date_updated`, `date_due`, `date_completed`, `date_snoozed_until` | number (s; `0` is unset) | no |
+| `is_archived` | bool | no |
+
+## Frames
+
+Fixtures in `crates/providers/slack/realtime/tests/fixtures/later-web/` and `reminders-web/`.
+
+| Event | Fields | Fixture |
+|---|---|---|
+| `saved_added` | `saved` (item), `counts` (as in `saved.list`), `client_id` (reminders), `event_ts` | `later-web/ws-0004-saved_added.json`, `reminders-web/ws-0013-saved_added.json` |
+| `saved_updated` | `saved`, `counts`, `event_ts` | `later-web/ws-0009-saved_updated.json`, `reminders-web/ws-0004`, `ws-0009`, `ws-0017` |
+
+Every call is echoed to the user's own sockets, with fresh `counts`. No delete or archive
+call was captured, so `saved_deleted` and archive are not documented. `client.counts` also
+carries `saved.*` counts ([threads](threads.md)).
+
+## Related
+
+Guardados vs Favoritos: the "Guardados" sidebar view lists `saved.list`; moving a channel to
+Favoritos is the separate `stars.add` ([stars](stars.md)).

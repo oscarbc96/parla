@@ -60,3 +60,25 @@ Fixtures in `crates/providers/slack/realtime/tests/fixtures/channel-settings/`.
 
 `setProperties` is echoed by one `channel_updated` to every member;
 `users.prefs.set` by one `pref_change` to the user's own sockets.
+
+## Notification level and mute (`users.prefs.setNotifications`)
+
+Captured 2026-12-13 in the same test workspace: set one channel to mentions only, mute
+it, set it back to all. Fixtures `crates/providers/slack/api/tests/fixtures/notify-web/`
+(`0001`, `0002`, `0004-users.prefs.setNotifications.json`) and
+`crates/providers/slack/realtime/tests/fixtures/notify-web/` (`ws-0004`, `ws-0005`,
+`ws-0008-pref_change.json`). `_x_reason=prefs-store/setMultiChannelNotificationOverride`.
+
+Params: `global=false`, `channel_ids` (the channel, required), `prefs` (required, a JSON
+array of `{name, value, sync}`; the pref names are redacted in the fixtures as
+`Name <n>`, so the real names are unverified), `sync` (`true` or `false`). Mentions only
+sent two prefs (value `mentions_dms`, `sync=true`, presumably desktop and mobile); mute sent
+one pref with value `true` and `sync=false`; all sent two prefs with value `everything`.
+
+Response `{ok, all_notifications_prefs}`: `channels.<id>` (`desktop`, `mobile`: `everything` or
+`mentions_dms`; `muted` bool, `temp_mute_expiration_ts` number, `follow_all_threads`,
+`suppress_at_channel`, `badge_all_unreads`, `auto_muted` bool or null) and `global`
+(`global_desktop`, `global_mobile`, `global_mpdm_*`, sounds, `global_keywords`, ...). Mute
+leaves the level unchanged; `muted` is a separate flag. Each call is echoed by one
+`pref_change` frame (`name` redacted, `value` a JSON string of the same
+`all_notifications_prefs`) to the user's own sockets.
