@@ -90,6 +90,10 @@ jobs:
         run: |
           set +x
           umask 077
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; the current index cannot be verified"
+            exit 1
+          fi
           if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY:-}" ]; then
             echo "::error::PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY is empty; the index is never signed without it"
             exit 1

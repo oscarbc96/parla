@@ -623,6 +623,20 @@ describe("release:client-plugin-index CLI", () => {
     expect(r.stderr).toContain("reason");
   });
 
+  test("resign, block and unblock refuse without a public key, before using the secret", () => {
+    const store = newStore();
+    expect(cli(store, publish(store, "giphy", "0.2.0")).code).toBe(0);
+    const before = readFileSync(join(indexDir(store), "index.json"), "utf8");
+    for (const args of [["resign"], ["block", "giphy", "--reason", "r"], ["unblock", "giphy"]]) {
+      const tmp = mkdtempSync(join(dir, "tmp-"));
+      const r = cli(store, args, { PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: "", TMPDIR: tmp });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY");
+      expect(readdirSync(tmp)).toEqual([]);
+    }
+    expect(readFileSync(join(indexDir(store), "index.json"), "utf8")).toBe(before);
+  });
+
   test("resign refuses when there is no index", () => {
     const store = newStore();
     const r = cli(store, ["resign"]);
@@ -720,6 +734,46 @@ describe("expiry, re-sign and block list", () => {
     const out = await blockInIndex(m.io, { id: "giphy", reason: "bad" }, { now: () => T1, attempts: 3 });
     expect(out.sequence).toBe(5);
     expect(out.blocked).toHaveLength(1);
+  });
+
+  test("block versions follow Rust semver", () => {
+    const b = (version: string) => () => blockEntry(emptyIndex(), { id: "giphy", reason: "r", version });
+    expect(b("01.2.3")).toThrow(/version/);
+    expect(b("1.2.3+b")).toThrow(/version/);
+    expect(b("1.2.3-beta.01")).toThrow(/version/);
+    expect(b("1.2.3-beta.1")).not.toThrow();
+    expect(() => unblockEntry(emptyIndex(), "giphy", "1.02.3")).toThrow(/version/);
+  });
+
+  test("parseIndex keeps unknown keys and drops malformed blocked elements", () => {
+    const text = JSON.stringify({
+      schema: 1,
+      sequence: 1,
+      plugins: {},
+      future: { a: 1 },
+      blocked: [null, 3, "x", [], {}, { id: "" }, { id: 4 }, { id: "ok", reason: "r" }, { id: "v", version: 2 }],
+    });
+    const i = parseIndex(text);
+    expect(i.blocked).toEqual([{ id: "ok", reason: "r" }]);
+    expect(i.future).toEqual({ a: 1 });
+    expect(() => blockEntry(i, { id: "ok", reason: "r2" })).not.toThrow();
+  });
+
+  test("a rewrite keeps unknown keys and read-back compares the timestamps", async () => {
+    const m = memoryIo({ index: { ...indexWith(1, pkg("giphy", "0.2.0")), future: 7 } });
+    const out = await resignIndex(m.io, { now: () => T1 });
+    expect(out.future).toBe(7);
+    let hit = false;
+    const racy = memoryIo({
+      index: indexWith(1, pkg("giphy", "0.2.0")),
+      onUpload: (w, store) => {
+        if (hit) return;
+        hit = true;
+        store.index = { ...w, generated_at: "2026-12-12T00:00:00.000Z" };
+      },
+    });
+    await resignIndex(racy.io, { now: () => T1, attempts: 3 });
+    expect(racy.uploads).toHaveLength(2);
   });
 
   test("parses the command line", () => {

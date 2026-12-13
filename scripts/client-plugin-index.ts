@@ -61,12 +61,14 @@ export interface Index {
   schema: number;
   sequence: number;
   generated_at: string;
-  /** ISO time after which clients treat the index as stale; "" in an index written before expiry existed. */
+  /** ISO time after which clients will treat the index as stale (checked from phase 8B); "" in an index written before expiry existed. */
   expires: string;
   plugins: Record<string, Entry[]>;
   /** Beta entries (`X.Y.Z-<pre>`), newest first; old apps ignore the key. */
   prereleases: Record<string, Entry[]>;
   blocked: Blocked[];
+  /** Unknown top-level keys survive a rewrite. */
+  [key: string]: unknown;
 }
 
 /** A block-list entry: one version of a plugin, or every version when `version` is absent. */
@@ -205,6 +207,10 @@ export function stamp(index: Index, sequence: number, now: string): Index {
   return { ...index, sequence, generated_at: now, expires };
 }
 
+/** Rust semver: no leading zeros, no build metadata. */
+const STRICT_SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
+
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export interface BlockInput {
@@ -217,7 +223,7 @@ export interface BlockInput {
 
 function checkTarget(id: string, version?: string) {
   if (!ID.test(id)) throw new Error(`bad plugin id: ${JSON.stringify(id)}`);
-  if (version !== undefined && !SEMVER.test(version)) throw new Error(`bad version: ${JSON.stringify(version)}`);
+  if (version !== undefined && !STRICT_SEMVER.test(version)) throw new Error(`bad version: ${JSON.stringify(version)}`);
 }
 
 const sameTarget = (b: Blocked, id: string, version?: string) => b.id === id && (b.version ?? null) === (version ?? null);
@@ -279,14 +285,24 @@ export function parseIndex(text: string): Index {
   checkMap("plugins", v.plugins, false);
   const prereleases = v.prereleases ?? {};
   checkMap("prereleases", prereleases, true);
+  const blocked = (Array.isArray(v.blocked) ? v.blocked : []).filter(
+    (b: unknown): b is Blocked =>
+      typeof b === "object" &&
+      b !== null &&
+      !Array.isArray(b) &&
+      typeof (b as Blocked).id === "string" &&
+      (b as Blocked).id !== "" &&
+      ((b as Blocked).version === undefined || typeof (b as Blocked).version === "string"),
+  );
   return {
+    ...v,
     schema: v.schema,
     sequence: v.sequence,
     generated_at: typeof v.generated_at === "string" ? v.generated_at : "",
     expires: typeof v.expires === "string" ? v.expires : "",
     plugins: v.plugins,
     prereleases,
-    blocked: Array.isArray(v.blocked) ? v.blocked : [],
+    blocked,
   };
 }
 
@@ -372,7 +388,13 @@ export async function rewriteIndex(
     const next = stamp(change(current), current.sequence + 1, now());
     await io.upload(next);
     const check = await io.fetchIndex();
-    if (check && check.sequence === next.sequence && JSON.stringify(check.blocked) === JSON.stringify(next.blocked)) {
+    if (
+      check &&
+      check.sequence === next.sequence &&
+      check.generated_at === next.generated_at &&
+      check.expires === next.expires &&
+      JSON.stringify(check.blocked) === JSON.stringify(next.blocked)
+    ) {
       io.log(`published index sequence ${next.sequence} (${what}), expires ${next.expires}`);
       return check;
     }
@@ -568,6 +590,12 @@ async function main(argv: string[]): Promise<number> {
   } catch (e) {
     console.error(`${(e as Error).message}\n${USAGE}`);
     return 2;
+  }
+  if (cmd.kind !== "update" && !process.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY) {
+    console.error(
+      "PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is not set; re-sign, block and unblock never run without verifying the current index",
+    );
+    return 1;
   }
   const work = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "client-plugin-index-"));
   try {

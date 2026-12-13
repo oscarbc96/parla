@@ -470,6 +470,13 @@ writers never race:
   had (`mise run release:client-plugin-index-unblock -- <id> [--version V]`);
   an id and version with no block is an error.
 
+The environment must exist, with its secret, before the first run. GitHub
+cancels a queued run of the shared concurrency group when a newer one queues,
+so after a `block` or `unblock` dispatch confirm the run finished (the Actions
+run, or the new `sequence`) and dispatch it again if it was cancelled. All
+three tasks refuse to run without `PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY`.
+Versions must be Rust semver (no leading zeros, no `+build`).
+
 Each action verifies the current index's signature before it writes, raises
 `sequence` by one, signs, uploads and reads it back, retrying like the update.
 Run locally, the tasks need `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY_FILE` and
