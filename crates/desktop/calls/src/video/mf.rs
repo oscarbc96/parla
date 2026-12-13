@@ -192,6 +192,8 @@ enum Pulled {
 /// when the transform asks for a bigger buffer.
 #[derive(Default)]
 struct OutputPool {
+    /// What each call did, kept only in tests so a failure names its path.
+    trace: Vec<String>,
     sample: Option<IMFSample>,
     capacity: u32,
 }
@@ -242,8 +244,24 @@ fn process_output(
         let result = transform.ProcessOutput(0, &mut buffers, &mut status);
         let sample = ManuallyDrop::take(&mut buffers[0].pSample);
         let _events = ManuallyDrop::take(&mut buffers[0].pEvents);
+        if cfg!(test) {
+            pool.trace.push(format!(
+                "out hr={:?} status={:#x} flags={:#x} sample={}",
+                result.as_ref().map_err(|e| e.code()),
+                status,
+                buffers[0].dwStatus,
+                sample.is_some()
+            ));
+        }
+        // 0x100: the output type changed (the transform may say so in the
+        // buffer status instead of the result code).
+        let format_change = buffers[0].dwStatus & 0x100 != 0;
         match result {
-            Ok(()) => Ok(sample.map_or(Pulled::NeedMoreInput, Pulled::Sample)),
+            Ok(()) => Ok(match sample {
+                Some(sample) => Pulled::Sample(sample),
+                None if format_change => Pulled::StreamChange,
+                None => Pulled::NeedMoreInput,
+            }),
             Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => Ok(Pulled::NeedMoreInput),
             Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => Ok(Pulled::StreamChange),
             Err(e) => Err(e),
@@ -705,6 +723,8 @@ impl MfDecoder {
     }
 
     /// The last picture the transform has ready, following stream changes.
+    /// Keeps pulling until the transform wants input: a stream change does not
+    /// end the pull, and a picture before it is not lost.
     fn collect_pictures(
         &mut self,
         mut last: Option<I420Frame>,
@@ -715,7 +735,12 @@ impl MfDecoder {
             {
                 Pulled::Sample(sample) => last = Some(self.to_i420(&sample)?),
                 Pulled::NeedMoreInput => break,
-                Pulled::StreamChange => self.select_output_type()?,
+                Pulled::StreamChange => {
+                    if cfg!(test) {
+                        self.out.trace.push("stream change".into());
+                    }
+                    self.select_output_type()?
+                }
             }
         }
         Ok(last)
@@ -728,21 +753,39 @@ impl MfDecoder {
             .map_err(|e| codec_error("input sample", e))?;
         let held = process_input(&self.transform, &mut self.out, &sample)
             .map_err(|e| codec_error("decode", e))?;
+        if cfg!(test) {
+            self.out
+                .trace
+                .push(format!("input ok, held pictures={}", held.len()));
+        }
         // Pictures the transform made us read to take this input: the newest wins.
         let mut last = None;
         for bytes in &held {
             last = Some(self.bytes_to_i420(bytes)?);
         }
         let mut last = self.collect_pictures(last)?;
-        if last.is_none() {
-            // Low latency should give one picture per access unit; this is
-            // the fallback for a decoder that holds one back anyway (the
-            // stream has no B-frames, so draining loses no reordering).
+        // Low latency should give one picture per access unit; this is the
+        // fallback for a decoder that holds one back anyway (the stream has no
+        // B-frames, so draining loses no reordering). It covers every path
+        // that ended without a picture, a few rounds in case the drain's
+        // output is itself split by a stream change.
+        for round in 0..3 {
+            if last.is_some() {
+                break;
+            }
             self.drains += 1;
+            if cfg!(test) {
+                self.out.trace.push(format!("drain round {round}"));
+            }
             // SAFETY: a framework message to a live transform.
             unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
                 .map_err(|e| codec_error("drain", e))?;
             last = self.collect_pictures(None)?;
+        }
+        if cfg!(test) {
+            self.out
+                .trace
+                .push(format!("result picture={}", last.is_some()));
         }
         Ok(last)
     }
@@ -761,16 +804,30 @@ impl VideoDecoder for MfDecoder {
         }
         let has_picture = h264::nal_units(annexb)
             .any(|nal| matches!(h264::nal_type(nal), h264::NAL_IDR | h264::NAL_NON_IDR));
+        if cfg!(test) {
+            self.out.trace.clear();
+            let types: Vec<u8> = h264::nal_units(annexb).map(h264::nal_type).collect();
+            self.out.trace.push(format!("decode nal types {types:?}"));
+        }
         if !has_picture {
+            if cfg!(test) {
+                self.out.trace.push("return None: no picture NAL".into());
+            }
             return Ok(None);
         }
         let frame = if h264::is_keyframe(annexb) {
             let (Some(sps), Some(pps)) = (&self.sps, &self.pps) else {
+                if cfg!(test) {
+                    self.out.trace.push("return None: keyframe without sps/pps".into());
+                }
                 return Ok(None);
             };
             self.need_keyframe = false;
             h264::ensure_parameter_sets(annexb, sps, pps)
         } else if self.need_keyframe {
+            if cfg!(test) {
+                self.out.trace.push("return None: delta before keyframe".into());
+            }
             return Ok(None);
         } else {
             annexb.to_vec()
@@ -899,7 +956,7 @@ mod tests {
     fn a_long_stream_decodes_one_picture_per_frame_without_a_drain() {
         let Some(codecs) = codecs() else { return };
         // Repeated runs: the old failures were timing dependent.
-        for run in 0..3 {
+        for run in 0..10 {
             let frames = encode_frames(&*codecs, settings(320, 180), 200, Some(100));
             let mut decoder = MfDecoder::new().expect("decoder");
             for (index, frame) in frames.iter().enumerate() {
@@ -908,7 +965,13 @@ mod tests {
                     .unwrap_or_else(|e| panic!("run {run} frame {index}: {e}"));
                 assert!(
                     picture.is_some(),
-                    "run {run}: frame {index} produced no picture"
+                    "run {run}: frame {index} produced no picture; drains {}, \
+                     is_keyframe {}, need_keyframe {}, len {}, trace:\n{}",
+                    decoder.drains,
+                    h264::is_keyframe(&frame.data),
+                    decoder.need_keyframe,
+                    frame.data.len(),
+                    decoder.out.trace.join("\n")
                 );
             }
             eprintln!("run {run}: decoder fallback drains: {}", decoder.drains);
