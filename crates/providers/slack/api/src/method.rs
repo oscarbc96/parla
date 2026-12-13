@@ -101,6 +101,12 @@ method!(USERGROUPS_LIST, "usergroups.list", T2);
 method!(SUBSCRIPTIONS_THREAD_MARK, "subscriptions.thread.mark", T3);
 // Thread follow, recorded live from the web client on 2026-11-24 (messages.md).
 method!(SUBSCRIPTIONS_THREAD_GET, "subscriptions.thread.get", T3);
+// The Threads view, recorded live on 2026-12-13 (threads.md).
+method!(
+    SUBSCRIPTIONS_THREAD_GET_TIMESTAMPS,
+    "subscriptions.thread.getTimestamps",
+    T3
+);
 method!(SUBSCRIPTIONS_THREAD_ADD, "subscriptions.thread.add", T3);
 method!(
     SUBSCRIPTIONS_THREAD_REMOVE,
@@ -182,8 +188,3 @@ method!(BOOKMARKS_REMOVE, "bookmarks.remove", T2);
 method!(SAVED_LIST, "saved.list", T2);
 method!(SAVED_ADD, "saved.add", T2);
 method!(SAVED_DELETE, "saved.delete", T2);
-method!(
-    SUBSCRIPTIONS_THREAD_GET_VIEW,
-    "subscriptions.thread.getView",
-    T3
-);
