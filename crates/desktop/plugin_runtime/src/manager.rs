@@ -531,11 +531,24 @@ pub struct PluginBlock {
 impl From<&BlockEntry> for PluginBlock {
     fn from(e: &BlockEntry) -> Self {
         Self {
-            reason: e.reason.clone(),
+            reason: cap_reason(&e.reason),
             advisory: e.advisory.clone(),
             malicious: e.malicious,
         }
     }
+}
+
+/// The longest reason shown, in characters: the index is signed but its
+/// text is the registry's, and a toast or card is not the place for an essay.
+const REASON_MAX: usize = 200;
+
+fn cap_reason(reason: &str) -> String {
+    if reason.chars().count() <= REASON_MAX {
+        return reason.to_owned();
+    }
+    let mut out: String = reason.chars().take(REASON_MAX - 1).collect();
+    out.push('\u{2026}');
+    out
 }
 
 /// A plugin the index newly blocked, for the toast.
@@ -572,6 +585,16 @@ impl Blocklist for IndexBlocklist {
             advisory: b.advisory.clone(),
             malicious: b.malicious,
         })
+    }
+
+    fn authoritative(&self) -> bool {
+        matches!(
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_deref(),
+            Some(CurrentIndex::Signed(_))
+        )
     }
 }
 
@@ -2050,16 +2073,14 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return;
         };
-        let newly = match installer.enforce_blocklist(Instant::now()).await {
-            Ok(newly) => newly,
-            Err(e) => {
-                app_core::log::warn(&format!("plugin index: blocklist not applied: {e}"));
-                return;
-            }
-        };
+        let done = installer.enforce_blocklist(Instant::now()).await;
         self.state.capture(installer);
         drop(guard);
-        for (id, entry) in &newly {
+        for (id, e) in &done.failed {
+            app_core::log::warn(&format!("plugin index: {id} not blocked: {e}"));
+        }
+        for (id, entry) in &done.newly {
+            self.cancel(id.as_str());
             self.stop(id.as_str());
             self.drop_slot(id.as_str());
             self.notify_blocked(id, entry);
@@ -2283,6 +2304,11 @@ impl PluginManager {
                 ProviderState::Unavailable
             };
         }
+        // A blocked provider is not "needs set-up" (a key would not help):
+        // the picker shows it as unavailable.
+        if self.state.block_of(official.id).is_some() {
+            return ProviderState::Unavailable;
+        }
         let has_key = self.key_known(official.id);
         if self.state.runs(plugins, official.id) && has_key != Some(false) {
             ProviderState::Ready
@@ -2396,6 +2422,11 @@ impl PluginManager {
         }
         let entry = entry_fingerprint(plugins, id);
         let mut guard = slot.loaded.lock().await;
+        // A block that landed while this waited for the slot: nothing is
+        // built for a plugin that no longer runs.
+        if !self.state.runs(plugins, id) {
+            return Err(GifError::NeedsSetup);
+        }
         if guard
             .as_ref()
             .is_none_or(|loaded| loaded.instance.trapped() || !loaded.guard.is_live())
@@ -2583,6 +2614,15 @@ impl PluginManager {
     ) -> Option<LoadGuard> {
         let marker = self.state.config.loading_marker.as_ref()?;
         Some(marker.begin(id, &literal_or(name, id)))
+    }
+
+    /// Test hook: holds `id`'s instance slot while `during` runs, as a call
+    /// that is mid-build would, so a test can land a block behind it.
+    #[doc(hidden)]
+    pub async fn hold_slot_during<R>(&self, id: &str, during: impl Future<Output = R>) -> R {
+        let slot = self.slot(id);
+        let _held = slot.loaded.lock().await;
+        during.await
     }
 
     fn slot(&self, id: &str) -> Arc<Slot> {
@@ -3244,6 +3284,11 @@ impl PluginManager {
             .installed(&id)
             .ok_or_else(|| "the plugin is not installed".to_owned())?;
         let mut guard = slot.loaded.lock().await;
+        // Re-checked under the slot: a block or a disable that landed while
+        // this waited must not rebuild the plugin.
+        if !self.state.runs(plugins, &id) {
+            return Err(format!("the {id} plugin is disabled"));
+        }
         let _ = self
             .prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
@@ -3308,7 +3353,7 @@ impl PluginManager {
             return Ok(());
         };
         let mut guard = slot.loaded.lock().await;
-        if !asked_in.is_live() {
+        if !asked_in.is_live() || !self.state.runs(plugins, &id) {
             return Ok(());
         }
         let reloaded = self
@@ -3371,6 +3416,9 @@ impl PluginManager {
         }
         let installed = self.state.installed(id);
         let mut guard = slot.loaded.lock().await;
+        if !self.state.runs(plugins, id) {
+            return Err(format!("the {id} plugin is disabled"));
+        }
         let _ = self
             .prepare(&slot, installed.as_ref(), id, plugins, &mut guard)
             .await?;

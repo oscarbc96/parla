@@ -876,7 +876,7 @@ async fn enforce_blocklist_blocks_a_loaded_plugin_once() {
     rig.install(&mut inst).await;
     let now = Instant::now();
     // Not listed: nothing happens.
-    assert!(inst.enforce_blocklist(now).await.unwrap().is_empty());
+    assert!(inst.enforce_blocklist(now).await.newly.is_empty());
     assert_eq!(inst.lifecycle(&id()).unwrap().state, PluginState::Installed);
 
     let entry = BlockEntry {
@@ -885,7 +885,7 @@ async fn enforce_blocklist_blocks_a_loaded_plugin_once() {
         malicious: false,
     };
     *rig.blocked.0.lock().unwrap() = Some(entry.clone());
-    let newly = inst.enforce_blocklist(now).await.unwrap();
+    let newly = inst.enforce_blocklist(now).await.newly;
     assert_eq!(newly, vec![(id(), entry.clone())]);
     let lc = inst.lifecycle(&id()).unwrap();
     assert_eq!(lc.state, PluginState::Blocked);
@@ -899,7 +899,7 @@ async fn enforce_blocklist_blocks_a_loaded_plugin_once() {
         0
     );
     // Again: already blocked, not reported twice.
-    assert!(inst.enforce_blocklist(now).await.unwrap().is_empty());
+    assert!(inst.enforce_blocklist(now).await.newly.is_empty());
 }
 
 #[tokio::test]

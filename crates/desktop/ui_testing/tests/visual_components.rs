@@ -2521,6 +2521,39 @@ fn settings_github_previewer_stopped() {
     }
 }
 
+/// The GitHub card when the signed plugin index blocks the plugin: no
+/// switch, the reason and an advisory link. Pinned, so no index is fetched.
+#[test]
+fn settings_github_previewer_blocked() {
+    for v in Variant::defaults() {
+        settings_capture_sized(
+            &v,
+            "settings_github_previewer_blocked",
+            false,
+            true,
+            parla::settings_window::Page::Plugins,
+            None,
+            |cx| {
+                cx.set_global(parla::settings_window::GithubExecState {
+                    detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
+                    user_path: String::new(),
+                    path_problem: None,
+                    installed: true,
+                    enabled: true,
+                });
+                cx.set_global(parla::settings_window::PinnedPluginBlocks(vec![(
+                    "github".into(),
+                    parla::plugins::PluginBlock {
+                        reason: "It sends repository names to a server it should not.".into(),
+                        advisory: Some("https://example.org/advisory".into()),
+                        malicious: false,
+                    },
+                )]));
+            },
+        );
+    }
+}
+
 /// The same card after install: Uninstall, an enabled plugin, the user path in
 /// the field and in the status line, and the three settings at their manifest
 /// defaults. Pinned, so no package install, temp dir or real `gh` is involved.

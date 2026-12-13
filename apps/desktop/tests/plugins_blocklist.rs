@@ -122,7 +122,7 @@ fn a_refreshed_index_stops_and_blocks_the_installed_plugin_once() {
 }
 
 #[test]
-fn a_plugin_running_when_the_index_arrives_is_blocked_too() {
+fn a_plugin_loaded_when_the_index_arrives_is_blocked_too() {
     let h = with_installed();
     let m = h.manager();
     launch(&m);
@@ -150,6 +150,106 @@ fn a_blocked_plugin_stays_blocked_from_the_cached_index_without_a_new_notice() {
     assert_eq!(offline.block_of("giphy"), Some(notice().block));
     assert!(offline.take_block_notices().is_empty());
     assert_eq!(row_state(&h), "blocked");
+}
+
+#[test]
+fn a_blocked_plugin_stays_blocked_when_no_signed_index_is_known() {
+    let h = with_installed();
+    republish(&h, 2, bad());
+    let first = h.manager();
+    launch(&first);
+    assert_eq!(first.take_block_notices().len(), 1);
+    drop(first);
+
+    // The cache is gone and the network is down: nothing can say the
+    // block is lifted, so the plugin stays blocked.
+    let _ = std::fs::remove_file(h.data.join(INDEX_FILE));
+    let _ = std::fs::remove_file(h.data.join(SIG_FILE));
+    let offline = h.manager_over(Arc::new(Net::default()), Arc::new(parla::plugins::ui::NoUi));
+    launch(&offline);
+    assert_eq!(row_state(&h), "blocked");
+    assert!(offline.block_of("giphy").is_some(), "still blocked");
+    assert!(offline.take_block_notices().is_empty(), "and no new notice");
+}
+
+#[test]
+fn only_a_signed_index_that_omits_it_unblocks_a_blocked_plugin() {
+    let h = with_installed();
+    republish(&h, 2, bad());
+    let first = h.manager();
+    launch(&first);
+    drop(first);
+
+    // A newer signed index without the entry lifts the block.
+    republish(&h, 3, serde_json::json!([]));
+    let m = h.manager();
+    launch(&m);
+    drop(m);
+    // The lifted block is read at the next start, from the saved index.
+    let offline = h.manager_over(Arc::new(Net::default()), Arc::new(parla::plugins::ui::NoUi));
+    launch(&offline);
+    assert_eq!(offline.block_of("giphy"), None);
+    assert_eq!(row_state(&h), "installed");
+}
+
+#[test]
+fn a_call_queued_behind_the_slot_does_not_rebuild_a_plugin_blocked_meanwhile() {
+    let h = with_installed();
+    let m = h.manager();
+    launch(&m);
+    assert_eq!(m.block_of("giphy"), None);
+    let rt = runtime();
+    let mut settings = PluginsSettings::default();
+    settings
+        .entries
+        .insert("giphy".to_owned(), settings::PluginEntry::default());
+    let err = rt.block_on(async {
+        let mut call = Box::pin(m.check_draft(&settings, "giphy", "any", "hello"));
+        m.hold_slot_during("giphy", async {
+            // Passes the first check (not blocked yet), then waits for the slot.
+            let first = futures::poll!(call.as_mut());
+            assert!(first.is_pending(), "{first:?}");
+            republish(&h, 2, bad());
+            m.refresh_index().await;
+            assert!(m.block_of("giphy").is_some());
+        })
+        .await;
+        call.await
+    });
+    assert_eq!(err.unwrap_err(), "the giphy plugin is disabled");
+}
+
+#[test]
+fn a_blocked_gif_provider_is_unavailable_in_the_picker_not_needing_set_up() {
+    let h = with_installed();
+    republish(&h, 2, bad());
+    let m = h.manager();
+    launch(&m);
+    let mut plugins = PluginsSettings::default();
+    plugins
+        .entries
+        .insert("giphy".to_owned(), settings::PluginEntry::default());
+    let providers = runtime().block_on(m.providers(&settings::GifSettings::default(), &plugins));
+    let giphy = providers.iter().find(|p| p.id == "giphy").unwrap();
+    assert_eq!(
+        giphy.state,
+        parla::plugins::manager::ProviderState::Unavailable
+    );
+}
+
+#[test]
+fn a_long_reason_is_cut_with_an_ellipsis() {
+    let h = with_installed();
+    republish(
+        &h,
+        2,
+        serde_json::json!([{ "id": "giphy", "reason": "x".repeat(500) }]),
+    );
+    let m = h.manager();
+    launch(&m);
+    let reason = m.block_of("giphy").unwrap().reason;
+    assert_eq!(reason.chars().count(), 200);
+    assert!(reason.ends_with('\u{2026}'));
 }
 
 #[test]
@@ -218,7 +318,7 @@ async fn the_toast_says_what_was_turned_off_and_offers_the_advisory(cx: &mut gpu
     draw(cx);
     assert_eq!(
         titles(cx),
-        ["GIPHY was turned off: it leaks API keys"],
+        ["GIPHY was turned off. Reason: it leaks API keys"],
         "the reason is in the sentence"
     );
     assert!(cx.debug_bounds("toast-action-0").is_some(), "Learn more");
@@ -243,7 +343,25 @@ async fn a_toast_without_a_reason_still_reads_whole(cx: &mut gpui::TestAppContex
     draw(cx);
     assert_eq!(
         titles(cx),
-        ["GIPHY was turned off: it is no longer considered safe"]
+        ["GIPHY was turned off because it is no longer considered safe."]
     );
     assert!(cx.debug_bounds("toast-action-0").is_some(), "Review");
+}
+
+#[gpui::test]
+async fn a_malicious_toast_says_so_in_a_whole_sentence(cx: &mut gpui::TestAppContext) {
+    use crate::plugin_stopped::{draw, titles, window};
+    let (_dir, cx) = window(cx);
+    draw(cx);
+    let mut n = notice();
+    n.block.malicious = true;
+    cx.update(|_, cx| {
+        let toast = parla::plugins::pin_notice::block_toast(&n, cx);
+        components::Toasts::push(cx, toast);
+    });
+    draw(cx);
+    assert_eq!(
+        titles(cx),
+        ["GIPHY was turned off because it was flagged as malicious."]
+    );
 }

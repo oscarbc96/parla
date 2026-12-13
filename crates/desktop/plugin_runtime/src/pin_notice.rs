@@ -74,17 +74,25 @@ pub fn update_toast(n: &UpdateNotice, cx: &App) -> Toast {
     }
 }
 
-/// The toast for a plugin the signed index turned off: "<Plugin> was turned
-/// off: <reason>", with **Learn more** opening the advisory when it has one.
+/// The toast for a plugin the signed index turned off, a whole sentence in
+/// each case (with the reason, flagged as malicious, or no reason), with
+/// **Learn more** opening the advisory when it has one.
 pub fn block_toast(n: &BlockNotice, cx: &App) -> Toast {
-    let reason = if n.block.reason.is_empty() {
-        t!(cx, "plugin-blocked-no-reason").into_owned()
+    let name = n.name.clone();
+    let text = if n.block.malicious {
+        t!(cx, "plugin-blocked-malicious", name = name).into_owned()
+    } else if n.block.reason.is_empty() {
+        t!(cx, "plugin-blocked-no-reason", name = name).into_owned()
     } else {
-        n.block.reason.clone()
+        t!(
+            cx,
+            "plugin-blocked",
+            name = name,
+            reason = n.block.reason.clone()
+        )
+        .into_owned()
     };
-    let text = SharedString::from(
-        t!(cx, "plugin-blocked", name = n.name.clone(), reason = reason).into_owned(),
-    );
+    let text = SharedString::from(text);
     let toast = Toast::new(ToastKind::Error, text).icon(IconName::Shield);
     match n.block.advisory.clone() {
         Some(url) => toast.action(

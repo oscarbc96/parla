@@ -146,9 +146,25 @@ pub trait PrecompileQueue: Send + Sync {
 pub trait Blocklist: Send + Sync {
     /// The entry naming this plugin (id, version or package hash), if any.
     fn entry(&self, row: &PluginRow) -> Option<BlockEntry>;
+    /// Whether a `None` from [`Blocklist::entry`] means "not listed". False
+    /// while no signed list is known (no index, or only a local one): then
+    /// silence is not proof, and a plugin that is blocked stays blocked.
+    fn authoritative(&self) -> bool {
+        true
+    }
 }
 
-/// A [`Blocklist`] that names nothing (no index yet).
+/// What [`Installer::enforce_blocklist`] did.
+#[derive(Debug, Default)]
+pub struct Enforced {
+    /// The plugins that were not blocked before and now are.
+    pub newly: Vec<(PluginId, BlockEntry)>,
+    /// The listed plugins that could not be blocked (their row could not
+    /// be written); the others were blocked all the same.
+    pub failed: Vec<(PluginId, InstallError)>,
+}
+
+/// A [`Blocklist`] that names nothing.
 pub struct NoBlocklist;
 
 impl Blocklist for NoBlocklist {
@@ -877,10 +893,7 @@ impl Installer {
     /// caller can stop them and say so once. A plugin already blocked keeps
     /// its state (its entry is refreshed); a later list that no longer names
     /// one is read at the next [`Installer::load`], not here.
-    pub async fn enforce_blocklist(
-        &mut self,
-        now: Instant,
-    ) -> Result<Vec<(PluginId, BlockEntry)>, InstallError> {
+    pub async fn enforce_blocklist(&mut self, now: Instant) -> Enforced {
         let listed: Vec<(PluginId, BlockEntry, bool)> = self
             .plugins
             .iter()
@@ -891,14 +904,20 @@ impl Installer {
                     .then(|| (id.clone(), entry, was_blocked))
             })
             .collect();
-        let mut newly = Vec::new();
+        // Each plugin on its own: one that fails to apply does not keep the
+        // others from being blocked (and stopped by the caller).
+        let mut out = Enforced::default();
         for (id, entry, was_blocked) in listed {
-            self.apply(&id, Event::Blocked(entry.clone()), now).await?;
-            if !was_blocked {
-                newly.push((id, entry));
+            match self.apply(&id, Event::Blocked(entry.clone()), now).await {
+                Ok(_) => {
+                    if !was_blocked {
+                        out.newly.push((id, entry));
+                    }
+                }
+                Err(e) => out.failed.push((id, e)),
             }
         }
-        Ok(newly)
+        out
     }
 
     /// The plugins the last [`Installer::load`] blocked because the list
@@ -1178,10 +1197,20 @@ impl Installer {
         lc.quarantined_under_block = &*row.state == crate::lifecycle::BLOCKED_QUARANTINED_ROW;
         let listed = self.cfg.blocklist.entry(&row);
         if state == PluginState::Blocked {
-            lc.block = listed.clone();
-            // The row says blocked but the list no longer does.
-            if listed.is_none() {
-                lc = transition(&lc, Event::Unblocked, now).0;
+            // The row says blocked: only a signed list that omits the plugin
+            // lifts it. Without one the block stays (the reason is not
+            // stored, so it reads as one without a reason).
+            if listed.is_none() && !self.cfg.blocklist.authoritative() {
+                lc.block = Some(BlockEntry {
+                    reason: String::new(),
+                    advisory: None,
+                    malicious: false,
+                });
+            } else {
+                lc.block = listed.clone();
+                if listed.is_none() {
+                    lc = transition(&lc, Event::Unblocked, now).0;
+                }
             }
         } else if let Some(entry) = listed {
             lc = transition(&lc, Event::Blocked(entry.clone()), now).0;

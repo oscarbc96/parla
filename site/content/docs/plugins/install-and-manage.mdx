@@ -125,12 +125,14 @@ does not answer quickly is skipped for that message.
 
 The signed plugin index can name a plugin, or one version of it, that must not
 run, for example because it leaks data. When Parla learns of that, it stops the
-plugin and turns it off, shows a notice ("GIPHY was turned off: it leaks keys")
+plugin and turns it off, shows a notice ("GIPHY was turned off. Reason: it leaks keys")
 with **Learn more** when the index links an advisory, and the plugin's card
 shows the reason and the same link instead of the switch. A blocked plugin
-cannot be turned back on or updated in place; Parla keeps it blocked at the
-next launch from the saved index. Uninstall it, or install a version the index
-does not block.
+cannot be turned back on or updated in place. Parla keeps it blocked at every
+launch, from the saved index, and also when no signed index can be read; only a
+signed index that no longer lists the plugin lifts the block, and that takes
+effect at the next launch. Uninstall it, or install a version the index does not
+block.
 
 ## Remove
 

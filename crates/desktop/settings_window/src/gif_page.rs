@@ -1848,6 +1848,9 @@ impl SettingsView {
         } else {
             block.reason.clone()
         };
+        let title = gpui::SharedString::from(
+            t!(l, "plugin-blocked-card-title", name = name.to_owned()).into_owned(),
+        );
         let link = block.advisory.clone().map(|url| {
             let link_id = format!("settings-plugin-{id}-blocked-advisory");
             let selector = link_id.clone();
@@ -1857,6 +1860,16 @@ impl SettingsView {
                 .cursor_pointer()
                 .tab_stop(true)
                 .focusable()
+                .focus_visible(move |s| s.shadow(components::controls::ring(&colors)))
+                .role(gpui::Role::Link)
+                .aria_label(
+                    t!(
+                        l,
+                        "plugin-blocked-card-advisory-label",
+                        name = name.to_owned()
+                    )
+                    .into_owned(),
+                )
                 .rounded(metrics::RADIUS_SM)
                 .text_size(metrics::FONT_SIZE_SM)
                 .text_color(colors.text_accent)
@@ -1868,7 +1881,8 @@ impl SettingsView {
         div()
             .id(format!("settings-plugin-{id}-blocked"))
             .debug_selector(move || format!("settings-plugin-{selector}-blocked"))
-            .role(gpui::Role::Alert)
+            .role(gpui::Role::Group)
+            .aria_label(title.clone())
             .flex()
             .items_start()
             .gap(metrics::SPACE_5)
@@ -1883,11 +1897,19 @@ impl SettingsView {
                     .justify_center()
                     .size(metrics::LAYOUT_ICON_TILE)
                     .rounded(metrics::RADIUS_MD)
-                    .bg(tokens.warning_soft)
+                    .bg(if block.malicious {
+                        tokens.danger_soft
+                    } else {
+                        tokens.warning_soft
+                    })
                     .child(
                         components::icon::Icon::new(components::icon::IconName::Shield)
                             .size(metrics::ICON_SIZE_MD)
-                            .color(theme.status().warning),
+                            .color(if block.malicious {
+                                theme.status().error
+                            } else {
+                                theme.status().warning
+                            }),
                     ),
             )
             .child(
@@ -1901,10 +1923,7 @@ impl SettingsView {
                         div()
                             .text_size(metrics::FONT_SIZE_SM)
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                            .child(
-                                t!(l, "plugin-blocked-card-title", name = name.to_owned())
-                                    .into_owned(),
-                            ),
+                            .child(title),
                     )
                     .child(
                         div()
