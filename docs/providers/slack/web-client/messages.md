@@ -156,9 +156,11 @@ most 60 s whatever the server asks, reads the date form, treats a missing or unr
 not keep hitting the server. Slack limits are per method: a 429 on a background method (history,
 users) never holds a user send.
 
-Posts (`chat.postMessage`) are spaced per channel at one per second after a burst of five, so a
-few short messages typed in a row go out at once instead of one per second. Slack documents about
-one post per second per channel with short bursts allowed; the burst of five is our client's
-choice within that, not a measured limit. A 429 on `chat.postMessage` holds only that channel's posts, and the outbox
-resends a rate-limited post at once (the limiter's hold is the only wait), falling back to its
-retry timer only after three rate limits in a row.
+Posts (`chat.postMessage`) are not spaced by the client: each goes out at once and the server's
+answer decides, so several short messages typed in a row are confirmed in one round trip each (about
+200 ms) instead of queueing behind a client-side one-per-second spacing (PAR-061: that spacing,
+a burst of five then one per second per channel, made 33 of 35 slow sends in the owner's log
+wait up to 5.6 s; no 429 was ever seen). The server's own limit still applies: a 429 on
+`chat.postMessage` holds only that channel's posts, and the outbox resends a rate-limited post at
+once (the limiter's hold is the only wait), falling back to its retry timer only after three rate
+limits in a row.
