@@ -90,6 +90,7 @@
         "desktop": "mentions",
         "keywords": [],
         "sound": "subtle",
+        "mention_sound": "subtle",
         "quiet_hours": null,
         "show_preview": true
       }
@@ -486,6 +487,12 @@
           "default": []
         },
         "sound": {
+          "description": "The sound of a message in a channel (`none` for silence).",
+          "type": "string",
+          "default": "subtle"
+        },
+        "mention_sound": {
+          "description": "The sound of a message that mentions you or arrives in a direct or\ngroup conversation (`none` for silence).",
           "type": "string",
           "default": "subtle"
         },
