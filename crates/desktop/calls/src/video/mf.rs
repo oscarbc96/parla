@@ -777,10 +777,40 @@ impl MfDecoder {
             if cfg!(test) {
                 self.out.trace.push(format!("drain round {round}"));
             }
-            // SAFETY: a framework message to a live transform.
-            unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
-                .map_err(|e| codec_error("drain", e))?;
+            // SAFETY: framework messages to a live transform.
+            unsafe {
+                self.transform
+                    .ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)
+                    .map_err(|e| codec_error("drain", e))?;
+            }
             last = self.collect_pictures(None)?;
+            if last.is_none() {
+                // A drained transform wants a new start of stream before it
+                // takes input again; hand it the access unit once more, as
+                // the drain may have swallowed it.
+                if cfg!(test) {
+                    self.out.trace.push("restart stream and refeed".into());
+                }
+                // SAFETY: as above.
+                unsafe {
+                    self.transform
+                        .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
+                        .map_err(|e| codec_error("start of stream", e))?;
+                }
+                let held = process_input(&self.transform, &mut self.out, &sample)
+                    .map_err(|e| codec_error("decode", e))?;
+                for bytes in &held {
+                    last = Some(self.bytes_to_i420(bytes)?);
+                }
+                last = self.collect_pictures(last)?;
+            } else {
+                // SAFETY: as above.
+                unsafe {
+                    self.transform
+                        .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
+                        .map_err(|e| codec_error("start of stream", e))?;
+                }
+            }
         }
         if cfg!(test) {
             self.out
@@ -959,13 +989,18 @@ mod tests {
         for run in 0..10 {
             let frames = encode_frames(&*codecs, settings(320, 180), 200, Some(100));
             let mut decoder = MfDecoder::new().expect("decoder");
+            let mut drained_at = Vec::new();
             for (index, frame) in frames.iter().enumerate() {
+                let before = decoder.drains;
                 let picture = decoder
                     .decode(&frame.data)
                     .unwrap_or_else(|e| panic!("run {run} frame {index}: {e}"));
+                if decoder.drains != before {
+                    drained_at.push(index);
+                }
                 assert!(
                     picture.is_some(),
-                    "run {run}: frame {index} produced no picture; drains {}, \
+                    "run {run}: frame {index} produced no picture; drained at {drained_at:?}, drains {}, \
                      is_keyframe {}, need_keyframe {}, len {}, trace:\n{}",
                     decoder.drains,
                     h264::is_keyframe(&frame.data),
@@ -974,7 +1009,10 @@ mod tests {
                     decoder.out.trace.join("\n")
                 );
             }
-            eprintln!("run {run}: decoder fallback drains: {}", decoder.drains);
+            eprintln!(
+                "run {run}: decoder fallback drains: {} at {drained_at:?}",
+                decoder.drains
+            );
             assert_eq!(decoder.drains, 0, "run {run}: low latency needs no drain");
         }
     }
