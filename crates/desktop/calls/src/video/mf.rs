@@ -539,6 +539,8 @@ pub struct MfDecoder {
     stride: usize,
     clock: i64,
     out: OutputPool,
+    /// How often the fallback drain was needed (low latency should make it 0).
+    drains: u32,
     // Last: COM is released after the transform.
     _com: ComGuard,
 }
@@ -553,12 +555,34 @@ impl MfDecoder {
             return Err(VideoError::Unsupported("Media Foundation".into()));
         }
         let transform = create_transform(&CLSID_MSH264DecoderMFT)?;
+        // Output as soon as a picture is complete: the attribute and the
+        // codec API switch, one worker thread (frame threading holds pictures
+        // back and makes when they come out depend on timing), all before the
+        // media type. Best effort: a transform without one still decodes.
         // SAFETY: framework keys and values on live objects.
         unsafe {
-            // Output as soon as a picture is complete.
             if let Ok(attributes) = transform.GetAttributes() {
-                let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
+                best_effort(
+                    "decoder low latency attribute",
+                    attributes.SetUINT32(&MF_LOW_LATENCY, 1),
+                );
             }
+        }
+        match transform.cast::<ICodecAPI>() {
+            Ok(codec_api) => {
+                best_effort(
+                    "decoder low latency",
+                    set_codec_value(&codec_api, &CODECAPI_AVLowLatencyMode, true),
+                );
+                best_effort(
+                    "decoder worker threads",
+                    set_codec_value(&codec_api, &CODECAPI_AVDecNumWorkerThreads, 1u32),
+                );
+            }
+            Err(e) => best_effort("decoder codec API", Err(e)),
+        }
+        // SAFETY: framework keys and values on live objects.
+        unsafe {
             let input =
                 video_type(&MFVideoFormat_H264, 0, 0).map_err(|e| codec_error("input type", e))?;
             transform
@@ -578,6 +602,7 @@ impl MfDecoder {
             stride: 0,
             clock: 0,
             out: OutputPool::default(),
+            drains: 0,
             _com: com,
         };
         // Usually too early (the size is unknown until the first keyframe);
@@ -710,8 +735,10 @@ impl MfDecoder {
         }
         let mut last = self.collect_pictures(last)?;
         if last.is_none() {
-            // The decoder kept the picture back (reordering delay): drain it
-            // so one frame in is one picture out, as the stream has no B-frames.
+            // Low latency should give one picture per access unit; this is
+            // the fallback for a decoder that holds one back anyway (the
+            // stream has no B-frames, so draining loses no reordering).
+            self.drains += 1;
             // SAFETY: a framework message to a live transform.
             unsafe { self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
                 .map_err(|e| codec_error("drain", e))?;
@@ -866,6 +893,27 @@ mod tests {
         assert_eq!(pool.sample(500).expect("sample").as_raw(), first);
         assert_eq!(pool.sample(1000).expect("sample").as_raw(), first);
         assert_ne!(pool.sample(4000).expect("sample").as_raw(), first);
+    }
+
+    #[test]
+    fn a_long_stream_decodes_one_picture_per_frame_without_a_drain() {
+        let Some(codecs) = codecs() else { return };
+        // Repeated runs: the old failures were timing dependent.
+        for run in 0..3 {
+            let frames = encode_frames(&*codecs, settings(320, 180), 200, Some(100));
+            let mut decoder = MfDecoder::new().expect("decoder");
+            for (index, frame) in frames.iter().enumerate() {
+                let picture = decoder
+                    .decode(&frame.data)
+                    .unwrap_or_else(|e| panic!("run {run} frame {index}: {e}"));
+                assert!(
+                    picture.is_some(),
+                    "run {run}: frame {index} produced no picture"
+                );
+            }
+            eprintln!("run {run}: decoder fallback drains: {}", decoder.drains);
+            assert_eq!(decoder.drains, 0, "run {run}: low latency needs no drain");
+        }
     }
 
     #[test]
