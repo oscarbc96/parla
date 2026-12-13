@@ -62,6 +62,12 @@ objc2-video-toolbox = { version = "0.3", default-features = false, features = ["
 # brings).
 windows = { version = "0.62", features = ["Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Threading", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_Variant", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Screen capture: the xdg-desktop-portal ScreenCast session (ashpd, the copy
+# GPUI already brings) and the PipeWire stream it hands over.
+ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "screencast"] }
+pipewire = "0.9"
+
 [dev-dependencies]
 domain = { path = "../../core/domain", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }

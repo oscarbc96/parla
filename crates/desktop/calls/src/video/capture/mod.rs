@@ -4,7 +4,10 @@
 //! `AVCaptureVideoDataOutput`), the screen is ScreenCaptureKit (`SCStream`).
 //! Windows: the screen is Windows.Graphics.Capture (displays, windows and
 //! regions); the camera and microphone stay unsupported until the H.264
-//! codecs land. Elsewhere every entry point returns
+//! codecs land. Linux: the screen is the xdg-desktop-portal ScreenCast
+//! dialog and the PipeWire stream it grants (the system picks the display or
+//! window; a region is cut from a display stream); camera and microphone are
+//! unsupported there too. Elsewhere every entry point returns
 //! [`VideoError::Unsupported`].
 //!
 //! Shape, shared by both sources:
@@ -13,8 +16,9 @@
 //!   [`ScreenSource::begin`] return a pending handle at once and open the
 //!   device on their own thread (the audio pipeline's begin/pending split): a
 //!   hung camera or a slow permission prompt holds only that thread.
-//!   Dropping the pending handle abandons the open; whatever finished late is
-//!   closed on that thread.
+//!   Dropping the pending handle abandons the open (an open that registered an
+//!   [`OpenCancel`] hook is told to stop); whatever finished late is closed on
+//!   that thread.
 //! - [`VideoSource::start`] only hands the [`FrameTx`] to the capture
 //!   callback and asks the device to run; [`Drop`] detaches the callback and
 //!   asks it to stop, both without waiting.
@@ -34,6 +38,7 @@ mod region;
 mod slot;
 pub use region::{MIN_REGION_POINTS, RegionCrop, RegionRect, region_crop};
 pub use slot::FramePacer;
+mod portal;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -45,15 +50,20 @@ mod windows;
 #[cfg(windows)]
 use self::windows as imp;
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as imp;
+
 #[cfg(not(target_os = "macos"))]
 mod unsupported;
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 use unsupported as imp;
 
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::source::VideoSource;
 use super::{
@@ -157,6 +167,17 @@ pub enum ScreenTarget {
         display: u32,
         rect: RegionRect,
     },
+    /// What the system's own dialog lets the person pick (Linux: the
+    /// xdg-desktop-portal ScreenCast dialog). Other systems answer
+    /// [`VideoError::Unsupported`].
+    System(SystemPick),
+}
+
+/// What the system dialog offers to pick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemPick {
+    Display,
+    Window,
 }
 
 /// What to share and how.
@@ -170,6 +191,14 @@ pub struct ScreenRequest {
     /// Off by default: a display share leaves Parla's own windows out.
     pub include_own_windows: bool,
     pub show_cursor: bool,
+    /// The size in GPUI points of the display a [`ScreenTarget::Region`] was
+    /// drawn on, so a system-picked stream can be matched to it. `None` by
+    /// default; platforms that pick the display themselves ignore it.
+    pub display_points: Option<(u32, u32)>,
+    /// The top left of that display in GPUI's global space, so a stream that
+    /// reports its position can be checked against it (two monitors of one
+    /// size are told apart by it). `None` by default.
+    pub display_origin: Option<(i32, i32)>,
 }
 
 impl ScreenRequest {
@@ -182,6 +211,8 @@ impl ScreenRequest {
             max_height: SCREEN_HEIGHT,
             include_own_windows: false,
             show_cursor: true,
+            display_points: None,
+            display_origin: None,
         }
     }
 }
@@ -210,7 +241,9 @@ pub async fn request_microphone_permission() -> Permission {
 
 /// Screen recording permission now, without prompting. macOS reports only
 /// granted or not; "not" is [`Permission::Denied`]. Windows asks for none:
-/// it is [`Permission::Granted`] when the system can capture at all.
+/// it is [`Permission::Granted`] when the system can capture at all. Linux
+/// cannot tell before asking: [`Permission::NotDetermined`] (the portal asks
+/// when the share opens), or [`Permission::Unsupported`] with no session bus.
 pub fn screen_permission() -> Permission {
     imp::screen_permission()
 }
@@ -233,7 +266,15 @@ pub async fn shareable_content(include_own_windows: bool) -> Result<ShareableCon
     imp::shareable_content(include_own_windows).await
 }
 
-/// The system's main display (the one with the menu bar), when known.
+/// True where the system shows its own share dialog (Linux: the portal),
+/// so a share is started with [`ScreenTarget::System`] rather than from
+/// Parla's own picker.
+pub fn system_picker() -> bool {
+    cfg!(target_os = "linux")
+}
+
+/// The system's main display (the one with the menu bar), when known. Linux
+/// has none: the portal dialog picks.
 pub fn main_display_id() -> Option<u32> {
     #[cfg(target_os = "macos")]
     {
@@ -249,14 +290,75 @@ pub fn main_display_id() -> Option<u32> {
     }
 }
 
-/// Resolves a pending open. Shared by camera and screen.
+/// The way for a dropped [`Pending`] to reach an open that is still waiting
+/// (for a dialog or a first frame): the opener registers a hook that ends
+/// what it started, and dropping the pending handle runs it. Cloned between
+/// the handle and the open thread; no timer, nothing polls.
+#[derive(Clone, Default)]
+pub struct OpenCancel(Arc<Mutex<CancelState>>);
+
+#[derive(Default)]
+struct CancelState {
+    cancelled: bool,
+    hook: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl OpenCancel {
+    fn state(&self) -> std::sync::MutexGuard<'_, CancelState> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Registers what to run when the handle is dropped before the open
+    /// resolved. Runs at once when that already happened.
+    pub fn on_cancel(&self, hook: impl FnOnce() + Send + 'static) {
+        let late = {
+            let mut state = self.state();
+            if state.cancelled {
+                Some(hook)
+            } else {
+                state.hook = Some(Box::new(hook));
+                None
+            }
+        };
+        if let Some(hook) = late {
+            hook();
+        }
+    }
+
+    /// Runs the hook (outside the lock), once.
+    fn cancel(&self) {
+        let hook = {
+            let mut state = self.state();
+            state.cancelled = true;
+            state.hook.take()
+        };
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    /// The open finished: the thing it started is now owned by its result.
+    fn settle(&self) {
+        self.state().hook = None;
+    }
+}
+
+/// Resolves a pending open. Shared by camera and screen. Dropping it before
+/// it resolved cancels the open through its [`OpenCancel`].
 pub struct Pending<T> {
     ready: Option<tokio::sync::oneshot::Receiver<Result<T, VideoError>>>,
+    cancel: OpenCancel,
 }
 
 impl<T> Pending<T> {
-    fn new(ready: tokio::sync::oneshot::Receiver<Result<T, VideoError>>) -> Self {
-        Self { ready: Some(ready) }
+    fn new(
+        ready: tokio::sync::oneshot::Receiver<Result<T, VideoError>>,
+        cancel: OpenCancel,
+    ) -> Self {
+        Self {
+            ready: Some(ready),
+            cancel,
+        }
     }
 
     /// Resolves when the device is open (or failed). Cancel-safe: awaiting
@@ -276,6 +378,14 @@ impl<T> Pending<T> {
     }
 }
 
+impl<T> Drop for Pending<T> {
+    fn drop(&mut self) {
+        if self.ready.is_some() {
+            self.cancel.cancel();
+        }
+    }
+}
+
 /// Spawns the open thread for `open`; the result goes to the pending
 /// handle, or is dropped (closing the device) on that thread when the
 /// handle is gone.
@@ -284,15 +394,29 @@ fn spawn_open<T: Send + 'static>(
     name: &str,
     open: impl FnOnce() -> Result<T, VideoError> + Send + 'static,
 ) -> Result<Pending<T>, VideoError> {
+    spawn_open_cancellable(name, move |_| open())
+}
+
+/// [`spawn_open`] for an open that can be told to stop early: `open` gets
+/// the [`OpenCancel`] to register its hook on.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn spawn_open_cancellable<T: Send + 'static>(
+    name: &str,
+    open: impl FnOnce(&OpenCancel) -> Result<T, VideoError> + Send + 'static,
+) -> Result<Pending<T>, VideoError> {
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let cancel = OpenCancel::default();
+    let for_thread = cancel.clone();
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
+            let result = open(&for_thread);
+            for_thread.settle();
             // An abandoned open drops what it opened here.
-            let _ = tx.send(open());
+            let _ = tx.send(result);
         })
         .map_err(|e| VideoError::Thread(e.to_string()))?;
-    Ok(Pending::new(rx))
+    Ok(Pending::new(rx, cancel))
 }
 
 /// A camera opening on its own thread.
@@ -343,6 +467,11 @@ impl ScreenSource {
         request: ScreenRequest,
         events: CaptureEvents,
     ) -> Result<PendingScreen, VideoError> {
+        if matches!(request.target, ScreenTarget::System(_)) && !system_picker() {
+            return Err(VideoError::Unsupported(
+                "this system has no system share dialog".into(),
+            ));
+        }
         imp::Screen::begin(request, events)
     }
 

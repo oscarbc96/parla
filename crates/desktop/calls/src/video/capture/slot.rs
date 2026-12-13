@@ -8,14 +8,20 @@ use std::time::Instant;
 use super::{CaptureEvent, CaptureEvents};
 use crate::video::{FrameTx, I420Frame};
 
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
 /// Where the capture callback hands frames. Shared by the platform's
 /// callback (on the capture queue or thread) and the source (on the video
 /// thread).
 pub(super) struct FrameSlot {
     active: AtomicBool,
     tx: Mutex<Option<FrameTx>>,
+    // Read by the macOS and Windows callbacks; Linux sizes from the stream.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(super) width: u32,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(super) height: u32,
     events: CaptureEvents,
     /// Frames the converter refused (wrong size or format).
@@ -24,7 +30,10 @@ pub(super) struct FrameSlot {
     pub(super) epoch: Instant,
 }
 
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
 impl FrameSlot {
     pub(super) fn new(width: u32, height: u32, events: CaptureEvents) -> Self {
         Self {

@@ -1,8 +1,9 @@
 //! Systems without a capture backend: every entry point is Unsupported.
-//! Windows reuses the camera and microphone half (its screen is real).
+//! Windows and Linux reuse the camera and microphone half (their screen is
+//! real).
 
 use super::{CameraDevice, CameraRequest, CaptureEvents, PendingCamera, Permission};
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 use super::{PendingScreen, ScreenRequest, ShareableContent};
 use crate::video::{FrameTx, VideoError};
 
@@ -26,12 +27,12 @@ pub async fn request_microphone_permission() -> Permission {
     Permission::Unsupported
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn screen_permission() -> Permission {
     Permission::Unsupported
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn request_screen_permission() -> Permission {
     Permission::Unsupported
 }
@@ -40,7 +41,7 @@ pub fn list_cameras() -> Result<Vec<CameraDevice>, VideoError> {
     Err(unsupported())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub async fn shareable_content(_include_own: bool) -> Result<ShareableContent, VideoError> {
     Err(unsupported())
 }
@@ -64,10 +65,10 @@ impl Camera {
 }
 
 /// Never constructed.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub enum Screen {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Screen {
     pub fn begin(_: ScreenRequest, _: CaptureEvents) -> Result<PendingScreen, VideoError> {
         Err(unsupported())

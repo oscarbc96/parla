@@ -88,28 +88,49 @@ impl VideoInput {
         }
     }
 
-    /// The main display at the screen profile.
+    /// The main display at the screen profile (where the system has a share
+    /// dialog, the person picks a display in it).
     pub fn main_display() -> Self {
-        Self::screen_with(None, true, false)
+        Self::screen_with(None, true, false, None, None)
     }
 
     /// The display or window the person chose, at the screen profile.
     /// `show_cursor` draws the pointer; `include_own_windows` keeps Parla's
-    /// own windows in a display share.
-    pub fn screen(target: ScreenTarget, show_cursor: bool, include_own_windows: bool) -> Self {
-        Self::screen_with(Some(target), show_cursor, include_own_windows)
+    /// own windows in a display share; `display_points` is the size of the
+    /// display a region was drawn on and `display_origin` its top left, for a
+    /// system-picked stream to be matched against.
+    pub fn screen(
+        target: ScreenTarget,
+        show_cursor: bool,
+        include_own_windows: bool,
+        display_points: Option<(u32, u32)>,
+        display_origin: Option<(i32, i32)>,
+    ) -> Self {
+        Self::screen_with(
+            Some(target),
+            show_cursor,
+            include_own_windows,
+            display_points,
+            display_origin,
+        )
     }
 
-    /// `None` shares the main display (else the first one).
+    /// `None` shares the main display (else the first one; with a system
+    /// dialog, a display picked in it).
     fn screen_with(
         target: Option<ScreenTarget>,
         show_cursor: bool,
         include_own_windows: bool,
+        display_points: Option<(u32, u32)>,
+        display_origin: Option<(i32, i32)>,
     ) -> Self {
         Self {
             open: Box::new(move |events| {
                 let target = match target {
                     Some(t) => t,
+                    None if capture::system_picker() => {
+                        ScreenTarget::System(capture::SystemPick::Display)
+                    }
                     None => {
                         let content =
                             futures::executor::block_on(capture::shareable_content(false))?;
@@ -126,6 +147,8 @@ impl VideoInput {
                 let mut request = ScreenRequest::new(target);
                 request.show_cursor = show_cursor;
                 request.include_own_windows = include_own_windows;
+                request.display_points = display_points;
+                request.display_origin = display_origin;
                 let mut pending = capture::ScreenSource::begin(request, events)?;
                 let screen = futures::executor::block_on(pending.wait())?;
                 let (width, height) = screen.size();

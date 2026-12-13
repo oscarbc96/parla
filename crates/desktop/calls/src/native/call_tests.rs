@@ -1846,6 +1846,30 @@ async fn a_denied_screen_share_reports_denied() {
 }
 
 #[tokio::test]
+async fn a_dismissed_system_share_dialog_reports_off_not_denied() {
+    let host = audio_host().await;
+    let content_host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone(), content_host]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput {
+            open: Box::new(|_| Err(VideoError::Cancelled)),
+            fps: 15,
+            kbps: 600,
+        }),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::Off
+    );
+    live.call.leave();
+}
+
+#[tokio::test]
 async fn a_screen_capture_that_fails_mid_share_reports_failed() {
     let host = audio_host().await;
     let content_host = audio_host().await;

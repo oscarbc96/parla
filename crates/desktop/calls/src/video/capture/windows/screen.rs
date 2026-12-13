@@ -382,6 +382,11 @@ fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoEr
         .map_err(source("capture interop"))?;
 
     let (item, area, output) = match request.target {
+        ScreenTarget::System(_) => {
+            return Err(VideoError::Unsupported(
+                "this system has no system share dialog".into(),
+            ));
+        }
         ScreenTarget::Display(id) => {
             let monitor = monitor_from_id(id);
             // SAFETY: the interop call validates the handle.
