@@ -287,6 +287,10 @@ plugin-cap-network = { $count ->
     [one] Conectarse a un servidor
    *[other] Conectarse a { $count } servidores
 }
+plugin-cap-web = { $count ->
+    [one] Mostrar páginas web de un sitio en su propio panel o ventana
+   *[other] Mostrar páginas web de { $count } sitios en su propio panel o ventana
+}
 plugin-cap-storage = Tener su propio almacenamiento
 plugin-cap-windows = Abrir su propia ventana
 plugin-cap-panel = Mostrar un panel lateral

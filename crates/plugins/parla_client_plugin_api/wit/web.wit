@@ -1,0 +1,23 @@
+/// Web pages in a host-drawn panel or window. The host draws its own chrome
+/// and header around the page; the plugin never sees page content and the
+/// page has no bridge to the plugin or the app.
+interface web {
+  use types.{error, view-id};
+  use view.{header-spec};
+  use ui.{window-spec};
+
+  /// `url`: https, host in the `web` grant, no port, user info or IP address.
+  /// `title` at most 100 bytes.
+  record page { url: string, title: string, header: option<header-spec> }
+
+  /// Capability: none. False where this host has no embedded web view; then
+  /// the open functions return `unsupported` and the plugin offers `ui.open-url`.
+  available: func() -> bool;
+  /// Capability: `web` and `panel`; a declared `[[panels]]` id. Shares the
+  /// plugin's one panel per window.
+  open-panel: func(panel-id: string, page: page) -> result<view-id, error>;
+  /// Capability: `web` and `windows`. Counts toward the 2 windows.
+  open-window: func(spec: window-spec, page: page) -> result<view-id, error>;
+  /// Capability: owner of a web view opened here. Same url rules.
+  navigate: func(view: view-id, url: string) -> result<_, error>;
+}

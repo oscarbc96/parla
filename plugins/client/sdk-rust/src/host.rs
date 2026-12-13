@@ -169,6 +169,34 @@ pub mod exec {
     });
 }
 
+/// Web pages in a host-drawn panel or window (capability `web`, plus `panel`
+/// or `windows`). The plugin never sees page content.
+pub mod web {
+    pub use crate::bindings::parla::client_plugin::web::Page;
+    use crate::host::ui::WindowSpec;
+    use crate::types::{Error, ViewId};
+
+    /// `web.available`: whether this host has an embedded web view. When it
+    /// is false the open functions return `unsupported`; offer
+    /// [`ui::open_url`](super::ui::open_url) instead.
+    pub fn available() -> bool {
+        #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
+        {
+            crate::testing::imp::web::available()
+        }
+        #[cfg(not(all(feature = "testing", not(target_arch = "wasm32"))))]
+        {
+            crate::host::lower::web::available()
+        }
+    }
+
+    wrap!(web {
+        fn open_panel(panel_id: &str, page: &Page) -> ViewId;
+        fn open_window(spec: &WindowSpec, page: &Page) -> ViewId;
+        fn navigate(view: &str, url: &str) -> ();
+    });
+}
+
 /// Adapters from the SDK's signatures to the generated imports: cursors as
 /// `Option<&str>` and `t` arguments as `&str` pairs. Everything else is the
 /// import itself.
@@ -220,5 +248,7 @@ mod lower {
         );
     }
 
-    pub use crate::bindings::parla::client_plugin::{composer, exec, http, secrets, settings, ui};
+    pub use crate::bindings::parla::client_plugin::{
+        composer, exec, http, secrets, settings, ui, web,
+    };
 }

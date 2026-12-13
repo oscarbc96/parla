@@ -287,6 +287,10 @@ plugin-cap-network = { $count ->
     [one] Connectar-se a un servidor
    *[other] Connectar-se a { $count } servidors
 }
+plugin-cap-web = { $count ->
+    [one] Mostrar pàgines web d'un lloc al seu propi panell o finestra
+   *[other] Mostrar pàgines web de { $count } llocs al seu propi panell o finestra
+}
 plugin-cap-storage = Tenir el seu propi emmagatzematge
 plugin-cap-windows = Obrir la seva pròpia finestra
 plugin-cap-panel = Mostrar un tauler lateral

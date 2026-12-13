@@ -3,7 +3,7 @@
 use url::{Host, Url};
 
 use super::Grant;
-use crate::manifest::NetworkHost;
+use crate::manifest::{NetworkHost, WebHost};
 
 impl NetworkHost {
     /// Whether `host` is this host: exact, ignoring ASCII case and one
@@ -11,6 +11,25 @@ impl NetworkHost {
     pub fn matches(&self, host: &str) -> bool {
         let host = host.strip_suffix('.').unwrap_or(host);
         host.eq_ignore_ascii_case(self.as_str())
+    }
+}
+
+impl WebHost {
+    /// Whether `host` is this host, ignoring ASCII case and one trailing
+    /// dot. `*.name` matches any subdomain of `name`, at any depth, and not
+    /// `name` itself.
+    pub fn matches(&self, host: &str) -> bool {
+        let host = host.strip_suffix('.').unwrap_or(host);
+        match self.0.strip_prefix("*.") {
+            Some(parent) => {
+                host.len() > parent.len() + 1
+                    && host.is_char_boundary(host.len() - parent.len() - 1)
+                    && host[host.len() - parent.len() - 1..]
+                        .strip_prefix('.')
+                        .is_some_and(|tail| tail.eq_ignore_ascii_case(parent))
+            }
+            None => host.eq_ignore_ascii_case(&self.0),
+        }
     }
 }
 
@@ -50,6 +69,38 @@ pub(crate) fn granted_https(grant: &Grant, raw: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_hosts_match_exactly_or_by_subdomain() {
+        let exact = WebHost::parse("excalidraw.com").unwrap();
+        for ok in ["excalidraw.com", "EXCALIDRAW.com", "excalidraw.com."] {
+            assert!(exact.matches(ok), "{ok}");
+        }
+        for bad in [
+            "www.excalidraw.com",
+            "xexcalidraw.com",
+            "excalidraw.com.evil.test",
+        ] {
+            assert!(!exact.matches(bad), "{bad}");
+        }
+        let wild = WebHost::parse("*.example.org").unwrap();
+        for ok in [
+            "a.example.org",
+            "a.b.example.org",
+            "A.Example.ORG.",
+            "-.example.org",
+        ] {
+            assert!(wild.matches(ok), "{ok}");
+        }
+        for bad in [
+            "example.org",
+            "xexample.org",
+            ".example.org",
+            "a.example.org.evil.test",
+        ] {
+            assert!(!wild.matches(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn granted_https_is_a_plain_https_url_on_a_granted_host() {

@@ -287,6 +287,10 @@ plugin-cap-network = { $count ->
     [one] Connect to one host
    *[other] Connect to { $count } hosts
 }
+plugin-cap-web = { $count ->
+    [one] Show web pages from one site in its own panel or window
+   *[other] Show web pages from { $count } sites in its own panel or window
+}
 plugin-cap-storage = Keep its own storage
 plugin-cap-windows = Open its own window
 plugin-cap-panel = Show a side panel

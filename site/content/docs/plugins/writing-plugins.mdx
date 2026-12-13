@@ -111,8 +111,8 @@ toast, but the app does not call `commands` yet, so it never runs from Parla.
   `render:github` or `media:giphy`.
 - **`[capabilities]`**: the permissions the install dialog shows. The keys are
   `network` (exact hosts, HTTPS only), `workspace_read` and `workspace_write`
-  (areas such as `messages:read` or `reactions:write`), `storage`, `windows`,
-  `panel`, `notifications`, `clipboard_write` and `exec`.
+  (areas such as `messages:read` or `reactions:write`), `storage`, `web` (see
+  below), `windows`, `panel`, `notifications`, `clipboard_write` and `exec`.
 - **`[limits]`**: `memory_mb`, from 1 to 64 (16 by default).
 - **Contributions that run today**: `[[message_actions]]`,
   `[[composer_transforms]]` with `kind = "check"`, `[[renderers]]` (link
@@ -140,6 +140,23 @@ interfaces.
 - **Message actions.** Each `[[message_actions]]` entry appears under
   **Plugins** in a message's menu with the plugin's name. The message's text and
   links reach the plugin only with `workspace_read = ["messages:read"]`.
+- **Web pages.** A plugin that wants to show a web page, such as a whiteboard,
+  lists the hosts it may open in `web = ["excalidraw.com", "*.example.org"]`.
+  Entries are lowercase host names, with an optional leading `*.` for every
+  subdomain; no scheme, port, path or IP address. The install dialog lists them,
+  and a new or wider list asks for consent again, also on an automatic update.
+  `web.open-panel` (needs `panel` and a declared `[[panels]]` id) and
+  `web.open-window` (needs `windows`, and counts toward the 2 windows) take a
+  page: an `https` URL on a listed host with no port or user info, a title of at
+  most 100 bytes and an optional header. `web.navigate` moves a page the plugin
+  opened to another URL under the same rules. The page is drawn by Parla inside
+  its own window frame and the plugin never sees its content. Call
+  `web.available` first: it needs no permission and is false where Parla has no
+  embedded web view, where the open and navigate calls return `unsupported`; use
+  `ui.open-url` then. `ui.close` closes a web page, `ui.update` and `ui.patch`
+  return `unsupported` on it, and header clicks and the page closing arrive
+  through `view-event`. The Rust SDK has `web::available`, `open_panel`,
+  `open_window` and `navigate`, with a fake in `FakeHost`.
 
 ## Build and test
 

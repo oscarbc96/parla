@@ -176,6 +176,7 @@ fn every_host_interface_is_imported() {
         "ui",
         "composer",
         "exec",
+        "web",
     ] {
         assert!(
             names.iter().any(|n| n == host),

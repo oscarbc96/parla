@@ -4,7 +4,7 @@
 
 use parla_client_plugin_sdk::host::settings::SettingValue;
 use parla_client_plugin_sdk::host::{
-    self, composer, exec, http, secrets, settings, storage, ui, workspace,
+    self, composer, exec, http, secrets, settings, storage, ui, web, workspace,
 };
 use parla_client_plugin_sdk::testing::{FakeHost, Grants, Invocation, UiCall, WriteCall};
 use parla_client_plugin_sdk::types::{Content, Context, Inline, MessagePage, MessageRef};
@@ -668,4 +668,93 @@ fn fetch_all_takes_at_most_eight_and_counts_the_rate_limit() {
     let out = http::fetch_all(&nine[..2]).unwrap();
     limit(out[0].clone());
     limit(out[1].clone());
+}
+
+fn board(url: &str) -> web::Page {
+    web::Page {
+        url: url.to_owned(),
+        title: "Board".to_owned(),
+        header: None,
+    }
+}
+
+fn win() -> ui::WindowSpec {
+    ui::WindowSpec {
+        title: "Board".to_owned(),
+        width: None,
+        height: None,
+    }
+}
+
+#[test]
+fn web_pages_need_the_web_grant_and_a_listed_https_host() {
+    let _none = FakeHost::with_grants(Grants::none().panel().windows());
+    assert!(web::available(), "available needs no capability");
+    denied(web::open_panel("main", &board("https://excalidraw.com/")));
+    denied(web::open_window(&win(), &board("https://excalidraw.com/")));
+
+    let fake = FakeHost::with_grants(
+        Grants::none()
+            .panel()
+            .windows()
+            .web("excalidraw.com")
+            .web("*.example.org"),
+    );
+    let view = web::open_panel("main", &board("https://excalidraw.com/b")).unwrap();
+    web::open_window(&win(), &board("https://app.example.org/")).unwrap();
+    denied(web::open_panel(
+        "main",
+        &board("https://evil.example.test/"),
+    ));
+    denied(web::open_panel("main", &board("https://example.org/")));
+    for bad in [
+        "http://excalidraw.com/",
+        "https://excalidraw.com:8443/",
+        "https://127.0.0.1/",
+        "https://user@excalidraw.com/",
+    ] {
+        assert!(
+            web::open_window(&win(), &board(bad)).is_err(),
+            "{bad} accepted"
+        );
+    }
+    web::navigate(&view, "https://excalidraw.com/c").unwrap();
+    denied(web::navigate(&view, "https://evil.example.test/"));
+    denied(web::navigate("someone-elses", "https://excalidraw.com/c"));
+    // A web view has no tree.
+    is(ui::update(&view, &column().build()), |e| {
+        matches!(e, Error::Unsupported)
+    });
+    ui::close(&view).unwrap();
+    assert!(
+        fake.ui_calls()
+            .iter()
+            .any(|c| matches!(c, UiCall::NavigateWeb { .. }))
+    );
+}
+
+#[test]
+fn web_pages_need_panel_or_windows_too() {
+    let _fake = FakeHost::with_grants(Grants::none().web("excalidraw.com"));
+    denied(web::open_panel("main", &board("https://excalidraw.com/")));
+    denied(web::open_window(&win(), &board("https://excalidraw.com/")));
+}
+
+#[test]
+fn web_is_unsupported_where_the_host_has_no_web_view() {
+    let fake = FakeHost::with_grants(Grants::none().panel().web("excalidraw.com"));
+    fake.set_web_available(false);
+    assert!(!web::available());
+    is(
+        web::open_panel("main", &board("https://excalidraw.com/")),
+        |e| matches!(e, Error::Unsupported),
+    );
+}
+
+#[test]
+fn web_windows_count_toward_two() {
+    let _fake = FakeHost::with_grants(Grants::none().windows().web("excalidraw.com"));
+    web::open_window(&win(), &board("https://excalidraw.com/a")).unwrap();
+    web::open_window(&win(), &board("https://excalidraw.com/b")).unwrap();
+    limit(web::open_window(&win(), &board("https://excalidraw.com/c")));
 }

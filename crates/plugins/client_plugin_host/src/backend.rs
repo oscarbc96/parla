@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use futures::future::BoxFuture;
 
 use crate::manifest::PluginId;
-use client_plugin_view::{NodeId, ViewId, ViewTree};
+use client_plugin_view::{HeaderSpec, NodeId, ViewId, ViewTree};
 
 /// One HTTP request, as a plugin asked for it and as the host passes it on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,6 +158,35 @@ pub enum UiRequest {
     OpenUrl {
         url: String,
     },
+}
+
+/// A web page the host checked: https, a host of the plugin's `web` grant,
+/// no port, user info or IP address, a title of at most 100 bytes and a
+/// header that passed the view rules. The app draws its own chrome and the
+/// header around it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WebPage {
+    pub url: String,
+    pub title: String,
+    pub header: Option<HeaderSpec>,
+}
+
+/// The window a web page opens in. `width` and `height` are the plugin's
+/// wish; the app clamps them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebWindow {
+    pub title: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// One `web` call that reached the backend, as the in-memory backend keeps
+/// it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WebRequest {
+    OpenPanel { panel_id: String, page: WebPage },
+    OpenWindow { window: WebWindow, page: WebPage },
+    Navigate { view: ViewId, url: String },
 }
 
 /// The backend's answer to a [`UiRequest`].
@@ -321,6 +350,46 @@ pub trait HostBackend: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
         Box::pin(async { Err(ApiError::Unsupported) })
     }
+
+    /// Whether this host has an embedded web view (`web.available`). The
+    /// default is no: where it is false the open functions answer
+    /// [`ApiError::Unsupported`].
+    fn web_available(&self) -> bool {
+        false
+    }
+
+    /// Opens a checked page in the plugin's panel `panel_id` and answers
+    /// with the new view's id. The default refuses.
+    fn web_open_panel(
+        &self,
+        _plugin: &PluginId,
+        _panel_id: String,
+        _page: WebPage,
+    ) -> BoxFuture<'_, Result<ViewId, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
+
+    /// Opens a checked page in a new window and answers with the new view's
+    /// id. The default refuses.
+    fn web_open_window(
+        &self,
+        _plugin: &PluginId,
+        _window: WebWindow,
+        _page: WebPage,
+    ) -> BoxFuture<'_, Result<ViewId, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
+
+    /// Loads a checked URL in a web view the plugin owns. The default
+    /// refuses.
+    fn web_navigate(
+        &self,
+        _plugin: &PluginId,
+        _view: ViewId,
+        _url: String,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
 }
 
 /// A backend that refuses every call, for instances made without the app
@@ -423,6 +492,8 @@ struct MemoryState {
     exec_answers: std::collections::VecDeque<(std::time::Duration, Result<(), ApiError>)>,
     ui_requests: Vec<UiRequest>,
     ui_replies: std::collections::VecDeque<Result<UiReply, ApiError>>,
+    web_available: bool,
+    web_requests: Vec<WebRequest>,
     panels_opened: u32,
     windows_opened: u32,
     denials: Vec<(String, String)>,
@@ -538,6 +609,17 @@ impl MemoryBackend {
     /// Every `ui` call that reached the backend, in order.
     pub fn ui_requests(&self) -> Vec<UiRequest> {
         self.lock().ui_requests.clone()
+    }
+
+    /// Whether the backend reports an embedded web view (`web.available`).
+    /// Without it the open and navigate calls answer `unsupported`.
+    pub fn set_web_available(&self, available: bool) {
+        self.lock().web_available = available;
+    }
+
+    /// Every `web` call that reached the backend, in order.
+    pub fn web_requests(&self) -> Vec<WebRequest> {
+        self.lock().web_requests.clone()
     }
 
     /// Every refusal reported through [`HostBackend::denied`], as
@@ -718,6 +800,64 @@ impl HostBackend for MemoryBackend {
             None => Ok(UiReply::Done),
         };
         state.ui_requests.push(request);
+        Box::pin(async move { answer })
+    }
+
+    fn web_available(&self) -> bool {
+        self.lock().web_available
+    }
+
+    fn web_open_panel(
+        &self,
+        _plugin: &PluginId,
+        panel_id: String,
+        page: WebPage,
+    ) -> BoxFuture<'_, Result<ViewId, ApiError>> {
+        let mut state = self.lock();
+        let answer = if state.web_available {
+            state.panels_opened += 1;
+            state
+                .web_requests
+                .push(WebRequest::OpenPanel { panel_id, page });
+            Ok(format!("panel-{}", state.panels_opened))
+        } else {
+            Err(ApiError::Unsupported)
+        };
+        Box::pin(async move { answer })
+    }
+
+    fn web_open_window(
+        &self,
+        _plugin: &PluginId,
+        window: WebWindow,
+        page: WebPage,
+    ) -> BoxFuture<'_, Result<ViewId, ApiError>> {
+        let mut state = self.lock();
+        let answer = if state.web_available {
+            state.windows_opened += 1;
+            state
+                .web_requests
+                .push(WebRequest::OpenWindow { window, page });
+            Ok(format!("window-{}", state.windows_opened))
+        } else {
+            Err(ApiError::Unsupported)
+        };
+        Box::pin(async move { answer })
+    }
+
+    fn web_navigate(
+        &self,
+        _plugin: &PluginId,
+        view: ViewId,
+        url: String,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        let mut state = self.lock();
+        let answer = if state.web_available {
+            state.web_requests.push(WebRequest::Navigate { view, url });
+            Ok(())
+        } else {
+            Err(ApiError::Unsupported)
+        };
         Box::pin(async move { answer })
     }
 }

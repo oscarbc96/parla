@@ -16,3 +16,4 @@ mod manifest;
 mod media;
 mod package;
 mod views;
+mod web;
