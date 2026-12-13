@@ -166,6 +166,12 @@ Ajustes > Llamadas, las llamadas son solo de audio en este equipo. Desactivarlo
 vale para la siguiente llamada a la que te unas, así que una llamada en curso no
 se corta; la biblioteca se borra la próxima vez que arranque Parla.
 
+Cuando el controlador de la tarjeta gráfica admite H.264 mediante VA-API, Parla
+codifica en la tarjeta gráfica el vídeo que envías, lo que usa menos procesador;
+si no, y si la tarjeta gráfica falla durante una llamada, codifica con OpenH264.
+Recibir vídeo sigue usando OpenH264, así que el ajuste anterior se aplica en
+ambos casos.
+
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
 ### Si se cae la conexión

@@ -155,6 +155,11 @@ Settings > Calls, calls are audio only on this computer. Turning it off takes
 effect for the next call you join, so a call in progress is not cut; the
 library is deleted the next time Parla starts.
 
+When the graphics card's driver supports H.264 through VA-API, Parla encodes the
+video you send on the graphics card, which takes less processor time; otherwise,
+and if the graphics card fails during a call, it encodes with OpenH264. Receiving
+video still uses OpenH264, so the setting above applies either way.
+
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 
 ### If the connection drops

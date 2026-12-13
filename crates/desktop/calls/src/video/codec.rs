@@ -59,10 +59,16 @@ pub trait VideoCodecs: Send + Sync {
 /// - Windows: Media Foundation, when it starts and both H.264 transforms exist
 ///   (a Windows N edition without the Media Feature Pack does not); `codec_dir`
 ///   and `openh264` are ignored.
-/// - Linux: Cisco's OpenH264, only when `openh264` (the `calls.openh264`
-///   setting) is on and the pinned library Parla downloaded into
-///   `codec_dir` is there, intact and loads. Called at every call join, so a
-///   library fetched mid-session serves the next call.
+/// - Linux: encode on the GPU through VA-API when `vaapi::probe()` says the
+///   driver encodes H.264 and an encoder opens, else Cisco's OpenH264; a VA-API
+///   encode that fails later switches that sender to OpenH264 (see
+///   `composite`). VA-API is not Cisco's code, so the choice of encoder does
+///   not look at `openh264`. Decoding is OpenH264 until the VA-API decoder
+///   lands (PAR-058 task 4), and without a decoder video cannot work, so this
+///   is still `None` unless `openh264` (the `calls.openh264` setting) is on and
+///   the pinned library Parla downloaded into `codec_dir` is there, intact and
+///   loads. Called at every call join (it probes VA-API then, once, and keeps
+///   nothing), so a library fetched mid-session serves the next call.
 /// - elsewhere: `None`.
 pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCodecs>> {
     #[cfg(target_os = "macos")]
@@ -78,13 +84,29 @@ pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCo
     #[cfg(target_os = "linux")]
     {
         let library = super::openh264_fetch::usable_library(openh264, codec_dir)?;
-        match super::openh264::OpenH264Codecs::load_verified(&library) {
-            Ok(codecs) => Some(Arc::new(codecs)),
+        let cpu = match super::openh264::OpenH264Codecs::load_verified(&library) {
+            Ok(codecs) => Arc::new(codecs),
             Err(e) => {
                 tracing::warn!("OpenH264 did not load, calls stay audio only: {e}");
-                None
+                return None;
             }
-        }
+        };
+        // Probed once per call join; the answer is not kept for the next call.
+        let probe = vaapi::probe();
+        let (label, primary) = super::composite::primary_for(
+            probe.encode,
+            probe.driver.as_deref(),
+            Arc::new(
+                |s| Ok(Box::new(super::vaapi::VaapiEncoder::new(s)?) as Box<dyn VideoEncoder>),
+            ),
+        );
+        Some(Arc::new(super::composite::CompositeCodecs {
+            primary_label: label,
+            primary,
+            fallback: cpu.clone(),
+            // TODO(PAR-058 task 4): decode on the GPU when `probe.decode`; OpenH264 decodes for now.
+            decoder: cpu,
+        }))
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
