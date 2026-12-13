@@ -630,7 +630,10 @@ fn session_expires_at_is_held_and_cleared_by_expiry() {
         Input::Provider(ProviderEvent::SessionExpiresAt(Some(5_000))),
     );
     assert!(!changed(&fx, &Changed::Session));
-    let fx = reduce(&mut s, Input::Provider(ProviderEvent::SessionExpiresAt(None)));
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::SessionExpiresAt(None)),
+    );
     assert_eq!(s.session_expires_at, None);
     assert!(changed(&fx, &Changed::Session));
     reduce(

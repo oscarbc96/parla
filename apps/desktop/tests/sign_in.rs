@@ -269,7 +269,8 @@ async fn a_far_deadline_arms_one_timer_and_no_banner(cx: &mut TestAppContext) {
     let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
 
     let far = unix_now() + domain::SESSION_EXPIRY_LEAD_SECS + 3600;
-    f.provider.push_event(ProviderEvent::SessionExpiresAt(Some(far)));
+    f.provider
+        .push_event(ProviderEvent::SessionExpiresAt(Some(far)));
     cx.run_until_parked();
     assert!(!view.update(cx, |v, cx| v.expiring_banner_visible(cx)));
     assert!(session.read_with(cx, |s, _| s.expiry_wake_pending()));

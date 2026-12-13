@@ -1675,9 +1675,7 @@ async fn unfollow_falls_back_to_the_thread_ts_when_the_subscription_read_fails()
 }
 
 /// The first expiry event, ignoring the rest; `None` after a quiet spell.
-async fn until_expiry(
-    ev: &mut BoxStream<'static, ProviderEvent>,
-) -> Option<Option<i64>> {
+async fn until_expiry(ev: &mut BoxStream<'static, ProviderEvent>) -> Option<Option<i64>> {
     loop {
         match tokio::time::timeout(Duration::from_secs(3), ev.next()).await {
             Ok(Some(ProviderEvent::SessionExpiresAt(at))) => return Some(at),

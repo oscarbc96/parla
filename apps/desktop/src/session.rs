@@ -3921,8 +3921,8 @@ impl WorkspaceSession {
 
     /// Whether the "session ends soon" banner shows now: the session is valid and the
     /// provider's reported end is within `SESSION_EXPIRY_LEAD_SECS`.
-    pub fn session_expiring_soon(&self) -> bool {
-        self.state.session_expiring_soon(unix_now())
+    pub fn session_expiring_soon(&self, cx: &App) -> bool {
+        self.state.session_expiring_soon(components::now_secs(cx))
     }
 
     /// Whether the one "session ends soon" timer is pending.
@@ -3936,7 +3936,7 @@ impl WorkspaceSession {
         let Some(at) = self.state.session_warning_at() else {
             return;
         };
-        let wait = at - unix_now();
+        let wait = at - components::now_secs(cx);
         if wait <= 0 {
             return;
         }
@@ -6192,11 +6192,4 @@ impl StoreWrite {
             }
         }
     }
-}
-
-/// Now as Unix seconds.
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }

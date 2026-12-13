@@ -36,8 +36,8 @@ use crate::actions::{
     RemoveWorkspace, SetStatus, SignInAgain, SignOut, ToggleSidebar,
 };
 use crate::app_confirm::{self, ConfirmPane};
-use crate::expiry_banner::expiry_banner;
 use crate::expiring_banner::expiring_banner;
+use crate::expiry_banner::expiry_banner;
 use crate::idle_lock::IdleInput as _;
 use crate::nav_history::{NavEntry, NavHistory, Opened};
 use crate::providers::ProviderRegistry;
@@ -1504,7 +1504,7 @@ impl RootView {
         match (&self.phase, &self.ready) {
             (Phase::Ready, Some(r)) => {
                 let s = r.session.read(cx);
-                s.state().session == Session::Valid && s.session_expiring_soon()
+                s.state().session == Session::Valid && s.session_expiring_soon(cx)
             }
             _ => false,
         }
@@ -5942,7 +5942,7 @@ impl RootView {
                         let this = cx.entity();
                         move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
                     }));
-                } else if r.session.read(cx).session_expiring_soon() {
+                } else if r.session.read(cx).session_expiring_soon(cx) {
                     let name = r.session.read(cx).state().name.to_string();
                     let name = if name.is_empty() {
                         self.expired_workspace_name(cx)

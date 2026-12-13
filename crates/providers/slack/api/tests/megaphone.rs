@@ -61,7 +61,10 @@ async fn unrelated_notifications_are_none() {
 
 #[tokio::test]
 async fn garbled_answer_is_none_not_an_error() {
-    assert_eq!(warning("megaphone/garbage.json").await, SessionWarning::None);
+    assert_eq!(
+        warning("megaphone/garbage.json").await,
+        SessionWarning::None
+    );
 }
 
 #[tokio::test]
