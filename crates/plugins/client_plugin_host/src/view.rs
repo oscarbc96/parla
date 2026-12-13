@@ -57,6 +57,24 @@ pub fn check_tree(tree: &ViewTree, grant: &Grant) -> Result<(), ViewError> {
     Ok(())
 }
 
+/// The header of a web page, validated like the header of a tree: a view
+/// with one empty column under it goes through the same rules.
+pub(crate) fn checked_header(
+    header: wit::HeaderSpec,
+    grant: &Grant,
+) -> Result<pv::HeaderSpec, ViewError> {
+    let tree = ViewTree {
+        nodes: vec![pv::Node {
+            id: None,
+            parent: None,
+            kind: pv::NodeKind::Column,
+        }],
+        header: Some(header_from_wit(header)),
+    };
+    check_tree(&tree, grant)?;
+    Ok(tree.header.unwrap_or_default())
+}
+
 /// A broken tree as the host call error the guest sees.
 pub(crate) fn api_error(e: ViewError) -> ApiError {
     match e {

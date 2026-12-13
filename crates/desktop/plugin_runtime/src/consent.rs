@@ -226,6 +226,11 @@ fn row(l: &Localizer, r: &CardRow) -> CapabilityRow {
                 t!(l, "plugin-cap-network", count = args.len()).into_owned(),
                 code("network", args),
             ),
+            "plugin-cap-web" => (
+                IconName::Globe,
+                t!(l, "plugin-cap-web", count = args.len()).into_owned(),
+                code("web", args),
+            ),
             "plugin-cap-storage" => (
                 IconName::Server,
                 t!(l, "plugin-cap-storage").into_owned(),

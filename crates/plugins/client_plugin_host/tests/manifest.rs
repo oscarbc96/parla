@@ -326,6 +326,45 @@ fn network_host_rules() {
 }
 
 #[test]
+fn web_hosts_parse_and_validate() {
+    let m = ok(&minimal(
+        "web-ok",
+        "[capabilities]\nweb = [\"excalidraw.com\", \"*.example.org\"]\n",
+    ));
+    assert_eq!(m.capabilities.web.len(), 2);
+    assert_eq!(m.capabilities.web[0].as_str(), "excalidraw.com");
+    assert!(!m.capabilities.web[0].is_wildcard());
+    assert_eq!(m.capabilities.web[1].as_str(), "*.example.org");
+    assert!(m.capabilities.web[1].is_wildcard());
+
+    let bad = [
+        "https://excalidraw.com",
+        "excalidraw.com:8443",
+        "excalidraw.com/board",
+        "127.0.0.1",
+        "[::1]",
+        "Excalidraw.COM",
+        "*",
+        "a.*.example.org",
+        "*example.org",
+        "localhost",
+        "",
+    ];
+    let list: Vec<String> = bad.iter().map(|h| format!("{h:?}")).collect();
+    let errs = errors(&minimal(
+        "web-bad",
+        &format!("[capabilities]\nweb = [{}]\n", list.join(", ")),
+    ));
+    for (i, host) in bad.iter().enumerate() {
+        let key = format!("capabilities.web[{i}]");
+        assert!(
+            errs.iter().any(|e| e.key == key),
+            "{host:?} accepted: {errs:#?}"
+        );
+    }
+}
+
+#[test]
 fn memory_mb_default_16_max_64() {
     assert_eq!(ok(&minimal("mem-default", "")).limits.memory_mb, 16);
     assert_eq!(

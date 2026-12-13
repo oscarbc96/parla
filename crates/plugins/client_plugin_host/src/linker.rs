@@ -110,6 +110,10 @@ pub struct PluginState {
     /// The views of the windows this instance opened (at most
     /// [`MAX_WINDOWS`]); a window leaves the list when its view is gone.
     windows: Vec<String>,
+    /// The owned views that show a web page (`web.open-panel`,
+    /// `open-window`): `update` and `patch` do not apply to them. Always a
+    /// subset of `views`.
+    web_views: std::collections::BTreeSet<String>,
     /// The views whose progress step is set (`ui.progress`); the host clears
     /// each when the guest call that set it returns.
     progress: std::collections::BTreeSet<String>,
@@ -147,6 +151,7 @@ impl PluginState {
             clock: crate::clock::CallClock::default(),
             views: VecDeque::new(),
             windows: Vec::new(),
+            web_views: std::collections::BTreeSet::new(),
             progress: std::collections::BTreeSet::new(),
         }
     }
@@ -220,6 +225,7 @@ impl PluginState {
                 .unwrap_or(0);
             if let Some(gone) = self.views.remove(at) {
                 self.windows.retain(|w| *w != gone);
+                self.web_views.remove(&gone);
             }
         }
         self.views.push_back(view.to_owned());
@@ -229,7 +235,19 @@ impl PluginState {
     pub fn forget_view(&mut self, view: &str) {
         self.views.retain(|v| v != view);
         self.windows.retain(|v| v != view);
+        self.web_views.remove(view);
         self.progress.remove(view);
+    }
+
+    /// Whether `view` is an owned view that shows a web page.
+    pub fn is_web_view(&self, view: &str) -> bool {
+        self.web_views.contains(view)
+    }
+
+    /// Records `view` as one the instance owns that shows a web page.
+    pub fn own_web_view(&mut self, view: &str) {
+        self.own_view(view);
+        self.web_views.insert(view.to_owned());
     }
 
     /// How many windows the instance has open.

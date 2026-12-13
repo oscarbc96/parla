@@ -20,6 +20,7 @@
 
 use parla_client_plugin_sdk::host::exec;
 use parla_client_plugin_sdk::host::ui::{self, ToastKind, WindowSpec};
+use parla_client_plugin_sdk::host::web::{self, Page};
 use parla_client_plugin_sdk::renderer::Rendered;
 use parla_client_plugin_sdk::types::{Context, Error, MessageRef, ViewId};
 use parla_client_plugin_sdk::view::{
@@ -52,6 +53,26 @@ fn invalid_tree() -> ViewTree {
         }],
         header: None,
     }
+}
+
+/// A web page at `url` with no header.
+fn page(url: &str) -> Page {
+    Page {
+        url: url.to_owned(),
+        title: "Board".to_owned(),
+        header: None,
+    }
+}
+
+fn web_window(url: &str) -> Result<ViewId, Error> {
+    web::open_window(
+        &WindowSpec {
+            title: "Board".to_owned(),
+            width: None,
+            height: None,
+        },
+        &page(url),
+    )
 }
 
 /// The write shape `post --body=**` with `body` as its free text.
@@ -89,6 +110,72 @@ fn click(view: &str, node: &str) -> Result<(), Error> {
         }
         "toast" => ui::toast("Hello", ToastKind::Success),
         "toast-long" => ui::toast(&"x".repeat(201), ToastKind::Info),
+        "web-available" => ui::toast(
+            if web::available() {
+                "web yes"
+            } else {
+                "web no"
+            },
+            ToastKind::Info,
+        ),
+        "web-panel" => web::open_panel("main", &page("https://excalidraw.com/board")).map(|_| ()),
+        "web-panel-sub" => web::open_panel("main", &page("https://app.example.org/x")).map(|_| ()),
+        "web-panel-other" => {
+            web::open_panel("main", &page("https://evil.example.test/")).map(|_| ())
+        }
+        "web-panel-http" => web::open_panel("main", &page("http://excalidraw.com/")).map(|_| ()),
+        "web-panel-port" => {
+            web::open_panel("main", &page("https://excalidraw.com:8443/")).map(|_| ())
+        }
+        "web-panel-ip" => web::open_panel("main", &page("https://127.0.0.1/")).map(|_| ()),
+        "web-panel-userinfo" => {
+            web::open_panel("main", &page("https://user@excalidraw.com/")).map(|_| ())
+        }
+        "web-panel-undeclared" => {
+            web::open_panel("nope", &page("https://excalidraw.com/")).map(|_| ())
+        }
+        "web-panel-title" => web::open_panel(
+            "main",
+            &Page {
+                title: "t".repeat(101),
+                ..page("https://excalidraw.com/")
+            },
+        )
+        .map(|_| ()),
+        "web-window" => web_window("https://excalidraw.com/board").map(|_| ()),
+        "web-window-twice" => {
+            web_window("https://excalidraw.com/a")?;
+            web_window("https://excalidraw.com/b")?;
+            web_window("https://excalidraw.com/c").map(|_| ())
+        }
+        "web-navigate" => {
+            let view = web::open_panel("main", &page("https://excalidraw.com/a"))?;
+            web::navigate(&view, "https://excalidraw.com/b")
+        }
+        "web-navigate-other-host" => {
+            let view = web::open_panel("main", &page("https://excalidraw.com/a"))?;
+            web::navigate(&view, "https://evil.example.test/")
+        }
+        "web-navigate-foreign" => web::navigate("someone-elses-view", "https://excalidraw.com/b"),
+        // A tree view the plugin owns is not a web view.
+        "web-navigate-tree" => {
+            let view = ui::open_panel("main", &tree("Panel"))?;
+            web::navigate(&view, "https://excalidraw.com/b")
+        }
+        "web-update" => {
+            let view = web::open_panel("main", &page("https://excalidraw.com/a"))?;
+            ui::update(&view, &tree("Updated"))
+        }
+        "web-patch" => {
+            let view = web::open_panel("main", &page("https://excalidraw.com/a"))?;
+            ui::patch(&view, "go", &view::button("go", "Gone").build())
+        }
+        "web-close" => {
+            let view = web::open_panel("main", &page("https://excalidraw.com/a"))?;
+            ui::close(&view)?;
+            // Closed: the view is not the plugin's any more.
+            web::navigate(&view, "https://excalidraw.com/b")
+        }
         "window" => ui::open_window(
             &WindowSpec {
                 title: "Window".to_owned(),

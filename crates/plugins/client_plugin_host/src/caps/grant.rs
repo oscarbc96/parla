@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use super::risk::{CardRow, rows};
 use super::url_pattern::UrlPattern;
-use crate::manifest::{ArgShape, Manifest, NetworkHost, ReadArea, TransformKind, WriteArea};
+use crate::manifest::{
+    ArgShape, Manifest, NetworkHost, ReadArea, TransformKind, WebHost, WriteArea,
+};
 
 /// The capabilities a user accepted for one plugin.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +20,8 @@ pub struct Grant {
     pub read: BTreeSet<ReadArea>,
     pub write: BTreeSet<WriteArea>,
     pub network: BTreeSet<NetworkHost>,
+    /// Hosts of the web pages the plugin may open in a panel or window.
+    pub web: BTreeSet<WebHost>,
     pub storage: bool,
     pub windows: bool,
     pub panel: bool,
@@ -136,6 +140,7 @@ impl Grant {
             read: caps.workspace_read.iter().copied().collect(),
             write: caps.workspace_write.iter().copied().collect(),
             network: caps.network.iter().cloned().collect(),
+            web: caps.web.iter().cloned().collect(),
             storage: caps.storage,
             windows: caps.windows,
             panel: caps.panel,
@@ -206,7 +211,7 @@ impl Grant {
 
     /// Can reach something outside Parla.
     pub(super) fn sends(&self) -> bool {
-        !self.network.is_empty() || !self.exec.is_empty()
+        !self.network.is_empty() || !self.web.is_empty() || !self.exec.is_empty()
     }
 
     fn reads_and_sends(&self) -> bool {
@@ -243,6 +248,7 @@ impl Grant {
             read: set(&self.read, &old.read),
             write: set(&self.write, &old.write),
             network: set(&self.network, &old.network),
+            web: set(&self.web, &old.web),
             storage: self.storage && !old.storage,
             windows: self.windows && !old.windows,
             panel: self.panel && !old.panel,

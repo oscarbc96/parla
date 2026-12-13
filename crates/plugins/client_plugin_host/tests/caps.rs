@@ -106,6 +106,7 @@ workspace_write = ["messages:write", "messages:edit", "reactions:write", "remind
   "scheduled:write", "files:write", "status:write", "saved:write", "pins:write",
   "read_state:write"]
 network = ["api.example.com"]
+web = ["excalidraw.com", "*.example.org"]
 storage = true
 windows = true
 panel = true
@@ -150,6 +151,9 @@ fn every_family() -> Vec<(HostCall, Option<Need>)> {
         HostCall::Http {
             url: Url::parse("https://api.example.com/x").unwrap(),
         },
+        HostCall::Web {
+            url: Url::parse("https://excalidraw.com/board").unwrap(),
+        },
         HostCall::Storage,
         HostCall::Secrets,
         HostCall::Settings,
@@ -192,6 +196,7 @@ fn every_family() -> Vec<(HostCall, Option<Need>)> {
                 HostCall::List { .. } => Some(Need::Read(ReadArea::Reminders)),
                 HostCall::Write { .. } => Some(Need::Write(WriteArea::Messages)),
                 HostCall::Http { .. } => Some(Need::Network("api.example.com".into())),
+                HostCall::Web { .. } => Some(Need::Web("excalidraw.com".into())),
                 HostCall::Storage => Some(Need::Storage),
                 HostCall::Panel => Some(Need::Panel),
                 HostCall::Window => Some(Need::Windows),
@@ -934,6 +939,39 @@ fn hook_reads_the_window_context_but_never_an_invoked_message() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_new_or_wider_web_list_is_a_new_permission() {
+    let none = grant("");
+    let with_web = manifest(
+        r#"
+[capabilities]
+web = ["excalidraw.com"]
+"#,
+    );
+    let d = none.diff(&with_web);
+    assert!(!d.is_empty(), "a first web host is a new permission");
+    assert!(d.rows().iter().any(|r| r.id == "plugin-cap-web"));
+
+    let old = grant("web = [\"excalidraw.com\"]\n");
+    assert!(old.diff(&with_web).is_empty(), "the same list adds nothing");
+    let wider = manifest(
+        r#"
+[capabilities]
+web = ["excalidraw.com", "*.example.org"]
+"#,
+    );
+    let d = old.diff(&wider);
+    let web: Vec<&CardRow> = d
+        .rows()
+        .iter()
+        .filter(|r| r.id == "plugin-cap-web")
+        .collect();
+    assert_eq!(web.len(), 1);
+    assert_eq!(web[0].args, vec!["*.example.org".to_owned()]);
+    let narrower = manifest("[capabilities]\nweb = []\n");
+    assert!(old.diff(&narrower).is_empty());
 }
 
 #[test]

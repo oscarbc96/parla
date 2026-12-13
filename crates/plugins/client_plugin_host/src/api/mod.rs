@@ -15,6 +15,7 @@ mod secrets;
 mod settings;
 mod ui;
 mod unsupported;
+mod web;
 
 use wasmtime::component::{HasSelf, Linker};
 
