@@ -102,10 +102,10 @@ fn exec_paths_are_per_program_and_only_known_programs_load() {
 }
 
 #[test]
-fn defaults_are_empty_and_off() {
+fn defaults_are_empty_and_auto_update_on() {
     let s = parse_layers(&[default_layer()]).unwrap().plugins;
     assert_eq!(s, PluginsSettings::default());
-    assert!(!s.auto_update);
+    assert!(s.auto_update);
     assert!(s.dev_paths.is_empty());
     assert!(s.entries.is_empty());
 }
@@ -262,4 +262,24 @@ fn beta_channel_and_pin_round_trip() {
 fn default_entry_serializes_without_channel_or_pin() {
     let json = serde_json::to_value(PluginEntry::default()).unwrap();
     assert_eq!(json, serde_json::json!({"enabled": true}));
+}
+
+#[test]
+fn auto_update_defaults_on() {
+    assert!(PluginsSettings::default().auto_update);
+    let s: PluginsSettings = serde_json::from_str("{}").unwrap();
+    assert!(s.auto_update);
+    let s: PluginsSettings = serde_json::from_str(r#"{ "dev_paths": ["x"] }"#).unwrap();
+    assert!(s.auto_update);
+}
+
+#[test]
+fn explicit_false_is_kept() {
+    let s = parse_layers(&[
+        default_layer(),
+        user(r#"{ "plugins": { "auto_update": false } }"#),
+    ])
+    .unwrap()
+    .plugins;
+    assert!(!s.auto_update);
 }

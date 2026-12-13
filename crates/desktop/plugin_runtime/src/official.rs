@@ -29,6 +29,10 @@ pub struct PackageMeta {
     /// The user's pin, when it no longer resolves to a runnable version and
     /// this package is the channel's pick instead.
     pub dropped_pin: Option<String>,
+    /// The package's `plugin.toml` as the signed index carries it (`None`
+    /// for a local package), so a caller can compare its permissions with
+    /// the grant without downloading the package.
+    pub manifest: Option<String>,
 }
 
 /// What the plugin contributes; the settings page shows a different card for

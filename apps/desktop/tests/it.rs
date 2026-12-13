@@ -64,6 +64,7 @@ mod plugin_busy;
 mod plugin_panel_wiring;
 mod plugin_safe_mode;
 mod plugin_stopped;
+mod plugins_auto_update;
 mod plugins_gifs;
 mod plugins_github;
 mod plugins_index;

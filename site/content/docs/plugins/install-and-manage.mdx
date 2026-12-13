@@ -65,6 +65,11 @@ own.
 An installed plugin's card shows its version and, when the signed plugin index has a newer version that works with this version of Parla, an **Update to x.y.z** chip that opens the install
 dialog. **Updates** in the plugin store lists them all.
 
+Once per launch, when Parla first loads its plugins, it installs a newer version of each official plugin on its channel if that version asks for no new permissions, and shows a toast. A version that asks for more waits for the **Update to x.y.z** chip and the
+install dialog, and a toast with **Review** tells you so. Pinned and turned-off plugins, and plugins installed from a file, are never updated automatically.
+
+To turn this off, set `"plugins": { "auto_update": false }` in `settings.json`.
+
 ## Choose a channel and version
 
 An installed official plugin's card has a **Channel** switch and a **Version**

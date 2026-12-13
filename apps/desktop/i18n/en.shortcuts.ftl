@@ -254,6 +254,8 @@ plugin-denied = { $name } tried to use { $capability }: { $detail } (not allowed
 plugin-denied-bare = { $name } tried to use { $capability } (not allowed)
 plugin-denied-review = Review
 plugin-pin-dropped = { $name } { $pinned } is no longer available; installed { $installed }.
+plugin-auto-updated = { $name } updated to { $version }.
+plugin-update-needs-consent = { $name } { $version } asks for new permissions.
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)
