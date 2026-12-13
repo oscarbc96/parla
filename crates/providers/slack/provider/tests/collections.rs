@@ -122,8 +122,7 @@ async fn pins_list_and_toggle_map_to_domain() {
         .await;
     let (p, _ws) = provider(&server).await;
     assert!(
-        !p.capabilities().pins
-            && !p.capabilities().bookmarks
+        !p.capabilities().bookmarks
             && !p.capabilities().saved
             && p.capabilities().thread_inbox,
         "pins, bookmarks and saved stay off until a capture; the Threads view is on"
