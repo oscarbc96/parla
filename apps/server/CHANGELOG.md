@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.10](https://github.com/oscarbc96/parla/compare/server-v0.0.9...server-v0.0.10) (2026-12-13)
+
+
+### Fixes
+
+* **server:** recover an encrypted call whose group no device can apply ([#583](https://github.com/oscarbc96/parla/issues/583)) ([d2f696c](https://github.com/oscarbc96/parla/commit/d2f696c8cc5a63d9adc7be7f4135032359bb0389))
+
 ## [0.0.9](https://github.com/oscarbc96/parla/compare/server-v0.0.1...server-v0.0.9) (2026-12-12)
 
 
