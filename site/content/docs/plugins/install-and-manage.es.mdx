@@ -129,6 +129,17 @@ muestra un aviso por complemento y permiso hasta que lo descartas.
 Un complemento que comprueba los mensajes antes de enviarlos nunca te bloquea: el
 que no responde rápido se omite para ese mensaje.
 
+## Cuando el índice de complementos bloquea un complemento
+
+El índice firmado de complementos puede nombrar un complemento, o una de sus
+versiones, que no debe ejecutarse, por ejemplo porque filtra datos. Cuando Parla
+lo sabe, detiene el complemento y lo desactiva, muestra un aviso («GIPHY
+se desactivó: filtra claves») con **Más información** si el índice enlaza un aviso de
+seguridad, y la tarjeta del complemento muestra el motivo y el mismo enlace en
+lugar del interruptor. Un complemento bloqueado no se puede volver a activar ni
+actualizar en el sitio; Parla lo mantiene bloqueado en el siguiente arranque con
+el índice guardado. Desinstálalo o instala una versión que el índice no bloquee.
+
 ## Eliminar
 
 **Desinstalar** en la tarjeta del complemento elimina sus archivos, sus ajustes,

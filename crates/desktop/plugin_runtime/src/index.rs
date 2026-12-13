@@ -106,6 +106,24 @@ impl Entry {
 pub struct Blocked {
     pub id: String,
     pub version: Option<Version>,
+    /// Why, in the index's words (English); empty when it gives none.
+    pub reason: String,
+    /// The advisory to link: an `https` URL only.
+    pub advisory: Option<String>,
+    /// Flagged malicious.
+    pub malicious: bool,
+}
+
+impl Blocked {
+    /// Whether this block names `id` at `version` (`None`: a version that
+    /// is not semver, which only a block of every version names).
+    pub fn names(&self, id: &str, version: Option<&Version>) -> bool {
+        self.id == id
+            && match &self.version {
+                None => true,
+                Some(blocked) => version == Some(blocked),
+            }
+    }
 }
 
 /// A verified index.
@@ -117,6 +135,19 @@ pub struct Index {
     /// Valid prerelease entries per plugin id (`X.Y.Z-<pre>` only).
     pub prereleases: BTreeMap<String, Vec<Entry>>,
     pub blocked: Vec<Blocked>,
+}
+
+impl Index {
+    /// The block naming `id` at `version`, if any; a malicious one wins
+    /// over another.
+    pub fn block_for(&self, id: &str, version: Option<&Version>) -> Option<&Blocked> {
+        let mut named = self.blocked.iter().filter(|b| b.names(id, version));
+        let first = named.next()?;
+        if first.malicious {
+            return Some(first);
+        }
+        Some(named.find(|b| b.malicious).unwrap_or(first))
+    }
 }
 
 #[derive(Deserialize)]
@@ -151,6 +182,12 @@ struct RawBlocked {
     id: String,
     #[serde(default)]
     version: Option<String>,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    advisory: Option<String>,
+    #[serde(default)]
+    malicious: bool,
 }
 
 /// Parses `index.json` without checking a signature. Entries that do not
@@ -172,7 +209,16 @@ pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
                 Some(v) => Some(Version::parse(&v).ok()?),
                 None => None,
             };
-            Some(Blocked { id: b.id, version })
+            let advisory = b
+                .advisory
+                .filter(|a| a.starts_with("https://") && a.len() > 8);
+            Some(Blocked {
+                id: b.id,
+                version,
+                reason: b.reason,
+                advisory,
+                malicious: b.malicious,
+            })
         })
         .collect();
     Ok(Index {
@@ -325,12 +371,7 @@ fn candidates<'a>(
         .chain(betas)
         .filter(|e| supports(e.api))
         .filter(|e| e.min_app.as_ref().is_none_or(|min| min <= app_version))
-        .filter(|e| {
-            !index
-                .blocked
-                .iter()
-                .any(|b| b.id == id && b.version.as_ref().is_none_or(|v| *v == e.version))
-        })
+        .filter(|e| !index.blocked.iter().any(|b| b.names(id, Some(&e.version))))
         .collect()
 }
 
@@ -796,6 +837,79 @@ mod tests {
             Some(&pin),
         );
         assert!(e.is_none());
+    }
+
+    fn blocked_index(blocked: serde_json::Value) -> Index {
+        parse(&index_json(1, serde_json::json!({}), blocked)).unwrap()
+    }
+
+    #[test]
+    fn a_blocked_item_keeps_its_reason_advisory_and_malicious_flag() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "giphy", "version": "0.2.0", "reason": "leaks keys",
+              "advisory": "https://example.org/a", "malicious": true },
+            { "id": "klipy" },
+        ]));
+        assert_eq!(
+            index.blocked[0],
+            Blocked {
+                id: "giphy".into(),
+                version: Some(v("0.2.0")),
+                reason: "leaks keys".into(),
+                advisory: Some("https://example.org/a".into()),
+                malicious: true,
+            }
+        );
+        let plain = &index.blocked[1];
+        assert_eq!(plain.reason, "");
+        assert_eq!(plain.advisory, None);
+        assert!(!plain.malicious);
+    }
+
+    #[test]
+    fn only_an_https_advisory_is_kept() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "a", "advisory": "http://example.org/a" },
+            { "id": "b", "advisory": "javascript:alert(1)" },
+            { "id": "c", "advisory": "https://" },
+            { "id": "d", "advisory": "https://example.org/d" },
+        ]));
+        let got: Vec<_> = index.blocked.iter().map(|b| b.advisory.clone()).collect();
+        assert_eq!(
+            got,
+            vec![None, None, None, Some("https://example.org/d".into())]
+        );
+    }
+
+    #[test]
+    fn block_for_matches_a_version_or_every_version() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "giphy", "version": "0.2.0", "reason": "one" },
+            { "id": "klipy", "reason": "all" },
+        ]));
+        assert_eq!(
+            index.block_for("giphy", Some(&v("0.2.0"))).unwrap().reason,
+            "one"
+        );
+        assert!(index.block_for("giphy", Some(&v("0.2.1"))).is_none());
+        assert!(index.block_for("giphy", None).is_none());
+        assert_eq!(
+            index.block_for("klipy", Some(&v("9.9.9"))).unwrap().reason,
+            "all"
+        );
+        assert_eq!(index.block_for("klipy", None).unwrap().reason, "all");
+        assert!(index.block_for("other", Some(&v("0.2.0"))).is_none());
+    }
+
+    #[test]
+    fn a_malicious_block_wins_over_another_naming_the_same_release() {
+        let index = blocked_index(serde_json::json!([
+            { "id": "giphy", "reason": "old" },
+            { "id": "giphy", "version": "0.2.0", "reason": "bad", "malicious": true },
+        ]));
+        let b = index.block_for("giphy", Some(&v("0.2.0"))).unwrap();
+        assert!(b.malicious);
+        assert_eq!(b.reason, "bad");
     }
 
     #[test]

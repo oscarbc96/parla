@@ -34,10 +34,10 @@ use client_plugin_host::caps::Grant;
 use client_plugin_host::context::PluginContext;
 use client_plugin_host::engine::{PluginEngine, PluginInstance};
 use client_plugin_host::install::{
-    Blocklist, ConsentRequest, Installer, InstallerConfig, LoadOutcome, NoBlocklist, PluginSecrets,
+    Blocklist, ConsentRequest, Installer, InstallerConfig, LoadOutcome, PluginSecrets,
     PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
 };
-use client_plugin_host::lifecycle::{FailureReason, PluginState};
+use client_plugin_host::lifecycle::{BlockEntry, FailureReason, PluginState};
 use client_plugin_host::manifest::{Manifest, PluginId};
 use client_plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
 use client_plugin_host::wasmtime::component::Val;
@@ -467,7 +467,11 @@ struct State {
     /// (bounded by the installed plugins).
     incompatible: Mutex<HashMap<String, String>>,
     /// The last verified plugin index (one), or the local packer index.
-    index: Mutex<Option<Arc<CurrentIndex>>>,
+    /// Shared with the installer's blocklist, which reads it per check.
+    index: Arc<Mutex<Option<Arc<CurrentIndex>>>>,
+    /// The installed plugins the signed index blocks, as of the last capture
+    /// (bounded by the installed plugins).
+    blocks: Mutex<HashMap<String, PluginBlock>>,
     /// Whether the on-disk index cache was read (once per launch).
     index_cache_read: AtomicBool,
     /// Pins an automatic install dropped, waiting for the toast: one per
@@ -476,6 +480,9 @@ struct State {
     /// Automatic update outcomes waiting for the toast: one per plugin id
     /// (the latest wins).
     update_notices: Mutex<HashMap<String, UpdateNotice>>,
+    /// Plugins the index newly blocked, waiting for the toast: one per
+    /// plugin id (bounded by the installed plugins).
+    block_notices: Mutex<HashMap<String, BlockNotice>>,
     /// The launch's background index refresh and auto-update (one).
     launch_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// The channel `set_channel` saved while a commit of that plugin ran
@@ -508,6 +515,64 @@ pub struct UpdateNotice {
     /// The version installed, or the one that waits for consent.
     pub version: String,
     pub kind: UpdateNoticeKind,
+}
+
+/// Why the signed index turned an installed plugin off.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginBlock {
+    /// The index's reason (English); empty when it gave none.
+    pub reason: String,
+    /// An `https` advisory URL.
+    pub advisory: Option<String>,
+    /// Flagged malicious.
+    pub malicious: bool,
+}
+
+impl From<&BlockEntry> for PluginBlock {
+    fn from(e: &BlockEntry) -> Self {
+        Self {
+            reason: e.reason.clone(),
+            advisory: e.advisory.clone(),
+            malicious: e.malicious,
+        }
+    }
+}
+
+/// A plugin the index newly blocked, for the toast.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockNotice {
+    pub id: String,
+    /// The name to show: the catalog title or the manifest's.
+    pub name: String,
+    pub block: PluginBlock,
+}
+
+/// The installer's [`Blocklist`]: the verified index the manager holds now
+/// (cache or fetched), read at each check. A plugin is matched by its id and
+/// installed version whatever its source: an id the signed index names is
+/// the official one, and a package from a file claiming it is blocked too
+/// (failing closed is the safe side). A local (unsigned) index blocks
+/// nothing.
+struct IndexBlocklist(Arc<Mutex<Option<Arc<CurrentIndex>>>>);
+
+impl Blocklist for IndexBlocklist {
+    fn entry(&self, row: &store::PluginRow) -> Option<BlockEntry> {
+        let current = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()?;
+        let CurrentIndex::Signed(index) = &*current else {
+            return None;
+        };
+        let version = semver::Version::parse(&row.version).ok();
+        let b = index.block_for(&row.id, version.as_ref())?;
+        Some(BlockEntry {
+            reason: b.reason.clone(),
+            advisory: b.advisory.clone(),
+            malicious: b.malicious,
+        })
+    }
 }
 
 /// What must still hold when an automatic update commits.
@@ -598,6 +663,25 @@ impl State {
             .installed
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = map;
+        *self.blocks.lock().unwrap_or_else(PoisonError::into_inner) = installer
+            .blocks()
+            .iter()
+            .map(|(id, e)| (id.as_str().to_owned(), PluginBlock::from(e)))
+            .collect();
+    }
+
+    /// Why `id` is blocked, if it is.
+    fn block_of(&self, id: &str) -> Option<PluginBlock> {
+        self.blocks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    /// Whether the user's settings let `id` run: on, and not blocked.
+    fn runs(&self, plugins: &PluginsSettings, id: &str) -> bool {
+        enabled(plugins, id) && self.block_of(id).is_none()
     }
 
     /// Keeps the in-memory grant in step with a re-grant written to app.db.
@@ -728,10 +812,12 @@ impl PluginManager {
                 gens: Mutex::new(HashMap::new()),
                 cancels: Mutex::new(HashMap::new()),
                 incompatible: Mutex::new(HashMap::new()),
-                index: Mutex::new(None),
+                index: Arc::new(Mutex::new(None)),
+                blocks: Mutex::new(HashMap::new()),
                 index_cache_read: AtomicBool::new(false),
                 pin_notices: Mutex::new(HashMap::new()),
                 update_notices: Mutex::new(HashMap::new()),
+                block_notices: Mutex::new(HashMap::new()),
                 launch_task: Mutex::new(None),
                 channel_saved: Mutex::new(HashMap::new()),
             }),
@@ -788,6 +874,9 @@ impl PluginManager {
         if self.state.loaded.load(Ordering::Relaxed) {
             return Ok(());
         }
+        // The cached index first: the load blocks what it names, with no
+        // network (an offline start keeps a blocked plugin off).
+        self.read_index_cache();
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
@@ -796,8 +885,12 @@ impl PluginManager {
             .load(plugins, Instant::now())
             .await
             .map_err(install_error)?;
+        let blocked = installer.take_newly_blocked();
         self.state.capture(installer);
         self.record_incompatible(&outcomes);
+        for (id, entry) in &blocked {
+            self.notify_blocked(id, entry);
+        }
         let first = !self.state.loaded.swap(true, Ordering::Relaxed);
         drop(guard);
         if first {
@@ -1192,7 +1285,7 @@ impl PluginManager {
             settings: Arc::new(SettingsFile(config.settings_file.clone())),
             secrets: self.secret_remover.clone(),
             precompile,
-            blocklist: Arc::new(NoBlocklist) as Arc<dyn Blocklist>,
+            blocklist: Arc::new(IndexBlocklist(self.state.index.clone())) as Arc<dyn Blocklist>,
             resolve_exec: super::exec::installer_resolver(super::exec::ExecResolver::new(
                 &config.settings_file,
             )),
@@ -1940,9 +2033,88 @@ impl PluginManager {
             app_core::log::warn("plugin index: the signature is not text");
             return;
         };
-        if let Err(e) = self.accept_index(&bytes, &sig, true) {
-            app_core::log::warn(&format!("plugin index: refused: {e}"));
+        match self.accept_index(&bytes, &sig, true) {
+            // A newer index may name a plugin that is installed.
+            Ok(true) => self.enforce_blocklist().await,
+            Ok(false) => {}
+            Err(e) => app_core::log::warn(&format!("plugin index: refused: {e}")),
         }
+    }
+
+    /// Checks the installed plugins against the index just accepted: each
+    /// newly listed one is stopped, turned Blocked and reported once. Nothing
+    /// happens before the installer loaded the plugins (the load reads the
+    /// same index itself).
+    async fn enforce_blocklist(&self) {
+        let mut guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_mut() else {
+            return;
+        };
+        let newly = match installer.enforce_blocklist(Instant::now()).await {
+            Ok(newly) => newly,
+            Err(e) => {
+                app_core::log::warn(&format!("plugin index: blocklist not applied: {e}"));
+                return;
+            }
+        };
+        self.state.capture(installer);
+        drop(guard);
+        for (id, entry) in &newly {
+            self.stop(id.as_str());
+            self.drop_slot(id.as_str());
+            self.notify_blocked(id, entry);
+        }
+    }
+
+    /// Queues the toast for a plugin the index blocked (one per plugin).
+    fn notify_blocked(&self, id: &PluginId, entry: &BlockEntry) {
+        let id = id.as_str();
+        let name = official::get(id).map_or_else(
+            || {
+                self.state
+                    .installed(id)
+                    .and_then(|p| match &p.manifest.name {
+                        client_plugin_host::manifest::LocalisedText::Literal(n) => Some(n.clone()),
+                        client_plugin_host::manifest::LocalisedText::Key(_) => None,
+                    })
+                    .unwrap_or_else(|| id.to_owned())
+            },
+            |o| o.title.to_owned(),
+        );
+        self.state
+            .block_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                id.to_owned(),
+                BlockNotice {
+                    id: id.to_owned(),
+                    name,
+                    block: PluginBlock::from(entry),
+                },
+            );
+        self.state.config.ui.pin_notices();
+    }
+
+    /// The plugins the index blocked since the last call, one each, for the
+    /// toast.
+    pub fn take_block_notices(&self) -> Vec<BlockNotice> {
+        let mut notices: Vec<BlockNotice> = self
+            .state
+            .block_notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain()
+            .map(|(_, n)| n)
+            .collect();
+        notices.sort_by(|a, b| a.id.cmp(&b.id));
+        notices
+    }
+
+    /// Why the signed index turned `id` off, if it did: its card shows it in
+    /// place of the switch.
+    pub fn block_of(&self, id: &str) -> Option<PluginBlock> {
+        self.state.block_of(id)
     }
 
     /// Verifies an index and keeps it unless it is older than the one held.
@@ -2112,7 +2284,7 @@ impl PluginManager {
             };
         }
         let has_key = self.key_known(official.id);
-        if enabled(plugins, official.id) && has_key != Some(false) {
+        if self.state.runs(plugins, official.id) && has_key != Some(false) {
             ProviderState::Ready
         } else {
             ProviderState::NeedsSetup
@@ -2188,7 +2360,7 @@ impl PluginManager {
             return Err(GifError::NeedsSetup);
         };
         self.load_installed(plugins).await?;
-        if !enabled(plugins, id) {
+        if !self.state.runs(plugins, id) {
             return Err(GifError::NeedsSetup);
         }
         let Some(installed) = self.state.installed(id) else {
@@ -2632,7 +2804,7 @@ impl PluginManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|(id, _)| enabled(plugins, id))
+            .filter(|(id, _)| self.state.runs(plugins, id))
             .map(|(id, p)| (id.clone(), p.manifest.clone()))
             .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -2989,7 +3161,7 @@ impl PluginManager {
             .iter()
             .filter(|(id, _)| {
                 official::get(id).is_some_and(|o| o.kind == official::OfficialKind::Renderer)
-                    && enabled(plugins, id)
+                    && self.state.runs(plugins, id)
             })
             .map(|(id, p)| (id.clone(), p.manifest.clone()))
             .collect()
@@ -3121,7 +3293,7 @@ impl PluginManager {
             return Ok(());
         };
         // A panel left open after the plugin was disabled sends nothing in.
-        if !enabled(plugins, &id) {
+        if !self.state.runs(plugins, &id) {
             return Ok(());
         }
         // The event was made for the plugin as it is now: one that waits for
@@ -3190,7 +3362,7 @@ impl PluginManager {
             Result<T, client_plugin_host::guest::GuestError>,
         >,
     ) -> Result<T, String> {
-        if !enabled(plugins, id) {
+        if !self.state.runs(plugins, id) {
             return Err(format!("the {id} plugin is disabled"));
         }
         let slot = self.slot(id);

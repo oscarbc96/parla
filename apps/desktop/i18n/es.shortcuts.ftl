@@ -258,6 +258,13 @@ plugin-denied-review = Revisar
 plugin-pin-dropped = { $name } { $pinned } ya no está disponible; se instaló { $installed }.
 plugin-auto-updated = { $name } se actualizó a { $version }.
 plugin-update-needs-consent = { $name } { $version } pide permisos nuevos.
+plugin-blocked = { $name } se desactivó: { $reason }
+plugin-blocked-no-reason = ya no se considera seguro
+plugin-blocked-learn-more = Más información
+plugin-blocked-card-title = { $name } se desactivó
+plugin-blocked-card-no-reason = Ya no se considera seguro.
+plugin-blocked-card-malicious = Marcado como malicioso.
+plugin-blocked-card-advisory = Más información
 plugin-window-title = { $title } - { $plugin }
 
 # Plugin install dialog: one row per capability (client_plugin_host card rows)

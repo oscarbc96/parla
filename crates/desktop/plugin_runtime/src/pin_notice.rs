@@ -9,6 +9,9 @@
 //! installed, and "<Plugin> <version> asks for new permissions." with
 //! **Review** when one waits for the Update chip and the install dialog.
 //!
+//! A plugin the signed index turns off reports "<Plugin> was turned off:
+//! <reason>." with **Learn more** when the index links an advisory.
+//!
 //! The manager keeps at most one notice of each kind per plugin until the app
 //! drains them with [`show_pending`], so nothing grows while no window is
 //! open.
@@ -17,7 +20,7 @@ use components::icon::IconName;
 use components::{Toast, ToastKind, Toasts};
 use gpui::{App, SharedString};
 
-use crate::manager::{PinDropped, PluginManager, UpdateNotice, UpdateNoticeKind};
+use crate::manager::{BlockNotice, PinDropped, PluginManager, UpdateNotice, UpdateNoticeKind};
 use crate::official;
 
 /// The toast for `n`, in the active language.
@@ -71,6 +74,29 @@ pub fn update_toast(n: &UpdateNotice, cx: &App) -> Toast {
     }
 }
 
+/// The toast for a plugin the signed index turned off: "<Plugin> was turned
+/// off: <reason>", with **Learn more** opening the advisory when it has one.
+pub fn block_toast(n: &BlockNotice, cx: &App) -> Toast {
+    let reason = if n.block.reason.is_empty() {
+        t!(cx, "plugin-blocked-no-reason").into_owned()
+    } else {
+        n.block.reason.clone()
+    };
+    let text = SharedString::from(
+        t!(cx, "plugin-blocked", name = n.name.clone(), reason = reason).into_owned(),
+    );
+    let toast = Toast::new(ToastKind::Error, text).icon(IconName::Shield);
+    match n.block.advisory.clone() {
+        Some(url) => toast.action(
+            t!(cx, "plugin-blocked-learn-more").into_owned(),
+            move |cx| {
+                cx.open_url(&url);
+            },
+        ),
+        None => with_review(toast, cx),
+    }
+}
+
 /// `toast` with the **Review** action, which opens Settings > Plugins.
 fn with_review(toast: Toast, cx: &App) -> Toast {
     let review = t!(cx, "plugin-denied-review").into_owned();
@@ -91,6 +117,10 @@ pub fn show_pending(manager: &PluginManager, cx: &mut App) {
     }
     for notice in manager.take_update_notices() {
         let toast = update_toast(&notice, cx);
+        Toasts::push(cx, toast);
+    }
+    for notice in manager.take_block_notices() {
+        let toast = block_toast(&notice, cx);
         Toasts::push(cx, toast);
     }
 }

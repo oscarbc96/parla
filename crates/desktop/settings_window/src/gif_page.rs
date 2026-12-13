@@ -29,7 +29,7 @@ use crate::plugins::browser::Listing;
 use crate::plugins::exec::{ExecPathProblem, ExecResolver, UserPath};
 use crate::plugins::manager::FileInstallError;
 use crate::plugins::{
-    InstallFailure, PluginManager, PluginStop, ProviderInfo, ProviderState, official,
+    InstallFailure, PluginBlock, PluginManager, PluginStop, ProviderInfo, ProviderState, official,
 };
 use client_plugin_host::lifecycle::FailureReason;
 use components::gif_picker::folder::MY_GIFS;
@@ -316,6 +316,26 @@ fn forget_stop(id: &str, cx: &mut gpui::App) {
             .0
             .retain(|(p, _)| p != id);
     }
+}
+
+/// Plugin blocks a scenario pins, ahead of the manager's record: the blocked
+/// card then shows without an index that blocks anything.
+#[derive(Clone, Debug, Default)]
+pub struct PinnedPluginBlocks(pub Vec<(String, PluginBlock)>);
+
+impl gpui::Global for PinnedPluginBlocks {}
+
+/// Why the signed index turned plugin `id` off: a pinned block, else the
+/// manager's.
+fn plugin_block(id: &str, cx: &gpui::App) -> Option<PluginBlock> {
+    if let Some(pinned) = cx.try_global::<PinnedPluginBlocks>() {
+        return pinned
+            .0
+            .iter()
+            .find(|(p, _)| p == id)
+            .map(|(_, b)| b.clone());
+    }
+    cx.try_global::<PluginManager>()?.block_of(id)
 }
 
 /// The stopped card's reason line, in the active language.
@@ -905,8 +925,12 @@ impl SettingsView {
                 }
             };
 
+            let block = plugin_block(&id, cx).filter(|_| r.installed);
+            let blocked = block
+                .as_ref()
+                .map(|b| self.blocked_block(&id, &r.title, b, l, cx));
             let stopped = plugin_stop(&id, cx)
-                .filter(|_| r.installed)
+                .filter(|_| r.installed && block.is_none())
                 .map(|stop| self.stopped_block(&id, &r.title, &stop, l, cx));
             let listing = listings
                 .iter()
@@ -965,15 +989,19 @@ impl SettingsView {
                         .child(manage),
                 )
                 .children(chips)
+                .children(blocked)
                 .children(stopped)
                 .children(versions)
-                .child(settings_row(
-                    t!(l, "settings-gif-enabled").into_owned(),
-                    None,
-                    enabled,
-                    &colors,
-                    subtle,
-                ))
+                // A blocked plugin has no switch: the index turned it off.
+                .children(block.is_none().then(|| {
+                    settings_row(
+                        t!(l, "settings-gif-enabled").into_owned(),
+                        None,
+                        enabled,
+                        &colors,
+                        subtle,
+                    )
+                }))
                 .child(settings_row(
                     t!(l, "settings-gif-key").into_owned(),
                     key_help,
@@ -1801,6 +1829,99 @@ impl SettingsView {
         )
     }
 
+    /// The blocked block of plugin `id`: "<Name> was turned off", the
+    /// index's reason and, when it links one, an advisory link. There is no
+    /// switch and no override: the signed index decides.
+    fn blocked_block(
+        &self,
+        id: &str,
+        name: &str,
+        block: &PluginBlock,
+        l: &i18n::Localizer,
+        cx: &gpui::App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(&theme);
+        let reason = if block.reason.is_empty() {
+            t!(l, "plugin-blocked-card-no-reason").into_owned()
+        } else {
+            block.reason.clone()
+        };
+        let link = block.advisory.clone().map(|url| {
+            let link_id = format!("settings-plugin-{id}-blocked-advisory");
+            let selector = link_id.clone();
+            div()
+                .id(link_id)
+                .debug_selector(move || selector.clone())
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .rounded(metrics::RADIUS_SM)
+                .text_size(metrics::FONT_SIZE_SM)
+                .text_color(colors.text_accent)
+                .hover(|s| s.underline())
+                .child(t!(l, "plugin-blocked-card-advisory").into_owned())
+                .on_click(move |_, _, cx| cx.open_url(&url))
+        });
+        let selector = id.to_owned();
+        div()
+            .id(format!("settings-plugin-{id}-blocked"))
+            .debug_selector(move || format!("settings-plugin-{selector}-blocked"))
+            .role(gpui::Role::Alert)
+            .flex()
+            .items_start()
+            .gap(metrics::SPACE_5)
+            .pt(metrics::SPACE_5)
+            .border_t_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(metrics::LAYOUT_ICON_TILE)
+                    .rounded(metrics::RADIUS_MD)
+                    .bg(tokens.warning_soft)
+                    .child(
+                        components::icon::Icon::new(components::icon::IconName::Shield)
+                            .size(metrics::ICON_SIZE_MD)
+                            .color(theme.status().warning),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(
+                                t!(l, "plugin-blocked-card-title", name = name.to_owned())
+                                    .into_owned(),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(colors.text_muted)
+                            .child(reason),
+                    )
+                    .children(block.malicious.then(|| {
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(theme.status().error)
+                            .child(t!(l, "plugin-blocked-card-malicious").into_owned())
+                    }))
+                    .children(link),
+            )
+    }
+
     /// The stopped block of plugin `id` (board ErrorStates, "Plugin crashed"):
     /// "<Name> stopped", why, and View log, Disable and Restart.
     fn stopped_block(
@@ -2498,8 +2619,13 @@ impl SettingsView {
         let (gh_version, gh_update) =
             self.plugin_version(GH_PLUGIN, gh_listing, InstallCard::Github, l, cx);
         let gh_versions = self.version_controls(gh_listing, InstallCard::Github, window, l, cx);
+        let block = plugin_block(GH_PLUGIN, cx).filter(|_| installed);
+        let blocked = block.as_ref().map(|b| {
+            let name = gh_text(l, "settings-title");
+            self.blocked_block(GH_PLUGIN, &name, b, l, cx)
+        });
         let stopped = plugin_stop(GH_PLUGIN, cx)
-            .filter(|_| installed)
+            .filter(|_| installed && block.is_none())
             .map(|stop| {
                 let name = gh_text(l, "settings-title");
                 self.stopped_block(GH_PLUGIN, &name, &stop, l, cx)
@@ -2545,15 +2671,19 @@ impl SettingsView {
                     .text_color(colors.text_muted)
                     .child(gh_text(l, "settings-description")),
             )
+            .children(blocked)
             .children(stopped)
             .children(gh_versions)
-            .child(settings_row(
-                t!(l, "settings-plugin-enabled").into_owned(),
-                None,
-                enabled_control,
-                &colors,
-                subtle,
-            ))
+            // A blocked plugin has no switch: the index turned it off.
+            .children(block.is_none().then(|| {
+                settings_row(
+                    t!(l, "settings-plugin-enabled").into_owned(),
+                    None,
+                    enabled_control,
+                    &colors,
+                    subtle,
+                )
+            }))
             .when(runs_programs, |d| d.child(path_block).child(status_row))
             .children(setting_rows)
             .child(permission_block);

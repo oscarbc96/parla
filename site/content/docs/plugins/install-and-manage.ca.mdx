@@ -128,6 +128,17 @@ Es mostra un avís per connector i permís fins que el descartes.
 Un connector que comprova els missatges abans d'enviar-los mai et bloqueja: el
 que no respon ràpid s'omet per a aquell missatge.
 
+## Quan l'índex de connectors bloqueja un connector
+
+L'índex signat de connectors pot nomenar un connector, o una de les seves
+versions, que no s'ha d'executar, per exemple perquè filtra dades. Quan Parla ho
+sap, atura el connector i el desactiva, mostra un avís («GIPHY s'ha
+desactivat: filtra claus») amb **Més informació** si l'índex enllaça un avís de
+seguretat, i la targeta del connector mostra el motiu i el mateix enllaç en lloc
+de l'interruptor. Un connector bloquejat no es pot tornar a activar ni
+actualitzar al lloc; Parla el manté bloquejat a la propera execució amb l'índex
+desat. Desinstal·la'l o instal·la una versió que l'índex no bloquegi.
+
 ## Eliminar
 
 **Desinstal·la** a la targeta del connector n'elimina els fitxers, els paràmetres,
