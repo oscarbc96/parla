@@ -437,6 +437,10 @@ struct Native {
     people: Vec<Participant>,
     /// Attendee ids speaking now.
     speaking: Vec<String>,
+    /// The attendee the call window's speaker view keeps large: sticky, it
+    /// moves only when this person is not speaking and someone else starts
+    /// (see [`next_focus`]). Never this user while anyone else is present.
+    focus: Option<String>,
     /// Someone shares a screen (Parla cannot show it without video).
     sharing: bool,
     /// The devices the call uses now.
@@ -556,6 +560,9 @@ pub struct CallManager {
     /// The call window floats above other apps (the header's Keep on top);
     /// kept for the app session.
     keep_on_top: bool,
+    /// How the call window lays the cameras out (Speaker view or Grid);
+    /// kept for the app session.
+    stage_layout: components::StageLayout,
     /// The mini call window: the active speaker, always on top. It and the
     /// call window are never open together.
     mini_window: Option<WindowHandle<crate::call_mini_window::CallMiniWindow>>,
@@ -709,6 +716,7 @@ impl CallManager {
                 video_window_open: false,
                 video_epoch: 0,
                 keep_on_top: false,
+                stage_layout: components::StageLayout::Speaker,
                 mini_window: None,
                 mini_window_open: false,
                 mini_epoch: 0,
@@ -1042,6 +1050,7 @@ impl CallManager {
             meeting_id: None,
             people: Vec::new(),
             speaking: Vec::new(),
+            focus: None,
             sharing: false,
             devices,
             input: Side::default(),
@@ -1288,6 +1297,7 @@ impl CallManager {
             return;
         };
         let ws = n.key.workspace.clone();
+        let refocus = matches!(e, CallEvent::Speaking(_) | CallEvent::Participants(_));
         match e {
             CallEvent::Connecting => {}
             CallEvent::Live => {
@@ -1436,8 +1446,44 @@ impl CallManager {
             }
             CallEvent::Left => self.drop_native(cx),
         }
+        if refocus {
+            self.refocus(cx);
+        }
         self.sync_region(cx);
         cx.notify();
+    }
+
+    /// Moves the speaker view's focus after the roster or the speakers
+    /// changed.
+    fn refocus(&mut self, cx: &App) {
+        let own = self.own_attendee(cx);
+        let Some(n) = self.native.as_mut() else {
+            return;
+        };
+        let others: Vec<&str> = n
+            .people
+            .iter()
+            .map(|p| p.attendee_id.as_str())
+            .filter(|a| Some(*a) != own.as_deref())
+            .collect();
+        n.focus = next_focus(n.focus.as_deref(), &n.speaking, &others);
+    }
+
+    /// This user's attendee id in the call, when the roster lists them.
+    fn own_attendee(&self, cx: &App) -> Option<String> {
+        let n = self.native.as_ref()?;
+        let session = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace))?;
+        let state = session.read(cx).state();
+        let me = state.self_user.as_ref()?;
+        n.people
+            .iter()
+            .find(|p| {
+                let who = call_member(&state.members, &p.external_user_id).map(|(id, _)| id);
+                *me.0 == *p.external_user_id || who.as_ref() == Some(me)
+            })
+            .map(|p| p.attendee_id.clone())
     }
 
     /// Native could not join before media: take the next rung, once.
@@ -2681,11 +2727,27 @@ impl CallManager {
             .iter()
             .find(|s| s.key.kind == VideoKind::Screen)
             .map(tile);
+        // The focus as a tile id: the attendee's camera or avatar tile.
+        let focus = n.focus.as_ref().and_then(|a| {
+            cameras
+                .iter()
+                .find(|t| {
+                    tile_attendee(&t.id).is_some_and(|u| u == a.as_str()) && !t.own
+                })
+                .map(|t| t.id.clone())
+        });
         VideoStageModel {
             cameras,
             screen,
             fill: false,
+            focus,
+            mode: self.stage_layout,
         }
+    }
+
+    /// The layout of the call window's cameras.
+    pub fn stage_layout(&self) -> components::StageLayout {
+        self.stage_layout
     }
 
     /// The frame slot a stage tile reads.
@@ -3008,6 +3070,18 @@ impl CallManager {
             if let Some(w) = m.video_window {
                 m.set_level(w.into(), m.keep_on_top, cx);
             }
+            cx.notify();
+        });
+    }
+
+    /// Switches the call window between the speaker view and the grid
+    /// (`call::ToggleStageLayout`). The choice lasts for the app session.
+    pub fn toggle_stage_layout(cx: &mut App) {
+        let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
+            return;
+        };
+        h.update(cx, |m, cx| {
+            m.stage_layout = m.stage_layout.toggled();
             cx.notify();
         });
     }
@@ -3388,4 +3462,25 @@ mod region_epoch_tests {
         assert!(!e.adopts(true, 0));
         assert!(e.adopts(false, e.current(false)));
     }
+}
+
+/// The speaker view's next focus. Sticky: the focused person stays while they
+/// are speaking, or while nobody else is; when they are quiet and someone
+/// else speaks, the first of those speakers. Without a focus (or when they
+/// left, `others` no longer lists them) a speaker, else the first of
+/// `others` (everyone but this user, in the call's order).
+fn next_focus(current: Option<&str>, speaking: &[String], others: &[&str]) -> Option<String> {
+    let speaks = |a: &str| speaking.iter().any(|s| s == a);
+    let first_speaker = || others.iter().copied().find(|a| speaks(a));
+    match current.filter(|c| others.contains(c)) {
+        Some(c) if speaks(c) => Some(c),
+        Some(c) => Some(first_speaker().unwrap_or(c)),
+        None => first_speaker().or_else(|| others.first().copied()),
+    }
+    .map(str::to_string)
+}
+
+/// The attendee a camera or avatar tile id names.
+fn tile_attendee(id: &str) -> Option<&str> {
+    id.split_once(':').map(|(_, a)| a)
 }

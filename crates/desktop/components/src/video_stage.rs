@@ -49,6 +49,26 @@ pub struct VideoTileModel {
     pub avatar: Option<domain::ImageRef>,
 }
 
+/// How the cameras of a call window are laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StageLayout {
+    /// The focused person large, the others in a strip below.
+    #[default]
+    Speaker,
+    /// Everyone in an equal grid.
+    Grid,
+}
+
+impl StageLayout {
+    /// The other layout.
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Speaker => Self::Grid,
+            Self::Grid => Self::Speaker,
+        }
+    }
+}
+
 /// What the stage shows: the cameras in the call's order (the self view
 /// last) and the shared screen, if any.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,12 +78,20 @@ pub struct VideoStageModel {
     /// The stage has a window of its own: it fills it, the screen takes the
     /// height left and the grid is centred.
     pub fill: bool,
+    /// The tile id of the person the speaker view keeps large (sticky, kept
+    /// by the host); none or unknown: a speaker, else the first other.
+    pub focus: Option<SharedString>,
+    /// Speaker view or grid; only a filled stage without a shared screen
+    /// honours the speaker view.
+    pub mode: StageLayout,
 }
 
 /// The stage as painted, for painting and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoStageLayout {
     pub screen: Option<VideoTileModel>,
+    /// The large tile of the speaker view; the `tiles` are then its strip.
+    pub focus: Option<VideoTileModel>,
     pub tiles: Vec<VideoTileModel>,
     /// Cameras not shown.
     pub more: usize,
@@ -90,6 +118,8 @@ pub struct VideoTileContent {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VideoStageContent {
     pub screen: Option<VideoTileContent>,
+    /// The speaker view's large tile; `tiles` are then its strip.
+    pub focus: Option<VideoTileContent>,
     pub tiles: Vec<VideoTileContent>,
     /// Cameras not shown.
     pub more: usize,
@@ -168,6 +198,11 @@ impl VideoStageModel {
     /// under a screen. Speakers come first among the others and the self
     /// view always shows, so a person talking is never past the cut.
     pub fn layout(&self) -> VideoStageLayout {
+        if self.fill && self.mode == StageLayout::Speaker && self.screen.is_none() {
+            if let Some(focus) = self.focus_tile() {
+                return self.speaker_layout(focus.clone());
+            }
+        }
         let cap = if self.screen.is_some() {
             MAX_STRIP_TILES
         } else {
@@ -189,22 +224,65 @@ impl VideoStageModel {
         let more = self.cameras.len() - tiles.len();
         VideoStageLayout {
             screen: self.screen.clone(),
+            focus: None,
             tiles,
             more,
         }
     }
 
-    /// The active speaker alone, for the mini call window: the first other
-    /// camera that speaks, else the first other camera; never the self view
-    /// or a shared screen. Empty when nobody else is in the call (a person
-    /// without a camera shows as an avatar tile).
-    pub fn speaker_only(&self) -> Self {
+    /// The person the speaker view keeps large: the focus while they are in
+    /// the call, else the first other camera that speaks, else the first
+    /// other camera; the self view only when nobody else is there.
+    fn focus_tile(&self) -> Option<&VideoTileModel> {
+        self.focus_other()
+            .or_else(|| self.cameras.iter().find(|t| t.own))
+    }
+
+    fn focus_other(&self) -> Option<&VideoTileModel> {
         let others = || self.cameras.iter().filter(|t| !t.own);
-        let pick = others().find(|t| t.speaking).or_else(|| others().next());
+        self.focus
+            .as_ref()
+            .and_then(|id| others().find(|t| &t.id == id))
+            .or_else(|| others().find(|t| t.speaking))
+            .or_else(|| others().next())
+    }
+
+    /// The speaker view: `focus` large, the rest in a strip capped like the
+    /// screen's (speakers first, the self view always).
+    fn speaker_layout(&self, focus: VideoTileModel) -> VideoStageLayout {
+        let rest = || self.cameras.iter().filter(|t| t.id != focus.id);
+        let own = rest().find(|t| t.own);
+        let room = MAX_STRIP_TILES.saturating_sub(usize::from(own.is_some()));
+        let others = || rest().filter(|t| !t.own);
+        let mut tiles: Vec<VideoTileModel> = others()
+            .filter(|t| t.speaking)
+            .chain(others().filter(|t| !t.speaking))
+            .take(room)
+            .cloned()
+            .collect();
+        tiles.sort_by_key(|t| self.cameras.iter().position(|c| c.id == t.id));
+        tiles.extend(own.cloned());
+        let more = self.cameras.len() - 1 - tiles.len();
+        VideoStageLayout {
+            screen: None,
+            focus: Some(focus),
+            tiles,
+            more,
+        }
+    }
+
+    /// The focused person alone, for the mini call window (the same sticky
+    /// focus as the call window): the focus, else the first other camera that
+    /// speaks, else the first other camera; never the self view or a shared
+    /// screen. Empty when nobody else is in the call (a person without a
+    /// camera shows as an avatar tile).
+    pub fn speaker_only(&self) -> Self {
         Self {
-            cameras: pick.cloned().into_iter().collect(),
+            cameras: self.focus_other().cloned().into_iter().collect(),
             screen: None,
             fill: true,
+            focus: None,
+            mode: StageLayout::Grid,
         }
     }
 
@@ -214,6 +292,7 @@ impl VideoStageModel {
         let l = self.layout();
         l.screen
             .iter()
+            .chain(l.focus.iter())
             .chain(l.tiles.iter())
             .filter(|t| t.camera)
             .map(|t| t.id.clone())
@@ -259,6 +338,7 @@ impl VideoStageModel {
                     .into_owned()
                     .into(),
             }),
+            focus: layout.focus.as_ref().map(tile),
             tiles: layout.tiles.iter().map(tile).collect(),
             more: layout.more,
             more_label: t!(l, "call-video-more", count = layout.more)
@@ -318,6 +398,27 @@ pub fn video_stage_with(
     image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
     available: Size<Pixels>,
     viewer: Option<ScreenViewer>,
+    cx: &App,
+) -> impl IntoElement {
+    video_stage_full(content, image, available, viewer, None, cx)
+}
+
+/// The call window's Speaker / Grid switch, an icon button over the stage's
+/// top left corner.
+#[derive(Clone)]
+pub struct LayoutToggle {
+    /// The layout shown now; the button switches to the other one.
+    pub mode: StageLayout,
+    pub on: Rc<dyn Fn(&mut gpui::Window, &mut App)>,
+}
+
+/// [`video_stage_with`] with the [`LayoutToggle`] too.
+pub fn video_stage_full(
+    content: VideoStageContent,
+    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    available: Size<Pixels>,
+    viewer: Option<ScreenViewer>,
+    toggle: Option<LayoutToggle>,
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
@@ -513,9 +614,9 @@ pub fn video_stage_with(
             .children(controls),
         );
     }
-    if content.screen.is_some() {
-        // One row of small cameras under the screen; it scrolls sideways
-        // rather than wrapping, so the screen keeps its height.
+    // The cameras' strip: one row of small tiles that scrolls sideways
+    // rather than wrapping. `first` is the index of its first tile.
+    let make_strip = |first: usize| {
         let width = available.width - metrics::SPACE_5 - metrics::SPACE_5;
         let overflow =
             video_strip(content.tiles.len() + usize::from(content.more > 0), width).overflows;
@@ -529,6 +630,7 @@ pub fn video_stage_with(
             .h(metrics::LAYOUT_VIDEO_STRIP_HEIGHT)
             .when(overflow, |d| d.overflow_x_scroll());
         for (i, t) in content.tiles.iter().enumerate() {
+            let i = first + i;
             strip = strip.child(tile(
                 i,
                 t,
@@ -554,9 +656,49 @@ pub fn video_stage_with(
                     .child(content.more_label.clone()),
             );
         }
-        stage = stage.child(strip);
+        strip
+    };
+    let layout_toggle = toggle.map(|t| layout_toggle_button(t, cx));
+    if content.screen.is_some() {
+        stage = stage.child(make_strip(0));
         return stage;
     }
+    if let Some(f) = &content.focus {
+        // The speaker view: the focused person as large as the window allows
+        // above the strip of the others.
+        let has_strip = !content.tiles.is_empty() || content.more > 0;
+        let strip_room = if has_strip {
+            metrics::LAYOUT_VIDEO_STRIP_HEIGHT + metrics::SPACE_4
+        } else {
+            px(0.0)
+        };
+        let big = video_grid(
+            1,
+            available.width - metrics::SPACE_5 - metrics::SPACE_5,
+            available.height - metrics::SPACE_5 - strip_room,
+        );
+        stage = stage.relative().child(
+            div()
+                .debug_selector(|| "video-speaker".to_string())
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(tile(
+                    0,
+                    f,
+                    big.tile_width,
+                    big.tile_height,
+                    Some("video-tile-0-speaking-icon".to_string()),
+                )),
+        );
+        if has_strip {
+            stage = stage.child(make_strip(1));
+        }
+        return stage.children(layout_toggle);
+    }
+    stage = stage.when(layout_toggle.is_some(), |d| d.relative());
     // No screen: a grid. A call window fits every tile in its space; inline,
     // the tiles keep their token size and the grid scrolls vertically.
     let (_columns, width, height) = if content.fill {
@@ -614,7 +756,35 @@ pub fn video_stage_with(
                 .child(content.more_label.clone()),
         );
     }
-    stage.child(grid)
+    stage.child(grid).children(layout_toggle)
+}
+
+/// The Speaker / Grid button: it names the layout it switches to (Grid view
+/// while in the speaker view, Speaker view while in the grid).
+fn layout_toggle_button(t: LayoutToggle, cx: &App) -> impl IntoElement {
+    let colors = *cx.theme().colors();
+    let l = i18n::Translate::localizer(cx);
+    let (icon, label) = match t.mode {
+        StageLayout::Speaker => (IconName::Grid, t!(l, "call-layout-grid").into_owned()),
+        StageLayout::Grid => (IconName::User, t!(l, "call-layout-speaker").into_owned()),
+    };
+    let on = t.on;
+    div()
+        .debug_selector(|| "video-layout-toggle".to_string())
+        .absolute()
+        .top(metrics::SPACE_3)
+        .left(metrics::SPACE_5)
+        .p(metrics::SPACE_1)
+        .rounded(metrics::RADIUS_LG)
+        .bg(colors.elevated_surface_background)
+        .shadow_md()
+        .child(crate::controls::icon_button(
+            "video-layout-toggle",
+            icon,
+            label,
+            &colors,
+            move |window, cx| on(window, cx),
+        ))
 }
 
 /// The viewer's controls, in the screen view's bottom right corner (the

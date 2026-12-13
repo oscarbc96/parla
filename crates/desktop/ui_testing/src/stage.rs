@@ -1299,7 +1299,11 @@ impl Render for Stage {
                     });
                     let stage = video
                         .as_ref()
-                        .filter(|v| !v.content.tiles.is_empty() || v.content.screen.is_some())
+                        .filter(|v| {
+                            !v.content.tiles.is_empty()
+                                || v.content.focus.is_some()
+                                || v.content.screen.is_some()
+                        })
                         .map(|v| v.render_with(viewer, window, cx));
                     // Screen sharing over the stage, as `parla::call_window`
                     // draws it: the pill at the top, the picker over all.
@@ -2141,11 +2145,22 @@ impl StageVideo {
         } else {
             window.viewport_size()
         };
-        components::video_stage_with(
+        // The speaker view carries its switch to the grid (the call window
+        // shows it in both layouts; the grid scenarios stay as they were).
+        let toggle = self
+            .content
+            .focus
+            .is_some()
+            .then(|| components::LayoutToggle {
+                mode: components::StageLayout::Speaker,
+                on: Rc::new(|_, _| {}),
+            });
+        components::video_stage_full(
             self.content.clone(),
             |id| self.images.get(id).cloned(),
             available,
             viewer,
+            toggle,
             cx,
         )
         .into_any_element()

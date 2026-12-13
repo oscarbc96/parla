@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
 use components::{
-    ScreenFit, ScreenViewer, ScreenViewerEvent, VideoStageContent, VideoStageModel, frame_image,
-    video_stage_with,
+    LayoutToggle, ScreenFit, ScreenViewer, ScreenViewerEvent, StageLayout, VideoStageContent,
+    VideoStageModel, frame_image, video_stage_full,
 };
 use futures::StreamExt as _;
 use gpui::{
@@ -46,6 +46,10 @@ pub struct CallVideoView {
     fit: ScreenFit,
     /// Runs the viewer's controls; made once, not per paint.
     on_viewer: ViewerHandler,
+    /// The layout the call window shows now (for its Speaker / Grid switch).
+    mode: StageLayout,
+    /// Runs the switch; made once, not per paint.
+    on_toggle: std::rc::Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
 type ViewerHandler = std::rc::Rc<dyn Fn(ScreenViewerEvent, &mut Window, &mut gpui::App)>;
@@ -84,6 +88,10 @@ impl CallVideoView {
             fill,
             place,
             fit: ScreenFit::Fit,
+            mode: StageLayout::default(),
+            on_toggle: std::rc::Rc::new(|_, cx| {
+                crate::call_manager::CallManager::toggle_stage_layout(cx)
+            }),
             on_viewer: {
                 let this = cx.entity().downgrade();
                 std::rc::Rc::new(move |e, window, cx| {
@@ -172,6 +180,7 @@ impl CallVideoView {
             None => (VideoStageModel::default(), None, Vec::new()),
         };
         model.fill = self.fill;
+        self.mode = model.mode;
         let content = model.content(cx);
         let same = match (&self.frames, &frames) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -218,7 +227,10 @@ impl CallVideoView {
         let changed = self.shown != keys || self.content != content;
         self.shown = keys;
         self.content = content;
-        if self.content.tiles.is_empty() && self.content.screen.is_none() {
+        if self.content.tiles.is_empty()
+            && self.content.focus.is_none()
+            && self.content.screen.is_none()
+        {
             // Nothing left to paint: do not park textures for a paint that
             // may never happen.
             self.drop_images(cx);
@@ -239,7 +251,10 @@ impl CallVideoView {
         self.shown.clear();
         self.frames = None;
         self._wake = None;
-        if !self.content.tiles.is_empty() || self.content.screen.is_some() {
+        if !self.content.tiles.is_empty()
+            || self.content.focus.is_some()
+            || self.content.screen.is_some()
+        {
             self.content = VideoStageContent::default();
             self.content.fill = self.fill;
         }
@@ -289,7 +304,10 @@ impl Render for CallVideoView {
         for old in self.retired.drain(..) {
             let _ = window.drop_image(old);
         }
-        if self.content.tiles.is_empty() && self.content.screen.is_none() {
+        if self.content.tiles.is_empty()
+            && self.content.focus.is_none()
+            && self.content.screen.is_none()
+        {
             return div().into_any_element();
         }
         let (shown, images) = (&self.shown, &self.images);
@@ -319,7 +337,15 @@ impl Render for CallVideoView {
                 on: self.on_viewer.clone(),
             }
         });
-        video_stage_with(
+        // The call window's switch between the speaker view and the grid; a
+        // shared screen is large in both, so it has nothing to switch.
+        let toggle = (self.place == VideoPlace::Window && self.content.screen.is_none()).then(
+            || LayoutToggle {
+                mode: self.mode,
+                on: self.on_toggle.clone(),
+            },
+        );
+        video_stage_full(
             self.content.clone(),
             |id| {
                 shown
@@ -330,6 +356,7 @@ impl Render for CallVideoView {
             },
             available,
             viewer,
+            toggle,
             cx,
         )
         .into_any_element()

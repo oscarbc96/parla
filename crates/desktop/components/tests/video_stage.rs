@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use components::{
-    MAX_VIDEO_TILES, VideoStageModel, VideoTileModel, video_grid, video_stage, video_strip,
+    MAX_VIDEO_TILES, StageLayout, VideoStageModel, VideoTileModel, video_grid, video_stage, video_strip,
 };
 use gpui::px;
 use gpui::{Context, IntoElement, Render, RenderImage, SharedString, TestAppContext, Window};
@@ -43,6 +43,8 @@ fn the_video_grid_caps_its_tiles_and_keeps_the_self_view() {
         cameras,
         screen: None,
         fill: false,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let l = m.layout();
     assert_eq!(l.tiles.len(), MAX_VIDEO_TILES);
@@ -59,6 +61,8 @@ fn a_shared_screen_takes_the_large_video_view_and_cameras_a_strip() {
         cameras: (0..6).map(|i| tile(&i.to_string(), i == 2)).collect(),
         screen: Some(tile("screen-a", false)),
         fill: false,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let l = m.layout();
     assert_eq!(l.screen.as_ref().map(|s| s.id.as_ref()), Some("screen-a"));
@@ -101,6 +105,8 @@ fn the_video_stage_paints_tiles_with_and_without_a_frame(cx: &mut TestAppContext
         cameras: vec![tile("a", true), tile("b", false), own()],
         screen: Some(tile("s", false)),
         fill: false,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let (_v, vcx) = cx.add_window_view(move |_, _| Host { model, image });
     vcx.run_until_parked();
@@ -145,6 +151,8 @@ fn a_stage_of_its_own_window_fills_it_and_centres_the_grid(cx: &mut TestAppConte
         cameras: vec![tile("a", false), tile("b", false), own()],
         screen: None,
         fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
     vcx.run_until_parked();
@@ -171,6 +179,8 @@ fn a_filled_stage_gives_the_shared_screen_the_height_left(cx: &mut TestAppContex
         cameras: vec![tile("a", false), own()],
         screen: Some(tile("s", false)),
         fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
     vcx.run_until_parked();
@@ -196,6 +206,8 @@ fn an_inline_stage_keeps_the_fixed_screen_height_and_a_left_grid(cx: &mut TestAp
         cameras: vec![tile("a", false), own()],
         screen: Some(tile("s", false)),
         fill: false,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
     vcx.run_until_parked();
@@ -255,6 +267,8 @@ fn the_mini_window_shows_the_speaker_alone() {
         cameras: vec![own(), tile("a", false), tile("b", true)],
         screen: Some(tile("s", false)),
         fill: false,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let only = m.speaker_only();
     assert_eq!(only.cameras, vec![tile("b", true)], "the speaker");
@@ -290,6 +304,8 @@ fn a_muted_tile_shows_the_mute_badge_and_says_so(cx: &mut TestAppContext) {
         cameras: vec![tile("a", false), muted],
         screen: None,
         fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let content = cx.update(|cx| model.content(cx));
     assert_eq!(content.tiles[1].label.as_ref(), "Person b, muted");
@@ -330,6 +346,8 @@ fn an_avatar_tile_is_shown_but_asks_for_no_frames() {
         ],
         screen: None,
         fill: false,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     assert_eq!(m.layout().tiles.len(), 3, "everyone has a tile");
     assert_eq!(
@@ -349,6 +367,8 @@ fn an_avatar_tile_paints_the_avatar_and_the_speaking_ring(cx: &mut TestAppContex
         cameras: vec![avatar_tile("a", true), avatar_tile("b", false)],
         screen: None,
         fill: true,
+        focus: None,
+        mode: StageLayout::Grid,
     };
     let content = cx.update(|cx| model.content(cx));
     assert_eq!(content.tiles[0].label.as_ref(), "Person a, speaking");
@@ -359,4 +379,109 @@ fn an_avatar_tile_paints_the_avatar_and_the_speaking_ring(cx: &mut TestAppContex
     assert!(vcx.debug_bounds("video-tile-0-speaking-icon").is_some());
     assert!(vcx.debug_bounds("video-tile-1-initials").is_some());
     assert!(vcx.debug_bounds("video-tile-1-speaking").is_none());
+}
+
+fn speaker(cameras: Vec<VideoTileModel>, focus: Option<&str>) -> VideoStageModel {
+    VideoStageModel {
+        cameras,
+        screen: None,
+        fill: true,
+        focus: focus.map(|f| f.to_string().into()),
+        mode: StageLayout::Speaker,
+    }
+}
+
+#[test]
+fn speaker_view_puts_the_focused_person_large_and_the_rest_in_a_strip() {
+    let m = speaker(
+        vec![tile("a", false), tile("b", true), tile("c", false), own()],
+        Some("a"),
+    );
+    let l = m.layout();
+    assert_eq!(l.focus.as_ref().map(|f| f.id.as_ref()), Some("a"));
+    let ids: Vec<&str> = l.tiles.iter().map(|t| t.id.as_ref()).collect();
+    assert_eq!(ids, vec!["b", "c", "own"], "the others, self view last");
+    assert_eq!(l.more, 0);
+    assert_eq!(
+        m.visible_ids(),
+        vec![
+            SharedString::from("a"),
+            "b".into(),
+            "c".into(),
+            "own".into()
+        ]
+    );
+}
+
+#[test]
+fn speaker_view_without_a_focus_takes_a_speaker_else_the_first_other_never_self() {
+    let m = speaker(vec![own(), tile("a", false), tile("b", true)], None);
+    assert_eq!(m.layout().focus.unwrap().id.as_ref(), "b");
+    let m = speaker(vec![own(), tile("a", false), tile("b", false)], None);
+    assert_eq!(m.layout().focus.unwrap().id.as_ref(), "a");
+    let m = speaker(vec![tile("a", false), own()], Some("gone"));
+    assert_eq!(m.layout().focus.unwrap().id.as_ref(), "a", "stale focus");
+    let m = speaker(vec![tile("a", false), own()], Some("own"));
+    assert_eq!(m.layout().focus.unwrap().id.as_ref(), "a", "never the self view");
+    let alone = speaker(vec![own()], None);
+    let l = alone.layout();
+    assert_eq!(l.focus.unwrap().id.as_ref(), "own", "alone: the self view");
+    assert!(l.tiles.is_empty());
+}
+
+#[test]
+fn speaker_view_strip_is_capped_and_keeps_self_and_speakers() {
+    let mut cameras: Vec<VideoTileModel> = (0..8).map(|i| tile(&i.to_string(), i == 6)).collect();
+    cameras.push(own());
+    let l = speaker(cameras, Some("0")).layout();
+    assert_eq!(l.tiles.len(), components::MAX_STRIP_TILES);
+    assert!(l.tiles.last().unwrap().own);
+    assert!(l.tiles.iter().any(|t| t.id.as_ref() == "6"), "the speaker");
+    assert_eq!(l.more, 9 - 1 - components::MAX_STRIP_TILES);
+}
+
+#[test]
+fn grid_mode_a_screen_or_an_inline_stage_have_no_focus() {
+    let cams = vec![tile("a", false), tile("b", false), own()];
+    let mut m = speaker(cams.clone(), Some("a"));
+    m.mode = StageLayout::Grid;
+    assert!(m.layout().focus.is_none());
+    let mut m = speaker(cams.clone(), Some("a"));
+    m.fill = false;
+    assert!(m.layout().focus.is_none(), "inline stays the grid");
+    let mut m = speaker(cams, Some("a"));
+    m.screen = Some(tile("s", false));
+    let l = m.layout();
+    assert!(l.focus.is_none() && l.screen.is_some(), "the screen is large");
+}
+
+#[test]
+fn the_mini_window_follows_the_focus() {
+    let m = speaker(
+        vec![own(), tile("a", false), tile("b", true)],
+        Some("a"),
+    );
+    assert_eq!(m.speaker_only().cameras, vec![tile("a", false)]);
+}
+
+#[gpui::test]
+fn speaker_view_paints_a_large_tile_over_a_strip(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let model = speaker(
+        vec![avatar_tile("a", true), tile("b", false), own()],
+        Some("a"),
+    );
+    let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+    vcx.run_until_parked();
+    let big = vcx.debug_bounds("video-tile-0").expect("the focused tile");
+    let small = vcx.debug_bounds("video-tile-1").expect("a strip tile");
+    assert!(big.size.width > small.size.width * 2.0, "{big:?} {small:?}");
+    assert!(small.top() >= big.bottom(), "the strip is below");
+    assert!(vcx.debug_bounds("video-tile-0-initials").is_some(), "avatar");
+    assert!(vcx.debug_bounds("video-tile-0-speaking").is_some());
+    assert!(vcx.debug_bounds("video-tile-0-speaking-icon").is_some());
+    assert!(vcx.debug_bounds("video-strip").is_some());
 }

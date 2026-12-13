@@ -695,6 +695,14 @@ fn call_window_avatars() {
 }
 
 #[test]
+fn call_window_speaker() {
+    run("call_window_speaker", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_window_on_top() {
     run("call_window_on_top", || StageOptions {
         call_window: true,

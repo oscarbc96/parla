@@ -439,6 +439,9 @@ fn register_actions(cx: &mut App) {
     cx.on_action(|_: &crate::actions::ToggleKeepOnTop, cx| {
         crate::call_manager::CallManager::toggle_keep_on_top(cx)
     });
+    cx.on_action(|_: &crate::actions::ToggleStageLayout, cx| {
+        crate::call_manager::CallManager::toggle_stage_layout(cx)
+    });
     cx.on_action(|_: &crate::actions::ShowMiniWindow, cx| {
         crate::call_manager::CallManager::show_mini_window(cx)
     });

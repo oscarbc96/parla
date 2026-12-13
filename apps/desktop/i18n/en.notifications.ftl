@@ -60,6 +60,7 @@ action-call-leave = Leave the call
 action-call-show-window = Show the call window
 action-call-toggle-video-window = Show or hide the call window
 action-call-toggle-keep-on-top = Turn Keep on top for the call window on or off
+action-call-toggle-stage-layout = Switch the call window between the speaker view and the grid
 action-call-show-mini-window = Show the mini call window
 
 ## Ringing

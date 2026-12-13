@@ -49,6 +49,20 @@ anell i una petita marca d'altaveu a la seva etiqueta, i la barra de trucada
 també nomena qui parla. El requadre d'algú que la trucada indica com a silenciat
 té un micròfon ratllat a la cantonada superior dreta.
 
+A la finestra de la trucada el vídeo s'obre a la **Vista d'orador**: qui parla
+es veu gran, i tots els altres, tu inclòs, van en una tira a sota (quatre
+requadres com a màxim, després "+N més"; qui parla va primer). El requadre gran
+és fix: passa a una altra persona només quan la que es mostra no parla i una
+altra comença a parlar, i mai al teu propi requadre mentre hi hagi algú més a la
+trucada. Abans que parli ningú és la primera altra persona, i quan aquesta
+persona se'n va passa a qui estigui parlant o, si no, a la primera altra
+persona. El botó **Vista de graella** / **Vista d'orador**, a dalt a l'esquerra
+del vídeo, canvia a la graella uniforme i torna; l'elecció dura tota la sessió.
+Pots assignar-li `call::ToggleStageLayout` a `keymap.json` (sense drecera
+predeterminada). El vídeo sota la barra de trucada sempre és la graella, una
+pantalla compartida continua gran a totes dues vistes i la finestra mini mostra
+la mateixa persona que la Vista d'orador.
+
 Els controls de la barra de trucada són **Activa el vídeo**, **Comparteix la
 pantalla** i **Mostra la finestra de la trucada**. **Activa el vídeo** i
 **Comparteix la pantalla** inicien i aturen el que envies; mentre un inici està

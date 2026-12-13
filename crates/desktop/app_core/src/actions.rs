@@ -38,6 +38,7 @@ actions!(
         ShowWindow,
         ToggleVideoWindow,
         ToggleKeepOnTop,
+        ToggleStageLayout,
         ShowMiniWindow
     ]
 );
@@ -116,6 +117,7 @@ pub const KNOWN: &[&str] = &[
     "call::ShowWindow",
     "call::ToggleVideoWindow",
     "call::ToggleKeepOnTop",
+    "call::ToggleStageLayout",
     "call::ShowMiniWindow",
     "auth::SignInAgain",
     "auth::SignOut",

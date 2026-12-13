@@ -359,6 +359,14 @@
     }
   },
   {
+    "action": "call::ToggleStageLayout",
+    "defaults": {
+      "linux": [],
+      "macos": [],
+      "windows": []
+    }
+  },
+  {
     "action": "call::ToggleVideoWindow",
     "defaults": {
       "linux": [],
