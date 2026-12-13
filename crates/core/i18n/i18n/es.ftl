@@ -20,6 +20,11 @@ signin-capability-threads = Hilos
 signin-capability-live-calls = Llamadas en directo
 signin-capability-calls = Llamadas
 signin-capability-files = Archivos
+signin-planned-teams-description = Chats y canales de tu cuenta de trabajo o de estudios.
+signin-planned-google-chat-description = Espacios y mensajes directos de tu cuenta de Google.
+signin-planned-mattermost-description = Chat de equipo autoalojado en tu propio servidor.
+signin-planned-matrix-description = Chat abierto y descentralizado en cualquier servidor doméstico.
+signin-planned-discord-description = Servidores y mensajes directos de tu cuenta de Discord.
 
 onboarding-get-started = Empezar
 onboarding-value-encrypted-title = Cifrado, en tu dispositivo

@@ -2,7 +2,8 @@
 //! names a provider (the core boundary test exempts it, like
 //! `apps/desktop/src/providers.rs`). Wired providers come from their
 //! `sign_in::SignIn` impls, the same source as the desktop provider picker;
-//! planned ones are neutral data.
+//! planned ones are neutral data
+//! (`sign_in::PLANNED_SERVICES`).
 
 use std::sync::Arc;
 
@@ -24,16 +25,6 @@ pub struct SignInOption {
     /// Capability chip labels in the current language; empty for planned ones.
     pub capabilities: Vec<String>,
 }
-
-/// Services on the roadmap: shown, never selectable. The desktop onboarding
-/// keeps no such list, so this is the one source.
-const PLANNED: [(&str, &str); 5] = [
-    ("teams", "Microsoft Teams"),
-    ("google-chat", "Google Chat"),
-    ("mattermost", "Mattermost"),
-    ("matrix", "Matrix"),
-    ("discord", "Discord"),
-];
 
 /// The provider catalogs the descriptions and labels resolve through.
 pub(crate) fn catalogs() -> Vec<&'static i18n::Catalog> {
@@ -133,17 +124,13 @@ fn sign_in_options(meta: &[ProviderMeta], l: &i18n::Localizer) -> Vec<SignInOpti
             capabilities: m.capabilities.iter().map(|c| c.label(l)).collect(),
         })
         .collect();
-    out.extend(PLANNED.iter().map(|(id, name)| {
-        SignInOption {
-            id: (*id).into(),
-            name: (*name).into(),
-            initials: sign_in::provider_initials(name),
-            description: l
-                .format("mobile", &format!("mobile-provider-{id}-description"), None)
-                .into_owned(),
-            available: false,
-            capabilities: Vec::new(),
-        }
+    out.extend(sign_in::PLANNED_SERVICES.iter().map(|p| SignInOption {
+        id: p.id.into(),
+        name: p.name.into(),
+        initials: sign_in::provider_initials(p.name),
+        description: p.description(l),
+        available: false,
+        capabilities: Vec::new(),
     }));
     out
 }

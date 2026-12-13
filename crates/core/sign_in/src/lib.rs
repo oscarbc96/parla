@@ -141,6 +141,53 @@ impl Capability {
     }
 }
 
+/// A service on the roadmap: shown on the provider picker, never selectable.
+/// Neutral data shared by every app, so the list lives here once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlannedService {
+    /// A stable id, never shown (also the suffix of its description id).
+    pub id: &'static str,
+    /// The brand name, shown as is.
+    pub name: &'static str,
+}
+
+impl PlannedService {
+    /// The line under the name, in the language of `l` (catalog id
+    /// `signin-planned-<id>-description` in the core `i18n` catalog).
+    pub fn description(&self, l: &i18n::Localizer) -> String {
+        l.format(
+            "i18n",
+            &format!("signin-planned-{}-description", self.id),
+            None,
+        )
+        .into_owned()
+    }
+}
+
+/// Services on the roadmap, in display order.
+pub const PLANNED_SERVICES: &[PlannedService] = &[
+    PlannedService {
+        id: "teams",
+        name: "Microsoft Teams",
+    },
+    PlannedService {
+        id: "google-chat",
+        name: "Google Chat",
+    },
+    PlannedService {
+        id: "mattermost",
+        name: "Mattermost",
+    },
+    PlannedService {
+        id: "matrix",
+        name: "Matrix",
+    },
+    PlannedService {
+        id: "discord",
+        name: "Discord",
+    },
+];
+
 /// Two letters for a provider tile (`Parla Server` is `PS`, `Example` is `Ex`).
 pub fn provider_initials(name: &str) -> String {
     let mut words = name.split_whitespace();

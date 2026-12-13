@@ -74,7 +74,8 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
   maps the icon id to its own symbols.
   Wired providers are built from their registered `sign_in::SignIn` impls
   (`provider_name`, `provider_description`, `provider_capabilities`), the same
-  source as the desktop picker; planned ones are neutral data. Only
+  source as the desktop picker; planned ones are the neutral `sign_in::PLANNED_SERVICES` list, shared with
+  the desktop. Only
   `crates/mobile/ffi/src/providers.rs` names a provider (the core boundary test
   exempts it, and `ffi` is a wiring crate like `parla`).
 - `ParlaCore::set_locale(code)` and `localize(id, args)` format the shared

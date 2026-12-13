@@ -1,4 +1,6 @@
-use sign_in::{AddState, Capability, RefreshOutcome, SignInError, SignInInsets, SignInText};
+use sign_in::{
+    AddState, Capability, PLANNED_SERVICES, RefreshOutcome, SignInError, SignInInsets, SignInText,
+};
 
 #[test]
 fn plain_text_resolves_to_itself() {
@@ -153,4 +155,18 @@ fn initials_take_two_letters() {
     assert_eq!(sign_in::provider_initials("Example"), "Ex");
     assert_eq!(sign_in::provider_initials("North Wind"), "NW");
     assert_eq!(sign_in::provider_initials(""), "");
+}
+
+#[test]
+fn planned_services_have_unique_ids_and_english_descriptions() {
+    let l = i18n::Localizer::new(vec!["en".parse().unwrap()], &[]).unwrap();
+    let mut ids: Vec<_> = PLANNED_SERVICES.iter().map(|p| p.id).collect();
+    assert_eq!(ids.len(), 5);
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), PLANNED_SERVICES.len());
+    for p in PLANNED_SERVICES {
+        let d = p.description(&l);
+        assert!(!d.is_empty() && !d.contains(p.id), "{}: {d}", p.id);
+    }
 }

@@ -1,4 +1,4 @@
-# unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files
+# unused-ok: time-just-now time-minutes-ago time-hours-ago time-days-ago signin-capability-messages signin-capability-threads signin-capability-live-calls signin-capability-calls signin-capability-files signin-planned-teams-description signin-planned-google-chat-description signin-planned-mattermost-description signin-planned-matrix-description signin-planned-discord-description
 # (the relative-time ids are chosen at run time in src/format.rs; the sign-in capability ids are chosen at run time in the sign_in crate)
 time-just-now = just now
 time-minutes-ago =
@@ -22,6 +22,11 @@ signin-capability-threads = Threads
 signin-capability-live-calls = Live calls
 signin-capability-calls = Calls
 signin-capability-files = Files
+signin-planned-teams-description = Chats and channels from your work or school account.
+signin-planned-google-chat-description = Spaces and direct messages from your Google account.
+signin-planned-mattermost-description = Self-hosted team chat on your own server.
+signin-planned-matrix-description = Open, decentralised chat on any homeserver.
+signin-planned-discord-description = Servers and direct messages from your Discord account.
 
 onboarding-get-started = Get started
 onboarding-value-encrypted-title = Encrypted, on your device
