@@ -3,11 +3,10 @@
 //! macOS: the camera is AVFoundation (`AVCaptureSession` with an
 //! `AVCaptureVideoDataOutput`), the screen is ScreenCaptureKit (`SCStream`).
 //! Windows: the screen is Windows.Graphics.Capture (displays, windows and
-//! regions); the camera and microphone stay unsupported until the H.264
-//! codecs land. Linux: the screen is the xdg-desktop-portal ScreenCast
-//! dialog and the PipeWire stream it grants (the system picks the display or
-//! window; a region is cut from a display stream); camera and microphone are
-//! unsupported there too. Elsewhere every entry point returns
+//! regions); the camera is not captured there. Linux: the screen is the
+//! xdg-desktop-portal ScreenCast dialog and the PipeWire stream it grants (the
+//! system picks the display or window; a region is cut from a display
+//! stream); the camera is not captured there either (it is macOS only). Elsewhere every entry point returns
 //! [`VideoError::Unsupported`].
 //!
 //! Shape, shared by both sources:

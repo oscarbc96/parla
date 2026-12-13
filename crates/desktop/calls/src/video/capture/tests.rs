@@ -678,7 +678,7 @@ fn linux_has_no_camera_and_a_screen_only_through_the_system_dialog() {
 #[test]
 fn windows_permission_answers_without_prompting() {
     // Windows asks for nothing: the screen is allowed when the system can
-    // capture, and the camera stays unsupported until the H.264 codecs land.
+    // capture, and the camera is not captured on Windows.
     assert!(matches!(
         screen_permission(),
         Permission::Granted | Permission::Unsupported
