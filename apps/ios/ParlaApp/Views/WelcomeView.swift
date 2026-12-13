@@ -102,9 +102,12 @@ private struct FeatureRow: View {
                 Text(title)
                     .parlaFont(ParlaTokens.mobileFontBody, .semibold)
                     .foregroundStyle(ParlaTokens.textDefault)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(text)
                     .parlaFont(ParlaTokens.fontSizeMd)
                     .foregroundStyle(ParlaTokens.textMuted)
+                    // Wrap to as many lines as it needs; never cut with "...".
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
