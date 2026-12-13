@@ -670,7 +670,10 @@ impl CallManager {
                     codec_dir: crate::video_codecs::codec_dir(),
                 })),
                 rt: crate::runtime::handle(cx),
-                clock: Arc::new(std::time::SystemTime::now),
+                clock: Arc::new(|| {
+                    std::time::SystemTime::try_from(domain::Now::now(&domain::SystemNow))
+                        .unwrap_or(std::time::UNIX_EPOCH)
+                }),
                 native: None,
                 next_id: 0,
                 incoming: None,
