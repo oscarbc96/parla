@@ -902,6 +902,7 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -971,6 +972,7 @@ fn call_video_live() -> Scenario {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1234,6 +1236,7 @@ fn call_window_screen() -> Scenario {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1309,6 +1312,7 @@ fn call_window_live_call() -> Scenario {
         muted,
         camera: true,
         avatar: None,
+        face_name: own.then(|| "Ana Ruiz".into()),
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1385,6 +1389,7 @@ fn call_window_avatars() -> Scenario {
             muted,
             camera,
             avatar: None,
+            face_name: own.then(|| "Ana Ruiz".into()),
         }
     };
     s.video = Some(VideoStageModel {
@@ -1461,6 +1466,7 @@ fn call_window_speaker() -> Scenario {
             muted,
             camera,
             avatar: None,
+            face_name: own.then(|| "Ana Ruiz".into()),
         }
     };
     s.video = Some(VideoStageModel {

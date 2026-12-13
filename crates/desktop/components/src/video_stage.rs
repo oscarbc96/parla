@@ -47,6 +47,9 @@ pub struct VideoTileModel {
     /// The person's profile picture, for a tile without a camera (none: the
     /// initials).
     pub avatar: Option<domain::ImageRef>,
+    /// The name the avatar's initials come from, when it is not the tile's
+    /// (the self view is named "You"); none: the tile's name.
+    pub face_name: Option<SharedString>,
 }
 
 /// How the cameras of a call window are laid out.
@@ -198,10 +201,12 @@ impl VideoStageModel {
     /// under a screen. Speakers come first among the others and the self
     /// view always shows, so a person talking is never past the cut.
     pub fn layout(&self) -> VideoStageLayout {
-        if self.fill && self.mode == StageLayout::Speaker && self.screen.is_none() {
-            if let Some(focus) = self.focus_tile() {
-                return self.speaker_layout(focus.clone());
-            }
+        if self.fill
+            && self.mode == StageLayout::Speaker
+            && self.screen.is_none()
+            && let Some(focus) = self.focus_tile()
+        {
+            return self.speaker_layout(focus.clone());
         }
         let cap = if self.screen.is_some() {
             MAX_STRIP_TILES
@@ -311,7 +316,7 @@ impl VideoStageModel {
             muted: t.muted,
             camera: t.camera,
             avatar: t.avatar.clone(),
-            initials: initials_shared(&t.name),
+            initials: initials_shared(t.face_name.as_ref().unwrap_or(&t.name)),
             label: if t.speaking {
                 t!(l, "call-video-speaking", name = t.name.to_string())
                     .into_owned()
@@ -403,13 +408,16 @@ pub fn video_stage_with(
     video_stage_full(content, image, available, viewer, None, cx)
 }
 
+/// Runs the [`LayoutToggle`].
+pub type OnLayoutToggle = Rc<dyn Fn(&mut gpui::Window, &mut App)>;
+
 /// The call window's Speaker / Grid switch, an icon button over the stage's
 /// top left corner.
 #[derive(Clone)]
 pub struct LayoutToggle {
     /// The layout shown now; the button switches to the other one.
     pub mode: StageLayout,
-    pub on: Rc<dyn Fn(&mut gpui::Window, &mut App)>,
+    pub on: OnLayoutToggle,
 }
 
 /// [`video_stage_with`] with the [`LayoutToggle`] too.

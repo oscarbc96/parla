@@ -49,7 +49,7 @@ pub struct CallVideoView {
     /// The layout the call window shows now (for its Speaker / Grid switch).
     mode: StageLayout,
     /// Runs the switch; made once, not per paint.
-    on_toggle: std::rc::Rc<dyn Fn(&mut Window, &mut App)>,
+    on_toggle: components::OnLayoutToggle,
 }
 
 type ViewerHandler = std::rc::Rc<dyn Fn(ScreenViewerEvent, &mut Window, &mut gpui::App)>;
@@ -339,12 +339,13 @@ impl Render for CallVideoView {
         });
         // The call window's switch between the speaker view and the grid; a
         // shared screen is large in both, so it has nothing to switch.
-        let toggle = (self.place == VideoPlace::Window && self.content.screen.is_none()).then(
-            || LayoutToggle {
-                mode: self.mode,
-                on: self.on_toggle.clone(),
-            },
-        );
+        let toggle =
+            (self.place == VideoPlace::Window && self.content.screen.is_none()).then(|| {
+                LayoutToggle {
+                    mode: self.mode,
+                    on: self.on_toggle.clone(),
+                }
+            });
         video_stage_full(
             self.content.clone(),
             |id| {

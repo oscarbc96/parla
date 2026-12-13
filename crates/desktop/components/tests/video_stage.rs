@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use components::{
-    MAX_VIDEO_TILES, StageLayout, VideoStageModel, VideoTileModel, video_grid, video_stage, video_strip,
+    MAX_VIDEO_TILES, StageLayout, VideoStageModel, VideoTileModel, video_grid, video_stage,
+    video_strip,
 };
 use gpui::px;
 use gpui::{Context, IntoElement, Render, RenderImage, SharedString, TestAppContext, Window};
@@ -20,6 +21,7 @@ fn tile(id: &str, speaking: bool) -> VideoTileModel {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: None,
     }
 }
 
@@ -32,6 +34,7 @@ fn own() -> VideoTileModel {
         muted: false,
         camera: true,
         avatar: None,
+        face_name: None,
     }
 }
 
@@ -422,7 +425,11 @@ fn speaker_view_without_a_focus_takes_a_speaker_else_the_first_other_never_self(
     let m = speaker(vec![tile("a", false), own()], Some("gone"));
     assert_eq!(m.layout().focus.unwrap().id.as_ref(), "a", "stale focus");
     let m = speaker(vec![tile("a", false), own()], Some("own"));
-    assert_eq!(m.layout().focus.unwrap().id.as_ref(), "a", "never the self view");
+    assert_eq!(
+        m.layout().focus.unwrap().id.as_ref(),
+        "a",
+        "never the self view"
+    );
     let alone = speaker(vec![own()], None);
     let l = alone.layout();
     assert_eq!(l.focus.unwrap().id.as_ref(), "own", "alone: the self view");
@@ -452,15 +459,15 @@ fn grid_mode_a_screen_or_an_inline_stage_have_no_focus() {
     let mut m = speaker(cams, Some("a"));
     m.screen = Some(tile("s", false));
     let l = m.layout();
-    assert!(l.focus.is_none() && l.screen.is_some(), "the screen is large");
+    assert!(
+        l.focus.is_none() && l.screen.is_some(),
+        "the screen is large"
+    );
 }
 
 #[test]
 fn the_mini_window_follows_the_focus() {
-    let m = speaker(
-        vec![own(), tile("a", false), tile("b", true)],
-        Some("a"),
-    );
+    let m = speaker(vec![own(), tile("a", false), tile("b", true)], Some("a"));
     assert_eq!(m.speaker_only().cameras, vec![tile("a", false)]);
 }
 
@@ -480,8 +487,40 @@ fn speaker_view_paints_a_large_tile_over_a_strip(cx: &mut TestAppContext) {
     let small = vcx.debug_bounds("video-tile-1").expect("a strip tile");
     assert!(big.size.width > small.size.width * 2.0, "{big:?} {small:?}");
     assert!(small.top() >= big.bottom(), "the strip is below");
-    assert!(vcx.debug_bounds("video-tile-0-initials").is_some(), "avatar");
+    assert!(
+        vcx.debug_bounds("video-tile-0-initials").is_some(),
+        "avatar"
+    );
     assert!(vcx.debug_bounds("video-tile-0-speaking").is_some());
     assert!(vcx.debug_bounds("video-tile-0-speaking-icon").is_some());
     assert!(vcx.debug_bounds("video-strip").is_some());
+}
+
+#[gpui::test]
+fn the_own_tiles_initials_come_from_the_real_name_not_you(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let named = VideoTileModel {
+        face_name: Some("Ada Lovelace".into()),
+        camera: false,
+        ..own()
+    };
+    let plain = VideoTileModel {
+        camera: false,
+        ..own()
+    };
+    let content = |own: VideoTileModel, cx: &mut TestAppContext| {
+        let model = VideoStageModel {
+            cameras: vec![tile("a", false), own],
+            ..Default::default()
+        };
+        cx.update(|cx| model.content(cx))
+    };
+    let c = content(named, cx);
+    assert_eq!(c.tiles[1].initials.as_ref(), "AL");
+    assert_eq!(c.tiles[1].name.as_ref(), "You", "the name tag stays");
+    let c = content(plain, cx);
+    assert_eq!(c.tiles[1].initials.as_ref(), "YO", "none: the name");
 }

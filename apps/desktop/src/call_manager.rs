@@ -2662,6 +2662,7 @@ impl CallManager {
                     .any(|p| p.attendee_id == stream.key.user && p.muted),
             camera: true,
             avatar: None,
+            face_name: None,
         };
         let is_me = |external: &str| {
             let who = state
@@ -2692,6 +2693,7 @@ impl CallManager {
                     muted: p.muted,
                     camera: false,
                     avatar: avatar(&p.external_user_id),
+                    face_name: None,
                 },
             });
         }
@@ -2721,6 +2723,11 @@ impl CallManager {
             muted: n.muted,
             camera: matches!(n.camera, Video::Starting | Video::On),
             avatar: me.and_then(|me| avatar(&me.0)),
+            // The avatar's initials come from the real name, not "You".
+            face_name: me
+                .and_then(|me| member(&me.0))
+                .and_then(components::sidebar::best_name)
+                .map(|n| n.to_string().into()),
         });
         let screen = n
             .streams
@@ -2731,9 +2738,7 @@ impl CallManager {
         let focus = n.focus.as_ref().and_then(|a| {
             cameras
                 .iter()
-                .find(|t| {
-                    tile_attendee(&t.id).is_some_and(|u| u == a.as_str()) && !t.own
-                })
+                .find(|t| tile_attendee(&t.id).is_some_and(|u| u == a.as_str()) && !t.own)
                 .map(|t| t.id.clone())
         });
         VideoStageModel {
