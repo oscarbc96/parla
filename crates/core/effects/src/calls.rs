@@ -78,6 +78,15 @@ pub async fn call(p: &dyn ChatProvider, c: ProviderCall) -> Result<CallOutput, P
             .add_bookmark(&conversation, &title, &link)
             .await
             .map(CallOutput::Bookmark),
+        ProviderCall::EditBookmark {
+            conversation,
+            id,
+            title,
+            link,
+        } => p
+            .edit_bookmark(&conversation, &id, &title, &link)
+            .await
+            .map(CallOutput::Bookmark),
         ProviderCall::RemoveBookmark { conversation, id } => p
             .remove_bookmark(&conversation, &id)
             .await

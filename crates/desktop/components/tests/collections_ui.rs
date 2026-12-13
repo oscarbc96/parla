@@ -363,6 +363,65 @@ fn bookmarks_bar_opens_safe_links_only(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn bookmarks_bar_edit_prefills_and_dispatches(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.bookmarks = Some(vec![bookmark("B1", "Docs", "https://example.com/docs")]);
+    });
+    let s2 = s.clone();
+    let (bar, vcx) = cx.add_window_view(move |_w, cx| BookmarksBar::new(s2, cid("C1"), cx));
+    let id = BookmarkId(Arc::from("B1"));
+
+    assert!(!bar.update(vcx, |b, cx| b.start_edit(BookmarkId(Arc::from("nope")), cx)));
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id.clone(), cx)));
+    assert_eq!(
+        bar.read_with(vcx, |b, _| b.editing().cloned()),
+        Some(id.clone())
+    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("bookmark-edit-0").is_some());
+
+    // Invalid input is refused and keeps the form open.
+    assert!(!bar.update(vcx, |b, cx| b.edit(
+        id.clone(),
+        "",
+        "https://example.com",
+        cx
+    )));
+    assert!(!bar.update(vcx, |b, cx| b.edit(id.clone(), "x", "javascript:1", cx)));
+    assert!(bar.read_with(vcx, |b, _| b.add_invalid() && b.editing().is_some()));
+    s.read_with(vcx, |s, _| {
+        assert!(
+            !s.inputs
+                .iter()
+                .any(|i| matches!(i, Input::EditBookmark { .. }))
+        )
+    });
+
+    assert!(bar.update(vcx, |b, cx| b.edit(
+        id.clone(),
+        " Handbook ",
+        " https://example.com/h ",
+        cx
+    )));
+    assert!(bar.read_with(vcx, |b, _| b.editing().is_none() && !b.add_invalid()));
+    s.read_with(vcx, |s, _| {
+        assert!(matches!(
+            s.inputs.last(),
+            Some(Input::EditBookmark { id, title, link, .. })
+                if id.0.as_ref() == "B1"
+                    && title.as_ref() == "Handbook"
+                    && link.as_ref() == "https://example.com/h"
+        ));
+    });
+
+    // Opening the add form closes the edit form.
+    assert!(bar.update(vcx, |b, cx| b.start_edit(id.clone(), cx)));
+    bar.update(vcx, |b, cx| b.toggle_add(cx));
+    assert!(bar.read_with(vcx, |b, _| b.editing().is_none()));
+}
+
 fn saved(ts: &str, at: i64, done: bool) -> SavedItem {
     SavedItem {
         message: mid(ts),

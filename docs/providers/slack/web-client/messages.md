@@ -111,18 +111,19 @@ Unverified: written from the public method docs, tested against synthetic fixtur
 - No websocket event for scheduled changes has been captured, so none is mapped; the
   domain refetches the list after its own schedule and delete calls.
 
-## Pins, bookmarks, saved items, Threads view and single message (UNVERIFIED)
+## Pins, bookmarks, saved items, Threads view and single message (bookmarks verified, rest UNVERIFIED)
 
-Superseded in part by captures: [pins](pins.md), [bookmarks](bookmarks.md) (the id params are
-`channel` and `bookmark`), [saved](saved.md) and [threads](threads.md).
+Bookmarks are verified: the 2026-12-13 capture is in [bookmarks](bookmarks.md) (id params
+`channel` and `bookmark`, list, add, edit and remove, events `bookmark_added`,
+`bookmark_updated`, `bookmark_removed`) and the `bookmarks` capability is on. Superseded in part
+by captures too: [pins](pins.md), [saved](saved.md) and [threads](threads.md).
 
-None of these was captured, so the shapes come from the documented API and the web client's
-known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,bookmarks,saved,messages}/`)
-and the `bookmarks` and `saved` capabilities stay `false` until a
-capture confirms the routes. A bookmark add and remove, save and unsave, opening Later and a
-permalink to an old message flips each to `true` (or changes the client to what the capture
-shows). Pins are captured and on (`pins`); see [pins](pins.md). The Threads view is captured and
-on (`thread_inbox`); see [threads](threads.md).
+The rest was not captured, so the shapes come from the documented API and the web client's
+known behaviour, the fixtures are synthetic (`crates/providers/slack/api/tests/fixtures/{pins,saved,messages}/`)
+and the `saved` capability stays `false` until a capture confirms the routes. A capture of save
+and unsave, opening Later and a permalink to an old message flips it to `true` (or changes the
+client to what the capture shows). Pins are captured and on (`pins`); see [pins](pins.md). The
+Threads view is captured and on (`thread_inbox`); see [threads](threads.md).
 
 - `pins.list`: form `channel`. Response `items[]` with `type` (`message` or `file`; files are
   skipped), `created`, `created_by`, `message.ts`.
@@ -130,11 +131,13 @@ on (`thread_inbox`); see [threads](threads.md).
   state the caller wanted and map to success. Never resent after a timeout or 5xx; only a 429 is
   retried (same for `saved.add`/`saved.delete`, `bookmarks.remove`, `reminders.complete`/
   `reminders.delete`, `chat.deleteScheduledMessage` and `files.completeUploadExternal`).
-- `bookmarks.list`: form `channel_id`. Response `bookmarks[]` with `id`, `channel_id`, `title`,
-  `link`, `emoji` (`:shortcode:`); an entry without an id is dropped.
-- `bookmarks.add`: form `channel_id`, `title`, `type=link`, `link`. Response `bookmark`. Never
-  resent after a timeout or 5xx; only a 429 is retried. `bookmarks.remove`: form `channel_id`,
-  `bookmark_id`.
+- Bookmarks (see [bookmarks](bookmarks.md)): `bookmarks.list` sends `channel`,
+  `include_folders=true`, `include_legacy_workflows=true`; only `type=link` entries are kept
+  (a missing type counts as a link; links inside a folder are shown flat; folders and other
+  types are skipped, as is an entry without an id). `bookmarks.add` (`channel`, `title`,
+  `type=link`, `link`) and `bookmarks.edit` (`channel`, `bookmark`, `title`, `link`) answer
+  `{bookmark}` and are never resent after a timeout or 5xx; only a 429 is retried.
+  `bookmarks.remove`: `channel`, `bookmark`.
 - `saved.list`: form `filter=saved`, `limit`, `cursor`. Response `saved_items[]` with
   `item_type` (only `message` is kept), `item_id` (the channel), `ts`, `date_created`,
   `date_due` (`0` or `null` for none), `state` (`completed` is done) and

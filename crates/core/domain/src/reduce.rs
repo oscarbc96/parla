@@ -399,6 +399,13 @@ pub enum Input {
         title: Arc<str>,
         link: Arc<str>,
     },
+    /// Change a bookmark's title and link; optimistic, a failure refetches.
+    EditBookmark {
+        conversation: ConversationId,
+        id: crate::saved::BookmarkId,
+        title: Arc<str>,
+        link: Arc<str>,
+    },
     /// Remove a bookmark; optimistic, a failure refetches.
     RemoveBookmark {
         conversation: ConversationId,
@@ -1114,6 +1121,12 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             title,
             link,
         } => collections::add_bookmark(conversation, title, link, &mut fx),
+        Input::EditBookmark {
+            conversation,
+            id,
+            title,
+            link,
+        } => collections::edit_bookmark(state, conversation, id, title, link, &mut fx),
         Input::RemoveBookmark { conversation, id } => {
             collections::remove_bookmark(state, conversation, id, &mut fx);
         }

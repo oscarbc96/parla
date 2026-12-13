@@ -312,3 +312,5 @@ region-hint = Arrossega o prem una tecla de fletxa per seleccionar una regió. I
 region-size = { $width } × { $height } pt
 region-selection = Regió seleccionada, { $width } per { $height } punts
 region-toolbar = Accions de la regió
+bookmarks-edit = Edita el marcador
+bookmarks-save-edit = Desa

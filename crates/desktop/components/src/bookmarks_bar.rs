@@ -28,6 +28,8 @@ pub struct BookmarksBar<S: CollectionsSource + 'static> {
     session: Entity<S>,
     conversation: ConversationId,
     adding: bool,
+    /// The bookmark whose title and link the form is editing.
+    editing: Option<BookmarkId>,
     invalid: bool,
     title: Entity<TextInput>,
     link: Entity<TextInput>,
@@ -54,6 +56,7 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
             session,
             conversation,
             adding: false,
+            editing: None,
             invalid: false,
             title,
             link,
@@ -68,6 +71,7 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         }
         self.conversation = c.clone();
         self.adding = false;
+        self.editing = None;
         self.invalid = false;
         self.session
             .update(cx, |s, cx| s.dispatch(Input::OpenBookmarks(c), cx));
@@ -145,12 +149,83 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
         true
     }
 
+    /// Saves new title and link for a bookmark; false (and the error shown)
+    /// under the same rules as [`Self::add`].
+    pub fn edit(
+        &mut self,
+        id: BookmarkId,
+        title: &str,
+        link: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (title, link) = (title.trim(), link.trim());
+        if title.is_empty() || !matches!(open_link(link), LinkAction::OpenExternal(_)) {
+            self.invalid = true;
+            cx.notify();
+            return false;
+        }
+        self.invalid = false;
+        self.editing = None;
+        let conversation = self.conversation.clone();
+        let (title, link) = (title.into(), link.into());
+        self.session.update(cx, |s, cx| {
+            s.dispatch(
+                Input::EditBookmark {
+                    conversation,
+                    id,
+                    title,
+                    link,
+                },
+                cx,
+            )
+        });
+        self.title.update(cx, |i, cx| i.set_text("", cx));
+        self.link.update(cx, |i, cx| i.set_text("", cx));
+        cx.notify();
+        true
+    }
+
+    /// Opens the form prefilled with the bookmark's title and link; false when
+    /// the bookmark is not shown.
+    pub fn start_edit(&mut self, id: BookmarkId, cx: &mut Context<Self>) -> bool {
+        let Some((title, link)) = self
+            .session
+            .read(cx)
+            .bookmarks(&self.conversation)
+            .and_then(|l| l.iter().find(|b| b.id == id))
+            .map(|b| (b.title.to_string(), b.link.to_string()))
+        else {
+            return false;
+        };
+        self.adding = false;
+        self.invalid = false;
+        self.editing = Some(id);
+        self.title.update(cx, |i, cx| i.set_text(&title, cx));
+        self.link.update(cx, |i, cx| i.set_text(&link, cx));
+        cx.notify();
+        true
+    }
+
+    /// The bookmark being edited, if the form is open for one.
+    pub fn editing(&self) -> Option<&BookmarkId> {
+        self.editing.as_ref()
+    }
+
     pub fn add_invalid(&self) -> bool {
         self.invalid
     }
 
     pub fn toggle_add(&mut self, cx: &mut Context<Self>) {
         self.adding = !self.adding;
+        self.editing = None;
+        self.invalid = false;
+        cx.notify();
+    }
+
+    /// Closes the form (add or edit) without saving.
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.adding = false;
+        self.editing = None;
         self.invalid = false;
         cx.notify();
     }
@@ -160,15 +235,18 @@ impl<S: CollectionsSource + 'static> BookmarksBar<S> {
             self.title.read(cx).text().to_string(),
             self.link.read(cx).text().to_string(),
         );
-        self.add(&t, &l, cx);
+        match self.editing.clone() {
+            Some(id) => self.edit(id, &t, &l, cx),
+            None => self.add(&t, &l, cx),
+        };
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.adding {
+        if !self.adding && self.editing.is_none() {
             return;
         }
         match ev.keystroke.key.as_str() {
-            "escape" => self.toggle_add(cx),
+            "escape" => self.cancel(cx),
             "enter" => self.submit(cx),
             _ => {}
         }
@@ -211,7 +289,7 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
             .gap(themes::metrics::SPACE_2)
             .on_key_down(cx.listener(Self::on_key_down));
         for (ix, chip) in self.chips(cx).unwrap_or_default().into_iter().enumerate() {
-            let (open_id, remove_id) = (chip.id.clone(), chip.id.clone());
+            let (open_id, remove_id, edit_id) = (chip.id.clone(), chip.id.clone(), chip.id.clone());
             row = row.child(
                 div()
                     .flex()
@@ -231,6 +309,24 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                     )
                     .child(
                         crate::controls::icon_button_sized(
+                            ("bookmark-edit", ix),
+                            crate::icon::IconName::Pencil,
+                            t!(cx, "bookmarks-edit").into_owned(),
+                            crate::controls::IconButtonSize::Small,
+                            colors,
+                            {
+                                let this = cx.entity();
+                                move |_, cx| {
+                                    this.update(cx, |this, cx| {
+                                        this.start_edit(edit_id.clone(), cx);
+                                    })
+                                }
+                            },
+                        )
+                        .debug_selector(move || format!("bookmark-edit-{ix}")),
+                    )
+                    .child(
+                        crate::controls::icon_button_sized(
                             ("bookmark-remove", ix),
                             crate::icon::IconName::X,
                             t!(cx, "remove-label").into_owned(),
@@ -247,7 +343,8 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                     ),
             );
         }
-        if self.adding {
+        let editing = self.editing.is_some();
+        if self.adding || editing {
             row = row
                 .child(
                     div()
@@ -273,7 +370,11 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                         .debug_selector(|| "bookmarks-save".into())
                         .cursor_pointer()
                         .text_color(colors.text_accent)
-                        .child(t!(cx, "bookmarks-save").into_owned())
+                        .child(if editing {
+                            t!(cx, "bookmarks-save-edit").into_owned()
+                        } else {
+                            t!(cx, "bookmarks-save").into_owned()
+                        })
                         .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                 );
         } else {

@@ -79,6 +79,12 @@ pub enum ProviderCall {
         title: Arc<str>,
         link: Arc<str>,
     },
+    EditBookmark {
+        conversation: ConversationId,
+        id: BookmarkId,
+        title: Arc<str>,
+        link: Arc<str>,
+    },
     RemoveBookmark {
         conversation: ConversationId,
         id: BookmarkId,

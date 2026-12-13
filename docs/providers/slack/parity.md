@@ -236,8 +236,9 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 
 | Feature | Status | Where | Ticket |
 | --- | --- | --- | --- |
-| Bookmarks bar, add and remove links | partial: `bookmarks.list`/`add`/`remove` and the bar are built, but the `bookmarks` capability is off for Slack until a capture confirms them | `components/bookmarks_bar.rs`, `provider/provider.rs` | PAR-105 |
-| Edit a bookmark, folders, file and canvas bookmarks | missing (`bookmarks.edit` not in the provider trait) | `domain/provider.rs` | PAR-105 |
+| Bookmarks bar | done: `bookmarks.list` (links only, shown flat) and the `bookmarks` capability on, from the 2026-12-13 capture | `components/bookmarks_bar.rs`, `provider/provider.rs`, `api/bookmarks.rs` | PAR-105 |
+| Add, edit and remove a link | done: `bookmarks.add`, `bookmarks.edit`, `bookmarks.remove` and the `bookmark_added`, `bookmark_updated`, `bookmark_removed` events | `provider/provider.rs`, `api/bookmarks.rs`, `realtime/event.rs` | PAR-105 |
+| Folders, file and canvas bookmarks | not handled: skipped in the list (links inside a folder show flat) | `api/bookmarks.rs` | PAR-105 |
 
 ## Saved and Later
 

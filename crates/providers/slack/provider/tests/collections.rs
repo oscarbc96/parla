@@ -122,9 +122,10 @@ async fn pins_list_and_toggle_map_to_domain() {
         .await;
     let (p, _ws) = provider(&server).await;
     assert!(
-        !p.capabilities().bookmarks && !p.capabilities().saved && p.capabilities().thread_inbox,
-        "bookmarks and saved stay off until a capture; the Threads view is on"
+        p.capabilities().bookmarks && !p.capabilities().saved && p.capabilities().thread_inbox,
+        "saved stays off until a capture; bookmarks and the Threads view are on"
     );
+    assert!(p.capabilities().bookmarks, "captured 2026-12-13");
     let pins = p
         .pins(&ConversationId(Arc::from("C0000001")))
         .await
@@ -156,8 +157,18 @@ async fn bookmarks_map_to_domain() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
+        .and(path("/api/bookmarks.edit"))
+        .and(Field("bookmark", "Bk0000003"))
+        .and(Field("channel", "C0000001"))
+        .and(Field("title", "Design"))
+        .and(Field("link", "https://example.com/d2"))
+        .respond_with(json(fixture("bookmarks", "edit.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
         .and(path("/api/bookmarks.remove"))
-        .and(Field("bookmark_id", "Bk0000003"))
+        .and(Field("bookmark", "Bk0000003"))
         .respond_with(json(fixture("bookmarks", "ok.json")))
         .expect(1)
         .mount(&server)
@@ -165,7 +176,7 @@ async fn bookmarks_map_to_domain() {
     let (p, _ws) = provider(&server).await;
     let c = ConversationId(Arc::from("C0000001"));
     let list = p.bookmarks(&c).await.unwrap();
-    assert_eq!(list.len(), 2);
+    assert_eq!(list.len(), 4, "folders and canvases are not shown");
     assert_eq!(&*list[0].id.0, "Bk0000001");
     assert_eq!(&*list[0].title, "Runbook");
     assert_eq!(list[0].conversation, c);
@@ -176,6 +187,13 @@ async fn bookmarks_map_to_domain() {
         .await
         .unwrap();
     assert_eq!(&*b.id.0, "Bk0000003");
+    let e = p
+        .edit_bookmark(&c, &b.id, "Design", "https://example.com/d2")
+        .await
+        .unwrap();
+    assert_eq!(&*e.id.0, "Bk0000003");
+    assert_eq!(&*e.title, "Design");
+    assert_eq!(&*e.link, "https://example.com/d2");
     p.remove_bookmark(&c, &BookmarkId(Arc::from("Bk0000003")))
         .await
         .unwrap();

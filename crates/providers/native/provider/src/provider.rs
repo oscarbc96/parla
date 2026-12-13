@@ -1513,6 +1513,33 @@ impl ChatProvider for NativeProvider {
         }))
     }
 
+    fn edit_bookmark(
+        &self,
+        c: &ConversationId,
+        id: &domain::BookmarkId,
+        title: &str,
+        link: &str,
+    ) -> BoxFuture<'_, Result<domain::Bookmark, ProviderError>> {
+        let (c, id, title, link) = (
+            c.clone(),
+            id.0.to_string(),
+            title.to_owned(),
+            link.to_owned(),
+        );
+        Box::pin(crate::send::sendable(async move {
+            let body = p::PatchBookmark {
+                title: Some(title),
+                url: Some(link),
+                ..Default::default()
+            };
+            let b: p::Bookmark = self
+                .api
+                .patch(&p::paths::bookmark(self.w(), &c.0, &id), &body)
+                .await?;
+            Ok(map::bookmark(&c.0, b))
+        }))
+    }
+
     fn remove_bookmark(
         &self,
         c: &ConversationId,
