@@ -110,6 +110,42 @@ fn macos_icon_is_an_asset_catalog_icon_named_parla() {
     );
 }
 
+/// The `.icon` has a light appearance (the light plate, `logo-light.svg`) by
+/// default and the dark plate for the dark appearance, as on the app-icon board.
+#[test]
+fn macos_icon_has_light_and_dark_appearances() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app = crate_dir.join("../../assets/icons/app");
+    let icon_json = std::fs::read_to_string(app.join("Parla.icon/icon.json")).unwrap();
+    let mark = std::fs::read_to_string(app.join("Parla.icon/Assets/mark-light.svg")).unwrap();
+    let logo =
+        std::fs::read_to_string(crate_dir.join("../../assets/brand/logo-light.svg")).unwrap();
+    let want: String = logo
+        .lines()
+        .filter(|l| !l.contains("class=\"bg\""))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_eq!(
+        mark, want,
+        "mark-light.svg is not logo-light.svg minus the bg rect"
+    );
+    assert!(logo.contains("fill=\"#F8F7F5\""));
+    let json: serde_json::Value = serde_json::from_str(&icon_json).unwrap();
+    let solid = |v: &serde_json::Value| v["value"]["solid"].as_str().unwrap().to_string();
+    let fills = json["fill-specializations"].as_array().expect("fill-specializations");
+    let light_fill = fills.iter().find(|f| f.get("appearance").is_none()).unwrap();
+    let dark_fill = fills.iter().find(|f| f["appearance"] == "dark").unwrap();
+    assert_eq!(solid(light_fill), "srgb:0.97255,0.96863,0.96078,1.00000");
+    assert_eq!(solid(dark_fill), "srgb:0.07059,0.07059,0.08235,1.00000");
+    let images = json["groups"][0]["layers"][0]["image-name-specializations"]
+        .as_array()
+        .expect("image-name-specializations");
+    let light = images.iter().find(|i| i.get("appearance").is_none()).unwrap();
+    let dark = images.iter().find(|i| i["appearance"] == "dark").unwrap();
+    assert_eq!(light["value"], "mark-light.svg");
+    assert_eq!(dark["value"], "mark.svg");
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn binary_embeds_info_plist() {
@@ -540,16 +576,43 @@ fn hicolor_icons_exist_for_every_size() {
     }
 }
 
+/// The .deb and the AppImage also install the light and dark sets as `parla-light` and
+/// `parla-dark`: every size maps a committed PNG of that size to its hicolor path.
+#[test]
+fn hicolor_light_and_dark_icons_are_packaged() {
+    let m = manifest();
+    // cargo-packager copies `deb.files` into a .deb and `appimage.files` into
+    // an AppImage (never the other way round), so both carry the same set.
+    for format in ["deb", "appimage"] {
+        let files = packager(&m)[format]["files"]
+            .as_table()
+            .unwrap_or_else(|| panic!("{format} files"));
+        assert_eq!(files.len(), 12, "{format} files");
+        for (name, dir) in [("parla-light", "light/"), ("parla-dark", "")] {
+            for px in [16u32, 32, 64, 128, 256, 512] {
+                let src = format!("../../assets/icons/app/{dir}icon-{px}.png");
+                let want = format!("usr/share/icons/hicolor/{px}x{px}/apps/{name}.png");
+                assert_eq!(
+                    files.get(&src).and_then(|v| v.as_str()),
+                    Some(want.as_str()),
+                    "{format} {src}"
+                );
+                assert_eq!(png_size(&crate_dir().join(&src)), (px, px), "{src}");
+            }
+        }
+    }
+}
+
 /// The sizes the Windows icon carries: the small and large shell icons and the
 /// 256 px tile, each the committed PNG of that size, unchanged.
 const ICO_SIZES: [u32; 5] = [16, 32, 64, 128, 256];
 
-/// `assets/icons/app/icon.ico`: a valid ICO whose entries are exactly the
-/// committed PNGs (Windows Vista and later read PNG entries).
-#[test]
-fn windows_ico_holds_every_png_size() {
+/// Checks that `ico` (relative to `assets/icons/app`) is a valid ICO whose
+/// entries are exactly the committed PNGs of `png_dir` (Windows Vista and
+/// later read PNG entries).
+fn check_ico(ico: &str, png_dir: &str) {
     let root = crate_dir().join("../..");
-    let ico = std::fs::read(root.join("assets/icons/app/icon.ico")).expect("icon.ico");
+    let ico = std::fs::read(root.join("assets/icons/app").join(ico)).expect("the .ico");
     let le16 = |i: usize| u16::from_le_bytes(ico[i..i + 2].try_into().unwrap());
     let le32 = |i: usize| u32::from_le_bytes(ico[i..i + 4].try_into().unwrap()) as usize;
     assert_eq!((le16(0), le16(2)), (0, 1), "ICO header");
@@ -562,13 +625,43 @@ fn windows_ico_holds_every_png_size() {
         assert_eq!(le16(e + 4), 1, "planes");
         assert_eq!(le16(e + 6), 32, "bit depth");
         let (len, at) = (le32(e + 8), le32(e + 12));
-        let png = std::fs::read(root.join(format!("assets/icons/app/icon-{px}.png"))).unwrap();
+        let png = std::fs::read(
+            root.join("assets/icons/app")
+                .join(png_dir)
+                .join(format!("icon-{px}.png")),
+        )
+        .unwrap();
         assert_eq!(
             &ico[at..at + len],
             png.as_slice(),
-            "entry {i} is icon-{px}.png"
+            "entry {i} is {png_dir}/icon-{px}.png"
         );
     }
+}
+
+/// `assets/icons/app/icon.ico`: the dark icon, the installer's and the exe's
+/// default.
+#[test]
+fn windows_ico_holds_every_png_size() {
+    check_ico("icon.ico", ".");
+}
+
+/// `assets/icons/app/icon-light.ico` (a reference asset for packagers, not
+/// shipped by the build): the same sizes from the light PNGs.
+#[test]
+fn windows_light_ico_holds_every_light_png_size() {
+    check_ico("icon-light.ico", "light");
+}
+
+/// The installer icon is static (the NSIS installer and the Start menu entry
+/// cannot follow the App icon setting), so it stays the dark icon.ico.
+#[test]
+fn windows_installer_icon_stays_the_dark_default() {
+    let m = manifest();
+    assert_eq!(
+        packager(&m)["nsis"]["installer-icon"].as_str(),
+        Some("../../assets/icons/app/icon.ico")
+    );
 }
 
 /// The installer: NSIS (no WiX toolset needed), with the .ico as its icon,

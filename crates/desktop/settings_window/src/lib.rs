@@ -52,7 +52,7 @@ use gpui::{
 };
 use plugins::previews::LinkPreviews;
 use settings::{
-    AccentPreset, Clock, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
+    AccentPreset, AppIconStyle, Clock, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
     QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode, UI_FONT_SIZE_RANGE,
     UpdateChannel, Weekday,
 };
@@ -345,6 +345,7 @@ pub enum AppearanceChange {
     ThemeDark(String),
     Density(Density),
     Accent(AccentPreset),
+    AppIcon(AppIconStyle),
     SendKey(SendKey),
     SidebarUnreads(bool),
     SidebarSort(SidebarSort),
@@ -362,6 +363,7 @@ impl AppearanceChange {
             Self::ThemeDark(_) => &["theme", "dark"],
             Self::Density(_) => &["density"],
             Self::Accent(_) => &["accent_preset"],
+            Self::AppIcon(_) => &["app_icon"],
             Self::SendKey(_) => &["send_key"],
             Self::SidebarUnreads(_) => &["sidebar", "show_unreads_section"],
             Self::SidebarSort(_) => &["sidebar", "sort"],
@@ -378,6 +380,7 @@ impl AppearanceChange {
             Self::ThemeLight(v) | Self::ThemeDark(v) => json_text(v),
             Self::Density(v) => json_text(v),
             Self::Accent(v) => json_text(v),
+            Self::AppIcon(v) => json_text(v),
             Self::SendKey(v) => json_text(v),
             Self::SidebarUnreads(v) => json_text(v),
             Self::SidebarSort(v) => json_text(v),
@@ -410,6 +413,7 @@ pub struct AppearanceModel {
     pub dark: String,
     pub density: Density,
     pub accent: AccentPreset,
+    pub app_icon: AppIconStyle,
     pub send_key: SendKey,
     pub show_unreads: bool,
     pub sort: SidebarSort,
@@ -427,6 +431,7 @@ impl AppearanceModel {
             dark: s.theme.dark.clone(),
             density: s.density,
             accent: s.accent_preset,
+            app_icon: s.app_icon,
             send_key: s.send_key,
             show_unreads: s.sidebar.show_unreads_section,
             sort: s.sidebar.sort,
@@ -2268,6 +2273,26 @@ impl SettingsView {
                 )
         };
 
+        let icon_seg = |this: &Self, cx: &mut Context<Self>, v: AppIconStyle| {
+            let label = match v {
+                AppIconStyle::Auto => t!(l, "settings-app-icon-auto"),
+                AppIconStyle::Light => t!(l, "settings-app-icon-light"),
+                AppIconStyle::Dark => t!(l, "settings-app-icon-dark"),
+                AppIconStyle::Themed => t!(l, "settings-app-icon-themed"),
+            }
+            .into_owned();
+            let id = format!("settings-app-icon-{}", v.as_str());
+            let el = segment(id, label, m.app_icon == v, &colors);
+            this.wire(el, cx, move |v_, _, cx| {
+                v_.apply(AppearanceChange::AppIcon(v), cx)
+            })
+        };
+        let app_icon_body = segmented(
+            AppIconStyle::ALL.map(|v| icon_seg(self, cx, v)),
+            &colors,
+        )
+        .self_start();
+
         let unreads = self.wire(
             switch(
                 "settings-sidebar-unreads",
@@ -2419,6 +2444,14 @@ impl SettingsView {
             ))
             .child(Self::section(
                 l,
+                "settings-app-icon-title",
+                "settings-app-icon-desc",
+                app_icon_body,
+                false,
+                cx,
+            ))
+            .child(Self::section(
+                l,
                 "settings-density-title",
                 "settings-density-desc",
                 density_body,
@@ -2532,6 +2565,9 @@ impl SettingsView {
         }
         if now.accent_preset != d.accent_preset {
             self.apply(AppearanceChange::Accent(d.accent_preset), cx);
+        }
+        if now.app_icon != d.app_icon {
+            self.apply(AppearanceChange::AppIcon(d.app_icon), cx);
         }
         if now.send_key != d.send_key {
             self.apply(AppearanceChange::SendKey(d.send_key), cx);

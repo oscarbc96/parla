@@ -9,6 +9,7 @@ mod a11y;
 mod about;
 mod actions;
 mod aggregate_views;
+mod app_icon;
 mod ask;
 mod ask_semantic;
 mod bundle;

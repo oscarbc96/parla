@@ -607,3 +607,23 @@ fn viewer_colors_put_the_dark_viewer_palette_in_the_shared_controls(cx: &mut Tes
     // Everything else is the theme's own.
     assert_eq!(c.background, theme.colors().background);
 }
+
+#[gpui::test]
+fn observe_theme_runs_when_the_active_theme_is_replaced(cx: &mut TestAppContext) {
+    setup(cx);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    cx.update(|cx| {
+        themes::observe_theme(cx, move |cx| log.borrow_mut().push(cx.theme().name.to_string()));
+        let mut s = Settings::default();
+        s.theme.mode = ThemeMode::Dark;
+        themes::apply(cx, &s);
+    });
+    // Observers run when the update's effects flush, so one change per update.
+    cx.update(|cx| {
+        let mut s = Settings::default();
+        s.theme.mode = ThemeMode::Light;
+        themes::apply(cx, &s);
+    });
+    assert_eq!(*seen.borrow(), ["Parla Dark", "Parla Light"]);
+}

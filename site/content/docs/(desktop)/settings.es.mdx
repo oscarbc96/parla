@@ -100,6 +100,7 @@ rápido (`cmd-k`, `ctrl-k` en Linux y Windows) para abrirlo en Parla.
 | Tarjetas de tema                 | Elige el tema claro y el oscuro por separado                                                     |
 | Acento                           | Brand, Ember, Amber, Coral o Ink                                                                 |
 | Densidad                         | Compacta o Cómoda                                                                                |
+| Icono de la app                  | Automático, Claro, Oscuro o Con tema                                                             |
 | Tecla de envío                   | Intro envía, o Comando-Intro envía                                                               |
 | Fuente de la interfaz            | Cualquier familia de fuentes instalada                                                           |
 | Tamaño del texto                 | De 10 a 24 px, con el control deslizante o las flechas                                           |
@@ -116,6 +117,34 @@ una ventana pequeña con el tema, el acento y la densidad actuales. **Restablece
 valores predeterminados**, al pie de la página, devuelve cada ajuste de
 Apariencia a su valor predeterminado. El acento cambia botones, foco y selección en los
 dos temas. Los temas de alto contraste ignoran el acento.
+
+### Icono de la app
+
+La opción **Icono de la app** elige el icono que Parla muestra mientras se
+ejecuta:
+
+- **Automático** sigue la apariencia clara u oscura del sistema.
+- **Claro** y **Oscuro** usan siempre ese icono.
+- **Con tema** dibuja el logotipo con los colores del tema activo y lo sigue
+  cuando cambias de tema.
+
+En macOS la opción cambia el icono del Dock y el del cambiador de apps
+(Comando-Tab) mientras Parla se ejecuta, y la insignia de pausa se dibuja encima.
+Finder, Launchpad, Spotlight y el icono del Dock cuando Parla no se está
+ejecutando usan siempre el icono del paquete de la app: en macOS 26 es claro u
+oscuro según la apariencia del sistema, y en versiones anteriores de macOS se
+muestra el icono oscuro.
+
+En Windows la opción cambia el icono de la barra de título de cada ventana de
+Parla y el de la barra de tareas mientras Parla se ejecuta, y Auto sigue el modo
+claro u oscuro del sistema. El instalador, la entrada del menú Inicio y el icono
+del archivo `parla.exe` mantienen siempre el icono oscuro por defecto. La ventana de una llamada web mantiene el icono por defecto. En Linux
+con X11 cambia el icono de las ventanas que se abren después del cambio
+(reinicia Parla o vuelve a abrir una ventana para verlo en una existente). En
+Wayland no hay icono por ventana: el escritorio muestra el icono de la app
+instalada de su tema de iconos, elijas lo que elijas. El .deb y el AppImage
+instalan también los iconos `parla-light` y `parla-dark`, para un tema de iconos
+o una entrada de escritorio que quiera uno fijo.
 
 Parla incluye **Parla Light**, **Parla Dark**, **Parla High Contrast Light** y
 **Parla High Contrast Dark**. En macOS, Parla usa los temas de alto contraste

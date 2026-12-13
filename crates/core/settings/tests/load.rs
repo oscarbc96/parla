@@ -550,3 +550,22 @@ fn the_section_id_high_water_mark_round_trips_and_is_not_written_when_unset() {
             .contains("next_section_id")
     );
 }
+
+#[test]
+fn app_icon_defaults_to_auto_and_reads_lowercase_names() {
+    let s = parse_layers(&[default_layer()]).unwrap();
+    assert_eq!(s.app_icon, AppIconStyle::Auto);
+    for (name, want) in [
+        ("auto", AppIconStyle::Auto),
+        ("light", AppIconStyle::Light),
+        ("dark", AppIconStyle::Dark),
+        ("themed", AppIconStyle::Themed),
+    ] {
+        let text = format!(r#"{{"app_icon":"{name}"}}"#);
+        let s = parse_layers(&[default_layer(), user(&text)]).unwrap();
+        assert_eq!(s.app_icon, want);
+        assert_eq!(want.as_str(), name);
+        assert_eq!(serde_json::to_string(&want).unwrap(), format!("\"{name}\""));
+    }
+    assert_eq!(AppIconStyle::ALL.len(), 4);
+}

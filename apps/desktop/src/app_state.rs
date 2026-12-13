@@ -112,6 +112,10 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     }
     bind_keymap(cx, &paths);
     register_actions(cx);
+    // The real app shows the chosen App icon; tests leave the platform alone.
+    if watch_files {
+        crate::app_icon::init(cx);
+    }
 
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
     let watch = if watch_files {
@@ -203,6 +207,9 @@ pub fn system_appearance_changed(cx: &mut App, appearance: gpui::WindowAppearanc
         // Before the settings exist only the recorded appearance moves.
         None => themes::set_system_appearance(cx, appearance),
     }
+    // Auto follows the OS, also when the theme mode is fixed (then no theme
+    // change re-runs the icon sync).
+    crate::app_icon::sync(cx);
 }
 
 /// Makes the theme follow the OS appearance `window` reports (event-driven,

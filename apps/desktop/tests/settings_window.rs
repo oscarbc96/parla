@@ -337,6 +337,10 @@ fn appearance_changes_name_their_key_and_json_value() {
         ("accent_preset".into(), "\"coral\"".into())
     );
     assert_eq!(
+        c(AppearanceChange::AppIcon(settings::AppIconStyle::Themed)),
+        ("app_icon".into(), "\"themed\"".into())
+    );
+    assert_eq!(
         c(AppearanceChange::SendKey(settings::SendKey::CmdEnter)),
         ("send_key".into(), "\"cmd_enter\"".into())
     );
@@ -480,6 +484,7 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
             "theme": {"mode": "dark"},
             "density": "cozy",
             "accent_preset": "coral",
+            "app_icon": "themed",
             "send_key": "cmd_enter",
             "messages": {"show_avatars": false},
             "sidebar": {"show_unreads_section": false, "sort": "recent"},
@@ -497,6 +502,7 @@ fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
     assert_eq!(s.theme.mode, d.theme.mode);
     assert_eq!(s.density, d.density);
     assert_eq!(s.accent_preset, d.accent_preset);
+    assert_eq!(s.app_icon, d.app_icon);
     assert_eq!(s.send_key, d.send_key);
     assert_eq!(s.messages.show_avatars, d.messages.show_avatars);
     assert_eq!(
@@ -1336,5 +1342,20 @@ fn nav_labels_stay_inside_the_nav_in_a_long_locale(cx: &mut TestAppContext) {
             label_b.right(),
             item_b.right()
         );
+    }
+}
+
+#[gpui::test]
+fn the_app_icon_choice_writes_its_setting(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    for (id, want) in [
+        ("settings-app-icon-light", settings::AppIconStyle::Light),
+        ("settings-app-icon-dark", settings::AppIconStyle::Dark),
+        ("settings-app-icon-themed", settings::AppIconStyle::Themed),
+        ("settings-app-icon-auto", settings::AppIconStyle::Auto),
+    ] {
+        click(vcx, id);
+        assert_eq!(stored(&paths).app_icon, want, "{id}");
     }
 }
