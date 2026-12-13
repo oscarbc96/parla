@@ -8290,6 +8290,7 @@ dependencies = [
  "slack_api",
  "slack_auth",
  "slack_redact",
+ "sounds",
  "store",
  "store_sqlite",
  "tempfile",
