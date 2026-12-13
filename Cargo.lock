@@ -12485,6 +12485,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vaapi"
+version = "0.0.9"
+dependencies = [
+ "libloading 0.8.9",
+ "tempfile",
+]
+
+[[package]]
 name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
