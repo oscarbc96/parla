@@ -141,12 +141,12 @@ impl SettingsView {
     pub(super) fn sound_tiles(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
         let colors = *cx.theme().colors();
         let n = self.settings(cx).notifications;
-        let heading = |key: &str| {
+        let heading = |text: std::borrow::Cow<'_, str>| {
             div()
                 .text_size(metrics::FONT_SIZE_SM)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(colors.text)
-                .child(l.format("parla", key, None).into_owned())
+                .child(text.into_owned())
         };
         let preview = |_: &mut Self, id: &'static str, cx: &mut Context<Self>| {
             crate::host(cx).preview_sound(id, cx);
@@ -183,9 +183,9 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(metrics::SPACE_5)
-            .child(heading("settings-sound-group-messages"))
+            .child(heading(t!(l, "settings-sound-group-messages")))
             .child(messages)
-            .child(heading("settings-sound-group-mentions"))
+            .child(heading(t!(l, "settings-sound-group-mentions")))
             .child(mentions)
     }
 

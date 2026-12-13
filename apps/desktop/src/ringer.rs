@@ -78,6 +78,8 @@ pub struct RingStart {
     pub play: Play,
     /// The ringtone id (`calls.ringtone`).
     pub ringtone: String,
+    /// The sound of a missed-call notice (`notifications.mention_sound`).
+    pub missed_sound: Option<Arc<str>>,
 }
 
 /// What the banner shows; the window observes it.
@@ -94,6 +96,7 @@ struct Active {
     name: String,
     chime: Option<RingtoneHandle>,
     timer: Option<Task<()>>,
+    missed_sound: Option<Arc<str>>,
 }
 
 struct Inner {
@@ -175,7 +178,7 @@ impl Ringer {
                 &s.caller,
                 &s.conversation,
                 &s.ring.live_call,
-                missed_sound(&self.settings(cx).notifications),
+                s.missed_sound.clone(),
                 cx,
             );
             let ws = s.workspace.clone();
@@ -205,6 +208,7 @@ impl Ringer {
             name: s.conversation,
             chime,
             timer: Some(timer),
+            missed_sound: s.missed_sound,
         });
     }
 
@@ -246,7 +250,16 @@ impl Ringer {
         if let Some(hub) = cx.try_global::<Notifications>().cloned() {
             hub.stop_ring(ws, c, cx);
             if reason == RingEnd::TimedOut {
-                missed(&hub, ws, c, &a.caller, &a.name, &a.live_call, cx);
+                missed(
+                    &hub,
+                    ws,
+                    c,
+                    &a.caller,
+                    &a.name,
+                    &a.live_call,
+                    a.missed_sound.clone(),
+                    cx,
+                );
             }
         }
     }
@@ -432,6 +445,7 @@ impl WorkspaceSession {
                 conversation,
                 play,
                 ringtone: settings.calls.ringtone.clone(),
+                missed_sound: missed_sound(&settings.notifications),
             },
             cx,
         );
