@@ -89,9 +89,10 @@ the system default. If the microphone is unavailable you can still listen. If
 Parla audio cannot connect, Parla tries the call window on macOS, then the
 browser, then the service's own app.
 
-If a camera or a shared screen does not work, use **Open in browser**. Video
-and screen sharing need macOS, and sending your camera has not been checked on
-a live call yet; on other platforms Parla joins with audio only. See
+If a camera or a shared screen does not work, use **Open in browser**. Parla
+sends your camera from macOS and Linux and shares your screen from macOS,
+Windows and Linux; on Linux both need Cisco's OpenH264, and a platform that
+cannot send something still joins the call. See
 [Calls](/parla/docs/calls/) for the controls and permissions.
 
 ## An update fails
@@ -158,9 +159,10 @@ supported platform for now, and some features depend on macOS.
 
 ### Does Parla support video calls?
 
-Parla carries call audio on every platform. On macOS it also carries video
-and screen sharing; sending your camera has not been checked on a live call
-yet. Other platforms join with audio only. See [Calls](/parla/docs/calls/).
+Parla carries call audio on every platform. It sends your camera from macOS
+and Linux and shares your screen from macOS, Windows and Linux; every platform
+receives video, and Linux needs Cisco's OpenH264. Sending your camera has not
+been checked on a live call yet. See [Calls](/parla/docs/calls/).
 
 ### Is my local data encrypted?
 

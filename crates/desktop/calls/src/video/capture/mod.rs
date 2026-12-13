@@ -3,10 +3,11 @@
 //! macOS: the camera is AVFoundation (`AVCaptureSession` with an
 //! `AVCaptureVideoDataOutput`), the screen is ScreenCaptureKit (`SCStream`).
 //! Windows: the screen is Windows.Graphics.Capture (displays, windows and
-//! regions); the camera is not captured there. Linux: the screen is the
+//! regions); the camera is not captured there. Linux: the camera is a PipeWire
+//! stream of the node the xdg-desktop-portal Camera portal grants; the screen is the
 //! xdg-desktop-portal ScreenCast dialog and the PipeWire stream it grants (the
 //! system picks the display or window; a region is cut from a display
-//! stream); the camera is not captured there either (it is macOS only). Elsewhere every entry point returns
+//! stream). Elsewhere every entry point returns
 //! [`VideoError::Unsupported`].
 //!
 //! Shape, shared by both sources:
@@ -37,6 +38,7 @@ mod region;
 mod slot;
 pub use region::{MIN_REGION_POINTS, RegionCrop, RegionRect, region_crop};
 pub use slot::FramePacer;
+mod camera_format;
 mod portal;
 
 #[cfg(target_os = "macos")]
@@ -110,7 +112,8 @@ pub struct CameraDevice {
 /// clamped into what that format supports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CameraRequest {
-    /// `None` opens the system default camera.
+    /// `None` opens the system default camera (on Linux, the camera with the
+    /// lowest PipeWire node id).
     pub device_id: Option<String>,
     pub width: u32,
     pub height: u32,

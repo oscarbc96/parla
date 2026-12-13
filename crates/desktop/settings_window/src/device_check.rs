@@ -33,10 +33,11 @@ pub type OnLevel = Box<dyn FnMut(f32) + Send>;
 
 /// The device checks the Calls page runs.
 pub trait DeviceCheck: Send + Sync {
-    /// This system can capture a camera (macOS): the page shows the camera
+    /// This system can capture a camera (macOS, Linux): the page shows the camera
     /// select and the preview.
     fn has_camera(&self) -> bool;
-    /// The connected cameras' names, the default first. May block: the page
+    /// The connected cameras' names, the default first (on Linux, the lowest
+    /// PipeWire node id first). May block: the page
     /// calls it off the main thread when the select opens.
     fn cameras(&self) -> Vec<String>;
     /// Starts previewing `camera` (the system default for `None`) into
@@ -87,7 +88,7 @@ fn once(on_end: OnEnd) -> impl Fn(CheckEnd) + Send + Sync + Clone {
 
 impl DeviceCheck for SystemChecks {
     fn has_camera(&self) -> bool {
-        cfg!(target_os = "macos")
+        cfg!(any(target_os = "macos", target_os = "linux"))
     }
 
     fn cameras(&self) -> Vec<String> {

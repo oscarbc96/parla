@@ -9,7 +9,6 @@
 //! the control channel.
 
 use std::cell::RefCell;
-use std::io::Cursor;
 use std::rc::Rc;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -22,9 +21,8 @@ use pw::spa;
 use pw::spa::param::ParamType;
 use pw::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use pw::spa::param::video::{VideoFormat, VideoInfoRaw};
-use pw::spa::pod::serialize::PodSerializer;
-use pw::spa::pod::{Pod, Property, Value};
-use pw::spa::sys::{SPA_META_Header, SPA_META_VideoCrop, SPA_PARAM_META_size, SPA_PARAM_META_type};
+use pw::spa::pod::Pod;
+use pw::spa::sys::{SPA_META_Header, SPA_META_VideoCrop};
 use pw::spa::utils::{Direction, SpaTypes};
 use pw::stream::{Stream, StreamFlags, StreamRc, StreamState};
 
@@ -38,6 +36,9 @@ use super::super::{
     CaptureEvent, CaptureEvents, OpenCancel, RegionRect, ScreenRequest, ScreenTarget,
 };
 use super::portal::{self, Granted};
+use super::pwutil::{
+    CHUNK_CORRUPTED, CORE_ID, EPIPE, header_pts_us, meta_param, serialize, with_newest_buffer,
+};
 use crate::video::{I420Frame, VideoError};
 
 /// What the owner of the share can ask of its thread.
@@ -60,12 +61,6 @@ struct Ready {
     slot: Arc<FrameSlot>,
     output: (u32, u32),
 }
-
-/// `spa_chunk.flags` bit: the producer marked the buffer unusable.
-const CHUNK_CORRUPTED: i32 = 1;
-/// The id of the core proxy, and the error a vanished remote reports.
-const CORE_ID: u32 = 0;
-const EPIPE: i32 = 32;
 
 /// Starts the stream thread and waits until the first format has arrived (or
 /// the stream failed). No timer. A stream that never negotiates keeps the
@@ -520,30 +515,6 @@ impl State {
     }
 }
 
-/// The producer's capture time in microseconds, from the header meta.
-///
-/// # Safety
-/// `buffer` points to a live `spa_buffer`.
-unsafe fn header_pts_us(buffer: *mut spa::sys::spa_buffer) -> Option<u64> {
-    // SAFETY: the metas array has `n_metas` entries while the buffer lives.
-    unsafe {
-        for i in 0..(*buffer).n_metas as usize {
-            let meta = &*(*buffer).metas.add(i);
-            if meta.type_ == SPA_META_Header
-                && !meta.data.is_null()
-                && meta.size as usize >= std::mem::size_of::<spa::sys::spa_meta_header>()
-            {
-                let header = &*(meta.data as *const spa::sys::spa_meta_header);
-                return u64::try_from(header.pts)
-                    .ok()
-                    .filter(|&p| p > 0)
-                    .map(|p| p / 1000);
-            }
-        }
-    }
-    None
-}
-
 /// The valid picture of the buffer as `(x, y, width, height)`, from the
 /// video crop meta, when the producer attached one.
 ///
@@ -613,35 +584,12 @@ fn on_param_changed(
 }
 
 fn on_process(stream: &Stream, state: &mut Rc<RefCell<State>>) {
-    // SAFETY: buffers come from this stream and each one dequeued is queued
-    // back exactly once.
-    unsafe {
-        // Keep only the newest buffer: older ones are stale for live video.
-        let mut newest: *mut pw::sys::pw_buffer = std::ptr::null_mut();
-        loop {
-            let next = stream.dequeue_raw_buffer();
-            if next.is_null() {
-                break;
-            }
-            if !newest.is_null() {
-                stream.queue_raw_buffer(newest);
-            }
-            newest = next;
-        }
-        if newest.is_null() {
-            return;
-        }
+    with_newest_buffer(stream, |newest| {
         if let Ok(mut state) = state.try_borrow_mut() {
-            state.on_buffer(newest);
+            // SAFETY: `newest` was just dequeued and is queued back after.
+            unsafe { state.on_buffer(newest) };
         }
-        stream.queue_raw_buffer(newest);
-    }
-}
-
-fn serialize(object: spa::pod::Object) -> Result<Vec<u8>, VideoError> {
-    PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(object))
-        .map(|(cursor, _)| cursor.into_inner())
-        .map_err(|e| VideoError::Source(format!("PipeWire stream parameters: {e:?}")))
+    });
 }
 
 /// The formats and sizes the stream accepts.
@@ -694,17 +642,6 @@ fn enum_formats(fps: u32) -> Result<Vec<u8>, VideoError> {
                 denom: 1
             }
         ),
-    ))
-}
-
-/// Asks the producer for a buffer meta of `type_` of `size` bytes: the
-/// header (the capture time) or the video crop.
-fn meta_param(type_: u32, size: usize) -> Result<Vec<u8>, VideoError> {
-    serialize(spa::pod::object!(
-        SpaTypes::ObjectParamMeta,
-        ParamType::Meta,
-        Property::new(SPA_PARAM_META_type, Value::Id(spa::utils::Id(type_))),
-        Property::new(SPA_PARAM_META_size, Value::Int(size as i32)),
     ))
 }
 

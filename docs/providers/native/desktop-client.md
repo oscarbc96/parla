@@ -330,7 +330,8 @@ does), so the desktop client, the relay and the guest page agree on
   `protobuf` stay unconditional because the audio coder shares them.
 
 Camera and screen capture live in `crates/desktop/calls/src/video/capture` (same
-`video` feature; macOS only, other systems get `VideoError::Unsupported`):
+`video` feature; the camera is macOS and Linux, other systems get
+`VideoError::Unsupported` for it):
 
 - Camera: AVFoundation (`AVCaptureSession`, `AVCaptureDeviceInput`,
   `AVCaptureVideoDataOutput`) through `objc2-av-foundation`. Devices are
@@ -340,6 +341,14 @@ Camera and screen capture live in `crates/desktop/calls/src/video/capture` (same
   format's own range, and asks the output for NV12 (video range) at the
   format's even size; frames are converted to I420 and stamped with the
   sample's presentation time (the capture clock) in microseconds.
+- Camera on Linux: the xdg-desktop-portal Camera portal (ashpd) grants a
+  PipeWire remote; Parla walks the registry for `media.role == "Camera"`
+  nodes, reads YUY2, NV12 and I420 formats, opens an Input stream with a fixed
+  format and converts to I420. Without a portal (no service on the bus, or
+  `IsCameraPresent` fails) it connects to the default PipeWire socket. The
+  frame rate sent is the requested one (lowered to what the format reaches),
+  not the camera's own. A camera exposed twice (v4l2 and libcamera) is listed
+  once, and a node without formats falls back to its output ports.
 - Screen: ScreenCaptureKit (`SCShareableContent`, `SCContentFilter`,
   `SCStream`) through `objc2-screen-capture-kit`, macOS 12.3 or later. A
   whole display (Parla's own windows excluded unless asked) or one window,
