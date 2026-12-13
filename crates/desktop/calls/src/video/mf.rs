@@ -861,7 +861,9 @@ impl VideoDecoder for MfDecoder {
         let frame = if h264::is_keyframe(annexb) {
             let (Some(sps), Some(pps)) = (&self.sps, &self.pps) else {
                 if cfg!(test) {
-                    self.out.trace.push("return None: keyframe without sps/pps".into());
+                    self.out
+                        .trace
+                        .push("return None: keyframe without sps/pps".into());
                 }
                 return Ok(None);
             };
@@ -869,7 +871,9 @@ impl VideoDecoder for MfDecoder {
             h264::ensure_parameter_sets(annexb, sps, pps)
         } else if self.need_keyframe {
             if cfg!(test) {
-                self.out.trace.push("return None: delta before keyframe".into());
+                self.out
+                    .trace
+                    .push("return None: delta before keyframe".into());
             }
             return Ok(None);
         } else {
