@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.12](https://github.com/oscarbc96/parla/compare/ios-v0.0.11...ios-v0.0.12) (2026-12-13)
+
+
+### Features
+
+* **ios:** update official plugins by themselves when they ask for no new permissions ([#591](https://github.com/oscarbc96/parla/issues/591)) ([dc52fa1](https://github.com/oscarbc96/parla/commit/dc52fa156f6eb48c8179173e47f7e714371b960b))
+
 ## [0.0.11](https://github.com/oscarbc96/parla/compare/ios-v0.0.10...ios-v0.0.11) (2026-12-13)
 
 
