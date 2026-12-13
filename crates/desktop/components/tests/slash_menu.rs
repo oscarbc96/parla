@@ -13,6 +13,8 @@ use i18n::Translate as _;
 #[derive(Default)]
 struct Log {
     commands: Vec<SlashCommand>,
+    /// The conversation and the encoded `/msg` text each command came with.
+    ran: Vec<(ConversationId, Option<String>)>,
     opened: Vec<ConversationId>,
 }
 
@@ -35,8 +37,20 @@ impl ComposerSource for Src {
     fn provider_name(&self) -> &str {
         "Fake"
     }
-    fn run_slash(&mut self, cmd: SlashCommand, _: &mut gpui::App) -> Result<(), SlashError> {
-        self.log.borrow_mut().commands.push(cmd);
+    fn run_slash(
+        &mut self,
+        cmd: SlashCommand,
+        here: &ConversationId,
+        text: Option<String>,
+        _: &mut gpui::App,
+    ) -> Result<(), SlashError> {
+        // The stand-in conversation is a direct message: channel commands refuse.
+        if let SlashCommand::Topic(_) = cmd {
+            return Err(SlashError::NotHere("topic".into()));
+        }
+        let mut log = self.log.borrow_mut();
+        log.commands.push(cmd);
+        log.ran.push((here.clone(), text));
         Ok(())
     }
     fn open_in_provider(&mut self, c: &ConversationId, _: &mut gpui::App) {
@@ -52,6 +66,7 @@ fn all_caps() -> Capabilities {
         dnd: true,
         status: true,
         presence: true,
+        channel_admin: true,
         ..Default::default()
     }
 }
@@ -97,7 +112,10 @@ fn text(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
 fn names(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<Vec<&'static str>> {
     v.read_with(vcx, |c, _| {
         // Every row here is a built-in, so its name is one of these.
-        const BUILTIN: [&str; 7] = ["remind", "dnd", "status", "away", "active", "shrug", "gif"];
+        const BUILTIN: [&str; 12] = [
+            "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
+            "shrug", "gif",
+        ];
         c.slash_items().map(|i| {
             i.iter()
                 .map(|e| {
@@ -118,7 +136,10 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
     vcx.simulate_input("/");
     assert_eq!(
         names(&v, vcx),
-        Some(vec!["remind", "dnd", "status", "away", "active", "shrug"])
+        Some(vec![
+            "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
+            "shrug"
+        ])
     );
     vcx.simulate_input("a");
     assert_eq!(names(&v, vcx), Some(vec!["away", "active"]));
@@ -136,12 +157,26 @@ fn slash_menu_lists_capable_commands(cx: &mut TestAppContext) {
         },
     );
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["remind", "shrug"]));
+    assert_eq!(names(&v, vcx), Some(vec!["remind", "mute", "msg", "shrug"]));
 
-    // /shrug needs no capability.
+    // /mute, /msg and /shrug need no capability.
     let (v, _e, _l, vcx) = setup(cx, Capabilities::default());
     vcx.simulate_input("/");
-    assert_eq!(names(&v, vcx), Some(vec!["shrug"]));
+    assert_eq!(names(&v, vcx), Some(vec!["mute", "msg", "shrug"]));
+
+    // The channel commands follow channel admin.
+    let (v, _e, _l, vcx) = setup(
+        cx,
+        Capabilities {
+            channel_admin: true,
+            ..Default::default()
+        },
+    );
+    vcx.simulate_input("/");
+    assert_eq!(
+        names(&v, vcx),
+        Some(vec!["invite", "topic", "leave", "mute", "msg", "shrug"])
+    );
 }
 
 #[gpui::test]
@@ -303,7 +338,10 @@ fn bare_shrug_sends_just_the_shrug(cx: &mut TestAppContext) {
 fn every_row_has_a_one_line_description(cx: &mut TestAppContext) {
     let (_v, _e, _l, vcx) = setup(cx, all_caps());
     vcx.update(|_, cx| {
-        for n in ["remind", "dnd", "status", "away", "active", "shrug"] {
+        for n in [
+            "remind", "dnd", "status", "away", "active", "invite", "topic", "leave", "mute", "msg",
+            "shrug",
+        ] {
             let d = components::slash_menu::description(cx.localizer(), n);
             assert!(!d.is_empty() && !d.contains('\n'), "{n}: {d}");
         }
@@ -530,4 +568,71 @@ fn a_typed_command_is_marked_as_a_token(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("cmd-a backspace");
     vcx.simulate_input("hello /away");
     assert_eq!(token(&v, vcx), None);
+}
+
+#[gpui::test]
+fn the_composer_hands_the_command_its_conversation_and_msg_text(cx: &mut TestAppContext) {
+    let (v, e, l, vcx) = setup(cx, all_caps());
+    vcx.simulate_input("/leave");
+    vcx.dispatch_action(Send);
+    assert_eq!(l.borrow().commands, [SlashCommand::Leave]);
+    assert_eq!(l.borrow().ran, [(cid("C1"), None)]);
+    assert!(e.borrow().is_empty(), "a command is not a message");
+    assert_eq!(text(&v, vcx), "");
+
+    vcx.simulate_input("/msg @ana hello there");
+    vcx.dispatch_action(Send);
+    let log = l.borrow();
+    assert!(matches!(
+        log.commands.last(),
+        Some(SlashCommand::Msg { .. })
+    ));
+    // The plain composer encodes as plain text.
+    assert_eq!(log.ran[1], (cid("C1"), Some("hello there".into())));
+}
+
+#[gpui::test]
+fn a_channel_command_in_a_direct_message_says_where_it_works(cx: &mut TestAppContext) {
+    let (v, _e, l, vcx) = setup(cx, all_caps());
+    vcx.simulate_input("/topic hi");
+    vcx.dispatch_action(Send);
+    assert!(l.borrow().commands.is_empty());
+    assert_eq!(text(&v, vcx), "/topic hi", "the line stays");
+    let notice = vcx.update(|_, cx| v.read(cx).slash_notice(cx.localizer()));
+    assert_eq!(notice.as_deref(), Some("/topic works only in a channel"));
+}
+
+#[test]
+fn words_after_keeps_the_spans_of_the_rest() {
+    use domain::{ComposedSpan, ComposedText};
+    let body = ComposedText::plain("/msg @ana  hello you ");
+    let rest = components::slash_menu::words_after(&body, 2).unwrap();
+    assert_eq!(rest.text.as_ref(), "hello you");
+    assert!(components::slash_menu::words_after(&body, 4).is_some_and(|t| t.text.is_empty()));
+    assert!(components::slash_menu::words_after(&body, 5).is_none());
+    // A span inside the rest moves back by the removed prefix; one in the prefix goes.
+    let text = "/msg @ana see #dev";
+    let body = ComposedText::new(
+        text,
+        vec![
+            ComposedSpan {
+                range: 5..9,
+                inline: domain::Inline::User {
+                    id: uid("U1"),
+                    label: None,
+                },
+            },
+            ComposedSpan {
+                range: 14..18,
+                inline: domain::Inline::Conversation {
+                    id: cid("C2"),
+                    label: None,
+                },
+            },
+        ],
+    );
+    let rest = components::slash_menu::words_after(&body, 2).unwrap();
+    assert_eq!(rest.text.as_ref(), "see #dev");
+    assert_eq!(rest.spans.len(), 1);
+    assert_eq!(rest.spans[0].range, 4..8);
 }

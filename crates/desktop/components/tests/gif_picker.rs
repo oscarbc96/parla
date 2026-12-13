@@ -45,6 +45,8 @@ impl ComposerSource for Src {
     fn run_slash(
         &mut self,
         _cmd: domain::SlashCommand,
+        _here: &ConversationId,
+        _text: Option<String>,
         _cx: &mut gpui::App,
     ) -> Result<(), domain::SlashError> {
         self.slashes.borrow_mut().push("slash".into());
