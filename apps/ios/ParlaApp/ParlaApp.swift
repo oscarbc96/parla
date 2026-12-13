@@ -23,7 +23,7 @@ private enum Route: Hashable {
 struct RootView: View {
     @State private var showingSplash = true
     @State private var core: ParlaCore?
-    @State private var signInOptions: [SignInOption] = []
+    @State private var sections: SignInSections?
     @State private var failure: String?
     @State private var path: [Route] = []
 
@@ -46,22 +46,22 @@ struct RootView: View {
 
     private func flow(_ core: ParlaCore) -> some View {
         let strings = Strings(core: core)
-        let options = signInOptions
+        let sections = sections ?? SignInSections(available: [], planned: [], defaultId: nil)
         return NavigationStack(path: $path) {
-            WelcomeView(strings: strings) { path.append(.service) }
+            WelcomeView(strings: strings, features: core.welcomeFeatures(platform: .ios)) { path.append(.service) }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .service:
                         ServiceView(
                             strings: strings,
-                            selection: ServiceSelection(options: options),
+                            selection: ServiceSelection(sections: sections),
                             onBack: { path.removeLast() },
                             onContinue: { path.append(.signIn($0.id)) }
                         )
                         .toolbar(.hidden, for: .navigationBar)
                     case .signIn(let id):
-                        if let card = options.map(ServiceCard.init).first(where: { $0.id == id }) {
+                        if let card = (sections.available + sections.planned).first(where: { $0.id == id }).map(ServiceCard.init) {
                             SignInPlaceholderView(
                                 strings: strings, card: card,
                                 onBack: { path.removeLast() }
@@ -75,7 +75,7 @@ struct RootView: View {
 
     private func start() async {
         let launched = ContinuousClock.now
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, [SignInOption]), Error> in
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<(ParlaCore, SignInSections), Error> in
             Result {
                 let support = FileManager.default.urls(
                     for: .applicationSupportDirectory,
@@ -85,12 +85,12 @@ struct RootView: View {
                     dataDir: support.appendingPathComponent("Parla", isDirectory: true).path
                 )
                 core.followSystemLanguage()
-                return (core, core.signInOptions())
+                return (core, core.signInSections())
             }
         }.value
         switch result {
-        case .success(let (opened, options)):
-            signInOptions = options
+        case .success(let (opened, loaded)):
+            sections = loaded
             core = opened
         case .failure(let error): failure = "\(error)"
         }

@@ -3,6 +3,9 @@
 import CoreGraphics
 
 extension ParlaTokens {
+    // `opacity.dimmed` (unitless, group `opacity`): pending generator support in mobile:tokens.
+    static let opacityDimmed: Double = 0.5
+
     static let mobileWelcomeTopPadding: CGFloat = 96
     static let mobileWelcomeSidePadding: CGFloat = 24
     static let mobileWelcomeBottomPadding: CGFloat = 40

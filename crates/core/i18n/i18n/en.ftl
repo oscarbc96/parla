@@ -24,6 +24,7 @@ signin-capability-calls = Calls
 signin-capability-files = Files
 
 onboarding-get-started = Get started
+onboarding-value-encrypted-title = Encrypted, on your device
 onboarding-value-workspaces-title = All your workspaces
 onboarding-footer = Parla is independent and not affiliated with any chat service. Your password never reaches Parla.
 onboarding-provider-title = Choose where you chat

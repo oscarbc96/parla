@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Opacity of a planned (not yet available) service; not a dimension, so it is not a design token.
-private let plannedOpacity = 0.72
-
 /// Second screen (board IosService): pick the service to sign in to first.
 struct ServiceView: View {
     let strings: Strings
@@ -49,7 +46,7 @@ struct ServiceView: View {
                     VStack(spacing: ParlaTokens.space5) {
                         ForEach(selection.planned) { card in
                             ServiceCardView(strings: strings, card: card, selected: false)
-                                .opacity(plannedOpacity)
+                                .opacity(ParlaTokens.opacityDimmed)
                                 .accessibilityHint(strings("mobile-service-planned-hint"))
                         }
                     }
@@ -197,6 +194,6 @@ private struct ContinueButton: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : plannedOpacity)
+        .opacity(enabled ? 1 : ParlaTokens.opacityDimmed)
     }
 }

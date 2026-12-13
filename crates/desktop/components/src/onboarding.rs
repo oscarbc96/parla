@@ -680,7 +680,9 @@ impl Render for WelcomePage {
             ))
             .child(prop(
                 IconName::Shield,
-                t!(cx, "onboarding-value-encrypted-title").into_owned(),
+                cx.localizer()
+                    .format("i18n", "onboarding-value-encrypted-title", None)
+                    .into_owned(),
                 t!(cx, "onboarding-value-encrypted-body").into_owned(),
             ))
             .child(prop(

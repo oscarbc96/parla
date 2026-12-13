@@ -18,7 +18,9 @@ use std::sync::{Arc, Mutex};
 use settings::{ConfigPaths, Settings, SettingsStore, WorkspaceKey};
 
 mod providers;
-pub use providers::SignInOption;
+mod welcome;
+pub use providers::{SignInOption, SignInSections};
+pub use welcome::{MobilePlatform, WelcomeFeature};
 
 uniffi::setup_scaffolding!("parla");
 
@@ -63,7 +65,7 @@ pub struct ParlaCore {
     settings: Mutex<SettingsStore>,
     localizer: Mutex<i18n::Localizer>,
     /// The wired providers' name, description and capabilities, read on the
-    /// first `sign_in_options` and kept (they never change in a run).
+    /// first `sign_in_sections` and kept (they never change in a run).
     providers: std::sync::OnceLock<Vec<providers::ProviderMeta>>,
 }
 
@@ -139,11 +141,19 @@ impl ParlaCore {
     }
 
     /// The services the sign-in flow offers, view-ready in the current
-    /// language: wired ones first (built from the registered sign-ins), then
-    /// the planned ones (not available yet). Names are brand names.
-    pub fn sign_in_options(&self) -> Vec<SignInOption> {
+    /// language: the wired ones (built from the registered sign-ins), the
+    /// planned ones (not available yet) and the id selected by default. Names
+    /// are brand names.
+    pub fn sign_in_sections(&self) -> SignInSections {
         let l = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
-        providers::sign_in_options(self.providers.get_or_init(providers::provider_meta), &l)
+        providers::sign_in_sections(self.providers.get_or_init(providers::provider_meta), &l)
+    }
+
+    /// The Welcome screen's reasons, in the current language, with the wording
+    /// of `platform` (where the keys live).
+    pub fn welcome_features(&self, platform: MobilePlatform) -> Vec<WelcomeFeature> {
+        let l = self.localizer.lock().unwrap_or_else(|p| p.into_inner());
+        welcome::features(&l, platform)
     }
 
     /// Switches the language of `localize` to `code` (`en`, `es-ES`, `ca`...).

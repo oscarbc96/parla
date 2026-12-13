@@ -42,7 +42,6 @@ onboarding-welcome-body = Un cliente de escritorio independiente y de código ab
 onboarding-welcome-next = Siguiente: elige tu servicio de chat. Puedes añadir más después.
 onboarding-value-light-title = Poca memoria y batería
 onboarding-value-light-body = Renderizado nativo por GPU, sin motor de navegador en la ventana principal y sin temporizadores mientras estás inactivo.
-onboarding-value-encrypted-title = Cifrado, en tu dispositivo
 onboarding-value-encrypted-body = Los mensajes se guardan en un almacén local cifrado. Las claves están en el llavero del sistema.
 onboarding-value-workspaces-body = Cambia con un clic, con insignias de no leídos para cada uno y una bandeja combinada.
 onboarding-value-yours-title = Hazlo tuyo

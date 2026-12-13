@@ -4,19 +4,18 @@ import SwiftUI
 /// the way in. It scrolls when text is longer than the screen is tall.
 struct WelcomeView: View {
     let strings: Strings
+    /// The reasons, worded by the core for this platform.
+    let features: [WelcomeFeature]
     let onStart: () -> Void
 
-    private struct Feature: Identifiable {
-        let id: String
-        let symbol: String
-        let titleId: String
+    /// Maps the core's neutral icon ids to SF Symbols.
+    private func symbol(for icon: String) -> String {
+        switch icon {
+        case "battery": "bolt"
+        case "encrypted": "lock.shield"
+        default: "square.grid.2x2"
+        }
     }
-
-    private let features = [
-        Feature(id: "battery", symbol: "bolt", titleId: "mobile-welcome-battery-title"),
-        Feature(id: "encrypted", symbol: "lock.shield", titleId: "mobile-welcome-encrypted-title"),
-        Feature(id: "workspaces", symbol: "square.grid.2x2", titleId: "onboarding-value-workspaces-title"),
-    ]
 
     var body: some View {
         GeometryReader { proxy in
@@ -39,14 +38,11 @@ struct WelcomeView: View {
                     }
 
                     VStack(alignment: .leading, spacing: ParlaTokens.space6) {
-                        ForEach(features) { feature in
+                        ForEach(features, id: \.id) { feature in
                             FeatureRow(
-                                symbol: feature.symbol,
-                                title: strings(feature.titleId),
-                                text: strings(
-                                    "mobile-welcome-\(feature.id)-text",
-                                    ["keystore": strings(Strings.keystoreId)])
-                            )
+                                symbol: symbol(for: feature.icon),
+                                title: feature.title,
+                                text: feature.body)
                         }
                     }
 

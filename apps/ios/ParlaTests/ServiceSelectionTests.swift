@@ -19,19 +19,27 @@ final class ServiceSelectionTests: XCTestCase {
         ]
     }
 
-    func testSplitsAvailableFromPlannedKeepingOrder() {
-        let selection = ServiceSelection(options: options)
+    /// What the core hands over: already split, with the default named.
+    private func sections(_ options: [SignInOption]) -> SignInSections {
+        let available = options.filter(\.available)
+        return SignInSections(
+            available: available, planned: options.filter { !$0.available },
+            defaultId: available.first?.id)
+    }
+
+    func testKeepsTheCoreSectionsInOrder() {
+        let selection = ServiceSelection(sections: sections(options))
         XCTAssertEqual(selection.available.map(\.id), ["one", "two"])
         XCTAssertEqual(selection.planned.map(\.id), ["later"])
     }
 
-    func testTheFirstAvailableServiceStartsSelected() {
-        let selection = ServiceSelection(options: options)
+    func testTheCoreDefaultStartsSelected() {
+        let selection = ServiceSelection(sections: sections(options))
         XCTAssertEqual(selection.selected?.id, "one")
     }
 
     func testSelectingAnAvailableServiceMovesTheSelection() {
-        var selection = ServiceSelection(options: options)
+        var selection = ServiceSelection(sections: sections(options))
         selection.select("two")
         XCTAssertEqual(selection.selected?.name, "Beta Server")
         XCTAssertTrue(selection.isSelected(selection.available[1]))
@@ -39,7 +47,7 @@ final class ServiceSelectionTests: XCTestCase {
     }
 
     func testAPlannedOrUnknownServiceCannotBeSelected() {
-        var selection = ServiceSelection(options: options)
+        var selection = ServiceSelection(sections: sections(options))
         selection.select("later")
         XCTAssertEqual(selection.selected?.id, "one")
         selection.select("nope")
@@ -47,7 +55,7 @@ final class ServiceSelectionTests: XCTestCase {
     }
 
     func testNothingIsSelectedWhenNothingIsAvailable() {
-        let selection = ServiceSelection(options: [option("later", "Gamma", available: false)])
+        let selection = ServiceSelection(sections: sections([option("later", "Gamma", available: false)]))
         XCTAssertNil(selection.selected)
     }
 

@@ -57,8 +57,13 @@ Generated files are gitignored and recreated by the tasks below:
 
 The Welcome and Choose service screens are thin SwiftUI views over the bridge:
 
-- `ParlaCore::sign_in_options()` returns view-ready records (id, name,
-  initials, description, available, capability labels) in the current language.
+- `ParlaCore::sign_in_sections()` returns `available` and `planned` lists of
+  view-ready records (id, name, initials, description, available, capability
+  labels) in the current language, plus `default_id` (the first available
+  service); the app only keeps the selected id.
+- `ParlaCore::welcome_features(platform)` returns the Welcome rows (id, neutral
+  icon id, title, body) worded for `MobilePlatform::Ios` or `Android`; the app
+  maps the icon id to its own symbols.
   Wired providers are built from their registered `sign_in::SignIn` impls
   (`provider_name`, `provider_description`, `provider_capabilities`), the same
   source as the desktop picker; planned ones are neutral data. Only
@@ -69,8 +74,8 @@ The Welcome and Choose service screens are thin SwiftUI views over the bridge:
   strings). Capability labels and `initials` come from the `sign_in` crate and
   the core `i18n` catalog (`signin-capability-*`), shared with the desktop.
 - Sizes of these screens are the `mobile` group of `docs/design/parla.tokens.json`
-  (`apps/ios/ParlaApp/Theme/MobileMetrics.swift` mirrors it until the tokens
-  generator emits it). The rest comes from `ParlaTokens.swift`.
+  (`apps/ios/ParlaApp/Theme/MobileMetrics.swift` mirrors it, and the `opacity`
+  group, until the tokens generator emits them). The rest comes from `ParlaTokens.swift`.
 - `ParlaTests` holds the Swift unit tests (selection state).
 
 ## Tasks

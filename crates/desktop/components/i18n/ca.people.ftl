@@ -42,7 +42,6 @@ onboarding-welcome-body = Un client d'escriptori independent i de codi obert per
 onboarding-welcome-next = Següent: tria el teu servei de xat. En pots afegir més després.
 onboarding-value-light-title = Poca memòria i bateria
 onboarding-value-light-body = Renderització nativa per GPU, sense motor de navegador a la finestra principal i sense temporitzadors mentre estàs inactiu.
-onboarding-value-encrypted-title = Xifrat, al teu dispositiu
 onboarding-value-encrypted-body = Els missatges es guarden en un magatzem local xifrat. Les claus són al clauer del sistema.
 onboarding-value-workspaces-body = Canvia amb un clic, amb insígnies de no llegits per a cadascun i una safata combinada.
 onboarding-value-yours-title = Fes-lo teu

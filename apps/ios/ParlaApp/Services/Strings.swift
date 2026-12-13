@@ -18,9 +18,6 @@ struct Strings {
     func callAsFunction(_ id: String, _ args: [String: String] = [:]) -> String {
         lookup(id, args)
     }
-
-    /// Where the keys live, named for the platform (a catalog id).
-    static let keystoreId = "mobile-keystore-ios"
 }
 
 extension ParlaCore {

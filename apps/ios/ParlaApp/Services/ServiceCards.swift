@@ -26,11 +26,11 @@ struct ServiceSelection: Equatable {
     let planned: [ServiceCard]
     private(set) var selectedID: String?
 
-    init(options: [SignInOption]) {
-        let cards = options.map(ServiceCard.init)
-        available = cards.filter(\.available)
-        planned = cards.filter { !$0.available }
-        selectedID = available.first?.id
+    /// The core splits the services and names the default; this only maps them.
+    init(sections: SignInSections) {
+        available = sections.available.map(ServiceCard.init)
+        planned = sections.planned.map(ServiceCard.init)
+        selectedID = sections.defaultId
     }
 
     var selected: ServiceCard? { available.first { $0.id == selectedID } }

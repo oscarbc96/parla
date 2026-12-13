@@ -42,7 +42,6 @@ onboarding-welcome-body = An independent, open-source desktop client for the cha
 onboarding-welcome-next = Next: choose your chat service. You can add more later.
 onboarding-value-light-title = Low on memory and battery
 onboarding-value-light-body = Native GPU rendering, no browser engine in the main window, and no timers while you are idle.
-onboarding-value-encrypted-title = Encrypted, on your device
 onboarding-value-encrypted-body = Messages are cached in an encrypted local store. Keys live in your system keychain.
 onboarding-value-workspaces-body = Switch with one click, with unread badges for each and one combined inbox.
 onboarding-value-yours-title = Make it yours

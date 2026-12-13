@@ -22,6 +22,7 @@ signin-capability-calls = Trucades
 signin-capability-files = Fitxers
 
 onboarding-get-started = Comença
+onboarding-value-encrypted-title = Xifrat, al teu dispositiu
 onboarding-value-workspaces-title = Tots els teus espais de treball
 onboarding-footer = Parla és independent i no està afiliat a cap servei de xat. La teva contrasenya mai arriba a Parla.
 onboarding-provider-title = Tria on xateges

@@ -92,8 +92,32 @@ pub(crate) fn provider_meta() -> Vec<ProviderMeta> {
     })
 }
 
+/// The sign-in screen's content: what can be picked, what is only planned, and
+/// the service selected when the screen opens.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SignInSections {
+    /// Wired providers, in order.
+    pub available: Vec<SignInOption>,
+    /// Roadmap services, shown dimmed and never selectable.
+    pub planned: Vec<SignInOption>,
+    /// The first available provider; `None` when nothing is wired.
+    pub default_id: Option<String>,
+}
+
+/// The sections in the language of `l`.
+pub(crate) fn sign_in_sections(meta: &[ProviderMeta], l: &i18n::Localizer) -> SignInSections {
+    let (available, planned): (Vec<_>, Vec<_>) = sign_in_options(meta, l)
+        .into_iter()
+        .partition(|o| o.available);
+    SignInSections {
+        default_id: available.first().map(|o| o.id.clone()),
+        available,
+        planned,
+    }
+}
+
 /// The options in the language of `l`: wired providers first, then the planned.
-pub(crate) fn sign_in_options(meta: &[ProviderMeta], l: &i18n::Localizer) -> Vec<SignInOption> {
+fn sign_in_options(meta: &[ProviderMeta], l: &i18n::Localizer) -> Vec<SignInOption> {
     let mut out: Vec<SignInOption> = meta
         .iter()
         .map(|m| SignInOption {
