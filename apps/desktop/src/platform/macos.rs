@@ -313,8 +313,8 @@ impl super::playback::Playing for objc2::rc::Retained<objc2_app_kit::NSSound> {
 }
 
 thread_local! {
-    /// The notification sound being played; stopped when the next one starts
-    /// (a second press restarts it).
+    // The notification sound being played; stopped when the next one starts
+    // (a second press restarts it).
     static NOTIFICATION_SOUND: std::cell::RefCell<
         super::playback::Playback<objc2::rc::Retained<objc2_app_kit::NSSound>>,
     > = std::cell::RefCell::default();
