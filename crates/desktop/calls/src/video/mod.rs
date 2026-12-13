@@ -8,8 +8,9 @@
 //! - [`h264`]: Annex B and AVCC helpers.
 //! - [`codec`](self#reexports): the encoder and decoder traits, and a
 //!   deterministic stand-in for tests. The system codecs are VideoToolbox
-//!   (`vt`, macOS) and Media Foundation (`mf`, Windows); elsewhere there are
-//!   none and video is not offered.
+//!   (`vt`, macOS), Media Foundation (`mf`, Windows) and, on Linux, Cisco's
+//!   OpenH264 (`openh264`, downloaded at runtime and opt-out); elsewhere there
+//!   are none and video is not offered.
 //! - [`capture`]: camera (AVFoundation) and screen (ScreenCaptureKit)
 //!   sources on macOS; every entry point is unsupported elsewhere.
 //! - [`VideoSender`] and [`VideoReceiver`]: one thread per sent stream and one
