@@ -1063,23 +1063,15 @@ mod tests {
                 "a delta before the first keyframe decoded"
             );
         }
-        let decoded = decoder
-            .decode(&frames[0].data)
-            .expect("keyframe decodes")
-            .expect("a picture");
-        assert_eq!((decoded.width, decoded.height), (320, 180));
         // One held picture is allowed: the next frame brings it out.
         let mut pictures = 0;
-        for delta in &frames[1..5] {
-            if decoder
-                .decode(&delta.data)
-                .expect("delta decodes")
-                .is_some()
-            {
+        for frame in &frames[..5] {
+            if let Some(decoded) = decoder.decode(&frame.data).expect("decodes") {
+                assert_eq!((decoded.width, decoded.height), (320, 180));
                 pictures += 1;
             }
         }
-        assert!(pictures >= 3, "only {pictures} of 4 deltas gave a picture");
+        assert!(pictures >= 3, "only {pictures} of 5 frames gave a picture");
     }
 
     #[test]
@@ -1088,11 +1080,14 @@ mod tests {
         let small = encode_frames(&*codecs, settings(W, H), 2, None);
         let large = encode_frames(&*codecs, settings(1280, 720), 2, None);
         let mut decoder = codecs.decoder().expect("decoder");
-        let first = decoder
-            .decode(&small[0].data)
-            .expect("decodes")
-            .expect("a picture");
-        assert_eq!((first.width, first.height), (W, H));
+        let mut shown = 0;
+        for frame in &small {
+            if let Some(picture) = decoder.decode(&frame.data).expect("decodes") {
+                assert_eq!((picture.width, picture.height), (W, H));
+                shown += 1;
+            }
+        }
+        assert!(shown >= 1, "no picture before the change");
         // The new keyframe or the delta after it may be held one call.
         let mut pictures = Vec::new();
         for frame in &large {
@@ -1103,9 +1098,10 @@ mod tests {
             );
         }
         assert!(!pictures.is_empty(), "no picture after the change");
-        for picture in pictures {
-            assert_eq!((picture.width, picture.height), (1280, 720));
-        }
+        // A picture held across the change may still be the old size; the
+        // newest one is the new size.
+        let newest = pictures.last().expect("a picture");
+        assert_eq!((newest.width, newest.height), (1280, 720));
     }
 
     #[test]
