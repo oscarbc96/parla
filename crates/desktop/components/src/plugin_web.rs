@@ -163,11 +163,11 @@ impl WebBody {
         }
         let moved = inner.bounds != Some(bounds);
         inner.bounds = Some(bounds);
-        if let Some(surface) = &inner.surface {
-            if moved || make {
-                surface.set_bounds(bounds);
-                surface.set_visible(inner.visible());
-            }
+        if let Some(surface) = &inner.surface
+            && (moved || make)
+        {
+            surface.set_bounds(bounds);
+            surface.set_visible(inner.visible());
         }
     }
 }
