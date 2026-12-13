@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { inRepo } from "./lib";
-import { OUTPUT, SWIFT_OUTPUT, argb, expectedFiles, resolveAlias, type Tokens } from "./mobile-tokens";
+import { OUTPUT, SWIFT_OUTPUT, argb, expectedFiles, resolveAlias, sizes, type Tokens } from "./mobile-tokens";
 
 const tokens = JSON.parse(readFileSync(inRepo("docs/design/parla.tokens.json"), "utf8")) as Tokens;
 
@@ -25,6 +25,22 @@ describe("mobile tokens", () => {
     }
     expect(swift).toContain("static let space6: CGFloat = 16");
     expect(swift).toContain("accessibilityContrast");
+  });
+
+  test("an optional mobile group emits screen metrics, aliases resolved", () => {
+    const withMobile = {
+      ...tokens,
+      mobile: {
+        $type: "dimension",
+        welcome: { "top-padding": { $value: "88px" }, gap: { $value: "{space.6}" } },
+        card: { radius: { $value: "{radius.lg}" } },
+      },
+    } as Tokens;
+    const named = new Map(sizes(withMobile));
+    expect(named.get("mobileWelcomeTopPadding")).toBe(88);
+    expect(named.get("mobileWelcomeGap")).toBe(16);
+    expect(named.get("mobileCardRadius")).toBe(new Map(sizes(tokens)).get("radiusLg")!);
+    expect(new Map(sizes(tokens)).has("mobileWelcomeGap")).toBe(Boolean(tokens.mobile));
   });
 
   test("aliases resolve through the colour primitives", () => {

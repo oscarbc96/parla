@@ -23,6 +23,8 @@ export interface Tokens {
   font: Tree;
   theme: Record<string, Tree>;
   "accent-presets": Tree;
+  /** Optional mobile screen metrics (dimensions or `{space.N}`-style aliases). */
+  mobile?: Tree;
 }
 
 const THEMES: [string, string][] = [
@@ -76,7 +78,7 @@ function colorLeaves(tree: Tree, prefix = ""): [string, string][] {
   return out;
 }
 
-/** Size tokens shared by both platforms: `[name, pixels]`, named by token path. */
+/** Size tokens shared by both platforms: `[name, pixels]`, named by token path. A `mobile` group (screen metrics) is emitted as `mobile*`; Kotlin uses `sp` for names with `fontSize`. */
 export function sizes(tokens: Tokens): [string, number][] {
   const groups: [string, Tree][] = [
     ["space", tokens.space],
@@ -87,9 +89,35 @@ export function sizes(tokens: Tokens): [string, number][] {
   for (const [prefix, tree] of groups) {
     for (const [key, value] of Object.entries(tree)) {
       if (key.startsWith("$")) continue;
-      const m = /^(-?[\d.]+)px$/.exec((value as Leaf).$value as string);
-      if (!m) throw new Error(`bad dimension ${prefix}.${key}`);
-      out.push([camel(`${prefix}.${key}`), Number(m[1])]);
+      out.push([camel(`${prefix}.${key}`), dimension(tokens, (value as Leaf).$value, `${prefix}.${key}`)]);
+    }
+  }
+  if (tokens.mobile) out.push(...dimensionLeaves(tokens, tokens.mobile, "mobile"));
+  return out;
+}
+
+/** Pixels of a `Npx` value or a `{group.key}` alias to one. */
+function dimension(tokens: Tokens, value: unknown, path: string): number {
+  if (typeof value === "string" && value.startsWith("{") && value.endsWith("}")) {
+    // biome-ignore lint/suspicious/noExplicitAny: W3C token tree
+    const leaf = value.slice(1, -1).split(".").reduce((node: any, part) => node?.[part], tokens);
+    if (!leaf || !("$value" in leaf)) throw new Error(`unknown alias ${value} at ${path}`);
+    return dimension(tokens, leaf.$value, path);
+  }
+  const m = /^(-?[\d.]+)px$/.exec(value as string);
+  if (!m) throw new Error(`bad dimension ${path}`);
+  return Number(m[1]);
+}
+
+function dimensionLeaves(tokens: Tokens, tree: Tree, prefix: string): [string, number][] {
+  const out: [string, number][] = [];
+  for (const [key, value] of Object.entries(tree)) {
+    if (key.startsWith("$")) continue;
+    const path = `${prefix}.${key}`;
+    if (value && typeof value === "object" && "$value" in value) {
+      out.push([camel(path), dimension(tokens, value.$value, path)]);
+    } else {
+      out.push(...dimensionLeaves(tokens, value as Tree, path));
     }
   }
   return out;
@@ -141,7 +169,7 @@ export function generate(tokens: Tokens): string {
   out.push("/** Space, radius and font-size tokens, named by token path (`space6`, `radiusLg`, `fontSizeMd`). */");
   out.push("object ParlaTokens {");
   for (const [name, px] of sizes(tokens)) {
-    out.push(`    val ${name} = ${px}.${name.startsWith("fontSize") ? "sp" : "dp"}`);
+    out.push(`    val ${name} = ${px}.${/fontSize/i.test(name) ? "sp" : "dp"}`);
   }
   out.push("}");
   return `${out.join("\n")}\n`;
