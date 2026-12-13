@@ -343,6 +343,10 @@ pub struct WorkspaceSession {
     pub(crate) pending_msg: HashMap<UserId, String>,
     /// The one typing expiry timer (`Effect::TypingWakeAt`); dropping it cancels it.
     typing_wake: Option<gpui::Task<()>>,
+    /// The one timer that wakes the "session ends soon" banner at its instant
+    /// (`WorkspaceState::session_warning_at`); replaced when the deadline
+    /// changes, none while it is unknown or already due.
+    expiry_wake: Option<gpui::Task<()>>,
     /// Latest answer of the search panel's query, and the number of searches
     /// started (an older answer arriving late is dropped).
     search_results: SearchResults,
@@ -682,6 +686,7 @@ impl WorkspaceSession {
             live_post: None,
             pending_msg: HashMap::new(),
             typing_wake: None,
+            expiry_wake: None,
             #[cfg(feature = "fixture")]
             last_feedback: None,
             search_results: SearchResults::default(),
@@ -3757,6 +3762,9 @@ impl WorkspaceSession {
                 if c == Changed::Session && self.state.session == Session::Expired {
                     self.notify_session_expired(cx);
                 }
+                if c == Changed::Session {
+                    self.arm_expiry_warning(cx);
+                }
                 if c == Changed::Conversations {
                     self.sync_notifications(cx);
                 }
@@ -3909,6 +3917,38 @@ impl WorkspaceSession {
             i18n::Translate::localizer(cx),
         )
         .to_string()
+    }
+
+    /// Whether the "session ends soon" banner shows now: the session is valid and the
+    /// provider's reported end is within `SESSION_EXPIRY_LEAD_SECS`.
+    pub fn session_expiring_soon(&self) -> bool {
+        self.state.session_expiring_soon(unix_now())
+    }
+
+    /// Whether the one "session ends soon" timer is pending.
+    pub fn expiry_wake_pending(&self) -> bool {
+        self.expiry_wake.is_some()
+    }
+
+    /// Schedules the one wake-up at the instant the warning starts (no polling, no countdown).
+    fn arm_expiry_warning(&mut self, cx: &mut Context<Self>) {
+        self.expiry_wake = None;
+        let Some(at) = self.state.session_warning_at() else {
+            return;
+        };
+        let wait = at - unix_now();
+        if wait <= 0 {
+            return;
+        }
+        let wait = std::time::Duration::from_secs(wait as u64);
+        self.expiry_wake = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |s, cx| {
+                s.expiry_wake = None;
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// Source-trait methods only get `&mut App`; hop back into the entity.
@@ -6152,4 +6192,11 @@ impl StoreWrite {
             }
         }
     }
+}
+
+/// Now as Unix seconds.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }

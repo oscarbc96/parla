@@ -26,6 +26,13 @@ fn session_expired() -> BannerFn {
     })
 }
 
+fn session_expiring() -> BannerFn {
+    Box::new(|_, cx| -> AnyElement {
+        parla::expiring_banner::expiring_banner(cx, "Example Workspace", |_, _| {})
+            .into_any_element()
+    })
+}
+
 fn offline() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
         parla::offline_banner::offline_banner(cx, 2, |_, _| {}).into_any_element()
@@ -817,6 +824,14 @@ fn composer_session_expired() {
 fn banner_session_expired() {
     run("banner_session_expired", || StageOptions {
         banner: Some(session_expired()),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn banner_session_expiring() {
+    run("banner_session_expiring", || StageOptions {
+        banner: Some(session_expiring()),
         ..Default::default()
     });
 }

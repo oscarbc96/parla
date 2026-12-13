@@ -1637,7 +1637,14 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         }
         ProviderEvent::SessionExpired => {
             state.session = Session::Expired;
+            state.session_expires_at = None;
             fx.push(Effect::Changed(Changed::Session));
+        }
+        ProviderEvent::SessionExpiresAt(at) => {
+            if state.session_expires_at != at {
+                state.session_expires_at = at;
+                fx.push(Effect::Changed(Changed::Session));
+            }
         }
         ProviderEvent::MessagePosted(mut m) => {
             let c = m.id.conversation.clone();

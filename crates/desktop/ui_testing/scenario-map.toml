@@ -179,7 +179,7 @@ glob = "crates/desktop/mcp/src/confirm.rs"
 scenarios = ["confirm_write"]
 
 [[map]]
-glob = "apps/desktop/src/{expiry_banner,store_banner}.rs"
+glob = "apps/desktop/src/{expiry_banner,expiring_banner,store_banner}.rs"
 scenarios = ["banner_*", "composer_session_expired"]
 
 [[map]]

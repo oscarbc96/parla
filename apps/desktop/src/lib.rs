@@ -27,6 +27,7 @@ pub mod diagnostics;
 pub mod drafts;
 pub mod error_text;
 pub mod expiry_banner;
+pub mod expiring_banner;
 pub mod files;
 pub mod fonts;
 pub mod idle_lock;

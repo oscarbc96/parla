@@ -21,6 +21,8 @@ use domain::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Banner {
     SessionExpired,
+    /// The "session ends soon" strip (states-045).
+    SessionExpiring,
     /// The offline strip with Retry now.
     Offline,
     ConfigError,
@@ -6454,6 +6456,7 @@ pub fn all() -> Vec<Scenario> {
             vec![("notes.txt".into(), UploadState::Failed)],
         ),
         banner("banner_session_expired", Banner::SessionExpired),
+        banner("banner_session_expiring", Banner::SessionExpiring),
         banner("banner_config_error", Banner::ConfigError),
         banner("banner_incoming_live_call", Banner::IncomingLiveCall),
         toast_stack(),

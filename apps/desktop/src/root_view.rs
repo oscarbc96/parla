@@ -37,6 +37,7 @@ use crate::actions::{
 };
 use crate::app_confirm::{self, ConfirmPane};
 use crate::expiry_banner::expiry_banner;
+use crate::expiring_banner::expiring_banner;
 use crate::idle_lock::IdleInput as _;
 use crate::nav_history::{NavEntry, NavHistory, Opened};
 use crate::providers::ProviderRegistry;
@@ -1493,6 +1494,17 @@ impl RootView {
                 s.session != Session::Expired
                     && s.connection == domain::Connection::Offline
                     && r.session.read(cx).bootstrap_error().is_none()
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the "session ends soon" banner is shown.
+    pub fn expiring_banner_visible(&self, cx: &App) -> bool {
+        match (&self.phase, &self.ready) {
+            (Phase::Ready, Some(r)) => {
+                let s = r.session.read(cx);
+                s.state().session == Session::Valid && s.session_expiring_soon()
             }
             _ => false,
         }
@@ -5927,6 +5939,17 @@ impl RootView {
                         name
                     };
                     col = col.child(expiry_banner(cx, &name, {
+                        let this = cx.entity();
+                        move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
+                    }));
+                } else if r.session.read(cx).session_expiring_soon() {
+                    let name = r.session.read(cx).state().name.to_string();
+                    let name = if name.is_empty() {
+                        self.expired_workspace_name(cx)
+                    } else {
+                        name
+                    };
+                    col = col.child(expiring_banner(cx, &name, {
                         let this = cx.entity();
                         move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
                     }));

@@ -64,6 +64,8 @@ thread-close-window = Tanca el fil
 expiry-message = La sessió ({ $workspace }) ha caducat.
 expiry-detail = Encara pots llegir els missatges de la memòria cau.
 expiry-sign-in-again = Torna a iniciar la sessió
+expiring-message = La sessió ({ $workspace }) acabarà aviat.
+expiring-detail = Torna a iniciar la sessió ara per no perdre el teu lloc.
 offline-queued = { $count ->
     [0] Estàs sense connexió. Els missatges que enviïs sortiran quan tornis a estar en línia.
     [one] Estàs sense connexió. 1 missatge s'enviarà quan tornis a estar en línia.

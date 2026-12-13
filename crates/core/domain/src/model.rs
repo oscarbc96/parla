@@ -243,6 +243,9 @@ pub enum ProviderEvent {
     },
     Disconnected,
     SessionExpired,
+    /// When the provider says the session ends (Unix seconds), or `None` when
+    /// it reports no deadline. Sent after each connect; never polled.
+    SessionExpiresAt(Option<i64>),
     MessagePosted(Message),
     MessageEdited {
         id: MessageId,

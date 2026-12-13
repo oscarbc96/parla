@@ -64,6 +64,8 @@ thread-close-window = Cerrar el hilo
 expiry-message = Tu sesión de { $workspace } ha caducado.
 expiry-detail = Aún puedes leer los mensajes en caché.
 expiry-sign-in-again = Iniciar sesión de nuevo
+expiring-message = Tu sesión de { $workspace } termina pronto.
+expiring-detail = Inicia sesión de nuevo ahora para no perder tu sitio.
 offline-queued = { $count ->
     [0] Estás sin conexión. Los mensajes que envíes saldrán cuando vuelvas a estar en línea.
     [one] Estás sin conexión. 1 mensaje se enviará cuando vuelvas a estar en línea.

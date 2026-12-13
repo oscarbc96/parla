@@ -1673,3 +1673,69 @@ async fn unfollow_falls_back_to_the_thread_ts_when_the_subscription_read_fails()
         .await
         .unwrap();
 }
+
+/// The first expiry event, ignoring the rest; `None` after a quiet spell.
+async fn until_expiry(
+    ev: &mut BoxStream<'static, ProviderEvent>,
+) -> Option<Option<i64>> {
+    loop {
+        match tokio::time::timeout(Duration::from_secs(3), ev.next()).await {
+            Ok(Some(ProviderEvent::SessionExpiresAt(at))) => return Some(at),
+            Ok(Some(ProviderEvent::SessionExpired)) => panic!("an expiry notice must not expire"),
+            Ok(Some(_)) => {}
+            _ => return None,
+        }
+    }
+}
+
+async fn connect_with_megaphone(body: Option<&str>) -> Option<Option<i64>> {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    if let Some(b) = body {
+        mount(&server, "megaphone.notifications.list", b).await;
+    }
+    let ws_server = FakeServer::start(vec![Script {
+        steps: vec![hello(), Step::Sleep(Duration::from_secs(5))],
+        ..Script::default()
+    }])
+    .await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let mut ev = p.events();
+    until_expiry(&mut ev).await
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+#[tokio::test]
+async fn connect_reports_when_the_session_ends() {
+    let before = now_secs();
+    let at = connect_with_megaphone(Some(
+        r#"{"ok":true,"notifications":{"message_input":{"name":"session_expiry_warning_banner_15","data":{}}}}"#,
+    ))
+    .await
+    .expect("an event")
+    .expect("a deadline");
+    assert!((before + 900..=now_secs() + 900).contains(&at), "{at}");
+}
+
+#[tokio::test]
+async fn connect_without_a_warning_reports_no_deadline() {
+    let got = connect_with_megaphone(Some(r#"{"ok":true,"notifications":{}}"#)).await;
+    assert_eq!(got, Some(None));
+}
+
+#[tokio::test]
+async fn a_failed_megaphone_call_is_silent() {
+    // Not mounted: the server answers 404; connecting still works, no event, no expiry.
+    assert_eq!(connect_with_megaphone(None).await, None);
+}
