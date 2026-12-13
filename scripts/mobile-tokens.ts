@@ -25,6 +25,8 @@ export interface Tokens {
   "accent-presets": Tree;
   /** Optional mobile screen metrics (dimensions or `{space.N}`-style aliases). */
   mobile?: Tree;
+  /** Optional unitless opacities (numbers or `{opacity.x}` aliases). */
+  opacity?: Tree;
 }
 
 const THEMES: [string, string][] = [
@@ -94,6 +96,33 @@ export function sizes(tokens: Tokens): [string, number][] {
   }
   if (tokens.mobile) out.push(...dimensionLeaves(tokens, tokens.mobile, "mobile"));
   return out;
+}
+
+/** Unitless number tokens (the optional `opacity` group): `[name, value]`, named by token path. */
+export function numbers(tokens: Tokens): [string, number][] {
+  if (!tokens.opacity) return [];
+  const out: [string, number][] = [];
+  const walk = (tree: Tree, prefix: string) => {
+    for (const [key, value] of Object.entries(tree)) {
+      if (key.startsWith("$")) continue;
+      const path = `${prefix}.${key}`;
+      if (value && typeof value === "object" && "$value" in value) out.push([camel(path), unitless(tokens, value.$value, path)]);
+      else walk(value as Tree, path);
+    }
+  };
+  walk(tokens.opacity, "opacity");
+  return out;
+}
+
+function unitless(tokens: Tokens, value: unknown, path: string): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.startsWith("{") && value.endsWith("}")) {
+    // biome-ignore lint/suspicious/noExplicitAny: W3C token tree
+    const leaf = value.slice(1, -1).split(".").reduce((node: any, part) => node?.[part], tokens);
+    if (!leaf || !("$value" in leaf)) throw new Error(`unknown alias ${value} at ${path}`);
+    return unitless(tokens, leaf.$value, path);
+  }
+  throw new Error(`bad number ${path}`);
 }
 
 /** Pixels of a `Npx` value or a `{group.key}` alias to one. */
@@ -171,6 +200,7 @@ export function generate(tokens: Tokens): string {
   for (const [name, px] of sizes(tokens)) {
     out.push(`    val ${name} = ${px}.${/fontSize/i.test(name) ? "sp" : "dp"}`);
   }
+  for (const [name, value] of numbers(tokens)) out.push(`    const val ${name} = ${value}f`);
   out.push("}");
   return `${out.join("\n")}\n`;
 }
@@ -223,6 +253,9 @@ export function generateSwift(tokens: Tokens): string {
   }
   out.push("", "    // MARK: Space, radius and font size (points)", "");
   for (const [name, px] of sizes(tokens)) out.push(`    static let ${name}: CGFloat = ${px}`);
+  const opacities = numbers(tokens);
+  if (opacities.length) out.push("", "    // MARK: Opacity", "");
+  for (const [name, value] of opacities) out.push(`    static let ${name}: Double = ${value}`);
   out.push("}");
   return `${out.join("\n")}\n`;
 }

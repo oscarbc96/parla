@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { inRepo } from "./lib";
-import { OUTPUT, SWIFT_OUTPUT, argb, expectedFiles, resolveAlias, sizes, type Tokens } from "./mobile-tokens";
+import { OUTPUT, SWIFT_OUTPUT, argb, expectedFiles, numbers, resolveAlias, sizes, type Tokens } from "./mobile-tokens";
 
 const tokens = JSON.parse(readFileSync(inRepo("docs/design/parla.tokens.json"), "utf8")) as Tokens;
 
@@ -41,6 +41,20 @@ describe("mobile tokens", () => {
     expect(named.get("mobileWelcomeGap")).toBe(16);
     expect(named.get("mobileCardRadius")).toBe(new Map(sizes(tokens)).get("radiusLg")!);
     expect(new Map(sizes(tokens)).has("mobileWelcomeGap")).toBe(Boolean(tokens.mobile));
+  });
+
+  test("an optional opacity group emits unitless numbers on both platforms", () => {
+    const withOpacity = {
+      ...tokens,
+      opacity: { $type: "number", dimmed: { $value: 0.5 }, planned: { $value: "{opacity.dimmed}" } },
+    } as Tokens;
+    expect(numbers(withOpacity)).toEqual([
+      ["opacityDimmed", 0.5],
+      ["opacityPlanned", 0.5],
+    ]);
+    const files = expectedFiles(withOpacity);
+    expect(files.get(SWIFT_OUTPUT)!).toContain("static let opacityDimmed: Double = 0.5");
+    expect(files.get(OUTPUT)!).toContain("const val opacityDimmed = 0.5f");
   });
 
   test("aliases resolve through the colour primitives", () => {
