@@ -288,7 +288,25 @@ export const DESKTOP_CRATES = [
 ];
 
 /** The crates the android and ios builds link: the ffi crate and what it depends on (derived like DESKTOP_CRATES). */
-export const FFI_CRATES = ["crates/mobile/ffi", "crates/core/settings", "crates/core/i18n", "third_party/gpui/gpui-fast"];
+export const FFI_CRATES = [
+  "crates/mobile/ffi",
+  "crates/core/settings",
+  "crates/core/i18n",
+  "crates/core/call_crypto",
+  "crates/core/domain",
+  "crates/core/protocol",
+  "crates/core/redact",
+  "crates/core/sign_in",
+  "crates/providers/native/call_member",
+  "crates/providers/native/provider",
+  "crates/providers/slack/api",
+  "crates/providers/slack/auth",
+  "crates/providers/slack/markup",
+  "crates/providers/slack/provider",
+  "crates/providers/slack/realtime",
+  "crates/providers/slack/redact",
+  "third_party/gpui/gpui-fast",
+];
 
 interface Inputs {
   /** Prefixes (a file or directory); a trailing `*` matches any path starting with the text before it. */
