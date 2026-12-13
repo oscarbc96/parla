@@ -175,10 +175,12 @@ impl Ringer {
                 &hub,
                 &s.workspace,
                 &s.ring.conversation,
-                &s.caller,
-                &s.conversation,
-                &s.ring.live_call,
-                s.missed_sound.clone(),
+                MissedCall {
+                    caller: &s.caller,
+                    conversation: &s.conversation,
+                    live_call: &s.ring.live_call,
+                    sound: s.missed_sound.clone(),
+                },
                 cx,
             );
             let ws = s.workspace.clone();
@@ -254,10 +256,12 @@ impl Ringer {
                     &hub,
                     ws,
                     c,
-                    &a.caller,
-                    &a.name,
-                    &a.live_call,
-                    a.missed_sound.clone(),
+                    MissedCall {
+                        caller: &a.caller,
+                        conversation: &a.name,
+                        live_call: &a.live_call,
+                        sound: a.missed_sound.clone(),
+                    },
                     cx,
                 );
             }
@@ -349,17 +353,28 @@ fn missed_sound(n: &settings::NotificationSettings) -> Option<Arc<str>> {
     (n.mention_sound != sounds::NONE).then(|| Arc::from(n.mention_sound.as_str()))
 }
 
+/// The call a missed-call notice is about.
+struct MissedCall<'a> {
+    caller: &'a str,
+    conversation: &'a str,
+    live_call: &'a LiveCallId,
+    sound: Option<Arc<str>>,
+}
+
 /// "Missed call from {caller}", no actions; clicking opens the conversation.
 fn missed(
     hub: &Notifications,
     ws: &WorkspaceKey,
     c: &ConversationId,
-    caller: &str,
-    conversation: &str,
-    live_call: &LiveCallId,
-    sound: Option<Arc<str>>,
+    call: MissedCall<'_>,
     cx: &mut App,
 ) {
+    let MissedCall {
+        caller,
+        conversation,
+        live_call,
+        sound,
+    } = call;
     let l = i18n::gpui::localizer(cx);
     let title = t!(l, "ring-missed-title", caller = caller).into_owned();
     let text = if conversation.is_empty() {
