@@ -389,10 +389,7 @@ impl<T> Drop for Pending<T> {
 /// Spawns the open thread for `open`; the result goes to the pending
 /// handle, or is dropped (closing the device) on that thread when the
 /// handle is gone.
-#[cfg_attr(
-    not(any(target_os = "macos", windows, target_os = "linux")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn spawn_open<T: Send + 'static>(
     name: &str,
     open: impl FnOnce() -> Result<T, VideoError> + Send + 'static,

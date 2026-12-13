@@ -162,10 +162,12 @@ enum Plan {
     },
 }
 
+/// A crop `(x, y, width, height)` and the output size it scales to.
+type CropPlan = ((u32, u32, u32, u32), (u32, u32));
+
 struct State {
     plan: Plan,
     max: (u32, u32),
-    fps: u32,
     events: CaptureEvents,
     reply: Option<Reply>,
     mainloop: MainLoopWeak,
@@ -229,7 +231,6 @@ fn pipewire_main(
     let state = Rc::new(RefCell::new(State {
         plan,
         max: (request.max_width, request.max_height),
-        fps,
         events,
         reply: None,
         mainloop: mainloop.downgrade(),
@@ -365,7 +366,7 @@ impl State {
     }
 
     /// The crop and output for a frame of `size` pixels.
-    fn plan_for(&self, size: (u32, u32)) -> Result<((u32, u32, u32, u32), (u32, u32)), String> {
+    fn plan_for(&self, size: (u32, u32)) -> Result<CropPlan, String> {
         match &self.plan {
             Plan::Content => Ok((
                 (0, 0, size.0, size.1),

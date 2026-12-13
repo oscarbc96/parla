@@ -18,7 +18,10 @@ use crate::video::{FrameTx, I420Frame};
 pub(super) struct FrameSlot {
     active: AtomicBool,
     tx: Mutex<Option<FrameTx>>,
+    // Read by the macOS and Windows callbacks; Linux sizes from the stream.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(super) width: u32,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(super) height: u32,
     events: CaptureEvents,
     /// Frames the converter refused (wrong size or format).
