@@ -14,7 +14,7 @@ use ashpd::desktop::{CreateSessionOptions, PersistMode, ResponseError, Session};
 use ashpd::enumflags2::BitFlags;
 use ashpd::{Error, PortalError};
 
-use super::super::portal::{RestoreSlot, cursor_mode, window_offered};
+use super::super::portal::{RestoreSlot, any_source_types, cursor_mode, window_offered};
 use super::super::{ScreenRequest, ScreenTarget, SystemPick};
 use crate::video::VideoError;
 
