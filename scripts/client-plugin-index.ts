@@ -1,6 +1,9 @@
 /**
  * Updates the signed client plugin index after a plugin release:
  * `mise run release:client-plugin-index -- client-plugin-<id>-vX.Y.Z`.
+ * Also `resign`, `block` and `unblock` (see rewriteIndex): they re-sign the
+ * current index with sequence + 1 and a fresh `expires` (EXPIRES_DAYS ahead;
+ * every upload sets it), the weekly workflow client-plugin-index.yml.
  *
  * The index lives on the permanent release `client-plugins-index` as
  * `index.json` + `index.json.minisig` (trusted comment
@@ -30,6 +33,8 @@ export const SCHEMA = 1;
 export const ATTEMPTS = 5;
 export const KEEP_STABLE = 10;
 export const KEEP_BETA = 10;
+/** Every upload sets `expires` this many days after `generated_at`; the weekly re-sign keeps it ahead. */
+export const EXPIRES_DAYS = 30;
 const INDEX_FILE = "index.json";
 const SIG_FILE = "index.json.minisig";
 const RELEASE_BODY =
@@ -56,10 +61,23 @@ export interface Index {
   schema: number;
   sequence: number;
   generated_at: string;
+  /** ISO time after which clients will treat the index as stale (checked from phase 8B); "" in an index written before expiry existed. */
+  expires: string;
   plugins: Record<string, Entry[]>;
   /** Beta entries (`X.Y.Z-<pre>`), newest first; old apps ignore the key. */
   prereleases: Record<string, Entry[]>;
-  blocked: unknown[];
+  blocked: Blocked[];
+  /** Unknown top-level keys survive a rewrite. */
+  [key: string]: unknown;
+}
+
+/** A block-list entry: one version of a plugin, or every version when `version` is absent. */
+export interface Blocked {
+  id: string;
+  version?: string;
+  reason: string;
+  advisory?: string;
+  malicious?: boolean;
 }
 
 export interface Release {
@@ -86,7 +104,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const TAG = /^client-plugin-([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 export function emptyIndex(): Index {
-  return { schema: SCHEMA, sequence: 0, generated_at: "", plugins: {}, prereleases: {}, blocked: [] };
+  return { schema: SCHEMA, sequence: 0, generated_at: "", expires: "", plugins: {}, prereleases: {}, blocked: [] };
 }
 
 export function trustedComment(sequence: number): string {
@@ -183,6 +201,65 @@ export function reconcileTags(index: Index, releases: Release[], skip: string): 
   return out;
 }
 
+/** The index stamped for an upload: sequence + 1, `generated_at` = now, `expires` = now + EXPIRES_DAYS. */
+export function stamp(index: Index, sequence: number, now: string): Index {
+  const expires = new Date(new Date(now).getTime() + EXPIRES_DAYS * 86_400_000).toISOString();
+  return { ...index, sequence, generated_at: now, expires };
+}
+
+/** Rust semver: no leading zeros, no build metadata. */
+const STRICT_SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
+
+const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export interface BlockInput {
+  id: string;
+  version?: string;
+  reason: string;
+  advisory?: string;
+  malicious?: boolean;
+}
+
+function checkTarget(id: string, version?: string) {
+  if (!ID.test(id)) throw new Error(`bad plugin id: ${JSON.stringify(id)}`);
+  if (version !== undefined && !STRICT_SEMVER.test(version)) throw new Error(`bad version: ${JSON.stringify(version)}`);
+}
+
+const sameTarget = (b: Blocked, id: string, version?: string) => b.id === id && (b.version ?? null) === (version ?? null);
+
+/** Adds a block, replacing an entry for the same id and version. Validates every field. */
+export function blockEntry(index: Index, input: BlockInput): Index {
+  checkTarget(input.id, input.version);
+  const reason = input.reason?.trim() ?? "";
+  if (!reason) throw new Error("a block needs a non-empty reason");
+  const entry: Blocked = { id: input.id, reason };
+  if (input.version !== undefined) entry.version = input.version;
+  if (input.advisory) {
+    let url: URL;
+    try {
+      url = new URL(input.advisory);
+    } catch {
+      throw new Error(`advisory is not a URL: ${input.advisory}`);
+    }
+    if (url.protocol !== "https:") throw new Error(`advisory must be an https URL: ${input.advisory}`);
+    entry.advisory = input.advisory;
+  }
+  if (input.malicious) entry.malicious = true;
+  const rest = index.blocked.filter((b) => !sameTarget(b, input.id, input.version));
+  return { ...index, blocked: [...rest, entry] };
+}
+
+/** Removes the block for id and version; an error when there is none. */
+export function unblockEntry(index: Index, id: string, version?: string): Index {
+  checkTarget(id, version);
+  const rest = index.blocked.filter((b) => !sameTarget(b, id, version));
+  if (rest.length === index.blocked.length) {
+    throw new Error(`no block for ${id}${version ? ` ${version}` : ""} in the index`);
+  }
+  return { ...index, blocked: rest };
+}
+
 export function parseIndex(text: string): Index {
   const v = JSON.parse(text);
   if (typeof v !== "object" || v === null) throw new Error("index.json is not an object");
@@ -208,13 +285,24 @@ export function parseIndex(text: string): Index {
   checkMap("plugins", v.plugins, false);
   const prereleases = v.prereleases ?? {};
   checkMap("prereleases", prereleases, true);
+  const blocked = (Array.isArray(v.blocked) ? v.blocked : []).filter(
+    (b: unknown): b is Blocked =>
+      typeof b === "object" &&
+      b !== null &&
+      !Array.isArray(b) &&
+      typeof (b as Blocked).id === "string" &&
+      (b as Blocked).id !== "" &&
+      ((b as Blocked).version === undefined || typeof (b as Blocked).version === "string"),
+  );
   return {
+    ...v,
     schema: v.schema,
     sequence: v.sequence,
     generated_at: typeof v.generated_at === "string" ? v.generated_at : "",
+    expires: typeof v.expires === "string" ? v.expires : "",
     plugins: v.plugins,
     prereleases,
-    blocked: Array.isArray(v.blocked) ? v.blocked : [],
+    blocked,
   };
 }
 
@@ -262,7 +350,7 @@ export async function updateIndex(io: IndexIo, tag: string, opts: UpdateOptions 
       io.log(`the index (sequence ${current.sequence}) already has ${tag} or a newer version; nothing to upload`);
       return current;
     }
-    next = { ...next, sequence: current.sequence + 1, generated_at: now() };
+    next = stamp(next, current.sequence + 1, now());
     await io.upload(next);
 
     const check = await io.fetchIndex();
@@ -278,6 +366,52 @@ export async function updateIndex(io: IndexIo, tag: string, opts: UpdateOptions 
   }
   throw new Error(`could not publish the plugin index for ${tag} after ${attempts} attempts; another run kept racing`);
 }
+
+/**
+ * Re-signs the current index with `change` applied (none: unchanged), with
+ * sequence + 1 and fresh `generated_at` / `expires`. The current index must
+ * exist and verify (fetchIndex does that); read back and retried like
+ * updateIndex.
+ */
+export async function rewriteIndex(
+  io: IndexIo,
+  what: string,
+  change: (index: Index) => Index,
+  opts: UpdateOptions = {},
+): Promise<Index> {
+  const now = opts.now ?? (() => new Date().toISOString());
+  const attempts = opts.attempts ?? ATTEMPTS;
+  const backoff = opts.backoffMs ?? 2000;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const current = await io.fetchIndex();
+    if (!current) throw new Error(`there is no ${INDEX_TAG} index to ${what}`);
+    const next = stamp(change(current), current.sequence + 1, now());
+    await io.upload(next);
+    const check = await io.fetchIndex();
+    if (
+      check &&
+      check.sequence === next.sequence &&
+      check.generated_at === next.generated_at &&
+      check.expires === next.expires &&
+      JSON.stringify(check.blocked) === JSON.stringify(next.blocked)
+    ) {
+      io.log(`published index sequence ${next.sequence} (${what}), expires ${next.expires}`);
+      return check;
+    }
+    io.log(
+      `another run changed the index (wrote sequence ${next.sequence}, read back ${check?.sequence ?? "none"}); ` +
+        `retrying (${attempt}/${attempts})`,
+    );
+    if (attempt < attempts) await io.sleep(backoff * attempt);
+  }
+  throw new Error(`could not ${what} after ${attempts} attempts; another run kept racing`);
+}
+
+export const resignIndex = (io: IndexIo, opts?: UpdateOptions) => rewriteIndex(io, "re-sign the index", (i) => i, opts);
+export const blockInIndex = (io: IndexIo, input: BlockInput, opts?: UpdateOptions) =>
+  rewriteIndex(io, `block ${input.id}${input.version ? ` ${input.version}` : ""}`, (i) => blockEntry(i, input), opts);
+export const unblockInIndex = (io: IndexIo, id: string, version?: string, opts?: UpdateOptions) =>
+  rewriteIndex(io, `unblock ${id}${version ? ` ${version}` : ""}`, (i) => unblockEntry(i, id, version), opts);
 
 // ---------------------------------------------------------------------------
 // gh + minisign I/O
@@ -396,13 +530,73 @@ export function ghIo(opts: { keyFile: string; publicKeys: string; repo?: string;
 // ---------------------------------------------------------------------------
 // CLI
 
-async function main(argv: string[]): Promise<number> {
+const USAGE =
+  "usage: mise run release:client-plugin-index -- client-plugin-<id>-vX.Y.Z\n" +
+  "       mise run release:client-plugin-index-resign\n" +
+  "       mise run release:client-plugin-index-block -- <id> [--version V] --reason R [--advisory URL] [--malicious]\n" +
+  "       mise run release:client-plugin-index-unblock -- <id> [--version V]";
+
+type Command =
+  | { kind: "update"; tag: string }
+  | { kind: "resign" }
+  | { kind: "block"; input: BlockInput }
+  | { kind: "unblock"; id: string; version?: string };
+
+/** Parses the command line; throws a usage error. */
+export function parseCommand(argv: string[]): Command {
   const args = argv.filter((a) => a !== "--");
-  if (args.length !== 1) {
-    console.error("usage: mise run release:client-plugin-index -- client-plugin-<id>-vX.Y.Z");
+  const [head, ...rest] = args;
+  if (head === "resign") {
+    if (rest.length) throw new Error("resign takes no arguments");
+    return { kind: "resign" };
+  }
+  if (head === "block" || head === "unblock") {
+    const flags: Record<string, string> = {};
+    let malicious = false;
+    const pos: string[] = [];
+    for (let n = 0; n < rest.length; n++) {
+      const a = rest[n];
+      if (a === "--malicious") malicious = true;
+      else if (a === "--version" || a === "--reason" || a === "--advisory") {
+        const v = rest[++n];
+        if (v === undefined) throw new Error(`${a} needs a value`);
+        flags[a.slice(2)] = v;
+      } else if (a.startsWith("--")) throw new Error(`unknown option ${a}`);
+      else pos.push(a);
+    }
+    if (pos.length !== 1) throw new Error(`${head} needs exactly one plugin id`);
+    if (head === "unblock") {
+      if (malicious || flags.reason !== undefined || flags.advisory !== undefined) {
+        throw new Error("unblock takes only an id and --version");
+      }
+      return { kind: "unblock", id: pos[0], version: flags.version };
+    }
+    return {
+      kind: "block",
+      input: { id: pos[0], version: flags.version, reason: flags.reason ?? "", advisory: flags.advisory, malicious },
+    };
+  }
+  if (args.length !== 1) throw new Error("expected one release tag or a command");
+  return { kind: "update", tag: args[0] };
+}
+
+async function main(argv: string[]): Promise<number> {
+  let cmd: Command;
+  try {
+    cmd = parseCommand(argv);
+    // Validate before any key or network work.
+    if (cmd.kind === "block") blockEntry(emptyIndex(), cmd.input);
+    if (cmd.kind === "unblock") checkTarget(cmd.id, cmd.version);
+  } catch (e) {
+    console.error(`${(e as Error).message}\n${USAGE}`);
     return 2;
   }
-  const tag = args[0];
+  if (cmd.kind !== "update" && !process.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY) {
+    console.error(
+      "PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is not set; re-sign, block and unblock never run without verifying the current index",
+    );
+    return 1;
+  }
   const work = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "client-plugin-index-"));
   try {
     let keyFile = process.env.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY_FILE ?? "";
@@ -418,13 +612,17 @@ async function main(argv: string[]): Promise<number> {
       writeFileSync(keyFile, secret, { mode: 0o600 });
     }
     const backoff = Number(process.env.PARLA_CLIENT_PLUGIN_INDEX_BACKOFF_MS ?? "2000");
+    const opts = { backoffMs: Number.isFinite(backoff) ? backoff : 2000 };
     const io = ghIo({
       keyFile,
       publicKeys: process.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY ?? "",
       repo: process.env.GITHUB_REPOSITORY,
       work,
     });
-    await updateIndex(io, tag, { backoffMs: Number.isFinite(backoff) ? backoff : 2000 });
+    if (cmd.kind === "update") await updateIndex(io, cmd.tag, opts);
+    else if (cmd.kind === "resign") await resignIndex(io, opts);
+    else if (cmd.kind === "block") await blockInIndex(io, cmd.input, opts);
+    else await unblockInIndex(io, cmd.id, cmd.version, opts);
     return 0;
   } catch (e) {
     console.error(`release:client-plugin-index: ${(e as Error).message}`);

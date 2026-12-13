@@ -101,6 +101,10 @@ they want, try plugin betas early.
 - Entries keep their current fields. A prerelease entry's `tag` is
   `client-plugin-<id>-vX.Y.Z-beta.N`; `tag_version` must accept it.
 - `blocked` applies to both maps.
+- `expires` (ISO string, `generated_at` + 30 days) is set on every upload; the
+  weekly `client-plugin-index.yml` re-sign keeps it ahead. An index without it
+  stays readable. `blocked` entries are
+  `{ id, version?, reason, advisory?, malicious? }`.
 
 ### Publishing
 

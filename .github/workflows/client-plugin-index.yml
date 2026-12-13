@@ -1,0 +1,120 @@
+# Re-signs, blocks and unblocks in the signed client plugin index
+# (`index.json` + `index.json.minisig` on the permanent release
+# `client-plugins-index`; format and rules in CONTRIBUTING.md "Plugin releases").
+#
+# Weekly (Monday 05:17 UTC) it re-signs the index unchanged with a new
+# sequence, `generated_at` and `expires` (30 days ahead), so a healthy index
+# never expires. A manual dispatch re-signs, or blocks / unblocks a plugin (or
+# one version) with a reason and an optional advisory. It runs only on main,
+# in the `client-plugins-index` environment (main branch only), which holds
+# PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY. It shares the concurrency group
+# `client-plugins-index` with the index update in release-client-plugin.yml, so
+# two writers never race; neither is cancelled in progress.
+name: Client plugin index
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Index action
+        type: choice
+        required: true
+        default: resign
+        options: [resign, block, unblock]
+      id:
+        description: Plugin id (block, unblock)
+        type: string
+        required: false
+      version:
+        description: Version (block, unblock); empty means every version
+        type: string
+        required: false
+      reason:
+        description: Reason (block)
+        type: string
+        required: false
+      advisory:
+        description: Advisory https URL (block, optional)
+        type: string
+        required: false
+      malicious:
+        description: The release is malicious (block)
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: client-plugins-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    name: index
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: client-plugins-index
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Set up tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: bun aqua:jedisct1/minisign
+          cache: false
+      - name: Update the signed plugin index
+        env:
+          # A scheduled run has no inputs: it re-signs.
+          ACTION: ${{ inputs.action || 'resign' }}
+          PLUGIN_ID: ${{ inputs.id }}
+          PLUGIN_VERSION: ${{ inputs.version }}
+          REASON: ${{ inputs.reason }}
+          ADVISORY: ${{ inputs.advisory }}
+          MALICIOUS: ${{ inputs.malicious }}
+          PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set +x
+          umask 077
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; the current index cannot be verified"
+            exit 1
+          fi
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY is empty; the index is never signed without it"
+            exit 1
+          fi
+          args=()
+          case "$ACTION" in
+            resign) ;;
+            block)
+              args=("$PLUGIN_ID" --reason "$REASON")
+              [ -z "$PLUGIN_VERSION" ] || args+=(--version "$PLUGIN_VERSION")
+              [ -z "$ADVISORY" ] || args+=(--advisory "$ADVISORY")
+              [ "$MALICIOUS" != "true" ] || args+=(--malicious)
+              ;;
+            unblock)
+              args=("$PLUGIN_ID")
+              [ -z "$PLUGIN_VERSION" ] || args+=(--version "$PLUGIN_VERSION")
+              ;;
+            *) echo "::error::unknown action" >&2; exit 1 ;;
+          esac
+          keyfile=$(mktemp "$RUNNER_TEMP/client-plugin-index-key.XXXXXX")
+          trap 'rm -f "${keyfile:?}"' EXIT
+          printf '%s' "$PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY" > "$keyfile"
+          env -u PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY_FILE="$keyfile" \
+            mise run "release:client-plugin-index-$ACTION" -- "${args[@]}"
