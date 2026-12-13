@@ -4240,6 +4240,14 @@ fn people_directory(name: &'static str, query: &'static str) -> Scenario {
         let mut m = member(id, n);
         m.title = title.map(Arc::from);
         m.tz = tz.map(Arc::from);
+        // Jonas has a status: the card shows its emoji after the name.
+        if id == "u3" {
+            m.status = Some(domain::Status {
+                emoji: Some(emoji("headphones", "\u{1f3a7}")),
+                text: Arc::from("Focusing"),
+                expires: None,
+            });
+        }
         s.provider.add_member(m);
         if let Some(a) = active {
             s.presence.push((uid(id), a));

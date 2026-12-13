@@ -98,6 +98,7 @@ pub mod slash_menu;
 pub mod snippet;
 pub mod snippet_highlight;
 pub mod spinner;
+pub mod status_mark;
 pub mod status_dialog;
 pub mod submenu;
 pub mod text_input;

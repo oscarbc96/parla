@@ -4458,6 +4458,23 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                         .child(name),
                 );
+                // A person's status emoji sits right after the name.
+                if let domain::Inline::User { id, .. } = &item.inline
+                    && let Some(mark) = crate::status_mark::StatusMark::new(
+                        self.session
+                            .read(cx)
+                            .completion_member(id)
+                            .and_then(|m| m.status.as_ref()),
+                    )
+                    .filter(|m| m.visible(crate::now_secs(cx)))
+                {
+                    row = row.child(crate::status_mark::status_mark_element(
+                        ("completion-status", i),
+                        move || format!("completion-status-{i}"),
+                        &mark,
+                        colors.text,
+                    ));
+                }
                 if let Some(detail) = detail {
                     row = row.child(
                         div()
