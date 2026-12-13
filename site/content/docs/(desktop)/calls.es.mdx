@@ -171,7 +171,9 @@ biblioteca se borra la próxima vez que arranque Parla.
 Cuando el controlador de la tarjeta gráfica admite H.264 mediante VA-API, Parla
 codifica en la tarjeta gráfica el vídeo que envías y decodifica el que recibes,
 lo que usa menos procesador. Codificar y decodificar se comprueban por separado,
-así que un controlador que solo hace una de las dos ayuda con esa. Si la tarjeta
+así que un controlador que solo hace una de las dos ayuda con esa, pero solo si
+OpenH264 aporta la otra (con OpenH264 desactivado, el vídeo necesita un
+controlador que haga las dos). Si la tarjeta
 gráfica no puede con una de ellas, o falla durante una llamada, Parla usa
 OpenH264 para esa tarea cuando está disponible.
 

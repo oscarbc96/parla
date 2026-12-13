@@ -160,9 +160,10 @@ time Parla starts.
 When the graphics card's driver supports H.264 through VA-API, Parla encodes the
 video you send and decodes the video you receive on the graphics card, which
 takes less processor time. Encoding and decoding are checked separately, so a
-driver that does only one of them still helps with that one. If the graphics
-card cannot do one of them, or fails during a call, Parla uses OpenH264 for it
-when it is available.
+driver that does only one of them still helps with that one, but only when
+OpenH264 supplies the other (with OpenH264 off, video needs a driver that does
+both). If the graphics card cannot do one of them, or fails during a call, Parla
+uses OpenH264 for it when it is available.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 

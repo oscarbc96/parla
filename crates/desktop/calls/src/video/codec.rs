@@ -59,19 +59,20 @@ pub trait VideoCodecs: Send + Sync {
 /// - Windows: Media Foundation, when it starts and both H.264 transforms exist
 ///   (a Windows N edition without the Media Feature Pack does not); `codec_dir`
 ///   and `openh264` are ignored.
-/// - Linux: encode and decode on the GPU through VA-API when `vaapi::probe()`
-///   says the driver does it and the codec opens, else Cisco's OpenH264. The two
-///   are chosen separately: a driver that only decodes still decodes on the GPU
-///   and encodes with OpenH264. A VA-API encode or decode that fails later
-///   switches that stream to OpenH264 for good (see `composite`). VA-API is not
-///   Cisco's code, so the GPU is used whatever `openh264` says. This is `Some`
-///   only when there is an encoder and a decoder: each from the GPU or from
-///   OpenH264, which needs `openh264` (the `calls.openh264` setting) on and the
-///   pinned library Parla downloaded into `codec_dir` there, intact and loading
-///   (see `composite::plan`). So with the setting off or the library missing,
-///   video still works on a driver that encodes and decodes H.264. Called at
-///   every call join (it probes VA-API then, once, and keeps nothing), so a
-///   library fetched mid-session serves the next call.
+/// - Linux: encode and decode on the GPU through VA-API when the driver does it and the codec
+///   opens, else Cisco's OpenH264. The two are chosen separately: a driver that only decodes
+///   still decodes on the GPU and encodes with OpenH264 (only when OpenH264 is there; with it
+///   off, video needs a driver that does both). A VA-API encode or decode that fails later
+///   switches that stream to OpenH264 for good (see `composite`). VA-API is not Cisco's code,
+///   so the GPU is used whatever `openh264` says. The OpenH264 file check runs here; the GPU is
+///   not probed here (this runs on the UI thread at every call join): the probe (library load,
+///   render node, `vaInitialize`) runs on the first encoder or decoder a video thread asks for
+///   and is kept for that call only. So this is `Some` when OpenH264 is usable (the
+///   `calls.openh264` setting on and the pinned library Parla downloaded into `codec_dir`
+///   there, intact and loading) or when libva can be loaded (two `dlopen`s, no driver work);
+///   if the probe then finds no GPU path and there is no OpenH264, the first encoder or decoder
+///   request fails and later ones fail at once. A library fetched mid-session serves the next
+///   call.
 /// - elsewhere: `None`.
 pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCodecs>> {
     #[cfg(target_os = "macos")]
@@ -95,30 +96,37 @@ pub fn system_codecs(codec_dir: &Path, openh264: bool) -> Option<Arc<dyn VideoCo
                 }
             }
         });
-        // Probed once per call join; the answer is not kept for the next call.
-        let probe = vaapi::probe();
-        let Some(plan) = super::composite::plan(probe.encode, probe.decode, cpu.is_some()) else {
-            tracing::info!("no H.264 encoder and decoder: calls stay audio only");
+        // Nothing of the GPU is opened here (this runs on the UI thread at every call join):
+        // the VA-API probe runs on the first encoder or decoder a video thread asks for.
+        if !super::composite::offered(cpu.is_some(), vaapi::library_present()) {
+            tracing::info!("no H.264 library: calls stay audio only");
             return None;
-        };
-        let (label, primary) = super::composite::primary_for(
-            plan.gpu_encode,
-            probe.driver.as_deref(),
-            Arc::new(
-                |s| Ok(Box::new(super::vaapi::VaapiEncoder::new(s)?) as Box<dyn VideoEncoder>),
-            ),
-        );
-        let decoder_primary = plan.gpu_decode.then(|| {
-            Arc::new(|| Ok(Box::new(super::vaapi::VaapiDecoder::new()?) as Box<dyn VideoDecoder>))
-                as super::composite::DecoderMaker
+        }
+        let gpu = Box::new(|| {
+            let probe = vaapi::probe();
+            let (label, encoder) = super::composite::primary_for(
+                probe.encode,
+                probe.driver.as_deref(),
+                Arc::new(|s| {
+                    Ok(Box::new(super::vaapi::VaapiEncoder::new(s)?) as Box<dyn VideoEncoder>)
+                }),
+            );
+            let decoder = probe.decode.then(|| {
+                Arc::new(|| {
+                    Ok(Box::new(super::vaapi::VaapiDecoder::new()?) as Box<dyn VideoDecoder>)
+                }) as super::composite::DecoderMaker
+            });
+            super::composite::GpuPath {
+                label,
+                encoder,
+                decoder,
+            }
         });
-        Some(Arc::new(super::composite::CompositeCodecs {
-            primary_label: label,
-            primary,
-            decoder_primary,
-            fallback: cpu.clone(),
-            decoder: cpu,
-        }))
+        Some(Arc::new(super::composite::CompositeCodecs::new(
+            gpu,
+            cpu.clone(),
+            cpu,
+        )))
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -539,14 +547,13 @@ mod tests {
     }
 
     /// Linux offers video through the downloaded Cisco library when the
-    /// setting is on, or through a driver that does both VA-API encode and
-    /// decode. (macOS and Windows have system codecs.)
+    /// setting is on, or when libva can be loaded (the GPU is probed later,
+    /// on a video thread). (macOS and Windows have system codecs.)
     #[cfg(target_os = "linux")]
     #[test]
-    fn system_codecs_is_none_without_openh264_on_a_machine_without_a_gpu_codec() {
-        // A CI or test machine has no VA-API driver that encodes and decodes.
-        let probe = vaapi::probe();
-        if probe.encode && probe.decode {
+    fn system_codecs_is_none_without_openh264_on_a_machine_without_libva() {
+        // A CI or test machine without libva has no GPU path to try.
+        if vaapi::library_present() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();

@@ -170,8 +170,9 @@ biblioteca s'esborra la propera vegada que arrenqui Parla.
 Quan el controlador de la targeta gràfica admet H.264 mitjançant VA-API, Parla
 codifica a la targeta gràfica el vídeo que envies i descodifica el que reps, cosa
 que fa servir menys processador. Codificar i descodificar es comproven per
-separat, així que un controlador que només fa una de les dues ajuda amb aquesta.
-Si la targeta gràfica no pot amb una d'elles, o falla durant una trucada, Parla
+separat, així que un controlador que només fa una de les dues ajuda amb aquesta,
+però només si OpenH264 aporta l'altra (amb OpenH264 desactivat, el vídeo
+necessita un controlador que faci les dues). Si la targeta gràfica no pot amb una d'elles, o falla durant una trucada, Parla
 fa servir OpenH264 per a aquesta tasca quan hi és.
 
 OpenH264 Video Codec provided by Cisco Systems, Inc.

@@ -1116,6 +1116,20 @@ fn a_frame_num_gap_is_an_error() {
 }
 
 #[test]
+fn a_frame_num_gap_is_accepted_when_the_stream_allows_gaps() {
+    let mut sps = SpsOpts::main();
+    sps.gaps = true;
+    let (idr, _) = Slice::idr().nal();
+    let stream = cat(&[&sps.nal(), &PpsOpts::default().nal(), &idr]);
+    let mut core = DecoderCore::new(Fake::new());
+    dec(&mut core, &stream).unwrap();
+    dec(&mut core, &Slice::p(1, 2).nal().0).unwrap();
+    // frame_num 3 after 1: allowed, no non-existing frames are inserted.
+    let r = dec(&mut core, &Slice::p(3, 6).nal().0);
+    assert!(r.is_ok(), "{r:?}");
+}
+
+#[test]
 fn frame_num_wraps_and_a_non_reference_repeats_it() {
     let (stream, _) = stream_main_idr();
     let mut core = DecoderCore::new(Fake::new());
@@ -1186,6 +1200,8 @@ fn crop_and_deinterleave_to_i420() {
     let out = nv12_to_i420(&planes, (4, 2, 54, 42));
     assert_eq!((out.width, out.height), (54, 42));
     assert_eq!(out.y.len(), 54 * 42);
+    // Room for the chroma behind the luma, so packing the frame does not move the luma again.
+    assert!(out.y.capacity() >= 54 * 42 + 2 * 27 * 21);
     assert_eq!(out.u.len(), 27 * 21);
     assert_eq!(out.v.len(), 27 * 21);
     assert_eq!(out.y[0], (7 + 4 + 2 * 3) as u8);

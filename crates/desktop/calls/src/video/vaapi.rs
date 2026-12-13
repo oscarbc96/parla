@@ -137,6 +137,11 @@ impl DecEngine for vaapi::Decoder {
 fn decode_error(e: vaapi::Error) -> VideoError {
     match e {
         vaapi::Error::Unsupported(m) => VideoError::Unsupported(m),
+        // The driver or libva failed: the GPU path is unusable, not the stream.
+        e @ (vaapi::Error::Va { .. } | vaapi::Error::Unavailable(_)) => {
+            VideoError::Gpu(e.to_string())
+        }
+        // A stream problem (gap, missing parameter set): the decoder resets and waits for an IDR.
         e => VideoError::Codec(e.to_string()),
     }
 }
@@ -390,6 +395,30 @@ mod tests {
         });
         assert!(matches!(d.decode(&[1]), Err(VideoError::Codec(_))));
         assert!(matches!(d.decode(&[1]), Err(VideoError::Unsupported(_))));
+    }
+
+    #[test]
+    fn va_failures_are_gpu_faults_and_stream_errors_are_not() {
+        let gpu = |e| matches!(decode_error(e), VideoError::Gpu(_));
+        assert!(gpu(vaapi::Error::Va {
+            call: "vaEndPicture",
+            status: -1,
+            message: "x".into()
+        }));
+        assert!(gpu(vaapi::Error::Unavailable("no".into())));
+        assert!(!gpu(vaapi::Error::Output("frame_num gap".into())));
+        assert!(matches!(
+            decode_error(vaapi::Error::Unsupported("x".into())),
+            VideoError::Unsupported(_)
+        ));
+    }
+
+    #[test]
+    fn packing_keeps_the_luma_allocation_when_there_is_room() {
+        let mut p = pic(4, 2, 9);
+        p.y.reserve(4);
+        let ptr = p.y.as_ptr();
+        assert_eq!(packed(p).unwrap().data.as_ptr(), ptr);
     }
 
     #[test]

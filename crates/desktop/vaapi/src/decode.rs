@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crate::dpb::{CurrentPic, Dpb, DpbParams, Marking, RefPic};
-use crate::engine::pod_bytes;
+use crate::engine::PodBuf;
 use crate::error::Error;
 use crate::ffi::*;
 use crate::parse::nal::{
@@ -246,13 +246,6 @@ pub fn pic_fields(pps: &Pps, is_ref: bool) -> u32 {
         | b(is_ref, PIC_REFERENCE_PIC)
 }
 
-/// A plain C parameter struct, all zero.
-fn zeroed<T: Copy>() -> T {
-    // SAFETY: only used for the `repr(C)` libva parameter structs, which hold integers and
-    // arrays of integers: all zero bytes is a valid value.
-    unsafe { std::mem::zeroed() }
-}
-
 fn invalid_pic() -> VAPictureH264 {
     VAPictureH264 {
         picture_id: VA_INVALID_SURFACE,
@@ -282,8 +275,8 @@ fn picture_params(
     cur: &CurrentPic,
     refs: &[RefPic],
     is_ref: bool,
-) -> VAPictureParameterBufferH264 {
-    let mut p: VAPictureParameterBufferH264 = zeroed();
+) -> PodBuf<VAPictureParameterBufferH264> {
+    let mut p = PodBuf::<VAPictureParameterBufferH264>::zeroed();
     p.CurrPic = VAPictureH264 {
         picture_id: cur.surface,
         frame_idx: cur.frame_num,
@@ -312,13 +305,13 @@ fn picture_params(
 }
 
 /// The scaling lists in raster order: the PPS's against the SPS's, else the SPS's, else flat.
-fn iq_matrix(sps: &Sps, pps: &Pps) -> VAIQMatrixBufferH264 {
+fn iq_matrix(sps: &Sps, pps: &Pps) -> PodBuf<VAIQMatrixBufferH264> {
     let lists: Scaling = match &pps.scaling {
         Some(syntax) => syntax.resolve(sps.scaling.as_ref()),
         None => sps.scaling.clone().unwrap_or_else(Scaling::flat),
     };
     let raster = lists.raster();
-    let mut m: VAIQMatrixBufferH264 = zeroed();
+    let mut m = PodBuf::<VAIQMatrixBufferH264>::zeroed();
     m.ScalingList4x4 = raster.l4;
     m.ScalingList8x8 = raster.l8;
     m
@@ -328,8 +321,10 @@ fn slice_params(
     h: &SliceHeader,
     nal_len: usize,
     lists: &[Vec<Option<RefPic>>; 2],
-) -> VASliceParameterBufferH264 {
-    let mut s: VASliceParameterBufferH264 = zeroed();
+) -> PodBuf<VASliceParameterBufferH264> {
+    let mut buf = PodBuf::<VASliceParameterBufferH264>::zeroed();
+    // One plain borrow, so disjoint fields can be borrowed at once.
+    let s: &mut VASliceParameterBufferH264 = &mut buf;
     s.slice_data_size = nal_len as u32;
     s.slice_data_offset = 0;
     s.slice_data_flag = VA_SLICE_DATA_FLAG_ALL;
@@ -398,7 +393,7 @@ fn slice_params(
             }
         }
     }
-    s
+    buf
 }
 
 /// Deinterleave a cropped region of an NV12 surface into I420. `rect` is `(x, y, width,
@@ -406,18 +401,22 @@ fn slice_params(
 pub fn nv12_to_i420(planes: &Nv12Planes<'_>, rect: (usize, usize, usize, usize)) -> DecodedI420 {
     let (x, y, w, h) = rect;
     let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-    let mut out_y = Vec::with_capacity(w * h);
+    // Room for the chroma behind the luma, so packing the frame later does not move the luma again.
+    let mut out_y = Vec::with_capacity(w * h + 2 * cw * ch);
     for row in 0..h {
         let start = (y + row) * planes.pitch_y + x;
         out_y.extend_from_slice(&planes.y[start..start + w]);
     }
     let mut out_u = Vec::with_capacity(cw * ch);
     let mut out_v = Vec::with_capacity(cw * ch);
+    // The mapped image may be uncached memory, where byte reads are slow: each row is copied in
+    // one go into this cached scratch row and deinterleaved from there.
+    let mut scratch = vec![0u8; cw * 2];
     for row in 0..ch {
         let start = (y / 2 + row) * planes.pitch_uv + (x / 2) * 2;
-        let line = &planes.uv[start..start + cw * 2];
-        out_u.extend(line.iter().step_by(2));
-        out_v.extend(line.iter().skip(1).step_by(2));
+        scratch.copy_from_slice(&planes.uv[start..start + cw * 2]);
+        out_u.extend(scratch.iter().step_by(2));
+        out_v.extend(scratch.iter().skip(1).step_by(2));
     }
     DecodedI420 {
         width: w as u32,
@@ -652,7 +651,14 @@ impl<V: DecVa> DecoderCore<V> {
             }
             let max = sps.max_frame_num();
             let f = first.frame_num;
-            if f != self.prev_ref_frame_num && f != (self.prev_ref_frame_num + 1) % max {
+            // With gaps_in_frame_num_value_allowed_flag a gap is legal (7.4.3): the spec slides
+            // the window with "non-existing" frames. We accept it without inserting any (a call
+            // stream from a sender that drops frames on purpose); a picture that then needs a
+            // missing reference fails in the reference list build and the decoder waits for an IDR.
+            if !sps.gaps_in_frame_num_allowed
+                && f != self.prev_ref_frame_num
+                && f != (self.prev_ref_frame_num + 1) % max
+            {
                 return Err(bad("frame_num gap"));
             }
         }
@@ -729,13 +735,10 @@ impl<V: DecVa> DecoderCore<V> {
         let pic = picture_params(sps, pps, cur, refs, is_ref);
         buffers.push(
             self.va
-                .create_buffer(VAPictureParameterBufferType, pod_bytes(&pic))?,
+                .create_buffer(VAPictureParameterBufferType, pic.bytes())?,
         );
         let iq = iq_matrix(sps, pps);
-        buffers.push(
-            self.va
-                .create_buffer(VAIQMatrixBufferType, pod_bytes(&iq))?,
-        );
+        buffers.push(self.va.create_buffer(VAIQMatrixBufferType, iq.bytes())?);
         let dpb = &self
             .active
             .as_ref()
@@ -758,7 +761,7 @@ impl<V: DecVa> DecoderCore<V> {
             let params = slice_params(h, unit.nal.len(), &lists);
             let p = self
                 .va
-                .create_buffer(VASliceParameterBufferType, pod_bytes(&params))?;
+                .create_buffer(VASliceParameterBufferType, params.bytes())?;
             buffers.push(p);
             buffers.push(self.va.create_buffer(VASliceDataBufferType, unit.nal)?);
         }

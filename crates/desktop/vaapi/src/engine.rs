@@ -269,17 +269,11 @@ impl<V: Va> Core<V> {
         header: &PackedHeader,
         has_emulation_bytes: u8,
     ) -> Result<[VABufferID; 2], Error> {
-        let param = VAEncPackedHeaderParameterBuffer {
-            type_: kind,
-            bit_length: header.bit_length,
-            has_emulation_bytes,
-            va_reserved: [0; VA_PADDING_LOW],
-        };
-        let p = self.create(
-            made,
-            VAEncPackedHeaderParameterBufferType,
-            pod_bytes(&param),
-        )?;
+        let mut param = PodBuf::<VAEncPackedHeaderParameterBuffer>::zeroed();
+        param.type_ = kind;
+        param.bit_length = header.bit_length;
+        param.has_emulation_bytes = has_emulation_bytes;
+        let p = self.create(made, VAEncPackedHeaderParameterBufferType, param.bytes())?;
         let d = self.create(made, VAEncPackedHeaderDataBufferType, &header.data)?;
         Ok([p, d])
     }
@@ -299,14 +293,13 @@ impl<V: Va> Core<V> {
         let mut made = Vec::new();
         let (mut begun, mut ended) = (false, false);
         let result = self.run_picture(plan, frame, &mut made, &mut begun, &mut ended);
-        if result.is_err() && !ended {
-            if begun {
-                let _ = self.va.end_picture();
-            }
-            // libva consumes the buffers at vaEndPicture; before that they are ours to free.
-            for id in made {
-                self.va.destroy_buffer(id);
-            }
+        if begun && !ended {
+            let _ = self.va.end_picture();
+        }
+        // libva does not free parameter buffers at vaEndPicture (vaDestroyBuffer in va.h): they
+        // are ours to free whatever the result.
+        for id in made {
+            self.va.destroy_buffer(id);
         }
         result
     }
@@ -326,8 +319,7 @@ impl<V: Va> Core<V> {
 
         if plan.idr {
             let seq = self.sequence_params();
-            let mut g =
-                vec![self.create(made, VAEncSequenceParameterBufferType, pod_bytes(&seq))?];
+            let mut g = vec![self.create(made, VAEncSequenceParameterBufferType, seq.bytes())?];
             if packed_seq {
                 let h = PackedHeader::whole(self.sps_nal.clone());
                 g.extend(self.create_packed(made, VAEncPackedHeaderSequence, &h, 1)?);
@@ -338,14 +330,14 @@ impl<V: Va> Core<V> {
             groups.push(self.rate_buffers(made)?);
         }
         let pic = self.picture_params(plan);
-        let mut g = vec![self.create(made, VAEncPictureParameterBufferType, pod_bytes(&pic))?];
+        let mut g = vec![self.create(made, VAEncPictureParameterBufferType, pic.bytes())?];
         if plan.idr && packed_pic {
             let h = PackedHeader::whole(self.pps_nal.clone());
             g.extend(self.create_packed(made, VAEncPackedHeaderPicture, &h, 1)?);
         }
         groups.push(g);
         let slice = self.slice_params(plan);
-        let mut g = vec![self.create(made, VAEncSliceParameterBufferType, pod_bytes(&slice))?];
+        let mut g = vec![self.create(made, VAEncSliceParameterBufferType, slice.bytes())?];
         if packed_slice {
             let h = headers::slice_header_packed(&SliceHeader {
                 idr: plan.idr,
@@ -403,9 +395,9 @@ impl<V: Va> Core<V> {
         })
     }
 
-    fn sequence_params(&self) -> VAEncSequenceParameterBufferH264 {
+    fn sequence_params(&self) -> PodBuf<VAEncSequenceParameterBufferH264> {
         let g = &self.geom;
-        let mut s = VAEncSequenceParameterBufferH264::zeroed();
+        let mut s = PodBuf::<VAEncSequenceParameterBufferH264>::zeroed();
         s.seq_parameter_set_id = 0;
         s.level_idc = self.level;
         s.intra_period = self.idr_period;
@@ -454,8 +446,8 @@ impl<V: Va> Core<V> {
         ])
     }
 
-    fn picture_params(&self, plan: &Plan) -> VAEncPictureParameterBufferH264 {
-        let mut p = VAEncPictureParameterBufferH264::zeroed();
+    fn picture_params(&self, plan: &Plan) -> PodBuf<VAEncPictureParameterBufferH264> {
+        let mut p = PodBuf::<VAEncPictureParameterBufferH264>::zeroed();
         p.CurrPic = VAPictureH264 {
             picture_id: plan.recon,
             frame_idx: plan.frame_num,
@@ -485,8 +477,8 @@ impl<V: Va> Core<V> {
         p
     }
 
-    fn slice_params(&self, plan: &Plan) -> VAEncSliceParameterBufferH264 {
-        let mut s = VAEncSliceParameterBufferH264::zeroed();
+    fn slice_params(&self, plan: &Plan) -> PodBuf<VAEncSliceParameterBufferH264> {
+        let mut s = PodBuf::<VAEncSliceParameterBufferH264>::zeroed();
         s.macroblock_address = 0;
         s.num_macroblocks = self.geom.mbs();
         s.macroblock_info = VA_INVALID_ID;
@@ -595,7 +587,46 @@ fn with_parameter_sets(nals: &[&[u8]], sps: &[u8], pps: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The bytes of a plain C struct, for `vaCreateBuffer`.
+/// A libva parameter struct that starts all zero and is filled in place, never moved by value
+/// as a `T`, so its padding bytes stay initialised (zero) and `bytes` may read them.
+#[derive(Clone, Copy)]
+pub struct PodBuf<T: Copy>(std::mem::MaybeUninit<T>);
+
+impl<T: Copy> PodBuf<T> {
+    /// All bytes zero. Only for the `repr(C)` libva parameter structs of integers and arrays of
+    /// integers, for which zero is a valid value.
+    pub fn zeroed() -> Self {
+        Self(std::mem::MaybeUninit::zeroed())
+    }
+
+    /// Every byte of the struct, padding included (it is zero unless a driver-facing field wrote it).
+    pub fn bytes(&self) -> &[u8] {
+        // SAFETY: built by `zeroed` and only written through `DerefMut` field stores, which do not
+        // touch padding, so all `size_of::<T>()` bytes are initialised.
+        unsafe {
+            std::slice::from_raw_parts(self.0.as_ptr().cast::<u8>(), std::mem::size_of::<T>())
+        }
+    }
+}
+
+impl<T: Copy> std::ops::Deref for PodBuf<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: zero-initialised valid `T`, see `zeroed`.
+        unsafe { self.0.assume_init_ref() }
+    }
+}
+
+impl<T: Copy> std::ops::DerefMut for PodBuf<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as above.
+        unsafe { self.0.assume_init_mut() }
+    }
+}
+
+/// The bytes of a plain C struct, for `vaCreateBuffer`. Only for structs without padding (all
+/// `u32` fields); padded ones go through [`PodBuf`], because padding bytes are uninitialised in
+/// an ordinary value.
 pub fn pod_bytes<T: Copy>(value: &T) -> &[u8] {
     // SAFETY: `T` is a `Copy` repr(C) parameter struct; reading its bytes is what vaCreateBuffer does.
     unsafe {

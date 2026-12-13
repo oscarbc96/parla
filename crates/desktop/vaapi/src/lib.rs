@@ -70,6 +70,19 @@ pub fn probe() -> Probe {
     }
 }
 
+/// Can libva be loaded at all? Only the two libraries are opened and closed again (no
+/// `vaInitialize`, no render node, no driver), so it is cheap enough to ask where a probe is not.
+pub fn library_present() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        Libva::load().is_ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 /// An H.264 Constrained Baseline encoder on the GPU. One picture size per encoder: when the size
 /// changes, make a new one.
 pub struct Encoder {

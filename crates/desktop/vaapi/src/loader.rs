@@ -170,6 +170,9 @@ impl Libva {
                     _file: file,
                 });
             }
+            // libva allocates the display context before the driver loads; free it on failure.
+            // SAFETY: `dpy` came from vaGetDisplayDRM and is not used again.
+            unsafe { (self.vaTerminate)(dpy) };
         }
         None
     }

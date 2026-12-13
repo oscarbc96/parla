@@ -351,6 +351,7 @@ fn first_frame_call_sequence_and_buffer_order() {
             Call::Sync(_) => "sync",
             Call::Map(_) => "map",
             Call::Unmap(_) => "unmap",
+            Call::Destroy(_) => "destroy",
             other => panic!("unexpected {other:?}"),
         })
         .collect();
@@ -362,7 +363,15 @@ fn first_frame_call_sequence_and_buffer_order() {
                 .iter()
                 .all(|k| *k == "create" || *k == "upload")
     );
-    let tail: Vec<&str> = kinds.iter().copied().filter(|k| *k != "create").collect();
+    let tail: Vec<&str> = kinds
+        .iter()
+        .copied()
+        .filter(|k| *k != "create" && *k != "destroy")
+        .collect();
+    // The parameter buffers go after the picture was read, not at vaEndPicture.
+    let first_destroy = kinds.iter().position(|k| *k == "destroy").unwrap();
+    let end = kinds.iter().position(|k| *k == "end").unwrap();
+    assert!(first_destroy > end);
     assert_eq!(
         tail,
         [
@@ -388,14 +397,7 @@ fn first_frame_call_sequence_and_buffer_order() {
         "the input surface is the source"
     );
     assert!(calls.iter().any(|x| *x == Call::Sync(SURFACES[0])));
-    let destroys = calls
-        .iter()
-        .filter(|x| matches!(x, Call::Destroy(_)))
-        .count();
-    assert_eq!(
-        destroys, 0,
-        "libva consumes the parameter buffers at vaEndPicture"
-    );
+    assert_buffers_balanced(&c.backend().calls[1..], "IDR");
 
     let pic = pic_of(&c);
     use vaapi::ffi::{
@@ -863,6 +865,57 @@ fn an_empty_coded_buffer_is_an_error_and_the_next_frame_is_an_idr() {
 }
 
 // ---------------------------------------------------------------- errors
+
+/// Every parameter buffer created for a picture is destroyed, in the same slice of calls
+/// (libva does not free them at vaEndPicture).
+fn assert_buffers_balanced(calls: &[Call], what: &str) {
+    let created: Vec<VABufferID> = calls
+        .iter()
+        .filter_map(|x| {
+            if let Call::Create(_, id) = x {
+                Some(*id)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let mut destroyed: Vec<VABufferID> = calls
+        .iter()
+        .filter_map(|x| {
+            if let Call::Destroy(id) = x {
+                Some(*id)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(!created.is_empty(), "{what}: no buffers created");
+    let mut want = created.clone();
+    want.sort_unstable();
+    destroyed.sort_unstable();
+    assert_eq!(want, destroyed, "{what}: created vs destroyed");
+}
+
+#[test]
+fn p_frame_buffers_are_destroyed_after_end_picture() {
+    let mut c = core();
+    let p = p640();
+    enc(&mut c, &p, false).unwrap();
+    let before = c.backend().calls.len();
+    enc(&mut c, &p, false).unwrap();
+    assert_buffers_balanced(&c.backend().calls[before..], "P");
+}
+
+#[test]
+fn buffers_are_destroyed_when_a_step_after_end_picture_fails() {
+    for name in ["vaSyncSurface", "vaMapBuffer", "vaUnmapBuffer"] {
+        let mut c = core();
+        let before = c.backend().calls.len();
+        c.backend_mut().fail = Some(name);
+        assert!(enc(&mut c, &p640(), false).is_err(), "{name}");
+        assert_buffers_balanced(&c.backend().calls[before..], name);
+    }
+}
 
 #[test]
 fn a_failing_begin_names_the_call_destroys_the_buffers_and_forces_an_idr() {

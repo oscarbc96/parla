@@ -1,10 +1,13 @@
 //! Linux codecs made of two backends: an encoder and a decoder that prefer the GPU (VA-API) and
 //! fall back to a second backend (OpenH264) when it is there.
 //!
-//! The choice is plain logic over constructors, so it is tested without a GPU. Everything runs on
-//! the video thread that owns the encoder or decoder; nothing here polls or keeps a timer.
+//! The choice is plain logic over constructors, so it is tested without a GPU. The GPU probe
+//! (a library load, a render node, a driver) runs lazily on the first `encoder()` or `decoder()`,
+//! which are called on the video threads, never where the codecs are built. Nothing here polls or
+//! keeps a timer.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use super::VideoError;
 use super::codec::{EncodedVideo, EncoderSettings, VideoCodecs, VideoDecoder, VideoEncoder};
@@ -18,32 +21,38 @@ pub(crate) type EncoderMaker =
 pub(crate) type DecoderMaker =
     Arc<dyn Fn() -> Result<Box<dyn VideoDecoder>, VideoError> + Send + Sync>;
 
-/// The preferred encoder and decoder (when the machine has them) and the backend to fall back to.
-pub(crate) struct CompositeCodecs {
+/// What the GPU probe found: the preferred codecs the machine has.
+pub(crate) struct GpuPath {
     /// What the preferred codecs are called in the log, for example "VA-API (Intel iHD driver)".
-    pub primary_label: String,
-    pub primary: Option<EncoderMaker>,
-    pub decoder_primary: Option<DecoderMaker>,
+    pub label: String,
+    pub encoder: Option<EncoderMaker>,
+    pub decoder: Option<DecoderMaker>,
+}
+
+/// Runs the GPU probe.
+pub(crate) type Probe = Box<dyn Fn() -> GpuPath + Send + Sync>;
+
+/// The preferred encoder and decoder (when the machine has them, found by a probe that runs on
+/// first use) and the backends to fall back to.
+pub(crate) struct CompositeCodecs {
+    probe: Probe,
+    /// The probe's answer, kept for this value's life (one call join) and no longer.
+    gpu: OnceLock<GpuPath>,
+    /// Set after the GPU encoder failed to open once: no later stream tries it again.
+    encoder_dead: AtomicBool,
+    /// Likewise for the GPU decoder.
+    decoder_dead: AtomicBool,
     /// The encoder fallback; `None` when OpenH264 is not available.
-    pub fallback: Option<Arc<dyn VideoCodecs>>,
+    fallback: Option<Arc<dyn VideoCodecs>>,
     /// The decoder fallback; `None` when OpenH264 is not available.
-    pub decoder: Option<Arc<dyn VideoCodecs>>,
+    decoder: Option<Arc<dyn VideoCodecs>>,
 }
 
-/// Which of the preferred codecs a machine uses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Plan {
-    pub gpu_encode: bool,
-    pub gpu_decode: bool,
-}
-
-/// What the probe and the OpenH264 library allow. Video needs an encoder and a decoder, each from
-/// the GPU or from OpenH264; `None` when either is missing.
-pub(crate) fn plan(gpu_encode: bool, gpu_decode: bool, openh264: bool) -> Option<Plan> {
-    ((gpu_encode || openh264) && (gpu_decode || openh264)).then_some(Plan {
-        gpu_encode,
-        gpu_decode,
-    })
+/// Is there something that can encode and decode? Video needs both; each comes from the GPU or
+/// from OpenH264. `libva` is whether libva can be loaded (the GPU may still turn out unable).
+/// `false` when OpenH264 is missing and there is no libva to even try.
+pub(crate) fn offered(openh264: bool, libva: bool) -> bool {
+    openh264 || libva
 }
 
 /// The preferred encoder for what the probe found: `None` when the machine cannot encode on the
@@ -57,23 +66,65 @@ pub(crate) fn primary_for(
     (label, can_encode.then_some(make))
 }
 
+impl CompositeCodecs {
+    pub(crate) fn new(
+        probe: Probe,
+        fallback: Option<Arc<dyn VideoCodecs>>,
+        decoder: Option<Arc<dyn VideoCodecs>>,
+    ) -> Self {
+        Self {
+            probe,
+            gpu: OnceLock::new(),
+            encoder_dead: AtomicBool::new(false),
+            decoder_dead: AtomicBool::new(false),
+            fallback,
+            decoder,
+        }
+    }
+
+    /// The probe's answer; the probe runs on the first call, on the calling (video) thread.
+    fn gpu(&self) -> &GpuPath {
+        self.gpu.get_or_init(|| {
+            let path = (self.probe)();
+            if path.encoder.is_none()
+                && path.decoder.is_none()
+                && self.fallback.is_none()
+                && self.decoder.is_none()
+            {
+                tracing::info!("no H.264 encoder and decoder: calls stay audio only");
+            }
+            path
+        })
+    }
+}
+
 impl VideoCodecs for CompositeCodecs {
     fn encoder(&self, settings: EncoderSettings) -> Result<Box<dyn VideoEncoder>, VideoError> {
-        if let Some(primary) = &self.primary {
+        let gpu = self.gpu();
+        if let Some(primary) = gpu
+            .encoder
+            .as_ref()
+            .filter(|_| !self.encoder_dead.load(Ordering::Relaxed))
+        {
             match primary(settings) {
                 Ok(encoder) => {
-                    tracing::info!("video encoder: {}", self.primary_label);
+                    tracing::info!("video encoder: {}", gpu.label);
                     return Ok(Box::new(FallbackEncoder {
                         active: encoder,
                         fallback: self.fallback.clone(),
                         settings,
-                        label: self.primary_label.clone(),
+                        label: gpu.label.clone(),
                     }));
                 }
-                Err(e) if self.fallback.is_some() => {
-                    tracing::warn!("{} did not start ({e}), using OpenH264", self.primary_label);
+                Err(e) => {
+                    // Once per call: later streams skip the GPU (and its driver load) at once.
+                    if !self.encoder_dead.swap(true, Ordering::Relaxed) {
+                        tracing::warn!("{} encoder did not start ({e})", gpu.label);
+                    }
+                    if self.fallback.is_none() {
+                        return Err(e);
+                    }
                 }
-                Err(e) => return Err(e),
             }
         }
         let fallback = self
@@ -85,20 +136,31 @@ impl VideoCodecs for CompositeCodecs {
     }
 
     fn decoder(&self) -> Result<Box<dyn VideoDecoder>, VideoError> {
-        if let Some(primary) = &self.decoder_primary {
+        let gpu = self.gpu();
+        if let Some(primary) = gpu
+            .decoder
+            .as_ref()
+            .filter(|_| !self.decoder_dead.load(Ordering::Relaxed))
+        {
             match primary() {
                 Ok(decoder) => {
-                    tracing::info!("video decoder: {}", self.primary_label);
+                    tracing::info!("video decoder: {}", gpu.label);
                     return Ok(Box::new(FallbackDecoder {
                         active: decoder,
                         fallback: self.decoder.clone(),
-                        label: self.primary_label.clone(),
+                        label: gpu.label.clone(),
                     }));
                 }
-                Err(e) if self.decoder.is_some() => {
-                    tracing::warn!("{} did not start ({e}), using OpenH264", self.primary_label);
+                Err(e) => {
+                    // The receiver asks for a decoder at every frame of a new stream: do not load
+                    // the driver again and again.
+                    if !self.decoder_dead.swap(true, Ordering::Relaxed) {
+                        tracing::warn!("{} decoder did not start ({e})", gpu.label);
+                    }
+                    if self.decoder.is_none() {
+                        return Err(e);
+                    }
                 }
-                Err(e) => return Err(e),
             }
         }
         let fallback = self
@@ -146,8 +208,15 @@ impl VideoEncoder for FallbackEncoder {
     }
 }
 
-/// Decodes with the preferred decoder until one call fails, then switches for good. The frame
-/// that failed goes to the new decoder, which waits for the next IDR on its own.
+/// Is this a failure of the GPU decoder itself (libva call, driver gone, a stream it cannot do)
+/// rather than of the stream?
+fn is_gpu_fault(error: &VideoError) -> bool {
+    matches!(error, VideoError::Gpu(_) | VideoError::Unsupported(_))
+}
+
+/// Decodes with the preferred decoder until it fails in itself (see `is_gpu_fault`), then
+/// switches for good. The frame that failed goes to the new decoder, which waits for the next
+/// IDR on its own. A stream error is returned as it is and the GPU decoder stays.
 struct FallbackDecoder {
     active: Box<dyn VideoDecoder>,
     /// `None` once switched, or when there is nothing to switch to.
@@ -161,6 +230,11 @@ impl VideoDecoder for FallbackDecoder {
             Ok(frame) => return Ok(frame),
             Err(e) => e,
         };
+        // A damaged or out of order stream (a missing parameter set, a gap, a change without an
+        // IDR) is not the GPU's fault: the VA decoder resets and waits for the next IDR itself.
+        if !is_gpu_fault(&error) {
+            return Err(error);
+        }
         let Some(codecs) = self.fallback.take() else {
             return Err(error);
         };
@@ -174,6 +248,7 @@ impl VideoDecoder for FallbackDecoder {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
 
     #[derive(Default)]
     struct Log(Mutex<Vec<String>>);
@@ -264,27 +339,20 @@ mod tests {
     }
 
     fn composite(
-        log: &Arc<Log>,
+        _log: &Arc<Log>,
         primary: Option<EncoderMaker>,
         fallback: Arc<Backend>,
     ) -> CompositeCodecs {
-        CompositeCodecs {
-            primary_label: "VA-API (test driver)".into(),
-            primary,
-            fallback: Some(fallback.clone()),
-            decoder_primary: None,
-            decoder: Some(fallback),
-        }
-        .tap(|_| log.push("built"))
+        CompositeCodecs::new(
+            Box::new(move || GpuPath {
+                label: "VA-API (test driver)".into(),
+                encoder: primary.clone(),
+                decoder: None,
+            }),
+            Some(fallback.clone()),
+            Some(fallback),
+        )
     }
-
-    trait Tap: Sized {
-        fn tap(self, f: impl FnOnce(&Self)) -> Self {
-            f(&self);
-            self
-        }
-    }
-    impl Tap for CompositeCodecs {}
 
     fn frame() -> I420Frame {
         crate::video::test_pattern(64, 36, 0)
@@ -421,13 +489,18 @@ mod tests {
         tag: u64,
         log: Arc<Log>,
         fail: bool,
+        /// A stream error (the GPU is fine) to answer with instead of a frame.
+        stream_error: Option<String>,
     }
     impl VideoDecoder for TaggedDecoder {
         fn decode(&mut self, annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
             self.log
                 .push(format!("{} decode {}", self.name, annexb.len()));
             if self.fail {
-                return Err(VideoError::Codec("boom".into()));
+                return Err(VideoError::Gpu("boom".into()));
+            }
+            if let Some(stream_error) = &self.stream_error {
+                return Err(VideoError::Codec(stream_error.clone()));
             }
             Ok(Some(I420Frame::new(2, 2, self.tag, vec![0; 6])?))
         }
@@ -447,6 +520,7 @@ mod tests {
                 tag: 2,
                 log: self.log.clone(),
                 fail: false,
+                stream_error: None,
             }))
         }
     }
@@ -463,6 +537,7 @@ mod tests {
                 tag: 1,
                 log: log.clone(),
                 fail: fail_decode,
+                stream_error: None,
             }))
         })
     }
@@ -472,14 +547,16 @@ mod tests {
         primary: Option<DecoderMaker>,
         with_fallback: bool,
     ) -> CompositeCodecs {
-        CompositeCodecs {
-            primary_label: "VA-API (test driver)".into(),
-            primary: None,
-            fallback: None,
-            decoder_primary: primary,
-            decoder: with_fallback
+        CompositeCodecs::new(
+            Box::new(move || GpuPath {
+                label: "VA-API (test driver)".into(),
+                encoder: None,
+                decoder: primary.clone(),
+            }),
+            None,
+            with_fallback
                 .then(|| Arc::new(DecBackend { log: log.clone() }) as Arc<dyn VideoCodecs>),
-        }
+        )
     }
 
     #[test]
@@ -544,24 +621,143 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_needs_an_encoder_and_a_decoder_from_the_gpu_or_openh264() {
-        // (gpu encode, gpu decode, openh264) -> Some((gpu encoder, gpu decoder)) or None.
-        let cases = [
-            (false, false, false, None),
-            (true, false, false, None),
-            (false, true, false, None),
-            (true, true, false, Some((true, true))),
-            (false, false, true, Some((false, false))),
-            (true, false, true, Some((true, false))),
-            (false, true, true, Some((false, true))),
-            (true, true, true, Some((true, true))),
-        ];
-        for (encode, decode, openh264, want) in cases {
-            let got = plan(encode, decode, openh264).map(|p| (p.gpu_encode, p.gpu_decode));
-            assert_eq!(
-                got, want,
-                "encode={encode} decode={decode} openh264={openh264}"
-            );
+    fn video_is_offered_with_openh264_or_a_loadable_libva() {
+        assert!(!offered(false, false));
+        assert!(offered(true, false));
+        assert!(offered(false, true));
+        assert!(offered(true, true));
+    }
+
+    /// A probe that counts how often it runs and yields the given makers.
+    fn counting_probe(
+        runs: &Arc<std::sync::atomic::AtomicUsize>,
+        encoder: Option<EncoderMaker>,
+        decoder: Option<DecoderMaker>,
+    ) -> Probe {
+        let runs = runs.clone();
+        Box::new(move || {
+            runs.fetch_add(1, Ordering::SeqCst);
+            GpuPath {
+                label: "VA-API (counted)".into(),
+                encoder: encoder.clone(),
+                decoder: decoder.clone(),
+            }
+        })
+    }
+
+    #[test]
+    fn the_probe_runs_on_first_use_only_and_once_per_codecs() {
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let log = Arc::new(Log::default());
+        let codecs = CompositeCodecs::new(
+            counting_probe(&runs, None, Some(dec_maker(&log, false, false))),
+            None,
+            None,
+        );
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "building probes nothing");
+        assert!(codecs.encoder(settings()).is_err());
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        codecs.decoder().unwrap();
+        codecs.decoder().unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        // A second join builds new codecs and probes again: nothing is kept across calls.
+        let other = CompositeCodecs::new(counting_probe(&runs, None, None), None, None);
+        assert!(other.decoder().is_err());
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn no_gpu_path_and_no_fallback_is_an_error_every_time_without_probing_again() {
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let codecs = CompositeCodecs::new(counting_probe(&runs, None, None), None, None);
+        for _ in 0..3 {
+            assert!(matches!(
+                codecs.encoder(settings()),
+                Err(VideoError::Unsupported(_))
+            ));
+            assert!(matches!(codecs.decoder(), Err(VideoError::Unsupported(_))));
         }
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_gpu_decoder_that_fails_to_open_is_tried_once_without_a_fallback() {
+        let log = Arc::new(Log::default());
+        let codecs = dec_composite(&log, Some(dec_maker(&log, false, true)), false);
+        for _ in 0..5 {
+            assert!(codecs.decoder().is_err());
+        }
+        assert_eq!(
+            log.take(),
+            ["gpu decoder"],
+            "one driver load, not one per frame"
+        );
+    }
+
+    #[test]
+    fn a_gpu_encoder_that_fails_to_open_is_tried_once_without_a_fallback() {
+        let log = Arc::new(Log::default());
+        let gpu = Arc::new(Backend {
+            name: "gpu",
+            log: log.clone(),
+            fail_encode: false,
+            fail_create: true,
+        });
+        let codecs = CompositeCodecs::new(
+            Box::new(move || GpuPath {
+                label: "VA-API (test driver)".into(),
+                encoder: Some(maker(gpu.clone())),
+                decoder: None,
+            }),
+            None,
+            None,
+        );
+        for _ in 0..5 {
+            assert!(codecs.encoder(settings()).is_err());
+        }
+        assert_eq!(log.take(), ["gpu create kbps=600"]);
+    }
+
+    #[test]
+    fn once_the_gpu_decoder_is_dead_later_streams_go_to_the_fallback() {
+        let log = Arc::new(Log::default());
+        let codecs = dec_composite(&log, Some(dec_maker(&log, false, true)), true);
+        codecs.decoder().unwrap();
+        codecs.decoder().unwrap();
+        assert_eq!(
+            log.take(),
+            ["gpu decoder", "cpu decoder", "cpu decoder"],
+            "the GPU is opened once"
+        );
+    }
+
+    #[test]
+    fn a_stream_error_does_not_switch_the_decoder() {
+        let log = Arc::new(Log::default());
+        let mut d = FallbackDecoder {
+            active: Box::new(TaggedDecoder {
+                name: "gpu",
+                tag: 1,
+                log: log.clone(),
+                fail: false,
+                stream_error: Some("frame_num gap".into()),
+            }),
+            fallback: Some(Arc::new(DecBackend { log: log.clone() })),
+            label: "gpu".into(),
+        };
+        assert!(matches!(d.decode(&[1]), Err(VideoError::Codec(_))));
+        assert!(matches!(d.decode(&[1]), Err(VideoError::Codec(_))));
+        assert_eq!(log.take(), ["gpu decode 1", "gpu decode 1"]);
+        assert!(
+            d.fallback.is_some(),
+            "still able to switch on a real GPU fault"
+        );
+    }
+
+    #[test]
+    fn an_unsupported_stream_switches_to_the_fallback() {
+        assert!(is_gpu_fault(&VideoError::Unsupported("interlaced".into())));
+        assert!(is_gpu_fault(&VideoError::Gpu("vaEndPicture".into())));
+        assert!(!is_gpu_fault(&VideoError::Codec("frame_num gap".into())));
     }
 }

@@ -78,6 +78,9 @@ pub enum VideoError {
     PermissionDenied(String),
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// The graphics card's codec failed (a driver or libva call), as opposed to the stream.
+    #[error("gpu codec: {0}")]
+    Gpu(String),
     /// The person dismissed the system's share dialog: not a failure.
     #[error("cancelled")]
     Cancelled,
