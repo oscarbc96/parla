@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.11](https://github.com/oscarbc96/parla/compare/android-v0.0.10...android-v0.0.11) (2026-12-13)
+
+
+### Features
+
+* **android:** update official plugins by themselves when they ask for no new permissions ([#591](https://github.com/oscarbc96/parla/issues/591)) ([8d06e73](https://github.com/oscarbc96/parla/commit/8d06e73c0cfe0883d5e6b90e2916a5fd73aa6a65))
+
 ## [0.0.10](https://github.com/oscarbc96/parla/compare/android-v0.0.9...android-v0.0.10) (2026-12-13)
 
 
