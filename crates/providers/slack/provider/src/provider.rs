@@ -459,10 +459,12 @@ impl SlackProvider {
             dnd: true,
             status: true,
             notify_prefs: false,
-            // `pins`, `bookmarks` and `saved` stay off until a capture confirms the routes
+            // `bookmarks` and `saved` stay off until a capture confirms the routes
             // (docs/providers/slack/web-client/messages.md).
             // Recorded live on 2026-12-13 (threads.md).
             thread_inbox: true,
+            // Recorded live on 2026-12-13 (pins.md).
+            pins: true,
             member_lookup: true,
             // Seen in the 2026-11-24 web-client capture (conversations.md "Channel admin").
             channel_admin: true,

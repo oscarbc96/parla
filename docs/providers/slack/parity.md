@@ -36,7 +36,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Copy link | supported: permalink built locally, `chat.getPermalink` not called | `provider/provider.rs` | |
 | Copy message text | missing | | |
 | Mark unread | supported (`conversations.mark`, Cmd+Shift+U, Alt+click) | `domain/reduce.rs` | |
-| Pins | partial: `pins.*` and `pin_added`/`pin_removed` are built, but the `pins` capability is off for Slack until a capture verifies them | `provider/provider.rs`, `desktop/root_view.rs` | PAR-081 |
+| Pins | supported (`pins.list`/`add`/`remove`, `pin_added`/`pin_removed`; recorded 2026-12-13, web-client/pins.md) | `provider/provider.rs`, `desktop/root_view.rs` | |
 | Forward / share a message | missing: shared messages arrive as legacy attachments and render as plain cards | | PAR-086 |
 | Link previews (unfurls) | supported: Slack unfurls render as cards; plugins can add previews | `markup/attachments.rs` | |
 | Remove a link preview | missing | | |

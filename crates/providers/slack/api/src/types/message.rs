@@ -63,7 +63,7 @@ pub struct Message {
     pub files: Option<Box<RawValue>>,
     pub attachments: Option<Box<RawValue>>,
     pub reactions: Option<Box<RawValue>>,
-    /// Conversations the message is pinned in (UNVERIFIED: no capture).
+    /// Conversations the message is pinned in (captured 2026-12-13).
     pub pinned_to: Option<Vec<String>>,
     /// Saved for later (`is_starred`; UNVERIFIED: no capture).
     pub is_starred: Option<bool>,
