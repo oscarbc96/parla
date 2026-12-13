@@ -13,6 +13,7 @@ expression: "build_nodes(&rt, &rcx(&s))"
                         bold: true,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                     role: None,
                 },
@@ -22,6 +23,7 @@ expression: "build_nodes(&rt, &rcx(&s))"
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                     role: Some(
                         Code,
@@ -33,6 +35,7 @@ expression: "build_nodes(&rt, &rcx(&s))"
                         bold: false,
                         italic: false,
                         strike: false,
+                        underline: false,
                     },
                     role: Some(
                         Link(
