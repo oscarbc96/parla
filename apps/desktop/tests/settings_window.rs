@@ -527,6 +527,70 @@ fn the_text_size_slider_writes_the_size_at_the_click(cx: &mut TestAppContext) {
     assert_eq!(stored(&paths).ui_font_size, settings::UI_FONT_SIZE_RANGE.0);
 }
 
+/// The text size the Appearance page shows (the store plus pending edits).
+fn shown_size(view: &gpui::Entity<SettingsView>, vcx: &mut VisualTestContext) -> f32 {
+    view.read_with(vcx, |v, cx| v.live_settings(cx).ui_font_size)
+}
+
+#[gpui::test]
+fn the_text_size_slider_follows_a_drag_and_shows_it(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (view, vcx) = open_on(cx, &paths, Page::Appearance);
+    let (lo, hi) = settings::UI_FONT_SIZE_RANGE;
+    let b = vcx.debug_bounds("settings-text-size").expect("drawn");
+    let y = b.center().y;
+    vcx.simulate_mouse_down(
+        point(b.origin.x + px(1.0), y),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert_eq!(shown_size(&view, vcx), lo, "the press sets the value");
+    // The pointer leaves the slider's row: the drag keeps following it.
+    let mid = point(b.origin.x + b.size.width * 0.5, y + px(40.0));
+    for p in [point(b.origin.x + px(8.0), y), mid] {
+        vcx.simulate_mouse_move(p, gpui::MouseButton::Left, Modifiers::none());
+        vcx.run_until_parked();
+    }
+    let at_mid = shown_size(&view, vcx);
+    assert!(
+        (at_mid - (lo + hi) / 2.0).abs() <= 1.0,
+        "{at_mid} is about the middle of {lo}..{hi}"
+    );
+    let end = point(b.origin.x + b.size.width + px(30.0), y);
+    vcx.simulate_mouse_move(end, gpui::MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_up(end, gpui::MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(shown_size(&view, vcx), hi, "past the end clamps to the max");
+    assert_eq!(stored(&paths).ui_font_size, hi, "and it is saved");
+    // After the release the pointer no longer drags the value.
+    vcx.simulate_mouse_move(
+        point(b.origin.x, y),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert_eq!(shown_size(&view, vcx), hi);
+}
+
+#[gpui::test]
+fn the_text_size_slider_steps_with_the_keys(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (view, vcx) = open_on(cx, &paths, Page::Appearance);
+    let (lo, hi) = settings::UI_FONT_SIZE_RANGE;
+    let b = vcx.debug_bounds("settings-text-size").expect("drawn");
+    // A press focuses the slider; the middle gives room to step both ways.
+    vcx.simulate_click(b.center(), Modifiers::none());
+    let start = shown_size(&view, vcx);
+    vcx.simulate_keystrokes("right");
+    assert_eq!(shown_size(&view, vcx), start + 1.0);
+    vcx.simulate_keystrokes("left left");
+    assert_eq!(shown_size(&view, vcx), start - 1.0);
+    vcx.simulate_keystrokes("end");
+    assert_eq!(shown_size(&view, vcx), hi);
+    vcx.simulate_keystrokes("home");
+    assert_eq!(shown_size(&view, vcx), lo);
+    assert_eq!(stored(&paths).ui_font_size, lo);
+}
+
 #[test]
 fn text_size_snaps_to_whole_pixels() {
     use components::settings_controls::snap_to;
