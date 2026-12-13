@@ -106,6 +106,8 @@ code-viewer-lines =
 # Plugins page
 settings-gif-title = Plugins
 settings-gif-subtitle = Sandboxed WebAssembly plugins for GIF search and link previews. Each one gets only the permissions listed on its card.
+settings-plugins-auto-update = Update plugins automatically
+settings-plugins-auto-update-help = Installs a newer version of an official plugin when Parla starts, if it asks for no new permissions.
 settings-open-plugins-folder = Open plugins folder
 settings-gif-providers-title = GIF search
 settings-gif-providers-desc = Nothing leaves your computer until you add a key and turn a provider on. Keys are kept in your system keychain, never in settings.json.
