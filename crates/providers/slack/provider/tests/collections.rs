@@ -26,6 +26,12 @@ fn fixture(dir: &str, name: &str) -> String {
     .unwrap()
 }
 
+/// The response body of a captured exchange.
+fn captured_body(dir: &str, name: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(&fixture(dir, name)).unwrap();
+    v["response"]["body"]["json"].to_string()
+}
+
 fn mid(c: &str, ts: &str) -> MessageId {
     MessageId {
         conversation: ConversationId(Arc::from(c)),
@@ -560,7 +566,8 @@ async fn saved_archive_tab_asks_for_archived_items_and_updates_post_saved_update
         .and(Field("item_id", "C0000001"))
         .and(Field("mark", "completed"))
         .and(Field("date_due", "0"))
-        .respond_with(json(fixture("saved", "ok.json")))
+        // A completion answers with the updated item (the web client's capture).
+        .respond_with(json(captured_body("later-web", "0007-saved.update.json")))
         .expect(1)
         .mount(&server)
         .await;
@@ -594,7 +601,7 @@ fn the_later_capture_frames_map_to_saved_changed() {
         assert!(
             matches!(
                 map_events_as(ev, None).as_slice(),
-                [ProviderEvent::SavedChanged]
+                [ProviderEvent::RemindersChanged, ProviderEvent::SavedChanged]
             ),
             "{name}"
         );
