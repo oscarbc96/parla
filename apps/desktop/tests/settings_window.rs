@@ -546,7 +546,7 @@ fn the_text_size_slider_follows_a_drag_and_shows_it(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (view, vcx) = open_on(cx, &paths, Page::Appearance);
     let (lo, hi) = settings::UI_FONT_SIZE_RANGE;
-    let b = vcx.debug_bounds("settings-text-size").expect("drawn");
+    let b = bounds_in_view(vcx, "settings-text-size");
     let y = b.center().y;
     vcx.simulate_mouse_down(
         point(b.origin.x + px(1.0), y),
@@ -585,7 +585,7 @@ fn the_text_size_slider_steps_with_the_keys(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (view, vcx) = open_on(cx, &paths, Page::Appearance);
     let (lo, hi) = settings::UI_FONT_SIZE_RANGE;
-    let b = vcx.debug_bounds("settings-text-size").expect("drawn");
+    let b = bounds_in_view(vcx, "settings-text-size");
     // A press focuses the slider; the middle gives room to step both ways.
     vcx.simulate_click(b.center(), Modifiers::none());
     let start = shown_size(&view, vcx);
