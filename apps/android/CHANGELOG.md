@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.17](https://github.com/oscarbc96/parla/compare/android-v0.0.16...android-v0.0.17) (2026-12-14)
+
+
+### Features
+
+* **android:** mark shared channels and show the organisation of people from outside ([#655](https://github.com/oscarbc96/parla/issues/655)) ([026a2b8](https://github.com/oscarbc96/parla/commit/026a2b8a6438b2ac857864788d6a7012ae251719))
+
 ## [0.0.16](https://github.com/oscarbc96/parla/compare/android-v0.0.15...android-v0.0.16) (2026-12-14)
 
 
