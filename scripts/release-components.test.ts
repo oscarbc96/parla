@@ -612,6 +612,7 @@ describe("mobile pipeline", () => {
       "crates/core/redact",
       "crates/core/settings",
       "crates/core/sign_in",
+      "crates/desktop/web_view",
       "crates/mobile/ffi",
       "crates/providers/native/call_member",
       "crates/providers/native/provider",
