@@ -293,7 +293,11 @@ impl SignInScreen {
                     .text_size(themes::metrics::FONT_SIZE_SM)
                     .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                     .text_color(colors.text_accent)
-                    .child(cx.localizer().format("i18n", "sign-in-guide", None).into_owned())
+                    .child(
+                        cx.localizer()
+                            .format("i18n", "sign-in-guide", None)
+                            .into_owned(),
+                    )
                     .child(
                         Icon::new(IconName::External)
                             .size(themes::metrics::ICON_SIZE_SM)
@@ -686,7 +690,9 @@ impl Render for SignInScreen {
             let cancel = on_activate(
                 button(
                     "cancel",
-                    cx.localizer().format("i18n", "sign-in-cancel", None).into_owned(),
+                    cx.localizer()
+                        .format("i18n", "sign-in-cancel", None)
+                        .into_owned(),
                     secondary,
                     true,
                     &colors,
@@ -736,7 +742,11 @@ impl Render for SignInScreen {
                                         .min_w_0()
                                         .truncate()
                                         .text_color(colors.text_muted)
-                                        .child(cx.localizer().format("i18n", "sign-in-waiting", None).into_owned()),
+                                        .child(
+                                            cx.localizer()
+                                                .format("i18n", "sign-in-waiting", None)
+                                                .into_owned(),
+                                        ),
                                 ),
                         )
                         .child(
@@ -839,7 +849,7 @@ impl Render for SignInScreen {
                 cx.localizer()
                     .format("i18n", "sign-in-title", Some(&args))
                     .into_owned()
-            },
+            }
         };
         col = col.child(
             div()
@@ -919,7 +929,9 @@ impl Render for SignInScreen {
                                 "copy",
                                 crate::copy_feedback::label(
                                     "sign-in-copy",
-                                    cx.localizer().format("i18n", "sign-in-copy", None).into_owned(),
+                                    cx.localizer()
+                                        .format("i18n", "sign-in-copy", None)
+                                        .into_owned(),
                                     cx,
                                 ),
                                 secondary,
@@ -1064,7 +1076,9 @@ impl Render for SignInScreen {
                     let submit = on_activate(
                         button(
                             "submit",
-                            cx.localizer().format("i18n", "sign-in-submit", None).into_owned(),
+                            cx.localizer()
+                                .format("i18n", "sign-in-submit", None)
+                                .into_owned(),
                             primary,
                             true,
                             &colors,

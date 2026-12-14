@@ -5,7 +5,8 @@
 use std::rc::Rc;
 
 use components::sign_in::{
-    HostTask, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInOption, SignInResult, SignInText,
+    HostTask, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInOption,
+    SignInResult, SignInText,
 };
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;

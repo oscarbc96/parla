@@ -15,8 +15,8 @@ use native::{Runtime, SecretStore};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
 use sign_in::{
-    Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind, SignInHost, SignInOption,
-    SignInResult, SignInText,
+    Candidate, HostTask, RefreshStep, SignIn, SignInError, SignInField, SignInFieldKind,
+    SignInHost, SignInOption, SignInResult, SignInText,
 };
 
 use crate::storage::{KeyValue, WebAccount, WebAccounts, WebSecrets};

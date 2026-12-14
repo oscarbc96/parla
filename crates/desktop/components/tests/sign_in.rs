@@ -448,11 +448,7 @@ async fn sign_in_in_catalan(cx: &mut TestAppContext) {
     view.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     let mut text = |ns: &str, id: &str| {
-        cx.update(|_, cx| {
-            i18n::gpui::localizer(cx)
-                .format(ns, id, None)
-                .into_owned()
-        })
+        cx.update(|_, cx| i18n::gpui::localizer(cx).format(ns, id, None).into_owned())
     };
     assert_eq!(text("i18n", "sign-in-submit"), "Inicia la sessió");
     assert_eq!(text("components", "sign-in-back"), "Enrere");

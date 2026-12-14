@@ -19,7 +19,9 @@ use protocol as p;
 use settings::WorkspaceKey;
 use sign_in::RefreshStep;
 use sign_in::{AbortOnDrop, HostTask, SignIn, SignInHost, SignInResult};
-use sign_in::{Candidate, Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText};
+use sign_in::{
+    Candidate, Capability, SignInError, SignInField, SignInFieldKind, SignInOption, SignInText,
+};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 

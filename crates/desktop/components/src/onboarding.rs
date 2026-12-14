@@ -718,7 +718,10 @@ impl Render for WelcomePage {
         );
         // The add-workspace window has no earlier screen: a visible way out.
         let cancel = added.then(|| {
-            let label = cx.localizer().format("i18n", "sign-in-cancel", None).into_owned();
+            let label = cx
+                .localizer()
+                .format("i18n", "sign-in-cancel", None)
+                .into_owned();
             on_activate(
                 button_frame("onboarding-cancel", ButtonKind::Secondary, true, &colors)
                     .debug_selector(|| "onboarding-cancel".into())
