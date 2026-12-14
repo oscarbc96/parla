@@ -3963,7 +3963,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 |pill| match ts {
                     Some(ts) => {
                         let pill = if menu_open {
-                            pill.relative().child(anchor.probe())
+                            pill.relative().child(date_probe(anchor))
                         } else {
                             pill
                         };
@@ -4332,7 +4332,36 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         Some(gpui::deferred(at.child(menu)).into_any_element())
     }
+}
 
+/// Records the open date menu's pill bounds while it paints. The menu's place
+/// is read from them in `render`, outside any entity, so a change asks for one
+/// more frame: a retained timeline would otherwise replay the old place.
+fn date_probe(anchor: crate::submenu::SubmenuAnchor) -> impl IntoElement {
+    let seen = anchor.clone();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(
+            gpui::canvas(
+                move |b, window, _| {
+                    if seen.bounds() != Some(b) {
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .child(anchor.probe())
+}
+
+impl<S: TimelineSource + 'static> Timeline<S> {
     /// The start of a direct message or group: avatar, name, a line, and View
     /// profile (a direct message) and Share a file (while signed in). A channel
     /// instead shows the state board's tile, heading and three suggestion cards.
