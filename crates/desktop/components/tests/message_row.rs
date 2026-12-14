@@ -22,6 +22,7 @@ impl Render for Host {
             MessageRow {
                 author: "Bob".into(),
                 status: None,
+                org: None,
                 is_bot: false,
                 author_link: None,
                 time: "10:00".into(),
@@ -92,6 +93,7 @@ impl Render for FailedHost {
             MessageRow {
                 author: "Bob".into(),
                 status: None,
+                org: None,
                 is_bot: false,
                 author_link: None,
                 time: "10:00".into(),
@@ -395,4 +397,103 @@ fn the_message_after_a_broadcast_reply_is_not_grouped_under_it() {
         at("1000.000004"),
     ];
     assert_eq!(group_flags(&msgs), [false, false, false, true]);
+}
+
+struct OrgHost {
+    org: Option<gpui::SharedString>,
+}
+
+impl Render for OrgHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        div().child(
+            MessageRow {
+                author: "Bob".into(),
+                status: None,
+                org: self.org.clone(),
+                is_bot: false,
+                author_link: None,
+                time: "10:00".into(),
+                text: "hello".into(),
+                rich: None,
+                state: DeliveryState::Delivered,
+                queued: false,
+                failed_actions: None,
+                grouped: false,
+                selected: false,
+                ground: theme.colors().background,
+                density: Density::Compact,
+                show_avatar: true,
+                avatar: None,
+                bot: false,
+                inset: themes::metrics::SPACE_7,
+                pad_y: None,
+                editing: false,
+            }
+            .render(&theme, &common::en()),
+        )
+    }
+}
+
+fn org_shown(cx: &mut TestAppContext, org: Option<&'static str>) -> bool {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_v, vcx) = cx.add_window_view(move |_, _| OrgHost {
+        org: org.map(Into::into),
+    });
+    vcx.run_until_parked();
+    vcx.debug_bounds("message-row-org").is_some()
+}
+
+#[gpui::test]
+fn an_external_author_shows_the_organisation_after_the_name(cx: &mut TestAppContext) {
+    assert!(org_shown(cx, Some("Acme Ltd")));
+}
+
+#[gpui::test]
+fn an_author_of_the_own_organisation_shows_no_label(cx: &mut TestAppContext) {
+    assert!(!org_shown(cx, None));
+}
+
+#[test]
+fn the_author_label_is_the_organisation_or_external() {
+    use components::external::org_label;
+    use domain::test_support::{external_member, member};
+    let l = common::en();
+    assert_eq!(
+        org_label(Some(&external_member("u2", "Bob", Some("Acme Ltd"))), &l).as_deref(),
+        Some("Acme Ltd")
+    );
+    assert_eq!(
+        org_label(Some(&external_member("u2", "Bob", None)), &l).as_deref(),
+        Some("External")
+    );
+    assert_eq!(org_label(Some(&member("u2", "Bob")), &l), None);
+    assert_eq!(org_label(None, &l), None);
+}
+
+#[test]
+fn the_author_label_is_localised() {
+    use domain::test_support::external_member;
+    let es = common::localizer("es");
+    assert_eq!(
+        components::external::org_label(Some(&external_member("u2", "Bob", None)), &es).as_deref(),
+        Some("Externo")
+    );
+}
+
+#[test]
+fn the_cached_texts_follow_the_locale() {
+    use components::external::{org_label, shared_label};
+    use domain::test_support::external_member;
+    let (en, es) = (common::en(), common::localizer("es"));
+    let m = external_member("u2", "Bob", None);
+    for _ in 0..2 {
+        assert_eq!(org_label(Some(&m), &en).as_deref(), Some("External"));
+        assert_eq!(org_label(Some(&m), &es).as_deref(), Some("Externo"));
+        assert_eq!(&*shared_label(&en), "Shared with other organisations");
+        assert_eq!(&*shared_label(&es), "Compartido con otras organizaciones");
+    }
 }

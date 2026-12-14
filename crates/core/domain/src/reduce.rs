@@ -12,7 +12,7 @@ use crate::live_calls_logic;
 use crate::live_calls_logic::RingEnd;
 use crate::message_events;
 use crate::model::{
-    Bootstrap, DeliveryState, HistoryPage, Message, PersistOp, ProviderError, ProviderEvent,
+    Bootstrap, DeliveryState, HistoryPage, Member, Message, PersistOp, ProviderError, ProviderEvent,
 };
 use crate::outbox::{OutboxItem, OutboxState};
 use crate::outbox_logic::{self, OutboxOp};
@@ -1161,7 +1161,19 @@ pub(crate) fn window<'a>(
         .or_insert_with(|| MessageWindow::new(cap))
 }
 
-fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) {
+/// An external member that arrives without an organisation name keeps the one
+/// already known for the same (still external) member.
+fn keep_org(old: Option<&Member>, m: &mut Member) {
+    if m.external
+        && m.org.is_none()
+        && let Some(old) = old
+        && old.external
+    {
+        m.org = old.org.clone();
+    }
+}
+
+fn bootstrapped(state: &mut WorkspaceState, mut b: Bootstrap, fx: &mut Vec<Effect>) {
     state.self_user = Some(b.self_user);
     state.name = b.workspace_name;
     nominate_unlisted(state, &b.conversations, fx);
@@ -1170,7 +1182,8 @@ fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) 
     for c in &b.conversations {
         state.conversations.insert(c.id.clone(), c.clone());
     }
-    for m in &b.members {
+    for m in &mut b.members {
+        keep_org(state.members.get(&m.id), m);
         state.members.insert(m.id.clone(), m.clone());
     }
     fx.push(Effect::Persist(PersistOp::Conversations(b.conversations)));
@@ -1734,6 +1747,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             {
                 m.avatar = old.avatar.clone();
             }
+            keep_org(state.members.get(&m.id), &mut m);
             state.members.insert(m.id.clone(), m.clone());
             fx.push(Effect::Persist(PersistOp::Members(vec![m])));
             fx.push(Effect::Changed(Changed::Members));

@@ -128,6 +128,7 @@ fn conv(id: &str, kind: ConversationKind, name: &str, peer: Option<&str>) -> Con
         member_count: None,
         purpose: Default::default(),
         ext: ProviderExt::none(),
+        external: false,
     }
 }
 

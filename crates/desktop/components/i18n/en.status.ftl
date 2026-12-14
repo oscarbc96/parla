@@ -77,6 +77,7 @@ sidebar-reminders = Reminders
 
 ## Profile panel
 profile-title = Profile
+profile-organisation = Organisation
 profile-loading = Loading profile...
 profile-load-error-title = Couldn't load this profile
 profile-load-error-hint = Try again in a moment.

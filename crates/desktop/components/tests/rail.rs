@@ -48,6 +48,7 @@ fn conv(id: &str, unread: bool, mentions: u32, muted: bool) -> Conversation {
         member_count: None,
         purpose: Default::default(),
         ext: ProviderExt::none(),
+        external: false,
     }
 }
 

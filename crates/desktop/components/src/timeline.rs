@@ -3215,6 +3215,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             })),
             author,
             status,
+            org: crate::external::org_label(author_member, &l),
             is_bot,
             author_link,
             time,

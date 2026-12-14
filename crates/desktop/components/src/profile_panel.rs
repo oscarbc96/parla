@@ -27,6 +27,11 @@ pub const KEY_CONTEXT: &str = "ProfilePanel";
 pub trait ProfileSource {
     /// The loaded profile, if any.
     fn profile(&self, u: &UserId) -> Option<&Profile>;
+    /// The directory entry of `u`, when known: says whether the person is from
+    /// another organisation (and which).
+    fn member(&self, _u: &UserId) -> Option<&domain::Member> {
+        None
+    }
     /// Whether `u` is active now; `None` when presence is not known.
     fn presence(&self, _u: &UserId) -> Option<bool> {
         None
@@ -114,6 +119,8 @@ pub struct ProfileModel {
     /// "Notifications paused until 15:30".
     pub dnd: Option<String>,
     pub live_call: Option<String>,
+    /// A person from another organisation: its name, or "External".
+    pub org: Option<String>,
     pub email: Option<String>,
     pub phone: Option<String>,
     pub fields: Vec<(String, String)>,
@@ -244,6 +251,7 @@ pub fn profile_model<S: ProfileSource + ?Sized>(
         live_call: src
             .in_live_call(user)
             .then(|| t!(l, "profile-live-call").into_owned()),
+        org: crate::external::org_label(src.member(user), l).map(|o| o.to_string()),
         email: text(&p.email),
         phone: text(&p.phone),
         fields: p
@@ -1126,6 +1134,17 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 use crate::icon::IconName;
                 let mut rows: Vec<gpui::Div> = Vec::new();
                 let copy_label = t!(l, "profile-copy").into_owned();
+                if let Some(v) = m.org.clone() {
+                    rows.push(row(
+                        "profile-organisation",
+                        Some(IconName::Globe),
+                        t!(l, "profile-organisation").into_owned(),
+                        v,
+                        None,
+                        &theme,
+                        cx,
+                    ));
+                }
                 if let Some(v) = m.local_time.clone() {
                     rows.push(row(
                         "profile-local-time",

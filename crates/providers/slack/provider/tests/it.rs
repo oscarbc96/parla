@@ -21,5 +21,6 @@ mod provider;
 mod reminders;
 mod search;
 mod sections;
+mod shared;
 mod sign_in;
 mod user_groups;

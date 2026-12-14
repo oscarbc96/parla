@@ -104,3 +104,7 @@ tour-keys-body =
         [ninguno] Abre la hoja de atajos para ver todas las teclas. Cambia cualquiera en Ajustes, Teclas.
        *[other] Pulsa { $keys } para ver todas las teclas. Cambia cualquiera en Ajustes, Teclas.
     }
+
+## Shared channels and people from other organisations
+shared-channel-label = Compartido con otras organizaciones
+person-external = Externo

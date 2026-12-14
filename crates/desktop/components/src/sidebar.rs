@@ -213,6 +213,8 @@ pub enum SidebarRow {
         /// A direct message's peer's status mark (their custom status emoji),
         /// before expiry is checked at render.
         status: Option<crate::status_mark::StatusMark>,
+        /// The channel is shared with other organisations (a globe after the name).
+        external: bool,
     },
     /// Ends the "Direct messages" section when it holds more than
     /// [`DIRECT_MESSAGES_SHOWN`]: expands the rest, or collapses it again.
@@ -231,6 +233,9 @@ struct RowBadges {
     avatar: SharedString,
     mentions: SharedString,
     calls: SharedString,
+    /// A shared channel: the globe's label and tooltip, "Shared with other
+    /// organisations", localised once per rows change.
+    shared: Option<SharedString>,
 }
 
 /// What the sidebar needs from the session, so `components` does not depend on `parla`.
@@ -530,6 +535,7 @@ fn row(
             }
             _ => None,
         },
+        external: c.external,
     }
 }
 
@@ -1104,7 +1110,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             placed: false,
             status_wake: None,
         };
-        this.rebuild_texts();
+        this.rebuild_texts(cx);
         this.sync_sections(cx);
         this.place();
         this.arm_status_wake(cx);
@@ -1508,7 +1514,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let cursor_was = self.cursor_row.filter(|_| self.cursor.is_some());
         let cursor_section_was = cursor_was.and_then(|i| self.row_section.get(i).copied());
         self.rows = rows;
-        self.rebuild_texts();
+        self.rebuild_texts(cx);
         if let Some(was) = cursor_was {
             self.cursor_row = self.relocate_cursor(was, cursor_section_was);
         }
@@ -1555,7 +1561,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
     }
 
     /// Rebuilds the row texts: built once per rows change, not per frame.
-    fn rebuild_texts(&mut self) {
+    fn rebuild_texts(&mut self, cx: &App) {
         let mut current = SidebarSection::Channels;
         self.row_section = self
             .rows
@@ -1585,6 +1591,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     mentions,
                     members,
                     live_call,
+                    external,
                     ..
                 } => RowBadges {
                     avatar: match kind {
@@ -1603,6 +1610,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         SharedString::default()
                     },
                     calls: live_call.map_or_else(SharedString::default, |n| n.to_string().into()),
+                    shared: (*external
+                        && matches!(
+                            kind,
+                            ConversationKind::Channel | ConversationKind::PrivateChannel
+                        ))
+                    .then(|| t!(cx, "shared-channel-label").into_owned().into()),
                 },
                 _ => RowBadges::default(),
             })
@@ -2073,6 +2086,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                     members: _,
                     live_call,
                     status: peer_status,
+                    external: _,
                 } => {
                     let cursor = ring_ix == Some(ix);
                     // A view open in the centre column holds the selection.
@@ -2240,6 +2254,22 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .into_any_element(),
                             }
                         });
+                    // A shared channel: the globe after the name, with its own label.
+                    if let Some(mark) = self.badges.get(ix).and_then(|b| b.shared.clone()) {
+                        el = el.child(crate::external::shared_mark(
+                            ("sidebar-external", ix),
+                            move || format!("sidebar-external-{ix}"),
+                            mark,
+                            themes::metrics::ICON_SIZE_SM,
+                            // Same tone as the leading hash: strong on the
+                            // selected or unread row.
+                            if strong {
+                                tokens.sidebar_text_strong
+                            } else {
+                                tokens.sidebar_muted
+                            },
+                        ));
+                    }
                     if *draft {
                         el = el.child(
                             div()
@@ -3301,6 +3331,7 @@ mod tests {
                 members: 0,
                 live_call: None,
                 status: None,
+                external: false,
             };
             let SidebarRow::Conversation { label, .. } = row else {
                 unreachable!()

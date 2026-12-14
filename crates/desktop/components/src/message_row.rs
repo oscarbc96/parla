@@ -250,6 +250,9 @@ pub struct MessageRow {
     pub author: SharedString,
     /// The author's status emoji (a glyph), shown after the name.
     pub status: Option<SharedString>,
+    /// The author is from another organisation: its name, or "External"
+    /// (see `external::org_label`), muted after the name.
+    pub org: Option<SharedString>,
     /// The author is an app or bot: the name carries the APP tag.
     pub is_bot: bool,
     pub author_link: Option<AuthorLink>,
@@ -742,6 +745,18 @@ impl MessageRow {
                             .into_any_element(),
                     })
                     .children(self.status.take().map(|e| status_glyph(e, alpha, colors)))
+                    .children(self.org.take().map(|o| {
+                        div()
+                            .debug_selector(|| "message-row-org".into())
+                            // A long organisation name gives way, not the author.
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_color(colors.text_muted.opacity(alpha))
+                            .child(o)
+                    }))
                     .when(self.is_bot, |d| d.child(app_tag(theme, l)))
                     .when(self.editing, |d| d.child(editing_chip(theme, l)))
                     .child(if queued {

@@ -14,4 +14,4 @@ pub use conversation::Conversation;
 pub use file::{File, Thumb};
 pub use message::{BotProfile, Edited, HistoryPage, Message};
 pub use reaction::ReactionRaw;
-pub use user::{Bot, BotIcons, Profile, User};
+pub use user::{Bot, BotIcons, EnterpriseUser, Profile, User};

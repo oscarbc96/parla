@@ -1224,6 +1224,75 @@ fn direct_message_header_shows_the_peer(cx: &mut TestAppContext) {
     assert_eq!(*opened.borrow(), ["u:u2"]);
 }
 
+fn header_of(
+    cx: &mut TestAppContext,
+    s: Src,
+    conversation: Conversation,
+) -> &mut gpui::VisualTestContext {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation,
+        actions: components::HeaderActions::default(),
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx
+}
+
+/// A channel shared with other organisations shows a globe after its name;
+/// an ordinary channel shows none.
+#[gpui::test]
+fn a_shared_channel_header_shows_the_shared_mark(cx: &mut TestAppContext) {
+    let shared = header_of(
+        cx,
+        src(),
+        domain::test_support::external_conv("C1", "partners"),
+    );
+    assert!(shared.debug_bounds("header-external").is_some());
+}
+
+#[gpui::test]
+fn an_ordinary_channel_header_has_no_shared_mark(cx: &mut TestAppContext) {
+    let plain = header_of(cx, src(), domain::test_support::conv("C1", "general"));
+    assert!(plain.debug_bounds("conversation-header").is_some());
+    assert!(plain.debug_bounds("header-external").is_none());
+}
+
+/// A direct message with someone from another organisation names it after the
+/// peer; with someone from the own organisation it does not.
+#[gpui::test]
+fn a_direct_message_header_shows_the_peers_organisation(cx: &mut TestAppContext) {
+    let mut s = src();
+    s.state.members.insert(
+        uid("u2"),
+        domain::test_support::external_member("u2", "Bob", Some("Acme Ltd")),
+    );
+    let mut conversation = domain::test_support::conv("D1", "Bob");
+    conversation.kind = domain::ConversationKind::Direct;
+    conversation.peer = Some(uid("u2"));
+    let cx = header_of(cx, s, conversation);
+    assert!(cx.debug_bounds("header-dm-org").is_some());
+}
+
+#[gpui::test]
+fn a_direct_message_header_of_a_colleague_has_no_organisation(cx: &mut TestAppContext) {
+    let mut s = src();
+    s.state
+        .members
+        .insert(uid("u2"), domain::test_support::member("u2", "Bob"));
+    let mut conversation = domain::test_support::conv("D1", "Bob");
+    conversation.kind = domain::ConversationKind::Direct;
+    conversation.peer = Some(uid("u2"));
+    let cx = header_of(cx, s, conversation);
+    assert!(cx.debug_bounds("conversation-header").is_some());
+    assert!(cx.debug_bounds("header-dm-org").is_none());
+}
+
 #[test]
 fn inline_code_has_a_padded_chip() {
     let rt = para(vec![

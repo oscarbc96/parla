@@ -83,6 +83,7 @@ pub fn conv(id: &str, name: &str) -> Conversation {
         topic: Default::default(),
         member_count: None,
         purpose: Default::default(),
+        external: false,
         ext: Default::default(),
     }
 }
@@ -100,7 +101,26 @@ pub fn member(id: &str, name: &str) -> Member {
         title: None,
         tz: None,
         avatar: None,
+        external: false,
+        org: None,
         ext: Default::default(),
+    }
+}
+
+/// A joined channel shared with people from another organisation.
+pub fn external_conv(id: &str, name: &str) -> Conversation {
+    Conversation {
+        external: true,
+        ..conv(id, name)
+    }
+}
+
+/// A person from another organisation; `org` is its name when known.
+pub fn external_member(id: &str, name: &str, org: Option<&str>) -> Member {
+    Member {
+        external: true,
+        org: org.map(Arc::from),
+        ..member(id, name)
     }
 }
 

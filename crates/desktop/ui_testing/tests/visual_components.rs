@@ -521,6 +521,7 @@ plain_tests!(
     timeline_unread_divider,
     timeline_markup,
     timeline_bot_alert,
+    shared_channel,
     timeline_system_line,
     timeline_states,
     timeline_selected,

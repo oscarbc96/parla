@@ -115,6 +115,8 @@ pub fn map_conversation(
         topic: Arc::from(c.topic.as_ref().map_or("", |t| t.value.as_str())),
         member_count: c.num_members,
         purpose: Arc::from(c.purpose.as_ref().map_or("", |t| t.value.as_str())),
+        // Slack Connect only: `is_org_shared` is the same organisation's Grid.
+        external: c.is_ext_shared == Some(true),
         ext: ProviderExt::new(SlackConversationExt {
             updated: c.updated,
             shared: [c.is_shared, c.is_ext_shared, c.is_org_shared]
@@ -288,7 +290,67 @@ pub fn map_message(channel: &str, m: types::Message) -> Message {
     map_message_as(channel, m, None)
 }
 
+/// The signed-in user's own team and organisation, to tell people from
+/// another organisation from the own ones.
+#[derive(Clone, Debug, Default)]
+pub struct Home {
+    /// The signed-in workspace's team id; empty when not known (nobody is
+    /// then external).
+    pub team: String,
+    /// Its Enterprise Grid organisation, if any.
+    pub enterprise: Option<String>,
+    /// Whether `enterprise` has been read yet. Until then a user that has an
+    /// organisation of their own is not called external (it may be a sibling
+    /// workspace of ours).
+    pub enterprise_known: bool,
+}
+
+impl Home {
+    pub fn new(team: impl Into<String>, enterprise: Option<String>) -> Self {
+        Self {
+            team: team.into(),
+            enterprise,
+            enterprise_known: true,
+        }
+    }
+
+    /// The team is known, its organisation is not yet.
+    pub fn unknown_enterprise(team: impl Into<String>) -> Self {
+        Self {
+            team: team.into(),
+            enterprise: None,
+            enterprise_known: false,
+        }
+    }
+
+    /// Whether `u` belongs to another organisation than ours: a team id that
+    /// is not ours and, on Grid, an organisation that is not ours either (a
+    /// user without `enterprise_user` is not external when we are on Grid).
+    pub fn is_external(&self, u: &types::User) -> bool {
+        if self.team.is_empty() || u.team_id.is_empty() || u.team_id == self.team {
+            return false;
+        }
+        match u
+            .enterprise_user
+            .as_ref()
+            .map(|e| e.enterprise_id.as_str())
+            .filter(|e| !e.is_empty())
+        {
+            // On Grid a payload without `enterprise_user` (search results,
+            // `user_change` frames) is not proof of another organisation.
+            None => self.enterprise.is_none(),
+            Some(e) if self.enterprise.as_deref() == Some(e) => false,
+            Some(_) => self.enterprise_known,
+        }
+    }
+}
+
 pub fn map_user(u: types::User) -> Member {
+    map_user_in(u, &Home::default())
+}
+
+pub fn map_user_in(u: types::User, home: &Home) -> Member {
+    let external = home.is_external(&u);
     let display = if u.profile.display_name.is_empty() {
         if u.profile.real_name.is_empty() {
             u.name.as_str()
@@ -329,6 +391,8 @@ pub fn map_user(u: types::User) -> Member {
                 u.profile.image_48.as_deref(),
             ]),
         ),
+        external,
+        org: None,
         ext: ProviderExt::none(),
     }
 }

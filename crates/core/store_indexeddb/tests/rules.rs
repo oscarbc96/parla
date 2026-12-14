@@ -110,6 +110,7 @@ fn domain_conversation(id: &str) -> domain::Conversation {
         topic: Arc::from(""),
         member_count: None,
         purpose: Arc::from(""),
+        external: false,
         ext: domain::ProviderExt::none(),
     }
 }
@@ -406,5 +407,38 @@ async fn prune_drops_old_messages_in_every_conversation_and_keeps_the_rest() {
     assert!(texts(ws(), "c2").await.is_empty());
     assert_eq!(texts(other, "c1").await, ["other old"]);
     drop(s);
+    IdbStore::delete_database(&name).await.unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn external_flags_and_org_round_trip() {
+    let name = unique_name("rules-external");
+    let s = IdbStore::open(&name, Arc::new(NoExtCodec)).await.unwrap();
+    let w = ws();
+    let mut shared = domain_conversation("c1");
+    shared.external = true;
+    s.apply(
+        &w,
+        PersistOp::Conversations(vec![shared, domain_conversation("c2")]),
+    )
+    .await
+    .unwrap();
+    let mut ana = domain::test_support::member("u1", "Ana");
+    ana.external = true;
+    ana.org = Some(Arc::from("Acme Ltd"));
+    s.apply(
+        &w,
+        PersistOp::Members(vec![ana, domain::test_support::member("u2", "Bo")]),
+    )
+    .await
+    .unwrap();
+    let cs = s.conversations(&w).await.unwrap();
+    assert!(cs.iter().find(|c| &*c.id.0 == "c1").unwrap().external);
+    assert!(!cs.iter().find(|c| &*c.id.0 == "c2").unwrap().external);
+    let ms = s.members(&w).await.unwrap();
+    let u1 = ms.iter().find(|m| &*m.id.0 == "u1").unwrap();
+    assert!(u1.external && u1.org.as_deref() == Some("Acme Ltd"));
+    let u2 = ms.iter().find(|m| &*m.id.0 == "u2").unwrap();
+    assert!(!u2.external && u2.org.is_none());
     IdbStore::delete_database(&name).await.unwrap();
 }

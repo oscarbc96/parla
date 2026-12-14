@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use domain::test_support::{FakeProvider, conv, member, uid};
+use domain::test_support::{FakeProvider, conv, external_member, member, uid};
 use domain::{
-    AdminCall, CallOutput, Capabilities, Changed, ChatProvider, ConversationId, ConversationKind,
-    ConversationMeta, Effect, Input, InviteReport, Load, Loaded, NameProblem, PersistOp,
-    ProviderCall, ProviderError, ProviderEvent, WorkspaceState, reduce,
+    AdminCall, Bootstrap, CallOutput, Capabilities, Changed, ChatProvider, ConversationId,
+    ConversationKind, ConversationMeta, Effect, Input, InviteReport, Load, Loaded, NameProblem,
+    PersistOp, ProviderCall, ProviderError, ProviderEvent, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
@@ -602,4 +602,115 @@ fn a_listed_member_list_becomes_the_channels_members_and_count() {
     );
     assert!(!changed(&fx));
     assert!(!st.conversations.contains_key(&cid("c9")));
+}
+
+#[test]
+fn the_external_flag_follows_the_provider_on_meta_and_refetch() {
+    let mut st = state();
+    assert!(!st.conversations[&cid("c1")].external);
+
+    let fx = reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMetaChanged(ConversationMeta {
+            external: Some(true),
+            ..ConversationMeta::new(cid("c1"))
+        })),
+    );
+    assert!(st.conversations[&cid("c1")].external);
+    assert!(changed(&fx));
+
+    // A meta that says nothing about it leaves it.
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ConversationMetaChanged(ConversationMeta {
+            topic: Some(Arc::from("t")),
+            ..ConversationMeta::new(cid("c1"))
+        })),
+    );
+    assert!(st.conversations[&cid("c1")].external);
+
+    // A re-sent conversation carries the provider's value, either way.
+    reduce(
+        &mut st,
+        Input::Loaded(Ok(Loaded::Conversation(conv("c1", "general")))),
+    );
+    assert!(!st.conversations[&cid("c1")].external);
+}
+
+#[test]
+fn the_external_helpers_build_external_rows() {
+    let c = domain::test_support::external_conv("c2", "partners");
+    assert!(c.external);
+    let m = domain::test_support::external_member("u9", "Sam", Some("Acme"));
+    assert!(m.external && m.org.as_deref() == Some("Acme"));
+    assert!(
+        !domain::test_support::external_member("u8", "Al", None)
+            .org
+            .is_some()
+    );
+}
+
+fn bootstrap_with(st: &mut WorkspaceState, m: domain::Member) -> Vec<Effect> {
+    reduce(
+        st,
+        Input::Bootstrapped(Bootstrap {
+            self_user: uid("u1"),
+            workspace_name: Arc::from("W"),
+            conversations: vec![conv("c1", "general")],
+            members: vec![m],
+        }),
+    )
+}
+
+#[test]
+fn a_bootstrap_without_the_org_name_keeps_the_known_one() {
+    let mut st = state();
+    st.members
+        .insert(uid("u9"), external_member("u9", "Sam", Some("Acme")));
+    let fx = bootstrap_with(&mut st, external_member("u9", "Sam", None));
+    assert_eq!(st.members[&uid("u9")].org.as_deref(), Some("Acme"));
+    let persisted = fx.iter().any(|e| {
+        matches!(e, Effect::Persist(PersistOp::Members(ms))
+            if ms.iter().any(|m| m.id == uid("u9") && m.org.as_deref() == Some("Acme")))
+    });
+    assert!(persisted, "the stored row keeps the name too");
+
+    // A member who is no longer external does not keep it.
+    bootstrap_with(&mut st, member("u9", "Sam"));
+    assert!(st.members[&uid("u9")].org.is_none());
+}
+
+#[test]
+fn a_member_update_without_the_org_name_keeps_the_known_one() {
+    let mut st = state();
+    st.members
+        .insert(uid("u9"), external_member("u9", "Sam", Some("Acme")));
+    let fx = reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::MemberUpdated(external_member(
+            "u9", "Sam", None,
+        ))),
+    );
+    assert_eq!(st.members[&uid("u9")].org.as_deref(), Some("Acme"));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Persist(PersistOp::Members(ms))
+        if ms[0].org.as_deref() == Some("Acme")))
+    );
+
+    // A new name replaces it; a non-external update drops it.
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::MemberUpdated(external_member(
+            "u9",
+            "Sam",
+            Some("Beta"),
+        ))),
+    );
+    assert_eq!(st.members[&uid("u9")].org.as_deref(), Some("Beta"));
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::MemberUpdated(member("u9", "Sam"))),
+    );
+    assert!(st.members[&uid("u9")].org.is_none());
 }

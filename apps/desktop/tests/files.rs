@@ -391,6 +391,7 @@ async fn leaving_or_archiving_a_conversation_drops_its_staged_files(cx: &mut Tes
             is_member: None,
             member_count: None,
             purpose: None,
+            external: None,
         },
     ));
     cx.run_until_parked();

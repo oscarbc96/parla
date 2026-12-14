@@ -36,6 +36,7 @@ pub mod diff_rows;
 pub mod dnd_menu;
 pub mod drafts_view;
 pub mod emoji_picker;
+pub mod external;
 pub mod external_editor;
 pub mod files;
 pub mod files_tab;
