@@ -5,8 +5,8 @@
 
 use domain::{BookmarkId, ConversationId, Input};
 use gpui::{
-    App, Context, Entity, IntoElement, KeyDownEvent, Render, SharedString, Subscription, Window,
-    div, prelude::*,
+    App, Context, Entity, Focusable, IntoElement, KeyDownEvent, Render, SharedString, Subscription,
+    Window, div, prelude::*,
 };
 use themes::ActiveTheme;
 
