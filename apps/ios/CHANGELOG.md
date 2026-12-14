@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.15](https://github.com/oscarbc96/parla/compare/ios-v0.0.14...ios-v0.0.15) (2026-12-14)
+
+
+### Features
+
+* **ios:** browse user groups and their members ([#654](https://github.com/oscarbc96/parla/issues/654)) ([9550742](https://github.com/oscarbc96/parla/commit/9550742e2bf724b59f6e40840a6c1e8d7e571cb1))
+* **ios:** light and dark app icon, and an App icon style setting ([#621](https://github.com/oscarbc96/parla/issues/621)) ([4ca03cd](https://github.com/oscarbc96/parla/commit/4ca03cdf6d493529ea4ec8d6c68256ffacce894f))
+* **ios:** mark shared channels and show the organisation of people from outside ([#655](https://github.com/oscarbc96/parla/issues/655)) ([3de4fd2](https://github.com/oscarbc96/parla/commit/3de4fd2d779fe96f536a39ee2f59399c238ab9aa))
+* **ios:** read and reply to the call's thread in a chat panel in the call window ([#652](https://github.com/oscarbc96/parla/issues/652)) ([6282615](https://github.com/oscarbc96/parla/commit/6282615f74d34bf3b99c4a7c91883432dbdd01e5))
+* **ios:** send /me as a me-message where the service has them ([#635](https://github.com/oscarbc96/parla/issues/635)) ([188493b](https://github.com/oscarbc96/parla/commit/188493bd471e9ebb22482947929d075cba132696))
+* **ios:** shared sign-in bridge for the Android and iOS apps ([#647](https://github.com/oscarbc96/parla/issues/647)) ([a662e5b](https://github.com/oscarbc96/parla/commit/a662e5bf1cf8e119ec85e12f72c2676d036b2d76))
+* **ios:** show channel bookmarks and edit them ([#629](https://github.com/oscarbc96/parla/issues/629)) ([fe0615e](https://github.com/oscarbc96/parla/commit/fe0615ee845ec1d8c3070ca3afec3114d1a197c9))
+* **ios:** show conversations starred in Slack, kept in sync live ([#649](https://github.com/oscarbc96/parla/issues/649)) ([ce17514](https://github.com/oscarbc96/parla/commit/ce17514d438b8868db8f51d746714e9f8e56a430))
+* **ios:** sync reminders with Slack, remind me about a message ([#651](https://github.com/oscarbc96/parla/issues/651)) ([1c5f86f](https://github.com/oscarbc96/parla/commit/1c5f86f8916aafa07a4e6ff2b67e7d0c5ea71f36))
+* **ios:** warn before a workspace session ends ([#609](https://github.com/oscarbc96/parla/issues/609)) ([000b15d](https://github.com/oscarbc96/parla/commit/000b15d0557a0379a3c8d723de2eb3aae79bd3ef))
+
 ## [0.0.14](https://github.com/oscarbc96/parla/compare/ios-v0.0.13...ios-v0.0.14) (2026-12-14)
 
 
