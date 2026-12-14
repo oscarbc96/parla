@@ -123,6 +123,10 @@ enum Behavior {
     Switch,
     Failed,
     Restart,
+    /// Verification failed for every workspace.
+    Unready,
+    /// One ready and one unverified workspace.
+    Mixed,
     Pick,
     ProgressThenDone,
     /// Finishes with `Done` after a short delay (to be cancelled before).
@@ -156,6 +160,14 @@ fn candidate() -> Candidate {
         key: settings::WorkspaceKey::new("fake", "w1"),
         name: "Acme".into(),
         ready: true,
+    }
+}
+
+fn unready(id: &str) -> Candidate {
+    Candidate {
+        key: settings::WorkspaceKey::new("fake", id),
+        name: "Made up".into(),
+        ready: false,
     }
 }
 
@@ -211,6 +223,8 @@ impl SignIn for Fake {
                 }),
                 Behavior::Failed => Err(SignInError::Failed(plain("it broke"))),
                 Behavior::Restart => Ok(SignInResult::Restart(vec![candidate()])),
+                Behavior::Unready => Ok(SignInResult::Workspaces(vec![unready("w2")])),
+                Behavior::Mixed => Ok(SignInResult::Workspaces(vec![unready("w2"), candidate()])),
                 Behavior::Pick => Ok(SignInResult::Pick(WorkspacePickerSession {
                     choices: Vec::new(),
                     adder: Rc::new(NoAdder),
@@ -446,6 +460,30 @@ fn options_match_each_forms_label_and_follow_set_locale() {
 #[test]
 fn done_reports_candidates_once() {
     let (rx, _session) = run_fake(Behavior::Done);
+    assert_eq!(
+        next(&rx),
+        Event::Done(vec![CandidateView {
+            key: "fake/w1".into(),
+            name: "Acme".into(),
+            ready: true
+        }])
+    );
+    no_more(&rx);
+}
+
+#[test]
+fn unverified_candidates_never_end_in_done() {
+    let (rx, _session) = run_fake(Behavior::Unready);
+    assert_eq!(
+        next(&rx),
+        Event::Failed("No workspace could be verified.".into())
+    );
+    no_more(&rx);
+}
+
+#[test]
+fn done_keeps_only_the_ready_candidates() {
+    let (rx, _session) = run_fake(Behavior::Mixed);
     assert_eq!(
         next(&rx),
         Event::Done(vec![CandidateView {

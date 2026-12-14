@@ -63,6 +63,23 @@ impl SignInText {
     pub fn expired() -> Self {
         i18n::LocalizedText::new("i18n", "signin-error-expired").into()
     }
+
+    /// "No workspace could be verified.": every candidate of a run failed
+    /// verification (core `i18n` catalog).
+    pub fn no_workspace() -> Self {
+        i18n::LocalizedText::new("i18n", "signin-error-no-workspace").into()
+    }
+}
+
+/// The candidates of a finished run that a host may offer: only the verified
+/// (`ready`) ones. A run that verified none is a failure, never a success.
+pub fn ready_candidates(found: Vec<Candidate>) -> Result<Vec<Candidate>, SignInText> {
+    let ready: Vec<Candidate> = found.into_iter().filter(|c| c.ready).collect();
+    if ready.is_empty() {
+        Err(SignInText::no_workspace())
+    } else {
+        Ok(ready)
+    }
 }
 
 impl From<i18n::LocalizedText> for SignInText {

@@ -462,7 +462,7 @@ async fn sign_in_in_catalan(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn localized_error_follows_the_language(cx: &mut TestAppContext) {
     let (fake, _) = Fake::new(Err(SignInError::Failed(
-        i18n::LocalizedText::new("components", "sign-in-no-workspace").into(),
+        sign_in_api::SignInText::no_workspace(),
     )));
     let (view, _, cx) = setup(cx, fake);
     view.update_in(cx, |v, window, cx| {

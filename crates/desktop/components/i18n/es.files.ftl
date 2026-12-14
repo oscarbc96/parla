@@ -65,7 +65,6 @@ sign-in-back = Atrás
 sign-in-copy = Copiar
 sign-in-submit = Iniciar sesión
 sign-in-pick = Elige un espacio de trabajo
-sign-in-no-workspace = No se pudo verificar ningún espacio de trabajo.
 sign-in-wordmark = Parla
 sign-in-independent = Parla es independiente y no está afiliado a ningún servicio de chat.
 sign-in-consent = Lo entiendo y lo acepto
