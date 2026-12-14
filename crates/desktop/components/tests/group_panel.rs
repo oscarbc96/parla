@@ -52,6 +52,8 @@ fn ready() -> Option<GroupMembers> {
     })
 }
 
+type Events = Rc<RefCell<Vec<GroupPanelEvent>>>;
+
 fn setup<'a>(
     cx: &'a mut TestAppContext,
     st: WorkspaceState,
@@ -59,7 +61,7 @@ fn setup<'a>(
 ) -> (
     Entity<Src>,
     Entity<GroupPanel<Src>>,
-    Rc<RefCell<Vec<GroupPanelEvent>>>,
+    Events,
     &'a mut VisualTestContext,
 ) {
     cx.update(|cx| {
