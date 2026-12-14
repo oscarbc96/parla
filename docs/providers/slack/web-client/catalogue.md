@@ -41,6 +41,7 @@ against the maintainer's own web client. Page format: see [README](README.md).
 | Prefs and profile | users.prefs.set, users.profile.set, drafts.create | http | no | `crates/providers/slack/api/tests/fixtures/spike/<method>.json` | 2026-11-13 | 2026-11-13 |
 | Clip upload and playback | files.getUploadURLExternal, files.completeUploadExternal, files.info (unconfirmed) | http | no | none yet (capture pending, see files.md) | 2026-11-13 | not verified |
 | File info | files.info | http | yes | `crates/providers/slack/api/tests/fixtures/files/info_*.json` (synthetic) | 2026-11-13 | not verified (documented flow, synthetic fixtures) |
+| Delete own file | files.delete | http | no | `crates/providers/slack/api/tests/fixtures/files_delete/0001-files.delete.json` | 2026-12-14 | 2026-12-14 (HTTP only; realtime follow-up not captured) |
 | File upload (step 1) | files.getUploadURLExternal | http | no | `crates/providers/slack/api/tests/fixtures/files/get_upload_url.json` (synthetic) | 2026-11-13 | not verified (documented flow, synthetic fixtures) |
 | File upload (step 3) | files.completeUploadExternal | http | no | `crates/providers/slack/api/tests/fixtures/files/complete_upload.json` (synthetic) | 2026-11-13 | not verified (documented flow, synthetic fixtures) |
 | File download | GET url_private / url_private_download (cookie + bearer, file hosts only) | http | yes | none (host-check tests use a mock server) | 2026-11-13 | not verified (documented flow, synthetic fixtures) |

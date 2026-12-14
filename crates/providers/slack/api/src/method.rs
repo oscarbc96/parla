@@ -127,6 +127,7 @@ method!(
 );
 
 method!(FILES_INFO, "files.info", T4);
+method!(FILES_DELETE, "files.delete", T3);
 method!(
     FILES_GET_UPLOAD_URL_EXTERNAL,
     "files.getUploadURLExternal",

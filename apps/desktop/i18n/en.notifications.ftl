@@ -32,6 +32,7 @@ action-workspace-pop-out-thread = Open thread in new window
 action-workspace-new-window = New window
 message-edit-failed = Could not edit the message. It was left as it was.
 message-delete-failed = Could not delete the message. It is still there.
+file-delete-failed = Could not delete the file. It is still there.
 live-call-open-in = Open this call in { $provider }
 live-call-start-failed = Couldn't start a call here.
 call-fallback-browser = Couldn't open the call window; opened in your browser

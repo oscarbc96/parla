@@ -51,6 +51,7 @@ settings-notify-none = Cap
 settings-notify-preview = Mostra el text del missatge a les notificacions
 message-edit-failed = No s'ha pogut editar el missatge. S'ha deixat tal com estava.
 message-delete-failed = No s'ha pogut eliminar el missatge. Encara hi és.
+file-delete-failed = No s'ha pogut eliminar el fitxer. Encara hi és.
 delete-message-title = Vols eliminar el missatge?
 delete-message-body = Això l'elimina per a tothom a { $channel }. No es pot desfer.
 delete-message-body-conversation = Això l'elimina per a tothom en aquesta conversa. No es pot desfer.

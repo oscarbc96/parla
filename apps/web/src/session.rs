@@ -188,6 +188,7 @@ fn offered(p: &Capabilities, port: bool) -> Capabilities {
     Capabilities {
         edit: p.edit,
         delete: p.delete,
+        delete_files: p.delete_files,
         open_direct: p.open_direct,
         presence: p.presence,
         presence_watch: p.presence_watch,

@@ -13,7 +13,7 @@ use crate::caps::Capabilities;
 use crate::compose::{ContentEncoder, PlainEncoder};
 use crate::content::{ContentParser, ExtCodec};
 use crate::files::Upload;
-use crate::ids::{ClientMsgId, ConversationId, MessageId, MessageTs, RemoteUrl, UserId};
+use crate::ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, RemoteUrl, UserId};
 use crate::live_call::{LiveCall, LiveCallId};
 use crate::model::{
     Bootstrap, Conversation, HistoryPage, Member, Message, ProviderError, ProviderEvent,
@@ -454,6 +454,12 @@ pub trait ChatProvider: Send + Sync + 'static {
         _c: &ConversationId,
         _text: &str,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
+        unsupported()
+    }
+    /// Deletes the file `file` the user uploaded, wherever it is shared. The
+    /// answer is only success or failure: the host marks the file deleted
+    /// itself (`Capabilities::delete_files`).
+    fn delete_file(&self, _file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
     // ---- Channel admin (`Capabilities::channel_admin`).

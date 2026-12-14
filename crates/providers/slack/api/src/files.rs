@@ -13,7 +13,7 @@ use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
-use crate::client::transport;
+use crate::client::{Retry, transport};
 use crate::types::File;
 use crate::{ApiError, Priority, WebClient, method};
 
@@ -104,6 +104,28 @@ impl WebClient {
             .call(method::FILES_INFO, &[("file", file)], Priority::Visible)
             .await?;
         Ok(r.file)
+    }
+
+    /// `files.delete`: deletes an uploaded file. `file_not_found` counts as
+    /// success, as for a message: the goal "file gone" holds either way, and a
+    /// retry after a lost reply sees exactly that error for a delete that worked.
+    pub async fn files_delete(&self, file: &str) -> Result<(), ApiError> {
+        let r = self
+            .call_ok(
+                method::FILES_DELETE,
+                &[("file", file)],
+                Priority::User,
+                Retry::Idempotent,
+            )
+            .await;
+        match r {
+            Err(ApiError::Slack { error, .. })
+                if error == "file_not_found" || error == "file_deleted" =>
+            {
+                Ok(())
+            }
+            other => other,
+        }
     }
 
     /// GET with credentials, only on file hosts. Redirects are followed by hand
