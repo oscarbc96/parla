@@ -316,7 +316,7 @@ async fn quiet_hours_keep_a_ring_silent(cx: &mut TestAppContext) {
 async fn message_sound_none_still_rings_with_the_ringtone(cx: &mut TestAppContext) {
     let f = setup(
         cx,
-        r#"{ "locale": "en", "notifications": { "sound": "none" } }"#,
+        r#"{ "locale": "en", "notifications": { "sound": "none" }, "calls": { "ringtone": "parla-chime" } }"#,
     );
     ring(&f, cx);
     assert!(active(cx));
@@ -463,4 +463,16 @@ async fn quiet_hours_do_not_block_later_rings(cx: &mut TestAppContext) {
     assert!(!active(cx));
     // The held ring is ended in the reducer, so it cannot refuse later rings.
     assert!(f.session.read_with(cx, |s, _| s.state().ring.is_none()));
+}
+
+#[gpui::test]
+async fn an_old_file_with_sound_off_rings_silently(cx: &mut TestAppContext) {
+    let f = setup(
+        cx,
+        r#"{ "locale": "en", "notifications": { "sound": "none" } }"#,
+    );
+    ring(&f, cx);
+    assert!(active(cx));
+    assert!(banner(cx));
+    assert!(f.player.log().is_empty());
 }

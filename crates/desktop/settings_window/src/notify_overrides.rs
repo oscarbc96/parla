@@ -16,7 +16,7 @@ use settings::WorkspaceKey;
 use themes::{ActiveTheme as _, metrics};
 
 use super::sound_picker::Picker;
-use super::{NotificationsChange, SettingsView};
+use super::{CallsChange, NotificationsChange, SettingsView};
 
 /// One conversation of the table: where it lives, how it is named and its
 /// level, mute and sound in force.
@@ -113,6 +113,21 @@ impl NotifyChoice {
 }
 
 impl SettingsView {
+    /// Picks the message sound. An old file's `"sound": "none"` also silences
+    /// mentions and the ring (`settings` load), so a pick that turns it on or
+    /// off writes both of those first: it changes only the message sound.
+    fn set_message_sound(&mut self, id: &str, cx: &mut Context<Self>) {
+        let s = self.settings(cx);
+        if id == sounds::NONE || s.notifications.sound == sounds::NONE {
+            self.apply(
+                NotificationsChange::MentionSound(s.notifications.mention_sound),
+                cx,
+            );
+            self.apply(CallsChange::Ringtone(s.calls.ringtone), cx);
+        }
+        self.apply(NotificationsChange::Sound(id.into()), cx);
+    }
+
     /// Reads and edits the table's rows through `source` instead of the
     /// running sessions (the visual tests).
     pub fn with_notify_overrides(mut self, source: Rc<dyn OverridesSource>) -> Self {
@@ -162,7 +177,7 @@ impl SettingsView {
             },
             l,
             cx,
-            |v, id, cx| v.apply(NotificationsChange::Sound(id.into()), cx),
+            |v, id, cx| v.set_message_sound(id, cx),
             preview,
         );
         let mentions = self.sound_grid(
