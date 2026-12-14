@@ -368,6 +368,14 @@ pub enum Input {
     StarredLoaded(std::collections::HashSet<ConversationId>),
     /// Set or clear self status; optimistic, a failure refetches.
     SetStatus(Option<Status>),
+    /// The profile editor opened: load the workspace's custom fields once.
+    EditProfile,
+    /// Save changes to the own profile; optimistic, refetched when settled.
+    SaveProfile(crate::people::ProfileEdit),
+    /// Set the own photo from a local image file (not optimistic).
+    SetPhoto(std::path::PathBuf),
+    /// Remove the own photo (not optimistic).
+    RemovePhoto,
     /// Set self presence; optimistic, a failure leaves it unknown.
     SetPresence(PresenceSetting),
     /// The people whose presence is on screen now (the host debounces it).
@@ -1165,6 +1173,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             collections::remove_bookmark(state, conversation, id, &mut fx);
         }
         Input::SetStatus(s) => profiles::set_status(state, s, &mut fx),
+        Input::EditProfile => profiles::edit_profile(state, &mut fx),
+        Input::SaveProfile(e) => profiles::save_profile(state, e, &mut fx),
+        Input::SetPhoto(p) => profiles::set_photo(state, p, &mut fx),
+        Input::RemovePhoto => profiles::remove_photo(state, &mut fx),
         Input::SetPresence(p) => profiles::set_presence(state, p, &mut fx),
         Input::WatchPresence(users) => presence_logic::watch(state, users, &mut fx),
         Input::OpenDirect(u) => presence_logic::open_direct(state, u, &mut fx),

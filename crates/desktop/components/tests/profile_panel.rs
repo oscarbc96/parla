@@ -33,6 +33,7 @@ fn profile(user: &str, name: &str) -> Profile {
     Profile {
         user: uid(user),
         display_name: Arc::from(name),
+        own_display_name: Default::default(),
         real_name: Arc::from(name),
         title: None,
         pronouns: None,
@@ -80,6 +81,17 @@ struct Src {
     presences: Vec<PresenceSetting>,
     failed: bool,
     retries: Vec<UserId>,
+    can_edit: bool,
+    can_photo: bool,
+    busy: bool,
+    defs: Option<Vec<domain::ProfileFieldDef>>,
+    saved: Vec<domain::ProfileEdit>,
+    photos: Vec<std::path::PathBuf>,
+    removed: usize,
+    edit_asked: usize,
+    saving: bool,
+    write_failed: Option<domain::ProfileWriteKind>,
+    defs_failed: bool,
 }
 
 impl ProfileSource for Src {
@@ -142,6 +154,42 @@ impl ProfileSource for Src {
     fn can_set_presence(&self) -> bool {
         self.can_presence
     }
+    fn own_profile(&self) -> Option<&Profile> {
+        self.me.as_ref().and_then(|u| self.profiles.get(u))
+    }
+    fn can_edit_profile(&self) -> bool {
+        self.can_edit
+    }
+    fn can_set_photo(&self) -> bool {
+        self.can_photo
+    }
+    fn photo_busy(&self) -> bool {
+        self.busy
+    }
+    fn profile_field_defs(&self) -> Option<&[domain::ProfileFieldDef]> {
+        self.defs.as_deref()
+    }
+    fn profile_saving(&self) -> bool {
+        self.saving
+    }
+    fn profile_write_failed(&self) -> Option<domain::ProfileWriteKind> {
+        self.write_failed
+    }
+    fn profile_field_defs_failed(&self) -> bool {
+        self.defs_failed
+    }
+    fn edit_profile(&mut self, _: &mut gpui::App) {
+        self.edit_asked += 1;
+    }
+    fn save_profile(&mut self, e: domain::ProfileEdit, _: &mut gpui::App) {
+        self.saved.push(e);
+    }
+    fn set_photo(&mut self, path: std::path::PathBuf, _: &mut gpui::App) {
+        self.photos.push(path);
+    }
+    fn remove_photo(&mut self, _: &mut gpui::App) {
+        self.removed += 1;
+    }
 }
 
 fn model(src: &Src, user: &str, mine: &str) -> ProfileModel {
@@ -170,7 +218,11 @@ fn panel_shows_fields_and_local_time() {
     p.pronouns = Some(Arc::from("he/him"));
     p.email = Some(Arc::from("bob@example.com"));
     p.phone = Some(Arc::from("+34 600 000 000"));
-    p.fields = vec![(Arc::from("Team"), Arc::from("Platform"))];
+    p.fields = vec![domain::ProfileField {
+        id: Arc::from("Xf_team"),
+        label: Arc::from("Team"),
+        value: Arc::from("Platform"),
+    }];
     p.status = Some(palm("On holiday", None));
     p.tz = Some(Arc::from("Europe/Madrid"));
     let src = with(p);
@@ -1419,4 +1471,428 @@ fn panel_has_no_organisation_line_for_a_colleague(cx: &mut TestAppContext) {
     let (_src, _panel, vcx) = setup(cx, s);
     assert!(vcx.debug_bounds("profile-name").is_some());
     assert!(vcx.debug_bounds("profile-organisation").is_none());
+}
+
+// Editing the own profile and photo.
+
+fn own(
+    cx: &mut TestAppContext,
+    edit: bool,
+    allow_photo: bool,
+    picture: bool,
+) -> (
+    Entity<Src>,
+    Entity<ProfilePanel<Src>>,
+    &mut VisualTestContext,
+) {
+    let mut p = profile("u1", "Me");
+    if picture {
+        p.image = Some(domain::ImageRef::Web(
+            "https://example.invalid/me.png".into(),
+        ));
+    }
+    let mut s = with(p);
+    s.me = Some(uid("u1"));
+    s.shown = Some(uid("u1"));
+    s.can_edit = edit;
+    s.can_photo = allow_photo;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_path_buf();
+    init(cx);
+    cx.update(|cx| {
+        cx.set_global(ImageCache::new(
+            Arc::new(Photo(photo(40, 40))),
+            path,
+            8 << 20,
+        ))
+    });
+    let src = cx.new(|_| s);
+    let s2 = src.clone();
+    let (panel, vcx) = cx.add_window_view(move |_, cx| ProfilePanel::new(s2, cx));
+    draw_all(vcx);
+    (src, panel, vcx)
+}
+
+#[gpui::test]
+fn edit_profile_button_needs_own_profile_and_the_capability(cx: &mut TestAppContext) {
+    let (_s, panel, vcx) = own(cx, true, false, false);
+    assert!(vcx.debug_bounds("profile-edit-profile").is_some());
+    let seen = count_events(vcx, &panel, ProfilePanelEvent::EditProfile);
+    click(vcx, "profile-edit-profile");
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+
+    let (_s, _p, vcx) = own(cx, false, false, false);
+    assert!(vcx.debug_bounds("profile-edit-profile").is_none());
+
+    let mut s = with(profile("u2", "Bob"));
+    s.me = Some(uid("u1"));
+    s.shown = Some(uid("u2"));
+    s.can_edit = true;
+    let (_s, _p, vcx) = setup(cx, s);
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-edit-profile").is_none());
+}
+
+#[gpui::test]
+fn photo_entries_need_the_capability(cx: &mut TestAppContext) {
+    let (_s, _p, vcx) = own(cx, false, true, true);
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-photo-upload").is_some());
+    assert!(vcx.debug_bounds("profile-photo-remove").is_some());
+
+    let (_s, _p, vcx) = own(cx, true, false, true);
+    click(vcx, "profile-picture-view");
+    assert!(vcx.debug_bounds("profile-picture-menu").is_some());
+    assert!(vcx.debug_bounds("profile-photo-upload").is_none());
+    assert!(vcx.debug_bounds("profile-photo-remove").is_none());
+}
+
+#[gpui::test]
+fn remove_photo_is_offered_only_with_a_picture(cx: &mut TestAppContext) {
+    let (_s, _p, vcx) = own(cx, false, true, false);
+    assert!(
+        vcx.debug_bounds("profile-photo-upload").is_some(),
+        "on the empty cover"
+    );
+    assert!(vcx.debug_bounds("profile-picture-view").is_none());
+    assert!(vcx.debug_bounds("profile-photo-remove").is_none());
+}
+
+#[gpui::test]
+fn remove_photo_asks_before_it_sends(cx: &mut TestAppContext) {
+    let (src, panel, vcx) = own(cx, false, true, true);
+    let asked = count_events(vcx, &panel, ProfilePanelEvent::ConfirmRemovePhoto);
+    click(vcx, "profile-picture-view");
+    click(vcx, "profile-photo-remove");
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    src.read_with(vcx, |s, _| {
+        assert_eq!(s.removed, 0, "nothing sent before the confirm")
+    });
+    panel.update(vcx, |p, cx| p.remove_photo_confirmed(cx));
+    src.read_with(vcx, |s, _| assert_eq!(s.removed, 1));
+}
+
+#[gpui::test]
+fn a_picked_photo_is_sent_only_when_it_is_an_image(cx: &mut TestAppContext) {
+    let (src, panel, vcx) = own(cx, false, true, false);
+    panel.update(vcx, |p, cx| p.photo_picked("/tmp/notes.txt".into(), cx));
+    panel.update(vcx, |p, cx| p.photo_picked("/tmp/me.png".into(), cx));
+    src.read_with(vcx, |s, _| {
+        assert_eq!(s.photos, [std::path::PathBuf::from("/tmp/me.png")])
+    });
+    src.update(vcx, |s, _| s.busy = true);
+    panel.update(vcx, |p, cx| p.photo_picked("/tmp/you.png".into(), cx));
+    src.read_with(vcx, |s, _| assert_eq!(s.photos.len(), 1, "not while busy"));
+}
+
+fn editor(
+    cx: &mut TestAppContext,
+    defs: Option<Vec<domain::ProfileFieldDef>>,
+) -> (
+    Entity<Src>,
+    Entity<components::ProfileEditor<Src>>,
+    &mut VisualTestContext,
+) {
+    init(cx);
+    let mut p = profile("u1", "Me");
+    p.real_name = Arc::from("Maya Lindqvist");
+    p.title = Some(Arc::from("Engineer"));
+    p.fields = vec![domain::ProfileField {
+        id: Arc::from("Xf_team"),
+        label: Arc::from("Team"),
+        value: Arc::from("Platform"),
+    }];
+    let mut s = with(p);
+    s.me = Some(uid("u1"));
+    s.defs = defs;
+    let src = cx.new(|_| s);
+    let s2 = src.clone();
+    let (ed, vcx) = cx.add_window_view(move |_, cx| components::ProfileEditor::new(s2, cx));
+    draw_all(vcx);
+    (src, ed, vcx)
+}
+
+fn defs() -> Vec<domain::ProfileFieldDef> {
+    vec![
+        domain::ProfileFieldDef {
+            id: Arc::from("Xf_team"),
+            label: Arc::from("Team"),
+            hint: Arc::from(""),
+        },
+        domain::ProfileFieldDef {
+            id: Arc::from("Xf_office"),
+            label: Arc::from("Office"),
+            hint: Arc::from(""),
+        },
+    ]
+}
+
+#[gpui::test]
+fn editor_asks_for_the_field_definitions_and_shows_four_fields_until_they_load(
+    cx: &mut TestAppContext,
+) {
+    let (src, ed, vcx) = editor(cx, None);
+    src.read_with(vcx, |s, _| assert_eq!(s.edit_asked, 1));
+    for sel in [
+        "profile-editor-real-name",
+        "profile-editor-display-name",
+        "profile-editor-title-field",
+        "profile-editor-pronouns",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel}");
+    }
+    assert!(vcx.debug_bounds("profile-editor-custom-0").is_none());
+    ed.read_with(vcx, |e, _| assert_eq!(e.custom_count(), 0));
+    src.update(vcx, |s, cx| {
+        s.defs = Some(defs());
+        cx.notify();
+    });
+    draw_all(vcx);
+    ed.read_with(vcx, |e, _| assert_eq!(e.custom_count(), 2));
+    assert!(vcx.debug_bounds("profile-editor-custom-1").is_some());
+}
+
+#[gpui::test]
+fn editor_sends_only_changed_values(cx: &mut TestAppContext) {
+    let (_src, ed, vcx) = editor(cx, Some(defs()));
+    ed.read_with(vcx, |e, cx| {
+        assert_eq!(e.edit(cx), domain::ProfileEdit::default())
+    });
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::Title, "  Staff engineer ", cx);
+        e.set_text(components::EditorField::Custom(1), "Madrid", cx);
+    });
+    let edit = ed.read_with(vcx, |e, cx| e.edit(cx));
+    assert_eq!(edit.title.as_deref(), Some("Staff engineer"));
+    assert_eq!(edit.real_name, None);
+    assert_eq!(edit.display_name, None);
+    assert_eq!(edit.pronouns, None);
+    assert_eq!(
+        edit.fields,
+        vec![(Arc::<str>::from("Xf_office"), Arc::<str>::from("Madrid"))]
+    );
+}
+
+#[gpui::test]
+fn an_emptied_field_clears_it(cx: &mut TestAppContext) {
+    let (_src, ed, vcx) = editor(cx, Some(defs()));
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::Title, "", cx);
+        e.set_text(components::EditorField::Custom(0), "", cx);
+    });
+    let edit = ed.read_with(vcx, |e, cx| e.edit(cx));
+    assert_eq!(edit.title.as_deref(), Some(""));
+    assert_eq!(
+        edit.fields,
+        vec![(Arc::<str>::from("Xf_team"), Arc::<str>::from(""))]
+    );
+}
+
+#[gpui::test]
+fn saving_emits_the_edit_and_an_unchanged_save_cancels(cx: &mut TestAppContext) {
+    let (_src, ed, vcx) = editor(cx, None);
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    let sub = vcx.update(|_, cx| {
+        cx.subscribe(&ed, move |_, e: &components::ProfileEditorEvent, _| {
+            ev.lock().unwrap().push(e.clone());
+        })
+    });
+    std::mem::forget(sub);
+    click(vcx, "profile-editor-save");
+    assert_eq!(
+        *events.lock().unwrap(),
+        [components::ProfileEditorEvent::Cancel]
+    );
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::Pronouns, "she/her", cx)
+    });
+    click(vcx, "profile-editor-save");
+    let got = events.lock().unwrap().last().cloned().unwrap();
+    match got {
+        components::ProfileEditorEvent::Save(e) => {
+            assert_eq!(e.pronouns.as_deref(), Some("she/her"))
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+fn record(
+    vcx: &mut VisualTestContext,
+    ed: &Entity<components::ProfileEditor<Src>>,
+) -> Arc<std::sync::Mutex<Vec<components::ProfileEditorEvent>>> {
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    let sub = vcx.update(|_, cx| {
+        cx.subscribe(ed, move |_, e: &components::ProfileEditorEvent, _| {
+            ev.lock().unwrap().push(e.clone());
+        })
+    });
+    std::mem::forget(sub);
+    events
+}
+
+#[gpui::test]
+fn enter_on_a_focused_button_does_not_also_save(cx: &mut TestAppContext) {
+    let (_src, ed, vcx) = editor(cx, None);
+    let events = record(vcx, &ed);
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::Pronouns, "she/her", cx)
+    });
+    let mut cancelled = false;
+    for _ in 0..10 {
+        let before = events.lock().unwrap().len();
+        vcx.simulate_keystrokes("tab");
+        vcx.simulate_keystrokes("enter");
+        let got: Vec<_> = events.lock().unwrap()[before..].to_vec();
+        let saves = got
+            .iter()
+            .filter(|e| matches!(e, components::ProfileEditorEvent::Save(_)))
+            .count();
+        let cancels = got.len() - saves;
+        assert!(
+            !(saves > 0 && cancels > 0),
+            "one Enter both saved and cancelled: {got:?}"
+        );
+        cancelled |= cancels > 0;
+    }
+    assert!(cancelled, "Enter activated Cancel (or Close) at some stop");
+}
+
+#[gpui::test]
+fn the_editor_stays_open_while_saving_and_closes_when_it_settles(cx: &mut TestAppContext) {
+    let (src, ed, vcx) = editor(cx, None);
+    let events = record(vcx, &ed);
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::Pronouns, "she/her", cx)
+    });
+    click(vcx, "profile-editor-save");
+    assert_eq!(events.lock().unwrap().len(), 1, "one Save, no close");
+    // A second press or Enter while the answer is awaited sends nothing.
+    ed.update(vcx, |e, cx| e.save(cx));
+    assert_eq!(events.lock().unwrap().len(), 1);
+    src.update(vcx, |s, cx| {
+        s.saving = true;
+        cx.notify();
+    });
+    draw_all(vcx);
+    assert_eq!(events.lock().unwrap().len(), 1, "still saving");
+    src.update(vcx, |s, cx| {
+        s.saving = false;
+        cx.notify();
+    });
+    assert!(matches!(
+        events.lock().unwrap().last(),
+        Some(components::ProfileEditorEvent::Cancel)
+    ));
+}
+
+#[gpui::test]
+fn a_failed_save_keeps_the_editor_open_with_the_typed_values(cx: &mut TestAppContext) {
+    let (src, ed, vcx) = editor(cx, None);
+    let events = record(vcx, &ed);
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::Pronouns, "she/her", cx)
+    });
+    click(vcx, "profile-editor-save");
+    src.update(vcx, |s, cx| {
+        s.saving = true;
+        cx.notify();
+    });
+    src.update(vcx, |s, cx| {
+        s.saving = false;
+        s.write_failed = Some(domain::ProfileWriteKind::Save);
+        cx.notify();
+    });
+    draw_all(vcx);
+    assert!(
+        !events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, components::ProfileEditorEvent::Cancel)),
+        "stays open"
+    );
+    assert!(vcx.debug_bounds("profile-editor-save-failed").is_some());
+    let edit = ed.read_with(vcx, |e, cx| e.edit(cx));
+    assert_eq!(edit.pronouns.as_deref(), Some("she/her"));
+    // Trying again sends again.
+    click(vcx, "profile-editor-save");
+    assert_eq!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e, components::ProfileEditorEvent::Save(_)))
+            .count(),
+        2
+    );
+    assert!(vcx.debug_bounds("profile-editor-save-failed").is_none());
+}
+
+#[gpui::test]
+fn the_editor_says_when_fields_load_or_failed_to(cx: &mut TestAppContext) {
+    let (src, _ed, vcx) = editor(cx, None);
+    assert!(vcx.debug_bounds("profile-editor-fields-loading").is_some());
+    assert!(vcx.debug_bounds("profile-editor-fields-failed").is_none());
+    src.update(vcx, |s, cx| {
+        s.defs_failed = true;
+        cx.notify();
+    });
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-editor-fields-loading").is_none());
+    assert!(vcx.debug_bounds("profile-editor-fields-failed").is_some());
+    src.update(vcx, |s, cx| {
+        s.defs = Some(defs());
+        s.defs_failed = false;
+        cx.notify();
+    });
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-editor-fields-failed").is_none());
+    assert!(vcx.debug_bounds("profile-editor-fields-loading").is_none());
+}
+
+#[gpui::test]
+fn the_display_name_is_prefilled_from_the_users_own_value(cx: &mut TestAppContext) {
+    init(cx);
+    let mut p = profile("u1", "Maya Lindqvist");
+    p.real_name = Arc::from("Maya Lindqvist");
+    p.own_display_name = Arc::from("");
+    let mut s = with(p);
+    s.me = Some(uid("u1"));
+    let src = cx.new(|_| s);
+    let (ed, vcx) = cx.add_window_view(move |_, cx| components::ProfileEditor::new(src, cx));
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::DisplayName, "Maya", cx)
+    });
+    let edit = ed.read_with(vcx, |e, cx| e.edit(cx));
+    assert_eq!(edit.display_name.as_deref(), Some("Maya"));
+    ed.update(vcx, |e, cx| {
+        e.set_text(components::EditorField::DisplayName, "", cx)
+    });
+    let edit = ed.read_with(vcx, |e, cx| e.edit(cx));
+    assert_eq!(edit.display_name, None, "an unset display name stays unset");
+}
+
+#[gpui::test]
+fn a_picked_file_that_is_not_an_image_says_so(cx: &mut TestAppContext) {
+    let (src, panel, vcx) = own(cx, false, true, false);
+    assert!(vcx.debug_bounds("profile-photo-unsupported").is_none());
+    panel.update(vcx, |p, cx| p.photo_picked("/tmp/notes.txt".into(), cx));
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-photo-unsupported").is_some());
+    src.read_with(vcx, |s, _| assert!(s.photos.is_empty()));
+    panel.update(vcx, |p, cx| p.photo_picked("/tmp/me.png".into(), cx));
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-photo-unsupported").is_none());
+}
+
+#[gpui::test]
+fn menu_rows_are_unavailable_while_a_photo_write_is_busy(cx: &mut TestAppContext) {
+    let (src, _p, vcx) = own(cx, false, true, true);
+    src.update(vcx, |s, _| s.busy = true);
+    click(vcx, "profile-picture-view");
+    draw_all(vcx);
+    assert!(vcx.debug_bounds("profile-photo-upload").is_some());
+    assert!(vcx.debug_bounds("profile-photo-remove").is_some());
 }

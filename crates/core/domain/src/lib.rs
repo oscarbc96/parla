@@ -107,7 +107,8 @@ pub use model::{
 pub use outbox::{DraftKey, OutboxItem, OutboxState};
 pub use outbox_logic::{MAX_IN_FLIGHT, OutboxOp, RESTART_REASON};
 pub use people::{
-    ConversationPrefs, DndStatus, NotifyExtras, NotifyLevel, PresenceSetting, Profile, Status,
+    ConversationPrefs, DndStatus, MAX_PROFILE_FIELD_DEFS, NotifyExtras, NotifyLevel,
+    PresenceSetting, Profile, ProfileEdit, ProfileField, ProfileFieldDef, ProfileWriteKind, Status,
 };
 #[cfg(feature = "test-support")]
 pub use profiles::PROFILE_CACHE;

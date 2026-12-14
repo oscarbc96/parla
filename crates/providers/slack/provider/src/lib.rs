@@ -13,6 +13,7 @@ mod huddles;
 mod map;
 mod orgs;
 mod permalink;
+mod photo;
 mod provider;
 mod reminders;
 mod search;

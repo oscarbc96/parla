@@ -622,6 +622,7 @@ plain_tests!(
     live_call_start,
     status_dialog,
     status_dialog_custom,
+    profile_editor,
     channel_create,
     channel_create_error,
     channel_browser,

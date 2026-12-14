@@ -609,6 +609,7 @@ pub fn profile(m: p::MemberProfile) -> domain::Profile {
             .real_name
             .as_deref()
             .map_or_else(|| display.clone(), Into::into),
+        own_display_name: member.display_name.as_str().into(),
         display_name: display,
         title: m.title.as_deref().map(Into::into),
         pronouns: m.pronouns.as_deref().map(Into::into),
@@ -625,7 +626,11 @@ pub fn profile(m: p::MemberProfile) -> domain::Profile {
             .iter()
             .map(|(k, v)| {
                 let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                (Arc::from(k.as_str()), Arc::from(text.as_str()))
+                domain::ProfileField {
+                    id: Arc::from(k.as_str()),
+                    label: Arc::from(k.as_str()),
+                    value: Arc::from(text.as_str()),
+                }
             })
             .collect(),
         image: member

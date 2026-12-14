@@ -547,6 +547,10 @@ impl SlackProvider {
             search: true,
             dnd: true,
             status: true,
+            // `users.profile.set`, `team.profile.get` and the photo calls were captured on
+            // 2026-12-14 (people.md, "Edit own profile and photo").
+            profile_edit: true,
+            profile_photo: true,
             notify_prefs: true,
             // Reminders are Later items with a due date, recorded in the web client
             // (docs/providers/slack/web-client/saved.md); snooze and a message reminder use the
@@ -1058,6 +1062,30 @@ impl SlackProvider {
         let mut d = map_message_as(channel, m, Some(&self.sh.self_user));
         d.client_msg_id = Some(id);
         Ok(d)
+    }
+}
+
+impl SlackProvider {
+    /// An error of a profile or photo write: the errors Slack sends for a refused value or
+    /// image are not-allowed (the write is final), `too_large` is too large.
+    fn profile_fail(&self, e: &ApiError) -> ProviderError {
+        match e {
+            ApiError::Slack { error, .. } if error == "too_large" => ProviderError::TooLarge,
+            ApiError::Slack { error, .. }
+                if matches!(
+                    error.as_str(),
+                    "not_allowed"
+                        | "bad_image"
+                        | "too_many_frames"
+                        | "invalid_profile"
+                        | "profile_set_failed"
+                        | "cant_update_profile"
+                ) || error.starts_with("profile_") =>
+            {
+                ProviderError::NotAllowed(error.clone())
+            }
+            _ => self.sh.fail(e),
+        }
     }
 }
 
@@ -2039,6 +2067,97 @@ impl ChatProvider for SlackProvider {
                 .profile_set_status(&text, &emoji, expires)
                 .await
                 .or_fail(&self.sh)
+        })
+    }
+
+    fn profile_fields(&self) -> BoxFuture<'_, Result<Vec<domain::ProfileFieldDef>, ProviderError>> {
+        Box::pin(async move {
+            let defs = self
+                .sh
+                .client
+                .team_profile_fields()
+                .await
+                .or_fail(&self.sh)?;
+            Ok(defs
+                .into_iter()
+                .map(|d| domain::ProfileFieldDef {
+                    id: Arc::from(d.id),
+                    label: Arc::from(d.label),
+                    hint: Arc::from(d.hint),
+                })
+                .collect())
+        })
+    }
+
+    fn set_profile(&self, e: domain::ProfileEdit) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(async move {
+            let s = |v: Option<Arc<str>>| v.map(|v| v.to_string());
+            let raw = slack_api::ProfileEditRaw {
+                display_name: s(e.display_name),
+                real_name: s(e.real_name),
+                title: s(e.title),
+                pronouns: s(e.pronouns),
+                fields: e
+                    .fields
+                    .into_iter()
+                    .map(|(id, v)| (id.to_string(), v.to_string()))
+                    .collect(),
+            };
+            self.sh
+                .client
+                .profile_set(&raw)
+                .await
+                .map_err(|e| self.profile_fail(&e))
+        })
+    }
+
+    fn set_photo(&self, path: std::path::PathBuf) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(async move {
+            let bad = |what: &str| ProviderError::NotAllowed(what.to_string());
+            // One bounded read: the limit is enforced on the bytes read, not
+            // on a length asked of the file system beforehand.
+            use tokio::io::AsyncReadExt;
+            let file = tokio::fs::File::open(&path)
+                .await
+                .map_err(|e| ProviderError::Other(e.to_string()))?;
+            let mut bytes = Vec::new();
+            file.take(crate::photo::MAX_PHOTO_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .await
+                .map_err(|e| ProviderError::Other(e.to_string()))?;
+            if bytes.len() as u64 > crate::photo::MAX_PHOTO_BYTES {
+                return Err(ProviderError::TooLarge);
+            }
+            let (format, w, h) = crate::photo::sniff(&bytes).ok_or_else(|| bad("bad_image"))?;
+            if w == 0 || h == 0 {
+                return Err(bad("bad_image"));
+            }
+            let (x, y, side) = crate::photo::centre_square(w, h);
+            let name = format!("photo.{}", format.extension());
+            let id = self
+                .sh
+                .client
+                .prepare_photo(bytes, &name, format.mime())
+                .await
+                .map_err(|e| self.profile_fail(&e))?;
+            if id.is_empty() {
+                return Err(bad("bad_photo_id"));
+            }
+            self.sh
+                .client
+                .set_photo(&id, x, y, side)
+                .await
+                .map_err(|e| self.profile_fail(&e))
+        })
+    }
+
+    fn remove_photo(&self) -> BoxFuture<'_, Result<(), ProviderError>> {
+        Box::pin(async move {
+            self.sh
+                .client
+                .delete_photo()
+                .await
+                .map_err(|e| self.profile_fail(&e))
         })
     }
 

@@ -457,6 +457,12 @@ struct StatusPane {
     _sub: Subscription,
 }
 
+/// The profile editor, over the window.
+struct ProfileEditorPane {
+    dialog: Entity<components::ProfileEditor<WorkspaceSession>>,
+    _sub: Subscription,
+}
+
 struct SearchPane {
     panel: Entity<SearchPanel<WorkspaceSession>>,
     _sub: Subscription,
@@ -604,6 +610,7 @@ pub struct RootView {
     nav_target: Option<NavEntry>,
     switcher: Option<SwitcherPane>,
     status: Option<StatusPane>,
+    profile_editor: Option<ProfileEditorPane>,
     /// The open delete-message confirmation, if any.
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
     /// The open confirmation for a destructive action (remove a workspace,
@@ -768,6 +775,7 @@ impl RootView {
             nav_target: None,
             switcher: None,
             status: None,
+            profile_editor: None,
             delete_confirm: None,
             app_confirm: None,
             admin: None,
@@ -3747,6 +3755,12 @@ impl RootView {
                             this.open_status_dialog(s, window, cx);
                         }
                     }
+                    ProfilePanelEvent::EditProfile => {
+                        this.open_profile_editor(window, cx);
+                    }
+                    ProfilePanelEvent::ConfirmRemovePhoto => {
+                        this.confirm_remove_photo(window, cx);
+                    }
                     ProfilePanelEvent::OpenPicture(image) => {
                         if let Some(s) = this.ready.as_ref().map(|r| r.session.clone()) {
                             open_profile_picture(&s, image, cx);
@@ -3848,6 +3862,86 @@ impl RootView {
         }
         self.focus_composer(window, cx);
         cx.notify();
+    }
+
+    /// The open profile editor, if any.
+    pub fn profile_editor(&self) -> Option<&Entity<components::ProfileEditor<WorkspaceSession>>> {
+        self.profile_editor.as_ref().map(|p| &p.dialog)
+    }
+
+    /// Opens the profile editor for the shown workspace (when its provider
+    /// edits profiles). One at a time.
+    fn open_profile_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        if self.profile_editor.is_some()
+            || !components::ProfileSource::can_edit_profile(session.read(cx))
+        {
+            return;
+        }
+        let target = session.clone();
+        let dialog = cx.new(|cx| components::ProfileEditor::new(session, cx));
+        let sub = cx.subscribe_in(
+            &dialog,
+            window,
+            move |this, _, ev: &components::ProfileEditorEvent, window, cx| {
+                match ev {
+                    // Stays open until the save settles; the editor then
+                    // asks to close (or shows the failure).
+                    components::ProfileEditorEvent::Save(edit) => {
+                        let edit = edit.clone();
+                        target.update(cx, |s, cx| {
+                            components::ProfileSource::save_profile(s, edit, cx)
+                        });
+                    }
+                    components::ProfileEditorEvent::Cancel => {
+                        this.close_profile_editor(window, cx)
+                    }
+                }
+            },
+        );
+        let focus = dialog.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.profile_editor = Some(ProfileEditorPane { dialog, _sub: sub });
+        cx.notify();
+    }
+
+    fn close_profile_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.profile_editor.take().is_none() {
+            return;
+        }
+        // Back to the panel that opened it, else the composer.
+        match self.profile_panel().cloned() {
+            Some(panel) => {
+                let focus = panel.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            }
+            None => self.focus_composer(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Asks before removing the own photo; the panel then sends the removal.
+    fn confirm_remove_photo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let l = i18n::gpui::localizer(cx);
+        self.confirm(
+            t!(l, "shell-photo-remove-title").into_owned(),
+            t!(l, "shell-photo-remove-detail").into_owned(),
+            t!(l, "shell-photo-remove-confirm").into_owned(),
+            Some(components::icon::IconName::Trash),
+            app_confirm::Extras::default(),
+            window,
+            cx,
+            |this, cx| match this.profile_panel().cloned() {
+                Some(panel) => panel.update(cx, |p, cx| p.remove_photo_confirmed(cx)),
+                None => {
+                    if let Some(s) = this.ready.as_ref().map(|r| r.session.clone()) {
+                        s.update(cx, |s, cx| components::ProfileSource::remove_photo(s, cx));
+                    }
+                }
+            },
+        );
     }
 
     /// The open status dialog, if any.
@@ -6900,6 +6994,20 @@ impl Render for RootView {
                                 this.close_status_dialog(window, cx)
                             }))
                             .child(s.dialog.clone()),
+                    )
+            }))
+            .children(self.profile_editor.as_ref().map(|e| {
+                scrim("profile-editor-scrim")
+                    .debug_selector(|| "profile-editor-dialog".into())
+                    .bg(tokens.bg_overlay)
+                    .pt(themes::metrics::LAYOUT_DIALOG_TOP)
+                    .child(
+                        div()
+                            .w(themes::metrics::LAYOUT_DIALOG_STATUS)
+                            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                this.close_profile_editor(window, cx)
+                            }))
+                            .child(e.dialog.clone()),
                     )
             }))
             .children(self.render_admin(cx))

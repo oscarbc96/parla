@@ -5907,6 +5907,54 @@ impl components::ProfileSource for WorkspaceSession {
     fn clock(&self, cx: &App) -> settings::Clock {
         self.settings(cx).messages.clock
     }
+
+    fn own_profile(&self) -> Option<&domain::Profile> {
+        self.state.profiles.get(self.state.self_user.as_ref()?)
+    }
+
+    fn can_edit_profile(&self) -> bool {
+        self.provider.capabilities().profile_edit
+    }
+
+    fn can_set_photo(&self) -> bool {
+        self.provider.capabilities().profile_photo
+    }
+
+    fn profile_saving(&self) -> bool {
+        self.state.profile_saving()
+    }
+
+    fn photo_busy(&self) -> bool {
+        self.state.photo_busy()
+    }
+
+    fn profile_write_failed(&self) -> Option<domain::ProfileWriteKind> {
+        self.state.profile_write_failed()
+    }
+
+    fn profile_field_defs(&self) -> Option<&[domain::ProfileFieldDef]> {
+        self.state.profile_field_defs()
+    }
+
+    fn profile_field_defs_failed(&self) -> bool {
+        self.state.profile_field_defs_failed()
+    }
+
+    fn edit_profile(&mut self, cx: &mut App) {
+        self.defer_to(cx, |s, cx| s.apply(Input::EditProfile, cx));
+    }
+
+    fn save_profile(&mut self, e: domain::ProfileEdit, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::SaveProfile(e), cx));
+    }
+
+    fn set_photo(&mut self, path: std::path::PathBuf, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.apply(Input::SetPhoto(path), cx));
+    }
+
+    fn remove_photo(&mut self, cx: &mut App) {
+        self.defer_to(cx, |s, cx| s.apply(Input::RemovePhoto, cx));
+    }
 }
 
 impl ThreadSource for WorkspaceSession {

@@ -89,3 +89,6 @@ mcp-notice-audit-unavailable = MCP: the audit log could not be opened just now. 
 warning-keymap = keymap: { $detail }
 warning-keymap-bad-keystrokes = keymap: bad keystrokes { $keystrokes }
 warning-keymap-bad-context = keymap: bad context "{ $context }" for { $keystrokes }, binding ignored
+shell-photo-remove-title = Remove your profile photo?
+shell-photo-remove-detail = Your initials are shown instead.
+shell-photo-remove-confirm = Remove photo

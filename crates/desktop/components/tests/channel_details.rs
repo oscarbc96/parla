@@ -175,6 +175,7 @@ fn members_filter_matches_titles_and_mixed_case_queries() {
         domain::Profile {
             user: uid("u3"),
             display_name: "Ben Okafor".into(),
+            own_display_name: Default::default(),
             real_name: "Ben Okafor".into(),
             title: Some("Staff ENGINEER".into()),
             pronouns: None,
