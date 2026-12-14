@@ -99,7 +99,12 @@ render and forward input: no URL building, token parsing, validation or retry.
   forget) and `PlatformKeychain` (`read`, `write`, `delete` per url; failures are
   `KeychainFailure` `Locked`, `Denied` or `Failed`). Slack credentials and the
   native secrets live in that keychain; accounts are `<data_dir>/accounts.json`
-  and `<data_dir>/native_accounts.json`, as on the desktop.
+  and `<data_dir>/native_accounts.json`, as on the desktop. The bridge wraps
+  the keychain once (`KeychainAdapter`, a `sign_in::ImmediateKeychain`) and
+  hands it to the shared `slack_auth::KeychainStore` and `native::KeychainSecrets`,
+  so entries and errors match the desktop's. The generic fallback texts
+  ("Sign-in was interrupted.", "The session has expired.") are core `i18n`
+  ids (`signin-error-interrupted`, `signin-error-expired`).
 - `ParlaCore::sign_in` returns a `Result` (Kotlin: throws `ParlaException.Io`
   when the bridge thread cannot be spawned). `SignInService.start(provider_id,
   option_id)` gives a `SignInSession`; an unknown id is

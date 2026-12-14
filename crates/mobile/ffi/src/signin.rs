@@ -28,7 +28,7 @@ use sign_in::{
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
-use crate::{ParlaError, localizer_for, providers};
+use crate::{ParlaError, localizer_for};
 
 // ---------- platform traits implemented by the app ----------
 
@@ -112,16 +112,14 @@ impl KeychainAdapter {
             std::mem::take(&mut *secret),
         )
     }
-
-    pub(crate) fn platform(&self) -> &Arc<dyn PlatformKeychain> {
-        &self.0
-    }
 }
 
 /// A failure as the text `KeychainError` carries.
 pub(crate) fn keychain_error(f: KeychainFailure) -> KeychainError {
     KeychainError(f.to_string())
 }
+
+impl sign_in::ImmediateKeychain for KeychainAdapter {}
 
 impl Keychain for KeychainAdapter {
     async fn read(&self, url: &str) -> Result<Option<(String, Vec<u8>)>, KeychainError> {
@@ -473,7 +471,7 @@ impl SignInSession {
             gate: gate.clone(),
         });
         if !sent {
-            let text = providers::interrupted_text().resolve(&localizer_for("en"));
+            let text = SignInText::interrupted().resolve(&localizer_for("en"));
             gate.deliver(|| listener.on_failed(text));
         }
     }
@@ -673,7 +671,7 @@ impl Bridge {
             .catch_unwind()
             .await;
             if body.is_err() && !terminal_sent.get() {
-                let text = providers::interrupted_text().resolve(&this.locale.current());
+                let text = SignInText::interrupted().resolve(&this.locale.current());
                 gate.deliver(|| listener.on_failed(text));
             }
             let finished = this.running.borrow_mut().remove(&id);
@@ -694,7 +692,7 @@ impl Bridge {
         terminal_sent: &std::cell::Cell<bool>,
     ) {
         let Some(sign_in) = self.provider(provider).cloned() else {
-            let text = providers::interrupted_text().resolve(&self.locale.current());
+            let text = SignInText::interrupted().resolve(&self.locale.current());
             terminal_sent.set(true);
             gate.deliver(|| listener.on_failed(text));
             return;
@@ -747,7 +745,7 @@ impl Bridge {
                 // The S2 options never return a picker session; S3 (workspace
                 // picker) will handle it. Until then it ends the run as a
                 // generic interruption.
-                let text = providers::interrupted_text().resolve(&l);
+                let text = SignInText::interrupted().resolve(&l);
                 terminal_sent.set(true);
                 gate.deliver(|| listener.on_failed(text));
             }
@@ -770,8 +768,8 @@ impl Bridge {
 fn progress_text(outcome: &RefreshOutcome) -> Option<SignInText> {
     match outcome {
         RefreshOutcome::Updated(_) => None,
-        RefreshOutcome::NeedsUser => Some(providers::expired_text()),
-        RefreshOutcome::Failed => Some(providers::interrupted_text()),
+        RefreshOutcome::NeedsUser => Some(SignInText::expired()),
+        RefreshOutcome::Failed => Some(SignInText::interrupted()),
     }
 }
 

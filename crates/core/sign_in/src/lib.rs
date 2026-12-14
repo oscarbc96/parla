@@ -21,7 +21,7 @@ pub use host::{
     HostTask, HostWindow, LocalizerSource, OVERLAY_BAR_HEIGHT, Rect, SignInHost, overlay_bounds,
     overlay_top,
 };
-pub use keychain::{Keychain, KeychainError};
+pub use keychain::{ImmediateKeychain, Keychain, KeychainError};
 
 /// Extra space the host page keeps free around a provider window, beyond the
 /// browser bar: the first-run header above it, the side panel to its left and
@@ -48,6 +48,20 @@ impl SignInText {
             SignInText::Plain(s) => s.clone(),
             SignInText::Localized(t) => l.text(t).into_owned(),
         }
+    }
+}
+
+impl SignInText {
+    /// "Sign-in was interrupted.": the generic failure a host shows for an
+    /// outcome it has no specific text for (core `i18n` catalog).
+    pub fn interrupted() -> Self {
+        i18n::LocalizedText::new("i18n", "signin-error-interrupted").into()
+    }
+
+    /// "The session has expired.": a refresh that needs the user again (core
+    /// `i18n` catalog).
+    pub fn expired() -> Self {
+        i18n::LocalizedText::new("i18n", "signin-error-expired").into()
     }
 }
 

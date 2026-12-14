@@ -9,13 +9,10 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use futures::future::BoxFuture;
-use sign_in::{SignIn, SignInText};
-use slack::{CredentialBackend, CredentialSource};
-use slack_auth::{AuthError, CredentialStore, KeychainStore, WorkspaceCredentials};
-use zeroize::Zeroizing;
+use sign_in::SignIn;
+use slack_auth::KeychainStore;
 
-use crate::signin::{KeychainAdapter, PlatformKeychain, keychain_error};
+use crate::signin::{KeychainAdapter, PlatformKeychain};
 
 /// One service on the "Choose where you chat" screen, ready to show.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -160,17 +157,6 @@ fn sign_in_options(meta: &[ProviderMeta], l: &i18n::Localizer) -> Vec<SignInOpti
     out
 }
 
-/// A generic sign-in failure ("Sign-in was interrupted."), for outcomes the
-/// mobile flow cannot show yet.
-pub(crate) fn interrupted_text() -> SignInText {
-    i18n::LocalizedText::new("slack", "signin-error-interrupted").into()
-}
-
-/// "The session has expired.", for a refresh that needs the user again.
-pub(crate) fn expired_text() -> SignInText {
-    i18n::LocalizedText::new("slack", "signin-error-expired").into()
-}
-
 /// The wired providers' sign-ins over the app's keychain, with their account
 /// files under `data_dir` (`accounts.json`, `native_accounts.json`, as the
 /// desktop). Built on the bridge thread: the sign-ins are `!Send`.
@@ -183,12 +169,12 @@ pub(crate) fn wired(
     let slack_in = slack::SlackSignIn::new(
         rt.clone(),
         data_dir.join("accounts.json"),
-        Arc::new(SlackKeychain(KeychainStore::new(adapter.clone()))),
+        Arc::new(KeychainStore::new(adapter.clone())),
     );
     let native_in = native::NativeSignIn::new(
         rt,
         data_dir.join("native_accounts.json"),
-        Arc::new(NativeKeychain(adapter)),
+        Arc::new(native::KeychainSecrets::new(adapter)),
     );
     vec![
         ("slack".to_string(), Rc::new(slack_in) as Rc<dyn SignIn>),
@@ -196,77 +182,10 @@ pub(crate) fn wired(
     ]
 }
 
-/// The Slack credential store over the platform keychain.
-struct SlackKeychain(KeychainStore<KeychainAdapter>);
-
-impl CredentialSource for SlackKeychain {
-    fn load<'a>(
-        &'a self,
-        ws: &'a settings::WorkspaceKey,
-    ) -> BoxFuture<'a, Result<Option<WorkspaceCredentials>, AuthError>> {
-        Box::pin(CredentialStore::load(&self.0, ws))
-    }
-}
-
-impl CredentialBackend for SlackKeychain {
-    fn save<'a>(&'a self, c: &'a WorkspaceCredentials) -> BoxFuture<'a, Result<(), AuthError>> {
-        Box::pin(CredentialStore::save(&self.0, c))
-    }
-
-    fn delete<'a>(
-        &'a self,
-        ws: &'a settings::WorkspaceKey,
-    ) -> BoxFuture<'a, Result<(), AuthError>> {
-        Box::pin(CredentialStore::delete(&self.0, ws))
-    }
-}
-
-/// The native provider's secret store over the platform keychain. The desktop
-/// store (`apps/desktop/src/providers.rs`) cannot move down: it hops to GPUI's
-/// main thread, while the platform keychain here is a plain `Send + Sync`
-/// callback. Both use `native::keychain_url`, so the entries are laid out alike.
-struct NativeKeychain(KeychainAdapter);
-
-impl native::SecretStore for NativeKeychain {
-    fn load<'a>(
-        &'a self,
-        ws: &'a settings::WorkspaceKey,
-    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
-        let found = self
-            .0
-            .platform()
-            .read(native::keychain_url(ws))
-            .map(|f| f.map(|e| Zeroizing::new(e.secret)))
-            .map_err(|e| keychain_error(e).to_string());
-        Box::pin(std::future::ready(found))
-    }
-
-    fn save<'a>(
-        &'a self,
-        ws: &'a settings::WorkspaceKey,
-        secret: &'a [u8],
-    ) -> BoxFuture<'a, Result<(), String>> {
-        let done = self
-            .0
-            .write_secret(&native::keychain_url(ws), native::KEYCHAIN_ACCOUNT, secret)
-            .map_err(|e| keychain_error(e).to_string());
-        Box::pin(std::future::ready(done))
-    }
-
-    fn delete<'a>(&'a self, ws: &'a settings::WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
-        let done = self
-            .0
-            .platform()
-            .delete(native::keychain_url(ws))
-            .map_err(|e| keychain_error(e).to_string());
-        Box::pin(std::future::ready(done))
-    }
-}
-
 /// The native provider's secret store over `keychain`, for tests of its layout.
 #[doc(hidden)]
 pub fn wired_secret_store(keychain: Arc<dyn PlatformKeychain>) -> Arc<dyn native::SecretStore> {
-    Arc::new(NativeKeychain(KeychainAdapter::new(keychain)))
+    Arc::new(native::KeychainSecrets::new(KeychainAdapter::new(keychain)))
 }
 
 #[cfg(test)]

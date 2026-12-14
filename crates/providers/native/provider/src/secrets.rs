@@ -37,6 +37,65 @@ pub fn keychain_url(ws: &WorkspaceKey) -> String {
 /// The account label of those keychain items.
 pub const KEYCHAIN_ACCOUNT: &str = "parla";
 
+/// The secrets in the host's OS keychain, one item per account at
+/// [`keychain_url`] under [`KEYCHAIN_ACCOUNT`], so every host lays them out
+/// alike. Modelled on `slack_auth::KeychainStore`; the keychain must be an
+/// [`sign_in::ImmediateKeychain`] because `SecretStore` futures are `Send`
+/// (a keychain that hops to a UI thread keeps its own `SecretStore`). Errors are
+/// the keychain's own text, never the secret, and the secret is zeroized.
+#[cfg(feature = "desktop")]
+pub struct KeychainSecrets<K> {
+    keychain: K,
+}
+
+#[cfg(feature = "desktop")]
+impl<K: sign_in::ImmediateKeychain> KeychainSecrets<K> {
+    pub fn new(keychain: K) -> Self {
+        Self { keychain }
+    }
+}
+
+/// The result of a keychain call that must already be ready.
+#[cfg(feature = "desktop")]
+fn settled<T>(
+    call: impl std::future::Future<Output = Result<T, sign_in::KeychainError>>,
+) -> Result<T, String> {
+    use futures::FutureExt;
+    match call.now_or_never() {
+        Some(done) => done.map_err(|e| e.to_string()),
+        None => Err("keychain did not answer".to_string()),
+    }
+}
+
+#[cfg(feature = "desktop")]
+impl<K: sign_in::ImmediateKeychain> SecretStore for KeychainSecrets<K> {
+    fn load<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+        let found = settled(self.keychain.read(&keychain_url(ws)))
+            .map(|f| f.map(|(_, secret)| Zeroizing::new(secret)));
+        Box::pin(std::future::ready(found))
+    }
+
+    fn save<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+        secret: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), String>> {
+        let done = settled(
+            self.keychain
+                .write(&keychain_url(ws), KEYCHAIN_ACCOUNT, secret),
+        );
+        Box::pin(std::future::ready(done))
+    }
+
+    fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        let done = settled(self.keychain.delete(&keychain_url(ws)));
+        Box::pin(std::future::ready(done))
+    }
+}
+
 /// An in-memory store (tests and previews).
 #[derive(Default)]
 pub struct MemorySecrets {
