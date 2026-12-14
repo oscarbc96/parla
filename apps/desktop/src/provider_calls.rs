@@ -111,11 +111,28 @@ impl WorkspaceSession {
         }
         match opened {
             Some((u, Ok(id))) => {
-                self.open(id, cx);
+                self.open(id.clone(), cx);
+                // A `/msg` that waited for this direct message goes out now.
+                if let Some(text) = self.pending_msg.remove(&u) {
+                    self.send(id, text, cx);
+                }
                 cx.emit(crate::session::SessionEvent::DirectOpened(u));
             }
             Some((u, Err(why))) => {
                 let why = i18n::gpui::localizer(cx).text(&why).into_owned();
+                // A `/msg` text is dropped with the error, not kept.
+                if self.pending_msg.remove(&u).is_some() {
+                    let l = i18n::gpui::localizer(cx);
+                    let person = components::user_name(self.state.members.get(&u), &l);
+                    components::Toasts::push(
+                        cx,
+                        components::Toast::new(
+                            components::ToastKind::Error,
+                            t!(l, "shell-dm-failed", person = person, reason = why.clone())
+                                .into_owned(),
+                        ),
+                    );
+                }
                 cx.emit(crate::session::SessionEvent::DirectFailed(u, why));
             }
             None => {}

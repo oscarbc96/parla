@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use components::{ComposerSource, RemindersSource, SidebarSource};
-use domain::test_support::{Call, FakeProvider, conv, member, uid};
+use domain::test_support::{Call, FakeProvider, cid, conv, member, uid};
 use domain::{Capabilities, ChatProvider, FixedNow, RemindTarget, ReminderId, SlashCommand};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use jiff::Timestamp;
@@ -104,7 +104,13 @@ async fn slash_remind_me_is_kept_locally(cx: &mut TestAppContext) {
         when: when.into(),
     };
     let r = s.update(cx, |s, cx| {
-        ComposerSource::run_slash(s, remind(RemindTarget::Me, "in 2 hours"), cx)
+        ComposerSource::run_slash(
+            s,
+            remind(RemindTarget::Me, "in 2 hours"),
+            &cid("C1"),
+            None,
+            cx,
+        )
     });
     assert_eq!(r, Ok(()));
     cx.run_until_parked();
@@ -117,7 +123,9 @@ async fn slash_remind_me_is_kept_locally(cx: &mut TestAppContext) {
         (RemindTarget::Person("u2".into()), "in 2 hours"),
         (RemindTarget::Me, "every other tuesday"),
     ] {
-        let r = s.update(cx, |s, cx| ComposerSource::run_slash(s, remind(t, w), cx));
+        let r = s.update(cx, |s, cx| {
+            ComposerSource::run_slash(s, remind(t, w), &cid("C1"), None, cx)
+        });
         assert!(r.is_err());
     }
     cx.run_until_parked();

@@ -338,6 +338,9 @@ pub struct WorkspaceSession {
     /// The live post being reduced, so `MaybeNotify` can read it even when
     /// it lives in no loaded window (a reply in a closed thread).
     live_post: Option<Message>,
+    /// `/msg` text waiting for the direct message the provider is opening,
+    /// by person; an entry goes when the answer arrives, either way.
+    pub(crate) pending_msg: HashMap<UserId, String>,
     /// The one typing expiry timer (`Effect::TypingWakeAt`); dropping it cancels it.
     typing_wake: Option<gpui::Task<()>>,
     /// Latest answer of the search panel's query, and the number of searches
@@ -677,6 +680,7 @@ impl WorkspaceSession {
             bootstrap_seq: 0,
             files: Default::default(),
             live_post: None,
+            pending_msg: HashMap::new(),
             typing_wake: None,
             #[cfg(feature = "fixture")]
             last_feedback: None,
@@ -2433,6 +2437,30 @@ impl WorkspaceSession {
             Some(id) => self.open(id, cx),
             // None yet: the provider opens it; the answer navigates (`feed_back`).
             None => self.apply(Input::OpenDirect(user), cx),
+        }
+    }
+
+    /// `/msg`: goes to the conversation (the provider opens a direct message
+    /// first when it is not known) and sends `text` there.
+    fn message_to(
+        &mut self,
+        to: domain::MessageTarget,
+        text: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match to {
+            domain::MessageTarget::Conversation(c) => {
+                self.open(c.clone(), cx);
+                if let Some(text) = text {
+                    self.send(c, text, cx);
+                }
+            }
+            domain::MessageTarget::Direct(user) => {
+                if let Some(text) = text {
+                    self.pending_msg.insert(user.clone(), text);
+                }
+                self.open_direct_now(user, cx);
+            }
         }
     }
 
@@ -5337,9 +5365,21 @@ impl ComposerSource for WorkspaceSession {
     fn run_slash(
         &mut self,
         cmd: domain::SlashCommand,
+        here: &ConversationId,
+        text: Option<String>,
         cx: &mut App,
     ) -> Result<(), domain::SlashError> {
-        let mut input = domain::slash_to_input(cmd, &self.state, components::now(cx).as_second())?;
+        let action =
+            domain::slash_to_input(cmd, &self.state, components::now(cx).as_second(), here)?;
+        let mut input = match action {
+            domain::SlashAction::Apply(input) => input,
+            domain::SlashAction::Message { to, text: plain } => {
+                // The composer encodes the text the way a sent message is; without it, as typed.
+                let text = text.or(plain);
+                self.defer_to(cx, move |s, cx| s.message_to(to, text, cx));
+                return Ok(());
+            }
+        };
         if let Input::AddReminder { text, when, user } = &input
             && !self.state.caps.reminders
         {

@@ -6,8 +6,10 @@
 
 use std::sync::Arc;
 
-use crate::ids::UserId;
-use crate::people::{PresenceSetting, Status};
+use crate::channel_admin::AdminCall;
+use crate::ids::{ConversationId, UserId};
+use crate::model::ConversationKind;
+use crate::people::{ConversationPrefs, PresenceSetting, Status};
 use crate::reduce::Input;
 use crate::remind_when::is_when;
 use crate::rich::EmojiRef;
@@ -18,6 +20,11 @@ for example /remind me stretch in 20 minutes";
 const DND_USAGE: &str = "usage: /dnd [<minutes>m|<hours>h|off]";
 const AWAY_USAGE: &str = "usage: /away";
 const ACTIVE_USAGE: &str = "usage: /active";
+const INVITE_USAGE: &str = "usage: /invite @person [@person ...] [#channel]";
+const TOPIC_USAGE: &str = "usage: /topic <text>";
+const LEAVE_USAGE: &str = "usage: /leave";
+const MUTE_USAGE: &str = "usage: /mute";
+const MSG_USAGE: &str = "usage: /msg <@person|#channel> [text]";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RemindTarget {
@@ -26,6 +33,39 @@ pub enum RemindTarget {
     Person(String),
     /// Channel name without the leading `#`.
     Conversation(String),
+}
+
+/// Where `/msg` goes, as typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MsgTo {
+    /// Handle or display name without the leading `@`.
+    Person(String),
+    /// Channel name without the leading `#`.
+    Channel(String),
+}
+
+/// Where a resolved `/msg` goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MessageTarget {
+    /// An existing conversation: a channel, or a direct message that is known.
+    Conversation(ConversationId),
+    /// A person whose direct message is not known: the provider opens it.
+    Direct(UserId),
+}
+
+/// What the host does for a command.
+// Built and consumed at once, never stored: boxing the input would only add noise.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug)]
+pub enum SlashAction {
+    /// Apply this input.
+    Apply(Input),
+    /// Go to the conversation (opening a direct message first when needed)
+    /// and send `text` there, when there is some.
+    Message {
+        to: MessageTarget,
+        text: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +85,18 @@ pub enum SlashCommand {
     ClearStatus,
     Away,
     Active,
+    /// People without the leading `@`; `None` channel means the open one.
+    Invite {
+        people: Vec<String>,
+        channel: Option<String>,
+    },
+    Topic(String),
+    Leave,
+    Mute,
+    Msg {
+        to: MsgTo,
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +105,9 @@ pub enum SlashError {
     Usage(&'static str),
     /// A `@name` or `#name` the workspace does not know.
     UnknownName(String),
+    /// The command needs a channel and the conversation is not one; carries
+    /// the command name without the slash.
+    NotHere(String),
 }
 
 /// `None` when the text is not a command; `Some(Err(..))` when it is one
@@ -74,6 +129,14 @@ pub fn parse_slash(input: &str) -> Option<Result<SlashCommand, SlashError>> {
         "status" => Ok(parse_status(args)),
         "away" if args.is_empty() => Ok(SlashCommand::Away),
         "active" if args.is_empty() => Ok(SlashCommand::Active),
+        "invite" => parse_invite(args),
+        "topic" if !args.is_empty() => Ok(SlashCommand::Topic(args.to_string())),
+        "topic" => Err(SlashError::Usage(TOPIC_USAGE)),
+        "leave" if args.is_empty() => Ok(SlashCommand::Leave),
+        "leave" => Err(SlashError::Usage(LEAVE_USAGE)),
+        "mute" if args.is_empty() => Ok(SlashCommand::Mute),
+        "mute" => Err(SlashError::Usage(MUTE_USAGE)),
+        "msg" => parse_msg(args),
         "away" => Err(SlashError::Usage(AWAY_USAGE)),
         "active" => Err(SlashError::Usage(ACTIVE_USAGE)),
         _ => Err(SlashError::Unknown(command)),
@@ -81,8 +144,109 @@ pub fn parse_slash(input: &str) -> Option<Result<SlashCommand, SlashError>> {
 }
 
 /// Resolve the names in `cmd` against the workspace. `now_unix` stamps
-/// relative times (`/dnd 2h`); the reducer stays pure.
+/// relative times (`/dnd 2h`); `here` is the conversation the command was
+/// typed in. The reducer stays pure.
 pub fn slash_to_input(
+    cmd: SlashCommand,
+    state: &WorkspaceState,
+    now_unix: i64,
+    here: &ConversationId,
+) -> Result<SlashAction, SlashError> {
+    Ok(match cmd {
+        SlashCommand::Invite { people, channel } => {
+            let users = people
+                .iter()
+                .map(|p| resolve_member(p, state))
+                .collect::<Result<Vec<_>, _>>()?;
+            let conversation = match channel {
+                Some(name) => resolve_conversation(&name, state)?,
+                None => here.clone(),
+            };
+            require_channel(state, &conversation, "invite")?;
+            SlashAction::Apply(Input::Admin(AdminCall::Invite {
+                conversation,
+                users,
+            }))
+        }
+        SlashCommand::Topic(topic) => {
+            require_channel(state, here, "topic")?;
+            SlashAction::Apply(Input::Admin(AdminCall::SetTopic {
+                conversation: here.clone(),
+                topic: Arc::from(topic),
+            }))
+        }
+        SlashCommand::Leave => {
+            require_channel(state, here, "leave")?;
+            SlashAction::Apply(Input::Admin(AdminCall::Leave(here.clone())))
+        }
+        SlashCommand::Mute => {
+            let conv = state
+                .conversations
+                .get(here)
+                .ok_or_else(|| SlashError::NotHere("mute".into()))?;
+            let current = state.prefs_for(here).copied().unwrap_or(ConversationPrefs {
+                muted: conv.is_muted,
+                ..Default::default()
+            });
+            let prefs = ConversationPrefs {
+                muted: !current.muted,
+                ..current
+            };
+            let conversation = here.clone();
+            SlashAction::Apply(if state.caps.notify_prefs {
+                Input::SetNotifyPrefs {
+                    conversation,
+                    prefs,
+                }
+            } else {
+                Input::SetLocalNotifyPrefs {
+                    conversation,
+                    prefs,
+                }
+            })
+        }
+        SlashCommand::Msg { to, text } => {
+            let to = match to {
+                MsgTo::Channel(name) => {
+                    MessageTarget::Conversation(resolve_conversation(&name, state)?)
+                }
+                MsgTo::Person(name) => {
+                    let user = resolve_member(&name, state)?;
+                    let known = state
+                        .conversations
+                        .values()
+                        .filter(|c| {
+                            c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(&user)
+                        })
+                        .map(|c| &c.id)
+                        .min();
+                    match known {
+                        Some(id) => MessageTarget::Conversation(id.clone()),
+                        None => MessageTarget::Direct(user),
+                    }
+                }
+            };
+            SlashAction::Message {
+                to,
+                text: Some(text).filter(|t| !t.is_empty()),
+            }
+        }
+        other => SlashAction::Apply(simple_input(other, state, now_unix)?),
+    })
+}
+
+fn require_channel(
+    state: &WorkspaceState,
+    c: &ConversationId,
+    name: &str,
+) -> Result<(), SlashError> {
+    match state.conversations.get(c).map(|c| c.kind) {
+        Some(ConversationKind::Channel | ConversationKind::PrivateChannel) => Ok(()),
+        _ => Err(SlashError::NotHere(name.into())),
+    }
+}
+
+fn simple_input(
     cmd: SlashCommand,
     state: &WorkspaceState,
     now_unix: i64,
@@ -120,6 +284,12 @@ pub fn slash_to_input(
         SlashCommand::ClearStatus => Input::SetStatus(None),
         SlashCommand::Away => Input::SetPresence(PresenceSetting::Away),
         SlashCommand::Active => Input::SetPresence(PresenceSetting::Auto),
+        // Handled by `slash_to_input`.
+        SlashCommand::Invite { .. }
+        | SlashCommand::Topic(_)
+        | SlashCommand::Leave
+        | SlashCommand::Mute
+        | SlashCommand::Msg { .. } => return Err(SlashError::Unknown(String::new())),
     })
 }
 
@@ -257,4 +427,43 @@ fn parse_status(args: &str) -> SlashCommand {
         emoji: None,
         text: args.trim().to_string(),
     }
+}
+
+fn parse_invite(args: &str) -> Result<SlashCommand, SlashError> {
+    let mut people = Vec::new();
+    let mut channel = None;
+    for token in args.split_whitespace() {
+        let token = token.trim_end_matches(',');
+        if let Some(name) = token.strip_prefix('@').filter(|n| !n.is_empty()) {
+            people.push(name.to_string());
+        } else if let Some(name) = token.strip_prefix('#').filter(|n| !n.is_empty())
+            && channel.is_none()
+        {
+            channel = Some(name.to_string());
+        } else {
+            return Err(SlashError::Usage(INVITE_USAGE));
+        }
+    }
+    if people.is_empty() {
+        return Err(SlashError::Usage(INVITE_USAGE));
+    }
+    Ok(SlashCommand::Invite { people, channel })
+}
+
+fn parse_msg(args: &str) -> Result<SlashCommand, SlashError> {
+    let (head, text) = match args.find(char::is_whitespace) {
+        Some(i) => (&args[..i], args[i..].trim()),
+        None => (args, ""),
+    };
+    let to = if let Some(name) = head.strip_prefix('@').filter(|n| !n.is_empty()) {
+        MsgTo::Person(name.to_string())
+    } else if let Some(name) = head.strip_prefix('#').filter(|n| !n.is_empty()) {
+        MsgTo::Channel(name.to_string())
+    } else {
+        return Err(SlashError::Usage(MSG_USAGE));
+    };
+    Ok(SlashCommand::Msg {
+        to,
+        text: text.to_string(),
+    })
 }
