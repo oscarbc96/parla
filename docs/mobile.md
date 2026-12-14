@@ -99,7 +99,7 @@ mise run mobile:ios      # XCFramework and Swift bindings
 mise run mobile:android  # one .so per ABI and Kotlin bindings
 mise run mobile:ios-project   # regenerate the Xcode project
 mise run mobile:ios-app       # unsigned simulator build
-mise run mobile:android-app   # Gradle assembleDebug
+mise run mobile:android-app   # Gradle assembleDebug and the JVM unit tests
 mise run mobile:android-release  # release APK and AAB (signed with keystore env)
 mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```

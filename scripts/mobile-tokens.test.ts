@@ -34,12 +34,14 @@ describe("mobile tokens", () => {
         $type: "dimension",
         welcome: { "top-padding": { $value: "88px" }, gap: { $value: "{space.6}" } },
         card: { radius: { $value: "{radius.lg}" } },
+        font: { body: { $value: "16px" } },
       },
     } as Tokens;
     const named = new Map(sizes(withMobile));
     expect(named.get("mobileWelcomeTopPadding")).toBe(88);
     expect(named.get("mobileWelcomeGap")).toBe(16);
     expect(named.get("mobileCardRadius")).toBe(new Map(sizes(tokens)).get("radiusLg")!);
+    expect(expectedFiles(withMobile).get(OUTPUT)!).toContain("val mobileFontBody = 16.sp");
     expect(new Map(sizes(tokens)).has("mobileWelcomeGap")).toBe(Boolean(tokens.mobile));
   });
 

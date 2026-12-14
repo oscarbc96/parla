@@ -80,7 +80,7 @@ function colorLeaves(tree: Tree, prefix = ""): [string, string][] {
   return out;
 }
 
-/** Size tokens shared by both platforms: `[name, pixels]`, named by token path. A `mobile` group (screen metrics) is emitted as `mobile*`; Kotlin uses `sp` for names with `fontSize`. */
+/** Size tokens shared by both platforms: `[name, pixels]`, named by token path. A `mobile` group (screen metrics) is emitted as `mobile*`; Kotlin uses `sp` for names with `font`. */
 export function sizes(tokens: Tokens): [string, number][] {
   const groups: [string, Tree][] = [
     ["space", tokens.space],
@@ -198,7 +198,7 @@ export function generate(tokens: Tokens): string {
   out.push("/** Space, radius and font-size tokens, named by token path (`space6`, `radiusLg`, `fontSizeMd`). */");
   out.push("object ParlaTokens {");
   for (const [name, px] of sizes(tokens)) {
-    out.push(`    val ${name} = ${px}.${/fontSize/i.test(name) ? "sp" : "dp"}`);
+    out.push(`    val ${name} = ${px}.${/font/i.test(name) ? "sp" : "dp"}`);
   }
   for (const [name, value] of numbers(tokens)) out.push(`    const val ${name} = ${value}f`);
   out.push("}");

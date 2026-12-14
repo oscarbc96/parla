@@ -402,6 +402,15 @@
     },
     "provider-tile": { "$value": "44px", "$description": "Side of a service's initials tile (radius.lg)." },
     "chip-height": { "$value": "{space.8}", "$description": "Height of a capability or status chip." },
+    "android": {
+      "welcome-top-padding": { "$value": "88px", "$description": "Space above the logo on the Android Welcome screen (board AndroidWelcome)." },
+      "font-size-title": { "$value": "36px", "$description": "Size of the Android Welcome title (line height `font-size-title-line`)." },
+      "font-size-title-line": { "$value": "44px", "$description": "Line height of the Android Welcome title." },
+      "card-radius": { "$value": "{radius.xl}", "$description": "Corner radius of a selectable card on Android." },
+      "planned-padding-x": { "$value": "{space.7}", "$description": "Side padding of a planned (not yet available) service row." },
+      "planned-padding-y": { "$value": "10px", "$description": "Vertical padding of a planned service row." },
+      "planned-tile": { "$value": "36px", "$description": "Side of a planned service's initials tile." }
+    },
     "font": {
       "large-title": { "$value": "34px", "$description": "Size of a large screen title." },
       "body": { "$value": "16px", "$description": "Size of a screen's body and subtitle text." }
