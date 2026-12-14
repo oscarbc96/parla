@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.16](https://github.com/oscarbc96/parla/compare/ios-v0.0.15...ios-v0.0.16) (2026-12-14)
+
+
+### Features
+
+* **ios:** sync mute, notification levels and highlight keywords with the workspace ([#650](https://github.com/oscarbc96/parla/issues/650)) ([2a323a1](https://github.com/oscarbc96/parla/commit/2a323a1579576dfdf02cd967df2408cac1a96f50))
+
 ## [0.0.15](https://github.com/oscarbc96/parla/compare/ios-v0.0.14...ios-v0.0.15) (2026-12-14)
 
 
