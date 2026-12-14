@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use domain::{
-    ChatProvider, ClientMsgId, ConversationId, CustomEmoji, EmojiRef, HistoryPage, Message,
+    ChatProvider, ClientMsgId, ConversationId, CustomEmoji, EmojiRef, FileId, HistoryPage, Message,
     MessageId, MessageTs, ProviderError, UserGroup, UserId,
 };
 
@@ -67,6 +67,11 @@ pub async fn edit(p: &dyn ChatProvider, id: &MessageId, text: &str) -> Result<()
 /// Deletes a message.
 pub async fn delete(p: &dyn ChatProvider, id: &MessageId) -> Result<(), ProviderError> {
     p.delete(id).await
+}
+
+/// Deletes an uploaded file.
+pub async fn delete_file(p: &dyn ChatProvider, file: &FileId) -> Result<(), ProviderError> {
+    p.delete_file(file).await
 }
 
 /// Marks the thread under `root` read up to `ts`.

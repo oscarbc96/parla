@@ -3644,6 +3644,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 self.begin_edit(id.clone(), text.clone(), cx);
             }
             TimelineEvent::DeleteRequested { .. }
+            | TimelineEvent::DeleteFileRequested { .. }
             | TimelineEvent::DeleteCancelled
             | TimelineEvent::OpenThread(_)
             | TimelineEvent::OpenInNewWindow(_) => {}

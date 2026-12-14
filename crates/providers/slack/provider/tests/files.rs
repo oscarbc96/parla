@@ -328,3 +328,29 @@ async fn upload_shares_files_and_returns_the_message() {
     assert_eq!(&*m.text, "look");
     assert_eq!(m.client_msg_id.as_ref().unwrap().0.as_ref(), "cm1");
 }
+
+#[tokio::test]
+async fn delete_file_calls_files_delete_and_is_a_capability() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/files.delete"))
+        .and(|r: &Request| {
+            String::from_utf8_lossy(&r.body).contains("name=\"file\"\r\n\r\nF0000004")
+        })
+        .respond_with(json(r#"{"ok":true}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server, &[]),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    assert!(p.capabilities().delete_files);
+    p.delete_file(&domain::FileId("F0000004".into()))
+        .await
+        .unwrap();
+}

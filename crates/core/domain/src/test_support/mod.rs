@@ -28,8 +28,8 @@ use crate::{
     ProviderEvent, ProviderFactory, RemoteUrl, Upload, UserId,
 };
 use crate::{
-    ConversationPrefs, DndStatus, FileHit, MessageHit, Page, PresenceSetting, Profile, Reminder,
-    ReminderId, ScheduleId, ScheduledMessage, SearchQuery, Status,
+    ConversationPrefs, DndStatus, FileHit, FileId, MessageHit, Page, PresenceSetting, Profile,
+    Reminder, ReminderId, ScheduleId, ScheduledMessage, SearchQuery, Status,
 };
 
 // ---- builders ----------------------------------------------------------
@@ -164,6 +164,7 @@ pub enum Op {
     WatchPresence,
     OpenDirect,
     SendMe,
+    DeleteFile,
     Dnd,
     DndUsers,
     Snooze,
@@ -295,6 +296,8 @@ pub enum Call {
         conversation: ConversationId,
         text: Arc<str>,
     },
+    /// A file deletion (`delete_file`).
+    DeleteFile(FileId),
     /// A channel admin write (`create_channel` ... `invite`).
     Admin(crate::AdminCall),
     /// A channel browser page for this query.
@@ -1877,6 +1880,13 @@ impl ChatProvider for FakeProvider {
         let (conversation, text) = (c.clone(), Arc::<str>::from(text));
         self.m3(self.caps.me_messages, Op::SendMe, move |g| {
             g.calls.push(Call::SendMe { conversation, text });
+        })
+    }
+
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        self.m3(self.caps.delete_files, Op::DeleteFile, move |g| {
+            g.calls.push(Call::DeleteFile(file));
         })
     }
 

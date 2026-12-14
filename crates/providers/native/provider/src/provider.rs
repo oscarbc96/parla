@@ -5,7 +5,7 @@ use web_time::Instant;
 
 use domain::{
     AroundPage, Bootstrap, Capabilities, ChatProvider, ClientMsgId, Conversation,
-    ConversationCounts, ConversationId, EmojiRef, FileHit, HistoryPage, Member, Message,
+    ConversationCounts, ConversationId, EmojiRef, FileHit, FileId, HistoryPage, Member, Message,
     MessageHit, MessageId, MessageTs, Page, Pin, ProviderError, ProviderEvent, RemoteUrl, Upload,
     UserId,
 };
@@ -584,6 +584,14 @@ impl ChatProvider for NativeProvider {
         let id = id.clone();
         Box::pin(crate::send::sendable(async move {
             let path = p::paths::message(self.w(), &id.conversation.0, micros(&id.ts)?);
+            self.api.delete(&path).await
+        }))
+    }
+
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        Box::pin(crate::send::sendable(async move {
+            let path = p::paths::file(self.w(), &file.0);
             self.api.delete(&path).await
         }))
     }

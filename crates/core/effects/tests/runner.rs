@@ -466,6 +466,32 @@ fn delete_ok_and_error() {
 }
 
 #[test]
+fn delete_file_marks_the_file_deleted_on_success_and_fails_with_the_effect() {
+    let r = rig_with(
+        50,
+        domain::Capabilities {
+            delete_files: true,
+            ..Default::default()
+        },
+    );
+    let file = domain::FileId(Arc::from("F1"));
+    let e = Effect::CallDeleteFile { file: file.clone() };
+    let Settled::Input(Input::Provider(domain::ProviderEvent::FileDeleted(done))) =
+        r.run(e.clone())
+    else {
+        panic!("not applied as a deleted file");
+    };
+    assert_eq!(done, file);
+    assert_eq!(r.fake.calls(), vec![Call::DeleteFile(file)]);
+    r.fake.fail_next(Op::DeleteFile, err());
+    let Settled::Failed { effect, error } = r.run(e) else {
+        panic!("not failed");
+    };
+    assert!(matches!(effect, Effect::CallDeleteFile { .. }));
+    assert_eq!(error, Some(err()));
+}
+
+#[test]
 fn mark_thread_read_ok_and_error() {
     let r = rig(50);
     let e = Effect::MarkThreadRead {

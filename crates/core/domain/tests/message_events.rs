@@ -1106,3 +1106,22 @@ fn an_older_page_joins_a_window_holding_only_unsent_rows() {
     assert_eq!(texts(&s, "c1"), vec!["t8", "t9", "unsent"]);
     assert!(asks_older(&fx).is_empty());
 }
+
+#[test]
+fn delete_file_is_only_requested_when_the_provider_has_it() {
+    let mut s = state();
+    let f = FileId(Arc::from("F1"));
+    let fx = reduce(&mut s, Input::DeleteFile(f.clone()));
+    assert!(
+        fx.iter()
+            .all(|e| !matches!(e, Effect::CallDeleteFile { .. }))
+    );
+    s.caps.delete_files = true;
+    let fx = reduce(&mut s, Input::DeleteFile(f.clone()));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::CallDeleteFile { file } if *file == f))
+    );
+    // Nothing changes locally until the provider answers.
+    assert!(!s.windows[&cid("c1")].messages()[0].files[0].tombstone);
+}

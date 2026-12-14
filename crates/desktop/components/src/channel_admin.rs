@@ -1867,6 +1867,19 @@ impl ConfirmDialog {
         })
     }
 
+    /// The "Delete file?" question for the uploaded file `name`: danger, with
+    /// the Delete key confirming. The host focuses [`confirm_focus`](Self::confirm_focus).
+    pub fn delete_file(name: &str, l: &i18n::Localizer, cx: &mut Context<Self>) -> Self {
+        Self::new(
+            t!(l, "file-delete-title").into_owned(),
+            t!(l, "file-delete-body", name = name).into_owned(),
+            t!(l, "file-delete-confirm").into_owned(),
+            cx,
+        )
+        .danger(true)
+        .delete_confirms()
+    }
+
     /// Fills the confirm button in the danger colour.
     pub fn danger(mut self, danger: bool) -> Self {
         self.danger = danger;

@@ -106,6 +106,28 @@ impl WebClient {
         Ok(r.file)
     }
 
+    /// `files.delete`: deletes an uploaded file. `file_not_found` counts as
+    /// success, as for a message: the goal "file gone" holds either way, and a
+    /// retry after a lost reply sees exactly that error for a delete that worked.
+    pub async fn files_delete(&self, file: &str) -> Result<(), ApiError> {
+        let r = self
+            .call_ok(
+                method::FILES_DELETE,
+                &[("file", file)],
+                Priority::User,
+                Retry::Idempotent,
+            )
+            .await;
+        match r {
+            Err(ApiError::Slack { error, .. })
+                if error == "file_not_found" || error == "file_deleted" =>
+            {
+                Ok(())
+            }
+            other => other,
+        }
+    }
+
     /// GET with credentials, only on file hosts. Redirects are followed by hand
     /// (at most 3); each hop must be a file host and credentials are dropped on a
     /// hop to a different host.

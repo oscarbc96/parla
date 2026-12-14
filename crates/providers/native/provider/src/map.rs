@@ -139,6 +139,8 @@ pub fn implemented(c: Capabilities) -> Capabilities {
         search: c.search,
         // Upload, fetch and download are driven (`upload_bytes`, `server_e2e`).
         files: c.files,
+        // The server deletes a file through `DELETE /files/{id}`.
+        delete_files: c.files,
         presence_watch: c.presence_watch,
         pins: c.pins,
         status: c.status,
@@ -184,6 +186,7 @@ pub fn narrow(mut c: Capabilities, policies: &p::Policies) -> Capabilities {
     }
     if policies.delete_own == Some(false) {
         c.delete = false;
+        c.delete_files = false;
     }
     if policies.can.get("pin") == Some(&false) {
         c.pins = false;
@@ -1278,6 +1281,8 @@ mod tests {
         );
         assert!(i.live_calls && i.call_surface, "calls are driven now");
         assert!(i.files, "upload and fetch are driven");
+        assert!(i.delete_files, "an uploaded file can be deleted");
+        assert!(!implemented(capabilities(&["threads".to_owned()])).delete_files);
         // Without the capability there are no files.
         assert!(!implemented(capabilities(&["threads".to_owned()])).files);
         // No trait methods for these, so they stay off.

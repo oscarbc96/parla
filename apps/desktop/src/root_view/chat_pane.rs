@@ -79,6 +79,16 @@ impl ChatPane {
                         window,
                         cx,
                     ),
+                    TimelineEvent::DeleteFileRequested { id, file: _, name } => {
+                        crate::delete_confirm::open_file(
+                            this,
+                            t.clone(),
+                            id.clone(),
+                            name.clone(),
+                            window,
+                            cx,
+                        )
+                    }
                     TimelineEvent::DeleteCancelled => {
                         crate::delete_confirm::close(this, false, window, cx);
                     }

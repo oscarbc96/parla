@@ -8,6 +8,7 @@ mod channel_admin;
 mod client;
 mod collections;
 mod files;
+mod files_delete;
 mod huddles;
 mod later;
 mod limit;

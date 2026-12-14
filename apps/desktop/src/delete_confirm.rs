@@ -74,6 +74,36 @@ pub fn open<V: DeleteConfirmHost>(
     cx.notify();
 }
 
+/// Opens the "Delete file?" dialog for the file `name` of message `id`, with
+/// focus on Delete. The timeline holds which file it is (`pending_delete`), so
+/// [`close`] answers it like a message delete.
+pub fn open_file<V: DeleteConfirmHost>(
+    host: &mut V,
+    timeline: Entity<Timeline<WorkspaceSession>>,
+    id: MessageId,
+    name: String,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) {
+    if host.delete_confirm_slot().is_some() {
+        return;
+    }
+    let l = i18n::gpui::localizer(cx);
+    let dialog = cx.new(|cx| ConfirmDialog::delete_file(&name, &l, cx));
+    let focus = dialog.read(cx).confirm_focus();
+    let sub = cx.subscribe_in(&dialog, window, |this, _, ev: &ConfirmEvent, window, cx| {
+        close(this, *ev == ConfirmEvent::Confirm, window, cx);
+    });
+    window.focus(&focus, cx);
+    *host.delete_confirm_slot() = Some(DeleteConfirm {
+        dialog,
+        timeline,
+        id,
+        _sub: sub,
+    });
+    cx.notify();
+}
+
 /// Answers and closes the dialog, if open. Delete runs the timeline's delete
 /// only while that message is still the one waiting for an answer; either
 /// way focus returns to the timeline.

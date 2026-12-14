@@ -1,0 +1,56 @@
+{
+  "method": "POST",
+  "request": {
+    "body": {
+      "form": [
+        [
+          "token",
+          "REDACTED"
+        ],
+        [
+          "file",
+          "F0000004"
+        ],
+        [
+          "_x_reason",
+          "delete_file_dialog"
+        ],
+        [
+          "_x_mode",
+          "online"
+        ],
+        [
+          "_x_app_name",
+          "client"
+        ],
+        [
+          "_x_sonic",
+          "true"
+        ]
+      ]
+    },
+    "headers": [
+      [
+        "content-type",
+        "multipart/form-data; boundary=----WebKitFormBoundaryRecon"
+      ]
+    ],
+    "query": []
+  },
+  "response": {
+    "body": {
+      "json": {
+        "ok": true
+      }
+    },
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=utf-8"
+      ]
+    ],
+    "mime": "application/json",
+    "status": 200
+  },
+  "url": "https://workspace.slack.com/api/files.delete?_x_id=0-0&_x_gantry=true&_x_desktop_ia=4&_x_ia_version=1&_x_csid=csid&slack_route=T0000002&_x_version_ts=1&_x_foreground=true&_x_fg_v2=1&_x_fg_src=1&_x_fg_chk=1&_x_frontend_build_type=current&fp=aa&_x_num_retries=0"
+}

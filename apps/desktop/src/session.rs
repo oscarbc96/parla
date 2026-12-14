@@ -17,9 +17,9 @@ use domain::notify::{NotifyContext, decide};
 use domain::sync;
 use domain::{
     Capabilities, Changed, ChatProvider, ClientMsgId, ContentParser, Conversation, ConversationId,
-    CustomEmoji, DraftKey, Effect, EmojiRef, HistoryPage, Input, Member, Message, MessageHit,
-    MessageId, MessageTs, MessageWindow, OutboxOp, PlainParser, ProviderError, ProviderEvent,
-    SearchQuery, Session, UserId, WorkspaceState, reduce,
+    CustomEmoji, DraftKey, Effect, EmojiRef, FileId, HistoryPage, Input, Member, Message,
+    MessageHit, MessageId, MessageTs, MessageWindow, OutboxOp, PlainParser, ProviderError,
+    ProviderEvent, SearchQuery, Session, UserId, WorkspaceState, reduce,
 };
 use futures::StreamExt as _;
 use gpui::{App, AppContext as _, Context, EventEmitter, Task, WeakEntity};
@@ -2665,6 +2665,11 @@ impl WorkspaceSession {
         self.apply(Input::Delete(id), cx);
     }
 
+    /// Deletes a file the user uploaded (the confirmation is the window's).
+    pub fn delete_file(&mut self, file: FileId, cx: &mut Context<Self>) {
+        self.apply(Input::DeleteFile(file), cx);
+    }
+
     /// Adds or removes the current user's reaction (optimistic; the reducer rolls back on failure).
     pub fn react(&mut self, id: MessageId, emoji: EmojiRef, add: bool, cx: &mut Context<Self>) {
         if add {
@@ -3727,6 +3732,25 @@ impl WorkspaceSession {
                     },
                 );
             }
+            Effect::CallDeleteFile { file } => {
+                let p = self.provider.clone();
+                self.run(
+                    cx,
+                    async move { effects::delete_file(&*p, &file).await.map(|()| file) },
+                    |s, r, cx| match r {
+                        // The file shows as deleted the way a live deletion does.
+                        Ok(file) => s.apply(Input::Provider(ProviderEvent::FileDeleted(file)), cx),
+                        Err(e) => {
+                            crate::log::warn(&format!("file delete failed: {}", error_kind(&e)));
+                            // Nothing was changed locally: the file stays as it was.
+                            s.call_notice(
+                                i18n::LocalizedText::new("parla", "file-delete-failed"),
+                                cx,
+                            );
+                        }
+                    },
+                );
+            }
             Effect::MaybeNotify {
                 conversation,
                 message,
@@ -4771,6 +4795,9 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| WorkspaceSession::edit(s, id, text, cx));
     }
 
+    fn delete_file(&mut self, file: FileId, cx: &mut App) {
+        self.defer_to(cx, move |s, cx| s.delete_file(file, cx));
+    }
     fn delete(&mut self, id: MessageId, cx: &mut App) {
         self.defer_to(cx, move |s, cx| WorkspaceSession::delete(s, id, cx));
     }

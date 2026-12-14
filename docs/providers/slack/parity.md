@@ -106,7 +106,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Clip playback, captions, transcript | supported | `components/vtt.rs` | |
 | Download | supported (allowed hosts, quarantine mark) | `desktop/files.rs` | |
 | Files browser | partial: a per-conversation Files tab from stored messages; no workspace-wide Files page (`files.list`) | `components/files_tab.rs` | PAR-099 |
-| Delete own file | missing: only the incoming `file_deleted` event is handled | `api/method.rs` | PAR-100 |
+| Delete own file | supported (`files.delete`, captured 2026-12-14): "Delete file" in the message's actions menu, after a confirmation; the card shows the deleted tombstone | `api/files.rs`, `provider/provider.rs` | PAR-100 |
 | Share a file to another conversation | missing | | PAR-086 |
 | GIF picker | supported through a GIF plugin (`/gif`, Cmd+Shift+G), not Slack's `/giphy` | `components/gif_picker/` | |
 | File comments | won't do: Slack replaced them with threads | | |

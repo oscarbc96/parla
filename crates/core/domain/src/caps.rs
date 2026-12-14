@@ -72,6 +72,9 @@ pub struct Capabilities {
     /// A me-message ("/me waves", shown as an action line) can be sent
     /// (`ChatProvider::send_me`).
     pub me_messages: bool,
+    /// A file the user uploaded can be deleted (`ChatProvider::delete_file`);
+    /// the message actions offer "Delete file" on their own messages.
+    pub delete_files: bool,
     /// A conversation can be fetched by id (`ChatProvider::conversation`), for
     /// a live change to one the app does not hold yet.
     pub conversation_lookup: bool,

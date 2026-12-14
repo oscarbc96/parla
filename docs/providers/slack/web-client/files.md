@@ -43,3 +43,28 @@ client was made. Treat every detail below as unverified until captured.
   credentials dropped on a hop to another host. Whether the bearer header is
   needed is unconfirmed.
 - Clips: `subtype` `slack_video` / `slack_audio` decides, never `mimetype`.
+
+## files.delete (captured 2026-12-14)
+
+Captured from the web client in a test workspace: upload a small text file
+to a private test channel, then the file's "more actions" menu, "Delete
+file", confirm. Kind: http, `POST /api/files.delete`.
+
+- Body: `multipart/form-data` with fields `token`, `file` (the file id,
+  required), and the web client's telemetry fields `_x_reason`
+  (`delete_file_dialog`), `_x_mode` (`online`), `_x_app_name` (`client`),
+  `_x_sonic` (`true`). Only `token` and `file` are needed by the public
+  method; the `_x_*` fields and the query string (`_x_id`, `_x_gantry`,
+  `slack_route`, `_x_version_ts`, `fp`, `_x_num_retries`, ...) are the web
+  client's usual envelope (see boot/auth pages).
+- Response (200): `{"ok": true}`, nothing else.
+- Errors seen: none (success path only). The public method documents
+  `file_not_found`, `cant_delete_file` and `file_deleted` (UNVERIFIED here).
+- Rate-limit tier: not observed.
+- Realtime follow-up: not captured (the already-open socket could not be
+  hooked). The web client removed the file-only message from the channel with
+  no tombstone shown; `file_deleted` (`file_id`, `event_ts`) and a
+  `message_changed`/`message_deleted` are expected on the socket, UNVERIFIED.
+  A later `files.info` returns `mode: "tombstone"` (see above).
+- Fixture: `crates/providers/slack/api/tests/fixtures/files_delete/0001-files.delete.json`
+  (redacted, `recon check` clean).

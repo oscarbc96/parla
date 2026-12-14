@@ -7,7 +7,7 @@ use web_time::Instant;
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::collections;
 use crate::dnd_logic;
-use crate::ids::{ClientMsgId, ConversationId, MessageId, MessageTs, UserId};
+use crate::ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, UserId};
 use crate::live_calls_logic;
 use crate::live_calls_logic::RingEnd;
 use crate::message_events;
@@ -129,6 +129,9 @@ pub enum Input {
         text: Arc<str>,
     },
     Delete(MessageId),
+    /// Delete a file the user uploaded (`Capabilities::delete_files`). On
+    /// success the host applies `ProviderEvent::FileDeleted` for it.
+    DeleteFile(FileId),
     CountsLoaded(Vec<ConversationCounts>),
     Focus {
         conversation: Option<ConversationId>,
@@ -563,6 +566,11 @@ pub enum Effect {
     },
     CallDelete {
         id: MessageId,
+    },
+    /// Deletes an uploaded file at the provider; on success the file is
+    /// marked deleted as `ProviderEvent::FileDeleted` does.
+    CallDeleteFile {
+        file: FileId,
     },
     /// A provider write; the answer returns as `Input::CallFinished`.
     Call(ProviderCall),
@@ -1178,6 +1186,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::CloseProfile => state.open_profile = None,
         Input::Edit { id, text } => fx.push(Effect::CallEdit { id, text }),
         Input::Delete(id) => fx.push(Effect::CallDelete { id }),
+        Input::DeleteFile(file) => {
+            if state.caps.delete_files {
+                fx.push(Effect::CallDeleteFile { file });
+            }
+        }
     }
     live_calls_logic::dnd_check(state, &mut fx);
     crate::members_logic::scan(state, &mut fx);

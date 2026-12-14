@@ -259,6 +259,9 @@ pub trait TimelineSource {
     fn jump_to_latest(&mut self, _c: ConversationId, _cx: &mut App) {}
     fn edit(&mut self, id: MessageId, text: String, cx: &mut App);
     fn delete(&mut self, id: MessageId, cx: &mut App);
+    /// Deletes a file the user uploaded (`Capabilities::delete_files`); the
+    /// file then shows as deleted. A source without files does nothing.
+    fn delete_file(&mut self, _file: domain::FileId, _cx: &mut App) {}
     /// Adds (`add`) or removes the current user's reaction.
     fn react(&mut self, id: MessageId, emoji: EmojiRef, add: bool, cx: &mut App);
     /// Custom emoji of the workspace, for the picker.
@@ -419,6 +422,14 @@ pub enum TimelineEvent {
     /// confirmation dialog. `text` is a plain, one-line, capped preview of
     /// the message and is empty when the message has no text (files only).
     DeleteRequested { id: MessageId, text: String },
+    /// The user asked to delete one file of one of their own messages; the
+    /// host opens the confirmation dialog (`ConfirmDialog::delete_file`).
+    /// `name` is the file's title or name.
+    DeleteFileRequested {
+        id: MessageId,
+        file: domain::FileId,
+        name: String,
+    },
     /// The pending delete went away without an answer (the conversation or
     /// the selection changed); the host closes its confirmation dialog.
     DeleteCancelled,
@@ -611,6 +622,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     more_before: bool,
     selected: Option<MessageId>,
     pending_delete: Option<MessageId>,
+    /// With `pending_delete`: the file of that message the question is about
+    /// (none when it is the whole message).
+    pending_delete_file: Option<domain::FileId>,
     requested_older: Option<MessageId>,
     /// The view left the top since the last older-page request.
     older_retry: bool,
@@ -834,6 +848,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             more_before: false,
             selected: None,
             pending_delete: None,
+            pending_delete_file: None,
             requested_older: None,
             older_retry: false,
             older_top_seen: false,
@@ -2049,13 +2064,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Runs the delete of the message waiting for an answer.
     pub fn confirm_delete(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.pending_delete.take() {
-            self.session.update(cx, |s, cx| s.delete(id, cx));
+            match self.pending_delete_file.take() {
+                Some(file) => self.session.update(cx, |s, cx| s.delete_file(file, cx)),
+                None => self.session.update(cx, |s, cx| s.delete(id, cx)),
+            }
             cx.notify();
         }
     }
 
     /// Keeps the message that was waiting for a delete answer.
     pub fn cancel_delete(&mut self, cx: &mut Context<Self>) {
+        self.pending_delete_file = None;
         if self.pending_delete.take().is_some() {
             cx.notify();
         }
@@ -2063,6 +2082,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Forgets the pending delete and tells the host to close its dialog.
     fn drop_pending_delete(&mut self, cx: &mut Context<Self>) {
+        self.pending_delete_file = None;
         if self.pending_delete.take().is_some() {
             cx.emit(TimelineEvent::DeleteCancelled);
         }
@@ -2112,9 +2132,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if !self.src(cx).capabilities().delete {
             return;
         }
+        // One delete question at a time: the open dialog answers the pending one.
+        if self.pending_delete.is_some() {
+            return;
+        }
         if let Some(m) = self.selected_own(cx) {
             let id = m.id.clone();
             self.pending_delete = Some(id.clone());
+            self.pending_delete_file = None;
             let text = self.delete_preview(&m, cx);
             cx.emit(TimelineEvent::DeleteRequested { id, text });
             cx.notify();
@@ -2155,7 +2180,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             // The plugins' group, before Edit and Delete (board GithubPreview).
             let mut at = out
                 .iter()
-                .position(|a| matches!(a, MessageAction::Edit | MessageAction::Delete))
+                .position(|a| {
+                    matches!(
+                        a,
+                        MessageAction::Edit | MessageAction::DeleteFile(_) | MessageAction::Delete
+                    )
+                })
                 .unwrap_or(out.len());
             if s.preview_offer(&m, cx).is_some() {
                 out.insert(at, MessageAction::PreviewLinks);
@@ -2294,11 +2324,29 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     });
                 }
             }
+            MessageAction::Delete | MessageAction::DeleteFile(_)
+                if self.pending_delete.is_some() => {}
             MessageAction::Delete => {
                 if let Some(m) = self.find(&id, cx) {
                     self.pending_delete = Some(id.clone());
+                    self.pending_delete_file = None;
                     let text = self.delete_preview(&m, cx);
                     cx.emit(TimelineEvent::DeleteRequested { id, text });
+                }
+            }
+            MessageAction::DeleteFile(ix) => {
+                let file = self
+                    .find(&id, cx)
+                    .and_then(|m| m.files.get(usize::from(ix)).cloned());
+                if let Some(f) = file {
+                    let name = f.title.as_deref().unwrap_or(&f.name).to_owned();
+                    self.pending_delete = Some(id.clone());
+                    self.pending_delete_file = Some(f.id.clone());
+                    cx.emit(TimelineEvent::DeleteFileRequested {
+                        id,
+                        file: f.id,
+                        name,
+                    });
                 }
             }
         }
@@ -2762,7 +2810,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 );
             }
             group = Some(g);
-            let label = title.map_or_else(|| a.label(&l), |t| t.to_string());
+            let label = match a {
+                MessageAction::DeleteFile(n) => match self.find(id, cx) {
+                    Some(m) => crate::message_actions::delete_file_label(&m, n, &l),
+                    None => a.label(&l),
+                },
+                _ => title.map_or_else(|| a.label(&l), |t| t.to_string()),
+            };
             let tag = plugin.map(|name| {
                 div()
                     .debug_selector(move || format!("message-action-tag-{a:?}"))
@@ -3845,7 +3899,8 @@ fn action_shortcut(
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
         | MessageAction::CreateIssue
-        | MessageAction::Plugin(_) => {
+        | MessageAction::Plugin(_)
+        | MessageAction::DeleteFile(_) => {
             return None;
         }
     };

@@ -9,7 +9,7 @@ const SAVED_READS: usize = 5;
 use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedChange, SavedFilter, SavedItem};
 use domain::{
     Bootstrap, CallSurface, Capabilities, ChatProvider, ClientMsgId, ContentParser,
-    ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec,
+    ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec, FileId,
     HistoryPage, LiveCall, LiveCallId, MediaCapability, Message, MessageId, MessageTs,
     NativeCallJoin, Page, ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl,
     ScheduleId, ScheduledMessage, SecretText, SurfaceCookie, Upload, UserId,
@@ -571,6 +571,7 @@ impl SlackProvider {
             channel_admin: true,
             // `chat.command` with `/yo`, captured 2026-12-13 (messages.md "/me").
             me_messages: true,
+            delete_files: true,
             // `conversations.info`, for a live change to a channel not held yet.
             conversation_lookup: true,
             conversation_stars: true,
@@ -1399,6 +1400,11 @@ impl ChatProvider for SlackProvider {
                 .await
                 .or_fail(&self.sh)
         })
+    }
+
+    fn delete_file(&self, file: &FileId) -> BoxFuture<'_, Result<(), ProviderError>> {
+        let file = file.clone();
+        Box::pin(async move { self.sh.client.files_delete(&file.0).await.or_fail(&self.sh) })
     }
 
     fn mark_read(
