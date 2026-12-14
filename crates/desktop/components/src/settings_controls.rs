@@ -567,13 +567,20 @@ pub fn sound_tile(
                 .text_size(metrics::FONT_SIZE_SM)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(colors.text)
+                // A sound's name keeps a fixed column so the waveforms line
+                // up; the silent tile has no waveform, so its longer label
+                // takes the whole row. Both stay on one line and truncate
+                // rather than spill out of the tile.
                 .child(
                     div()
-                        .flex_none()
-                        .w(metrics::LAYOUT_SETTINGS_SOUND_NAME)
+                        .when(audible, |d| {
+                            d.flex_none().w(metrics::LAYOUT_SETTINGS_SOUND_NAME)
+                        })
+                        .when(!audible, |d| d.flex_1().min_w_0())
+                        .truncate()
                         .child(name.into()),
                 )
-                .child(wave),
+                .when(audible, |d| d.child(wave)),
         )
         .children(play)
 }
