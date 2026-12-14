@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.20](https://github.com/oscarbc96/parla/compare/android-v0.0.19...android-v0.0.20) (2026-12-14)
+
+
+### Features
+
+* **android:** delete a file you uploaded from its message's menu ([#673](https://github.com/oscarbc96/parla/issues/673)) ([1c2d8d1](https://github.com/oscarbc96/parla/commit/1c2d8d1b9d4aa31feff420cd8d90c0fab8629e0c))
+
+
+### Fixes
+
+* **android:** never show a mobile sign-in as done when no workspace was verified ([#677](https://github.com/oscarbc96/parla/issues/677)) ([14a5077](https://github.com/oscarbc96/parla/commit/14a507733ecdb1352731df74b5a60c8c109d9797))
+
 ## [0.0.19](https://github.com/oscarbc96/parla/compare/android-v0.0.18...android-v0.0.19) (2026-12-14)
 
 
