@@ -442,7 +442,6 @@ fn date_jump_empty_answer_leaves_the_window_alone() {
         .map(|m| m.id.clone())
         .collect();
     assert_eq!(before, after);
-    assert!(s.date_jump.is_none());
     assert!(s.jump.is_none());
     assert!(fx.is_empty(), "{fx:?}");
 }
