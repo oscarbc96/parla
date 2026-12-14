@@ -601,3 +601,28 @@ fn mention_sound_defaults_for_old_files_and_loads_when_set() {
     assert_eq!(set.notifications.mention_sound, "none");
     assert_eq!(set.notifications.sound, "subtle");
 }
+
+#[test]
+fn an_old_file_with_sound_off_keeps_every_sound_off() {
+    // Before per-event sounds, `sound: "none"` silenced messages, mentions and
+    // the ring. A file from then keeps all three silent.
+    let old = parse_layers(&[
+        default_layer(),
+        user(r#"{"notifications": {"sound": "none"}}"#),
+    ])
+    .unwrap();
+    assert_eq!(old.notifications.sound, "none");
+    assert_eq!(old.notifications.mention_sound, "none");
+    assert_eq!(old.calls.ringtone, "none");
+    // A choice made in the new pickers wins.
+    let chosen = parse_layers(&[
+        default_layer(),
+        user(
+            r#"{"notifications": {"sound": "none", "mention_sound": "pop"},
+                "calls": {"ringtone": "marimba"}}"#,
+        ),
+    ])
+    .unwrap();
+    assert_eq!(chosen.notifications.mention_sound, "pop");
+    assert_eq!(chosen.calls.ringtone, "marimba");
+}

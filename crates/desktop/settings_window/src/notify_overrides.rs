@@ -416,19 +416,32 @@ impl SettingsView {
         let id = SharedString::from(format!("settings-override-{i}-sound"));
         let menu = OverrideMenu::of(row, true);
         let open = self.override_menu.as_ref() == Some(&menu);
-        let (subtle, none) = (
-            t!(l, "sound-name-subtle").into_owned(),
-            t!(l, "settings-sound-none").into_owned(),
+        // "On" plays the sound picked in Settings for this kind of
+        // conversation, so the pill names that sound.
+        let n = self.settings(cx).notifications;
+        let picked = match row.kind {
+            ConversationKind::Direct | ConversationKind::Group => n.mention_sound,
+            _ => n.sound,
+        };
+        let none = t!(l, "settings-sound-none").into_owned();
+        let on = sounds::find(super::sound_picker::effective(
+            &picked,
+            sounds::notification_sounds(),
+            sounds::DEFAULT_NOTIFICATION,
+        ))
+        .map_or_else(
+            || none.clone(),
+            |s| l.format("parla", s.name_key, None).into_owned(),
         );
         let off = row.extras.sound_off;
-        let shown = if off { none.clone() } else { subtle.clone() };
+        let shown = if off { none.clone() } else { on.clone() };
         let trigger = self.wire(
             pill_trigger(id.clone(), shown, open, &colors),
             cx,
             move |v, _, cx| v.toggle_override_menu(menu.clone(), cx),
         );
         let options = open.then(|| {
-            [("subtle", subtle, false), ("none", none, true)]
+            [("on", on, false), ("none", none, true)]
                 .into_iter()
                 .map(|(suffix, label, sound_off)| {
                     let el =

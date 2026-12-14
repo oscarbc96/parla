@@ -134,7 +134,7 @@ async fn the_table_lists_what_the_bell_menu_set_and_edits_it_back(cx: &mut TestA
     click(vcx, "settings-override-0-sound-none");
     assert!(extras(vcx, &w2).sound_off);
     click(vcx, "settings-override-0-sound");
-    click(vcx, "settings-override-0-sound-subtle");
+    click(vcx, "settings-override-0-sound-on");
     assert!(!extras(vcx, &w2).sound_off);
 
     // Remove goes back to the defaults: the row and the bell's marks go.
