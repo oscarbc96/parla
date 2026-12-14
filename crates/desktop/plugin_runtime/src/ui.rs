@@ -512,9 +512,7 @@ impl PluginUi {
                 web.navigate(url);
                 Ok(())
             }
-            None => Err(ApiError::Invalid(
-                "the view is not an open web page".to_owned(),
-            )),
+            None => Err(ApiError::Invalid("view".to_owned())),
         }
     }
 

@@ -243,7 +243,7 @@ mod tests {
     fn policy(hosts: &[&str], open: &[&str]) -> NavPolicy {
         let manifest = client_plugin_host::manifest::parse(
             &format!(
-                "id = \"p\"\nname = \"P\"\nversion = \"0.1.0\"\napi = \"0.2\"\n\
+                "id = \"web-test\"\nname = \"P\"\nversion = \"0.1.0\"\napi = \"0.2\"\n\
                  [capabilities]\nweb = [{}]\nnetwork = [{}]\n",
                 hosts
                     .iter()
