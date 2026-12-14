@@ -9,3 +9,5 @@
   (`channel_section_upserted`) and the public shape of channel sections. It is
   deliberately shuffled (not in list order) and mixes system section types
   with `standard` ones. Replace it with a capture when one exists.
+- `hand-built-list-starred.json`: HAND-BUILT like the list above (shapes only,
+  UNVERIFIED, synthetic ids), with the `stars` section holding conversation ids.

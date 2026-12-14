@@ -139,7 +139,7 @@ means `crates/core/domain/src`. Tickets live in the owner's local tracker
 | Convert a group DM to a channel | missing | | |
 | Shared channels (Slack Connect) | partial: shared channels load; no external badge, no invitations | `provider/ext.rs` | PAR-093 |
 | Mute a conversation | partial: works in Parla only; Slack's `muted_channels` is neither read nor written (`notify_prefs` capability off) | `components/notify_menu.rs` | PAR-074 |
-| Star a conversation | partial: `stars.add`/`remove` are sent but stars are never read back | `domain/reduce.rs` | PAR-078 |
+| Star a conversation | done (full): `stars.add`/`remove` are sent; the stars section of `users.channelSections.list` (hand-built, unverified) is read at start-up and after a reconnect, and `star_added`/`star_removed` channel frames update it live | `domain/stars_logic.rs`, `provider/sections.rs` | PAR-078 |
 | Open a DM with anyone | supported | `desktop/root_view.rs` | |
 | Channel settings (posting permissions, huddles, channel managers) | missing; partly captured in PR 611 (`channel-settings.md`) | | |
 

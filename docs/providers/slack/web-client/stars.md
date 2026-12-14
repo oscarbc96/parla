@@ -33,3 +33,18 @@ Fixtures in `crates/providers/slack/realtime/tests/fixtures/stars-web/`.
 
 Each call is echoed to the user's own sockets. Whether the sidebar section order also changes
 (a `sections` write) was not separated from the star call; see [sections](sections.md).
+
+## Reading stars back (PAR-078)
+
+There is no `stars.list` for conversations. The starred conversations are the
+channels of the section of type `stars` in `users.channelSections.list`
+(hand-built and unverified, see [sections](sections.md); fixture
+`hand-built-list-starred.json`). Parla reads that list at start-up and after a
+reconnect (frames may have been missed offline); an absent `stars` section
+means no stars.
+
+Live, a `star_added` or `star_removed` frame whose `item.type` is `channel`,
+`im` or `group` maps to `StarredChanged` (the item's `channel`); the echo of
+Parla's own `stars.add` arrives the same way and changes nothing. A frame
+whose `item.type` is `message` is still a saved-for-later change
+(`SavedChanged`); other item types stay unknown.

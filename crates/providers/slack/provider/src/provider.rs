@@ -2116,6 +2116,10 @@ impl ChatProvider for SlackProvider {
         Box::pin(async move { self.do_admin(AdminOp::Star(&c.0, starred)).await })
     }
 
+    fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
+        self.do_starred_conversations()
+    }
+
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<domain::RemoteSection>, ProviderError>> {
         self.do_sidebar_sections()
     }

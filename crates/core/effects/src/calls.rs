@@ -87,6 +87,7 @@ pub async fn load(p: &dyn ChatProvider, l: Load) -> Result<Loaded, ProviderError
         Load::Dnd => p.dnd().await.map(Loaded::Dnd),
         Load::DndUsers(users) => p.dnd_users(&users).await.map(Loaded::DndUsers),
         Load::NotifyPrefs => p.notify_prefs().await.map(Loaded::NotifyPrefs),
+        Load::Starred => p.starred_conversations().await.map(Loaded::Starred),
         Load::Profile(u) => p.profile(&u).await.map(Loaded::Profile),
         Load::LiveCalls => p.live_calls().await.map(Loaded::LiveCalls),
         Load::Pins(c) => p.pins(&c).await.map(|v| Loaded::Pins(c, v)),

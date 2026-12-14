@@ -48,6 +48,7 @@ mod search_query;
 mod secret;
 mod sections;
 mod slash;
+mod stars_logic;
 mod state;
 pub mod sync;
 mod sync_types;

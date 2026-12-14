@@ -363,6 +363,28 @@ fn pin_and_saved_events_map() {
         [ProviderEvent::BookmarksChanged(c)] => assert_eq!(&*c.0, "C0000001"),
         other => panic!("{other:?}"),
     }
+    for (starred, want) in [(true, true), (false, false)] {
+        match map_events_as(
+            slack_realtime::event::SlackEvent::ConversationStarred {
+                channel: "C0000002".into(),
+                starred,
+            },
+            None,
+        )
+        .as_slice()
+        {
+            [
+                ProviderEvent::StarredChanged {
+                    conversation,
+                    starred,
+                },
+            ] => {
+                assert_eq!(&*conversation.0, "C0000002");
+                assert_eq!(*starred, want);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
     for n in ["saved_added", "saved_removed"] {
         assert!(
             matches!(

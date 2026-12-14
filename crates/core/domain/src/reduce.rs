@@ -710,20 +710,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 }));
             }
         }
-        Input::StarredLoaded(mut all) => {
-            // What the user changed before the load arrived wins over it.
-            for c in &state.starred_touched {
-                if state.starred.contains(c) {
-                    all.insert(c.clone());
-                } else {
-                    all.remove(c);
-                }
-            }
-            if state.starred != all {
-                state.starred = all;
-                fx.push(Effect::Changed(Changed::Conversations));
-            }
-        }
+        Input::StarredLoaded(all) => crate::stars_logic::stored_loaded(state, all, &mut fx),
         Input::LocalNotifyPrefsLoaded(mut all) => {
             all.extend(state.local_notify_prefs.clone());
             if state.local_notify_prefs != all {
@@ -1001,6 +988,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             ) {
                 dnd_logic::handle_loaded(state, &r, &mut fx);
             }
+            crate::stars_logic::handle_loaded(state, &r, &mut fx);
             crate::members_logic::handle_loaded(state, &r, &mut fx);
             collections::handle_loaded(state, &r, &mut fx);
             profiles::handle_loaded(state, &r, &mut fx);
@@ -1139,6 +1127,7 @@ fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) 
     if state.caps.notify_prefs {
         fx.push(Effect::Load(Load::NotifyPrefs));
     }
+    crate::stars_logic::request(state, fx);
     if state.caps.scheduled_send {
         fx.push(Effect::Load(Load::Scheduled));
     }
@@ -1574,6 +1563,8 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             if reconnect {
                 threads::refetch_open(state, fx);
                 refetch_opened(state, fx);
+                // Stars changed while offline sent no event.
+                crate::stars_logic::request(state, fx);
                 // Emoji changes made while offline sent no event.
                 if state.caps.custom_emoji {
                     fx.push(Effect::FetchCustomEmoji);
@@ -1690,6 +1681,10 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::Presence { user, active } => presence_logic::event(state, user, active, fx),
         ProviderEvent::ScheduledChanged => scheduling::refetch(fx),
         ProviderEvent::RemindersChanged => reminders_logic::changed(fx),
+        ProviderEvent::StarredChanged {
+            conversation,
+            starred,
+        } => crate::stars_logic::event(state, conversation, starred, fx),
         ProviderEvent::DndChanged { user, status } => {
             let changed = state.dnd.get(&user) != Some(&status);
             state.dnd.insert(user, status);

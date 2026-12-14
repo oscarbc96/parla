@@ -14,3 +14,4 @@ mod huddle;
 mod pins;
 mod record;
 mod sections;
+mod stars;

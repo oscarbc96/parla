@@ -273,6 +273,25 @@ impl SlackProvider {
         })
     }
 
+    /// The channels of the `stars` system section (the Starred section of the
+    /// web client); empty when the list has none. Reads the same hand-built,
+    /// unverified list call as the sections (see
+    /// `docs/providers/slack/web-client/sections.md`), so it also refreshes
+    /// the cached section order.
+    pub(crate) fn do_starred_conversations(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
+        Box::pin(async move {
+            Ok(self
+                .read_sections()
+                .await?
+                .into_iter()
+                .filter(|s| s.kind == "stars")
+                .flat_map(|s| ids(&s.channel_ids))
+                .collect())
+        })
+    }
+
     pub(crate) fn do_create_section(
         &self,
         name: &str,

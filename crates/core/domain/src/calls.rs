@@ -97,6 +97,8 @@ pub enum Load {
     Dnd,
     DndUsers(Vec<UserId>),
     NotifyPrefs,
+    /// The conversations the provider has starred (`Capabilities::conversation_stars`).
+    Starred,
     Profile(UserId),
     LiveCalls,
     Pins(ConversationId),
@@ -124,6 +126,8 @@ pub enum Loaded {
     Dnd(DndStatus),
     DndUsers(HashMap<UserId, DndStatus>),
     NotifyPrefs(HashMap<ConversationId, ConversationPrefs>),
+    /// The provider's whole starred set.
+    Starred(Vec<ConversationId>),
     Profile(Profile),
     LiveCalls(Vec<LiveCall>),
     Pins(ConversationId, Vec<Pin>),

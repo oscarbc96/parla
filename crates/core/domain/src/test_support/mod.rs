@@ -147,6 +147,7 @@ pub enum Op {
     EndSnooze,
     NotifyPrefs,
     SetNotifyPrefs,
+    Starred,
     LiveCalls,
     DeclineLiveCall,
     CallSurface,
@@ -479,6 +480,7 @@ struct Inner {
     dnd: DndStatus,
     dnd_users: HashMap<UserId, DndStatus>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
+    starred: Vec<ConversationId>,
     live_calls: Vec<LiveCall>,
     /// The role a relay join answers with (`Panelist` by default).
     relay_role: crate::CallRole,
@@ -714,6 +716,11 @@ impl FakeProvider {
     /// open reply lacks the membership flag does.
     pub fn open_direct_without_membership(&self) {
         self.lock().direct_not_member = true;
+    }
+
+    /// Script the provider's starred set (what `starred_conversations` answers).
+    pub fn set_starred(&self, starred: Vec<ConversationId>) {
+        self.lock().starred = starred;
     }
 
     /// Script the provider's own sections (what `sidebar_sections` answers).
@@ -1875,10 +1882,20 @@ impl ChatProvider for FakeProvider {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let conversation = c.clone();
         self.m3(self.caps.conversation_stars, Op::Admin, move |g| {
+            g.starred.retain(|c| *c != conversation);
+            if starred {
+                g.starred.push(conversation.clone());
+            }
             g.calls.push(Call::SetConversationStarred {
                 conversation,
                 starred,
             });
+        })
+    }
+
+    fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
+        self.m3(self.caps.conversation_stars, Op::Starred, |g| {
+            g.starred.clone()
         })
     }
 
