@@ -4175,27 +4175,31 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         ];
         for (n, (id, label, date)) in items.into_iter().enumerate() {
             let item = div()
-                    .id(id)
-                    .debug_selector(move || id.to_string())
-                    .role(gpui::Role::MenuItem)
-                    .aria_label(label.clone())
-                    .flex()
-                    .items_center()
-                    .h(themes::metrics::LAYOUT_MENU_ROW_LG)
-                    .px(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_SM)
-                    .cursor_pointer()
-                    .focus_visible(crate::controls::focus_style(colors))
-                    .hover(move |d| d.bg(hover))
-                    .child(label);
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .role(gpui::Role::MenuItem)
+                .aria_label(label.clone())
+                .flex()
+                .items_center()
+                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .cursor_pointer()
+                .focus_visible(crate::controls::focus_style(colors))
+                .hover(move |d| d.bg(hover))
+                .child(label);
             let item = if n == 0 {
                 item.track_focus(&self.date_first)
             } else {
                 item.tab_stop(true).focusable()
             };
-            rows = rows.child(crate::controls::on_activate(item, cx, move |this, _, cx| {
-                this.jump_date(date, cx);
-            }));
+            rows = rows.child(crate::controls::on_activate(
+                item,
+                cx,
+                move |this, _, cx| {
+                    this.jump_date(date, cx);
+                },
+            ));
         }
         let nav = |id: &'static str,
                    icon: crate::icon::IconName,

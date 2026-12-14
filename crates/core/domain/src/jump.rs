@@ -235,7 +235,11 @@ pub(crate) fn newer_loaded(
 pub(crate) fn to_latest(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     state.windows.remove(&c);
     state.newer_inflight.remove(&c);
-    if state.date_jump.as_ref().is_some_and(|d| d.conversation == c) {
+    if state
+        .date_jump
+        .as_ref()
+        .is_some_and(|d| d.conversation == c)
+    {
         state.date_jump = None;
     }
     if state.jump.as_ref().is_some_and(|j| j.conversation == c) {

@@ -141,7 +141,11 @@ pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
 /// asks the source for (`<seconds>.000000`). A day whose midnight does not
 /// exist (a DST gap) starts at the zone's first instant of that day.
 pub fn start_of_day_ts(date: Date, tz: &TimeZone) -> Option<MessageTs> {
-    let start = date.to_zoned(tz.clone()).ok()?;
+    let start = date
+        .to_zoned_datetime(tz.clone())
+        .ok()?
+        .start_of_day()
+        .ok()?;
     Some(MessageTs(std::sync::Arc::from(format!(
         "{}.000000",
         start.timestamp().as_second()

@@ -197,7 +197,12 @@ pub trait ChatProvider: Send + Sync + 'static {
             let mut bounds: Vec<Option<MessageTs>> = match secs {
                 Some(s) => [3_600u64, 86_400, 7 * 86_400, 30 * 86_400, 365 * 86_400]
                     .into_iter()
-                    .map(|d| Some(MessageTs(Arc::from(format!("{}.000000", s.saturating_add(d))))))
+                    .map(|d| {
+                        Some(MessageTs(Arc::from(format!(
+                            "{}.000000",
+                            s.saturating_add(d)
+                        ))))
+                    })
                     .collect(),
                 None => Vec::new(),
             };
