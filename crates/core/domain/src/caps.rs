@@ -58,8 +58,9 @@ pub struct Capabilities {
     /// A conversation can be fetched by id (`ChatProvider::conversation`), for
     /// a live change to one the app does not hold yet.
     pub conversation_lookup: bool,
-    /// Stars are kept by the provider too (`ChatProvider::set_conversation_starred`);
-    /// Parla's own starred list is sent there as it changes.
+    /// Stars are kept by the provider too (`ChatProvider::set_conversation_starred`):
+    /// Parla's own starred list is sent there as it changes, and the provider's
+    /// set is read back (`ChatProvider::starred_conversations`, `StarredChanged`).
     pub conversation_stars: bool,
     /// The provider keeps the user's own sidebar sections
     /// (`ChatProvider::sidebar_sections` and the methods after it); Parla's

@@ -105,6 +105,12 @@ pub enum SlackEvent {
     },
     /// A message was saved or unsaved (`star_added`, `star_removed`; UNVERIFIED).
     SavedChanged,
+    /// A conversation was starred or unstarred (`star_added`, `star_removed`
+    /// with a `channel`, `im` or `group` item; captured 2026-12-13).
+    ConversationStarred {
+        channel: String,
+        starred: bool,
+    },
     /// `channel_section_upserted` (captured 2026-12-11): a sidebar section was
     /// created, renamed or moved. `next` is the section below it in the whole
     /// list, system sections included; `kind` is `standard` for the user's own.
@@ -266,6 +272,16 @@ fn reaction_target(v: &Value) -> Option<(String, String)> {
     ))
 }
 
+/// The conversation a star frame's `item` points at (a channel, direct or group item).
+fn conversation_item(v: &Value) -> Option<String> {
+    let item = v.get("item")?;
+    matches!(
+        item.get("type").and_then(Value::as_str),
+        Some("channel" | "im" | "group")
+    )
+    .then(|| item.get("channel")?.as_str().map(str::to_string))?
+}
+
 /// The message a pin or star frame's `item` points at; `None` for files and other items.
 fn item_message(v: &Value) -> Option<(String, String)> {
     let item = message_item(v)?;
@@ -403,7 +419,13 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
         }
         "star_added" | "star_removed" => match item_message(&v) {
             Some(_) => SlackEvent::SavedChanged,
-            None => unknown()?,
+            None => match conversation_item(&v) {
+                Some(channel) => SlackEvent::ConversationStarred {
+                    channel,
+                    starred: kind == "star_added",
+                },
+                None => unknown()?,
+            },
         },
         "channel_section_upserted" => SlackEvent::SectionUpserted {
             id: str_of(&v, kind, "channel_section_id")?,

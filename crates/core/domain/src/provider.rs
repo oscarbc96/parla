@@ -507,6 +507,12 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         unsupported()
     }
+    /// The conversations the user has starred on the provider
+    /// (`Capabilities::conversation_stars`); the whole set, read at start-up
+    /// and after a reconnect.
+    fn starred_conversations(&self) -> BoxFuture<'_, Result<Vec<ConversationId>, ProviderError>> {
+        unsupported()
+    }
     /// The user's own sections on the provider, in display order
     /// (`Capabilities::sidebar_sections`).
     fn sidebar_sections(&self) -> BoxFuture<'_, Result<Vec<crate::RemoteSection>, ProviderError>> {

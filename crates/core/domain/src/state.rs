@@ -115,12 +115,16 @@ pub struct WorkspaceState {
     /// Parla's own per-conversation extras (thread replies, sound, timed
     /// mute); persisted in the store. A default entry is never kept.
     pub local_notify_extras: HashMap<ConversationId, crate::people::NotifyExtras>,
-    /// Conversations the user starred. Kept by Parla itself (local, per
-    /// workspace, persisted in the store); no provider is asked.
+    /// Conversations the user starred. Persisted in the store for an offline
+    /// start; a provider that keeps stars (`caps.conversation_stars`) is also
+    /// written to and read back, and its set wins.
     pub starred: std::collections::HashSet<ConversationId>,
     /// Ids the user starred or unstarred this session: they win over the
     /// stored set when it loads after them.
     pub starred_touched: std::collections::HashSet<ConversationId>,
+    /// The provider's starred set has been read this session: the stored set
+    /// no longer overrides memory.
+    pub starred_remote_loaded: bool,
     /// Pinned messages per conversation, loaded on demand.
     pub pins: HashMap<ConversationId, Vec<Pin>>,
     /// Bookmarks per conversation, loaded on open.
@@ -274,6 +278,7 @@ impl WorkspaceState {
             local_notify_extras: HashMap::new(),
             starred: std::collections::HashSet::new(),
             starred_touched: std::collections::HashSet::new(),
+            starred_remote_loaded: false,
             pins: HashMap::new(),
             bookmarks: HashMap::new(),
             saved: None,

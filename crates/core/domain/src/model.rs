@@ -307,6 +307,12 @@ pub enum ProviderEvent {
     },
     ProfileChanged(UserId),
     NotifyPrefsChanged(std::collections::HashMap<ConversationId, ConversationPrefs>),
+    /// A conversation was starred or unstarred elsewhere (another device or the
+    /// provider's own client); a local change's echo arrives here too.
+    StarredChanged {
+        conversation: ConversationId,
+        starred: bool,
+    },
     /// Reserved: no bundled provider emits it yet; a provider with
     /// reminders may, and tests drive it directly.
     RemindersChanged,
@@ -452,7 +458,8 @@ pub enum PersistOp {
         conversation: ConversationId,
         extras: crate::people::NotifyExtras,
     },
-    /// Stars or unstars a conversation (Parla's own, the provider keeps none).
+    /// Stars or unstars a conversation in Parla's own mirror of the starred set
+    /// (the provider's set, when it keeps one, wins over it when read back).
     LocalStarredPut {
         conversation: ConversationId,
         starred: bool,
