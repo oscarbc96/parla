@@ -13,7 +13,7 @@ use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
-use crate::client::transport;
+use crate::client::{Retry, transport};
 use crate::types::File;
 use crate::{ApiError, Priority, WebClient, method};
 
