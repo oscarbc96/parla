@@ -1499,14 +1499,23 @@ impl ChannelBrowser {
             window,
             cx,
         );
-        row.child(div().flex_1())
-            .child(
-                div()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(tokens.text_subtle)
-                    .child(t!(l, "channel-browse-sort").into_owned()),
-            )
-            .child(select)
+        // "Sort" and its menu stay together at the end of the row; when the
+        // chips leave no room they wrap to the next line as one.
+        row.child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .ml_auto()
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(t!(l, "channel-browse-sort").into_owned()),
+                )
+                .child(select),
+        )
     }
 }
 
