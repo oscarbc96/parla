@@ -931,12 +931,10 @@ async fn chat_with_a_known_thread_toggles_a_panel_showing_it(cx: &mut TestAppCon
         vcx.debug_bounds("call-window-chat").is_none(),
         "closed at first"
     );
-    assert!(vcx.update(|_, cx| window_chat(cx)).is_none());
+    assert!(vcx.cx.update(window_chat).is_none());
 
     click(vcx, "call-bar-chat");
-    let panel = vcx
-        .update(|_, cx| window_chat(cx))
-        .expect("Chat opens the panel");
+    let panel = vcx.cx.update(window_chat).expect("Chat opens the panel");
     assert!(vcx.debug_bounds("call-window-chat").is_some());
     assert_eq!(
         panel.read_with(vcx, |p, _| p.root().clone()),
@@ -951,10 +949,7 @@ async fn chat_with_a_known_thread_toggles_a_panel_showing_it(cx: &mut TestAppCon
     assert!(vcx.update(|_, cx| window_open(cx)), "the call window stays");
 
     click(vcx, "call-bar-chat");
-    assert!(
-        vcx.update(|_, cx| window_chat(cx)).is_none(),
-        "hidden again"
-    );
+    assert!(vcx.cx.update(window_chat).is_none(), "hidden again");
     assert!(vcx.debug_bounds("call-window-chat").is_none());
     assert!(
         !r.session
@@ -975,7 +970,7 @@ async fn chat_without_a_thread_opens_no_panel(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let vcx = window_context(cx);
     click(vcx, "call-bar-chat");
-    assert!(vcx.update(|_, cx| window_chat(cx)).is_none(), "no panel");
+    assert!(vcx.cx.update(window_chat).is_none(), "no panel");
     assert!(vcx.debug_bounds("call-window-chat").is_none());
     assert_eq!(
         r.session.read_with(vcx, |s, _| s.selected().cloned()),

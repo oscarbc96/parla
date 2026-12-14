@@ -353,7 +353,10 @@ async fn get_reads_the_threads_root_from_the_room() {
     let none = serde_json::json!({"id":"R1","thread_root_ts":""});
     assert_eq!(slack_api::Room::parse(&none).unwrap().thread_root_ts, None);
     let missing = serde_json::json!({"id":"R1"});
-    assert_eq!(slack_api::Room::parse(&missing).unwrap().thread_root_ts, None);
+    assert_eq!(
+        slack_api::Room::parse(&missing).unwrap().thread_root_ts,
+        None
+    );
 
     // Zeros and a dot are no thread either.
     let zeros = serde_json::json!({"id":"R1","thread_root_ts":"0000000000.000000"});

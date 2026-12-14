@@ -366,10 +366,7 @@ fn live_call_thread_is_the_rooms_thread_root() {
     let ev = map_events_as(live_frame("ws-7087-sh_room_join.json"), Some("U0000014"));
     match ev.first() {
         Some(ProviderEvent::LiveCallUpdated(h)) => {
-            assert_eq!(
-                h.thread.as_ref().map(|t| &*t.0),
-                Some("1794996140.642719")
-            );
+            assert_eq!(h.thread.as_ref().map(|t| &*t.0), Some("1794996140.642719"));
         }
         other => panic!("{other:?}"),
     }
