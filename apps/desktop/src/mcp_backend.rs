@@ -230,6 +230,7 @@ impl SessionIo {
                 after: None,
                 has: Vec::new(),
                 sort: domain::SearchSort::Relevant,
+                ..SearchQuery::default()
             };
             let page = self.provider.search_messages(&q, None, limit).await?;
             calls = 1;

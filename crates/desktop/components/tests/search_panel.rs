@@ -703,8 +703,8 @@ fn the_after_button_adds_and_removes_the_filter(cx: &mut TestAppContext) {
     vcx.simulate_click(after.center(), gpui::Modifiers::none());
     vcx.run_until_parked();
     assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "deploy");
-    assert_eq!(components::FILTERS[3].0, "after:");
-    assert_eq!(components::FILTERS[2].0, "before:");
+    assert_eq!(components::search_panel::FILTERS[3].0, "after:");
+    assert_eq!(components::search_panel::FILTERS[2].0, "before:");
 }
 
 fn with_recents(src: &Entity<Src>, vcx: &mut VisualTestContext, list: &[&str]) {

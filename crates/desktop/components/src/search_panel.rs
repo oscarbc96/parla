@@ -971,6 +971,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             }
             _ => return,
         }
+        cx.stop_propagation();
         cx.notify();
     }
 }

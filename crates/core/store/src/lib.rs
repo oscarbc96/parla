@@ -11,6 +11,7 @@ pub mod rows;
 pub mod vectors;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use domain::{
     ClientMsgId, ComposedText, Conversation, ConversationId, ConversationPrefs, DraftKey, EmojiRef,
