@@ -449,8 +449,8 @@ async fn tiles_past_the_grid_are_not_shown_and_visible_frames_reach_images(
     let frames = r.engine.frames();
     assert_eq!(
         frames.visible().len(),
-        components::MAX_VIDEO_TILES,
-        "only the grid's tiles are marked"
+        components::MAX_VIDEO_TILES - 1,
+        "only the grid's camera tiles are marked (the self view is an avatar)"
     );
     let past = TileKey::new(
         format!("a{}", components::MAX_VIDEO_TILES),
@@ -925,4 +925,42 @@ async fn the_call_windows_header_counts_the_people_in_the_call(cx: &mut TestAppC
         .expect("the count in the header");
     let title = vcx.debug_bounds("call-window-title").expect("the header");
     assert!(count.top() >= title.top() && count.bottom() <= title.bottom());
+}
+
+#[gpui::test]
+async fn everyone_in_the_call_gets_a_tile_avatar_when_there_is_no_camera(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::Participants(vec![
+        attendee("a-me", "u1", false),
+        attendee("a-ada", "u2", true),
+        attendee("a-bob", "u3", false),
+    ]));
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-bob"])));
+    cx.run_until_parked();
+    assert!(
+        !cx.update(|cx| manager(cx).video_stage_empty()),
+        "people with no camera still fill the stage"
+    );
+    let stage = cx.update(|cx| manager(cx).video_stage(cx));
+    let others: Vec<_> = stage.cameras.iter().filter(|t| !t.own).collect();
+    assert_eq!(others.len(), 2, "Ada (no camera) and Bob (camera)");
+    let ada = others
+        .iter()
+        .find(|t| !t.camera)
+        .expect("Ada's avatar tile");
+    assert!(ada.muted);
+    assert!(others.iter().any(|t| t.camera), "Bob streams");
+    let own = stage.cameras.last().unwrap();
+    assert!(
+        own.own && !own.camera,
+        "the self view is last, as an avatar"
+    );
+    let ids = stage.visible_ids();
+    assert_eq!(ids.len(), 1, "only Bob's camera asks for frames: {ids:?}");
+    // Ada talks: her avatar tile rings.
+    r.engine.say(CallEvent::Speaking(vec!["a-ada".into()]));
+    cx.run_until_parked();
+    let stage = cx.update(|cx| manager(cx).video_stage(cx));
+    assert!(stage.cameras.iter().any(|t| !t.camera && t.speaking));
 }

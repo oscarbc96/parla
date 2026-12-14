@@ -18,6 +18,8 @@ fn tile(id: &str, speaking: bool) -> VideoTileModel {
         speaking,
         own: false,
         muted: false,
+        camera: true,
+        avatar: None,
     }
 }
 
@@ -28,6 +30,8 @@ fn own() -> VideoTileModel {
         speaking: false,
         own: true,
         muted: false,
+        camera: true,
+        avatar: None,
     }
 }
 
@@ -304,4 +308,55 @@ fn a_muted_tile_shows_the_mute_badge_and_says_so(cx: &mut TestAppContext) {
             && badge.left() > tile.left() + tile.size.width / 2.0,
         "the badge sits in the tile's top right corner: {tile:?} {badge:?}"
     );
+}
+
+fn avatar_tile(id: &str, speaking: bool) -> VideoTileModel {
+    VideoTileModel {
+        camera: false,
+        ..tile(id, speaking)
+    }
+}
+
+#[test]
+fn an_avatar_tile_is_shown_but_asks_for_no_frames() {
+    let m = VideoStageModel {
+        cameras: vec![
+            tile("camera:a", false),
+            avatar_tile("camera:b", false),
+            VideoTileModel {
+                camera: false,
+                ..own()
+            },
+        ],
+        screen: None,
+        fill: false,
+    };
+    assert_eq!(m.layout().tiles.len(), 3, "everyone has a tile");
+    assert_eq!(
+        m.visible_ids(),
+        vec![SharedString::from("camera:a")],
+        "only the camera asks for frames"
+    );
+}
+
+#[gpui::test]
+fn an_avatar_tile_paints_the_avatar_and_the_speaking_ring(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let model = VideoStageModel {
+        cameras: vec![avatar_tile("a", true), avatar_tile("b", false)],
+        screen: None,
+        fill: true,
+    };
+    let content = cx.update(|cx| model.content(cx));
+    assert_eq!(content.tiles[0].label.as_ref(), "Person a, speaking");
+    let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("video-tile-0-initials").is_some());
+    assert!(vcx.debug_bounds("video-tile-0-speaking").is_some());
+    assert!(vcx.debug_bounds("video-tile-0-speaking-icon").is_some());
+    assert!(vcx.debug_bounds("video-tile-1-initials").is_some());
+    assert!(vcx.debug_bounds("video-tile-1-speaking").is_none());
 }

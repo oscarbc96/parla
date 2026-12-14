@@ -900,6 +900,8 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         speaking,
         own,
         muted: false,
+        camera: true,
+        avatar: None,
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -965,6 +967,8 @@ fn call_video_live() -> Scenario {
         speaking,
         own,
         muted: false,
+        camera: true,
+        avatar: None,
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1224,6 +1228,8 @@ fn call_window_screen() -> Scenario {
         speaking,
         own,
         muted: false,
+        camera: true,
+        avatar: None,
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1295,6 +1301,8 @@ fn call_window_live_call() -> Scenario {
         speaking,
         own,
         muted,
+        camera: true,
+        avatar: None,
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1302,6 +1310,81 @@ fn call_window_live_call() -> Scenario {
             tile("pending:u3", "Cleo Diaz", false, false, true),
             tile("pending:u4", "Dev Patel", false, false, false),
             tile("own", "You", false, true, true),
+        ],
+        screen: None,
+        fill: false,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// The call window with everyone in the call: Bob (camera, no frame yet) and
+/// Cleo (muted) and Dev (speaking) as avatar tiles, and this user last, also
+/// an avatar (camera off).
+fn call_window_avatars() -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general("call_window_avatars", Vec::new());
+    for (id, n) in [
+        ("u2", "Bob Reyes"),
+        ("u3", "Cleo Diaz"),
+        ("u4", "Dev Patel"),
+    ] {
+        s.provider.add_member(member(id, n));
+    }
+    s.live_calls = vec![live_call("C1", &["u1", "u2", "u3", "u4"], 4)];
+    let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted,
+    };
+    s.call = Some(CallBarModel {
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: true,
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Active,
+        camera: MediaState::Inactive,
+        participants: 4,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: false,
+        people: vec![
+            person("Bob Reyes", false, false),
+            person("Cleo Diaz", false, true),
+            person("Dev Patel", true, false),
+        ],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::Off,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool, muted: bool, camera: bool| {
+        VideoTileModel {
+            id: id.to_string().into(),
+            name: name.to_string().into(),
+            speaking,
+            own,
+            muted,
+            camera,
+            avatar: None,
+        }
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            tile("pending:u2", "Bob Reyes", false, false, false, true),
+            tile("avatar:u3", "Cleo Diaz", false, false, true, false),
+            tile("avatar:u4", "Dev Patel", true, false, false, false),
+            tile("own", "You", false, true, false, false),
         ],
         screen: None,
         fill: false,
@@ -6041,6 +6124,7 @@ pub fn all() -> Vec<Scenario> {
         call_video_live(),
         call_window_screen(),
         call_window_live_call(),
+        call_window_avatars(),
         call_window_on_top(),
         call_mini_window(),
         call_share_picker(),
